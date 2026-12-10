@@ -1,6 +1,10 @@
 //! Bulk render-window assembly: one boundary crossing per visible window,
 //! including the conditional-format rules evaluated against it.
 
+use crate::convert::{
+    f64_from_usize, u32_from_usize, u8_saturating_from_f64, usize_from_u32,
+    usize_saturating_from_f64,
+};
 use rustc_hash::FxHashMap;
 use std::cell::RefCell;
 use std::rc::Rc;
@@ -430,7 +434,7 @@ struct ThresholdInput<'a> {
 impl ThresholdInput<'_> {
     /// The next scale rule's thresholds; formulas are parsed for `sheet`.
     fn next_scale(&mut self, store: &CellStore, sheet: usize) -> Vec<Threshold> {
-        let count = self.nums.next().copied().unwrap_or_default() as usize;
+        let count = usize_saturating_from_f64(self.nums.next().copied().unwrap_or_default());
         let mut points = Vec::with_capacity(count.min(self.nums.len() / 2));
         for _ in 0..count {
             let (Some(&kind), Some(&value)) = (self.nums.next(), self.nums.next()) else {
@@ -440,7 +444,7 @@ impl ThresholdInput<'_> {
             let formula = (!source.is_empty())
                 .then(|| conditional_formula(store, &source, sheet).unwrap_or(Ast::InvalidRef));
             points.push(Threshold {
-                kind: kind as u8,
+                kind: u8_saturating_from_f64(kind),
                 value,
                 formula,
             });
@@ -452,7 +456,11 @@ impl ThresholdInput<'_> {
 /// `source` parsed for `sheet` at A1; `None` when it is too long or does not parse.
 fn conditional_formula(store: &CellStore, source: &str, sheet: usize) -> Option<Ast> {
     (source.len() <= MAX_CONDITIONAL_FORMULA_BYTES)
-        .then(|| store.parse_formula_entry(source, sheet as u32, 0, 0).ast)
+        .then(|| {
+            store
+                .parse_formula_entry(source, u32_from_usize(sheet), 0, 0)
+                .ast
+        })
         .flatten()
 }
 
@@ -609,8 +617,8 @@ impl CellStore {
 /// The next rule's areas from the `areas` input of `setConditionalRules`:
 /// none for a rule over its bounds alone.
 fn next_areas(input: &mut impl Iterator<Item = u32>) -> Box<[[u32; 4]]> {
-    let count = input.next().unwrap_or_default() as usize;
-    let mut areas = Vec::with_capacity(count.min(SHEET_COLS as usize));
+    let count = usize_from_u32(input.next().unwrap_or_default());
+    let mut areas = Vec::with_capacity(count.min(usize_from_u32(SHEET_COLS)));
     for _ in 0..count {
         let mut area = [0; 4];
         for value in &mut area {
@@ -651,7 +659,7 @@ impl CellStore {
         };
 
         for (col_index, &col_u) in cols.iter().enumerate() {
-            let col = col_u as usize;
+            let col = usize_from_u32(col_u);
             if col >= s.cells.n_cols() {
                 continue;
             }
@@ -667,11 +675,11 @@ impl CellStore {
             );
         }
 
-        let row_start_u = clamped_row_start as u32;
+        let row_start_u = u32_from_usize(clamped_row_start);
         let rows = WindowRows {
-            at: |ri: usize| row_start_u + ri as u32,
+            at: |ri: usize| row_start_u + u32_from_usize(ri),
             first: row_start_u,
-            last: (clamped_row_end as u32).saturating_sub(1),
+            last: (u32_from_usize(clamped_row_end)).saturating_sub(1),
         };
         let cond = cond_matches_for_window(self, sheet, &rows, cols, &cells);
 
@@ -695,14 +703,14 @@ impl CellStore {
         };
 
         for (col_index, &col_u) in cols.iter().enumerate() {
-            let col = col_u as usize;
+            let col = usize_from_u32(col_u);
             if col >= s.cells.n_cols() {
                 continue;
             }
 
             if let Some(column) = s.cells.dense_column(col) {
                 for (row_index, &row) in rows.iter().enumerate() {
-                    let sheet_row = row as usize;
+                    let sheet_row = usize_from_u32(row);
                     if sheet_row < s.cells.row_count() {
                         let at = WindowCell {
                             row: sheet_row,
@@ -1013,10 +1021,10 @@ impl WindowCells {
 /// per-frame `HashMap` allocation and hashing on the 60Hz render path.
 fn local_style_index(style_id: u32, style_dict: &mut Vec<u32>) -> u32 {
     if let Some(local_index) = style_dict.iter().position(|&s| s == style_id) {
-        return local_index as u32;
+        return u32_from_usize(local_index);
     }
     style_dict.push(style_id);
-    (style_dict.len() - 1) as u32
+    u32_from_usize(style_dict.len() - 1)
 }
 
 /// Window-local index of an error's sentinel, with one slot per `FormulaError`.
@@ -1104,9 +1112,9 @@ fn top_bound(numbers: &mut [f64], rank: TopRank, bottom: bool) -> f64 {
     }
     let wanted = match rank {
         TopRank::Items(items) => items.floor(),
-        TopRank::Percent(percent) => (count as f64 * percent / 100.0).floor(),
+        TopRank::Percent(percent) => (f64_from_usize(count) * percent / 100.0).floor(),
     };
-    let nth = (wanted.max(1.0) as usize).min(count) - 1;
+    let nth = (usize_saturating_from_f64(wanted.max(1.0))).min(count) - 1;
     let index = if bottom { nth } else { count - 1 - nth };
     let (_, bound, _) = numbers.select_nth_unstable_by(index, f64::total_cmp);
     *bound
@@ -1116,7 +1124,7 @@ fn top_bound(numbers: &mut [f64], rank: TopRank, bottom: bool) -> f64 {
 /// (below with `below`); NaN when there is no number, or when a standard
 /// deviation is asked of one number, where Excel's STDEV gives `#DIV/0!`.
 fn average_bound(numbers: &[f64], below: bool, std_devs: f64) -> f64 {
-    let count = numbers.len() as f64;
+    let count = f64_from_usize(numbers.len());
     let mean = numbers.iter().sum::<f64>() / count;
     if std_devs == 0.0 {
         return mean;

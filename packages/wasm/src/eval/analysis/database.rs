@@ -3,6 +3,7 @@
 //! The first row of the database and of the criteria range holds field names.
 
 use crate::calc::Ast;
+use crate::convert::{f64_from_usize, usize_saturating_from_f64};
 use crate::store::CellStore;
 use crate::types::{FormulaError, Value};
 
@@ -72,7 +73,7 @@ pub(crate) fn evaluate_ast(
 fn field_column(headers: &[Value], field: &Value) -> Result<usize, FormulaError> {
     match field {
         Value::Number(number) if number.is_finite() && number.fract() == 0.0
-            && *number >= 1.0 && *number <= headers.len() as f64 => Ok(*number as usize - 1),
+            && *number >= 1.0 && *number <= f64_from_usize(headers.len()) => Ok(usize_saturating_from_f64(*number) - 1),
         Value::Text(label) => headers.iter().position(|header| {
             matches!(header, Value::Text(text) if compare_text_case_insensitive(text, label).is_eq())
         }).ok_or(FormulaError::Value),
@@ -240,7 +241,7 @@ impl DatabaseTally {
             }
             Function::DSTDEV | Function::DSTDEVP | Function::DVAR | Function::DVARP => {
                 let delta = number - self.mean;
-                self.mean += delta / self.count as f64;
+                self.mean += delta / f64_from_usize(self.count);
                 self.squared_deviations += delta * (number - self.mean);
             }
             // `add` returns before it reaches here for these.
@@ -262,9 +263,9 @@ impl DatabaseTally {
                         }
                     })
             }
-            Function::DCOUNT | Function::DCOUNTA => self.count as f64,
+            Function::DCOUNT | Function::DCOUNTA => f64_from_usize(self.count),
             Function::DSUM => self.total,
-            Function::DAVERAGE if self.count != 0 => self.total / self.count as f64,
+            Function::DAVERAGE if self.count != 0 => self.total / f64_from_usize(self.count),
             Function::DAVERAGE => return Value::Error(FormulaError::DivZero),
             Function::DMAX | Function::DMIN => self.extreme.unwrap_or_default(),
             Function::DPRODUCT => {
@@ -282,8 +283,8 @@ impl DatabaseTally {
                 if !self.squared_deviations.is_finite() {
                     return Value::Error(FormulaError::Num);
                 }
-                let variance =
-                    self.squared_deviations.max(0.0) / (self.count - usize::from(sample)) as f64;
+                let variance = self.squared_deviations.max(0.0)
+                    / f64_from_usize(self.count - usize::from(sample));
                 if matches!(function, Function::DSTDEV | Function::DSTDEVP) {
                     variance.sqrt()
                 } else {

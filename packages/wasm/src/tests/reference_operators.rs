@@ -3,13 +3,14 @@
 //! of sheet tabs.
 
 use super::*;
+use crate::convert::{f64_from_usize, u32_from_usize};
 
 /// A1:E4 hold `10 * row + column`, both counted from 1: B2 is 22.
 fn grid_sheet(store: &mut CellStore, formula_rows: usize) -> usize {
     let sheet = store.add_sheet(7, 4.max(formula_rows));
     for row in 0..4 {
         for col in 0..5 {
-            store.set_number(sheet, row, col, ((row + 1) * 10 + col + 1) as f64, 0);
+            store.set_number(sheet, row, col, f64_from_usize((row + 1) * 10 + col + 1), 0);
         }
     }
     sheet
@@ -156,7 +157,10 @@ fn span_workbook() -> (CellStore, [usize; 4]) {
 }
 
 fn order(handles: &[usize]) -> Vec<u32> {
-    handles.iter().map(|&handle| handle as u32).collect()
+    handles
+        .iter()
+        .map(|&handle| u32_from_usize(handle))
+        .collect()
 }
 
 #[test]

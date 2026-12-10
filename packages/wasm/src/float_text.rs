@@ -14,6 +14,7 @@
 //! rounding. Magnitudes from about `1e-11` to `1e19` fit in 128-bit integers;
 //! the rest use a small fixed-width big integer.
 
+use crate::convert::{f64_nearest_from_u64, u64_saturating_from_f64, usize_from_u32};
 use std::cmp::Ordering;
 
 /// Significant digits the shortest form can need: 17 identify every double.
@@ -37,7 +38,7 @@ const SMALL_HEADROOM_BITS: u32 = 3;
 /// The largest power of five below 2^64.
 const MAX_FIVE_POWER: u32 = 27;
 /// Doubles below `2^53` that have no fraction are exactly their integer.
-const EXACT_INTEGER_LIMIT: f64 = (1u64 << f64::MANTISSA_DIGITS) as f64;
+const EXACT_INTEGER_LIMIT: f64 = f64_nearest_from_u64(1u64 << f64::MANTISSA_DIGITS);
 /// Big integer width: the largest value, the denominator `2^1074` of a
 /// subnormal number at a few fixed decimals times the division shift, stays
 /// below 1,150 bits.
@@ -53,10 +54,10 @@ const SHORT_TEXT_CAPACITY: usize = 32;
 const MAX_FIXED_PLACES: u32 = 3;
 /// Whole numbers below this convert to `u64` exactly.
 #[cfg(feature = "analysis")]
-const U64_LIMIT: f64 = u64::MAX as f64;
+const U64_LIMIT: f64 = f64_nearest_from_u64(u64::MAX);
 /// Decimal digits of the largest `u64`.
 #[cfg(feature = "analysis")]
-const U64_DIGITS: usize = u64::MAX.ilog10() as usize + 1;
+const U64_DIGITS: usize = usize_from_u32(u64::MAX.ilog10()) + 1;
 
 /// The leading decimal digits of a positive number.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -106,7 +107,7 @@ fn rounds_up(half: Ordering, digits: u64) -> bool {
 #[cfg(feature = "analysis")]
 pub(crate) fn fixed_text(number: f64, places: u32) -> String {
     debug_assert!(places <= MAX_FIXED_PLACES, "{places} decimal places");
-    let place_count = places as usize;
+    let place_count = usize_from_u32(places);
     let mut text = String::new();
     if number.fract() == 0.0 {
         push_integer(number, &mut text);
@@ -143,7 +144,10 @@ pub(crate) fn fixed_text(number: f64, places: u32) -> String {
 fn push_integer(number: f64, text: &mut String) {
     if number < U64_LIMIT {
         let mut buffer = [0; U64_DIGITS];
-        push_ascii(text, write_integer(number as u64, &mut buffer));
+        push_ascii(
+            text,
+            write_integer(u64_saturating_from_f64(number), &mut buffer),
+        );
         return;
     }
 
@@ -172,7 +176,7 @@ pub(crate) fn shortest_digits(number: f64) -> Digits {
     // digits by at least 1, more than the gap to its neighbours: its digits
     // are its shortest form.
     if number < EXACT_INTEGER_LIMIT && number.fract() == 0.0 {
-        let integer = number as u64;
+        let integer = u64_saturating_from_f64(number);
         let exponent = integer.ilog10();
         return Digits::new(integer, exponent + 1, exponent as i32);
     }
@@ -344,13 +348,13 @@ impl NumberText {
 
     /// `0.000ddd`, `dd.ddd` or `ddd000`, by where the decimal point falls.
     fn push_plain(&mut self, digits: Digits) {
-        let mut buffer = [0; MAX_DIGITS as usize];
+        let mut buffer = [0; usize_from_u32(MAX_DIGITS)];
         let text = write_integer(digits.digits, &mut buffer);
         let point = digits.exponent + 1;
         match usize::try_from(point) {
             Ok(0) | Err(_) => {
                 self.push(b"0.");
-                self.push_zeros(point.unsigned_abs() as usize);
+                self.push_zeros(usize_from_u32(point.unsigned_abs()));
                 self.push(text);
             }
             Ok(whole_digits) if whole_digits < text.len() => {

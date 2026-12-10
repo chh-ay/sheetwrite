@@ -8,6 +8,7 @@
 mod day_count;
 mod odd;
 
+use crate::convert::{f64_nearest_from_u64, u64_saturating_from_f64};
 pub(super) use day_count::{Basis, Date};
 
 use super::super::functions::{require_arity, FuncAccumulator};
@@ -388,8 +389,8 @@ impl Bond {
         let base = 1.0 + annual_yield / self.frequency;
         let mut value = self.redemption / base.powf(self.coupons - 1.0 + remaining);
 
-        for index in 1..=self.coupons as u64 {
-            value += coupon / base.powf(index as f64 - 1.0 + remaining);
+        for index in 1..=u64_saturating_from_f64(self.coupons) {
+            value += coupon / base.powf(f64_nearest_from_u64(index) - 1.0 + remaining);
         }
 
         value - accrued
@@ -459,8 +460,8 @@ fn duration(values: &FuncAccumulator, is_modified: bool) -> FormulaResult<f64> {
     let mut weighted = last_time * redemption;
     let mut total = redemption;
 
-    for index in 1..=coupons.remaining as u64 {
-        let time = index as f64 - 1.0 + remaining;
+    for index in 1..=u64_saturating_from_f64(coupons.remaining) {
+        let time = f64_nearest_from_u64(index) - 1.0 + remaining;
         let value = coupon / base.powf(time);
 
         weighted += value * time;

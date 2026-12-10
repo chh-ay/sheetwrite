@@ -14,6 +14,7 @@
 //! checks read it through [`Shapes`]: the frame while a call runs, and the
 //! arguments' shapes when a call's own shape is decided before it runs.
 
+use crate::convert::{f64_from_usize, u32_from_usize, usize_from_u32, usize_saturating_from_f64};
 use crate::formula_slots::{FormulaResults, FormulaWork};
 use std::rc::Rc;
 
@@ -152,17 +153,18 @@ impl CallFrame {
         self.calls
             .len()
             .checked_sub(1)
-            .map_or(NO_CALL, |top| top as u32)
+            .map_or(NO_CALL, u32_from_usize)
     }
 
     /// The slot of parameter `index` declared `depth` LAMBDAs out from the
     /// call `from`.
     fn slot_from(&self, from: u32, depth: u16, index: u16) -> Option<&Slot> {
-        let mut call = *self.calls.get(from as usize)?;
+        let mut call = *self.calls.get(usize_from_u32(from))?;
         for _ in 0..depth {
-            call = *self.calls.get(call.link as usize)?;
+            call = *self.calls.get(usize_from_u32(call.link))?;
         }
-        self.slots.get(call.base as usize + usize::from(index))
+        self.slots
+            .get(usize_from_u32(call.base) + usize::from(index))
     }
 
     pub(crate) fn slot(&self, depth: u16, index: u16) -> Option<&Slot> {
@@ -171,14 +173,14 @@ impl CallFrame {
 
     /// Starts a call record over `slots`, which it takes and leaves empty.
     fn push(&mut self, link: u32, slots: &mut Vec<Slot>) {
-        let base = self.slots.len() as u32;
+        let base = u32_from_usize(self.slots.len());
         self.calls.push(CallRecord { base, link });
         self.slots.append(slots);
     }
 
     fn pop(&mut self) {
         if let Some(call) = self.calls.pop() {
-            self.slots.truncate(call.base as usize);
+            self.slots.truncate(usize_from_u32(call.base));
         }
     }
 
@@ -800,7 +802,7 @@ impl<'a, 'p> Context<'a, 'p> {
         if !number.is_finite() || number < 1.0 || number.fract() != 0.0 {
             return Err(FormulaError::Value);
         }
-        Ok(number as usize)
+        Ok(usize_saturating_from_f64(number))
     }
 
     fn is_omitted(&self, argument: &Ast) -> bool {
@@ -1110,8 +1112,8 @@ fn make_array(
     let mut slots = Vec::with_capacity(2);
     for row in 1..=rows {
         for col in 1..=cols {
-            slots.push(Slot::Value(Value::number(row as f64)));
-            slots.push(Slot::Value(Value::number(col as f64)));
+            slots.push(Slot::Value(Value::number(f64_from_usize(row))));
+            slots.push(Slot::Value(Value::number(f64_from_usize(col))));
             values.push(context.invoke(&callee, &mut slots)?);
         }
     }
@@ -1252,8 +1254,8 @@ impl Context<'_, '_> {
         }
         if let Some(range) = range_from_ast(expression, self.names()) {
             return Some(Extent {
-                rows: (range.row_end - range.row_start) as usize + 1,
-                cols: (range.col_end - range.col_start) as usize + 1,
+                rows: usize_from_u32(range.row_end - range.row_start) + 1,
+                cols: usize_from_u32(range.col_end - range.col_start) + 1,
             });
         }
         if !ast_produces_array(expression, self.shapes()) {
@@ -1268,7 +1270,7 @@ impl Context<'_, '_> {
             return parameter_shape(self.pass.results.call_frame(), *outer, *index);
         }
         if let Ast::Array(array) = expression {
-            let cols = array.cols as usize;
+            let cols = usize_from_u32(array.cols);
             return array
                 .values
                 .len()
@@ -1370,6 +1372,7 @@ pub(crate) fn unbind_slots(results: &mut FormulaResults) {
 
 #[cfg(test)]
 mod tests {
+    use crate::convert::f64_from_usize;
     use crate::store::CellStore;
 
     fn calculate(formula: &str) -> (CellStore, usize) {
@@ -1377,7 +1380,7 @@ mod tests {
         let sheet = store.add_sheet(32, 16);
         for row in 0..2 {
             for col in 0..3 {
-                store.set_number(sheet, row, col, (row * 3 + col + 1) as f64, 0);
+                store.set_number(sheet, row, col, f64_from_usize(row * 3 + col + 1), 0);
             }
         }
         store.set_formula(sheet, 4, 4, formula, 0);
@@ -1576,7 +1579,7 @@ mod tests {
             let mut store = CellStore::new();
             let sheet = store.add_sheet(8, 8);
             for row in 0..3 {
-                store.set_number(sheet, row, 0, (row + 1) as f64, 0);
+                store.set_number(sheet, row, 0, f64_from_usize(row + 1), 0);
             }
             store.set_number(sheet, 0, 1, 1.0, 0);
             assert!(store.install_custom_function(

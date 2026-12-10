@@ -4,6 +4,7 @@
 
 use super::pivot_tests::output_options;
 use super::*;
+use crate::convert::f64_from_usize;
 use crate::eval::settled_cell_value;
 use crate::types::Value;
 
@@ -140,20 +141,20 @@ impl MeasureFixture {
             .map(|row| Order {
                 region: random.next(REGIONS.len()),
                 segment: random.next(SEGMENTS.len()),
-                quarter: (random.next(4) + 1) as f64,
+                quarter: f64_from_usize(random.next(4) + 1),
                 channel: if row == ERROR_ROW {
                     2.0
                 } else {
-                    random.next(3) as f64
+                    f64_from_usize(random.next(3))
                 },
                 amount: match (row == ERROR_ROW, random.next(10)) {
                     (true, _) => Amount::Error,
                     (false, 0) => Amount::Blank,
                     (false, 1) => Amount::Text,
                     (false, 2) => Amount::Bool(row % 2 == 0),
-                    (false, value) => Amount::Number((value * 7 + row % 5) as f64),
+                    (false, value) => Amount::Number(f64_from_usize(value * 7 + row % 5)),
                 },
-                qty: (random.next(5) + 1) as f64,
+                qty: f64_from_usize(random.next(5) + 1),
             })
             .collect();
 
@@ -221,18 +222,26 @@ impl MeasureFixture {
 
         let mut numbers = vec![0.0, MODEL_SOURCE, 1.0, COLUMN_IDS.len() as f64];
         for column in 0..COLUMN_IDS.len() {
-            numbers.extend([1.0, (2 + column) as f64]);
+            numbers.extend([1.0, f64_from_usize(2 + column)]);
         }
         numbers.extend([0.0, 0.0]);
         for fields in [rows, columns] {
-            numbers.push(fields.len() as f64);
-            numbers.extend(fields.iter().map(|&field| field as f64));
+            numbers.push(f64_from_usize(fields.len()));
+            numbers.extend(fields.iter().map(|&field| f64_from_usize(field)));
         }
-        numbers.push(self.measures as f64);
+        numbers.push(f64_from_usize(self.measures));
         for index in 0..self.measures {
-            numbers.extend([(measure_strings + index) as f64, MEASURE_VALUE, NO_NAME]);
+            numbers.extend([
+                f64_from_usize(measure_strings + index),
+                MEASURE_VALUE,
+                NO_NAME,
+            ]);
         }
-        numbers.extend([1.0, CHANNEL as f64, KEPT_CHANNELS.len() as f64]);
+        numbers.extend([
+            1.0,
+            f64_from_usize(CHANNEL),
+            f64_from_usize(KEPT_CHANNELS.len()),
+        ]);
         for channel in KEPT_CHANNELS {
             numbers.extend([FILTER_NUMBER, channel]);
         }
@@ -278,9 +287,9 @@ impl MeasureFixture {
     fn measure_cells(&self, rows: &[usize], columns: &[usize], flags: u32) -> Vec<LabeledCell> {
         let status = self.store.pivot_status(self.output);
         assert_eq!(status[0], 0, "the pivot shows output");
-        let (out_rows, out_cols) = (status[3] as usize, status[4] as usize);
+        let (out_rows, out_cols) = (usize_from_u32(status[3]), usize_from_u32(status[4]));
         let label_cols = if flags & TABULAR != 0 { rows.len() } else { 1 };
-        let (header_rows, page_rows) = (status[5] as usize, status[7] as usize);
+        let (header_rows, page_rows) = (usize_from_u32(status[5]), usize_from_u32(status[7]));
         let mut cells = Vec::new();
         let mut outer = Value::Blank;
         let mut previous = Vec::new();
@@ -519,7 +528,7 @@ fn measure_errors_show_in_their_cells_and_a_missing_measure_at_the_anchor() {
     ]);
     fixture.install(&[REGION], &[], ROW_TOTALS);
     // Below the channel report filter's rows.
-    let top = fixture.store.pivot_status(fixture.output)[7] as usize;
+    let top = usize_from_u32(fixture.store.pivot_status(fixture.output)[7]);
     assert_eq!(
         settled(&fixture.store, fixture.output, top, 1),
         Value::text("Measure 0"),
@@ -716,6 +725,6 @@ const fn count_value(count: usize) -> Value {
     if count == 0 {
         Value::Blank
     } else {
-        Value::Number(crate::convert::f64_from_usize(count))
+        Value::Number(f64_from_usize(count))
     }
 }

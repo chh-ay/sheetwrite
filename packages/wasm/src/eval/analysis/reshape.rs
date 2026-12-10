@@ -7,6 +7,9 @@
 //! of the result. Otherwise `shape` gives a size that the limits accept and
 //! `bound` gives an upper bound of cells.
 
+use crate::convert::{
+    f64_from_usize, u8_saturating_from_f64, usize_from_u32, usize_saturating_from_f64,
+};
 use std::cmp::Ordering;
 
 use super::super::array::{ast_produces_array, Shapes};
@@ -175,11 +178,11 @@ fn source_extent(
 fn literal_expand_size(argument: StaticArgument, source: usize) -> Option<usize> {
     match argument {
         StaticArgument::Omitted => Some(source),
-        StaticArgument::Literal(value) if value.trunc() >= source as f64 => {
-            Some(if value > SPILL_MAX_ROWS as f64 {
+        StaticArgument::Literal(value) if value.trunc() >= f64_from_usize(source) => {
+            Some(if value > f64_from_usize(SPILL_MAX_ROWS) {
                 OVERSIZED
             } else {
-                value as usize
+                usize_saturating_from_f64(value)
             })
         }
         StaticArgument::Literal(_) | StaticArgument::Computed => None,
@@ -189,10 +192,10 @@ fn literal_expand_size(argument: StaticArgument, source: usize) -> Option<usize>
 /// Columns per row (WRAPROWS) or rows per column (WRAPCOLS), and the count of
 /// rows or columns that the wrap makes.
 fn wrap_extent(cells: usize, wrap_count: f64) -> (usize, usize) {
-    let wrap = if wrap_count >= cells as f64 {
+    let wrap = if wrap_count >= f64_from_usize(cells) {
         cells
     } else {
-        wrap_count as usize
+        usize_saturating_from_f64(wrap_count)
     };
     (wrap, cells.div_ceil(wrap))
 }
@@ -545,7 +548,7 @@ fn flatten(
     if !(0.0..=MAX_IGNORE_CODE).contains(&ignore_code) {
         return Err(FormulaError::Value);
     }
-    let ignore = ignore_code as u8;
+    let ignore = u8_saturating_from_f64(ignore_code);
     let scan_by_column = evaluation
         .scalar(2)
         .map_or(Ok(false), |value| bool_from_value(&value))?;
@@ -627,7 +630,7 @@ fn sort_by(
     let item_count = if sorts_rows { source.rows } else { source.cols };
     // A comparison sort reads about n·log2(n) pairs per key.
     let comparisons = item_count
-        .checked_mul(item_count.max(2).ilog2() as usize)
+        .checked_mul(usize_from_u32(item_count.max(2).ilog2()))
         .and_then(|pairs| pairs.checked_mul(keys.len()))
         .ok_or(FormulaError::Num)?;
     if work.saturating_add(comparisons) > SPILL_MAX_RECOMPUTE_CELLS {
@@ -717,13 +720,13 @@ fn expand_size(value: Option<Value>, source: usize) -> Result<usize, FormulaErro
         return Ok(source);
     }
     let requested = number_from_value(&given)?.trunc();
-    if requested < source as f64 {
+    if requested < f64_from_usize(source) {
         return Err(FormulaError::Value);
     }
-    Ok(if requested > SPILL_MAX_ROWS as f64 {
+    Ok(if requested > f64_from_usize(SPILL_MAX_ROWS) {
         OVERSIZED
     } else {
-        requested as usize
+        usize_saturating_from_f64(requested)
     })
 }
 

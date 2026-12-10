@@ -1,6 +1,7 @@
 //! Rounding, factorial, combinatorics, and sum-of-squares functions.
 
 use crate::calc::Ast;
+use crate::convert::{f64_from_usize, usize_from_u32, usize_saturating_from_f64};
 use crate::sheet::SheetData;
 use crate::store::CellStore;
 use crate::types::{CellRange, FORMULA_RECURSION_LIMIT, KIND_EMPTY, KIND_NUMBER};
@@ -97,12 +98,12 @@ pub(in crate::eval) fn streamed_sum_squares(
             return Err(FormulaError::Num);
         }
         let (rows, cols) = RangeReader::numbers(store, range, depth)?.shape();
-        let source_sheet = &store.sheets[range.sheet as usize];
+        let source_sheet = &store.sheets[usize_from_u32(range.sheet)];
         let mut context = RangeContext { store, pass, depth };
         let mut sum = 0.0;
-        for row in range.row_start as usize..range.row_start as usize + rows {
-            for col in range.col_start as usize..range.col_start as usize + cols {
-                let found = context.number(source_sheet, range.sheet as usize, row, col)?;
+        for row in usize_from_u32(range.row_start)..usize_from_u32(range.row_start) + rows {
+            for col in usize_from_u32(range.col_start)..usize_from_u32(range.col_start) + cols {
+                let found = context.number(source_sheet, usize_from_u32(range.sheet), row, col)?;
                 if let Some(number) = found {
                     sum += number * number;
                 }
@@ -165,12 +166,12 @@ struct NumberCursor<'a> {
 impl<'a> NumberCursor<'a> {
     fn new(store: &'a CellStore, range: CellRange, cols: usize) -> Self {
         Self {
-            source: &store.sheets[range.sheet as usize],
-            sheet: range.sheet as usize,
-            row: range.row_start as usize,
-            col: range.col_start as usize,
-            col_start: range.col_start as usize,
-            col_end: range.col_start as usize + cols - 1,
+            source: &store.sheets[usize_from_u32(range.sheet)],
+            sheet: usize_from_u32(range.sheet),
+            row: usize_from_u32(range.row_start),
+            col: usize_from_u32(range.col_start),
+            col_start: usize_from_u32(range.col_start),
+            col_end: usize_from_u32(range.col_start) + cols - 1,
         }
     }
 
@@ -406,7 +407,7 @@ fn series_sum(values: &FuncAccumulator) -> FormulaResult<f64> {
             Value::Error(error) => return Err(error),
             Value::Text(_) | Value::Bool(_) | Value::Blank => return Err(FormulaError::Value),
         };
-        let power = first_power + index as f64 * power_step;
+        let power = first_power + f64_from_usize(index) * power_step;
         // Each term is x^power as POWER gives it: 0^0 is #NUM!
         // (verified in Excel 16.0.20625).
         if x == 0.0 && power == 0.0 {
@@ -454,10 +455,10 @@ fn factorial(number: f64, double: bool) -> FormulaResult<f64> {
         return Err(FormulaError::Num);
     }
     let step = if double { 2 } else { 1 };
-    let mut factor = number.trunc() as usize;
+    let mut factor = usize_saturating_from_f64(number.trunc());
     let mut result = 1.0;
     while factor > 1 {
-        result *= factor as f64;
+        result *= f64_from_usize(factor);
         factor -= step;
     }
     Ok(result)
@@ -471,8 +472,8 @@ fn combinations(total: f64, picked: f64) -> FormulaResult<f64> {
     }
     let chosen = picked.min(total - picked);
     let mut result = 1.0;
-    for step in 1..=chosen as usize {
-        result *= (total - chosen + step as f64) / step as f64;
+    for step in 1..=usize_saturating_from_f64(chosen) {
+        result *= (total - chosen + f64_from_usize(step)) / f64_from_usize(step);
         if !result.is_finite() {
             return Err(FormulaError::Num);
         }
@@ -485,8 +486,8 @@ fn permutations(total: f64, chosen: f64) -> FormulaResult<f64> {
         return Err(FormulaError::Num);
     }
     let mut result = 1.0;
-    for step in 0..chosen as usize {
-        result *= total - step as f64;
+    for step in 0..usize_saturating_from_f64(chosen) {
+        result *= total - f64_from_usize(step);
         if !result.is_finite() {
             return Err(FormulaError::Num);
         }

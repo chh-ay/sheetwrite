@@ -3,6 +3,7 @@
 
 use super::*;
 use crate::cells::StyledCell;
+use crate::convert::u64_from_usize;
 
 pub(crate) const BLOCK_OK: u32 = 0;
 pub(crate) const BLOCK_INVALID: u32 = 1;
@@ -29,8 +30,8 @@ fn packed_literal(kind: u8, number: f64, string_id: impl FnOnce() -> u32) -> (u8
 #[cold]
 #[inline(never)]
 fn packed_error(number: f64) -> (u8, u64) {
-    (0..FormulaError::COUNT as u64)
-        .find(|&slot| slot as f64 == number)
+    (0..u64_from_usize(FormulaError::COUNT))
+        .find(|&slot| f64_nearest_from_u64(slot) == number)
         .map_or((KIND_EMPTY, 0), |slot| (KIND_ERROR, slot))
 }
 
@@ -60,7 +61,7 @@ impl SparseLiteralBlock<'_> {
     fn column_entries(&self) -> Option<SparseColumns> {
         let (rows, cols) = self.dimensions;
         let cells = rows * cols;
-        let words = cells.div_ceil(u64::BITS as usize);
+        let words = cells.div_ceil(usize_from_u32(u64::BITS));
         let bitset = words <= self.offsets.len();
         let mut starts = vec![0u32; cols + 1];
         // Two loops, so the bitset loop indexes a bitset of known length. A
@@ -69,12 +70,12 @@ impl SparseLiteralBlock<'_> {
         if bitset {
             let mut seen = vec![0u64; words];
             for &offset in self.offsets {
-                let offset_index = offset as usize;
+                let offset_index = usize_from_u32(offset);
                 if offset_index >= cells {
                     return None;
                 }
-                let word = &mut seen[offset_index / u64::BITS as usize];
-                let bit = 1u64 << (offset_index % u64::BITS as usize);
+                let word = &mut seen[offset_index / usize_from_u32(u64::BITS)];
+                let bit = 1u64 << (offset_index % usize_from_u32(u64::BITS));
                 if *word & bit != 0 {
                     return None;
                 }
@@ -83,7 +84,7 @@ impl SparseLiteralBlock<'_> {
             }
         } else {
             for &offset in self.offsets {
-                let offset_index = offset as usize;
+                let offset_index = usize_from_u32(offset);
                 if offset_index >= cells {
                     return None;
                 }
@@ -95,8 +96,8 @@ impl SparseLiteralBlock<'_> {
         }
         let mut entries = vec![0u32; self.offsets.len()];
         for (index, &offset) in self.offsets.iter().enumerate() {
-            let col = offset as usize % cols;
-            entries[starts[col] as usize] = index as u32;
+            let col = usize_from_u32(offset) % cols;
+            entries[usize_from_u32(starts[col])] = u32_from_usize(index);
             starts[col] += 1;
         }
         starts.rotate_right(1);
@@ -111,9 +112,9 @@ impl SparseLiteralBlock<'_> {
         columns.starts.windows(2).all(|bounds| {
             column_offsets.clear();
             column_offsets.extend(
-                columns.entries[bounds[0] as usize..bounds[1] as usize]
+                columns.entries[usize_from_u32(bounds[0])..usize_from_u32(bounds[1])]
                     .iter()
-                    .map(|&index| self.offsets[index as usize]),
+                    .map(|&index| self.offsets[usize_from_u32(index)]),
             );
             column_offsets.sort_unstable();
             column_offsets.windows(2).all(|pair| pair[0] != pair[1])
@@ -125,7 +126,7 @@ impl SparseLiteralBlock<'_> {
             self.string_ids[index]
         });
         (
-            self.start.0 + self.offsets[index] as usize / self.dimensions.1,
+            self.start.0 + usize_from_u32(self.offsets[index]) / self.dimensions.1,
             kind,
             payload,
             self.styles[index],
@@ -160,7 +161,7 @@ impl<'a> BlockText<'a> {
     /// Whether the offsets run from 0 to the end of the buffer, ascending.
     fn offsets_fit(self) -> bool {
         self.offsets.first() == Some(&0)
-            && self.offsets.last() == Some(&(self.buf.len() as u32))
+            && self.offsets.last() == Some(&(u32_from_usize(self.buf.len())))
             && self.offsets.windows(2).all(|bounds| bounds[0] <= bounds[1])
     }
 
@@ -190,14 +191,14 @@ impl<'a> BlockStrings<'a> {
             && self
                 .bounds
                 .iter()
-                .all(|&bound| self.text.is_char_boundary(bound as usize))
+                .all(|&bound| self.text.is_char_boundary(usize_from_u32(bound)))
     }
 
     /// Each string, in entry order. The bounds were checked.
     fn slices(self) -> impl Iterator<Item = &'a str> {
         self.bounds
             .windows(2)
-            .map(move |bounds| &self.text[bounds[0] as usize..bounds[1] as usize])
+            .map(move |bounds| &self.text[usize_from_u32(bounds[0])..usize_from_u32(bounds[1])])
     }
 }
 
@@ -269,12 +270,12 @@ fn block_fits(
             .checked_add(rows)
             .is_some_and(|end| end <= sheet.cells.row_count())
         && u32::try_from(start_row).is_ok()
-        && rows - 1 <= u32::MAX as usize - start_row
+        && rows - 1 <= usize_from_u32(u32::MAX) - start_row
         && start_col
             .checked_add(cols)
             .is_some_and(|end| end <= sheet.cells.n_cols())
         && u32::try_from(start_col).is_ok()
-        && cols - 1 <= u32::MAX as usize - start_col
+        && cols - 1 <= usize_from_u32(u32::MAX) - start_col
 }
 
 /// Flat input arrays of one sparse block write, as documented on
@@ -314,7 +315,7 @@ impl SparseBlock<'_> {
 
     /// The sheet cell of the block cell at `offset`, row-major.
     const fn cell(&self, offset: u32) -> (usize, usize) {
-        let index = offset as usize;
+        let index = usize_from_u32(offset);
         (
             self.start_row + index / self.cols,
             self.start_col + index % self.cols,
@@ -328,7 +329,7 @@ impl SparseBlock<'_> {
         let mut cells = Vec::with_capacity(self.offsets.len());
         let mut offsets = FxHashSet::with_capacity_and_hasher(self.offsets.len(), FxBuildHasher);
         for &offset in self.offsets {
-            if offset as usize >= cell_count || !offsets.insert(offset) {
+            if usize_from_u32(offset) >= cell_count || !offsets.insert(offset) {
                 return None;
             }
             cells.push(self.cell(offset));
@@ -370,7 +371,7 @@ impl PackedBlock<'_> {
     fn cell_key(&self, offset: u32) -> Option<CellKey> {
         let (row, col) = self
             .order
-            .coordinates(offset as usize, self.rows, self.cols);
+            .coordinates(usize_from_u32(offset), self.rows, self.cols);
         cell_key(self.start_row + row, self.start_col + col)
     }
 }
@@ -387,7 +388,7 @@ struct PackedSources {
 /// The source kind of each cell of a packed block, as [`PackedSources`]
 /// keeps it; `None` when an offset lies outside the block or repeats.
 fn packed_source_kinds(sources: BlockSources<'_>, cell_count: usize) -> Option<Vec<u8>> {
-    sources.distinct_offsets(|offset| (offset as usize) < cell_count)?;
+    sources.distinct_offsets(|offset| (usize_from_u32(offset)) < cell_count)?;
     // A block without formulas or references, such as a columnar import,
     // needs no per-cell source kinds; reads treat a missing entry as a
     // literal.
@@ -396,10 +397,10 @@ fn packed_source_kinds(sources: BlockSources<'_>, cell_count: usize) -> Option<V
     }
     let mut kinds = vec![0u8; cell_count];
     for &offset in sources.formula_offsets {
-        kinds[offset as usize] = 1;
+        kinds[usize_from_u32(offset)] = 1;
     }
     for &offset in sources.reference_offsets {
-        kinds[offset as usize] = 2;
+        kinds[usize_from_u32(offset)] = 2;
     }
     Some(kinds)
 }
@@ -724,7 +725,7 @@ impl CellStore {
             let key = cell_key(row, col)?;
             prepared.insert(
                 offset,
-                self.parse_formula_entry(source, block.sheet as u32, key.0, key.1),
+                self.parse_formula_entry(source, u32_from_usize(block.sheet), key.0, key.1),
             );
         }
         for (offset, target) in sources.references() {
@@ -781,10 +782,10 @@ impl CellStore {
     /// The entry of a reference to `target`, or `None` when its sheet was
     /// deleted or the cell lies past that sheet's edge.
     pub(super) fn reference_entry(&self, target: AbsCellKey) -> Option<FormulaEntry> {
-        let live = self.sheet_alive.get(target.sheet as usize) == Some(&true)
-            && self.sheets[target.sheet as usize]
+        let live = self.sheet_alive.get(usize_from_u32(target.sheet)) == Some(&true)
+            && self.sheets[usize_from_u32(target.sheet)]
                 .cells
-                .contains_cell(target.row as usize, target.col as usize);
+                .contains_cell(usize_from_u32(target.row), usize_from_u32(target.col));
         live.then(|| FormulaEntry::reference(target))
     }
 
@@ -944,7 +945,7 @@ impl CellStore {
             let key = block.cell_key(offset)?;
             entries.insert(
                 key,
-                self.parse_formula_entry(source, block.sheet as u32, key.0, key.1),
+                self.parse_formula_entry(source, u32_from_usize(block.sheet), key.0, key.1),
             );
         }
         for (offset, target) in sources.references() {
@@ -971,7 +972,7 @@ impl CellStore {
     ) {
         let sheet_data = &mut self.sheets[sheet];
         for (col, bounds) in columns.starts.windows(2).enumerate() {
-            let column = &columns.entries[bounds[0] as usize..bounds[1] as usize];
+            let column = &columns.entries[usize_from_u32(bounds[0])..usize_from_u32(bounds[1])];
             sheet_data.cells.write_column_cells(
                 block.start.1 + col,
                 column,
@@ -981,7 +982,7 @@ impl CellStore {
         }
         let keys = || {
             block.offsets.iter().filter_map(|&offset| {
-                let offset_index = offset as usize;
+                let offset_index = usize_from_u32(offset);
                 cell_key(
                     block.start.0 + offset_index / block.dimensions.1,
                     block.start.1 + offset_index % block.dimensions.1,
@@ -990,8 +991,9 @@ impl CellStore {
         };
         if !sheet_data.formulas.is_empty() {
             let cells = &sheet_data.cells;
-            for key in keys().filter(|&(row, col)| !cells.is_cell_dirty(row as usize, col as usize))
-            {
+            for key in keys().filter(|&(row, col)| {
+                !cells.is_cell_dirty(usize_from_u32(row), usize_from_u32(col))
+            }) {
                 self.graph.replace_entry(
                     &mut sheet_data.formulas,
                     &mut self.formula_slots,

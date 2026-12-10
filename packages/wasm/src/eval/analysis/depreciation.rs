@@ -6,6 +6,7 @@ use super::super::lift::ValueArgs;
 use super::arguments::{bool_arg, number_arg};
 use super::securities::{Basis, Date};
 use super::whole_steps;
+use crate::convert::f64_nearest_from_u64;
 use crate::types::{EvalResult, FormulaError, FormulaResult, Value};
 
 family_functions! {
@@ -143,7 +144,7 @@ impl Asset {
         let first_period = whole_start + 1.0;
 
         for step in 0..whole_steps(first_period, whole_end) {
-            let period = first_period + step as f64;
+            let period = first_period + f64_nearest_from_u64(step);
             let mut term = self.declining_balance(self.cost, period);
 
             if period == whole_start + 1.0 {
@@ -197,7 +198,7 @@ impl Asset {
         let mut total = 0.0;
 
         for step in 0..whole_steps(1.0, whole_periods) {
-            let period = 1.0 + step as f64;
+            let period = 1.0 + f64_nearest_from_u64(step);
             let mut term = if is_straight_line {
                 straight_line
             } else {
@@ -360,7 +361,7 @@ impl FrenchAsset {
 
         // Each step depreciates one year, counted from the second.
         for step in 0..whole_steps(1.0, period) {
-            let counted = 2.0 + step as f64;
+            let counted = 2.0 + f64_nearest_from_u64(step);
 
             let is_last_two_years = (life - counted - LAST_TWO_YEARS).abs() < LIFE_TOLERANCE;
             let declining = if is_last_two_years {

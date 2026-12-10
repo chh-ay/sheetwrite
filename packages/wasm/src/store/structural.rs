@@ -2,6 +2,7 @@
 //! cause in formulas, defined names and tables.
 
 use super::*;
+use crate::convert::i64_from_usize;
 
 #[wasm_bindgen]
 impl CellStore {
@@ -28,13 +29,17 @@ impl CellStore {
         {
             return false;
         }
-        self.rewrite_formula_rows(sheet as u32, clamped_at as u32, count as i64);
+        self.rewrite_formula_rows(
+            u32_from_usize(sheet),
+            u32_from_usize(clamped_at),
+            i64_from_usize(count),
+        );
         self.graph.invalidate();
         self.shift_pivots(
             sheet,
             pivot_output::ShiftAxis::Rows,
-            clamped_at as u32,
-            count as i64,
+            u32_from_usize(clamped_at),
+            i64_from_usize(count),
         );
         true
     }
@@ -59,13 +64,17 @@ impl CellStore {
         {
             return false;
         }
-        self.rewrite_formula_rows(sheet as u32, at as u32, -(clamped_count as i64));
+        self.rewrite_formula_rows(
+            u32_from_usize(sheet),
+            u32_from_usize(at),
+            -(i64_from_usize(clamped_count)),
+        );
         self.graph.invalidate();
         self.shift_pivots(
             sheet,
             pivot_output::ShiftAxis::Rows,
-            at as u32,
-            -(clamped_count as i64),
+            u32_from_usize(at),
+            -(i64_from_usize(clamped_count)),
         );
         true
     }
@@ -92,13 +101,17 @@ impl CellStore {
         {
             return false;
         }
-        self.rewrite_formula_cols(sheet as u32, clamped_at as u32, count as i64);
+        self.rewrite_formula_cols(
+            u32_from_usize(sheet),
+            u32_from_usize(clamped_at),
+            i64_from_usize(count),
+        );
         self.graph.invalidate();
         self.shift_pivots(
             sheet,
             pivot_output::ShiftAxis::Cols,
-            clamped_at as u32,
-            count as i64,
+            u32_from_usize(clamped_at),
+            i64_from_usize(count),
         );
         true
     }
@@ -123,13 +136,17 @@ impl CellStore {
         {
             return false;
         }
-        self.rewrite_formula_cols(sheet as u32, at as u32, -(clamped_count as i64));
+        self.rewrite_formula_cols(
+            u32_from_usize(sheet),
+            u32_from_usize(at),
+            -(i64_from_usize(clamped_count)),
+        );
         self.graph.invalidate();
         self.shift_pivots(
             sheet,
             pivot_output::ShiftAxis::Cols,
-            at as u32,
-            -(clamped_count as i64),
+            u32_from_usize(at),
+            -(i64_from_usize(clamped_count)),
         );
         true
     }
@@ -163,8 +180,8 @@ impl CellStore {
 impl CellStore {
     fn rewrite_formula_rows(&mut self, edited_sheet: u32, at: u32, delta: i64) {
         for (formula_sheet, sheet) in self.sheets.iter_mut().enumerate() {
-            if formula_sheet as u32 != edited_sheet {
-                let names = NameScope::new(&self.bindings, formula_sheet as u32);
+            if u32_from_usize(formula_sheet) != edited_sheet {
+                let names = NameScope::new(&self.bindings, u32_from_usize(formula_sheet));
                 sheet
                     .formulas
                     .rewrite_entries(&mut self.formula_slots, |entry| {
@@ -183,8 +200,8 @@ impl CellStore {
 
     fn rewrite_formula_cols(&mut self, edited_sheet: u32, at: u32, delta: i64) {
         for (formula_sheet, sheet) in self.sheets.iter_mut().enumerate() {
-            if formula_sheet as u32 != edited_sheet {
-                let names = NameScope::new(&self.bindings, formula_sheet as u32);
+            if u32_from_usize(formula_sheet) != edited_sheet {
+                let names = NameScope::new(&self.bindings, u32_from_usize(formula_sheet));
                 sheet
                     .formulas
                     .rewrite_entries(&mut self.formula_slots, |entry| {
@@ -211,7 +228,7 @@ impl CellStore {
         block: (u32, u32, u32),
     ) {
         for (formula_sheet, sheet) in self.sheets.iter_mut().enumerate() {
-            let names = NameScope::new(&self.bindings, formula_sheet as u32);
+            let names = NameScope::new(&self.bindings, u32_from_usize(formula_sheet));
             sheet
                 .formulas
                 .rewrite_entries(&mut self.formula_slots, |entry| {
@@ -242,7 +259,7 @@ impl CellStore {
                     table.columns.iter().map(|_| None).collect();
                 for mut column in std::mem::take(&mut table.columns) {
                     column.col = moved_index(column.col, from, count, to);
-                    let slot = column.col.saturating_sub(table.col_start) as usize;
+                    let slot = usize_from_u32(column.col.saturating_sub(table.col_start));
                     if let Some(empty) = placed.get_mut(slot) {
                         *empty = Some(column);
                     }
@@ -259,8 +276,8 @@ impl CellStore {
         } else {
             pivot_output::ShiftAxis::Rows
         };
-        self.shift_pivots(edited_sheet as usize, axis, from, -i64::from(count));
-        self.shift_pivots(edited_sheet as usize, axis, to, i64::from(count));
+        self.shift_pivots(usize_from_u32(edited_sheet), axis, from, -i64::from(count));
+        self.shift_pivots(usize_from_u32(edited_sheet), axis, to, i64::from(count));
 
         let mut changed = Vec::new();
         self.move_named_references(edited_sheet, columns, block, &mut changed);
@@ -272,7 +289,7 @@ impl CellStore {
     /// name of the workbook. The cells themselves move afterwards.
     pub(crate) fn move_cell_references(&mut self, edit: &CellMove) {
         for (formula_sheet, sheet) in self.sheets.iter_mut().enumerate() {
-            let names = NameScope::new(&self.bindings, formula_sheet as u32);
+            let names = NameScope::new(&self.bindings, u32_from_usize(formula_sheet));
             sheet
                 .formulas
                 .rewrite_entries(&mut self.formula_slots, |entry| {
@@ -293,13 +310,16 @@ impl CellStore {
                 .formulas
                 .iter(&self.formula_slots)
                 .filter_map(|(key, entry)| {
-                    (entry.is_reference() && entry.reference_target(sheet_index as u32).is_none())
-                        .then_some(key)
+                    (entry.is_reference()
+                        && entry
+                            .reference_target(u32_from_usize(sheet_index))
+                            .is_none())
+                    .then_some(key)
                 })
                 .collect();
             for key in invalid {
                 sheet.formulas.remove(key, &mut self.formula_slots);
-                let (row, col) = (key.0 as usize, key.1 as usize);
+                let (row, col) = (usize_from_u32(key.0), usize_from_u32(key.1));
                 if sheet.cells.contains_cell(row, col) {
                     let style = sheet.cells.style_at(sheet.cells.idx(row, col));
                     let _ = sheet.write_cell(row, col, SourceCell::new(KIND_EMPTY, 0, style), None);

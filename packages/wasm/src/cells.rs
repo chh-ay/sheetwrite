@@ -1,5 +1,6 @@
 //! Physical source cells, calculated slots, paging and borrowed read runs.
 
+use crate::convert::{u32_from_usize, usize_from_u32};
 use crate::derived::{decode_cell, encode_cell};
 use crate::graph::DirtyRect;
 use crate::memory::{StoreMemoryStats, DENSE_KINDS, DENSE_PAYLOADS, DENSE_STYLES};
@@ -159,7 +160,7 @@ pub(crate) enum DirtyRowWrite {
 pub(crate) const DEFAULT_MAX_PAGED_DIRTY_CELLS: usize = 1_000_000;
 
 /// The largest chunk a paged sheet accepts: the rows of a whole sheet.
-pub(crate) const MAX_PAGE_CHUNK_ROWS: usize = crate::calc::SHEET_ROWS as usize;
+pub(crate) const MAX_PAGE_CHUNK_ROWS: usize = usize_from_u32(crate::calc::SHEET_ROWS);
 
 /// The engine's ceiling on dense cells across a workbook, mirrored by
 /// `DEFAULT_SNAPSHOT_RESOURCE_LIMITS.maxDenseCells`. A host may set a lower
@@ -317,7 +318,7 @@ impl CellStorage {
         let remap_payload = |payload: &mut u64| {
             let id = payload_str_id(*payload);
             if id != NO_STRING {
-                *payload = encode_str_id(remap[id as usize]);
+                *payload = encode_str_id(remap[usize_from_u32(id)]);
             }
         };
         for payload in &mut self.payload {
@@ -471,7 +472,7 @@ impl CellStorage {
                 continue;
             }
             let (row, col) = self.coordinates(index);
-            coordinates.push((row as u32, col as u32));
+            coordinates.push((u32_from_usize(row), u32_from_usize(col)));
         }
         coordinates
     }
@@ -1189,7 +1190,7 @@ impl CellStorage {
             paged.write_column(
                 col,
                 entries.len(),
-                &|index| cell(entries[index] as usize),
+                &|index| cell(usize_from_u32(entries[index])),
                 dirty,
             );
             return;
@@ -1200,7 +1201,7 @@ impl CellStorage {
         let styles = &mut self.style[column];
         let has_calculated = self.dense_calculated_cells != 0;
         for &entry in entries {
-            let (row, kind, payload, style) = cell(entry as usize);
+            let (row, kind, payload, style) = cell(usize_from_u32(entry));
             if has_calculated && kinds[row] & CALCULATED != 0 {
                 self.dense_calculated_cells -= 1;
             }
@@ -1255,7 +1256,7 @@ impl CellStorage {
         let mut cached: Option<CellRun<'_>> = None;
 
         for (view_row, &row) in rows.iter().enumerate() {
-            let sheet_row = row as usize;
+            let sheet_row = usize_from_u32(row);
             if sheet_row >= self.row_count {
                 continue;
             }
@@ -1517,6 +1518,7 @@ mod lifecycle_tests {
 #[cfg(test)]
 mod local_paged_tests {
     use super::{CellStorage, SourceCell, KIND_EMPTY, KIND_FORMULA, KIND_NUMBER};
+    use crate::convert::u64_from_usize;
     use crate::tests::support::xorshift as next;
     use crate::types::CellKey;
 
@@ -1574,9 +1576,12 @@ mod local_paged_tests {
         let at = (next(seed, row_count), next(seed, n_cols));
         let revision = (next(seed, 2) == 0).then_some(7);
         let edit = match next(seed, 9) {
-            0..=2 => Edit::Number(next(seed, 1000) as u64, next(seed, 3) as u32),
-            3 => Edit::Style(next(seed, 3) as u32),
-            4 => Edit::Calculated(next(seed, 1000) as u64),
+            0..=2 => Edit::Number(
+                u64_from_usize(next(seed, 1000)),
+                crate::convert::u32_from_usize(next(seed, 3)),
+            ),
+            3 => Edit::Style(crate::convert::u32_from_usize(next(seed, 3))),
+            4 => Edit::Calculated(u64_from_usize(next(seed, 1000))),
             5 => Edit::InsertRows(1 + next(seed, 300)),
             6 if row_count > 1 => Edit::DeleteRows(1 + next(seed, row_count - 1)),
             7 => Edit::InsertCol,

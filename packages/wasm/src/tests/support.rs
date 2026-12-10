@@ -2,6 +2,7 @@
 //! crate that need loaded data.
 
 use super::*;
+use crate::convert::usize_from_u32;
 
 /// Loads numeric fixture data with the packed column writer.
 pub(crate) fn write_number_column(
@@ -62,7 +63,7 @@ pub(crate) const fn xorshift(seed: &mut u32, bound: usize) -> usize {
     *seed ^= *seed << left;
     *seed ^= *seed >> right;
     *seed ^= *seed << last;
-    *seed as usize % bound
+    usize_from_u32(*seed) % bound
 }
 
 /// What a cell shows: its text or error code, `TRUE` or `FALSE`, its number
@@ -248,12 +249,12 @@ pub(super) fn decode_window(mut view: WindowView) -> DecodedWindow {
         packed.len(),
         "the packed window total length"
     );
-    let rows = word(4) as usize;
-    let cols = word(5) as usize;
-    let cells = word(6) as usize;
-    let styles = word(7) as usize;
-    let cond_section = word(8) as usize;
-    let strings = word(9) as usize;
+    let rows = usize_from_u32(word(4));
+    let cols = usize_from_u32(word(5));
+    let cells = usize_from_u32(word(6));
+    let styles = usize_from_u32(word(7));
+    let cond_section = usize_from_u32(word(8));
+    let strings = usize_from_u32(word(9));
     assert_eq!(
         rows.checked_mul(cols),
         Some(cells),
@@ -310,7 +311,7 @@ fn rule_masks(section: &[u32], cells: usize) -> Vec<u64> {
     let Some((&count, rest)) = section.split_first() else {
         return Vec::new();
     };
-    let (active, masks) = rest.split_at(count as usize);
+    let (active, masks) = rest.split_at(usize_from_u32(count));
     let words = active.len().div_ceil(32);
     assert_eq!(masks.len(), cells * words, "mask words for every cell");
     masks

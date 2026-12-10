@@ -6,6 +6,7 @@
 //! values for that one lookup. When several formulas read one range, its
 //! search state lives in pass state, indexed by range group.
 
+use crate::convert::{f64_from_usize, i32_saturating_from_f64, u32_from_usize, usize_from_u32};
 use std::cell::OnceCell;
 use std::cmp::Ordering;
 
@@ -29,7 +30,7 @@ pub(super) fn integer_arg(value: &Value) -> Result<i32, FormulaError> {
     if number < f64::from(i32::MIN) || number > f64::from(i32::MAX) {
         return Err(FormulaError::Value);
     }
-    Ok(number as i32)
+    Ok(i32_saturating_from_f64(number))
 }
 
 /// An argument that selects one of a few modes, such as a match type. Only
@@ -39,7 +40,7 @@ pub(super) fn option_code(value: &Value) -> Result<i32, FormulaError> {
     if number.fract() != 0.0 || number < f64::from(i32::MIN) || number > f64::from(i32::MAX) {
         return Err(FormulaError::Value);
     }
-    Ok(number as i32)
+    Ok(i32_saturating_from_f64(number))
 }
 
 /// A 1-based position, truncated, as a 0-based index.
@@ -266,16 +267,17 @@ impl LookupStates {
             self.slots.shrink_to_fit();
         }
 
-        let slot = self.slots[key] as usize;
+        let slot = usize_from_u32(self.slots[key]);
         if self
             .states
             .get(slot)
-            .is_none_or(|(stored, _)| *stored as usize != key)
+            .is_none_or(|(stored, _)| usize_from_u32(*stored) != key)
         {
-            self.slots[key] = self.states.len() as u32;
-            self.states.push((key as u32, LookupRangeState::default()));
+            self.slots[key] = u32_from_usize(self.states.len());
+            self.states
+                .push((u32_from_usize(key), LookupRangeState::default()));
         }
-        let slot = self.slots[key] as usize;
+        let slot = usize_from_u32(self.slots[key]);
         &mut self.states[slot].1
     }
 
@@ -445,7 +447,7 @@ impl CellStore {
                 )
                 .map(|found| {
                     found.map_or(Value::Error(FormulaError::Na), |index| {
-                        Value::number((index + 1) as f64)
+                        Value::number(f64_from_usize(index + 1))
                     })
                 })
             }
@@ -474,7 +476,7 @@ impl CellStore {
                 )
                 .map(|found| {
                     found.map_or(Value::Error(FormulaError::Na), |index| {
-                        Value::number((index + 1) as f64)
+                        Value::number(f64_from_usize(index + 1))
                     })
                 })
             }
@@ -675,22 +677,22 @@ impl CellStore {
         range: CellRange,
         depth: usize,
     ) -> Result<Option<StorageRange>, FormulaError> {
-        let sheet = range.sheet as usize;
+        let sheet = usize_from_u32(range.sheet);
         let Some(data) = self.sheets.get(sheet) else {
             return Err(FormulaError::Ref);
         };
         if data.cells.row_count() == 0
             || data.cells.n_cols() == 0
-            || range.row_start as usize >= data.cells.row_count()
-            || range.col_start as usize >= data.cells.n_cols()
+            || usize_from_u32(range.row_start) >= data.cells.row_count()
+            || usize_from_u32(range.col_start) >= data.cells.n_cols()
         {
             return Err(FormulaError::Ref);
         }
 
-        let row_start = range.row_start as usize;
-        let col_start = range.col_start as usize;
-        let row_end = (range.row_end as usize).min(data.cells.row_count() - 1);
-        let col_end = (range.col_end as usize).min(data.cells.n_cols() - 1);
+        let row_start = usize_from_u32(range.row_start);
+        let col_start = usize_from_u32(range.col_start);
+        let row_end = (usize_from_u32(range.row_end)).min(data.cells.row_count() - 1);
+        let col_end = (usize_from_u32(range.col_end)).min(data.cells.n_cols() - 1);
         let rows = row_end - row_start + 1;
         let cols = col_end - col_start + 1;
         let total = EvalMatrix::validate_reference_shape(rows, cols)?;

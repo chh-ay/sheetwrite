@@ -1,6 +1,7 @@
 //! `Ast` back to formula text.
 
 use super::*;
+use crate::convert::usize_from_u32;
 
 /// The formula text of `ast`, with its `=`, written without workbook names
 /// ([`WrittenNames::NONE`]).
@@ -63,10 +64,11 @@ fn write_structured_ref(
 /// The written name of a 3-D endpoint: its own text while detached, else the
 /// workbook's current name for its sheet.
 fn span_endpoint_name<'a>(endpoint: &'a SheetSpanEndpoint, names: &'a [String]) -> Option<&'a str> {
-    endpoint
-        .name
-        .as_deref()
-        .or_else(|| names.get(endpoint.handle as usize).map(String::as_str))
+    endpoint.name.as_deref().or_else(|| {
+        names
+            .get(usize_from_u32(endpoint.handle))
+            .map(String::as_str)
+    })
 }
 
 /// What bound references write: the current name of each sheet handle, the
@@ -222,7 +224,7 @@ fn write_bound_sheet(
     names: &WrittenNames<'_>,
     out: &mut String,
 ) -> bool {
-    let Some(name) = names.sheets.get(handle as usize) else {
+    let Some(name) = names.sheets.get(usize_from_u32(handle)) else {
         out.push_str("#REF!");
         return false;
     };
@@ -312,7 +314,7 @@ fn write_array_literal(array: &ArrayLiteral, out: &mut String) {
     out.push('{');
     for (index, value) in values.iter().enumerate() {
         if index > 0 {
-            out.push(if index % *cols as usize == 0 {
+            out.push(if index % usize_from_u32(*cols) == 0 {
                 ';'
             } else {
                 ','

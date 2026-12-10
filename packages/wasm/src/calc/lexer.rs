@@ -1,6 +1,7 @@
 //! Tokens of formula text.
 
 use super::*;
+use crate::convert::f64_nearest_from_u64;
 
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) enum Tok<'a> {
@@ -65,7 +66,7 @@ fn quoted_token(
 
         value.push_str(&source[segment..*index]);
         if bytes.get(*index + 1) == Some(&quote) {
-            value.push(quote as char);
+            value.push(char::from(quote));
             *index += 2;
             segment = *index;
         } else {
@@ -160,7 +161,7 @@ fn number_token(source: &str, index: &mut usize) -> Result<f64, String> {
         let integer = number
             .bytes()
             .fold(0u64, |value, digit| value * 10 + u64::from(digit - b'0'));
-        return Ok(integer as f64);
+        return Ok(f64_nearest_from_u64(integer));
     }
     number
         .parse::<f64>()
@@ -179,7 +180,7 @@ const EXACT_INTEGER_DIGITS: usize = 15;
 /// table reference token, which `structured_token` reads whole.
 const fn punctuation_token(byte: u8) -> Option<Tok<'static>> {
     Some(match byte {
-        b'+' | b'-' | b'*' | b'/' | b'^' | b'&' | b'%' | b'@' => Tok::Op(byte as char),
+        b'+' | b'-' | b'*' | b'/' | b'^' | b'&' | b'%' | b'@' => Tok::Op((byte) as char),
         b'(' => Tok::LParen,
         b')' => Tok::RParen,
         b',' => Tok::Comma,

@@ -11,6 +11,7 @@ use super::super::{EvalAt, EvalPass};
 use super::arguments::number_arg;
 use super::descriptive;
 use crate::calc::{Ast, Func};
+use crate::convert::{f64_from_usize, usize_from_u32};
 use crate::store::names::NameScope;
 use crate::store::CellStore;
 use crate::types::{EvalResult, FormulaError, FormulaResult, Value, MAX_FUNCTION_ARGS};
@@ -313,7 +314,7 @@ fn validate_mode_resources(cells: usize) -> Result<(), FormulaError> {
 }
 
 fn validate_frequency_resources(data_cells: usize, bin_cells: usize) -> Result<(), FormulaError> {
-    let comparisons = (bin_cells.max(1).ilog2() as usize + 1)
+    let comparisons = (usize_from_u32(bin_cells.max(1).ilog2()) + 1)
         .checked_mul(data_cells + bin_cells)
         .ok_or(FormulaError::Num)?;
     if comparisons > SPILL_MAX_RECOMPUTE_CELLS {
@@ -394,7 +395,7 @@ pub(crate) fn evaluate_array(
             y_matrix.rows,
             y_matrix.cols,
             (1..=y_matrix.values.len())
-                .map(|index| Value::number(index as f64))
+                .map(|index| Value::number(f64_from_usize(index)))
                 .collect(),
         )
     };
@@ -740,7 +741,7 @@ impl CenteredData {
                 column.push(strict_number(&x_matrix.values[index])?);
             }
         }
-        let count = responses.len() as f64;
+        let count = f64_from_usize(responses.len());
         let mean_of = |values: &[f64]| {
             if options.has_intercept {
                 values.iter().sum::<f64>() / count
@@ -796,7 +797,7 @@ impl CenteredData {
         let variance = if degrees == 0 {
             0.0
         } else {
-            residual_ss / degrees as f64
+            residual_ss / f64_from_usize(degrees)
         };
         let inverse_columns = factor.inverse_columns();
         let mut errors = vec![0.0; coefficients.len()];
@@ -820,7 +821,7 @@ impl CenteredData {
                     projection * projection
                 })
                 .sum();
-            Value::number((variance * (1.0 / count as f64 + mean_variance)).sqrt())
+            Value::number((variance * (1.0 / f64_from_usize(count) + mean_variance)).sqrt())
         } else {
             Value::Error(FormulaError::Na)
         };
@@ -871,7 +872,7 @@ impl QrFactor {
                 }
             }
             let norm = dot(&residual, &residual).sqrt();
-            if norm <= original_norm * f64::EPSILON * count as f64 * QR_DEPENDENCE_FACTOR
+            if norm <= original_norm * f64::EPSILON * f64_from_usize(count) * QR_DEPENDENCE_FACTOR
                 || norm == 0.0
             {
                 continue;
@@ -1008,7 +1009,7 @@ impl Fit {
             values[2 * cols + 1] = if statistics.degrees == 0 {
                 Value::Error(FormulaError::DivZero)
             } else {
-                Value::number((statistics.residual_ss / statistics.degrees as f64).sqrt())
+                Value::number((statistics.residual_ss / f64_from_usize(statistics.degrees)).sqrt())
             };
             values[3 * cols] =
                 if statistics.rank == 0 || statistics.residual_ss == 0.0 || statistics.degrees == 0
@@ -1017,11 +1018,11 @@ impl Fit {
                 } else {
                     Value::number(
                         explained
-                            / statistics.rank as f64
-                            / (statistics.residual_ss / statistics.degrees as f64),
+                            / f64_from_usize(statistics.rank)
+                            / (statistics.residual_ss / f64_from_usize(statistics.degrees)),
                     )
                 };
-            values[3 * cols + 1] = Value::number(statistics.degrees as f64);
+            values[3 * cols + 1] = Value::number(f64_from_usize(statistics.degrees));
             values[4 * cols] = Value::number(explained);
             values[4 * cols + 1] = Value::number(statistics.residual_ss);
         }

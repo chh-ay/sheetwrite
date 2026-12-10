@@ -1,6 +1,7 @@
 //! Financial function family dispatch.
 
 use crate::calc::Func;
+use crate::convert::{f64_nearest_from_i64, i64_saturating_from_f64};
 use crate::types::{EvalResult, FormulaError, FormulaResult, Value, MAX_FUNCTION_ARGS};
 
 use super::functions::{number_arg, require_arity, FuncAccumulator, FuncValue};
@@ -226,11 +227,14 @@ fn periodic_terms(rate: f64, periods: f64) -> FormulaResult<PeriodicTerms> {
         };
         (growth, (growth - 1.0) / rate)
     } else {
-        if periods.fract() != 0.0 || periods < i64::MIN as f64 || periods > i64::MAX as f64 {
+        if periods.fract() != 0.0
+            || periods < f64_nearest_from_i64(i64::MIN)
+            || periods > f64_nearest_from_i64(i64::MAX)
+        {
             return Err(FormulaError::Num);
         }
         let magnitude = base.abs().powf(periods);
-        let integer_periods = periods as i64;
+        let integer_periods = i64_saturating_from_f64(periods);
         let growth = if integer_periods & 1 == 0 {
             magnitude
         } else {

@@ -4,6 +4,7 @@
 //! touches only that cell, and nothing is copied until a caller asks for the
 //! whole range as an `EvalMatrix`.
 
+use crate::convert::{u32_from_usize, usize_from_u32};
 use std::rc::Rc;
 
 use crate::cells::{payload_num, payload_str_id, RawCells};
@@ -81,10 +82,10 @@ impl<'a> RangeView<'a> {
         range: CellRange,
         depth: usize,
     ) -> Result<Self, FormulaError> {
-        let sheet = range.sheet as usize;
+        let sheet = usize_from_u32(range.sheet);
         let data = store.sheets.get(sheet).ok_or(FormulaError::Ref)?;
-        let row_start = range.row_start as usize;
-        let col_start = range.col_start as usize;
+        let row_start = usize_from_u32(range.row_start);
+        let col_start = usize_from_u32(range.col_start);
         if data.cells.row_count() == 0
             || data.cells.n_cols() == 0
             || row_start >= data.cells.row_count()
@@ -93,8 +94,8 @@ impl<'a> RangeView<'a> {
             return Err(FormulaError::Ref);
         }
 
-        let row_end = (range.row_end as usize).min(data.cells.row_count() - 1);
-        let col_end = (range.col_end as usize).min(data.cells.n_cols() - 1);
+        let row_end = (usize_from_u32(range.row_end)).min(data.cells.row_count() - 1);
+        let col_end = (usize_from_u32(range.col_end)).min(data.cells.n_cols() - 1);
 
         Ok(Self {
             store,
@@ -360,7 +361,7 @@ impl<'a> RangeView<'a> {
         let literals =
             LiteralSources::new(self.data, self.depth).map(|sources| sources.sources.raw());
         for row in self.row_start..self.row_start + self.rows {
-            if hidden.skips(row as u32) {
+            if hidden.skips(u32_from_usize(row)) {
                 continue;
             }
 
@@ -553,7 +554,7 @@ impl BaseRows {
     fn base_row(&self, row: usize) -> usize {
         match &self.rows {
             RowSet::Span { start } => start + row,
-            RowSet::List(rows) => rows[row] as usize,
+            RowSet::List(rows) => usize_from_u32(rows[row]),
         }
     }
 
@@ -611,7 +612,7 @@ impl<'a> RowReader<'a> {
             return None;
         }
         let base = match self.list {
-            Some(list) => list[row] as usize,
+            Some(list) => usize_from_u32(list[row]),
             None => self.start + row,
         };
         self.values.get(base * self.cols + col)
@@ -620,7 +621,7 @@ impl<'a> RowReader<'a> {
     /// The values of output row `row`, which must be below the row count.
     pub(super) fn row(&self, row: usize) -> &'a [Value] {
         let base = match self.list {
-            Some(list) => list[row] as usize,
+            Some(list) => usize_from_u32(list[row]),
             None => self.start + row,
         };
         &self.values[base * self.cols..(base + 1) * self.cols]
@@ -696,7 +697,9 @@ impl ValueRows {
     #[must_use]
     pub(super) fn pick(self, picked: impl Iterator<Item = usize>) -> Self {
         let mut base = self.into_base();
-        let list: Vec<u32> = picked.map(|row| base.base_row(row) as u32).collect();
+        let list: Vec<u32> = picked
+            .map(|row| u32_from_usize(base.base_row(row)))
+            .collect();
         base.len = list.len();
         base.rows = RowSet::List(list);
         Self::Rows(base)

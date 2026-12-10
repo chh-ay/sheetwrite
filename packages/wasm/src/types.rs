@@ -57,7 +57,7 @@ pub(crate) const FORMULA_RECURSION_LIMIT: usize = 256;
 /// memory of the copy (24 MB per million cells on WASM), four whole columns at
 /// Excel's 1,048,576-row limit. Reductions and criteria functions that read
 /// ranges in place (`SUM`, `COUNTIFS`, ...) don't copy, so it doesn't apply.
-pub(crate) const RANGE_CELL_LIMIT: u64 = 4 * crate::calc::SHEET_ROWS as u64;
+pub(crate) const RANGE_CELL_LIMIT: u64 = 4 * (crate::calc::SHEET_ROWS) as u64;
 /// The most arguments one function call takes. Excel's specifications and
 /// limits give 255; Excel refuses a formula with more, and so does the
 /// parser.
@@ -75,7 +75,7 @@ pub(crate) struct AbsCellKey {
 impl AbsCellKey {
     pub(crate) const fn new(sheet: usize, row: u32, col: u32) -> Self {
         Self {
-            sheet: sheet as u32,
+            sheet: u32_from_usize(sheet),
             row,
             col,
         }
@@ -1383,7 +1383,7 @@ impl StringStorage {
             .iter()
             .zip(marks)
             .filter(|(_, marked)| **marked)
-            .map(|(span, _)| span.len as usize)
+            .map(|(span, _)| usize_from_u32(span.len))
             .sum::<usize>();
         let live_bytes = live_utf8 + live_count * size_of::<PoolSpan>();
 
@@ -1405,7 +1405,7 @@ impl StringStorage {
 
         for (id, &marked) in marks.iter().enumerate() {
             if marked {
-                remap[id] = replacement.intern(self.get(id as u32)?);
+                remap[id] = replacement.intern(self.get(u32_from_usize(id))?);
             }
         }
 

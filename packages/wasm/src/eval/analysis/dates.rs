@@ -1,6 +1,9 @@
 //! Extra calendar functions for the full engine.
 
-use crate::convert::{div_floor_nonnegative, rem_floor_nonnegative};
+use crate::convert::{
+    div_floor_nonnegative, f64_nearest_from_i64, i64_from_usize, i64_saturating_from_f64,
+    rem_floor_nonnegative,
+};
 
 use super::super::date::{date_parts, date_serial, iso_week_number, YearMonthDay};
 use super::super::functions::{require_arity, text_arg, FuncAccumulator};
@@ -41,7 +44,9 @@ const MONTHS_PER_YEAR: i64 = 12;
 const DAYS_COMMON_YEAR: i64 = 365;
 
 pub(crate) fn evaluate(function: Function, values: &FuncAccumulator) -> EvalResult {
-    calculate(function, values).map_or_else(Value::Error, |result| Value::number(result as f64))
+    calculate(function, values).map_or_else(Value::Error, |result| {
+        Value::number(f64_nearest_from_i64(result))
+    })
 }
 
 fn serial_value(value: &Value) -> FormulaResult<i64> {
@@ -54,10 +59,10 @@ fn serial_value(value: &Value) -> FormulaResult<i64> {
             number_from_value(value)?
         }
     };
-    if !number.is_finite() || !(0.0..=MAX_SERIAL as f64).contains(&number.trunc()) {
+    if !number.is_finite() || !(0.0..=f64_nearest_from_i64(MAX_SERIAL)).contains(&number.trunc()) {
         return Err(FormulaError::Num);
     }
-    Ok(number.trunc() as i64)
+    Ok(i64_saturating_from_f64(number.trunc()))
 }
 
 fn year_first_date(text: &str) -> Option<f64> {
@@ -167,7 +172,7 @@ fn holidays(values: &FuncAccumulator, weekend: &[bool; 7]) -> Result<Vec<i64>, F
 
 fn workday_count(start: i64, end: i64, weekend: &[bool; 7], holidays: &[i64]) -> i64 {
     let length = end - start + 1;
-    let per_week = weekend.iter().filter(|&&is_weekend| !is_weekend).count() as i64;
+    let per_week = i64_from_usize(weekend.iter().filter(|&&is_weekend| !is_weekend).count());
     let mut count = div_floor_nonnegative(length, DAYS_PER_WEEK) * per_week;
     for offset in 0..rem_floor_nonnegative(length, DAYS_PER_WEEK) {
         count += i64::from(!weekend[weekday(start + offset)]);
@@ -176,7 +181,7 @@ fn workday_count(start: i64, end: i64, weekend: &[bool; 7], holidays: &[i64]) ->
     // those inside the interval.
     let first = holidays.partition_point(|&holiday| holiday < start);
     let last = holidays.partition_point(|&holiday| holiday <= end);
-    count - (last - first) as i64
+    count - i64_from_usize(last - first)
 }
 
 fn workday_offset(
@@ -228,12 +233,12 @@ fn datedif(start: i64, end: i64, unit: &str) -> FormulaResult<i64> {
         year: start_year,
         month: start_month,
         day: start_day,
-    } = date_parts(start as f64).ok_or(FormulaError::Num)?;
+    } = date_parts(f64_nearest_from_i64(start)).ok_or(FormulaError::Num)?;
     let YearMonthDay {
         year: end_year,
         month: end_month,
         day: end_day,
-    } = date_parts(end as f64).ok_or(FormulaError::Num)?;
+    } = date_parts(f64_nearest_from_i64(end)).ok_or(FormulaError::Num)?;
     let months = (end_year - start_year) * MONTHS_PER_YEAR + end_month
         - start_month
         - i64::from(end_day < start_day);
@@ -246,8 +251,8 @@ fn datedif(start: i64, end: i64, unit: &str) -> FormulaResult<i64> {
             if end_day >= start_day {
                 return Ok(end_day - start_day);
             }
-            let previous_last = date_serial(end_year, end_month, 1)? as i64 - 1;
-            let previous_days = date_parts(previous_last as f64)
+            let previous_last = i64_saturating_from_f64(date_serial(end_year, end_month, 1)?) - 1;
+            let previous_days = date_parts(f64_nearest_from_i64(previous_last))
                 .ok_or(FormulaError::Num)?
                 .day;
             Ok(previous_days + end_day - start_day)
@@ -256,11 +261,11 @@ fn datedif(start: i64, end: i64, unit: &str) -> FormulaResult<i64> {
             let anniversary_year =
                 start_year + i64::from((end_month, end_day) < (start_month, start_day));
             let anniversary = if anniversary_year == 1899 {
-                date_serial(1900, end_month, end_day)? as i64
+                i64_saturating_from_f64(date_serial(1900, end_month, end_day)?)
                     - DAYS_COMMON_YEAR
                     - i64::from(end_month > 2)
             } else {
-                date_serial(anniversary_year, end_month, end_day)? as i64
+                i64_saturating_from_f64(date_serial(anniversary_year, end_month, end_day)?)
             };
             Ok(anniversary - start)
         }

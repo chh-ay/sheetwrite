@@ -6,7 +6,9 @@ use std::mem::MaybeUninit;
 
 use crate::calc::Func;
 use crate::cells::payload_num;
-use crate::convert::excel_integer;
+use crate::convert::{
+    excel_integer, f64_from_usize, f64_nearest_from_u64, u64_from_usize, usize_from_u32,
+};
 use crate::types::{
     EvalResult, FormulaError, Value, KIND_EMPTY, KIND_NUMBER, MAX_FUNCTION_ARGS, RANGE_CELL_LIMIT,
 };
@@ -176,7 +178,7 @@ impl FuncAccumulator {
             .arg_count
             .checked_sub(1)
             .and_then(|index| self.arg_metadata(index))
-            .map_or(0, |argument| argument.end as usize);
+            .map_or(0, |argument| usize_from_u32(argument.end));
         if cells != self.values.len().saturating_sub(start) {
             return Err(FormulaError::Value);
         }
@@ -207,13 +209,13 @@ impl FuncAccumulator {
         let start = index
             .checked_sub(1)
             .and_then(|previous| self.arg_metadata(previous))
-            .map_or(0, |previous| previous.end as usize);
-        Some(&self.values[start..argument.end as usize])
+            .map_or(0, |previous| usize_from_u32(previous.end));
+        Some(&self.values[start..usize_from_u32(argument.end)])
     }
 
     pub(super) fn arg_shape(&self, index: usize) -> Option<(usize, usize)> {
         self.arg_metadata(index)
-            .map(|argument| (argument.rows as usize, argument.cols as usize))
+            .map(|argument| (usize_from_u32(argument.rows), usize_from_u32(argument.cols)))
     }
 
     pub(super) fn arg_missing(&self, index: usize) -> bool {
@@ -230,7 +232,7 @@ impl FuncAccumulator {
             0
         } else if index <= self.arg_count {
             self.arg_metadata(index - 1)
-                .map_or(self.values.len(), |argument| argument.end as usize)
+                .map_or(self.values.len(), |argument| usize_from_u32(argument.end))
         } else {
             self.values.len()
         };
@@ -262,20 +264,20 @@ pub(super) fn apply_func_inline(func: Func, values: &FuncAccumulator) -> EvalRes
     match func {
         #[cfg(feature = "analysis")]
         Func::Analysis(id) => super::analysis::evaluate_scalar(id, values),
-        Func::Count => Value::number(count_numeric(values) as f64),
-        Func::CountA => Value::number(
+        Func::Count => Value::number(f64_nearest_from_u64(count_numeric(values))),
+        Func::CountA => Value::number(f64_from_usize(
             values
                 .entries()
                 .iter()
                 .filter(|entry| !matches!(entry.value, Value::Blank))
-                .count() as f64,
-        ),
+                .count(),
+        )),
         Func::Sum => aggregate_numbers(values).map_or_else(Value::Error, |s| Value::number(s.sum)),
         Func::Avg => aggregate_numbers(values).map_or_else(Value::Error, |s| {
             if s.count == 0 {
                 Value::Error(FormulaError::DivZero)
             } else {
-                Value::number(s.sum / s.count as f64)
+                Value::number(s.sum / f64_nearest_from_u64(s.count))
             }
         }),
         Func::Min => aggregate_numbers(values).map_or_else(Value::Error, |s| {
@@ -726,7 +728,9 @@ impl ReductionFold {
     /// The single result, with the accumulator path's checks.
     pub(super) fn finish(self) -> EvalResult {
         match self.kind {
-            ReductionKind::Count | ReductionKind::CountA => Value::number(self.count as f64),
+            ReductionKind::Count | ReductionKind::CountA => {
+                Value::number(f64_nearest_from_u64(self.count))
+            }
             // The accumulator path rejects a non-finite running sum for every
             // reduction, before it looks at the chosen op.
             _ if !self.sum.is_finite() => Value::Error(FormulaError::Num),
@@ -735,7 +739,7 @@ impl ReductionFold {
                 if self.count == 0 {
                     Value::Error(FormulaError::DivZero)
                 } else {
-                    Value::number(self.sum / self.count as f64)
+                    Value::number(self.sum / f64_nearest_from_u64(self.count))
                 }
             }
             ReductionKind::Minimum => Value::number(if self.count == 0 { 0.0 } else { self.min }),
@@ -745,11 +749,13 @@ impl ReductionFold {
 }
 
 fn count_numeric(values: &FuncAccumulator) -> u64 {
-    values
-        .entries()
-        .iter()
-        .filter(|entry| matches!(entry.value, Value::Number(value) if value.is_finite()))
-        .count() as u64
+    u64_from_usize(
+        values
+            .entries()
+            .iter()
+            .filter(|entry| matches!(entry.value, Value::Number(value) if value.is_finite()))
+            .count(),
+    )
 }
 
 pub(super) fn require_arity(

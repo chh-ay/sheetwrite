@@ -69,7 +69,7 @@ impl CellStore {
         self.sheet_names.push(String::new());
         self.sheet_alive.push(true);
         if let Some(order) = &mut self.sheet_order {
-            order.push(index as u32);
+            order.push(u32_from_usize(index));
         }
 
         Ok(index)
@@ -124,10 +124,10 @@ impl CellStore {
             }
 
             let mut changed = false;
-            let names = NameScope::new(&self.bindings, formula_sheet as u32);
+            let names = NameScope::new(&self.bindings, u32_from_usize(formula_sheet));
             data.formulas
                 .rewrite_entries(&mut self.formula_slots, |entry| {
-                    changed |= entry.rename_sheet(sheet as u32, name, names);
+                    changed |= entry.rename_sheet(u32_from_usize(sheet), name, names);
                 });
 
             if changed {
@@ -139,7 +139,7 @@ impl CellStore {
         self.sheet_lookup.retain(|_, handle| *handle != sheet);
         let old_name = std::mem::replace(&mut self.sheet_names[sheet], name.to_owned());
         self.sheet_lookup.insert(name_key, sheet);
-        self.rename_sheet_in_named_formulas(sheet as u32, &old_name, name);
+        self.rename_sheet_in_named_formulas(u32_from_usize(sheet), &old_name, name);
         for pending_sheet in self.bind_pending_sheet_formulas(id, name) {
             if !affected.contains(&pending_sheet) {
                 affected.push(pending_sheet);
@@ -167,10 +167,10 @@ impl CellStore {
             }
 
             let mut changed = false;
-            let names = NameScope::new(&self.bindings, formula_sheet as u32);
+            let names = NameScope::new(&self.bindings, u32_from_usize(formula_sheet));
             data.formulas
                 .rewrite_entries(&mut self.formula_slots, |entry| {
-                    changed |= entry.invalidate_sheet(sheet as u32, names);
+                    changed |= entry.invalidate_sheet(u32_from_usize(sheet), names);
                 });
 
             if changed {
@@ -181,24 +181,24 @@ impl CellStore {
 
         let mut changed_names = Vec::new();
         self.bindings.names.settled().retain(&mut |scope, spelling, definition| {
-            let removed = scope == Some(sheet as u32)
+            let removed = scope == Some(u32_from_usize(sheet))
                 || matches!(definition, names::DefinedName::Range(range) if range.sheet == sheet as u32);
             if removed {
                 changed_names.push(workbook_name_key(spelling));
             }
             !removed
         });
-        self.remove_sheet_from_named_formulas(sheet as u32, &mut changed_names);
+        self.remove_sheet_from_named_formulas(u32_from_usize(sheet), &mut changed_names);
         self.bindings
             .names
-            .forget_qualifying_sheet(sheet as u32, &mut changed_names);
+            .forget_qualifying_sheet(u32_from_usize(sheet), &mut changed_names);
 
         // The references to these tables are on the removed sheet, so the
         // walk above already made them `#REF!`.
         let tables_before = self.bindings.tables.len();
         self.bindings
             .tables
-            .retain_mut(|table| table.sheet != sheet as u32);
+            .retain_mut(|table| table.sheet != u32_from_usize(sheet));
         if self.bindings.tables.len() != tables_before {
             self.add_names_over_tables(&mut changed_names);
         }
@@ -214,7 +214,7 @@ impl CellStore {
         self.sheet_alive[sheet] = false;
         self.forget_pivot_sheet(sheet);
         if let Some(order) = &mut self.sheet_order {
-            order.retain(|&tab| tab != sheet as u32);
+            order.retain(|&tab| tab != u32_from_usize(sheet));
         }
         for span_sheet in self.refresh_sheet_spans() {
             if !affected.contains(&span_sheet) {
@@ -246,7 +246,7 @@ impl CellStore {
         let current = self.tab_order();
         let valid = order.len() == current.len()
             && order.iter().all(|&handle| {
-                let index = handle as usize;
+                let index = usize_from_u32(handle);
                 let fresh =
                     self.sheet_alive.get(index).copied().unwrap_or_default() && !seen[index];
                 if fresh {
@@ -321,7 +321,7 @@ impl CellStore {
         self.sheet_names.push(String::new());
         self.sheet_alive.push(true);
         if let Some(order) = &mut self.sheet_order {
-            order.push(index as u32);
+            order.push(u32_from_usize(index));
         }
         Ok(index)
     }
@@ -396,7 +396,7 @@ impl CellStore {
             let Some(location) = self.formula_slots.location(formula) else {
                 continue;
             };
-            let sheet = location.sheet as usize;
+            let sheet = usize_from_u32(location.sheet);
             let replacement = {
                 let Some(entry) = self.formula_slots.get_mut(formula) else {
                     continue;
@@ -410,7 +410,7 @@ impl CellStore {
                         &|name| {
                             ids.get(name)
                                 .or_else(|| lookup.get(&sheet_name_key(name)))
-                                .map(|&handle| handle as u32)
+                                .map(|&handle| u32_from_usize(handle))
                         },
                         &|span| place_span(span, &order),
                     )
@@ -439,7 +439,7 @@ impl CellStore {
         self.sheet_ids
             .get(name)
             .or_else(|| self.sheet_lookup.get(&sheet_name_key(name)))
-            .map(|&index| index as u32)
+            .map(|&index| u32_from_usize(index))
     }
 
     /// Binds the sheet references of a tree parsed outside a cell, such as a
@@ -460,8 +460,8 @@ impl CellStore {
         match &self.sheet_order {
             Some(order) => Cow::Borrowed(order.as_slice()),
             None => Cow::Owned(
-                (0..self.sheet_alive.len() as u32)
-                    .filter(|&handle| self.sheet_alive[handle as usize])
+                (0..u32_from_usize(self.sheet_alive.len()))
+                    .filter(|&handle| self.sheet_alive[usize_from_u32(handle)])
                     .collect(),
             ),
         }
@@ -493,7 +493,7 @@ impl CellStore {
                 let Some(mut entry) = data.formulas.get(key, &self.formula_slots).cloned() else {
                     continue;
                 };
-                let names = NameScope::new(&self.bindings, sheet as u32);
+                let names = NameScope::new(&self.bindings, u32_from_usize(sheet));
                 let refreshed = crate::eval::with_formula_origin(key, || {
                     entry.refresh_sheet_spans(&order, &self.sheet_names, names)
                 });

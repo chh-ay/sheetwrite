@@ -5,6 +5,7 @@
 //! sheet's calculated slots, so every output write and removal goes through
 //! [`CellStorage`]; this module decides which cells a spill may own.
 
+use crate::convert::{u32_from_usize, usize_from_u32};
 use rustc_hash::FxHashMap;
 
 #[cfg(any(target_arch = "wasm32", test))]
@@ -69,7 +70,8 @@ impl VacatedSpill {
     }
 
     const fn offset(range: SpillRange, cell: CellKey) -> usize {
-        (cell.0 - range.anchor.0) as usize * range.cols() + (cell.1 - range.anchor.1) as usize
+        usize_from_u32(cell.0 - range.anchor.0) * range.cols()
+            + usize_from_u32(cell.1 - range.anchor.1)
     }
 
     fn keep(&mut self, cell: CellKey, value: Option<(u8, u64)>) {
@@ -182,12 +184,12 @@ impl SpillRange {
     }
 
     const fn cols(self) -> usize {
-        (self.col_end - self.anchor.1) as usize + 1
+        usize_from_u32(self.col_end - self.anchor.1) + 1
     }
 
     /// Cells the range covers, its anchor included.
     pub(crate) const fn cells(self) -> usize {
-        ((self.row_end - self.anchor.0) as usize + 1) * self.cols()
+        (usize_from_u32(self.row_end - self.anchor.0) + 1) * self.cols()
     }
 }
 
@@ -236,7 +238,7 @@ impl OwnedRun {
     }
 
     const fn rows(self) -> usize {
-        (self.row_end - self.row_start) as usize + 1
+        usize_from_u32(self.row_end - self.row_start) + 1
     }
 }
 
@@ -387,7 +389,7 @@ impl OwnerRuns {
             }
             let cut_start = run.row_start.max(row_start);
             let cut_end = run.row_end.min(row_end);
-            self.owned_cells -= (cut_end - cut_start) as usize + 1;
+            self.owned_cells -= usize_from_u32(cut_end - cut_start) + 1;
             if run.row_start < row_start {
                 kept.push(OwnedRun {
                     row_end: row_start - 1,
@@ -605,11 +607,13 @@ impl SpillState {
 
         for col in c0..=c1 {
             for row in r0..=r1 {
-                if let Some((owner_row, owner_col)) = self.owner((row as u32, col as u32)) {
-                    if (owner_row as usize) < r0
-                        || (owner_row as usize) > r1
-                        || (owner_col as usize) < c0
-                        || (owner_col as usize) > c1
+                if let Some((owner_row, owner_col)) =
+                    self.owner((u32_from_usize(row), u32_from_usize(col)))
+                {
+                    if (usize_from_u32(owner_row)) < r0
+                        || (usize_from_u32(owner_row)) > r1
+                        || (usize_from_u32(owner_col)) < c0
+                        || (usize_from_u32(owner_col)) > c1
                     {
                         return false;
                     }
@@ -673,10 +677,12 @@ impl SpillState {
         };
 
         let mut remove = |cell: CellKey| {
-            if cell == anchor || !cells.contains_cell(cell.0 as usize, cell.1 as usize) {
+            if cell == anchor
+                || !cells.contains_cell(usize_from_u32(cell.0), usize_from_u32(cell.1))
+            {
                 return;
             }
-            let index = cells.idx(cell.0 as usize, cell.1 as usize);
+            let index = cells.idx(usize_from_u32(cell.0), usize_from_u32(cell.1));
             let value = if KEEP_VALUES {
                 cells.calculated_cell_at(index)
             } else {
@@ -795,7 +801,9 @@ impl SpillState {
         cells: &CellStorage,
         formulas: &SheetFormulas,
     ) -> Result<(), FormulaError> {
-        if range.row_end as usize >= cells.row_count() || range.col_end as usize >= cells.n_cols() {
+        if usize_from_u32(range.row_end) >= cells.row_count()
+            || usize_from_u32(range.col_end) >= cells.n_cols()
+        {
             return Err(FormulaError::Spill);
         }
 
@@ -817,11 +825,11 @@ impl SpillState {
                     continue;
                 }
 
-                if !cells.is_loaded(row as usize, col as usize) {
+                if !cells.is_loaded(usize_from_u32(row), usize_from_u32(col)) {
                     return Err(FormulaError::Loading);
                 }
 
-                let index = cells.idx(row as usize, col as usize);
+                let index = cells.idx(usize_from_u32(row), usize_from_u32(col));
                 if (owned && self.owner(cell).is_some())
                     || formulas.contains(cell)
                     || cells.source_kind_at(index) != KIND_EMPTY
@@ -841,10 +849,10 @@ impl SpillState {
             .get_or_insert_with(Box::default)
             .reserve_runs(range.anchor.1, range.col_end)
             && cells.reserve_derived(
-                range.anchor.0 as usize,
-                range.anchor.1 as usize,
-                range.row_end as usize,
-                range.col_end as usize,
+                usize_from_u32(range.anchor.0),
+                usize_from_u32(range.anchor.1),
+                usize_from_u32(range.row_end),
+                usize_from_u32(range.col_end),
             );
 
         if !reserved {
@@ -872,7 +880,7 @@ impl SpillState {
     ) -> Vec<CellKey> {
         let anchor = range.anchor;
         let cols = range.cols();
-        let rows = (range.row_end - anchor.0) as usize + 1;
+        let rows = usize_from_u32(range.row_end - anchor.0) + 1;
         let mut changed = Vec::with_capacity((rows * cols).saturating_sub(1));
 
         let owners = self.owners.get_or_insert_with(Box::default);
@@ -881,13 +889,16 @@ impl SpillState {
         }
         for row_offset in 0..rows {
             for col_offset in 0..cols {
-                let cell = (anchor.0 + row_offset as u32, anchor.1 + col_offset as u32);
+                let cell = (
+                    anchor.0 + u32_from_usize(row_offset),
+                    anchor.1 + u32_from_usize(col_offset),
+                );
                 if cell == anchor {
                     continue;
                 }
 
                 let (kind, payload) = value_at(row_offset * cols + col_offset);
-                let index = cells.idx(cell.0 as usize, cell.1 as usize);
+                let index = cells.idx(usize_from_u32(cell.0), usize_from_u32(cell.1));
                 cells.set_derived(index, kind, payload);
                 changed.push(cell);
             }
@@ -911,7 +922,7 @@ impl SpillState {
     ) -> Vec<CellKey> {
         let anchor = range.anchor;
         let cols = range.cols();
-        let rows = (range.row_end - anchor.0) as usize + 1;
+        let rows = usize_from_u32(range.row_end - anchor.0) + 1;
         let mut changed = Vec::new();
 
         let owners = self.owners.get_or_insert_with(Box::default);
@@ -921,13 +932,16 @@ impl SpillState {
         for row_offset in 0..rows {
             let previous = vacated.row(anchor, row_offset);
             for col_offset in 0..cols {
-                let cell = (anchor.0 + row_offset as u32, anchor.1 + col_offset as u32);
+                let cell = (
+                    anchor.0 + u32_from_usize(row_offset),
+                    anchor.1 + u32_from_usize(col_offset),
+                );
                 if cell == anchor {
                     continue;
                 }
 
                 let value = value_at(row_offset * cols + col_offset);
-                let index = cells.idx(cell.0 as usize, cell.1 as usize);
+                let index = cells.idx(usize_from_u32(cell.0), usize_from_u32(cell.1));
                 cells.set_derived(index, value.0, value.1);
                 // A calculated slot stores a value exactly as `calculated_slot`
                 // made it, so it compares with the kept one without a read back.
@@ -1081,6 +1095,7 @@ fn runs_mut(columns: &mut [ColumnRuns], col: u32) -> Option<&mut Vec<OwnedRun>> 
 
 #[cfg(test)]
 mod tests {
+    use crate::convert::usize_from_u32;
     use crate::store::CellStore;
     use crate::tests::support::evaluations;
 
@@ -1116,7 +1131,7 @@ mod tests {
         let sheet = store.add_sheet(5, 40);
         store.set_number(sheet, 0, 2, 3.0, 0);
         for row in 0..20 {
-            store.set_number(sheet, row, 4, (row + 1) as f64, 0);
+            store.set_number(sheet, row, 4, crate::convert::f64_from_usize(row + 1), 0);
         }
         // TAKE over a bounded range has a known largest shape, so every
         // anchor can spill in the same pass.
@@ -1179,7 +1194,7 @@ mod tests {
         let mut store = CellStore::new();
         let sheet = store.add_sheet(4, 8);
         for row in 0..6 {
-            store.set_number(sheet, row, 0, (row + 1) as f64, 0);
+            store.set_number(sheet, row, 0, crate::convert::f64_from_usize(row + 1), 0);
             store.set_bool(sheet, row, 1, row < 5, 0);
             store.set_formula(sheet, row, 3, &format!("=C{}*2", row + 1), 0);
         }
@@ -1227,7 +1242,9 @@ mod tests {
     /// every formula whose input changed.
     #[test]
     fn incremental_spill_changes_match_a_fresh_calculation() {
-        let mut values: Vec<f64> = (0..ORACLE_ROWS).map(|row| (row % 4) as f64).collect();
+        let mut values: Vec<f64> = (0..ORACLE_ROWS)
+            .map(|row| crate::convert::f64_from_usize(row % 4))
+            .collect();
         let mut kept: Vec<bool> = (0..ORACLE_ROWS).map(|row| row % 3 != 0).collect();
         let (mut store, sheet) = oracle_sheet(&values, &kept);
         let mut seed = 0x2545_f491_u32;
@@ -1235,7 +1252,7 @@ mod tests {
             seed ^= seed << 13;
             seed ^= seed >> 17;
             seed ^= seed << 5;
-            let row = seed as usize % ORACLE_ROWS;
+            let row = usize_from_u32(seed) % ORACLE_ROWS;
             if seed & 0x100 == 0 {
                 kept[row] = !kept[row];
                 store.set_bool(sheet, row, 1, kept[row], 0);

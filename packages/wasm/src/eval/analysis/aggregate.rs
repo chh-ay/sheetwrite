@@ -2,6 +2,7 @@
 //! hidden rows, and nested SUBTOTAL or AGGREGATE results, as its options say.
 
 use crate::calc::{Ast, Func};
+use crate::convert::{i64_saturating_from_f64, u32_from_usize, usize_from_u32};
 use crate::row_visibility::SkippedRows;
 use crate::store::CellStore;
 use crate::types::{EvalResult, FormulaError, Value};
@@ -107,7 +108,9 @@ impl Context<'_, '_> {
 
     fn code(&mut self, ast: Option<&Ast>, default: i64) -> Result<i64, FormulaError> {
         match ast {
-            Some(code_ast) => Ok(number_from_value(&self.scalar(code_ast))?.trunc() as i64),
+            Some(code_ast) => Ok(i64_saturating_from_f64(
+                number_from_value(&self.scalar(code_ast))?.trunc(),
+            )),
             None => Ok(default),
         }
     }
@@ -191,13 +194,13 @@ fn push_data(
     }
     let matrix = context.matrix(ast)?;
     let source =
-        range.and_then(|area| Some((area, context.store.sheets.get(area.sheet as usize)?)));
+        range.and_then(|area| Some((area, context.store.sheets.get(usize_from_u32(area.sheet))?)));
     values.reserve(matrix.values.len())?;
     let mut hidden = source.map(|(_, sheet)| options.skipped.hidden_rows(sheet));
     for (index, value) in matrix.values.iter().enumerate() {
         let is_skipped = source.is_some_and(|(range, sheet)| {
-            let row = range.row_start + (index / matrix.cols) as u32;
-            let col = range.col_start + (index % matrix.cols) as u32;
+            let row = range.row_start + u32_from_usize(index / matrix.cols);
+            let col = range.col_start + u32_from_usize(index % matrix.cols);
             hidden.as_mut().is_some_and(|rows| rows.skips(row))
                 || options
                     .skipped

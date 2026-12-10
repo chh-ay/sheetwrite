@@ -4,6 +4,7 @@ use super::criteria::{Criterion, IfExtreme, IfSum};
 use super::range_reader::RangeReader;
 use super::range_view::{LiteralColumn, LiteralColumns};
 use super::EvalPass;
+use crate::convert::{f64_nearest_from_u64, usize_from_u32};
 
 use crate::calc::CmpOp;
 use crate::cells::{payload_num, payload_str_id};
@@ -274,7 +275,7 @@ impl<'c> CellTest<'c> {
 }
 
 /// Rows per word of a match mask.
-const MASK_ROWS: usize = u64::BITS as usize;
+const MASK_ROWS: usize = usize_from_u32(u64::BITS);
 
 /// A text cell's answer to a criterion, kept by its string pool id.
 #[derive(Clone, Copy)]
@@ -360,7 +361,7 @@ impl CellStore {
 
         if matches!(fold, CriteriaFold::Count) {
             let count: u64 = mask.iter().map(|word| u64::from(word.count_ones())).sum();
-            return Value::number(count as f64);
+            return Value::number(f64_nearest_from_u64(count));
         }
 
         let mut sums = IfSum::new();
@@ -368,7 +369,7 @@ impl CellStore {
         for (word, &word_bits) in mask.iter().enumerate() {
             let mut bits = word_bits;
             while bits != 0 {
-                let row = word * MASK_ROWS + bits.trailing_zeros() as usize;
+                let row = word * MASK_ROWS + usize_from_u32(bits.trailing_zeros());
                 bits &= bits - 1;
 
                 let Some(LiteralColumn { kinds, payloads }) = values else {
@@ -408,6 +409,7 @@ fn column_rows<'a>(columns: &LiteralColumns<'a>, rows: usize) -> Option<LiteralC
 #[cfg(test)]
 mod tests {
     use super::KERNEL_CALLS;
+    use crate::convert::f64_from_usize;
 
     use crate::eval::range_reader::{CellResult, LITERAL_COLUMNS_OFF};
     use crate::store::CellStore;
@@ -457,10 +459,16 @@ mod tests {
         for row in 0..ROWS {
             for col in 0..5 {
                 match (row * 7 + col * 3) % 6 {
-                    0 => store.set_number(sheet, row, col, row as f64 - 4.5 + col as f64, 0),
+                    0 => store.set_number(
+                        sheet,
+                        row,
+                        col,
+                        f64_from_usize(row) - 4.5 + f64_from_usize(col),
+                        0,
+                    ),
                     1 => store.set_string(sheet, row, col, texts[(row + col) % texts.len()], 0),
                     2 => store.set_bool(sheet, row, col, (row + col) % 2 == 0, 0),
-                    3 => store.set_number(sheet, row, col, ((row * 3 + col) % 12) as f64, 0),
+                    3 => store.set_number(sheet, row, col, f64_from_usize((row * 3 + col) % 12), 0),
                     4 => {}
                     _ => store.set_number(sheet, row, col, 10.0, 0),
                 }
@@ -549,7 +557,7 @@ mod tests {
             let mut store = CellStore::new();
             let sheet = store.add_sheet(4, LONG);
             for row in 0..LONG {
-                store.set_number(sheet, row, 0, row as f64, 0);
+                store.set_number(sheet, row, 0, f64_from_usize(row), 0);
                 match row % 5 {
                     0 => store.set_string(sheet, row, 1, "abc", 0),
                     1 => store.set_string(sheet, row, 1, "b", 0),
@@ -558,7 +566,7 @@ mod tests {
                     _ => store.set_number(sheet, row, 1, 1.0, 0),
                 }
                 if row % 7 != 0 {
-                    store.set_number(sheet, row, 2, (row % 13) as f64 * 0.1, 0);
+                    store.set_number(sheet, row, 2, f64_from_usize(row % 13) * 0.1, 0);
                 }
             }
             for (index, source) in sources.iter().enumerate() {
@@ -613,8 +621,8 @@ mod tests {
                 store.add_sheet(4, 20)
             };
             for row in 0..10 {
-                store.set_number(sheet, row, 0, (row + 1) as f64, 0);
-                store.set_number(sheet, row, 1, (row + 1) as f64, 0);
+                store.set_number(sheet, row, 0, f64_from_usize(row + 1), 0);
+                store.set_number(sheet, row, 1, f64_from_usize(row + 1), 0);
             }
             store.set_number(sheet, 2, 0, f64::INFINITY, 0);
             store.set_number(sheet, 6, 0, f64::NEG_INFINITY, 0);

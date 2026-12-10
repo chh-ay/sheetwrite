@@ -3,7 +3,6 @@
 //! multi-column sort orders by.
 
 use super::*;
-use crate::convert::u32_from_usize;
 
 /// The value of a sort key cell, as Excel's sort compares it.
 #[derive(Debug, Eq, PartialEq)]
@@ -217,7 +216,7 @@ impl SortKeyBuilder {
     /// The index of the collation key of pool string `id`, collated on its
     /// first use.
     fn collate(&mut self, id: u32, text: &str) -> u32 {
-        let slot = id as usize;
+        let slot = usize_from_u32(id);
         if slot >= self.text_by_pool_id.len() {
             self.text_by_pool_id.resize(slot + 1, NOT_COLLATED);
         }
@@ -227,12 +226,12 @@ impl SortKeyBuilder {
             return known;
         }
 
-        let start = self.arena.len() as u32;
+        let start = u32_from_usize(self.arena.len());
         let has_hyphen = push_collation_key(text, &mut self.arena);
-        let index = self.texts.len() as u32;
+        let index = u32_from_usize(self.texts.len());
         self.texts.push(CollatedText {
             start,
-            end: self.arena.len() as u32,
+            end: u32_from_usize(self.arena.len()),
             has_hyphen,
         });
         self.text_by_pool_id[slot] = index;
@@ -243,7 +242,7 @@ impl SortKeyBuilder {
     /// order; equal keys get equal ranks. Rows then compare text by rank, so
     /// the row sort makes no byte comparison. The arena is dropped here.
     pub(crate) fn rank(mut self) -> SortKeys {
-        let mut order: Vec<u32> = (0..self.texts.len() as u32).collect();
+        let mut order: Vec<u32> = (0..u32_from_usize(self.texts.len())).collect();
         sort_indices_by(&mut order, &mut |a, b| self.collation_cmp(a, b));
 
         let mut ranks = vec![0u32; self.texts.len()];
@@ -252,7 +251,7 @@ impl SortKeyBuilder {
             if position > 0 && self.collation_cmp(order[position - 1], text) != Ordering::Equal {
                 rank += 1;
             }
-            ranks[text as usize] = rank;
+            ranks[usize_from_u32(text)] = rank;
         }
 
         for (class, value) in self.classes.iter().zip(self.values.iter_mut()) {
@@ -268,10 +267,10 @@ impl SortKeyBuilder {
     }
 
     fn collation_cmp(&self, a: u32, b: u32) -> Ordering {
-        let a_text = self.texts[a as usize];
-        let b_text = self.texts[b as usize];
-        let a_key = &self.arena[a_text.start as usize..a_text.end as usize];
-        let b_key = &self.arena[b_text.start as usize..b_text.end as usize];
+        let a_text = self.texts[usize_from_u32(a)];
+        let b_text = self.texts[usize_from_u32(b)];
+        let a_key = &self.arena[usize_from_u32(a_text.start)..usize_from_u32(a_text.end)];
+        let b_key = &self.arena[usize_from_u32(b_text.start)..usize_from_u32(b_text.end)];
         a_key
             .cmp(b_key)
             .then(a_text.has_hyphen.cmp(&b_text.has_hyphen))

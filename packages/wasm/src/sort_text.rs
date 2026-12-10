@@ -44,20 +44,20 @@ const fn ascii_ranks() -> [u8; ASCII_COUNT] {
 
     let mut digit = 0;
     while digit < 10 {
-        ranks[b'0' as usize + digit] = FIRST_DIGIT_RANK + digit as u8;
+        ranks[(b'0') as usize + digit] = FIRST_DIGIT_RANK + digit as u8;
         digit += 1;
     }
 
     let mut position = 0;
     while position < PUNCTUATION_ORDER.len() {
-        ranks[PUNCTUATION_ORDER[position] as usize] = FIRST_PUNCTUATION_RANK + position as u8;
+        ranks[(PUNCTUATION_ORDER[position]) as usize] = FIRST_PUNCTUATION_RANK + position as u8;
         position += 1;
     }
 
     let mut letter = 0;
-    while letter < LETTER_COUNT as usize {
-        ranks[b'a' as usize + letter] = FIRST_LETTER_RANK + letter as u8;
-        ranks[b'A' as usize + letter] = FIRST_LETTER_RANK + letter as u8;
+    while letter < (LETTER_COUNT) as usize {
+        ranks[(b'a') as usize + letter] = FIRST_LETTER_RANK + letter as u8;
+        ranks[(b'A') as usize + letter] = FIRST_LETTER_RANK + letter as u8;
         letter += 1;
     }
 

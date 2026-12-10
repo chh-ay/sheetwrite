@@ -1,4 +1,5 @@
 //! Bounded grouping and pivot aggregation for the full engine.
+use crate::convert::{f64_from_usize, i32_saturating_from_f64, u32_from_usize, usize_from_u32};
 use rustc_hash::FxHashMap;
 use std::cmp::Ordering;
 
@@ -155,7 +156,7 @@ impl Context<'_, '_> {
         if number.fract() != 0.0 || number < f64::from(i32::MIN) || number > f64::from(i32::MAX) {
             return Err(FormulaError::Value);
         }
-        Ok(number as i32)
+        Ok(i32_saturating_from_f64(number))
     }
 }
 
@@ -198,7 +199,7 @@ impl Axis {
         included: &[usize],
         total_depth: i32,
     ) -> Result<Self, FormulaError> {
-        if total_depth.unsigned_abs() > fields.cols as u32 {
+        if total_depth.unsigned_abs() > u32_from_usize(fields.cols) {
             return Err(FormulaError::Value);
         }
         let mut groups = vec![Group {
@@ -252,7 +253,7 @@ impl Axis {
                 parent = group;
             }
         }
-        let depth = total_depth.unsigned_abs() as usize;
+        let depth = usize_from_u32(total_depth.unsigned_abs());
         let order = (0..groups.len())
             .filter(|&index| {
                 let width = groups[index].fields.len();
@@ -294,14 +295,14 @@ impl Axis {
     ) -> Result<(), FormulaError> {
         let count = self.order.len();
         let comparisons = count
-            .checked_mul(count.max(1).ilog2() as usize)
+            .checked_mul(usize_from_u32(count.max(1).ilog2()))
             .and_then(|work| work.checked_mul(self.width.max(order.sort.len())))
             .and_then(|work| work.checked_mul(if order.hierarchy { self.width } else { 1 }))
             .ok_or(FormulaError::Num)?;
         context.charge(comparisons)?;
         for &code in order.sort {
-            if code.unsigned_abs() as usize > self.width {
-                let column = code.unsigned_abs() as usize - self.width - 1;
+            if usize_from_u32(code.unsigned_abs()) > self.width {
+                let column = usize_from_u32(code.unsigned_abs()) - self.width - 1;
                 for aggregate in aggregates {
                     compare_values(&aggregate[column], &aggregate[column])?;
                 }
@@ -363,15 +364,15 @@ impl Axis {
         for field in 0..common {
             let direction = sort
                 .iter()
-                .find(|code| code.unsigned_abs() as usize == field + 1)
+                .find(|code| usize_from_u32(code.unsigned_abs()) == field + 1)
                 .copied()
                 .unwrap_or(1);
             let order = compare_group_values(&left_fields[field], &right_fields[field]);
             if order != Ordering::Equal {
                 // Compare each sibling's full aggregate, not the value
                 // of whichever descendant the sort happens to visit.
-                if sort.len() == 1 && sort[0].unsigned_abs() as usize > self.width {
-                    let column = sort[0].unsigned_abs() as usize - self.width - 1;
+                if sort.len() == 1 && usize_from_u32(sort[0].unsigned_abs()) > self.width {
+                    let column = usize_from_u32(sort[0].unsigned_abs()) - self.width - 1;
                     let left_ancestor = self.ancestor(left_index, field + 1);
                     let right_ancestor = self.ancestor(right_index, field + 1);
                     // The sort values were checked for errors, so the comparison cannot fail.
@@ -413,7 +414,7 @@ impl Axis {
         let left_fields = &self.groups[left_index].fields;
         let right_fields = &self.groups[right_index].fields;
         for &code in sort {
-            let column = code.unsigned_abs() as usize - 1;
+            let column = usize_from_u32(code.unsigned_abs()) - 1;
             let (left_value, right_value) = if column < self.width {
                 (&left_fields[column], &right_fields[column])
             } else {
@@ -717,13 +718,14 @@ fn sort_codes(
     let mut codes = Vec::with_capacity(matrix.values.len());
     for value in &matrix.values {
         let number = number_from_value(value)?;
-        if number.fract() != 0.0 || number == 0.0 || number.abs() > (fields + values) as f64 {
+        if number.fract() != 0.0 || number == 0.0 || number.abs() > f64_from_usize(fields + values)
+        {
             return Err(FormulaError::Value);
         }
-        if matrix.values.len() > 1 && number.abs() > fields as f64 {
+        if matrix.values.len() > 1 && number.abs() > f64_from_usize(fields) {
             return Err(FormulaError::Value);
         }
-        codes.push(number as i32);
+        codes.push(i32_saturating_from_f64(number));
     }
     Ok(codes)
 }

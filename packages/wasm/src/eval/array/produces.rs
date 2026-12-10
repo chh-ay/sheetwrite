@@ -3,6 +3,7 @@
 //! every spill decision start from.
 
 use crate::calc::{Ast, Func, Shape};
+use crate::convert::{f64_nearest_from_i64, i64_saturating_from_f64};
 #[cfg(not(feature = "analysis"))]
 use crate::store::names::NameScope;
 
@@ -208,9 +209,11 @@ pub(crate) fn node_shape(ast: &Ast) -> Shape {
 pub(in crate::eval) fn static_integer(ast: Option<&Ast>) -> Option<i64> {
     match ast? {
         Ast::Num(value)
-            if value.is_finite() && *value >= i64::MIN as f64 && *value <= i64::MAX as f64 =>
+            if value.is_finite()
+                && *value >= f64_nearest_from_i64(i64::MIN)
+                && *value <= f64_nearest_from_i64(i64::MAX) =>
         {
-            Some(value.trunc() as i64)
+            Some(i64_saturating_from_f64(value.trunc()))
         }
         Ast::Neg(inner, _) => static_integer(Some(inner)).and_then(i64::checked_neg),
         Ast::Pos(inner, _) => static_integer(Some(inner)),

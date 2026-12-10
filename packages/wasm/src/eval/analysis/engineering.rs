@@ -1,6 +1,10 @@
 //! Engineering functions for number bases, bits, steps and the error
 //! function: `BIN2DEC`, `BITAND`, `DELTA`, `ERF` and their relatives.
 
+use crate::convert::{
+    f64_from_usize, f64_nearest_from_i64, f64_nearest_from_u64, i64_saturating_from_f64,
+    u64_saturating_from_f64, usize_saturating_from_f64,
+};
 use std::borrow::Cow;
 
 use super::super::functions::{require_arity, FuncAccumulator};
@@ -157,7 +161,7 @@ fn convert_between(
     };
 
     if is_decimal_target {
-        return Ok(Value::number(number as f64));
+        return Ok(Value::number(f64_nearest_from_i64(number)));
     }
 
     format_digits(number, target, places_argument(values)?).map(Value::text)
@@ -179,11 +183,11 @@ fn digits_argument(values: &FuncAccumulator) -> Result<String, FormulaError> {
 fn decimal_argument(values: &FuncAccumulator) -> Result<i64, FormulaError> {
     let number = number_arg(values, 0, None)?.trunc();
 
-    if number.abs() > HEXADECIMAL.modulus() as f64 {
+    if number.abs() > f64_nearest_from_i64(HEXADECIMAL.modulus()) {
         return Err(FormulaError::Num);
     }
 
-    Ok(number as i64)
+    Ok(i64_saturating_from_f64(number))
 }
 
 /// The optional `places` argument, truncated. Missing means no padding.
@@ -194,11 +198,11 @@ fn places_argument(values: &FuncAccumulator) -> Result<Option<usize>, FormulaErr
 
     let places = number_arg(values, 1, None)?.trunc();
 
-    if !(1.0..=MAX_DIGITS as f64).contains(&places) {
+    if !(1.0..=f64_from_usize(MAX_DIGITS)).contains(&places) {
         return Err(FormulaError::Num);
     }
 
-    Ok(Some(places as usize))
+    Ok(Some(usize_saturating_from_f64(places)))
 }
 
 /// Reads up to 10 digits of `radix`. Ten digits with the highest bit set are
@@ -269,7 +273,7 @@ fn bit_argument(values: &FuncAccumulator, index: usize) -> Result<u64, FormulaEr
         return Err(FormulaError::Num);
     }
 
-    Ok(number as u64)
+    Ok(u64_saturating_from_f64(number))
 }
 
 /// `BITAND`, `BITOR` and `BITXOR`.
@@ -286,13 +290,13 @@ fn bitwise(function: Function, values: &FuncAccumulator) -> FormulaResult<f64> {
         left ^ right
     };
 
-    Ok(result as f64)
+    Ok(f64_nearest_from_u64(result))
 }
 
 /// `BITLSHIFT` and `BITRSHIFT`. A negative shift moves the other way.
 fn bit_shift(is_left: bool, values: &FuncAccumulator) -> FormulaResult<f64> {
     require_arity(values, 2, 2)?;
-    let number = bit_argument(values, 0)? as f64;
+    let number = f64_nearest_from_u64(bit_argument(values, 0)?);
     let shift = number_arg(values, 1, None)?.trunc();
 
     if shift.abs() > MAX_SHIFT {

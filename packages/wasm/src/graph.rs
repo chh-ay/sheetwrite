@@ -4,6 +4,7 @@
 //! [`FormulaGraph`] owns the workbook dependency index and keeps it in step
 //! with entry replacements, dropping it for rewrites it cannot patch.
 
+use crate::convert::{u32_from_usize, usize_from_u32};
 use crate::eval::{build_dep_index, DepIndex, FormulaOriginGuard};
 use crate::formula_slots::{FormulaId, FormulaStore};
 use crate::memory::{
@@ -54,8 +55,8 @@ impl DirtyRect {
         Some(Self {
             row_start: row_start.try_into().ok()?,
             col_start: col_start.try_into().ok()?,
-            row_end: row_end.min(u32::MAX as usize) as u32,
-            col_end: col_end.min(u32::MAX as usize) as u32,
+            row_end: u32_from_usize(row_end.min(u32::MAX as usize)),
+            col_end: u32_from_usize(col_end.min(u32::MAX as usize)),
         })
     }
 
@@ -251,7 +252,7 @@ impl Default for DirtyState {
 // index in eval/dependency.rs uses the same bands, so its patches are as local.
 pub(crate) const FORMULA_INDEX_PAGE_ROWS: u32 = 256;
 const FORMULA_INDEX_INITIAL_CAPACITY: usize = 1;
-const FULL_PAGE_CELLS: usize = FORMULA_INDEX_PAGE_ROWS as usize;
+const FULL_PAGE_CELLS: usize = usize_from_u32(FORMULA_INDEX_PAGE_ROWS);
 
 struct FormulaPage {
     band: u32,
@@ -272,7 +273,7 @@ pub(crate) fn offset_or_search<T>(
     offset: u32,
     key_of: impl Fn(&T) -> u32,
 ) -> Option<usize> {
-    let position = offset as usize;
+    let position = usize_from_u32(offset);
     if items.get(position).is_some_and(|item| key_of(item) == key) {
         return Some(position);
     }
@@ -791,7 +792,10 @@ impl SheetFormulas {
                 // moved-out ones.
                 let moved = relocate((row, column.col), entry);
                 if let Some(key) = moved.filter(|&key| self.index_id(key, id)) {
-                    slots.relocate(id, AbsCellKey::from_local(previous.sheet as usize, key));
+                    slots.relocate(
+                        id,
+                        AbsCellKey::from_local(usize_from_u32(previous.sheet), key),
+                    );
                     slots.refresh_flags(id);
                     self.volatile_count += usize::from(slots.is_volatile(id));
                     self.subtotal_count += usize::from(slots.is_subtotal(id));
@@ -1022,10 +1026,10 @@ impl SheetFormulas {
                 let mut ranges = Vec::with_capacity(count);
                 for _ in 0..count {
                     let rect = DirtyRect::new(
-                        input.u32()? as usize,
-                        input.u32()? as usize,
-                        input.u32()? as usize,
-                        input.u32()? as usize,
+                        usize_from_u32(input.u32()?),
+                        usize_from_u32(input.u32()?),
+                        usize_from_u32(input.u32()?),
+                        usize_from_u32(input.u32()?),
                     )
                     .ok_or("invalid dirty rectangle")?;
                     ranges.push(rect);
@@ -1082,7 +1086,7 @@ impl FormulaGraph {
     ) {
         let stores_formula = entry.is_some();
         let Replacement { previous, changed } =
-            formulas.replace(at.local(), entry, at.sheet as usize, slots);
+            formulas.replace(at.local(), entry, usize_from_u32(at.sheet), slots);
         // A literal written where no formula was (the bulk-load case) leaves
         // the index with no change to record.
         if !stores_formula && previous.is_none() {
@@ -1176,6 +1180,7 @@ impl FormulaGraph {
 #[cfg(test)]
 mod tests {
     use super::DirtyCells;
+    use crate::convert::f64_from_usize;
     use crate::store::CellStore;
 
     /// Every occupied formula slot is the formula indexed at its location,
@@ -1186,7 +1191,7 @@ mod tests {
             occupied += 1;
             let indexed = store
                 .sheets
-                .get(key.sheet as usize)
+                .get(crate::convert::usize_from_u32(key.sheet))
                 .and_then(|sheet| sheet.formulas.id(key.local()));
             assert_eq!(indexed, Some(id), "{step}: slot {id:?} at {key:?}");
         }
@@ -1208,7 +1213,7 @@ mod tests {
         store.set_sheet_name(data, "data", "Data");
         store.set_sheet_name(other, "other", "Other");
         for row in 0..20 {
-            store.set_number(data, row, 0, row as f64, 0);
+            store.set_number(data, row, 0, f64_from_usize(row), 0);
             store.set_formula(data, row, 1, &format!("=A{}+1", row + 1), 0);
             store.set_formula(data, row, 2, &format!("=B{}*2", row + 1), 0);
         }

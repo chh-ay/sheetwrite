@@ -23,7 +23,7 @@ impl CellStore {
                 || range[1] > range[3]
                 || !data
                     .cells
-                    .contains_cell(range[2] as usize, range[3] as usize)
+                    .contains_cell(usize_from_u32(range[2]), usize_from_u32(range[3]))
             {
                 return false;
             }
@@ -111,11 +111,11 @@ impl CellStore {
         };
         let mut mask = vec![0; count];
         for (col_index, &col) in cols.iter().enumerate() {
-            if col as usize >= data.cells.n_cols() {
+            if usize_from_u32(col) >= data.cells.n_cols() {
                 continue;
             }
             for row_index in 0..clamped_row_end.saturating_sub(clamped_row_start) {
-                let cell = ((clamped_row_start + row_index) as u32, col);
+                let cell = (u32_from_usize(clamped_row_start + row_index), col);
                 if data.spill.owner(cell).is_some_and(|anchor| anchor != cell) {
                     mask[row_index * cols.len() + col_index] = 1;
                 }

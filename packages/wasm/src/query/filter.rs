@@ -160,8 +160,8 @@ impl<'a> FilterInput<'a> {
         let mut rules = Vec::with_capacity(self.kinds.len());
         let (mut num_offset, mut text_offset) = (0usize, 0usize);
         for (i, &kind) in self.kinds.iter().enumerate() {
-            let num_count = self.num_counts.get(i).copied().unwrap_or_default() as usize;
-            let text_count = self.text_counts.get(i).copied().unwrap_or_default() as usize;
+            let num_count = usize_from_u32(self.num_counts.get(i).copied().unwrap_or_default());
+            let text_count = usize_from_u32(self.text_counts.get(i).copied().unwrap_or_default());
             let numbers = self
                 .value_nums
                 .get(num_offset..num_offset.saturating_add(num_count))
@@ -429,7 +429,7 @@ fn keep_rows(
     let Some(mut kept) = rows else {
         return keep_all_rows(row_count, keeps);
     };
-    kept.retain(|&row| keeps(row as usize));
+    kept.retain(|&row| keeps(usize_from_u32(row)));
     kept
 }
 
@@ -451,7 +451,7 @@ pub(super) fn keep_all_rows(row_count: usize, mut keeps: impl FnMut(usize) -> bo
             mask |= u64::from(keeps(row)) << (row - block_start);
         }
         while mask != 0 {
-            kept.push((block_start + mask.trailing_zeros() as usize) as u32);
+            kept.push(u32_from_usize(block_start + mask.trailing_zeros() as usize));
             mask &= mask - 1;
         }
     }

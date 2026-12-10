@@ -338,8 +338,6 @@ macro_rules! define_function_registry {
 
 #[cfg(feature = "analysis")]
 pub(crate) fn function_names() -> Vec<String> {
-    use crate::convert::{u32_from_usize, usize_from_u32};
-
     let names: Vec<&str> = FUNCTION_NAMES
         .iter()
         .chain(FUNCTION_ALIASES.iter())
@@ -347,13 +345,14 @@ pub(crate) fn function_names() -> Vec<String> {
         .chain(crate::eval::analysis::names())
         .collect();
     // The shared index sort: a sort of `String`s would compile its own copy.
-    let mut order: Vec<u32> = (0..u32_from_usize(names.len())).collect();
+    let mut order: Vec<u32> = (0..crate::convert::u32_from_usize(names.len())).collect();
     crate::sorting::sort_indices_by(&mut order, &mut |left, right| {
-        names[usize_from_u32(left)].cmp(names[usize_from_u32(right)])
+        names[crate::convert::usize_from_u32(left)]
+            .cmp(names[crate::convert::usize_from_u32(right)])
     });
     let mut sorted: Vec<String> = order
         .iter()
-        .map(|&index| names[usize_from_u32(index)].to_owned())
+        .map(|&index| names[crate::convert::usize_from_u32(index)].to_owned())
         .collect();
     sorted.dedup();
 

@@ -5,6 +5,7 @@
 
 use super::pivots::STATUS_STRIDE;
 use super::*;
+use crate::convert::f64_from_usize;
 
 mod getpivotdata_tests;
 mod layout_tests;
@@ -40,7 +41,7 @@ const OUTPUT_FIELD_HEADERS: u32 = 1 << 1;
 /// A worksheet pivot's report filter rows.
 const OUTPUT_REPORT_FILTER_ROWS: u32 = 1 << 2;
 /// A Σ Values position past every field: innermost.
-const VALUES_INNERMOST: usize = u16::MAX as usize;
+const VALUES_INNERMOST: usize = (u16::MAX) as usize;
 
 /// Aggregation codes of a value field.
 pub(super) const SUM: u32 = 0;
@@ -175,44 +176,48 @@ impl PivotPayload<'_> {
         ];
 
         for fields in [self.rows, self.columns] {
-            numbers.push(fields.len() as f64);
-            numbers.extend(fields.iter().map(|&field| field as f64));
+            numbers.push(f64_from_usize(fields.len()));
+            numbers.extend(fields.iter().map(|&field| f64_from_usize(field)));
         }
 
-        numbers.push(self.aggregations.len() as f64);
+        numbers.push(f64_from_usize(self.aggregations.len()));
         for &aggregation in self.aggregations {
-            numbers.extend([self.value_field as f64, f64::from(aggregation), NO_NAME]);
+            numbers.extend([
+                f64_from_usize(self.value_field),
+                f64::from(aggregation),
+                NO_NAME,
+            ]);
         }
 
-        numbers.push(self.filters.len() as f64);
+        numbers.push(f64_from_usize(self.filters.len()));
         for &(field, keep) in self.filters {
-            numbers.extend([field as f64, keep.len() as f64]);
+            numbers.extend([f64_from_usize(field), f64_from_usize(keep.len())]);
             for &value in keep {
                 numbers.extend([FILTER_NUMBER, value]);
             }
         }
 
-        numbers.push(self.descending_rows.len() as f64);
+        numbers.push(f64_from_usize(self.descending_rows.len()));
         for &field in self.descending_rows {
-            numbers.extend([SORT_ROWS, field as f64, DESCENDING]);
+            numbers.extend([SORT_ROWS, f64_from_usize(field), DESCENDING]);
         }
 
         numbers.push(f64::from(self.flags & (ROW_TOTALS | COLUMN_TOTALS)));
 
-        numbers.push(self.label_filters.len() as f64);
+        numbers.push(f64_from_usize(self.label_filters.len()));
         for &(field, op, first, second) in self.label_filters {
-            numbers.extend([field as f64, f64::from(op), FILTER_NUMBER, first]);
+            numbers.extend([f64_from_usize(field), f64::from(op), FILTER_NUMBER, first]);
             numbers.extend([FILTER_NUMBER, second]);
         }
 
-        numbers.push(self.value_filters.len() as f64);
+        numbers.push(f64_from_usize(self.value_filters.len()));
         for &(field, op, first) in self.value_filters {
-            numbers.extend([field as f64, 0.0, f64::from(op), first, 0.0]);
+            numbers.extend([f64_from_usize(field), 0.0, f64::from(op), first, 0.0]);
         }
         numbers.extend(self.calculations);
-        numbers.push(self.date_filters.len() as f64);
+        numbers.push(f64_from_usize(self.date_filters.len()));
         for &(field, start, end) in self.date_filters {
-            numbers.extend([field as f64, start, end]);
+            numbers.extend([f64_from_usize(field), start, end]);
         }
         self.push_output_options(&mut numbers);
         numbers
@@ -232,7 +237,7 @@ impl PivotPayload<'_> {
         let position = self.values_on_rows.unwrap_or(VALUES_INNERMOST);
         numbers.extend([
             f64::from(output_flags),
-            position as f64,
+            f64_from_usize(position),
             f64::from(level & LEVEL_TABULAR),
         ]);
         numbers.extend(self.captions);
@@ -315,9 +320,9 @@ fn fixture(rows: usize) -> (CellStore, usize, usize) {
         store.set_string(source, 0, col, header, 0);
     }
     for row in 1..=rows {
-        store.set_number(source, row, REGION, (row % 2) as f64, 0);
-        store.set_number(source, row, QUARTER, (row % 3) as f64, 0);
-        store.set_number(source, row, SALES, row as f64, 0);
+        store.set_number(source, row, REGION, f64_from_usize(row % 2), 0);
+        store.set_number(source, row, QUARTER, f64_from_usize(row % 3), 0);
+        store.set_number(source, row, SALES, f64_from_usize(row), 0);
     }
     store.commit_sources();
 
@@ -339,7 +344,7 @@ fn install(store: &mut CellStore, source: usize, output: usize, rows: usize, agg
 }
 
 const fn spill_status() -> u32 {
-    FormulaError::Spill.slot() as u32 + 1
+    u32_from_usize(FormulaError::Spill.slot()) + 1
 }
 
 /// The aggregate updates and output cell reads that `edit` costs the fixture
@@ -412,9 +417,9 @@ fn pivot_edit_work_does_not_grow_with_source_rows() {
 #[test]
 fn pivot_filter_change_moves_only_the_rows_it_adds_or_drops() {
     const ROWS: usize = 60;
-    let sales = |from: usize| (from..=ROWS).map(|row| row as f64).collect::<Vec<_>>();
+    let sales = |from: usize| (from..=ROWS).map(f64_from_usize).collect::<Vec<_>>();
     let (every_sale, from_11) = (sales(1), sales(11));
-    let every_day = [(SALES, 1.0, ROWS as f64)];
+    let every_day = [(SALES, 1.0, f64_from_usize(ROWS))];
     // Each case moves rows 1 to 10 out; the date range also leaves out the
     // day after its last, so its total lacks 60 too.
     type Filters<'a> = (&'a [KeepList<'a>], &'a [DateRange]);
@@ -489,7 +494,7 @@ fn pivot_filter_change_moves_only_the_rows_it_adds_or_drops() {
 #[test]
 fn pivot_report_filter_removal_matches_a_fresh_pivot() {
     const ROWS: usize = 60;
-    let from_11 = (11..=ROWS).map(|row| row as f64).collect::<Vec<_>>();
+    let from_11 = (11..=ROWS).map(f64_from_usize).collect::<Vec<_>>();
     let (mut store, source, output) = fixture(ROWS);
     let filtered = PivotPayload {
         filters: &[(SALES, &from_11)],
@@ -521,8 +526,8 @@ fn pivot_report_filter_removal_matches_a_fresh_pivot() {
 #[test]
 fn pivot_keep_list_change_under_a_value_filter_matches_a_fresh_pivot() {
     const ROWS: usize = 60;
-    let every_sale = (1..=ROWS).map(|row| row as f64).collect::<Vec<_>>();
-    let from_31 = (31..=ROWS).map(|row| row as f64).collect::<Vec<_>>();
+    let every_sale = (1..=ROWS).map(f64_from_usize).collect::<Vec<_>>();
+    let from_31 = (31..=ROWS).map(f64_from_usize).collect::<Vec<_>>();
     let top = [(REGION, VALUE_TOP_ITEMS, 1.0)];
     let pivot = |source: usize, keep: &[f64]| -> Vec<f64> {
         PivotPayload {
@@ -795,7 +800,11 @@ fn pivot_structural_edits_shift_and_clamp_the_anchor() {
 
     // Deleting the trailing rows that hold the anchor leaves it on the new
     // last row, as core moves it, where the output no longer fits.
-    store.remove_rows(output, anchor_row as usize, height - anchor_row as usize);
+    store.remove_rows(
+        output,
+        usize_from_u32(anchor_row),
+        height - usize_from_u32(anchor_row),
+    );
     store.recompute(output);
 
     let last_row = anchor_row - 1;
@@ -1095,11 +1104,7 @@ fn assert_copy_matches_placed(store: &CellStore, output: usize) {
     assert_eq!(status[STATUS_STRIDE + STATUS_ERROR], 0, "the copy computes");
 
     let mut copy = store.pivot_output(output, 1);
-    let layout: Vec<usize> = copy
-        .layout()
-        .into_iter()
-        .map(|count| count as usize)
-        .collect();
+    let layout: Vec<usize> = copy.layout().into_iter().map(usize_from_u32).collect();
     let (rows, cols, header_rows, label_cols) = (layout[0], layout[1], layout[2], layout[3]);
     assert_eq!(
         (rows - header_rows, cols - label_cols),
@@ -1323,8 +1328,8 @@ fn assert_level_parity(level: &mut LevelStore, case: &LevelCase, step: &str) {
 
     // The report filter rows and the header rows (captions, column keys)
     // precede the pivot's data rows; PIVOTBY shows one header row.
-    let header_rows = status[STATUS_HEADER_ROWS] as usize;
-    let data_rows = status[STATUS_ROWS] as usize - header_rows;
+    let header_rows = usize_from_u32(status[STATUS_HEADER_ROWS]);
+    let data_rows = usize_from_u32(status[STATUS_ROWS]) - header_rows;
     assert_eq!(data_rows, formula_data_rows(level), "{context}: data rows");
     assert!(
         data_rows > case.row_fields.len(),
@@ -1441,7 +1446,10 @@ fn assert_matches_fresh_build(
 
     let status = store.pivot_status(output);
     assert_eq!(status, store.pivot_status(fresh), "{context}: status");
-    let (rows, cols) = (status[STATUS_ROWS] as usize, status[STATUS_COLS] as usize);
+    let (rows, cols) = (
+        usize_from_u32(status[STATUS_ROWS]),
+        usize_from_u32(status[STATUS_COLS]),
+    );
     for row in 0..rows {
         for col in 0..cols {
             let incremental = store.get_cell(output, row, col);

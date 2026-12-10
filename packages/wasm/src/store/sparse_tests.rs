@@ -1,7 +1,7 @@
 //! Sparse writes preserve scalar source replacement and paged admission rules.
 
 use super::*;
-use crate::convert::{f64_from_usize, u32_from_usize};
+use crate::convert::f64_from_usize;
 
 /// Formula evaluations that `recalculate` runs.
 fn evaluations(recalculate: impl FnOnce()) -> usize {

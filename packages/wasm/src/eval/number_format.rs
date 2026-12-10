@@ -7,7 +7,9 @@
 //! starts from those 15 decimal digits and works on the digits, never on a
 //! scaled binary value, so ROUND, TEXT and `&` agree with what a cell shows.
 
-use crate::convert::usize_from_u32;
+use crate::convert::{
+    f64_nearest_from_u64, i64_saturating_from_f64, u32_from_usize, usize_from_u32,
+};
 use crate::float_text::rounded_digits;
 use crate::types::FormulaError;
 
@@ -152,7 +154,7 @@ impl Decimal {
     fn fraction_digits(&self) -> String {
         let point = usize::try_from(self.point).unwrap_or_default();
         let mut text = String::new();
-        push_zeros(&mut text, self.point.min(0).unsigned_abs() as usize);
+        push_zeros(&mut text, usize_from_u32(self.point.min(0).unsigned_abs()));
         text.push_str(self.digits.get(point..).unwrap_or_default());
         text
     }
@@ -250,8 +252,8 @@ fn exact_value(mantissa: u64, exponent: i32) -> Option<f64> {
     if mantissa >= EXACT_INTEGER_LIMIT {
         return None;
     }
-    let power = *EXACT_POWERS_OF_TEN.get(exponent.unsigned_abs() as usize)?;
-    let integer = mantissa as f64;
+    let power = *EXACT_POWERS_OF_TEN.get(usize_from_u32(exponent.unsigned_abs()))?;
+    let integer = f64_nearest_from_u64(mantissa);
     Some(if exponent < 0 {
         integer / power
     } else {
@@ -273,7 +275,7 @@ const fn with_sign(magnitude: f64, number: f64) -> f64 {
 /// [`PLAIN_EXPONENTS`].
 pub(super) fn general_text(number: f64) -> String {
     if number.fract() == 0.0 && number.abs() < PLAIN_INTEGER_LIMIT {
-        return (number as i64).to_string();
+        return (i64_saturating_from_f64(number)).to_string();
     }
     let decimal = Decimal::of(number);
     if decimal.is_zero() {
@@ -1055,7 +1057,7 @@ impl Fraction {
                 f64::from(*denominator),
             ),
             Denominator::Digits(digits) => {
-                closest_fraction(part, 10_u32.pow(digits.len() as u32) - 1)
+                closest_fraction(part, 10_u32.pow(u32_from_usize(digits.len())) - 1)
             }
         };
         if self.integer.is_some() && numerator >= denominator {
@@ -1184,6 +1186,7 @@ fn closest_fraction(value: f64, max_denominator: u32) -> (f64, f64) {
 #[cfg(test)]
 mod tests {
     use super::{round_decimal, significant, Decimal, Rounding};
+    use crate::convert::f64_nearest_from_u64;
 
     const SEED: u64 = 0x9e37_79b9_7f4a_7c15;
     /// Random numbers of each kind. With the edge numbers, every place and
@@ -1292,7 +1295,9 @@ mod tests {
             let scale_count = scales.end().abs_diff(*scales.start()) + 1;
             let scale = scales.start() + (self.next() % u64::from(scale_count)) as i32;
             // Two steps, so a tiny scale does not underflow before the digits apply.
-            let magnitude = digits as f64 * 10f64.powi(scale / 2) * 10f64.powi(scale - scale / 2);
+            let magnitude = f64_nearest_from_u64(digits)
+                * 10f64.powi(scale / 2)
+                * 10f64.powi(scale - scale / 2);
             if self.next().is_multiple_of(2) {
                 -magnitude
             } else {

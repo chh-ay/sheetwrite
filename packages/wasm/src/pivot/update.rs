@@ -28,7 +28,7 @@ impl PivotCache {
     /// costs less than [`Self::refilter`]'s pass over every source row, as
     /// after a click that keeps one slicer item.
     pub(crate) fn groups_few_rows(&self) -> bool {
-        let grouped_rows = self.row_axis.groups[ROOT as usize].rows as usize;
+        let grouped_rows = usize_from_u32(self.row_axis.groups[ROOT as usize].rows);
         grouped_rows * FEW_GROUPED_ROWS_DIVISOR < self.row_leaf.len()
     }
 
@@ -86,7 +86,7 @@ impl PivotCache {
         let has_key_errors = !self.key_errors.is_empty();
         let passed = |cache: &Self, row: usize| {
             cache.row_leaf[row] != NO_GROUP
-                || (has_key_errors && cache.key_errors.contains_key(&(row as u32)))
+                || (has_key_errors && cache.key_errors.contains_key(&(u32_from_usize(row))))
         };
         let mut left_out = vec![false; self.row_leaf.len()];
         let (mut kept, mut moved) = (0, 0);
@@ -105,7 +105,7 @@ impl PivotCache {
             // Listed only now: a rebuild needs no list of the moved rows.
             let moved_rows: Vec<u32> = (0..left_out.len())
                 .filter(|&row| passed(self, row) == left_out[row])
-                .map(|row| row as u32)
+                .map(u32_from_usize)
                 .collect();
             self.update_grouped_rows(&moved_rows, source);
             return true;
@@ -144,18 +144,18 @@ impl PivotCache {
         let changed: Vec<u32> = if !regrouped && hidden == ranking.hidden {
             rows.to_vec()
         } else {
-            (0..self.value_filtered.len() as u32)
+            (0..u32_from_usize(self.value_filtered.len()))
                 .filter(|&row| {
                     rows.binary_search(&row).is_ok()
-                        || ranking.twin.left_out(row as usize, &hidden)
-                            != self.value_filtered[row as usize]
+                        || ranking.twin.left_out(usize_from_u32(row), &hidden)
+                            != self.value_filtered[usize_from_u32(row)]
                 })
                 .collect()
         };
         ranking.hidden = hidden;
         for &row in &changed {
-            self.value_filtered[row as usize] =
-                ranking.twin.left_out(row as usize, &ranking.hidden);
+            self.value_filtered[usize_from_u32(row)] =
+                ranking.twin.left_out(usize_from_u32(row), &ranking.hidden);
         }
         self.ranking = Some(ranking);
         self.update_source_rows(&changed, source);
@@ -167,7 +167,7 @@ impl PivotCache {
         let mut row_orphans = Vec::new();
         let mut col_orphans = Vec::new();
         for &row in rows {
-            let index = row as usize;
+            let index = usize_from_u32(row);
             self.track_pages(index, source);
             let keys_read = match self.update_values(index, source) {
                 RowUpdate::InPlace => continue,
@@ -254,14 +254,14 @@ impl PivotCache {
             // Read and check every key first, so a key error leaves both
             // axes as they were.
             if let Err(error) = self.read_keys(row, source) {
-                self.key_errors.insert(row as u32, error);
+                self.key_errors.insert(u32_from_usize(row), error);
                 return false;
             }
         }
         let keys = std::mem::take(&mut self.keys);
         let (row_keys, col_keys) = keys.split_at(self.definition.rows.len());
-        let (row_leaf, row_changed) = self.row_axis.enter(row_keys, row as u32);
-        let (col_leaf, col_changed) = self.col_axis.enter(col_keys, row as u32);
+        let (row_leaf, row_changed) = self.row_axis.enter(row_keys, u32_from_usize(row));
+        let (col_leaf, col_changed) = self.col_axis.enter(col_keys, u32_from_usize(row));
         self.keys = keys;
         self.relayout |= row_changed || col_changed;
         self.row_leaf[row] = row_leaf;
@@ -350,8 +350,12 @@ impl PivotCache {
             return RowUpdate::Skipped;
         }
         let (row_keys, col_keys) = self.keys.split_at(self.definition.rows.len());
-        let kept = self.row_axis.selects(row_leaf, row_keys, row as u32)
-            && self.col_axis.selects(col_leaf, col_keys, row as u32);
+        let kept = self
+            .row_axis
+            .selects(row_leaf, row_keys, u32_from_usize(row))
+            && self
+                .col_axis
+                .selects(col_leaf, col_keys, u32_from_usize(row));
         if !kept {
             return RowUpdate::KeysRead;
         }
@@ -379,7 +383,7 @@ impl PivotCache {
         let values = self.definition.values.len();
         for &row_group in &row_path {
             for &col_group in &col_path {
-                let slot = self.pair_slot(row_group, col_group, false) as usize;
+                let slot = usize_from_u32(self.pair_slot(row_group, col_group, false));
                 for (index, value) in self.definition.values.iter().enumerate() {
                     let offset = row * values + index;
                     let old = (
@@ -387,8 +391,13 @@ impl PivotCache {
                         self.contribution_payloads[offset],
                     );
                     let partial = &mut self.partials[slot * values + index];
-                    partial.update(value.aggregation, old, row as u32, false);
-                    partial.update(value.aggregation, contributions[index], row as u32, true);
+                    partial.update(value.aggregation, old, u32_from_usize(row), false);
+                    partial.update(
+                        value.aggregation,
+                        contributions[index],
+                        u32_from_usize(row),
+                        true,
+                    );
                     #[cfg(test)]
                     {
                         self.aggregate_updates += 2;
@@ -418,7 +427,7 @@ impl PivotCache {
     }
 
     fn remove_row(&mut self, row: usize) {
-        if self.key_errors.remove(&(row as u32)).is_some() {
+        if self.key_errors.remove(&(u32_from_usize(row))).is_some() {
             return;
         }
         if self.row_leaf[row] == NO_GROUP {
@@ -469,10 +478,10 @@ impl PivotCache {
                         self.contribution_kinds[row * values + index],
                         self.contribution_payloads[row * values + index],
                     );
-                    self.partials[slot as usize * values + index].update(
+                    self.partials[usize_from_u32(slot) * values + index].update(
                         value.aggregation,
                         contribution,
-                        row as u32,
+                        u32_from_usize(row),
                         adding,
                     );
                     #[cfg(test)]
@@ -500,7 +509,7 @@ impl PivotCache {
     fn pair_slot(&mut self, row_group: u32, col_group: u32, adding: bool) -> u32 {
         if let Some(&slot) = self.pairs.get(&pair_key(row_group, col_group)) {
             if adding {
-                self.pair_rows[slot as usize] += 1;
+                self.pair_rows[usize_from_u32(slot)] += 1;
             }
             return slot;
         }
@@ -512,26 +521,27 @@ impl PivotCache {
     /// aggregates, counting `rows` rows.
     pub(super) fn new_pair(&mut self, row_group: u32, col_group: u32, rows: u32) -> u32 {
         let slot = if let Some(slot) = self.free_pairs.pop() {
-            self.pair_rows[slot as usize] = rows;
+            self.pair_rows[usize_from_u32(slot)] = rows;
             slot
         } else {
             self.pair_rows.push(rows);
             let values = self.definition.values.len();
             self.partials
                 .resize_with(self.partials.len() + values, Partial::default);
-            (self.pair_rows.len() - 1) as u32
+            u32_from_usize(self.pair_rows.len() - 1)
         };
         self.pairs.insert(pair_key(row_group, col_group), slot);
         slot
     }
 
     fn release_pair(&mut self, row_group: u32, col_group: u32, slot: u32) {
-        let rows = &mut self.pair_rows[slot as usize];
+        let rows = &mut self.pair_rows[usize_from_u32(slot)];
         *rows -= 1;
         if *rows == 0 {
             self.pairs.remove(&pair_key(row_group, col_group));
             let values = self.definition.values.len();
-            for partial in &mut self.partials[slot as usize * values..(slot as usize + 1) * values]
+            for partial in &mut self.partials
+                [usize_from_u32(slot) * values..(usize_from_u32(slot) + 1) * values]
             {
                 *partial = Partial::default();
             }

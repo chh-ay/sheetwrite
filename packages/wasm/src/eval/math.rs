@@ -1,6 +1,10 @@
 //! Bounded math, rounding, and numeric aggregation functions.
 
 use crate::calc::Func;
+use crate::convert::{
+    f64_from_usize, f64_nearest_from_i64, f64_nearest_from_u64, i64_saturating_from_f64,
+    u64_saturating_from_f64,
+};
 use crate::row_visibility::SkippedRows;
 use crate::types::{EvalResult, FormulaError, FormulaResult, Value};
 
@@ -373,13 +377,13 @@ fn parity_round(values: &FuncAccumulator, divisor: i64, odd: bool) -> Value {
         Ok(value) => value,
         Err(error) => return Value::Error(error),
     };
-    if number < i64::MIN as f64 || number >= -(i64::MIN as f64) {
+    if number < f64_nearest_from_i64(i64::MIN) || number >= -(f64_nearest_from_i64(i64::MIN)) {
         return Value::Error(FormulaError::Num);
     }
     let mut integer = if number < 0.0 {
-        number.floor() as i64
+        i64_saturating_from_f64(number.floor())
     } else {
-        number.ceil() as i64
+        i64_saturating_from_f64(number.ceil())
     };
     let remainder = integer.rem_euclid(divisor);
     let wanted = if odd { 1 } else { 0 };
@@ -394,7 +398,7 @@ fn parity_round(values: &FuncAccumulator, divisor: i64, odd: bool) -> Value {
             None => return Value::Error(FormulaError::Num),
         };
     }
-    Value::number(integer as f64)
+    Value::number(f64_nearest_from_i64(integer))
 }
 
 fn gcd_lcm(values: &FuncAccumulator, lcm: bool) -> Value {
@@ -409,10 +413,10 @@ fn gcd_lcm(values: &FuncAccumulator, lcm: bool) -> Value {
             Ok(None) => continue,
             Err(error) => return Value::Error(error),
         };
-        if number < 0.0 || number >= u64::MAX as f64 {
+        if number < 0.0 || number >= f64_nearest_from_u64(u64::MAX) {
             return Value::Error(FormulaError::Num);
         }
-        let value = number.trunc() as u64;
+        let value = u64_saturating_from_f64(number.trunc());
         found = true;
         if lcm {
             if value == 0 {
@@ -431,7 +435,11 @@ fn gcd_lcm(values: &FuncAccumulator, lcm: bool) -> Value {
             result = gcd(result, value);
         }
     }
-    Value::number(if found { result as f64 } else { 0.0 })
+    Value::number(if found {
+        f64_nearest_from_u64(result)
+    } else {
+        0.0
+    })
 }
 
 const fn gcd(mut left: u64, mut right: u64) -> u64 {
@@ -541,7 +549,7 @@ impl SubtotalFold {
         self.count += 1;
         match self.function {
             1 => {
-                let weight = 1.0 / self.count as f64;
+                let weight = 1.0 / f64_from_usize(self.count);
                 self.mean = self.mean.mul_add(1.0 - weight, number * weight);
             }
             4 => self.aggregate = self.aggregate.max(number),
@@ -549,7 +557,7 @@ impl SubtotalFold {
             6 => self.aggregate *= number,
             7 | 8 | 10 | 11 => {
                 let delta = number - self.mean;
-                self.mean += delta / self.count as f64;
+                self.mean += delta / f64_from_usize(self.count);
                 self.squared_deviations += delta * (number - self.mean);
             }
             _ => self.aggregate += number,
@@ -571,14 +579,14 @@ impl SubtotalFold {
         match self.function {
             1 if self.count == 0 => Value::Error(FormulaError::DivZero),
             1 => Value::number(self.mean),
-            2 | 3 => Value::number(self.count as f64),
+            2 | 3 => Value::number(f64_from_usize(self.count)),
             7 | 8 | 10 | 11 => {
                 let sample = matches!(self.function, 7 | 10);
                 let divisor = self.count.saturating_sub(usize::from(sample));
                 if divisor == 0 {
                     return Value::Error(FormulaError::DivZero);
                 }
-                let variance = self.squared_deviations / divisor as f64;
+                let variance = self.squared_deviations / f64_from_usize(divisor);
                 Value::number(if matches!(self.function, 7 | 8) {
                     variance.sqrt()
                 } else {

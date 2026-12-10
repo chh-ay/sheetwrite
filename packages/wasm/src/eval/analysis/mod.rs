@@ -165,6 +165,7 @@ mod engineering;
 mod finance;
 mod groupby;
 mod hypothesis;
+use crate::convert::{u32_from_usize, u64_saturating_from_f64, usize_from_u32};
 pub(crate) use groupby::grouping;
 pub(crate) use pivot_data::ast_calls_pivot_data;
 pub(crate) mod lambda;
@@ -702,14 +703,11 @@ pub(super) fn sorted_positions(
     count: usize,
     compare: &mut dyn FnMut(usize, usize) -> std::cmp::Ordering,
 ) -> Vec<usize> {
-    let mut positions: Vec<u32> = (0..count as u32).collect();
+    let mut positions: Vec<u32> = (0..u32_from_usize(count)).collect();
     crate::sorting::sort_indices_by(&mut positions, &mut |left, right| {
-        compare(left as usize, right as usize)
+        compare(usize_from_u32(left), usize_from_u32(right))
     });
-    positions
-        .into_iter()
-        .map(|position| position as usize)
-        .collect()
+    positions.into_iter().map(usize_from_u32).collect()
 }
 
 /// How many of `first`, `first + 1`, `first + 2`, … are at most `last`: the
@@ -718,7 +716,7 @@ pub(super) fn sorted_positions(
 /// to a double past 2^53 would no longer move it; NaN gives no steps.
 pub(super) fn whole_steps(first: f64, last: f64) -> u64 {
     if last >= first {
-        ((last - first) as u64).saturating_add(1)
+        (u64_saturating_from_f64(last - first)).saturating_add(1)
     } else {
         0
     }

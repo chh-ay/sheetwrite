@@ -1,5 +1,6 @@
 //! Criteria parsing and conditional aggregation.
 
+use crate::convert::{f64_from_usize, f64_nearest_from_u64, u32_from_usize, usize_from_u32};
 use std::cmp::Ordering;
 
 use crate::calc::{Ast, CmpOp, Func, SHEET_COLS, SHEET_ROWS};
@@ -304,7 +305,7 @@ impl IfSum {
             if self.count == 0 {
                 Value::Error(FormulaError::DivZero)
             } else {
-                Value::number(self.sum / self.count as f64)
+                Value::number(self.sum / f64_nearest_from_u64(self.count))
             }
         } else {
             Value::number(self.sum)
@@ -468,7 +469,7 @@ impl CellStore {
             Err(error) => return Some(Value::Error(error)),
         };
         if let Some(count) = self.dense_number_count_if_family(range, &criterion, reader_depth) {
-            return Some(Value::number(count as f64));
+            return Some(Value::number(f64_from_usize(count)));
         }
         Some(
             CriteriaRead {
@@ -506,13 +507,13 @@ impl CellStore {
             return None;
         }
 
-        let cells = &self.sheets.get(range.sheet as usize)?.cells;
-        let row_start = range.row_start as usize;
-        let row_end = (range.row_end as usize).min(cells.row_count().checked_sub(1)?);
-        let col_end = (range.col_end as usize).min(cells.n_cols().checked_sub(1)?);
+        let cells = &self.sheets.get(usize_from_u32(range.sheet))?.cells;
+        let row_start = usize_from_u32(range.row_start);
+        let row_end = (usize_from_u32(range.row_end)).min(cells.row_count().checked_sub(1)?);
+        let col_end = (usize_from_u32(range.col_end)).min(cells.n_cols().checked_sub(1)?);
 
         let mut count = 0;
-        for col in range.col_start as usize..=col_end {
+        for col in usize_from_u32(range.col_start)..=col_end {
             let column = cells.dense_column(col)?;
             let RawCells {
                 kinds: column_kinds,
@@ -714,13 +715,13 @@ impl CellStore {
         }
         let range = self.eval_matrix_arg(&arguments[0], sheet, pass, depth + 1)?;
         let criterion = self.eval_criterion(&arguments[1], sheet, pass, depth + 1)?;
-        Ok(Value::number(
+        Ok(Value::number(f64_from_usize(
             range
                 .values
                 .iter()
                 .filter(|value| criterion.matches(value))
-                .count() as f64,
-        ))
+                .count(),
+        )))
     }
 
     /// COUNTIFS(range, criterion, ...): ranges of one shape, counted where
@@ -757,7 +758,7 @@ impl CellStore {
                     .all(|(range, criterion)| criterion.matches(&range.values[index]))
             })
             .count();
-        Ok(Value::number(count as f64))
+        Ok(Value::number(f64_from_usize(count)))
     }
 
     /// SUMIF or `AVERAGEIF(range, criterion, [sum_range])`. A sum range given
@@ -784,7 +785,10 @@ impl CellStore {
                             criteria.row_end - criteria.row_start + 1,
                             criteria.col_end - criteria.col_start + 1,
                         ),
-                        None => (criteria_range.rows as u32, criteria_range.cols as u32),
+                        None => (
+                            u32_from_usize(criteria_range.rows),
+                            u32_from_usize(criteria_range.cols),
+                        ),
                     };
                     let sum_range = sum_range_extent(range, rows, cols);
                     self.eval_range_matrix(sum_range, pass, depth + 1)?
