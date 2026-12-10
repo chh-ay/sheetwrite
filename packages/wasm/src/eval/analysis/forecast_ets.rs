@@ -36,6 +36,7 @@ use crate::convert::{excel_integer, f64_from_usize};
 use crate::types::{EvalResult, FormulaError, FormulaResult, Value};
 
 family_functions! {
+    #[expect(non_camel_case_types, reason = "variants spell the Excel names, with `_` for `.`")]
     FORECAST_ETS = "FORECAST.ETS",
     FORECAST_ETS_CONFINT = "FORECAST.ETS.CONFINT",
     FORECAST_ETS_SEASONALITY = "FORECAST.ETS.SEASONALITY",
