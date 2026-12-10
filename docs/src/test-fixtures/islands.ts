@@ -29,6 +29,13 @@ export const TEST_FIXTURE_ISLANDS = {
         with_props(FormulasEngineFixture),
       ),
   },
+  "test-time-intelligence": {
+    source: "src/test-fixtures/time-intelligence/TimeIntelligenceFixture.tsx",
+    load: () =>
+      import("./time-intelligence/TimeIntelligenceFixture.js").then(({ TimeIntelligenceFixture }) =>
+        with_props(TimeIntelligenceFixture),
+      ),
+  },
   "test-data-model": {
     source: "src/test-fixtures/data-model/DataModelFixture.tsx",
     load: () =>

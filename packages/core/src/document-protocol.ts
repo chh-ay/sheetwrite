@@ -29,6 +29,7 @@ import {
 } from "./conditional-format.js";
 import { cloneDashboard, validateDashboardItemShape, validateSheetKindShape } from "./dashboard.js";
 import {
+  validateColumnRefShape,
   validateDataModelShape,
   validateMeasureShape,
   validateRelationshipShape,
@@ -2500,6 +2501,8 @@ const OPERATION_SCHEMAS: Readonly<Record<DocumentOp["op"], OperationSchema>> = {
   setExternalLinks: { payload: ["links", validateExternalLinksShape] },
   setMeasure: { payload: ["measure", validateMeasureShape] },
   removeMeasure: ITEM_ID,
+  setDateTable: { payload: ["dateTable", validateColumnRefShape] },
+  removeDateTable: { fields: fieldRules({ table: "id" }) },
   setRelationship: { payload: ["relationship", validateRelationshipShape] },
   removeRelationship: ITEM_ID,
   setQuery: { payload: ["query", validateSavedQueryShape] },
@@ -4047,6 +4050,12 @@ export function documentOpTarget(operation: DocumentOp): string {
 
     case "removeMeasure":
       return `measure:${operation.id}`;
+
+    case "setDateTable":
+      return `date-table:${operation.dateTable.table}`;
+
+    case "removeDateTable":
+      return `date-table:${operation.table}`;
 
     case "setRelationship":
       return `relationship:${operation.relationship.id}`;

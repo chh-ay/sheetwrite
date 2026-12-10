@@ -270,9 +270,9 @@ async function workbook_data_model(
 }
 
 /**
- * The measures and inactive relationships of the workbook's `item.data`,
- * read by modules loaded only when the file has one; undefined, and
- * reported, when its measures cannot be read.
+ * The measures, inactive relationships and date tables of the workbook's
+ * `item.data`, read by modules loaded only when the file has one;
+ * undefined, and reported, when its measures cannot be read.
  */
 async function model_part(
   loaded: LoadedWorkbookPackage,
@@ -286,7 +286,7 @@ async function model_part(
   if (part === undefined || package_file.contentType(part) === undefined) return undefined;
   const [
     { measureFormula: measure_formula, readExcelMeasures: read_excel_measures },
-    { readExcelInactiveRelationships: read_inactive_relationships },
+    { readExcelTableDefinitions: read_table_definitions },
   ] = await Promise.all([
     import("./model/measure-import.js"),
     import("./model/relationship-import.js"),
@@ -302,15 +302,20 @@ async function model_part(
     });
     return undefined;
   }
-  const inactive = read_inactive_relationships(bytes, limit);
-  if (inactive === undefined) {
+  const definitions = read_table_definitions(bytes, limit);
+  if (definitions === undefined) {
     emitWarning(context, {
       code: "unsupported-feature",
       message:
-        "The inactive relationships of the Excel data model were not imported because its table definitions could not be read",
+        "The inactive relationships and date tables of the Excel data model were not imported because its table definitions could not be read",
     });
   }
-  return { measures, formula: measure_formula, inactiveRelationships: inactive ?? [] };
+  return {
+    measures,
+    formula: measure_formula,
+    inactiveRelationships: definitions?.inactiveRelationships ?? [],
+    dateTables: definitions?.dateTables ?? [],
+  };
 }
 
 async function load_workbook_objects(

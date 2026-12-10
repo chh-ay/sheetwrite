@@ -314,6 +314,8 @@ pub(super) fn install_pivot(
     store.recompute_changed();
 }
 
+/// A table named `id` over `rows` data rows below a header of `columns` at
+/// the top left of `sheet`.
 pub(super) fn install_table(
     store: &mut CellStore,
     sheet: usize,
@@ -343,6 +345,7 @@ pub(super) fn install_table(
     }
 }
 
+/// The settled value of a cell.
 pub(super) fn settled(store: &CellStore, sheet: usize, row: usize, col: usize) -> Value {
     settled_cell_value(
         &store.sheets[sheet],

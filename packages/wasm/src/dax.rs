@@ -29,6 +29,7 @@ mod parser;
 mod rename;
 mod scalar;
 mod tables;
+mod time;
 
 use wasm_bindgen::prelude::wasm_bindgen;
 

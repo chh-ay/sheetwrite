@@ -1,14 +1,14 @@
-// Data › Data Tools: the data model panel. It lists the workbook tables and
-// their relationships with each relationship's key status, and edits
-// relationships through document operations, so undo, sync and the
-// admission rules (among active relationships, no cycle and one per pair of
-// tables) apply.
+// Data › Data Tools: the data model panel. It lists the workbook tables,
+// with each table's date table mark, and their relationships with each
+// relationship's key status, and edits both through document operations,
+// so undo, sync and the admission rules (among active relationships, no
+// cycle and one per pair of tables) apply.
 
 import { h } from "../dom.js";
 import { dropdown, type Dropdown } from "../dropdown.js";
 import { iconNode } from "../icons/resolve.js";
 import { storeEngine } from "../store/engine-registry.js";
-import type { RelationshipStatus, TableRelationship } from "../types/data-model.js";
+import type { RelationshipStatus, TableColumnRef, TableRelationship } from "../types/data-model.js";
 import type { DocumentOp } from "../types/document.js";
 import type { Grid, GridPanel, IconOverrides } from "../types/grid.js";
 import type { WorkbookTable } from "../types/table.js";
@@ -82,6 +82,18 @@ export function relationshipPanel(grid: Grid, icons?: IconOverrides): GridPanel 
       const table_list = panelRows("Tables");
       tables_section.append(table_list);
 
+      // Excel's Mark as Date Table: a table's date column, or none.
+      const date_form = h("form", "sheetwrite-panel-form");
+      const date_column = panelField("Date column", dropdown([], ""), "date-column");
+      date_form.append(
+        date_column.element,
+        panelNote(
+          "Filters on a date table's date column, such as a year to date, replace the table's other filters.",
+        ),
+        panelActions(panelSubmit("Save", "save-date-table")),
+      );
+      let marking: string | undefined;
+
       const list_section = panelSection("Relationships");
       const empty = panelNote("No relationships yet. Pick two tables and their key columns below.");
       const entries = panelRows("Relationships");
@@ -101,6 +113,8 @@ export function relationshipPanel(grid: Grid, icons?: IconOverrides): GridPanel 
         grid.store.getWorkbook().sheets.flatMap((sheet) => sheet.tables ?? []);
       const relationships = (): TableRelationship[] =>
         grid.store.getWorkbook().dataModel?.relationships ?? [];
+      const date_tables = (): TableColumnRef[] =>
+        grid.store.getWorkbook().dataModel?.dateTables ?? [];
 
       /** Fill a column picker from the table that `table` selects, keeping a valid choice. */
       const fill_columns = (table: Dropdown, column: Dropdown): void => {
@@ -168,11 +182,35 @@ export function relationshipPanel(grid: Grid, icons?: IconOverrides): GridPanel 
               1 -
               (table.headerRow ? 1 : 0) -
               (table.totalsRow ? 1 : 0);
-            return panelRow({
+            const mark = date_tables().find((candidate) => candidate.table === table.id);
+            const marked_column = table.columns.find((column) => column.id === mark?.column);
+            const row = panelRow({
               lead: iconNode("table", icons),
               name: table.name,
-              detail: `${countText(table.columns.length, "column")} · ${countText(rows, "row")}`,
+              detail: [
+                countText(table.columns.length, "column"),
+                countText(rows, "row"),
+                ...(marked_column ? [`Date table by ${marked_column.name}`] : []),
+              ].join(" · "),
+              pick: {
+                label: `Date table settings of ${table.name}`,
+                run: () => {
+                  marking = table.id;
+                  draw();
+                  date_column.control.focus();
+                },
+              },
             });
+            if (table.id === marking) {
+              date_column.control.setOptions([
+                ["", "Not a date table"],
+                ...table.columns.map((column): [string, string] => [column.id, column.name]),
+              ]);
+              date_column.control.value = marked_column?.id ?? "";
+              row.setAttribute("aria-selected", "true");
+              row.append(h("div", "sheetwrite-list-editor", date_form));
+            }
+            return row;
           }),
         );
 
@@ -242,6 +280,25 @@ export function relationshipPanel(grid: Grid, icons?: IconOverrides): GridPanel 
 
         to_column.setError(null);
         editing = relationship.id;
+      });
+
+      date_form.addEventListener("submit", (event) => {
+        event.preventDefault();
+        const table = marking;
+        if (table === undefined) return;
+        const column = date_column.control.value;
+        const marked = date_tables().some((candidate) => candidate.table === table);
+        const patch: DocumentOp | null =
+          column !== ""
+            ? { op: "setDateTable", dateTable: { table, column } }
+            : marked
+              ? { op: "removeDateTable", table }
+              : null;
+        const message =
+          patch === null ? null : rejectionMessage(grid.applyTransaction({ patches: [patch] }));
+        date_column.setError(message);
+        if (message === null) marking = undefined;
+        draw();
       });
 
       draw();

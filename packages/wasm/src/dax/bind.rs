@@ -72,7 +72,47 @@ pub(crate) enum TableFunction {
     AllExcept,
     Values,
     Distinct,
+    /// A time-intelligence function of a dates column.
+    Dates(DatesFunction),
 }
+
+/// The time-intelligence table functions; see [`super::time`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum DatesFunction {
+    /// `DATESYTD`, `DATESQTD` and `DATESMTD`.
+    ToDate(Period),
+    SamePeriodLastYear,
+    DateAdd,
+    /// `PREVIOUSMONTH`, `PREVIOUSQUARTER` and `PREVIOUSYEAR`.
+    Previous(Period),
+    /// `NEXTMONTH`, `NEXTQUARTER` and `NEXTYEAR`.
+    Next(Period),
+}
+
+/// A calendar period of the time-intelligence functions.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Period {
+    Month,
+    Quarter,
+    Year,
+}
+
+/// `TOTALYTD`, `TOTALQTD` and `TOTALMTD`, which the binder writes as
+/// `CALCULATE(expression, DATESYTD(dates[, year end]), filter)`.
+const TOTAL_FUNCTIONS: [(&str, Period); 3] = [
+    ("TOTALYTD", Period::Year),
+    ("TOTALQTD", Period::Quarter),
+    ("TOTALMTD", Period::Month),
+];
+
+/// `DATEADD`'s interval keywords and the numbers its evaluation reads: the
+/// days or months of one step.
+const INTERVALS: [(&str, f64); 4] = [
+    ("DAY", 0.0),
+    ("MONTH", 1.0),
+    ("QUARTER", 3.0),
+    ("YEAR", 12.0),
+];
 
 /// What a function's arguments must be.
 struct Signature {
@@ -113,7 +153,7 @@ const fn of_column(name: &'static str, function: Function) -> Signature {
 }
 
 /// The functions with their signatures, from DAX's function reference.
-const SIGNATURES: [Signature; 35] = [
+const SIGNATURES: [Signature; 46] = [
     of_column("SUM", Function::Sum),
     of_column("AVERAGE", Function::Average),
     of_column("MIN", Function::Min),
@@ -142,6 +182,43 @@ const SIGNATURES: [Signature; 35] = [
     },
     signature("VALUES", Function::Table(TableFunction::Values), 1, 1),
     signature("DISTINCT", Function::Table(TableFunction::Distinct), 1, 1),
+    Signature {
+        column_at: Some(0),
+        ..signature("DATESYTD", dates(DatesFunction::ToDate(Period::Year)), 1, 2)
+    },
+    of_column("DATESQTD", dates(DatesFunction::ToDate(Period::Quarter))),
+    of_column("DATESMTD", dates(DatesFunction::ToDate(Period::Month))),
+    of_column(
+        "SAMEPERIODLASTYEAR",
+        dates(DatesFunction::SamePeriodLastYear),
+    ),
+    Signature {
+        column_at: Some(0),
+        ..signature("DATEADD", dates(DatesFunction::DateAdd), 3, 3)
+    },
+    of_column(
+        "PREVIOUSMONTH",
+        dates(DatesFunction::Previous(Period::Month)),
+    ),
+    of_column(
+        "PREVIOUSQUARTER",
+        dates(DatesFunction::Previous(Period::Quarter)),
+    ),
+    Signature {
+        column_at: Some(0),
+        ..signature(
+            "PREVIOUSYEAR",
+            dates(DatesFunction::Previous(Period::Year)),
+            1,
+            2,
+        )
+    },
+    of_column("NEXTMONTH", dates(DatesFunction::Next(Period::Month))),
+    of_column("NEXTQUARTER", dates(DatesFunction::Next(Period::Quarter))),
+    Signature {
+        column_at: Some(0),
+        ..signature("NEXTYEAR", dates(DatesFunction::Next(Period::Year)), 1, 2)
+    },
     of_column("RELATED", Function::Related),
     signature("DIVIDE", Function::Divide, 2, 3),
     signature("IF", Function::If, 2, 3),
@@ -214,24 +291,30 @@ const WORKSHEET_FUNCTIONS: [&str; 47] = [
     "YEAR",
 ];
 
-/// Whether `name` is a function DAX evaluates, in any case.
-pub(crate) fn is_function_name(name: &str) -> bool {
+/// The function of a time-intelligence table function.
+const fn dates(function: DatesFunction) -> Function {
+    Function::Table(TableFunction::Dates(function))
+}
+
+/// Every function name DAX evaluates, in upper case; `MIN` and `MAX`
+/// appear twice, once per signature.
+fn every_function_name() -> impl Iterator<Item = &'static str> {
     SIGNATURES
         .iter()
-        .any(|entry| entry.name.eq_ignore_ascii_case(name))
-        || WORKSHEET_FUNCTIONS
-            .iter()
-            .any(|known| known.eq_ignore_ascii_case(name))
+        .map(|entry| entry.name)
+        .chain(TOTAL_FUNCTIONS.iter().map(|(total, _)| *total))
+        .chain(WORKSHEET_FUNCTIONS)
+}
+
+/// Whether `name` is a function DAX evaluates, in any case.
+pub(crate) fn is_function_name(name: &str) -> bool {
+    every_function_name().any(|known| known.eq_ignore_ascii_case(name))
 }
 
 /// Every function name DAX evaluates, once each, in upper case.
 #[cfg(test)]
 pub(crate) fn function_names() -> std::collections::BTreeSet<&'static str> {
-    SIGNATURES
-        .iter()
-        .map(|entry| entry.name)
-        .chain(WORKSHEET_FUNCTIONS)
-        .collect()
+    every_function_name().collect()
 }
 
 /// One bound expression.
@@ -575,6 +658,12 @@ impl Binder<'_, '_> {
     }
 
     fn call(&mut self, name: &str, arguments: &[NodeId]) -> Result<Expr, DaxError> {
+        if let Some(&(_, period)) = TOTAL_FUNCTIONS
+            .iter()
+            .find(|(total, _)| total.eq_ignore_ascii_case(name))
+        {
+            return self.total_to_date(period, arguments);
+        }
         let mut named = SIGNATURES
             .iter()
             .filter(|entry| entry.name.eq_ignore_ascii_case(name));
@@ -592,7 +681,12 @@ impl Binder<'_, '_> {
         }
         let mut bound = Vec::with_capacity(arguments.len());
         for (position, argument) in arguments.iter().enumerate() {
-            let value = self.bind(*argument)?;
+            let is_interval = position == 2 && found.function == dates(DatesFunction::DateAdd);
+            let value = if is_interval {
+                self.interval(*argument)?
+            } else {
+                self.bind(*argument)?
+            };
             let must_be_column = found.column_at == Some(position)
                 || found.columns_from.is_some_and(|first| position >= first);
             if must_be_column && !matches!(self.program.expression(value), Expr::Column(_)) {
@@ -604,6 +698,59 @@ impl Binder<'_, '_> {
             found.function,
             self.program.push_arguments(&bound),
         ))
+    }
+
+    /// `TOTALYTD(expression, dates[, filter][, year end])`, `TOTALQTD` and
+    /// `TOTALMTD` as `CALCULATE(expression, DATESYTD(dates[, year end])[,
+    /// filter])`. A text third argument of `TOTALYTD` is its year end.
+    fn total_to_date(&mut self, period: Period, arguments: &[NodeId]) -> Result<Expr, DaxError> {
+        let most = if period == Period::Year { 4 } else { 3 };
+        if !(2..=most).contains(&arguments.len()) {
+            return Err(DaxError::Kind);
+        }
+        let expression = self.bind(arguments[0])?;
+        let column = self.bind(arguments[1])?;
+        if !matches!(self.program.expression(column), Expr::Column(_)) {
+            return Err(DaxError::Kind);
+        }
+        let third_is_year_end = matches!(
+            arguments.get(2).map(|id| self.syntax.node(*id)),
+            Some(Node::Text(_))
+        ) && period == Period::Year;
+        let (filter_argument, year_end_argument) = if third_is_year_end {
+            (None, arguments.get(2))
+        } else {
+            (arguments.get(2), arguments.get(3))
+        };
+        let mut dates_arguments = vec![column];
+        if let Some(&year_end) = year_end_argument {
+            dates_arguments.push(self.bind(year_end)?);
+        }
+        let period_dates = Expr::Call(
+            dates(DatesFunction::ToDate(period)),
+            self.program.push_arguments(&dates_arguments),
+        );
+        let mut calculate_arguments = vec![expression, self.program.push(period_dates)];
+        if let Some(&filter) = filter_argument {
+            calculate_arguments.push(self.bind(filter)?);
+        }
+        Ok(Expr::Call(
+            Function::Calculate,
+            self.program.push_arguments(&calculate_arguments),
+        ))
+    }
+
+    /// `DATEADD`'s interval: `DAY`, `MONTH`, `QUARTER` or `YEAR`, as the
+    /// number of days or months a step takes (see [`INTERVALS`]).
+    fn interval(&mut self, id: NodeId) -> Result<ExprId, DaxError> {
+        let Node::Name(word) = self.syntax.node(id) else {
+            return Err(DaxError::Kind);
+        };
+        let (_, step) = INTERVALS
+            .iter()
+            .find(|(keyword, _)| keyword.eq_ignore_ascii_case(word))
+            .ok_or(DaxError::Kind)?;
+        Ok(self.program.push(Expr::Number(*step)))
     }
 
     /// A worksheet function DAX shares: its arguments become parameters of

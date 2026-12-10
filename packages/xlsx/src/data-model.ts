@@ -9,7 +9,7 @@ import type {
 import { workbookTableNameKey } from "@sheetwrite/core/codec";
 
 import type { ExcelMeasure, measureFormula } from "./model/measure-import.js";
-import type { ExcelRelationshipNames } from "./model/relationship-import.js";
+import type { ExcelDateTableNames, ExcelRelationshipNames } from "./model/relationship-import.js";
 import { emitWarning, type XlsxCodecContext } from "./resources.js";
 import { decodeXstring, type XmlElement, xmlAttribute, xmlChild, xmlChildren } from "./xml.js";
 
@@ -126,13 +126,14 @@ function relationship_key({ from, to }: Pick<TableRelationship, "from" | "to">):
 
 /**
  * What import reads from Excel's model part: the measures, how a measure
- * becomes a Sheetwrite formula, and the inactive relationships, which
- * `workbook.xml` does not list.
+ * becomes a Sheetwrite formula, and the inactive relationships and date
+ * tables, which `workbook.xml` does not list.
  */
 export interface ExcelModelPart {
   readonly measures: readonly ExcelMeasure[];
   readonly formula: typeof measureFormula;
   readonly inactiveRelationships: readonly ExcelRelationshipNames[];
+  readonly dateTables: readonly ExcelDateTableNames[];
 }
 
 /**
@@ -143,8 +144,9 @@ export interface ExcelModelPart {
  * and Excel no longer has it, which is how Excel keeps a relationship that
  * was deleted there; one Excel has takes Excel's active or inactive state.
  * Excel's measures, from `excelPart`, join by name: a saved measure of the
- * same name keeps its ID and takes Excel's formula. Undefined when neither
- * has relationships or measures.
+ * same name keeps its ID and takes Excel's formula. Date table marks follow
+ * the rule of relationships, by table. Undefined when neither has
+ * relationships, measures or date tables.
  */
 export function readExcelDataModel(
   workbookRoot: XmlElement,
@@ -230,12 +232,47 @@ export function readExcelDataModel(
     });
   }
   const measures = merged_measures(saved?.measures ?? [], model_tables, excelPart, context);
+  const date_tables = merged_date_tables(
+    saved?.dateTables ?? [],
+    model_tables,
+    in_model,
+    excelPart,
+  );
   const merged: DataModel = {
     ...saved,
     relationships,
     ...(measures.length > 0 ? { measures } : {}),
   };
-  return relationships.length > 0 || measures.length > 0 ? merged : undefined;
+  if (date_tables.length > 0) merged.dateTables = date_tables;
+  else delete merged.dateTables;
+  const empty = relationships.length === 0 && measures.length === 0 && date_tables.length === 0;
+  return empty ? undefined : merged;
+}
+
+/**
+ * `saved` date table marks with Excel's merged in by table: a saved mark of a
+ * table in Excel's model goes, as a mark removed there, unless Excel marks
+ * that table, whose mark then names Excel's date column. A mark of a table or
+ * column outside the worksheet tables is left out. Without Excel's model
+ * part, the saved marks stay.
+ */
+function merged_date_tables(
+  saved: readonly TableColumnRef[],
+  model_tables: ReadonlyMap<string, WorkbookTable>,
+  in_model: ReadonlySet<string>,
+  excel: ExcelModelPart | undefined,
+): TableColumnRef[] {
+  if (excel === undefined) return saved.map((mark) => ({ ...mark }));
+  const marks = saved.filter((mark) => !in_model.has(mark.table)).map((mark) => ({ ...mark }));
+  for (const { table: table_name, column: column_name } of excel.dateTables) {
+    const table = model_tables.get(table_name);
+    const key = workbookTableNameKey(column_name);
+    const column = table?.columns.find((candidate) => workbookTableNameKey(candidate.name) === key);
+    if (table !== undefined && column !== undefined) {
+      marks.push({ table: table.id, column: column.id });
+    }
+  }
+  return marks;
 }
 
 /** `<prefix>-N` with the lowest N that no entry has as its ID. */

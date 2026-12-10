@@ -3,6 +3,7 @@ import { readBlockArraysOnce } from "./block-ingress.js";
 import { chartSourceRanges } from "./chart-definition.js";
 import { dashboardFields } from "./dashboard.js";
 import {
+  cloneColumnRef,
   cloneMeasure,
   cloneRelationship,
   cloneRelationships,
@@ -88,6 +89,7 @@ import type {
   Measure,
   MeasureStatus,
   RelationshipStatus,
+  TableColumnRef,
   TableRelationship,
 } from "./types/data-model.js";
 import type { AggregateOp, ColumnarData, DataSourceColumnBand, RowData } from "./types/data.js";
@@ -491,6 +493,24 @@ export class SheetwriteStore implements Store {
   /** Remove a saved measure, retaining pivot references for undo. */
   removeMeasure(id: string): ApplyTransactionResult {
     return this.applyTransaction({ patches: [{ op: "removeMeasure", id }] }, "api");
+  }
+
+  /**
+   * Mark a table as a date table with its date column, as Excel's Mark as
+   * Date Table, replacing the table's mark: a filter on that column replaces
+   * every filter on the table. The column must exist; otherwise the result
+   * is a no-op.
+   */
+  setDateTable(dateTable: TableColumnRef): ApplyTransactionResult {
+    return this.applyTransaction(
+      { patches: [{ op: "setDateTable", dateTable: cloneColumnRef(dateTable) }] },
+      "api",
+    );
+  }
+
+  /** Remove the date table mark of the table with ID `table`. */
+  removeDateTable(table: string): ApplyTransactionResult {
+    return this.applyTransaction({ patches: [{ op: "removeDateTable", table }] }, "api");
   }
 
   /**

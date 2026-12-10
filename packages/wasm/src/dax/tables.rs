@@ -82,6 +82,7 @@ impl<C: CellFilter> Evaluator<'_, '_, C> {
             }
             TableFunction::Values => self.listed(ids, context, BlankRow::Listed),
             TableFunction::Distinct => self.listed(ids, context, BlankRow::Left),
+            TableFunction::Dates(dates) => self.dates_table(dates, ids, context),
         }
     }
 
@@ -271,7 +272,8 @@ impl<C: CellFilter> Evaluator<'_, '_, C> {
                 | TableFunction::AllExcept
                 | TableFunction::Filter
                 | TableFunction::Values
-                | TableFunction::Distinct,
+                | TableFunction::Distinct
+                | TableFunction::Dates(_),
                 _,
             ) => Err(FormulaError::Value),
         }
@@ -336,8 +338,18 @@ impl<C: CellFilter> Evaluator<'_, '_, C> {
             return Value::Error(error);
         }
         for argument in added {
-            if let FilterArgument::Add(filter) = argument {
-                inner.replace(self.model, self.cell, filter);
+            match argument {
+                FilterArgument::Add(filter) => {
+                    // As in Excel's model, a filter on a date table's date
+                    // column replaces every filter on that table: a month
+                    // filter does not cut a year to date down to that month.
+                    if filter.on_date_column(self.model) {
+                        let table = filter.table();
+                        inner.remove(self.model, self.cell, |column| column.table == table);
+                    }
+                    inner.replace(self.model, self.cell, filter);
+                }
+                FilterArgument::Remove(..) | FilterArgument::Activate(_) => {}
             }
         }
         let frames = std::mem::take(&mut self.frames);

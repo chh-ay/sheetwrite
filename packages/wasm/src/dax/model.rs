@@ -105,6 +105,9 @@ pub(crate) struct Model<'s> {
     routes: RefCell<RouteCache>,
     pub(crate) calculated: Vec<CalculatedColumn>,
     calculated_values: RefCell<Vec<CalculatedValues>>,
+    /// The date columns of date tables: a filter on one replaces every
+    /// filter on its table.
+    date_columns: Vec<ColumnId>,
 }
 
 /// The routes a pass has looked up, `None` for an unreachable table.
@@ -154,9 +157,10 @@ struct RouteKey {
 impl<'s> Model<'s> {
     /// The model of `store`'s tables and its relationships whose tables and
     /// columns exist, with each calculated column among `relationships`
-    /// added to its table. Measures are skipped. A relationship joins
-    /// worksheet columns only, so calculated columns join their tables
-    /// after the relationships resolve.
+    /// added to its table, and the date columns among them. Measures are
+    /// skipped. A relationship joins worksheet columns only, so calculated
+    /// columns join their tables after the relationships resolve, and date
+    /// columns, which may be calculated, after them.
     pub(crate) fn build(store: &'s CellStore, relationships: &[Relationship]) -> Self {
         let tables: Vec<ModelTable> = store
             .bindings
@@ -192,6 +196,7 @@ impl<'s> Model<'s> {
             routes: RefCell::new(RouteCache::default()),
             calculated: Vec::new(),
             calculated_values: RefCell::new(Vec::new()),
+            date_columns: Vec::new(),
         };
         for relationship in relationships.iter().filter(|record| record.is_link()) {
             if let (Some(many), Some(one)) = (
@@ -220,6 +225,11 @@ impl<'s> Model<'s> {
                 .map(|_| CalculatedValues::Pending)
                 .collect(),
         );
+        model.date_columns = relationships
+            .iter()
+            .filter(|record| record.is_date_column())
+            .filter_map(|record| model.column_by_ref(&record.from))
+            .collect();
         model
     }
 
@@ -309,6 +319,12 @@ impl<'s> Model<'s> {
             table,
             column: u32_from_usize(column),
         })
+    }
+
+    /// Whether `column` is a date table's date column: the one a marked
+    /// date table names, or a relationship's one-side key of date type.
+    pub(crate) fn is_date_column(&self, column: ColumnId) -> bool {
+        self.date_columns.contains(&column)
     }
 
     /// The value of data row `row` of `column`; BLANK for the blank row and

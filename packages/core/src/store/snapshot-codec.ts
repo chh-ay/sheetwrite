@@ -1,4 +1,5 @@
 import { dashboardFields } from "../dashboard.js";
+import { dataModelHasMembers } from "../data-model.js";
 import {
   CheckedSnapshot,
   recheckSnapshotResources,
@@ -49,11 +50,9 @@ export function decodeWorkbookSnapshot(
     defaultFont: snapshot.workbook.defaultFont && { ...snapshot.workbook.defaultFont },
     themeColors: snapshot.workbook.themeColors && { ...snapshot.workbook.themeColors },
     // An empty model and no model are the same document, so only a non-empty one is kept.
-    dataModel:
-      snapshot.workbook.dataModel?.relationships.length ||
-      snapshot.workbook.dataModel?.measures?.length
-        ? cloneJsonValue(snapshot.workbook.dataModel)
-        : undefined,
+    dataModel: dataModelHasMembers(snapshot.workbook.dataModel)
+      ? cloneJsonValue(snapshot.workbook.dataModel)
+      : undefined,
     // No queries and an empty list are the same document, so only a non-empty list is kept.
     queries: snapshot.workbook.queries?.length
       ? cloneJsonValue(snapshot.workbook.queries)
