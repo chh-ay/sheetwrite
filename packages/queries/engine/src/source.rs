@@ -4,7 +4,7 @@ use crate::budget::OutputBudget;
 use crate::buffers::{at, flat_index, row_index};
 use crate::column::{Batch, Column, Value};
 use crate::execute::push_converted;
-use crate::plan::{Diagnostic, ErrorPolicy, Limits, SourceSpec};
+use crate::plan::{ColumnSpec, Diagnostic, ErrorPolicy, Limits, SourceSpec};
 
 /// Parses host-supplied UTF-8 bytes; it never fetches a locator or infers column types.
 pub fn parse_source(bytes: &[u8], spec: &SourceSpec, limits: &Limits) -> Result<Batch, Diagnostic> {
@@ -31,22 +31,7 @@ pub fn parse_source(bytes: &[u8], spec: &SourceSpec, limits: &Limits) -> Result<
                 reader.read(&mut record)?;
                 columns
                     .iter()
-                    .map(|column| {
-                        let mut matches = record
-                            .fields()
-                            .enumerate()
-                            .filter(|(_, field)| *field == column.name);
-                        let index = matches
-                            .next()
-                            .map(|entry| entry.0)
-                            .ok_or_else(|| Diagnostic::column(&column.id))?;
-
-                        if matches.next().is_some() {
-                            return Err(Diagnostic::new("duplicate-column"));
-                        }
-
-                        flat_index(index)
-                    })
+                    .map(|column| header_position(&record, column))
                     .collect::<Result<_, _>>()?
             } else {
                 (0..flat_index(columns.len())?).collect()
@@ -77,4 +62,23 @@ pub fn parse_source(bytes: &[u8], spec: &SourceSpec, limits: &Limits) -> Result<
             Batch::new(output, rows, limits)
         }
     }
+}
+
+/// The position of `column`'s header in the header `record`: the one field
+/// with its name.
+fn header_position(record: &crate::csv::Record, column: &ColumnSpec) -> Result<u32, Diagnostic> {
+    let mut matches = record
+        .fields()
+        .enumerate()
+        .filter(|(_, field)| *field == column.name);
+    let index = matches
+        .next()
+        .map(|entry| entry.0)
+        .ok_or_else(|| Diagnostic::column(&column.id))?;
+
+    if matches.next().is_some() {
+        return Err(Diagnostic::new("duplicate-column"));
+    }
+
+    flat_index(index)
 }

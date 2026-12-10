@@ -19,6 +19,7 @@ use grouping::{compare_group_values, key_part, range_number, KeyPart, TOTAL_LABE
 pub(crate) mod grouping;
 
 family_functions! {
+    #[expect(clippy::upper_case_acronyms, reason = "variants spell the Excel names")]
     GROUPBY,
     PERCENTOF,
     PIVOTBY,

@@ -1,6 +1,8 @@
 //! Resident storage only: an unloaded clean datasource cell stays unloaded.
 
 use super::*;
+#[cfg(any(target_arch = "wasm32", test))]
+use crate::derived::ABSENT_TAG;
 use crate::transfer::Writer;
 #[cfg(any(target_arch = "wasm32", test))]
 use crate::transfer::{Reader, TransferResult};

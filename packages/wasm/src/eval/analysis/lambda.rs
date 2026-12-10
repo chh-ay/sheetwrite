@@ -39,6 +39,7 @@ pub(crate) use resolve::resolve_parameters;
 use resolve::valid_parameters;
 
 family_functions! {
+    #[expect(clippy::upper_case_acronyms, reason = "variants spell the Excel names")]
     BYCOL,
     BYROW,
     ISOMITTED,
