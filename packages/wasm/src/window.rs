@@ -13,7 +13,7 @@ use wasm_bindgen::prelude::*;
 use crate::calc::{relative_reach, translate_relative_refs, Ast, Func, SHEET_COLS, SHEET_ROWS};
 use crate::cells::{payload_num, payload_str_id, values_changed, values_revision, StyledCell};
 use crate::memory::{MemoryOwnerStats, StoreMemoryStats, SHEET_INDEXES_METADATA};
-use crate::query::TextNeedle;
+use crate::query::find::TextNeedle;
 use crate::sheet::{formula_error_with_entry, SheetData};
 use crate::store::CellStore;
 use crate::types::{

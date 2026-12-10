@@ -311,38 +311,32 @@ pub(crate) mod tests {
         let mut payloads = vec![0u64; rows * cols];
         let mut style_ids = vec![0u32; rows * cols];
         let mut strings: Vec<&str> = Vec::new();
-        let mut formulas = Vec::new();
 
-        for row in 0..rows {
-            for col in 0..cols {
-                let at = col * rows + row;
-                let input = row * cols + col;
-                style_ids[at] = styles.get(input).copied().unwrap_or_default();
-
-                match cells[input] {
-                    Cell::Empty => {}
-                    Cell::Number(value) => {
-                        kinds[at] = 1;
-                        payloads[at] = value.to_bits();
-                    }
-                    Cell::Text(text) => {
-                        kinds[at] = KIND_STRING;
-                        let id = strings
-                            .iter()
-                            .position(|known| *known == text)
-                            .unwrap_or_else(|| {
-                                strings.push(text);
-                                strings.len() - 1
-                            });
-                        payloads[at] = STRING_TAG_HIGH << 32 | u64::from(u32_from_usize(id));
-                    }
-                    Cell::Formula(source) => {
-                        kinds[at] = KIND_FORMULA;
-                        formulas.push((u32_from_usize(row), u32_from_usize(col), source));
-                    }
-                }
-            }
+        // `cells` and `styles` are row-major; the engine's columns are column-major.
+        let cell_count = rows * cols;
+        for (input, cell) in cells.iter().enumerate().take(cell_count) {
+            let at = (input % cols) * rows + input.div_euclid(cols);
+            style_ids[at] = styles.get(input).copied().unwrap_or_default();
+            (kinds[at], payloads[at]) = match *cell {
+                Cell::Empty => (0, 0),
+                Cell::Number(value) => (1, value.to_bits()),
+                Cell::Text(text) => (KIND_STRING, text_payload(&mut strings, text)),
+                Cell::Formula(_) => (KIND_FORMULA, 0),
+            };
         }
+        let formulas: Vec<_> = cells
+            .iter()
+            .take(cell_count)
+            .enumerate()
+            .filter_map(|(input, cell)| match *cell {
+                Cell::Formula(source) => Some((
+                    u32_from_usize(input.div_euclid(cols)),
+                    u32_from_usize(input % cols),
+                    source,
+                )),
+                Cell::Empty | Cell::Number(_) | Cell::Text(_) => None,
+            })
+            .collect();
 
         let mut out = Writer::default();
         out.u32(RANGE_TAG);
@@ -381,6 +375,18 @@ pub(crate) mod tests {
         }
 
         out.0
+    }
+
+    /// The payload of `text`: its id in `strings`, which it joins when new.
+    fn text_payload(strings: &mut Vec<&'static str>, text: &'static str) -> u64 {
+        let id = strings
+            .iter()
+            .position(|known| *known == text)
+            .unwrap_or_else(|| {
+                strings.push(text);
+                strings.len() - 1
+            });
+        STRING_TAG_HIGH << 32 | u64::from(u32_from_usize(id))
     }
 
     #[test]

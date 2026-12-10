@@ -216,7 +216,7 @@ pub(super) fn array(cells: usize) -> Result<(), FormulaError> {
 /// Charges `steps` LAMBDA calls.
 #[cfg_attr(
     not(feature = "analysis"),
-    allow(
+    expect(
         dead_code,
         reason = "only the full engine's LAMBDA helpers charge calls"
     )

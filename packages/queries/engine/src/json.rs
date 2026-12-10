@@ -219,12 +219,7 @@ impl<'a> Reader<'a> {
                 b'"' => {
                     let segment = self.string_segment(start)?;
                     self.offset += 1;
-                    return if let Some(mut owned) = decoded {
-                        owned.push_str(segment);
-                        Ok(Cow::Owned(owned))
-                    } else {
-                        Ok(Cow::Borrowed(segment))
-                    };
+                    return Ok(Self::joined_string(decoded, segment));
                 }
                 b'\\' => {
                     let segment = self.string_segment(start)?;
@@ -237,6 +232,18 @@ impl<'a> Reader<'a> {
                 0..=CONTROL_CHARACTER_END => return Err(syntax()),
                 _ => self.offset += 1,
             }
+        }
+    }
+
+    /// A string's text from its last `segment` and the text decoded before it:
+    /// borrowed from the input when the string had no escape.
+    fn joined_string(decoded: Option<String>, segment: &'a str) -> Cow<'a, str> {
+        match decoded {
+            Some(mut owned) => {
+                owned.push_str(segment);
+                Cow::Owned(owned)
+            }
+            None => Cow::Borrowed(segment),
         }
     }
 

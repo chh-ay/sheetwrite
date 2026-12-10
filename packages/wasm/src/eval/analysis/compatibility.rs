@@ -15,6 +15,7 @@ use crate::calc::Func;
 use crate::types::{EvalResult, FormulaError, FormulaResult, Value};
 
 family_functions! {
+    #[expect(clippy::upper_case_acronyms, reason = "variants spell the Excel names")]
     BETADIST,
     BETAINV,
     BINOMDIST,
