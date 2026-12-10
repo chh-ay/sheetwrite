@@ -5,12 +5,15 @@
 //! through it. The index is freed once its map is built, and the maps live
 //! only as long as the source; nothing is kept between recomputes.
 
+use super::model_items::{model_items, ItemField, ItemSource, MappedRelationship, ModelItems};
 use super::pivots::SourceRect;
 use super::relationships::{
     ColumnRef, KeyColumn, Relationship, RelationshipError, RelationshipRows,
 };
 use super::CellStore;
+use crate::convert::usize_from_u32;
 use crate::data_model::{BLANK_KEY, KEY_ERROR, NO_MATCH};
+use crate::pivot::PivotDefinition;
 use crate::types::{FormulaError, Value};
 
 /// One many-to-one step from the table of route `parent`: for each of its
@@ -29,9 +32,10 @@ struct Field<'a> {
     route: usize,
 }
 
-/// Settled values of a model pivot's fields, one row per base row. An
-/// unmatched or blank key gives a blank field; a many-side key error gives
-/// that error, as a lookup-flattened column would.
+/// Settled values of a model pivot's fields, one row per base row, then
+/// one row per item combination of [`ModelItems`]. An unmatched or blank
+/// key gives a blank field; a many-side key error gives that error, as a
+/// lookup-flattened column would.
 pub(super) struct ModelSource<'a> {
     store: &'a CellStore,
     fields: Vec<Field<'a>>,
@@ -40,6 +44,10 @@ pub(super) struct ModelSource<'a> {
     hops: Vec<Option<Hop>>,
     /// Every table rectangle the source reads, base table first.
     pub(super) dependencies: Box<[SourceRect]>,
+    /// The base table's data rows; rows from here on are item combinations.
+    base_rows: usize,
+    /// The item combinations Excel lists that the base rows may not reach.
+    pub(super) items: Option<ModelItems>,
 }
 
 impl<'a> ModelSource<'a> {
@@ -47,6 +55,7 @@ impl<'a> ModelSource<'a> {
         store: &'a CellStore,
         base: &'a str,
         columns: &'a [ColumnRef],
+        definition: &PivotDefinition,
     ) -> Result<Self, FormulaError> {
         let routes = model_routes(store, base);
 
@@ -88,12 +97,45 @@ impl<'a> ModelSource<'a> {
             }
         }
 
+        let item_fields: Vec<ItemField<'_>> = fields
+            .iter()
+            .map(|field| ItemField {
+                column: field.column,
+                table: routes[field.route].0,
+            })
+            .collect();
+        let mapped: Vec<MappedRelationship<'_>> = routes
+            .iter()
+            .zip(&hops)
+            .filter_map(|(route, hop)| {
+                Some(MappedRelationship {
+                    relationship: route.2?,
+                    rows: &hop.as_ref()?.rows,
+                })
+            })
+            .collect();
+        let source = ItemSource {
+            store,
+            base,
+            fields: &item_fields,
+            mapped: &mapped,
+        };
+        let items = model_items(&source, definition);
+        let first_row = base_table.row_start + u32::from(base_table.header_row);
+        let end = base_table.row_end + 1 - u32::from(base_table.totals_row);
         Ok(Self {
             store,
             fields,
             hops,
             dependencies: dependencies.into(),
+            base_rows: usize_from_u32(end.saturating_sub(first_row)),
+            items,
         })
+    }
+
+    /// The source rows after the base rows: one per item combination.
+    pub(super) fn item_rows(&self) -> usize {
+        self.items.as_ref().map_or(0, ModelItems::rows)
     }
 
     pub(super) const fn width(&self) -> usize {
@@ -107,10 +149,15 @@ impl<'a> ModelSource<'a> {
     }
 
     pub(super) fn value(&self, row: usize, field: usize) -> Value {
+        if let Some(item) = row.checked_sub(self.base_rows) {
+            return self
+                .items
+                .as_ref()
+                .map_or(Value::Blank, |items| items.value(item, field));
+        }
         let Some(field_info) = self.fields.get(field) else {
             return Value::Error(FormulaError::Ref);
         };
-
         match self.row_in(field_info.route, row as u32) {
             Ok(matched) => self.store.key_value(field_info.column, matched),
             Err(value) => value,

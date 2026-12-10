@@ -28,43 +28,45 @@ const COLUMNS: [[&str; 3]; 6] = [
 
 const NONE: Option<f64> = None;
 
-/// Measures over the calculated columns, by a blank region, North, South
-/// and the grand total. `Units` is the measure `UnitsMeasure` names.
+/// Measures over the calculated columns, by a blank region, North, South,
+/// West and the grand total. `Units` is the measure `UnitsMeasure` names.
+/// West's one customer, c4, has no orders: only its `NoTransition` row, 15,
+/// is not BLANK.
 const MEASURES: [ExcelMeasure; 7] = [
     measure(
         "Units",
         "=SUM(Orders[Qty])",
-        [Some(5.0), Some(9.0), Some(1.0), Some(15.0)],
+        [Some(5.0), Some(9.0), Some(1.0), NONE, Some(15.0)],
     ),
     measure(
         "Calc Revenue",
         "=SUM(Orders[Revenue])",
-        [Some(5.0), Some(63.0), Some(20.0), Some(88.0)],
+        [Some(5.0), Some(63.0), Some(20.0), NONE, Some(88.0)],
     ),
     measure(
         "Big Orders",
         "=COUNTROWS(FILTER(Orders, Orders[Big] = \"big\"))",
-        [Some(1.0), Some(2.0), NONE, Some(3.0)],
+        [Some(1.0), Some(2.0), NONE, NONE, Some(3.0)],
     ),
     measure(
         "North Orders",
         "=COUNTROWS(FILTER(Orders, Orders[Region] = \"North\"))",
-        [NONE, Some(3.0), NONE, Some(3.0)],
+        [NONE, Some(3.0), NONE, NONE, Some(3.0)],
     ),
     measure(
         "Customer Qty",
         "=SUM(Customers[CustomerQty])",
-        [NONE, Some(9.0), Some(1.0), Some(10.0)],
+        [NONE, Some(9.0), Some(1.0), NONE, Some(10.0)],
     ),
     measure(
         "Units Column",
         "=SUM(Customers[UnitsMeasure])",
-        [NONE, Some(9.0), Some(1.0), Some(10.0)],
+        [NONE, Some(9.0), Some(1.0), NONE, Some(10.0)],
     ),
     measure(
         "No Transition",
         "=SUM(Customers[NoTransition])",
-        [NONE, Some(30.0), Some(15.0), Some(60.0)],
+        [NONE, Some(30.0), Some(15.0), Some(15.0), Some(60.0)],
     ),
 ];
 
@@ -84,9 +86,9 @@ fn calculated_column_cycles_and_bad_names_show_errors() {
         ["customers", "Missing", "=[Nowhere]"],
     ];
     let measures = [
-        measure("Loop Sum", "=SUM(Customers[Loop])", [NONE; 4]),
-        measure("Missing Sum", "=SUM(Customers[Missing])", [NONE; 4]),
-        measure("Units", "=SUM(Orders[Qty])", [NONE; 4]),
+        measure("Loop Sum", "=SUM(Customers[Loop])", [NONE; 5]),
+        measure("Missing Sum", "=SUM(Customers[Missing])", [NONE; 5]),
+        measure("Units", "=SUM(Orders[Qty])", [NONE; 5]),
     ];
     let fixture = Fixture::new(&measures, &columns);
     let rows = fixture.rows(measures.len());

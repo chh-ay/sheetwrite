@@ -16,6 +16,8 @@ use std::collections::BTreeMap;
 use rustc_hash::{FxHashMap, FxHashSet};
 use wasm_bindgen::prelude::*;
 
+use super::measures::MeasureValue;
+use super::model_layout::LaidOutPivot;
 use super::model_source::ModelSource;
 use super::pivot_output::{attempt_cut, shift_anchor, OutputPlacement, ShiftAxis};
 use super::relationships::ColumnRef;
@@ -125,8 +127,9 @@ const QUERY_EXPAND_BUTTONS: u32 = 2;
 /// absent text.
 const NO_NAME: f64 = -1.0;
 
+/// Where a pivot reads its source rows.
 #[derive(Clone, Debug, PartialEq)]
-enum SourceRef {
+pub(super) enum SourceRef {
     /// Inclusive rows and columns; the first row holds the headers.
     Range {
         sheet: usize,
@@ -291,7 +294,7 @@ struct StoreSource<'a> {
 
 impl PivotSource for StoreSource<'_> {
     fn rows(&self) -> usize {
-        self.rect.rows as usize
+        self.rect.rows as usize + self.model.as_ref().map_or(0, ModelSource::item_rows)
     }
 
     fn width(&self) -> usize {
@@ -411,6 +414,12 @@ struct Pivot {
     attempt: Option<SpillRange>,
     pending: Pending,
 }
+
+// The registry's `Vec<Pivot>` keeps spare slots, so every byte here is
+// retained several times over per sheet with pivots. Only the shipped
+// target is pinned: native test builds carry test-only fields.
+#[cfg(target_arch = "wasm32")]
+assert_size!(Pivot, 1300);
 
 impl Pivot {
     /// Whether `next` changes only the row filters of this pivot, so its
@@ -833,7 +842,7 @@ impl CellStore {
             .pivots
             .as_deref()
             .and_then(|registry| registry.sheets.get(&sheet)?.get(index))
-            .and_then(|pivot| self.read_pivot_source(&pivot.saved.source).ok())
+            .and_then(|pivot| self.read_pivot_source(&pivot.saved).ok())
             .map(|source| source_fields(&source));
         fields.map_or_else(
             || PivotFields {
@@ -876,7 +885,9 @@ impl CellStore {
         // Measure slots are blank in the cache; their values are computed
         // here, as `update_pivot` computes them for placed output.
         if let SourceRef::Model { table, fields } = &pivot.saved.source {
-            for (offset, value) in self.pivot_measure_cells(cache, layout, table, fields) {
+            for MeasureValue { offset, value, .. } in
+                self.pivot_measure_cells(cache, layout, table, fields)
+            {
                 if let Some(cell) = cells.get_mut(offset) {
                     *cell = value;
                 }
@@ -1119,11 +1130,14 @@ impl PivotOutput {
 impl CellStore {
     fn read_pivot_source<'a>(
         &'a self,
-        source: &'a SourceRef,
+        saved: &'a SheetPivot,
     ) -> Result<StoreSource<'a>, FormulaError> {
+        let source = &saved.source;
         let PivotSourceArea { rect, names } = self.resolve_pivot_source(source)?;
         let model = match source {
-            SourceRef::Model { table, fields } => Some(ModelSource::build(self, table, fields)?),
+            SourceRef::Model { table, fields } => {
+                Some(ModelSource::build(self, table, fields, &saved.definition)?)
+            }
             SourceRef::Range { .. } | SourceRef::Table(_) | SourceRef::Invalid => None,
         };
         Ok(StoreSource {
@@ -1414,8 +1428,8 @@ impl CellStore {
             cache.clear_changes();
         }
 
-        let layout = match cache.layout() {
-            Ok(layout) => layout,
+        let laid_out = match self.pivot_layout(cache, &pivot.saved.source) {
+            Ok(laid_out) => laid_out,
             Err(error) => return self.show_pivot_error(owner, pivot, error, None),
         };
         // A pivot anchored right of the last column of its sheet has no cells
@@ -1427,10 +1441,11 @@ impl CellStore {
             footprints[index].attempt = None;
             pivot.attempt = None;
             pivot.error = None;
-            pivot.layout = Some(layout);
+            pivot.layout = Some(laid_out.layout);
             return false;
         }
-        let Some(range) = SpillRange::new(anchor, layout.rows, layout.cols) else {
+        let Some(range) = SpillRange::new(anchor, laid_out.layout.rows, laid_out.layout.cols)
+        else {
             return self.show_pivot_error(owner, pivot, FormulaError::Num, None);
         };
 
@@ -1445,28 +1460,23 @@ impl CellStore {
             return self.show_pivot_error(owner, pivot, FormulaError::Spill, Some(range));
         }
 
-        self.install_pivot_output(owner, pivot, layout, range)
+        self.install_pivot_output(owner, pivot, laid_out, range)
     }
 
-    /// Places the output of `layout` at `range`, the pivot's admitted
+    /// Places the output of `laid_out` at `range`, the pivot's admitted
     /// footprint, then writes its measure values, which the cache's output
     /// leaves blank. Returns whether a cell changed.
     fn install_pivot_output(
         &mut self,
         owner: usize,
         pivot: &mut Pivot,
-        layout: PivotLayout,
+        laid_out: LaidOutPivot,
         range: SpillRange,
     ) -> bool {
         let Some(cache) = pivot.cache.as_ref() else {
             return self.show_pivot_error(owner, pivot, FormulaError::Ref, None);
         };
-        let measure_cells = match &pivot.saved.source {
-            SourceRef::Model { table, fields } => {
-                self.pivot_measure_cells(cache, &layout, table, fields)
-            }
-            SourceRef::Range { .. } | SourceRef::Table(_) | SourceRef::Invalid => Vec::new(),
-        };
+        let LaidOutPivot { layout, measures } = laid_out;
         let OutputPlacement { changed, placed } =
             self.place_pivot_output(owner, range, |offset| cache.cell(&layout, offset));
         pivot.attempt = Some(range);
@@ -1479,7 +1489,7 @@ impl CellStore {
                 // Measure cells are blank in the cache's output; their values
                 // go in after the output is installed.
                 let anchor = pivot.saved.anchor;
-                self.write_pivot_values(owner, anchor, cols, measure_cells) || placed_changed
+                self.write_pivot_values(owner, anchor, cols, measures) || placed_changed
             }
             Err(error) => {
                 let vacated = self.mark_pivot_cells_dirty(owner, changed);
@@ -1499,7 +1509,7 @@ impl CellStore {
                 }
             }
         }
-        let mut source = match self.read_pivot_source(&pivot.saved.source) {
+        let mut source = match self.read_pivot_source(&pivot.saved) {
             Ok(source) => source,
             Err(error) => {
                 pivot.cache = None;
@@ -1545,7 +1555,20 @@ impl CellStore {
             *related = rects.into_boxed_slice();
         }
 
+        // The rows after the base rows are a model's item combinations. The
+        // cache reads them again on every update, so other combinations move
+        // their rows to other items; another number of them builds anew.
+        let rows = source.rows();
+        let item_rows = source.model.as_ref().map_or(0, |model| model.item_rows());
+        pivot
+            .pending
+            .rows
+            .extend((rows - item_rows..rows).map(crate::convert::u32_from_usize));
         let updated = pivot.source == Some(rect)
+            && pivot
+                .cache
+                .as_ref()
+                .is_some_and(|cache| cache.source_rows() == rows)
             && pivot
                 .pending
                 .apply(pivot.cache.as_mut(), &pivot.saved.definition, &source);

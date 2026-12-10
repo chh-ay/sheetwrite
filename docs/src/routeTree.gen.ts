@@ -42,6 +42,7 @@ import { Route as TestFormulaControlsRouteImport } from './routes/test.formula-c
 import { Route as TestFormulasEngineRouteImport } from './routes/test.formulas-engine'
 import { Route as TestGridMemoryRouteImport } from './routes/test.grid-memory'
 import { Route as TestIslandsRouteImport } from './routes/test.islands'
+import { Route as TestModelAxisRouteImport } from './routes/test.model-axis'
 import { Route as TestPrefetchRouteImport } from './routes/test.prefetch'
 import { Route as TestTimeIntelligenceRouteImport } from './routes/test.time-intelligence'
 import { Route as TestXlsxRouteImport } from './routes/test.xlsx'
@@ -213,6 +214,11 @@ const TestIslandsRoute = TestIslandsRouteImport.update({
   path: '/test/islands',
   getParentRoute: () => rootRouteImport,
 } as any)
+const TestModelAxisRoute = TestModelAxisRouteImport.update({
+  id: '/test/model-axis',
+  path: '/test/model-axis',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const TestPrefetchRoute = TestPrefetchRouteImport.update({
   id: '/test/prefetch',
   path: '/test/prefetch',
@@ -267,6 +273,7 @@ export interface FileRoutesByFullPath {
   '/test/formulas-engine': typeof TestFormulasEngineRoute
   '/test/grid-memory': typeof TestGridMemoryRoute
   '/test/islands': typeof TestIslandsRoute
+  '/test/model-axis': typeof TestModelAxisRoute
   '/test/prefetch': typeof TestPrefetchRoute
   '/test/time-intelligence': typeof TestTimeIntelligenceRoute
   '/test/xlsx': typeof TestXlsxRoute
@@ -306,6 +313,7 @@ export interface FileRoutesByTo {
   '/test/formulas-engine': typeof TestFormulasEngineRoute
   '/test/grid-memory': typeof TestGridMemoryRoute
   '/test/islands': typeof TestIslandsRoute
+  '/test/model-axis': typeof TestModelAxisRoute
   '/test/prefetch': typeof TestPrefetchRoute
   '/test/time-intelligence': typeof TestTimeIntelligenceRoute
   '/test/xlsx': typeof TestXlsxRoute
@@ -346,6 +354,7 @@ export interface FileRoutesById {
   '/test/formulas-engine': typeof TestFormulasEngineRoute
   '/test/grid-memory': typeof TestGridMemoryRoute
   '/test/islands': typeof TestIslandsRoute
+  '/test/model-axis': typeof TestModelAxisRoute
   '/test/prefetch': typeof TestPrefetchRoute
   '/test/time-intelligence': typeof TestTimeIntelligenceRoute
   '/test/xlsx': typeof TestXlsxRoute
@@ -387,6 +396,7 @@ export interface FileRouteTypes {
     | '/test/formulas-engine'
     | '/test/grid-memory'
     | '/test/islands'
+    | '/test/model-axis'
     | '/test/prefetch'
     | '/test/time-intelligence'
     | '/test/xlsx'
@@ -426,6 +436,7 @@ export interface FileRouteTypes {
     | '/test/formulas-engine'
     | '/test/grid-memory'
     | '/test/islands'
+    | '/test/model-axis'
     | '/test/prefetch'
     | '/test/time-intelligence'
     | '/test/xlsx'
@@ -465,6 +476,7 @@ export interface FileRouteTypes {
     | '/test/formulas-engine'
     | '/test/grid-memory'
     | '/test/islands'
+    | '/test/model-axis'
     | '/test/prefetch'
     | '/test/time-intelligence'
     | '/test/xlsx'
@@ -505,6 +517,7 @@ export interface RootRouteChildren {
   TestFormulasEngineRoute: typeof TestFormulasEngineRoute
   TestGridMemoryRoute: typeof TestGridMemoryRoute
   TestIslandsRoute: typeof TestIslandsRoute
+  TestModelAxisRoute: typeof TestModelAxisRoute
   TestPrefetchRoute: typeof TestPrefetchRoute
   TestTimeIntelligenceRoute: typeof TestTimeIntelligenceRoute
   TestXlsxRoute: typeof TestXlsxRoute
@@ -746,6 +759,13 @@ declare module '@tanstack/solid-router' {
       preLoaderRoute: typeof TestIslandsRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/test/model-axis': {
+      id: '/test/model-axis'
+      path: '/test/model-axis'
+      fullPath: '/test/model-axis'
+      preLoaderRoute: typeof TestModelAxisRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/test/prefetch': {
       id: '/test/prefetch'
       path: '/test/prefetch'
@@ -809,6 +829,7 @@ const rootRouteChildren: RootRouteChildren = {
   TestFormulasEngineRoute: TestFormulasEngineRoute,
   TestGridMemoryRoute: TestGridMemoryRoute,
   TestIslandsRoute: TestIslandsRoute,
+  TestModelAxisRoute: TestModelAxisRoute,
   TestPrefetchRoute: TestPrefetchRoute,
   TestTimeIntelligenceRoute: TestTimeIntelligenceRoute,
   TestXlsxRoute: TestXlsxRoute,

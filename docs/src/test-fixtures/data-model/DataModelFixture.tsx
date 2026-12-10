@@ -176,7 +176,7 @@ export function DataModelFixture() {
         const mounted = createGrid(element, { workbook, data: data_columns() });
         grid = mounted;
         const report_cells = () => {
-          const texts = [0, 1, 2, 3].map((row) =>
+          const texts = [0, 1, 2, 3, 4].map((row) =>
             [0, 1, 2]
               .map((col) =>
                 String(mounted.store.getCell({ sheet: "pivot", row, col }).resolved ?? ""),
