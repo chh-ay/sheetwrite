@@ -69,7 +69,7 @@ pub(crate) struct KeyColumn {
     pub(crate) sheet: usize,
     pub(crate) first_row: u32,
     pub(crate) rows: u32,
-    pub(crate) col: u32,
+    pub(crate) column: u32,
 }
 
 /// The many-side rows of a relationship mapped to their one-side rows.
@@ -98,7 +98,7 @@ impl KeyColumn {
             sheet: table.sheet as usize,
             first_row,
             rows: end.saturating_sub(first_row),
-            col: column.col,
+            column: column.column,
         }
     }
 }
@@ -268,18 +268,21 @@ impl CellStore {
             &self.sheets[column.sheet],
             &self.strings,
             (column.first_row + row) as usize,
-            column.col as usize,
+            column.column as usize,
             &self.formula_slots,
         )
     }
 
-    /// The key of data row `row` of `column`. Literal text is borrowed from
+    /// The key of data row `row` of `key_column`. Literal text is borrowed from
     /// the string pool; a settled value would copy it into a new `Rc<str>`.
-    fn key_cell(&self, column: KeyColumn, row: u32) -> KeyCell<'_> {
-        let cells = &self.sheets[column.sheet].cells;
-        let (sheet_row, col) = ((column.first_row + row) as usize, column.col as usize);
-        if cells.contains_cell(sheet_row, col) && cells.is_loaded(sheet_row, col) {
-            let index = cells.idx(sheet_row, col);
+    fn key_cell(&self, key_column: KeyColumn, row: u32) -> KeyCell<'_> {
+        let cells = &self.sheets[key_column.sheet].cells;
+        let (sheet_row, column) = (
+            (key_column.first_row + row) as usize,
+            key_column.column as usize,
+        );
+        if cells.contains_cell(sheet_row, column) && cells.is_loaded(sheet_row, column) {
+            let index = cells.index(sheet_row, column);
             if cells.source_kind_at(index) == KIND_STRING {
                 let id = payload_str_id(cells.source_payload_at(index));
                 if let Some(text) = string_from_pool_ref(&self.strings, id) {
@@ -287,7 +290,7 @@ impl CellStore {
                 }
             }
         }
-        KeyCell::Value(self.key_value(column, sheet_row as u32 - column.first_row))
+        KeyCell::Value(self.key_value(key_column, sheet_row as u32 - key_column.first_row))
     }
 
     /// Checks both key columns of `relationship` and maps each many-side

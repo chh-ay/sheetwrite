@@ -107,7 +107,7 @@ impl RewriteScope {
             Err(FormulaError::Ref) => Some(Ast::InvalidRef),
             Err(error) if self == Self::Root => {
                 Some(Ast::Array(Box::new(crate::calc::ArrayLiteral {
-                    cols: 1,
+                    columns: 1,
                     values: Rc::from([Value::Error(error)]),
                 })))
             }
@@ -512,7 +512,7 @@ impl CellStore {
             }
         };
         let rows = integer(1, 0)?;
-        let cols = integer(2, 0)?;
+        let columns = integer(2, 0)?;
         let height = integer(3, i64::from(source.row_end - source.row_start) + 1)?;
         let width = integer(4, i64::from(source.col_end - source.col_start) + 1)?;
         if height <= 0 || width <= 0 {
@@ -522,13 +522,13 @@ impl CellStore {
         let row = i64::from(source.row_start)
             .checked_add(rows)
             .ok_or(FormulaError::Ref)?;
-        let col = i64::from(source.col_start)
-            .checked_add(cols)
+        let column = i64::from(source.col_start)
+            .checked_add(columns)
             .ok_or(FormulaError::Ref)?;
         let row_end = row.checked_add(height - 1).ok_or(FormulaError::Ref)?;
-        let col_end = col.checked_add(width - 1).ok_or(FormulaError::Ref)?;
+        let col_end = column.checked_add(width - 1).ok_or(FormulaError::Ref)?;
         if row < 0
-            || col < 0
+            || column < 0
             || row_end >= SPILL_MAX_ROWS as i64
             || col_end >= SPILL_MAX_COLS as i64
         {
@@ -538,7 +538,7 @@ impl CellStore {
         Ok(CellRange::new(
             source.sheet,
             row as u32,
-            col as u32,
+            column as u32,
             row_end as u32,
             col_end as u32,
         ))
@@ -600,8 +600,8 @@ impl CellStore {
                 target_col,
             ));
         }
-        let (row, col) = current_formula_origin().unwrap_or_default();
-        let entry = self.parse_formula_entry(source, sheet as u32, row, col);
+        let (row, column) = current_formula_origin().unwrap_or_default();
+        let entry = self.parse_formula_entry(source, sheet as u32, row, column);
         entry
             .ast
             .as_ref()
@@ -625,8 +625,8 @@ impl CellStore {
             }
             None => (formula_sheet, text),
         };
-        let (row, col) = current_formula_origin().unwrap_or_default();
-        let entry = self.parse_formula_entry(name, sheet as u32, row, col);
+        let (row, column) = current_formula_origin().unwrap_or_default();
+        let entry = self.parse_formula_entry(name, sheet as u32, row, column);
         match entry.ast.as_ref()? {
             Ast::Structured(_) => range_from_ast(entry.ast.as_ref()?, self.name_scope(sheet)),
             Ast::DefinedName(id, _) => self.name_scope(sheet).read(*id).range(),
@@ -679,8 +679,8 @@ fn r1c1_to_a1(text: &str, origin: (u32, u32)) -> Result<String, FormulaError> {
         let remainder = endpoint.strip_prefix('R').ok_or(FormulaError::Ref)?;
         let separator = remainder.find('C').ok_or(FormulaError::Ref)?;
         let row = r1c1_axis(&remainder[..separator], origin.0, SPILL_MAX_ROWS)?;
-        let col = r1c1_axis(&remainder[separator + 1..], origin.1, SPILL_MAX_COLS)?;
-        write_col(col, &mut output);
+        let column = r1c1_axis(&remainder[separator + 1..], origin.1, SPILL_MAX_COLS)?;
+        write_col(column, &mut output);
         output.push_str(&(row + 1).to_string());
     }
     Ok(output)
@@ -805,11 +805,11 @@ impl CellStore {
                 range.col_start
             }
         } else {
-            let (row, col) = current_formula_origin().ok_or(FormulaError::Value)?;
+            let (row, column) = current_formula_origin().ok_or(FormulaError::Value)?;
             if is_row {
                 row
             } else {
-                col
+                column
             }
         };
         Ok(Value::number(f64::from(coordinate) + 1.0))
@@ -843,7 +843,7 @@ impl CellStore {
         Ok(Value::number(if is_rows {
             matrix.rows as f64
         } else {
-            matrix.cols as f64
+            matrix.columns as f64
         }))
     }
 
@@ -861,7 +861,7 @@ impl CellStore {
         let scalar =
             |ast: &Ast, pass: &mut EvalPass<'_>| self.eval_ast(ast, sheet, pass, depth + 1);
         let row = positive_index(&scalar(&arguments[0], pass))?;
-        let col = positive_index(&scalar(&arguments[1], pass))?;
+        let column = positive_index(&scalar(&arguments[1], pass))?;
         let abs = match optional_ast(arguments, 2) {
             Some(ast) => match option_code(&scalar(ast, pass))? {
                 value @ 1..=4 => value,
@@ -879,7 +879,7 @@ impl CellStore {
         };
         Ok(Value::text(address_text(
             row,
-            col,
+            column,
             abs,
             a1,
             sheet_name.as_deref(),

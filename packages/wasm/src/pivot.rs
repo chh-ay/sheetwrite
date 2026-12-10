@@ -1713,7 +1713,7 @@ pub(crate) struct PivotCache {
     /// Rows whose key field holds an error; the first one is the pivot's error.
     key_errors: BTreeMap<u32, FormulaError>,
     texts: TextIds,
-    /// `(row group, col group) → slot`; slot `s` owns partials
+    /// `(row group, column group) → slot`; slot `s` owns partials
     /// `s * values .. (s + 1) * values`.
     pairs: FxHashMap<u64, u32>,
     pair_rows: Vec<u32>,
@@ -1967,10 +1967,10 @@ impl AncestorRows {
     /// [`AncestorRows::depths`]; `None` when that pair has no rows.
     pub(crate) fn run(&self, cache: &PivotCache, groups: (u32, u32)) -> Option<usize> {
         let row = self.row_ids[cache.row_axis.ancestor(groups.0, self.depths.0) as usize];
-        let col = self.col_ids[cache.col_axis.ancestor(groups.1, self.depths.1) as usize];
+        let column = self.col_ids[cache.col_axis.ancestor(groups.1, self.depths.1) as usize];
         let first = *self.row_runs.get(row as usize)? as usize;
         let end = *self.row_runs.get(row as usize + 1)? as usize;
-        let offset = self.run_cols[first..end].binary_search(&col).ok()?;
+        let offset = self.run_cols[first..end].binary_search(&column).ok()?;
         Some(first + offset)
     }
 
@@ -2227,13 +2227,13 @@ impl PivotCache {
                 layout.shows_group(true, group)
             });
             for col_depth in 0..=self.col_axis.width as u32 {
-                let cols = ShownAncestors::new(&self.col_axis, col_depth, |group| {
+                let columns = ShownAncestors::new(&self.col_axis, col_depth, |group| {
                     layout.shows_group(false, group)
                 });
                 // A depth pair the output shows no cell of has nothing to visit.
                 // Otherwise both id lists hold groups the output shows, so the
                 // cell index stays under the output cell bound and fits in `u32`.
-                let width = cols.groups.len();
+                let width = columns.groups.len();
                 if rows.groups.is_empty() || width == 0 {
                     continue;
                 }
@@ -2245,14 +2245,14 @@ impl PivotCache {
                     }
                     let (row_id, col_id) = (
                         rows.leaf_ids[row_leaf as usize],
-                        cols.leaf_ids[col_leaf as usize],
+                        columns.leaf_ids[col_leaf as usize],
                     );
                     if row_id != NO_GROUP && col_id != NO_GROUP {
                         *cell = row_id * width as u32 + col_id;
                         scratch.starts[*cell as usize + 1] += 1;
                     }
                 }
-                self.visit_cells(layout, &mut scratch, [&rows, &cols], evaluate);
+                self.visit_cells(layout, &mut scratch, [&rows, &columns], evaluate);
             }
         }
     }
@@ -2700,12 +2700,12 @@ impl PivotCache {
     }
 
     /// Each output slot's cells as its Show Values As calculation shows
-    /// them, for the `rows` and `cols` groups in output order (see
+    /// them, for the `rows` and `columns` groups in output order (see
     /// [`PivotLayout::shown`]); empty when every slot shows its aggregates.
     fn shown_values(
         &self,
         rows: &[u32],
-        cols: &[u32],
+        columns: &[u32],
         orders: &[AxisOrder<'_>; 2],
     ) -> Vec<Vec<Value>> {
         if self.outputs.iter().all(|value| value.show_as.is_none()) {
@@ -2718,13 +2718,13 @@ impl PivotCache {
                 let Some(show) = self.outputs[slot].show_as.as_deref() else {
                     return Vec::new();
                 };
-                let mut grid = ShowAsGrid::new(&row_axis, &col_axis, |row, col| {
-                    self.slot_value(slot, (row, col))
+                let mut grid = ShowAsGrid::new(&row_axis, &col_axis, |row, column| {
+                    self.slot_value(slot, (row, column))
                 });
-                let mut cells = Vec::with_capacity(rows.len() * cols.len());
+                let mut cells = Vec::with_capacity(rows.len() * columns.len());
                 for &row in rows {
-                    for &col in cols {
-                        cells.push(grid.cell(show, row, col));
+                    for &column in columns {
+                        cells.push(grid.cell(show, row, column));
                     }
                 }
                 cells

@@ -56,12 +56,12 @@ fn an_array_reports_its_shape_and_first_value() {
     let (store, sheet) = small_store();
     let array = preview(&store, sheet, "=SEQUENCE(3,2,7)");
     assert_eq!(array.status(), FormulaPreviewStatus::Array);
-    assert_eq!((array.rows(), array.cols()), (3, 2));
+    assert_eq!((array.rows(), array.columns()), (3, 2));
     assert_eq!(array.number(), 7.0);
 
     let range = preview(&store, sheet, "=A2:A3");
     assert_eq!(range.status(), FormulaPreviewStatus::Array);
-    assert_eq!((range.rows(), range.cols(), range.number()), (2, 1, 2.0));
+    assert_eq!((range.rows(), range.columns(), range.number()), (2, 1, 2.0));
 }
 
 #[test]
@@ -355,12 +355,12 @@ fn previews_leave_values_spills_dirty_state_strings_and_dependencies_unchanged()
 
     // The same edits recalculate the same formulas in a store that was never
     // previewed: no preview read registered a dependency.
-    for (row, col, value) in [(4, 4, 5.0), (1, 0, 10.0), (0, 0, 7.0)] {
-        previewed.set_number(sheet, row, col, value, 0);
-        untouched.set_number(sheet, row, col, value, 0);
+    for (row, column, value) in [(4, 4, 5.0), (1, 0, 10.0), (0, 0, 7.0)] {
+        previewed.set_number(sheet, row, column, value, 0);
+        untouched.set_number(sheet, row, column, value, 0);
         let previewed_runs = evaluations(|| previewed.recompute(sheet));
         let untouched_runs = evaluations(|| untouched.recompute(sheet));
-        assert_eq!(previewed_runs, untouched_runs, "edit at {row},{col}");
+        assert_eq!(previewed_runs, untouched_runs, "edit at {row},{column}");
         assert_eq!(
             previewed.export_memory_state(),
             untouched.export_memory_state()

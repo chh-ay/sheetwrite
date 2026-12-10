@@ -202,8 +202,8 @@ mod volatile_recalculation {
         store.set_formula(sheet, 0, 0, "=RAND()", 0);
         store.set_formula(sheet, 0, 1, "=RANDBETWEEN(1,6)", 0);
         store.set_formula(sheet, 0, 2, "=RANDBETWEEN(2.2,3)", 0);
-        for (col, formula, _) in errors {
-            store.set_formula(sheet, 0, col, formula, 0);
+        for (column, formula, _) in errors {
+            store.set_formula(sheet, 0, column, formula, 0);
         }
 
         let mut faces = [false; 6];
@@ -220,9 +220,9 @@ mod volatile_recalculation {
         }
 
         assert_eq!(faces, [true; 6]);
-        for (col, formula, expected) in errors {
+        for (column, formula, expected) in errors {
             assert_eq!(
-                string(&store, sheet, 0, col).as_deref(),
+                string(&store, sheet, 0, column).as_deref(),
                 Some(expected),
                 "{formula}"
             );

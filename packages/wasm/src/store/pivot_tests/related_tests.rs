@@ -46,8 +46,8 @@ impl RelatedFixture {
         fixture.install_tables();
         fixture.write_tables();
         fixture.relate_tables();
-        for (col, header) in ["name", "credit", "amount", "customer"].iter().enumerate() {
-            fixture.store.set_string(flat, 0, col, header, 0);
+        for (column, header) in ["name", "credit", "amount", "customer"].iter().enumerate() {
+            fixture.store.set_string(flat, 0, column, header, 0);
         }
         fixture.flatten();
         fixture
@@ -143,8 +143,8 @@ impl RelatedFixture {
             let region = customer
                 .and_then(|index| self.customer_regions[index])
                 .and_then(|id| (0..4).find(|&candidate| candidate == id));
-            for col in 0..4 {
-                self.store.clear_cell(self.flat, row + 1, col, 0);
+            for column in 0..4 {
+                self.store.clear_cell(self.flat, row + 1, column, 0);
             }
             if let Some(region_id) = region {
                 self.store
@@ -217,13 +217,13 @@ impl RelatedFixture {
             "the model pivot has the flat pivot's status"
         );
         for row in 0..actual[STATUS_ROWS] as usize {
-            for col in 0..actual[STATUS_COLS] as usize {
-                let actual = self.store.get_cell(self.model_output, row, col);
-                let expected = self.store.get_cell(self.flat_output, row, col);
+            for column in 0..actual[STATUS_COLS] as usize {
+                let actual = self.store.get_cell(self.model_output, row, column);
+                let expected = self.store.get_cell(self.flat_output, row, column);
                 assert_eq!(
                     (actual.kind(), actual.num().to_bits(), actual.string()),
                     (expected.kind(), expected.num().to_bits(), expected.string()),
-                    "at ({row}, {col})",
+                    "at ({row}, {column})",
                 );
             }
         }

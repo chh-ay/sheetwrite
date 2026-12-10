@@ -70,15 +70,15 @@ impl CellStore {
 
     /// Data-row indices whose column text contains `needle` (case-insensitive).
     #[wasm_bindgen(js_name = filterRows)]
-    pub fn filter_rows(&self, sheet: usize, col: usize, needle: &str) -> Vec<u32> {
+    pub fn filter_rows(&self, sheet: usize, column: usize, needle: &str) -> Vec<u32> {
         let Some(s) = self.sheets.get(sheet) else {
             return Vec::new();
         };
-        if col >= s.cells.n_cols() {
+        if column >= s.cells.n_cols() {
             return Vec::new();
         }
 
-        let base = col * s.cells.row_count();
+        let base = column * s.cells.row_count();
         let lower_needle = needle.to_lowercase();
         let needle = TextNeedle {
             text: &lower_needle,
@@ -94,8 +94,8 @@ impl CellStore {
         let mut cache = MatchCache::new();
 
         // Dense columns read their slices directly; see `aggregate`.
-        if let Some(column) = s.cells.dense_column(col) {
-            let RawCells { kinds, payloads } = column.raw_slices();
+        if let Some(dense) = s.cells.dense_column(column) {
+            let RawCells { kinds, payloads } = dense.raw_slices();
             return keep_all_rows(kinds.len(), |row| {
                 let (Some(&raw), Some(&payload)) = (kinds.get(row), payloads.get(row)) else {
                     return false;
@@ -137,18 +137,18 @@ impl CellStore {
 /// which calls it for one key and no candidate rows.
 impl CellStore {
     /// Stable row order sorted by a column. Returns a data-row permutation.
-    pub(crate) fn sort_rows(&self, sheet: usize, col: usize, ascending: bool) -> Vec<u32> {
+    pub(crate) fn sort_rows(&self, sheet: usize, column: usize, ascending: bool) -> Vec<u32> {
         let Some(s) = self.sheets.get(sheet) else {
             return Vec::new();
         };
-        if col >= s.cells.n_cols() {
+        if column >= s.cells.n_cols() {
             return Vec::new();
         }
 
-        let base = col * s.cells.row_count();
+        let base = column * s.cells.row_count();
 
         if let Some(order) = if s.cells.row_count() >= MIN_RADIX_SORT_ROWS {
-            sort_finite_number_column_radix(s, col, ascending)
+            sort_finite_number_column_radix(s, column, ascending)
         } else {
             sort_finite_number_column_comparison(s, base, ascending)
         } {
@@ -185,13 +185,13 @@ impl CellStore {
         packed.into_iter().map(key_index).collect()
     }
 
-    /// The ranked sort keys of `rows` in `cols`, key-major: key `k` of the
+    /// The ranked sort keys of `rows` in `columns`, key-major: key `k` of the
     /// row at position `p` is `k * rows.len() + p`. Key `k` orders text by
     /// `lists[k]` when that list is given.
     fn ranked_row_keys(
         &self,
         data: &SheetData,
-        cols: &[u32],
+        columns: &[u32],
         rows: &[u32],
         lists: &mut [Option<CustomList>],
     ) -> SortKeys {
@@ -199,9 +199,9 @@ impl CellStore {
         // Decorate-sort-undecorate per key, for the reason `sort_rows` gives.
         // Keys are stored key-major, so the first key, which orders nearly
         // every row, stays contiguous.
-        let mut keys = SortKeyBuilder::with_capacity(row_count * cols.len());
-        for (key, &col) in cols.iter().enumerate() {
-            let base = col as usize * data.cells.row_count();
+        let mut keys = SortKeyBuilder::with_capacity(row_count * columns.len());
+        for (key, &column) in columns.iter().enumerate() {
+            let base = column as usize * data.cells.row_count();
             let mut list = lists.get_mut(key).and_then(Option::as_mut);
 
             let mut cached_run: Option<CellRun<'_>> = None;
@@ -383,7 +383,7 @@ fn sort_runs_by_key<K: PackedSortKey>(
 
 #[wasm_bindgen]
 impl CellStore {
-    /// The rows of `sheet` sorted by the columns `cols`, the first column
+    /// The rows of `sheet` sorted by the columns `columns`, the first column
     /// deciding first. Key `i` sorts ascending unless `ascending[i]` is 0; a
     /// missing entry sorts ascending. Key `i` orders text by a custom list
     /// when `list_lengths[i]` is above 0: the next that many of
@@ -398,7 +398,7 @@ impl CellStore {
     pub fn sort_rows_multi(
         &self,
         sheet: usize,
-        cols: &[u32],
+        columns: &[u32],
         ascending: &[u8],
         candidates: &[u32],
         list_lengths: &[u32],
@@ -407,18 +407,21 @@ impl CellStore {
         let Some(data) = self.sheets.get(sheet) else {
             return Vec::new();
         };
-        if cols.is_empty() {
+        if columns.is_empty() {
             return candidates.to_vec();
         }
         let mut lists = custom_lists(list_lengths, &list_entries);
-        if cols.len() == 1 && candidates.is_empty() && lists.iter().all(Option::is_none) {
+        if columns.len() == 1 && candidates.is_empty() && lists.iter().all(Option::is_none) {
             return self.sort_rows(
                 sheet,
-                cols[0] as usize,
+                columns[0] as usize,
                 ascending.first().copied().unwrap_or(1) != 0,
             );
         }
-        if cols.iter().any(|&col| col as usize >= data.cells.n_cols()) {
+        if columns
+            .iter()
+            .any(|&column| column as usize >= data.cells.n_cols())
+        {
             return Vec::new();
         }
         let rows: Vec<u32> = if candidates.is_empty() {
@@ -430,16 +433,16 @@ impl CellStore {
                 .filter(|&row| (row as usize) < data.cells.row_count())
                 .collect()
         };
-        let ranked = self.ranked_row_keys(data, cols, &rows, &mut lists);
+        let ranked = self.ranked_row_keys(data, columns, &rows, &mut lists);
 
-        sort_positions_by_keys(&ranked, &rows, cols.len(), ascending)
+        sort_positions_by_keys(&ranked, &rows, columns.len(), ascending)
             .into_iter()
             .map(|position| rows[position as usize])
             .collect()
     }
 
     /// The rows of `sheet` that pass every column filter. Filter `i` reads
-    /// column `cols[i]`, and `kinds[i]` says what it keeps:
+    /// column `columns[i]`, and `kinds[i]` says what it keeps:
     ///
     /// - 0, a value list: its next `num_counts[i]` numbers in `value_nums` and
     ///   next `text_counts[i]` texts in `value_texts` (booleans as `\0TRUE` and
@@ -467,7 +470,7 @@ impl CellStore {
     pub fn filter_rows_multi(
         &self,
         sheet: usize,
-        cols: &[u32],
+        columns: &[u32],
         kinds: &[u8],
         flags: &[u8],
         nums: &[f64],
@@ -479,7 +482,10 @@ impl CellStore {
         let Some(data) = self.sheets.get(sheet) else {
             return Vec::new();
         };
-        if cols.len() != kinds.len() || cols.iter().any(|&col| col as usize >= data.cells.n_cols())
+        if columns.len() != kinds.len()
+            || columns
+                .iter()
+                .any(|&column| column as usize >= data.cells.n_cols())
         {
             return Vec::new();
         }
@@ -512,8 +518,8 @@ impl CellStore {
         // Each filter reads its own column, down the rows that every earlier
         // filter kept: one column at a time, in the store's column-major order.
         let mut kept: Option<Vec<u32>> = None;
-        for (rule, &col) in rules.iter_mut().zip(cols) {
-            let rows = filter_column(self, data, col as usize, rule, kept.take());
+        for (rule, &column) in rules.iter_mut().zip(columns) {
+            let rows = filter_column(self, data, column as usize, rule, kept.take());
             let is_done = rows.is_empty();
             kept = Some(rows);
             if is_done {
@@ -574,8 +580,8 @@ pub(crate) fn key_for_index(sheet: &SheetData, index: usize) -> Option<CellKey> 
         return None;
     }
     let row = index % sheet.cells.row_count();
-    let col = index / sheet.cells.row_count();
-    cell_key(row, col)
+    let column = index / sheet.cells.row_count();
+    cell_key(row, column)
 }
 
 const MIN_RADIX_SORT_ROWS: usize = 4096;
@@ -619,7 +625,7 @@ fn sort_finite_number_column_comparison(
 
 fn sort_finite_number_column_radix(
     sheet: &SheetData,
-    col: usize,
+    column: usize,
     ascending: bool,
 ) -> Option<Vec<u32>> {
     let mut pairs = Vec::with_capacity(sheet.cells.row_count());
@@ -627,8 +633,8 @@ fn sort_finite_number_column_radix(
 
     // A dense column gathers keys from its slices; only literal numbers sort
     // here, so a formula or any other source ends the numeric path early.
-    if let Some(column) = sheet.cells.dense_column(col) {
-        for (row, (kind, payload)) in column.sources().enumerate() {
+    if let Some(dense) = sheet.cells.dense_column(column) {
+        for (row, (kind, payload)) in dense.sources().enumerate() {
             if kind != KIND_NUMBER {
                 return None;
             }
@@ -641,7 +647,7 @@ fn sort_finite_number_column_radix(
         // Only paged storage has no dense column, and a paged blank source
         // resolves through the run's overlays before it counts as blank.
         let paged = sheet.cells.is_paged();
-        let base = col * sheet.cells.row_count();
+        let base = column * sheet.cells.row_count();
         let end = base + sheet.cells.row_count();
         let mut start = base;
         while start < end {
@@ -757,18 +763,18 @@ mod packed_order_tests {
     fn mixed_store(random: &mut Random) -> (CellStore, usize) {
         let mut store = CellStore::new();
         let sheet = store.add_sheet(COLUMNS, ROWS);
-        for col in 0..COLUMNS {
+        for column in 0..COLUMNS {
             for row in 0..ROWS {
                 match random.below(KINDS) {
                     0 | 1 => {
                         let number = NUMBERS[random.below(NUMBERS.len())];
-                        store.set_number(sheet, row, col, number, 0);
+                        store.set_number(sheet, row, column, number, 0);
                     }
-                    2 => store.set_string(sheet, row, col, TEXTS[random.below(TEXTS.len())], 0),
-                    3 => store.set_bool(sheet, row, col, random.below(2) == 0, 0),
+                    2 => store.set_string(sheet, row, column, TEXTS[random.below(TEXTS.len())], 0),
+                    3 => store.set_bool(sheet, row, column, random.below(2) == 0, 0),
                     4 => {
                         let formula = FORMULAS[random.below(FORMULAS.len())];
-                        store.set_formula(sheet, row, col, formula, 0);
+                        store.set_formula(sheet, row, column, formula, 0);
                     }
                     _ => {}
                 }
@@ -783,14 +789,14 @@ mod packed_order_tests {
     fn compared_order(
         store: &CellStore,
         sheet: usize,
-        cols: &[u32],
+        columns: &[u32],
         ascending: &[u8],
         rows: &[u32],
     ) -> Vec<u32> {
-        let ranked = store.ranked_row_keys(&store.sheets[sheet], cols, rows, &mut []);
+        let ranked = store.ranked_row_keys(&store.sheets[sheet], columns, rows, &mut []);
         let mut positions: Vec<usize> = (0..rows.len()).collect();
         positions.sort_by(|&left, &right| {
-            (0..cols.len())
+            (0..columns.len())
                 .map(|key| {
                     ranked.compare(
                         key * rows.len() + left,
@@ -813,7 +819,7 @@ mod packed_order_tests {
         for _ in 0..CASES {
             let (store, sheet) = mixed_store(&mut random);
             let key_count = 1 + random.below(COLUMNS);
-            let cols: Vec<u32> = (0..key_count)
+            let columns: Vec<u32> = (0..key_count)
                 .map(|_| random.below(COLUMNS) as u32)
                 .collect();
             let ascending: Vec<u8> = (0..key_count).map(|_| random.below(2) as u8).collect();
@@ -828,20 +834,20 @@ mod packed_order_tests {
             }
 
             assert_eq!(
-                store.sort_rows_multi(sheet, &cols, &ascending, &candidates, &[], Vec::new()),
-                compared_order(&store, sheet, &cols, &ascending, &candidates),
-                "keys {cols:?}, ascending {ascending:?}, shuffled candidates"
+                store.sort_rows_multi(sheet, &columns, &ascending, &candidates, &[], Vec::new()),
+                compared_order(&store, sheet, &columns, &ascending, &candidates),
+                "keys {columns:?}, ascending {ascending:?}, shuffled candidates"
             );
             assert_eq!(
-                store.sort_rows_multi(sheet, &cols, &ascending, &[], &[], Vec::new()),
-                compared_order(&store, sheet, &cols, &ascending, &all_rows),
-                "keys {cols:?}, ascending {ascending:?}, all rows"
+                store.sort_rows_multi(sheet, &columns, &ascending, &[], &[], Vec::new()),
+                compared_order(&store, sheet, &columns, &ascending, &all_rows),
+                "keys {columns:?}, ascending {ascending:?}, all rows"
             );
             assert_eq!(
-                store.sort_rows(sheet, cols[0] as usize, ascending[0] != 0),
-                compared_order(&store, sheet, &cols[..1], &ascending[..1], &all_rows),
+                store.sort_rows(sheet, columns[0] as usize, ascending[0] != 0),
+                compared_order(&store, sheet, &columns[..1], &ascending[..1], &all_rows),
                 "one key {}, ascending {}",
-                cols[0],
+                columns[0],
                 ascending[0]
             );
         }

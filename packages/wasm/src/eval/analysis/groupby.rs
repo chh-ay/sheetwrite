@@ -127,7 +127,7 @@ impl Context<'_, '_> {
         }
         let mut total = 0.0;
         for &row in rows {
-            match range_number(&values.values[row * values.cols + column]) {
+            match range_number(&values.values[row * values.columns + column]) {
                 Ok(Some(number)) => total += number,
                 Err(error) => {
                     let result = Value::Error(error);
@@ -198,7 +198,7 @@ impl Axis {
         included: &[usize],
         total_depth: i32,
     ) -> Result<Self, FormulaError> {
-        if total_depth.unsigned_abs() > fields.cols as u32 {
+        if total_depth.unsigned_abs() > fields.columns as u32 {
             return Err(FormulaError::Value);
         }
         let mut groups = vec![Group {
@@ -210,7 +210,7 @@ impl Axis {
         // row costs one lookup per level whatever the width of the key.
         let mut buckets: FxHashMap<GroupKey, Vec<usize>> = FxHashMap::default();
         // Every included row belongs to the root and one group per prefix.
-        let membership_width = fields.cols + 1;
+        let membership_width = fields.columns + 1;
         let mut memberships = vec![
             0;
             fields
@@ -221,8 +221,8 @@ impl Axis {
         for &row in included {
             groups[0].rows.push(row);
             let mut parent = 0;
-            for width in 1..=fields.cols {
-                let values = &fields.values[row * fields.cols..row * fields.cols + width];
+            for width in 1..=fields.columns {
+                let values = &fields.values[row * fields.columns..row * fields.columns + width];
                 let value = &values[width - 1];
                 let bucket = buckets
                     .entry(GroupKey {
@@ -256,7 +256,7 @@ impl Axis {
         let order = (0..groups.len())
             .filter(|&index| {
                 let width = groups[index].fields.len();
-                width == fields.cols
+                width == fields.columns
                     || (depth > 0 && width == 0)
                     || (depth > 1 && width > 0 && width < depth)
             })
@@ -266,7 +266,7 @@ impl Axis {
             memberships,
             order,
             grand: 0,
-            width: fields.cols,
+            width: fields.columns,
         })
     }
 
@@ -538,12 +538,12 @@ impl Aggregator {
             } else {
                 indices
                     .iter()
-                    .map(|&row| values.values[row * values.cols + column].clone())
+                    .map(|&row| values.values[row * values.columns + column].clone())
                     .collect()
             };
             Slot::Array {
                 rows: column_values.len(),
-                cols: 1,
+                columns: 1,
                 values: column_values,
                 reference: None,
             }
@@ -606,24 +606,24 @@ pub(crate) fn bound(
         Ok(if bound > shape.cells {
             Extent {
                 rows: bound,
-                cols: bound,
+                columns: bound,
             }
         } else {
             Extent {
                 rows: shape.rows,
-                cols: shape.cols,
+                columns: shape.columns,
             }
         })
     };
     let Extent {
         rows: source_rows,
-        cols: row_width,
+        columns: row_width,
     } = extent(&arguments[0])?;
-    let value_width = extent(&arguments[required - 2])?.cols;
+    let value_width = extent(&arguments[required - 2])?.columns;
     let (column_groups, header_rows) = if is_pivot {
         let Extent {
             rows: source_rows,
-            cols: column_width,
+            columns: column_width,
         } = extent(&arguments[1])?;
         (
             source_rows.saturating_mul(column_width).saturating_add(1),
@@ -711,7 +711,7 @@ fn sort_codes(
         return Ok((1..=fields).map(|column| column as i32).collect());
     };
     let matrix = context.matrix(expression)?;
-    if matrix.rows != 1 && matrix.cols != 1 {
+    if matrix.rows != 1 && matrix.columns != 1 {
         return Err(FormulaError::Value);
     }
     let mut codes = Vec::with_capacity(matrix.values.len());
@@ -777,7 +777,7 @@ pub(crate) fn evaluate_matrix(
         || (headers == -1
             && values.rows > 1
             && matches!(values.values[0], Value::Text(_))
-            && matches!(values.values[values.cols], Value::Number(_)));
+            && matches!(values.values[values.columns], Value::Number(_)));
     // Excel 16.0.20625 shows headers only when `field_headers` asks for them
     // (2 or 3), and totals only the grand total by default, at any depth.
     let show_headers = headers == 2 || headers == 3;
@@ -791,8 +791,8 @@ pub(crate) fn evaluate_matrix(
         &mut context,
         arguments,
         required + 2,
-        row_fields.cols,
-        values.cols,
+        row_fields.columns,
+        values.columns,
     )?;
     let col_total = if is_pivot {
         context.option(arguments, 7, 1)?
@@ -804,8 +804,8 @@ pub(crate) fn evaluate_matrix(
             &mut context,
             arguments,
             8,
-            col_fields.as_ref().ok_or(FormulaError::Value)?.cols,
-            values.cols,
+            col_fields.as_ref().ok_or(FormulaError::Value)?.columns,
+            values.columns,
         )?
     } else {
         Vec::new()
@@ -827,7 +827,7 @@ pub(crate) fn evaluate_matrix(
         .transpose()?;
     if filter
         .as_ref()
-        .is_some_and(|matrix| matrix.rows != values.rows || matrix.cols != 1)
+        .is_some_and(|matrix| matrix.rows != values.rows || matrix.columns != 1)
     {
         return Err(FormulaError::Value);
     }
@@ -847,9 +847,9 @@ pub(crate) fn evaluate_matrix(
     }
     check_placements(
         included.len(),
-        row_fields.cols,
-        col_fields.as_ref().map(|fields| fields.cols),
-        values.cols,
+        row_fields.columns,
+        col_fields.as_ref().map(|fields| fields.columns),
+        values.columns,
     )?;
     let mut rows = Axis::build(&mut context, &row_fields, &included, row_total)?;
     let mut column_axis = if let Some(fields) = &col_fields {
@@ -864,8 +864,8 @@ pub(crate) fn evaluate_matrix(
         usize::from(show_headers) + name_row + column_axis.as_ref().map_or(0, |axis| axis.width);
     let value_columns = column_axis
         .as_ref()
-        .map_or(Some(values.cols), |axis| {
-            axis.order.len().checked_mul(values.cols)
+        .map_or(Some(values.columns), |axis| {
+            axis.order.len().checked_mul(values.columns)
         })
         .ok_or(FormulaError::Num)?;
     let output_cols = rows
@@ -879,8 +879,8 @@ pub(crate) fn evaluate_matrix(
     context.charge(cells)?;
     let mut row_aggregates = Vec::with_capacity(rows.groups.len());
     for group in &rows.groups {
-        let mut aggregated = Vec::with_capacity(values.cols);
-        for column in 0..values.cols {
+        let mut aggregated = Vec::with_capacity(values.columns);
+        for column in 0..values.columns {
             aggregated.push(aggregator.aggregate(
                 &mut context,
                 &values,
@@ -906,8 +906,8 @@ pub(crate) fn evaluate_matrix(
     if let Some(columns) = &mut column_axis {
         let mut col_aggregates = Vec::with_capacity(columns.groups.len());
         for group in &columns.groups {
-            let mut aggregated = Vec::with_capacity(values.cols);
-            for column in 0..values.cols {
+            let mut aggregated = Vec::with_capacity(values.columns);
+            for column in 0..values.columns {
                 aggregated.push(aggregator.aggregate(
                     &mut context,
                     &values,
@@ -954,7 +954,7 @@ pub(crate) fn evaluate_matrix(
             output[label_row + column] = header_name(&row_fields, has_headers, column, "Row Field");
         }
         if let Some(fields) = &col_fields {
-            let names: Vec<String> = (0..fields.cols)
+            let names: Vec<String> = (0..fields.columns)
                 .map(|column| {
                     text_from_value(&header_name(fields, has_headers, column, "Column Field"))
                         .map_or_else(|_| String::new(), |text| text.to_string())
@@ -965,20 +965,20 @@ pub(crate) fn evaluate_matrix(
     }
     if let Some(columns) = &column_axis {
         for (position, &group) in columns.order.iter().enumerate() {
-            let first = rows.width + position * values.cols;
+            let first = rows.width + position * values.columns;
             for field in 0..columns.width {
                 let label = axis_label(&columns.groups[group].fields, field, col_total);
                 let row = (name_row + field) * output_cols;
-                output[row + first..row + first + values.cols].fill(label);
+                output[row + first..row + first + values.columns].fill(label);
             }
             if show_headers {
-                for column in 0..values.cols {
+                for column in 0..values.columns {
                     output[label_row + first + column] = value_name(column);
                 }
             }
         }
     } else if show_headers {
-        for column in 0..values.cols {
+        for column in 0..values.columns {
             output[rows.width + column] = value_name(column);
         }
     } else {
@@ -1025,18 +1025,18 @@ pub(crate) fn evaluate_matrix(
                 let total_rows = intersections
                     .get(&denominator)
                     .map_or(&[][..], Vec::as_slice);
-                for column in 0..values.cols {
+                for column in 0..values.columns {
                     let cell = AggregateCell {
                         rows: subset,
                         total_rows,
                         column,
                     };
-                    output[offset + rows.width + col_position * values.cols + column] =
+                    output[offset + rows.width + col_position * values.columns + column] =
                         aggregator.aggregate(&mut context, &values, cell)?;
                 }
             }
         } else {
-            for column in 0..values.cols {
+            for column in 0..values.columns {
                 output[offset + rows.width + column] = row_aggregates[row_group][column].clone();
             }
         }

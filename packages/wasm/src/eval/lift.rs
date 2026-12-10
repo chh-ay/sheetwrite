@@ -319,26 +319,26 @@ fn literal(value: &Value) -> Ast {
         Value::Text(text) => Ast::Str(Rc::clone(text)),
         Value::Bool(flag) => Ast::Bool(*flag),
         Value::Blank | Value::Error(_) => Ast::Array(Box::new(ArrayLiteral {
-            cols: 1,
+            columns: 1,
             values: Rc::from([value.clone()]),
         })),
     }
 }
 
-/// The arguments of the call for the element at `row`, `col`: each lifted
+/// The arguments of the call for the element at `row`, `column`: each lifted
 /// argument's element as a literal, every other argument as written. `None`
 /// when the element lies outside a smaller lifted argument.
 fn element_args(
     arguments: &[Ast],
     operands: &[Option<Operand>],
     row: usize,
-    col: usize,
+    column: usize,
 ) -> Option<Box<[Ast]>> {
     arguments
         .iter()
         .zip(operands)
         .map(|(argument, operand)| match operand {
-            Some(lifted) => lifted.at(row, col).map(literal),
+            Some(lifted) => lifted.at(row, column).map(literal),
             None => Some(argument.clone()),
         })
         .collect()
@@ -393,15 +393,15 @@ impl CellStore {
         if self.refuses_a_range(value_args, arguments, EvalAt::new(formula_sheet, 0), pass) {
             return Err(FormulaError::Value);
         }
-        let (mut rows, mut cols) = (1, 1);
+        let (mut rows, mut columns) = (1, 1);
         for (index, argument) in arguments.iter().enumerate() {
             if value_args.takes(index) {
                 let shape = self.argument_shape(argument, formula_sheet, pass)?;
                 rows = rows.max(shape.rows);
-                cols = cols.max(shape.cols);
+                columns = columns.max(shape.columns);
             }
         }
-        ArrayShape::of(rows, cols)
+        ArrayShape::of(rows, columns)
     }
 
     /// One argument that takes one value, evaluated once for every element:
@@ -440,14 +440,14 @@ impl CellStore {
             return Err(FormulaError::Value);
         }
         let mut operands = Vec::with_capacity(arguments.len());
-        let (mut rows, mut cols, mut operand_bytes) = (1, 1, 0_usize);
+        let (mut rows, mut columns, mut operand_bytes) = (1, 1, 0_usize);
         for (index, argument) in arguments.iter().enumerate() {
             let lifted = value_args.takes(index) && !matches!(argument, Ast::Missing);
             let operand = lifted.then(|| self.lifted_operand(argument, sheet, pass, depth));
             if let Some(evaluated) = &operand {
                 let (operand_rows, operand_cols) = evaluated.shape();
                 rows = rows.max(operand_rows);
-                cols = cols.max(operand_cols);
+                columns = columns.max(operand_cols);
                 operand_bytes = operand_bytes
                     .checked_add(evaluated.bytes())
                     .ok_or(FormulaError::Num)?;
@@ -455,12 +455,12 @@ impl CellStore {
             operands.push(operand);
         }
 
-        let cells = EvalMatrix::validate_shape(rows, cols, 1, operand_bytes)?;
+        let cells = EvalMatrix::validate_shape(rows, columns, 1, operand_bytes)?;
         let mut bytes = operand_bytes + cells * size_of::<Value>();
         let mut values = Vec::with_capacity(cells);
         for row in 0..rows {
-            for col in 0..cols {
-                let value = match element_args(arguments, &operands, row, col) {
+            for column in 0..columns {
+                let value = match element_args(arguments, &operands, row, column) {
                     Some(element) => {
                         self.eval_ast(&Ast::call(func, element), sheet, pass, depth + 1)
                     }
@@ -476,7 +476,7 @@ impl CellStore {
                 values.push(value);
             }
         }
-        Ok(EvalMatrix::new(rows, cols, values))
+        Ok(EvalMatrix::new(rows, columns, values))
     }
 
     /// Whether an Analysis ToolPak call gets a reference to more than one

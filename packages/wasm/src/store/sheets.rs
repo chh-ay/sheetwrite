@@ -404,7 +404,7 @@ impl CellStore {
                 let ids = &self.sheet_ids;
                 let lookup = &self.sheet_lookup;
                 let names = NameScope::new(&self.bindings, location.sheet);
-                crate::eval::with_formula_origin((location.row, location.col), || {
+                crate::eval::with_formula_origin((location.row, location.column), || {
                     entry.bind_sheets(
                         names,
                         &|name| {

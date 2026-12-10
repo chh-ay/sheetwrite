@@ -5,7 +5,7 @@ use super::*;
 
 #[wasm_bindgen]
 impl CellStore {
-    /// Ctrl+Arrow destination: from `(row, col)` stepping by `(d_row, d_col)`
+    /// Ctrl+Arrow destination: from `(row, column)` stepping by `(d_row, d_col)`
     /// (exactly one of them ±1), return the destination row (vertical moves) or
     /// column (horizontal moves), Google Sheets semantics:
     ///
@@ -18,12 +18,19 @@ impl CellStore {
         clippy::too_many_arguments,
         reason = "a WebAssembly export: JavaScript passes the cell and direction as numbers, without building an object per keypress"
     )]
-    pub fn data_edge(&self, sheet: usize, row: usize, col: usize, d_row: i32, d_col: i32) -> u32 {
+    pub fn data_edge(
+        &self,
+        sheet: usize,
+        row: usize,
+        column: usize,
+        d_row: i32,
+        d_col: i32,
+    ) -> u32 {
         let Some(s) = self.sheets.get(sheet) else {
             return 0;
         };
         if row >= s.cells.row_count()
-            || col >= s.cells.n_cols()
+            || column >= s.cells.n_cols()
             || s.cells.row_count() == 0
             || s.cells.n_cols() == 0
         {
@@ -34,14 +41,14 @@ impl CellStore {
         let (position, limit, step) = if vertical {
             (row, s.cells.row_count(), d_row.signum() as isize)
         } else {
-            (col, s.cells.n_cols(), d_col.signum() as isize)
+            (column, s.cells.n_cols(), d_col.signum() as isize)
         };
 
         // Column-major layout: vertical scans walk a contiguous column slice,
         // horizontal scans stride by `row_count`.
         let index_of = |p: usize| -> usize {
             if vertical {
-                col * s.cells.row_count() + p
+                column * s.cells.row_count() + p
             } else {
                 p * s.cells.row_count() + row
             }
@@ -95,18 +102,18 @@ impl CellStore {
         sheet: usize,
         order: &[u32],
         row: usize,
-        col: usize,
+        column: usize,
         d_row: i32,
         d_col: i32,
     ) -> u32 {
         let Some(data) = self.sheets.get(sheet) else {
             return 0;
         };
-        if row >= order.len() || col >= data.cells.n_cols() {
+        if row >= order.len() || column >= data.cells.n_cols() {
             return 0;
         }
         if d_row == 0 {
-            return self.data_edge(sheet, order[row] as usize, col, 0, d_col);
+            return self.data_edge(sheet, order[row] as usize, column, 0, d_col);
         }
         // A cell is occupied as `dataEdge` decides: a formula is data whatever
         // it returns, as in Excel.
@@ -114,7 +121,10 @@ impl CellStore {
             order.get(view).is_some_and(|&r| {
                 let data_row = r as usize;
                 data_row < data.cells.row_count()
-                    && data.cells.kind_at(col * data.cells.row_count() + data_row) != KIND_EMPTY
+                    && data
+                        .cells
+                        .kind_at(column * data.cells.row_count() + data_row)
+                        != KIND_EMPTY
             })
         };
         edge_scan(row, order.len(), d_row.signum() as isize, occupied) as u32

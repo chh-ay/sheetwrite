@@ -69,24 +69,24 @@ pub(crate) type CellKey = (u32, u32);
 pub(crate) struct AbsCellKey {
     pub(crate) sheet: u32,
     pub(crate) row: u32,
-    pub(crate) col: u32,
+    pub(crate) column: u32,
 }
 
 impl AbsCellKey {
-    pub(crate) const fn new(sheet: usize, row: u32, col: u32) -> Self {
+    pub(crate) const fn new(sheet: usize, row: u32, column: u32) -> Self {
         Self {
             sheet: sheet as u32,
             row,
-            col,
+            column,
         }
     }
 
-    pub(crate) const fn from_local(sheet: usize, (row, col): CellKey) -> Self {
-        Self::new(sheet, row, col)
+    pub(crate) const fn from_local(sheet: usize, (row, column): CellKey) -> Self {
+        Self::new(sheet, row, column)
     }
 
     pub(crate) const fn local(self) -> CellKey {
-        (self.row, self.col)
+        (self.row, self.column)
     }
 }
 
@@ -252,7 +252,7 @@ impl CellRange {
     pub(crate) const fn contains(self, cell: AbsCellKey) -> bool {
         cell.sheet == self.sheet
             && within(cell.row, self.row_start, self.row_end)
-            && within(cell.col, self.col_start, self.col_end)
+            && within(cell.column, self.col_start, self.col_end)
     }
 }
 
@@ -288,12 +288,12 @@ impl ReadSet {
     /// read in place. The shift travels as an argument, not a thread-local
     /// read per reference.
     fn collect(&mut self, ast: &Ast, names: NameScope<'_>, shift: (u32, u32)) {
-        let placed_cell = |sheet: u32, row: u32, col: u32, flags: RefFlags| {
-            let (placed_row, placed_col) = shifted_cell(shift, row, col, flags);
+        let placed_cell = |sheet: u32, row: u32, column: u32, flags: RefFlags| {
+            let (placed_row, placed_col) = shifted_cell(shift, row, column, flags);
             AbsCellKey {
                 sheet,
                 row: placed_row,
-                col: placed_col,
+                column: placed_col,
             }
         };
         let placed_range = |sheet: u32, start: (u32, u32), end: (u32, u32), flags: RangeFlags| {
@@ -302,11 +302,11 @@ impl ReadSet {
         match ast {
             Ast::LetSlot { expression, .. } => self.collect(expression, names, shift),
             Ast::DefinedName(id, _) => self.collect_name(*id, names, shift),
-            Ast::Cell(row, col, flags) => {
-                self.push_cell(placed_cell(names.sheet, *row, *col, *flags));
+            Ast::Cell(row, column, flags) => {
+                self.push_cell(placed_cell(names.sheet, *row, *column, *flags));
             }
-            Ast::AbsCell(sheet, row, col, flags) => {
-                self.push_cell(placed_cell(sheet.handle, *row, *col, *flags));
+            Ast::AbsCell(sheet, row, column, flags) => {
+                self.push_cell(placed_cell(sheet.handle, *row, *column, *flags));
             }
             Ast::Range(r0, c0, r1, c1, flags) => {
                 self.push_range(placed_range(names.sheet, (*r0, *c0), (*r1, *c1), *flags));
@@ -317,9 +317,9 @@ impl ReadSet {
             Ast::Structured(reference) => self.push_range(CellRange::new(
                 reference.sheet,
                 reference.row_start,
-                reference.col,
+                reference.column,
                 reference.row_end,
-                reference.col,
+                reference.column,
             )),
             Ast::SheetSpan(span) => self.push_span(span, shift),
             // AREAS reads the shape of its reference, never its cells, so a
@@ -916,7 +916,7 @@ impl FormulaEntry {
                 handle: target.sheet,
             },
             target.row,
-            target.col,
+            target.column,
             RefFlags::default(),
         );
         Self {
@@ -947,15 +947,15 @@ impl FormulaEntry {
             return None;
         }
         match self.ast.as_ref()? {
-            Ast::Cell(row, col, _) => Some(AbsCellKey {
+            Ast::Cell(row, column, _) => Some(AbsCellKey {
                 sheet: formula_sheet,
                 row: *row,
-                col: *col,
+                column: *column,
             }),
-            Ast::AbsCell(sheet, row, col, _) => Some(AbsCellKey {
+            Ast::AbsCell(sheet, row, column, _) => Some(AbsCellKey {
                 sheet: sheet.handle,
                 row: *row,
-                col: *col,
+                column: *column,
             }),
             _ => None,
         }
@@ -1021,10 +1021,10 @@ impl FormulaEntry {
     pub(crate) fn bind_tables(&mut self, at: AbsCellKey, names: NameScope<'_>) -> Option<Self> {
         let ast = self.ast.as_mut()?;
         let tables = names.tables();
-        let bind = |reference: &UnresolvedStructuredRef, sheet: u32, row: u32, col: u32| {
-            tables.bind(reference.written(), AbsCellKey { sheet, row, col })
+        let bind = |reference: &UnresolvedStructuredRef, sheet: u32, row: u32, column: u32| {
+            tables.bind(reference.written(), AbsCellKey { sheet, row, column })
         };
-        if !resolve_structured_refs(ast, at.sheet, at.row, at.col, &bind) {
+        if !resolve_structured_refs(ast, at.sheet, at.row, at.column, &bind) {
             return None;
         }
         self.rebound(names)
@@ -1207,8 +1207,8 @@ const _: () = assert!(
     "every formula error code fits in the error bits of FormulaEntry"
 );
 
-pub(crate) fn cell_key(row: usize, col: usize) -> Option<CellKey> {
-    Some((u32::try_from(row).ok()?, u32::try_from(col).ok()?))
+pub(crate) fn cell_key(row: usize, column: usize) -> Option<CellKey> {
+    Some((u32::try_from(row).ok()?, u32::try_from(column).ok()?))
 }
 
 pub(crate) enum InternSlot {

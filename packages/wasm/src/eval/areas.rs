@@ -114,8 +114,12 @@ fn intersected_cell(range: CellRange, origin: Option<(u32, u32)>) -> Option<(u32
     };
 
     let row = axis(range.row_start, range.row_end, origin.map(|(row, _)| row))?;
-    let col = axis(range.col_start, range.col_end, origin.map(|(_, col)| col))?;
-    Some((row, col))
+    let column = axis(
+        range.col_start,
+        range.col_end,
+        origin.map(|(_, column)| column),
+    )?;
+    Some((row, column))
 }
 
 impl CellStore {
@@ -170,10 +174,10 @@ impl CellStore {
             };
         if let Some(range) = reference {
             return match intersected_cell(range, current_formula_origin()) {
-                Some((row, col)) => self.eval_at(
+                Some((row, column)) => self.eval_at(
                     EvalAt::new(range.sheet as usize, depth + 1),
                     row as usize,
-                    col as usize,
+                    column as usize,
                     pass,
                 ),
                 None => Value::Error(FormulaError::Value),
@@ -296,7 +300,7 @@ impl CellStore {
         }
         Ok(Extent {
             rows: cells,
-            cols: 1,
+            columns: 1,
         })
     }
 

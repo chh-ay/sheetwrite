@@ -36,7 +36,7 @@ pub(crate) struct ColumnId {
 pub(crate) struct ModelColumn {
     pub(crate) id: Box<str>,
     pub(crate) name: Box<str>,
-    col: u32,
+    column: u32,
 }
 
 /// One table of the model, over the data rows of a workbook table.
@@ -145,7 +145,7 @@ impl<'s> Model<'s> {
                         .map(|column| ModelColumn {
                             id: column.id.as_str().into(),
                             name: column.name.as_str().into(),
-                            col: column.col,
+                            column: column.column,
                         })
                         .collect(),
                 }
@@ -255,7 +255,7 @@ impl<'s> Model<'s> {
             strings: &self.store.strings,
             slots: &self.store.formula_slots,
             first_row: usize_from_u32(table.first_row),
-            col: usize_from_u32(self.column(column).col),
+            column: usize_from_u32(self.column(column).column),
             rows: table.rows,
         }
     }
@@ -421,7 +421,7 @@ pub(crate) struct ColumnCells<'s> {
     /// The sheet row of data row 0.
     first_row: usize,
     /// The sheet column.
-    col: usize,
+    column: usize,
     /// The table's data rows; others read as BLANK.
     rows: u32,
 }
@@ -436,10 +436,10 @@ impl ColumnCells<'_> {
             return None;
         }
         let line = self.first_row + usize_from_u32(row);
-        if !self.sheet.cells.contains_cell(line, self.col) {
+        if !self.sheet.cells.contains_cell(line, self.column) {
             return None;
         }
-        match self.sheet.cells.loaded_source_at(line, self.col) {
+        match self.sheet.cells.loaded_source_at(line, self.column) {
             Some((KIND_NUMBER, payload)) => {
                 Some(payload_num(payload)).filter(|number| number.is_finite())
             }
@@ -456,7 +456,7 @@ impl ColumnCells<'_> {
             self.sheet,
             self.strings,
             self.first_row + usize_from_u32(row),
-            self.col,
+            self.column,
             self.slots,
         )
     }

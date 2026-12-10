@@ -86,7 +86,7 @@ pub(crate) enum Slot {
     OneCell(Value),
     Array {
         rows: usize,
-        cols: usize,
+        columns: usize,
         values: Rc<[Value]>,
         /// The range the argument named, when it was a range reference:
         /// SUBTOTAL and AGGREGATE read it in place, so a LAMBDA's reference
@@ -105,7 +105,7 @@ pub(crate) enum Slot {
     /// it. Its value is not known, so reading it is `#VALUE!`.
     Shaped {
         rows: usize,
-        cols: usize,
+        columns: usize,
         is_array: bool,
     },
 }
@@ -122,7 +122,7 @@ impl Slot {
     pub(in crate::eval) fn array(mut matrix: EvalMatrix, reference: Option<CellRange>) -> Self {
         Self::Array {
             rows: matrix.rows,
-            cols: matrix.cols,
+            columns: matrix.columns,
             values: std::mem::take(&mut matrix.values).into(),
             reference,
         }
@@ -435,14 +435,14 @@ pub(in crate::eval) fn parameter_matrix(
     index: u16,
 ) -> Option<EvalMatrix> {
     let slot = frame?.slot(depth, index)?;
-    let Extent { rows, cols } = parameter_slot_shape(slot)?;
-    let mut values = Vec::with_capacity(rows * cols);
+    let Extent { rows, columns } = parameter_slot_shape(slot)?;
+    let mut values = Vec::with_capacity(rows * columns);
     read_slot_values(slot, &mut |value| {
         values.push(value);
         Ok(())
     })
     .ok()?;
-    Some(EvalMatrix::new(rows, cols, values))
+    Some(EvalMatrix::new(rows, columns, values))
 }
 
 /// The shape of an array or one-cell parameter.
@@ -457,14 +457,14 @@ pub(in crate::eval) fn parameter_shape(
 const fn parameter_slot_shape(slot: &Slot) -> Option<Extent> {
     match slot {
         Slot::OneCell(_) => Some(Extent::CELL),
-        Slot::Array { rows, cols, .. }
+        Slot::Array { rows, columns, .. }
         | Slot::Shaped {
             rows,
-            cols,
+            columns,
             is_array: true,
         } => Some(Extent {
             rows: *rows,
-            cols: *cols,
+            columns: *columns,
         }),
         Slot::Value(_) | Slot::Missing | Slot::Closure { .. } | Slot::Shaped { .. } => None,
     }
@@ -594,7 +594,7 @@ fn helper_shape(
     invocation: Invocation,
     arguments: &[Ast],
 ) -> FormulaResult<ArrayShape> {
-    let (rows, cols) = match invocation {
+    let (rows, columns) = match invocation {
         // The body's shape with each parameter's shape and no values. A
         // shape that needs a value, such as `SEQUENCE(x)`, comes from the
         // evaluation instead: this is the only place that evaluates a call
@@ -604,7 +604,7 @@ fn helper_shape(
                 return Ok(shape);
             }
             let matrix = context.call_matrix(arguments)?;
-            return ArrayShape::of(matrix.rows, matrix.cols);
+            return ArrayShape::of(matrix.rows, matrix.columns);
         }
         Invocation::Helper(Function::MAKEARRAY) => {
             if arguments.len() != 3 {
@@ -631,25 +631,25 @@ fn helper_shape(
             if arguments.len() < 2 {
                 return Err(FormulaError::Value);
             }
-            let ArrayShape { rows, cols, .. } = source_shape(context, &arguments[0])?;
-            (rows, cols)
+            let ArrayShape { rows, columns, .. } = source_shape(context, &arguments[0])?;
+            (rows, columns)
         }
         Invocation::Helper(Function::SCAN) => {
             if arguments.len() != 3 {
                 return Err(FormulaError::Value);
             }
-            let ArrayShape { rows, cols, .. } = source_shape(context, &arguments[1])?;
-            (rows, cols)
+            let ArrayShape { rows, columns, .. } = source_shape(context, &arguments[1])?;
+            (rows, columns)
         }
         Invocation::Helper(helper @ (Function::BYROW | Function::BYCOL)) => {
             if arguments.len() != 2 {
                 return Err(FormulaError::Value);
             }
-            let ArrayShape { rows, cols, .. } = source_shape(context, &arguments[0])?;
+            let ArrayShape { rows, columns, .. } = source_shape(context, &arguments[0])?;
             if helper == Function::BYROW {
                 (rows, 1)
             } else {
-                (1, cols)
+                (1, columns)
             }
         }
         Invocation::Helper(Function::ISOMITTED | Function::LAMBDA | Function::REDUCE) => {
@@ -658,8 +658,8 @@ fn helper_shape(
     };
     Ok(ArrayShape {
         rows,
-        cols,
-        cells: EvalMatrix::validate_shape(rows, cols, 2, 0)?,
+        columns,
+        cells: EvalMatrix::validate_shape(rows, columns, 2, 0)?,
     })
 }
 
@@ -1069,7 +1069,7 @@ fn reduce(
         }
     }
     if scan {
-        Ok(EvalMatrix::new(array.rows, array.cols, results))
+        Ok(EvalMatrix::new(array.rows, array.columns, results))
     } else {
         Ok(EvalMatrix::new(1, 1, vec![accumulator]))
     }
@@ -1103,19 +1103,19 @@ fn make_array(
         return Err(FormulaError::Value);
     }
     let rows = context.dimension(&arguments[0])?;
-    let cols = context.dimension(&arguments[1])?;
-    let cells = EvalMatrix::validate_shape(rows, cols, 1, 0)?;
+    let columns = context.dimension(&arguments[1])?;
+    let cells = EvalMatrix::validate_shape(rows, columns, 1, 0)?;
     let callee = context.callee(&arguments[2])?;
     let mut values = Vec::with_capacity(cells);
     let mut slots = Vec::with_capacity(2);
     for row in 1..=rows {
-        for col in 1..=cols {
+        for column in 1..=columns {
             slots.push(Slot::Value(Value::number(row as f64)));
-            slots.push(Slot::Value(Value::number(col as f64)));
+            slots.push(Slot::Value(Value::number(column as f64)));
             values.push(context.invoke(&callee, &mut slots)?);
         }
     }
-    Ok(EvalMatrix::new(rows, cols, values))
+    Ok(EvalMatrix::new(rows, columns, values))
 }
 
 /// MAP(array, ..., lambda): the lambda over the elements at each position of
@@ -1141,7 +1141,7 @@ fn map(context: &mut Context<'_, '_>, arguments: &[Ast]) -> Result<EvalMatrix, F
     {
         return Err(FormulaError::Num);
     }
-    EvalMatrix::validate_shape(first.rows, first.cols, arrays.len() + 1, 0)?;
+    EvalMatrix::validate_shape(first.rows, first.columns, arrays.len() + 1, 0)?;
     let callee = context.callee(function)?;
     let mut values = Vec::with_capacity(first.values.len());
     let mut slots = Vec::with_capacity(arrays.len());
@@ -1153,7 +1153,7 @@ fn map(context: &mut Context<'_, '_>, arguments: &[Ast]) -> Result<EvalMatrix, F
         );
         values.push(context.invoke(&callee, &mut slots)?);
     }
-    Ok(EvalMatrix::new(first.rows, first.cols, values))
+    Ok(EvalMatrix::new(first.rows, first.columns, values))
 }
 
 /// BYROW or BYCOL(array, lambda): the lambda over each row, or each column,
@@ -1167,21 +1167,21 @@ fn by_line(
         return Err(FormulaError::Value);
     }
     let array = context.source(&arguments[0])?;
-    let count = if by_row { array.rows } else { array.cols };
+    let count = if by_row { array.rows } else { array.columns };
     let callee = context.callee(&arguments[1])?;
     let mut values = Vec::with_capacity(count);
     let mut slots = Vec::with_capacity(1);
     for index in 0..count {
         let line: Rc<[Value]> = if by_row {
-            array.values[index * array.cols..(index + 1) * array.cols].into()
+            array.values[index * array.columns..(index + 1) * array.columns].into()
         } else {
             (0..array.rows)
-                .map(|row| array.values[row * array.cols + index].clone())
+                .map(|row| array.values[row * array.columns + index].clone())
                 .collect()
         };
         slots.push(Slot::Array {
             rows: if by_row { 1 } else { array.rows },
-            cols: if by_row { array.cols } else { 1 },
+            columns: if by_row { array.columns } else { 1 },
             values: line,
             reference: None,
         });
@@ -1215,18 +1215,18 @@ impl Context<'_, '_> {
             {
                 self.bind(argument)?
             } else if ast_produces_array(argument, self.shapes()) {
-                let Some(Extent { rows, cols }) = self.written_shape(argument, 0) else {
+                let Some(Extent { rows, columns }) = self.written_shape(argument, 0) else {
                     return Ok(None);
                 };
                 Slot::Shaped {
                     rows,
-                    cols,
+                    columns,
                     is_array: true,
                 }
             } else {
                 Slot::Shaped {
                     rows: 1,
-                    cols: 1,
+                    columns: 1,
                     is_array: false,
                 }
             };
@@ -1239,7 +1239,7 @@ impl Context<'_, '_> {
         let inferred = self.written_shape(&callee.definition.body, 0);
         self.pass.results.call_frame_mut().pop();
         inferred
-            .map(|extent| ArrayShape::of(extent.rows, extent.cols))
+            .map(|extent| ArrayShape::of(extent.rows, extent.columns))
             .transpose()
     }
 
@@ -1253,7 +1253,7 @@ impl Context<'_, '_> {
         if let Some(range) = range_from_ast(expression, self.names()) {
             return Some(Extent {
                 rows: (range.row_end - range.row_start) as usize + 1,
-                cols: (range.col_end - range.col_start) as usize + 1,
+                columns: (range.col_end - range.col_start) as usize + 1,
             });
         }
         if !ast_produces_array(expression, self.shapes()) {
@@ -1268,12 +1268,12 @@ impl Context<'_, '_> {
             return parameter_shape(self.pass.results.call_frame(), *outer, *index);
         }
         if let Ast::Array(array) = expression {
-            let cols = array.cols as usize;
+            let columns = array.columns as usize;
             return array
                 .values
                 .len()
-                .checked_div(cols)
-                .map(|rows| Extent { rows, cols });
+                .checked_div(columns)
+                .map(|rows| Extent { rows, columns });
         }
         if let Ast::LetSlot {
             expression: bound, ..
@@ -1296,10 +1296,10 @@ impl Context<'_, '_> {
             // Sizes that do not broadcast are left to the evaluation.
             let broadcasts = |left: usize, right: usize| left == right || left == 1 || right == 1;
             return (broadcasts(left_extent.rows, right_extent.rows)
-                && broadcasts(left_extent.cols, right_extent.cols))
+                && broadcasts(left_extent.columns, right_extent.columns))
             .then(|| Extent {
                 rows: left_extent.rows.max(right_extent.rows),
-                cols: left_extent.cols.max(right_extent.cols),
+                columns: left_extent.columns.max(right_extent.columns),
             });
         }
         None
@@ -1376,8 +1376,8 @@ mod tests {
         let mut store = CellStore::new();
         let sheet = store.add_sheet(32, 16);
         for row in 0..2 {
-            for col in 0..3 {
-                store.set_number(sheet, row, col, (row * 3 + col + 1) as f64, 0);
+            for column in 0..3 {
+                store.set_number(sheet, row, column, (row * 3 + column + 1) as f64, 0);
             }
         }
         store.set_formula(sheet, 4, 4, formula, 0);
@@ -1438,16 +1438,16 @@ mod tests {
             ),
             ("=LAMBDA(x,y,IF(ISOMITTED(y),x,x+y))(10,)", 1, 1, vec![10.0]),
         ];
-        for (formula, rows, cols, expected) in examples {
+        for (formula, rows, columns, expected) in examples {
             let (store, sheet) = calculate(formula);
             for row in 0..rows {
-                for col in 0..cols {
-                    let cell = store.get_cell(sheet, 4 + row, 4 + col);
+                for column in 0..columns {
+                    let cell = store.get_cell(sheet, 4 + row, 4 + column);
                     assert_eq!(cell.string(), None, "{formula}: {:?}", cell.string());
                     assert_eq!(
                         cell.num(),
-                        expected[row * cols + col],
-                        "{formula} at {row},{col}"
+                        expected[row * columns + column],
+                        "{formula} at {row},{column}"
                     );
                 }
             }

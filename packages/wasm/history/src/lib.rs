@@ -20,7 +20,7 @@ use wasm_bindgen::prelude::*;
 #[derive(Debug)]
 struct Sheet {
     rows: Axis,
-    cols: Axis,
+    columns: Axis,
     touches: Touches,
 }
 
@@ -32,7 +32,7 @@ struct Page {
     len: usize,
     sheet: Vec<u32>,
     row: Vec<u32>,
-    col: Vec<u32>,
+    column: Vec<u32>,
     before_row: Vec<u32>,
     before_col: Vec<u32>,
     flags: Vec<u8>,
@@ -51,7 +51,7 @@ impl Page {
         self.len = 0;
         self.sheet.clear();
         self.row.clear();
-        self.col.clear();
+        self.column.clear();
         self.before_row.clear();
         self.before_col.clear();
         self.flags.clear();
@@ -91,20 +91,20 @@ impl DiffKernel {
         }
     }
 
-    /// Track a sheet with `rows` by `cols` cells. A sheet of the earlier
+    /// Track a sheet with `rows` by `columns` cells. A sheet of the earlier
     /// version starts with every line at its earlier position; a sheet added
     /// later has no earlier lines. Returns the sheet's slot.
     #[wasm_bindgen(js_name = addSheet)]
-    pub fn add_sheet(&mut self, rows: u32, cols: u32, earlier: bool) -> u32 {
+    pub fn add_sheet(&mut self, rows: u32, columns: u32, earlier: bool) -> u32 {
         let (row_axis, col_axis) = if earlier {
-            (Axis::identity(rows), Axis::identity(cols))
+            (Axis::identity(rows), Axis::identity(columns))
         } else {
-            (Axis::inserted(rows), Axis::inserted(cols))
+            (Axis::inserted(rows), Axis::inserted(columns))
         };
 
         self.sheets.push(Some(Sheet {
             rows: row_axis,
-            cols: col_axis,
+            columns: col_axis,
             touches: Touches::default(),
         }));
 
@@ -140,19 +140,19 @@ impl DiffKernel {
     /// Columns `at..at + count` were inserted.
     #[wasm_bindgen(js_name = insertCols)]
     pub fn insert_cols(&mut self, slot: u32, at: u32, count: u32) {
-        self.cols(slot, AxisOp::Insert { at, count });
+        self.columns(slot, AxisOp::Insert { at, count });
     }
 
     /// Columns `at..at + count` were removed.
     #[wasm_bindgen(js_name = removeCols)]
     pub fn remove_cols(&mut self, slot: u32, at: u32, count: u32) {
-        self.cols(slot, AxisOp::Remove { at, count });
+        self.columns(slot, AxisOp::Remove { at, count });
     }
 
     /// Columns `from..from + count` moved to start at column `to`.
     #[wasm_bindgen(js_name = moveCols)]
     pub fn move_cols(&mut self, slot: u32, from: u32, count: u32, to: u32) {
-        self.cols(slot, AxisOp::Move { from, count, to });
+        self.columns(slot, AxisOp::Move { from, count, to });
     }
 
     /// Record that `author` wrote rows `r0..=r1` and columns `c0..=c1`.
@@ -211,12 +211,12 @@ impl DiffKernel {
         read_block(bytes, &mut self.before).is_ok()
     }
 
-    /// Compare a `rows` by `cols` piece of the loaded later window, at
+    /// Compare a `rows` by `columns` piece of the loaded later window, at
     /// `(piece_row, piece_col)` inside it, with the loaded earlier cells (or
     /// with nothing when `earlier` is false). Cells are taken row by row from
     /// ordinal `from`. `row0`, `col0` and `before_row0`, `before_col0` are
     /// the sheet coordinates of the piece in each version. Returns the ordinal
-    /// of the next cell to compare: `rows * cols` when the piece is done, less
+    /// of the next cell to compare: `rows * columns` when the piece is done, less
     /// when the page filled up first. A piece that does not lie inside the
     /// loaded windows is skipped and reported done, as for an unknown slot.
     #[expect(
@@ -231,19 +231,19 @@ impl DiffKernel {
         piece_row: u32,
         piece_col: u32,
         rows: u32,
-        cols: u32,
+        columns: u32,
         row0: u32,
         col0: u32,
         before_row0: u32,
         before_col0: u32,
         from: u32,
     ) -> u32 {
-        let total = rows.saturating_mul(cols);
+        let total = rows.saturating_mul(columns);
         let Some(Some(sheet)) = self.sheets.get(usize_from_u32(slot)) else {
             return total;
         };
-        if !self.after.holds(piece_row, piece_col, rows, cols)
-            || (earlier && !self.before.holds(0, 0, rows, cols))
+        if !self.after.holds(piece_row, piece_col, rows, columns)
+            || (earlier && !self.before.holds(0, 0, rows, columns))
         {
             return total;
         }
@@ -256,18 +256,18 @@ impl DiffKernel {
         let run_start = self.page.len();
 
         while ordinal < total && self.page.len() < self.limit {
-            let row = ordinal.div_euclid(cols);
-            let col = ordinal % cols;
+            let row = ordinal.div_euclid(columns);
+            let column = ordinal % columns;
             // In range: both windows hold the piece, checked above.
             let after_index =
-                usize_from_u32(piece_col + col) * window_rows + usize_from_u32(piece_row + row);
+                usize_from_u32(piece_col + column) * window_rows + usize_from_u32(piece_row + row);
             let after = compare::Cell {
                 block: &self.after,
                 index: after_index,
                 style: compare::style(&self.after_styles, self.after.styles[after_index]),
             };
             let before = earlier.then(|| {
-                let index = usize_from_u32(col) * self.before.rows + usize_from_u32(row);
+                let index = usize_from_u32(column) * self.before.rows + usize_from_u32(row);
                 compare::Cell {
                     block: &self.before,
                     index,
@@ -282,13 +282,13 @@ impl DiffKernel {
             self.page.len += 1;
             self.page.sheet.push(slot);
             self.page.row.push(row0 + row);
-            self.page.col.push(col0 + col);
+            self.page.column.push(col0 + column);
             self.page
                 .before_row
                 .push(if earlier { before_row0 + row } else { NONE });
             self.page
                 .before_col
-                .push(if earlier { before_col0 + col } else { NONE });
+                .push(if earlier { before_col0 + column } else { NONE });
             self.page.flags.push(flags);
             self.page.author.push(NONE);
         }
@@ -298,7 +298,7 @@ impl DiffKernel {
         let page = &mut self.page;
         sheet.touches.last_authors(
             &page.row[run_start..],
-            &page.col[run_start..],
+            &page.column[run_start..],
             &mut page.author[run_start..],
         );
         ordinal
@@ -327,7 +327,7 @@ impl DiffKernel {
     #[must_use]
     pub fn page_cols(&mut self) -> Vec<u32> {
         self.page.read = true;
-        std::mem::take(&mut self.page.col)
+        std::mem::take(&mut self.page.column)
     }
 
     /// The earlier row of each change; `0xFFFFFFFF` for a new row.
@@ -365,10 +365,10 @@ impl DiffKernel {
     /// Everyone who wrote a cell of the later version, in the order of their first write.
     #[wasm_bindgen(js_name = cellAuthors)]
     #[must_use]
-    pub fn cell_authors(&self, slot: u32, row: u32, col: u32) -> Vec<u32> {
+    pub fn cell_authors(&self, slot: u32, row: u32, column: u32) -> Vec<u32> {
         let mut authors = Vec::new();
         if let Some(Some(sheet)) = self.sheets.get(usize_from_u32(slot)) {
-            sheet.touches.authors(row, col, &mut authors);
+            sheet.touches.authors(row, column, &mut authors);
         }
 
         authors
@@ -386,9 +386,9 @@ impl DiffKernel {
         }
     }
 
-    fn cols(&mut self, slot: u32, op: AxisOp) {
+    fn columns(&mut self, slot: u32, op: AxisOp) {
         if let Some(Some(sheet)) = self.sheets.get_mut(usize_from_u32(slot)) {
-            if sheet.cols.apply(op) {
+            if sheet.columns.apply(op) {
                 sheet.touches.apply_cols(op);
             }
         }
@@ -399,7 +399,7 @@ impl DiffKernel {
             return Vec::new();
         };
 
-        let axis = if rows { &sheet.rows } else { &sheet.cols };
+        let axis = if rows { &sheet.rows } else { &sheet.columns };
 
         axis.segments()
             .iter()
@@ -416,10 +416,10 @@ mod tests {
     /// The later and the earlier window's bytes.
     type Versions = (Vec<u8>, Vec<u8>);
 
-    /// A later window of `rows` × `cols` numbers where every `stride`-th cell,
+    /// A later window of `rows` × `columns` numbers where every `stride`-th cell,
     /// row by row, differs from the earlier one.
-    fn changed_every(rows: u32, cols: u32, stride: u32) -> Versions {
-        let count = rows * cols;
+    fn changed_every(rows: u32, columns: u32, stride: u32) -> Versions {
+        let count = rows * columns;
         // `block_bytes` takes cells row by row, so a cell's index is its ordinal.
         let cell_at = |ordinal: u32, changed: bool| {
             Cell::Number(
@@ -434,41 +434,41 @@ mod tests {
         let after: Vec<Cell> = (0..count).map(|index| cell_at(index, true)).collect();
         let before: Vec<Cell> = (0..count).map(|index| cell_at(index, false)).collect();
         (
-            block_bytes(usize_from_u32(rows), usize_from_u32(cols), &after, &[]),
-            block_bytes(usize_from_u32(rows), usize_from_u32(cols), &before, &[]),
+            block_bytes(usize_from_u32(rows), usize_from_u32(columns), &after, &[]),
+            block_bytes(usize_from_u32(rows), usize_from_u32(columns), &before, &[]),
         )
     }
 
     #[test]
     fn authors_match_a_lookup_per_cell() {
-        let (rows, cols) = (40, 5);
-        let (after, before) = changed_every(rows, cols, 3);
+        let (rows, columns) = (40, 5);
+        let (after, before) = changed_every(rows, columns, 3);
         let mut kernel = DiffKernel::new(1_000);
-        let sheet = kernel.add_sheet(rows, cols, true);
+        let sheet = kernel.add_sheet(rows, columns, true);
         // Overlapping rectangles in log order; later ones win.
         for index in 0..60_u32 {
-            let (r0, c0) = ((index * 7) % rows, (index * 3) % cols);
+            let (r0, c0) = ((index * 7) % rows, (index * 3) % columns);
             let (r1, c1) = (
                 (r0 + index % 4).min(rows - 1),
-                (c0 + index % 2).min(cols - 1),
+                (c0 + index % 2).min(columns - 1),
             );
             kernel.touch(sheet, r0, c0, r1, c1, index % 5);
         }
         assert!(kernel.load_after(&after) && kernel.load_before(&before));
-        kernel.compare(sheet, true, 0, 0, rows, cols, 0, 0, 0, 0, 0);
+        kernel.compare(sheet, true, 0, 0, rows, columns, 0, 0, 0, 0, 0);
 
         let page_rows = kernel.page_rows();
         let page_cols = kernel.page_cols();
         let authors = kernel.page_authors();
         assert!(!authors.is_empty());
-        for ((&row, &col), &author) in page_rows.iter().zip(&page_cols).zip(&authors) {
+        for ((&row, &column), &author) in page_rows.iter().zip(&page_cols).zip(&authors) {
             let newest = (0..60_u32).rev().find(|&index| {
-                let (r0, c0) = ((index * 7) % rows, (index * 3) % cols);
+                let (r0, c0) = ((index * 7) % rows, (index * 3) % columns);
                 let (r1, c1) = (
                     (r0 + index % 4).min(rows - 1),
-                    (c0 + index % 2).min(cols - 1),
+                    (c0 + index % 2).min(columns - 1),
                 );
-                (r0..=r1).contains(&row) && (c0..=c1).contains(&col)
+                (r0..=r1).contains(&row) && (c0..=c1).contains(&column)
             });
             assert_eq!(author, newest.map_or(NONE, |index| index % 5));
         }
@@ -535,7 +535,7 @@ mod tests {
 
         // (earlier, piece_row, piece_col, rows, cols): past the later window's
         // rows, columns or the u32 range, or larger than the earlier cells.
-        for (earlier, piece_row, piece_col, rows, cols) in [
+        for (earlier, piece_row, piece_col, rows, columns) in [
             (false, 0, 0, 3, 1),
             (false, 1, 1, 1, 2),
             (false, u32::MAX, 0, 2, 1),
@@ -543,8 +543,8 @@ mod tests {
             (true, 0, 0, 2, 1),
         ] {
             assert_eq!(
-                kernel.compare(sheet, earlier, piece_row, piece_col, rows, cols, 0, 0, 0, 0, 0),
-                rows.saturating_mul(cols)
+                kernel.compare(sheet, earlier, piece_row, piece_col, rows, columns, 0, 0, 0, 0, 0),
+                rows.saturating_mul(columns)
             );
         }
         assert!(kernel.page_rows().is_empty());

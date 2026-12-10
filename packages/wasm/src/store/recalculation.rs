@@ -25,8 +25,8 @@ pub(crate) struct Recalculation {
 
 impl Recalculation {
     /// Add one recomputed formula or changed spill/pivot cell.
-    pub(crate) fn cell(&mut self, sheet: u32, row: u32, col: u32) {
-        self.rect([sheet, row, row + 1, col, col + 1]);
+    pub(crate) fn cell(&mut self, sheet: u32, row: u32, column: u32) {
+        self.rect([sheet, row, row + 1, column, column + 1]);
     }
 
     /// Add a `[sheet, row_start, row_end, col_start, col_end]` half-open
@@ -76,17 +76,17 @@ impl Recalculation {
                 u32_from_usize(data.cells.n_cols()),
             ]),
             DirtySeeds::Cells(cells) => {
-                for &(row, col) in cells {
+                for &(row, column) in cells {
                     if may_be_vacated(
                         &data.cells,
                         DirtyRect {
                             row_start: row,
-                            col_start: col,
+                            col_start: column,
                             row_end: row,
-                            col_end: col,
+                            col_end: column,
                         },
                     ) {
-                        self.cell(sheet_id, row, col);
+                        self.cell(sheet_id, row, column);
                     }
                 }
             }
@@ -125,16 +125,16 @@ impl Recalculation {
 /// large rectangle always may; a small one only when a cell has no source.
 fn may_be_vacated(cells: &CellStorage, rect: DirtyRect) -> bool {
     let rows = u64::from(rect.row_end - rect.row_start) + 1;
-    let cols = u64::from(rect.col_end - rect.col_start) + 1;
-    if rows * cols > CHECKED_SEED_CELLS {
+    let columns = u64::from(rect.col_end - rect.col_start) + 1;
+    if rows * columns > CHECKED_SEED_CELLS {
         return true;
     }
-    (rect.col_start..=rect.col_end).any(|col| {
-        let col_index = usize_from_u32(col);
+    (rect.col_start..=rect.col_end).any(|column| {
+        let col_index = usize_from_u32(column);
         (rect.row_start..=rect.row_end).any(|row| {
             let row_index = usize_from_u32(row);
             !cells.contains_cell(row_index, col_index)
-                || cells.source_kind_at(cells.idx(row_index, col_index)) == KIND_EMPTY
+                || cells.source_kind_at(cells.index(row_index, col_index)) == KIND_EMPTY
         })
     })
 }
@@ -194,8 +194,8 @@ impl CellStore {
     /// Append the pass's existing changed list, with no work when tracking is off.
     pub(crate) fn record_recalculated_cells(&mut self, sheet: usize, cells: &[(u32, u32)]) {
         if let Some(changes) = self.recalculation.as_deref_mut() {
-            for &(row, col) in cells {
-                changes.cell(u32_from_usize(sheet), row, col);
+            for &(row, column) in cells {
+                changes.cell(u32_from_usize(sheet), row, column);
             }
         }
     }
