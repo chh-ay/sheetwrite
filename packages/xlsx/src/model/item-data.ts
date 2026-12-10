@@ -62,6 +62,12 @@ export interface ModelRelationship {
   /** One side: its key column has no blanks and no repeated values. */
   readonly toTable: number;
   readonly toColumn: number;
+  /**
+   * Whether filters follow it. Excel keeps an inactive relationship in its
+   * tables' definitions and leaves it out of the measure groups, so a
+   * measure reaches it only through `USERELATIONSHIP`.
+   */
+  readonly active: boolean;
 }
 
 /** A DAX measure. */
@@ -496,9 +502,9 @@ function relationship_fields(
 }
 
 /**
- * The relationships a table's rows reach, many side to one side, in the
- * order a breadth-first walk meets them: its own, then those of the tables
- * they reach. Each related table is reached once.
+ * The active relationships a table's rows reach, many side to one side, in
+ * the order a breadth-first walk meets them: its own, then those of the
+ * tables they reach. Each related table is reached once.
  */
 function reachable_relationships(model: Model, table_index: number): ModelRelationship[] {
   const reached: ModelRelationship[] = [];
@@ -507,7 +513,8 @@ function reachable_relationships(model: Model, table_index: number): ModelRelati
     const next: number[] = [];
     for (const table of queue) {
       for (const relationship of model.relationships) {
-        if (relationship.fromTable !== table || seen.has(relationship.toTable)) continue;
+        if (!relationship.active || relationship.fromTable !== table) continue;
+        if (seen.has(relationship.toTable)) continue;
         seen.add(relationship.toTable);
         reached.push(relationship);
         next.push(relationship.toTable);

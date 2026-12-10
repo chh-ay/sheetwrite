@@ -146,9 +146,9 @@ pub(crate) const fn model_error(error: RelationshipError) -> FormulaError {
 /// from, and the relationship of that last hop (`None` for the base).
 pub(super) type Route<'a> = (&'a str, usize, Option<&'a Relationship>);
 
-/// Breadth-first over many-to-one relationships from `base`. Each reachable
-/// table gets one route, the first the search finds, even where two paths
-/// lead to it. Route 0 is `base`.
+/// Breadth-first over active many-to-one relationships from `base`. Each
+/// reachable table gets one route, the first the search finds, even where
+/// two paths lead to it. Route 0 is `base`.
 pub(super) fn model_routes<'a>(store: &'a CellStore, base: &'a str) -> Vec<Route<'a>> {
     let relationships = store
         .relationships
@@ -160,6 +160,7 @@ pub(super) fn model_routes<'a>(store: &'a CellStore, base: &'a str) -> Vec<Route
         for relationship in relationships {
             let to = relationship.to.table.as_str();
             if !relationship.is_measure()
+                && relationship.active
                 && relationship.from.table == routes[next].0
                 && !routes.iter().any(|route| route.0 == to)
             {

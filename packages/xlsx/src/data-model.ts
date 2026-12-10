@@ -9,6 +9,7 @@ import type {
 import { workbookTableNameKey } from "@sheetwrite/core/codec";
 
 import type { ExcelMeasure, measureFormula } from "./model/measure-import.js";
+import type { ExcelRelationshipNames } from "./model/relationship-import.js";
 import { emitWarning, type XlsxCodecContext } from "./resources.js";
 import { decodeXstring, type XmlElement, xmlAttribute, xmlChild, xmlChildren } from "./xml.js";
 
@@ -123,10 +124,15 @@ function relationship_key({ from, to }: Pick<TableRelationship, "from" | "to">):
   return JSON.stringify([from.table, from.column, to.table, to.column]);
 }
 
-/** The measures of Excel's model, and how a measure becomes a Sheetwrite formula. */
-export interface ExcelModelMeasures {
+/**
+ * What import reads from Excel's model part: the measures, how a measure
+ * becomes a Sheetwrite formula, and the inactive relationships, which
+ * `workbook.xml` does not list.
+ */
+export interface ExcelModelPart {
   readonly measures: readonly ExcelMeasure[];
   readonly formula: typeof measureFormula;
+  readonly inactiveRelationships: readonly ExcelRelationshipNames[];
 }
 
 /**
@@ -134,10 +140,11 @@ export interface ExcelModelMeasures {
  * model from its metadata, with the relationships of Excel's data model
  * between worksheet tables of `sheets` merged in by stable table and column
  * IDs. A saved relationship stays unless both its tables are in Excel's model
- * and Excel no longer lists it, which is how Excel keeps a relationship that
- * was deleted there. Excel's measures, from `excelMeasures`, join by name: a
- * saved measure of the same name keeps its ID and takes Excel's formula.
- * Undefined when neither has relationships or measures.
+ * and Excel no longer has it, which is how Excel keeps a relationship that
+ * was deleted there; one Excel has takes Excel's active or inactive state.
+ * Excel's measures, from `excelPart`, join by name: a saved measure of the
+ * same name keeps its ID and takes Excel's formula. Undefined when neither
+ * has relationships or measures.
  */
 export function readExcelDataModel(
   workbookRoot: XmlElement,
@@ -145,7 +152,7 @@ export function readExcelDataModel(
   sheets: readonly SheetSnapshot[],
   saved: DataModel | undefined,
   context: XlsxCodecContext,
-  excelMeasures?: ExcelModelMeasures,
+  excelPart?: ExcelModelPart,
 ): DataModel | undefined {
   const model = data_model_element(workbookRoot);
   const listed = model === undefined ? undefined : xmlChild(model, "modelRelationships");
@@ -171,17 +178,34 @@ export function readExcelDataModel(
     if (table !== undefined) model_tables.set(decodeXstring(name), table);
   }
 
-  const excel = excel_relationships(listed, model_tables, context);
-  const listed_keys = new Set(excel.map(relationship_key));
-  const in_model = new Set([...model_tables.values()].map((table) => table.id));
-  const relationships = (saved?.relationships ?? []).filter(
-    (relationship) =>
-      listed_keys.has(relationship_key(relationship)) ||
-      !in_model.has(relationship.from.table) ||
-      !in_model.has(relationship.to.table),
+  const excel = excel_relationships(listed_relationships(listed), model_tables, context);
+  const inactive = excel_relationships(
+    excelPart?.inactiveRelationships ?? [],
+    model_tables,
+    context,
   );
+  const listed_keys = new Set(excel.map(relationship_key));
+  const inactive_keys = new Set(inactive.map(relationship_key));
+  const in_model = new Set([...model_tables.values()].map((table) => table.id));
+  const relationships = (saved?.relationships ?? [])
+    .filter(
+      (relationship) =>
+        listed_keys.has(relationship_key(relationship)) ||
+        inactive_keys.has(relationship_key(relationship)) ||
+        !in_model.has(relationship.from.table) ||
+        !in_model.has(relationship.to.table),
+    )
+    .map((relationship): TableRelationship => {
+      const key = relationship_key(relationship);
+      if (inactive_keys.has(key)) return { ...relationship, active: false };
+      if (!listed_keys.has(key) || relationship.active !== false) return relationship;
+      const { active: _inactive, ...active } = relationship;
+      return active;
+    });
+  // Two tables join through one active path; inactive relationships may join them again.
   const parents = new Map<string, string>();
   for (const relationship of relationships) {
+    if (relationship.active === false) continue;
     joined(parents, relationship.from.table, relationship.to.table);
   }
   const kept_keys = new Set(relationships.map(relationship_key));
@@ -196,7 +220,16 @@ export function readExcelDataModel(
     }
     relationships.push({ id: unused_id(relationships, "excel-relationship"), from, to });
   }
-  const measures = merged_measures(saved?.measures ?? [], model_tables, excelMeasures, context);
+  for (const { from, to } of inactive) {
+    if (kept_keys.has(relationship_key({ from, to }))) continue;
+    relationships.push({
+      id: unused_id(relationships, "excel-relationship"),
+      from,
+      to,
+      active: false,
+    });
+  }
+  const measures = merged_measures(saved?.measures ?? [], model_tables, excelPart, context);
   const merged: DataModel = {
     ...saved,
     relationships,
@@ -222,7 +255,7 @@ function unused_id(entries: readonly { readonly id: string }[], prefix: string):
 function merged_measures(
   saved: readonly Measure[],
   model_tables: ReadonlyMap<string, WorkbookTable>,
-  excel: ExcelModelMeasures | undefined,
+  excel: ExcelModelPart | undefined,
   context: XlsxCodecContext,
 ): Measure[] {
   const measures = saved.map((measure) => ({ ...measure }));
@@ -264,24 +297,37 @@ function merged_measures(
   return measures;
 }
 
+/** The relationships `x15:modelRelationships` lists, the active ones, by Excel's names. */
+function listed_relationships(listed: XmlElement | undefined): ExcelRelationshipNames[] {
+  return (listed === undefined ? [] : xmlChildren(listed, "modelRelationship")).map((element) => {
+    const name = (key: string) => decodeXstring(xmlAttribute(element, key) ?? "");
+    return {
+      fromTable: name("fromTable"),
+      fromColumn: name("fromColumn"),
+      toTable: name("toTable"),
+      toColumn: name("toColumn"),
+    };
+  });
+}
+
 /**
  * Excel's model relationships between worksheet tables. Relationships that
  * name a table outside the worksheet, or join a table to itself, are reported.
  */
 function excel_relationships(
-  listed: XmlElement | undefined,
+  names: readonly ExcelRelationshipNames[],
   model_tables: ReadonlyMap<string, WorkbookTable>,
   context: XlsxCodecContext,
 ): ExcelRelationship[] {
   const relationships: ExcelRelationship[] = [];
-  for (const element of listed === undefined ? [] : xmlChildren(listed, "modelRelationship")) {
-    const names = ["fromTable", "fromColumn", "toTable", "toColumn"].map((key) => {
-      const value = xmlAttribute(element, key);
-      return value === undefined ? undefined : decodeXstring(value);
-    });
-    const [from_table, from_column, to_table, to_column] = names;
-    const from = from_table === undefined ? undefined : model_tables.get(from_table);
-    const to = to_table === undefined ? undefined : model_tables.get(to_table);
+  for (const {
+    fromTable: from_table,
+    fromColumn: from_column,
+    toTable: to_table,
+    toColumn: to_column,
+  } of names) {
+    const from = model_tables.get(from_table);
+    const to = model_tables.get(to_table);
     const from_id = from?.columns.find((column) => column.name === from_column)?.id;
     const to_id = to?.columns.find((column) => column.name === to_column)?.id;
     const described = `${from_table ?? "?"}[${from_column ?? "?"}] → ${to_table ?? "?"}[${to_column ?? "?"}]`;
