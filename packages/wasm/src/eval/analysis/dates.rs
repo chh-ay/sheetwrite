@@ -10,6 +10,11 @@ use super::arguments::integer_arg;
 use crate::types::{EvalResult, FormulaError, FormulaResult, Value};
 
 family_functions! {
+    #[expect(
+        non_camel_case_types,
+        clippy::upper_case_acronyms,
+        reason = "variants spell the Excel names, with `_` for `.`"
+    )]
     DATEDIF,
     ISOWEEKNUM,
     NETWORKDAYS_INTL = "NETWORKDAYS.INTL",

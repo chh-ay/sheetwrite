@@ -37,6 +37,7 @@ mod always_calculated;
 #[cfg(test)]
 mod always_calculated_tests;
 mod blocks;
+mod cell_reads;
 #[cfg(all(test, feature = "analysis"))]
 mod dax_measure_tests;
 mod external_links;
@@ -74,6 +75,8 @@ mod tables;
 mod transfer;
 
 pub(crate) use blocks::{BLOCK_INVALID, BLOCK_OK, BLOCK_RESOURCE_LIMIT};
+pub use cell_reads::CellOut;
+pub use cell_reads::CellSnapshot;
 use range_transfer::RangeSnapshot;
 
 #[cfg(not(feature = "analysis"))]
@@ -1562,12 +1565,11 @@ impl CellStore {
         );
         // A snapshot or datasource page load recalculates the whole sheet; a
         // remote edit recalculates the readers of its cell.
-        if hydrating && !self.remote_load {
-            sheet_data.formulas.mark_all_dirty();
-        } else if hydrating {
-            sheet_data.formulas.mark_remote_cells_dirty([key]);
-        } else if !prepared_rect {
-            sheet_data.formulas.mark_cell_dirty(key);
+        match (hydrating, self.remote_load) {
+            (true, false) => sheet_data.formulas.mark_all_dirty(),
+            (true, true) => sheet_data.formulas.mark_remote_cells_dirty([key]),
+            (false, _) if !prepared_rect => sheet_data.formulas.mark_cell_dirty(key),
+            (false, _) => {}
         }
         true
     }
@@ -1814,134 +1816,3 @@ impl CellStore {
 
 /// A resolved formula tree, and what its parse found ([`ParseFeatures`]).
 type ResolvedFormula = (Ast, ParseFeatures);
-
-/// Result of a single-cell read.
-#[wasm_bindgen]
-#[derive(Debug)]
-pub struct CellOut {
-    kind: u8,
-    num: f64,
-    string: Option<String>,
-    style: u32,
-}
-
-impl CellOut {
-    pub(crate) const fn empty() -> Self {
-        Self {
-            kind: KIND_EMPTY,
-            num: 0.0,
-            string: None,
-            style: 0,
-        }
-    }
-}
-
-#[wasm_bindgen]
-impl CellOut {
-    /// The kind of the value (`KIND_*`). Errors and cells still loading are
-    /// text, with their sentinel in `string`, except a typed error constant,
-    /// whose kind is `KIND_ERROR`, also with its sentinel in `string`.
-    #[wasm_bindgen(getter, js_name = kind)]
-    #[must_use]
-    #[expect(
-        clippy::missing_const_for_fn,
-        reason = "wasm_bindgen exports cannot be const"
-    )]
-    pub fn kind(&self) -> u8 {
-        self.kind
-    }
-
-    /// The number, for number and boolean cells, and for a formula cell whose
-    /// kind is `KIND_FORMULA`.
-    #[wasm_bindgen(getter, js_name = num)]
-    #[must_use]
-    #[expect(
-        clippy::missing_const_for_fn,
-        reason = "wasm_bindgen exports cannot be const"
-    )]
-    pub fn num(&self) -> f64 {
-        self.num
-    }
-
-    /// The text, for text cells, errors and cells still loading.
-    #[wasm_bindgen(getter, js_name = string)]
-    #[must_use]
-    pub fn string(&self) -> Option<String> {
-        self.string.clone()
-    }
-
-    /// The cell's style id; 0 for a cell outside the sheet or still loading.
-    #[wasm_bindgen(getter, js_name = style)]
-    #[must_use]
-    #[expect(
-        clippy::missing_const_for_fn,
-        reason = "wasm_bindgen exports cannot be const"
-    )]
-    pub fn style(&self) -> u32 {
-        self.style
-    }
-}
-
-/// Resolved values of a sparse coordinate batch, one entry per requested cell.
-///
-/// Every list holds one entry per cell, in the requested order. Text is stored
-/// once: `text_index` names the cell's entry in `strings`, or `-1` when the cell
-/// has no text, exactly like [`CellOut::string`] reports it.
-#[wasm_bindgen]
-pub struct CellSnapshot {
-    kinds: Vec<u8>,
-    numbers: Vec<f64>,
-    styles: Vec<u32>,
-    text_index: Vec<i32>,
-    strings: Vec<String>,
-}
-
-/// A summary: the lists hold one entry per requested cell.
-impl std::fmt::Debug for CellSnapshot {
-    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        formatter
-            .debug_struct("CellSnapshot")
-            .field("cells", &self.kinds.len())
-            .field("strings", &self.strings.len())
-            .finish_non_exhaustive()
-    }
-}
-
-#[wasm_bindgen]
-impl CellSnapshot {
-    /// The kind of each cell's value (`KIND_*`), as [`CellOut::kind`] reports it.
-    #[wasm_bindgen(getter, js_name = kinds)]
-    #[must_use]
-    pub fn kinds(&self) -> Vec<u8> {
-        self.kinds.clone()
-    }
-
-    /// Each cell's number, as [`CellOut::num`] reports it.
-    #[wasm_bindgen(getter, js_name = numbers)]
-    #[must_use]
-    pub fn numbers(&self) -> Vec<f64> {
-        self.numbers.clone()
-    }
-
-    /// Each cell's style id, as [`CellOut::style`] reports it.
-    #[wasm_bindgen(getter, js_name = styles)]
-    #[must_use]
-    pub fn styles(&self) -> Vec<u32> {
-        self.styles.clone()
-    }
-
-    /// Entry in [`Self::strings`] per cell, or `-1` for a cell without text.
-    #[wasm_bindgen(getter, js_name = textIndex)]
-    #[must_use]
-    pub fn text_index(&self) -> Vec<i32> {
-        self.text_index.clone()
-    }
-
-    /// The text of each cell that has one, in cell order; [`Self::text_index`]
-    /// gives a cell's entry.
-    #[wasm_bindgen(getter, js_name = strings)]
-    #[must_use]
-    pub fn strings(&self) -> Vec<String> {
-        self.strings.clone()
-    }
-}

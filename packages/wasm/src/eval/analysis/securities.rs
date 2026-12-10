@@ -16,6 +16,7 @@ use crate::types::{EvalResult, FormulaError, FormulaResult, Value};
 use day_count::{period_months, Coupons};
 
 family_functions! {
+    #[expect(clippy::upper_case_acronyms, reason = "variants spell the Excel names")]
     ACCRINT,
     ACCRINTM,
     COUPDAYBS,

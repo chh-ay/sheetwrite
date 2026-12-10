@@ -7,6 +7,7 @@ use super::arguments::{integer_arg, number_arg};
 use crate::types::{EvalResult, FormulaError, FormulaResult, Value};
 
 family_functions! {
+    #[expect(clippy::upper_case_acronyms, reason = "variants spell the Excel names")]
     CUMIPMT,
     CUMPRINC,
     DB,

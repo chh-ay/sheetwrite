@@ -985,7 +985,7 @@ impl CellStore {
             // arm serves both builds, so the default engine compiles the same code.
             #[cfg_attr(
                 feature = "host-functions",
-                allow(
+                expect(
                     unreachable_patterns,
                     reason = "the `UnknownFunc` arm above takes these calls"
                 )

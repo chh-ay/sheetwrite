@@ -19,6 +19,37 @@ impl Touch {
     const fn contains(&self, row: u32, col: u32) -> bool {
         self.r0 <= row && row <= self.r1 && self.c0 <= col && col <= self.c1
     }
+
+    /// This rectangle on lines `first..=last`: rows when `rows`, else columns.
+    const fn on_lines(self, rows: bool, first: u32, last: u32) -> Self {
+        if rows {
+            Self {
+                r0: first,
+                r1: last,
+                ..self
+            }
+        } else {
+            Self {
+                c0: first,
+                c1: last,
+                ..self
+            }
+        }
+    }
+
+    /// Gives this rectangle's author to each cell of one row run, at
+    /// `cols`, that has no author yet and lies in its columns; returns how
+    /// many it gave.
+    fn claim_authors(&self, cols: &[u32], authors: &mut [u32]) -> usize {
+        let mut claimed = 0;
+        for (author, &col) in authors.iter_mut().zip(cols) {
+            if *author == NONE && self.c0 <= col && col <= self.c1 {
+                *author = self.author;
+                claimed += 1;
+            }
+        }
+        claimed
+    }
 }
 
 /// Rectangles in log order: a later rectangle is a later write.
@@ -65,21 +96,11 @@ impl Touches {
             };
             transform(op, first, last, &mut self.lines);
 
-            for &(first, last) in &self.lines {
-                self.scratch.push(if rows {
-                    Touch {
-                        r0: first,
-                        r1: last,
-                        ..*touch
-                    }
-                } else {
-                    Touch {
-                        c0: first,
-                        c1: last,
-                        ..*touch
-                    }
-                });
-            }
+            let moved = self
+                .lines
+                .iter()
+                .map(|&(first, last)| touch.on_lines(rows, first, last));
+            self.scratch.extend(moved);
         }
 
         std::mem::swap(&mut self.list, &mut self.scratch);
@@ -98,12 +119,7 @@ impl Touches {
             }
             let first = rows.partition_point(|&row| row < touch.r0);
             let last = rows.partition_point(|&row| row <= touch.r1);
-            for index in first..last {
-                if authors[index] == NONE && touch.c0 <= cols[index] && cols[index] <= touch.c1 {
-                    authors[index] = touch.author;
-                    missing -= 1;
-                }
-            }
+            missing -= touch.claim_authors(&cols[first..last], &mut authors[first..last]);
         }
     }
 
