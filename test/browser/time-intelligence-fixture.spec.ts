@@ -3,10 +3,12 @@ import type { Page } from "@playwright/test";
 import { expect, test } from "./fixtures.js";
 
 /**
- * The fixture's pivot below its header, year by year, with YTD, LY and Fiscal
- * YTD: what Excel 16.0.20625 returned for the same model through COM.
+ * The fixture's pivot below its header, year by year, with YTD, LY, Fiscal
+ * YTD and January 5: what Excel 16.0.20625 returned for the same model
+ * through COM. A relationship by date makes the dates a date table, so the
+ * January 5 filter replaces each year's.
  */
-const EXCEL_ROWS = ["2025|38||5", "2026|37|38|8", "Grand Total|37|38|8"];
+const EXCEL_ROWS = ["2025|38||5|10", "2026|37|38|8|10", "Grand Total|37|38|8|10"];
 
 /** The same WASM engine computes time intelligence in every browser and layout. */
 async function expect_excel_values(page: Page): Promise<void> {

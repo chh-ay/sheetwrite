@@ -20,8 +20,8 @@ const FIRST_YEAR = 2025;
 const LAST_YEAR = 2026;
 /** The pivot's rows: its header, the two years and the grand total. */
 const PIVOT_ROWS = 4;
-/** The pivot's columns: the year and three measures. */
-const PIVOT_COLUMNS = 4;
+/** The pivot's columns: the year and four measures. */
+const PIVOT_COLUMNS = 5;
 
 const serial = (year: number, month: number, day: number) =>
   Math.round((Date.UTC(year, month - 1, day) - SERIAL_ORIGIN) / MILLISECONDS_PER_DAY);
@@ -101,7 +101,7 @@ const workbook: Workbook = {
       id: "pivot",
       name: "Pivot",
       rowCount: 8,
-      columns: ["A", "B", "C", "D"].map((key) => ({
+      columns: ["A", "B", "C", "D", "E"].map((key) => ({
         key,
         header: key,
         width: 120,
@@ -115,7 +115,12 @@ const workbook: Workbook = {
           anchor: { row: 0, col: 0 },
           rows: [0],
           columns: [],
-          values: [{ measure: "ytd" }, { measure: "last-year" }, { measure: "fiscal-ytd" }],
+          values: [
+            { measure: "ytd" },
+            { measure: "last-year" },
+            { measure: "fiscal-ytd" },
+            { measure: "january-5" },
+          ],
         },
       ],
     },
@@ -143,6 +148,12 @@ const workbook: Workbook = {
         table: "sales",
         formula: '=TOTALYTD([Sales], Dates[Date], "6/30")',
       },
+      {
+        id: "january-5",
+        name: "January 5",
+        table: "sales",
+        formula: "=CALCULATE([Sales], Dates[Date] = DATE(2025, 1, 5))",
+      },
     ],
   },
 };
@@ -161,9 +172,10 @@ function data_columns(): ColumnarData {
 }
 
 /**
- * A model pivot of three time-intelligence measures by year, over a table of
- * every day of 2025 and 2026 and sales related to it by date. The fixture
- * lists the pivot's cells once the DAX family has computed them.
+ * A model pivot of four time-intelligence measures by year, over a table of
+ * every day of 2025 and 2026 and sales related to it by date, which makes it
+ * a date table: a filter on its dates replaces the year's. The fixture lists
+ * the pivot's cells once the DAX family has computed them.
  */
 export function TimeIntelligenceFixture() {
   let host: HTMLElement | undefined;
@@ -194,7 +206,8 @@ export function TimeIntelligenceFixture() {
             ).join("|"),
           );
           set_cells(texts.join("\n"));
-          if (!texts.some((text) => text.includes(LOADING_VALUE)) && texts[1] !== "|||") {
+          const empty_row = "|".repeat(PIVOT_COLUMNS - 1);
+          if (!texts.some((text) => text.includes(LOADING_VALUE)) && texts[1] !== empty_row) {
             set_status("ready");
           }
         };
