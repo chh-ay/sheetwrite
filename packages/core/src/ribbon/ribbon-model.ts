@@ -432,6 +432,9 @@ const open_data_model = async (grid: Grid): Promise<void> =>
 const open_measures = async (grid: Grid): Promise<void> =>
   (await loadPanels(grid)).openMeasurePanel(grid);
 
+const open_calculated_columns = async (grid: Grid): Promise<void> =>
+  (await loadPanels(grid)).openCalculatedColumnPanel(grid);
+
 /** The data model needs workbook tables: one to manage, two to relate. */
 function workbook_table_count(grid: Grid): number {
   let count = 0;
@@ -1142,6 +1145,13 @@ const RIBBON_TABS: readonly RibbonTabSpec[] = [
           {
             ...button("Measures", "measure", open_measures, "view", { large: true }),
             description: "Manage Measures",
+            available: (grid) => pivotsInstalled() && workbook_table_count(grid) > 0,
+          },
+          {
+            ...button("Calculated Columns", "calculatedColumn", open_calculated_columns, "view", {
+              large: true,
+            }),
+            description: "Calculated Columns: a formula for each row of a table",
             available: (grid) => pivotsInstalled() && workbook_table_count(grid) > 0,
           },
         ],

@@ -573,6 +573,10 @@
   --sheetwrite-icon-x: -21;
   --sheetwrite-icon-y: -12;
 }
+.sheetwrite-icon[data-icon="calculatedColumn"] {
+  --sheetwrite-icon-x: -22.5;
+  --sheetwrite-icon-y: -12;
+}
 .sheetwrite-icon[data-icon="getData"] {
   --sheetwrite-icon-x: 0;
   --sheetwrite-icon-y: -13.5;

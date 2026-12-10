@@ -545,6 +545,10 @@
       "column": 14,
       "row": 8
     },
+    "calculatedColumn": {
+      "column": 15,
+      "row": 8
+    },
     "getData": {
       "column": 0,
       "row": 9

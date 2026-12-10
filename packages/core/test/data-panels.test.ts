@@ -370,6 +370,39 @@ it("creates, renames and removes a measure from Data › Measures, each as one u
   ]);
 });
 
+it("creates, renames and removes a calculated column from Data › Calculated Columns", async () => {
+  const { grid, input, press, submit, addTable: add_table, openPanel: open_panel } = await setup();
+  add_table(orders);
+  await open_panel("Calculated Columns");
+  const columns = () => grid.store.getWorkbook().dataModel?.calculatedColumns ?? [];
+
+  input("calculated-column-name").value = "Net";
+  input("calculated-column-formula").value = "[Amount] * 0.9";
+  submit();
+  expect(columns()).toEqual([
+    { id: "calculated-column-1", name: "Net", table: "orders", formula: "=[Amount] * 0.9" },
+  ]);
+
+  press(input("new-calculated-column"));
+  input("calculated-column-name").value = "Doubled";
+  input("calculated-column-formula").value = "=[Net] * 2";
+  submit();
+
+  // Renaming a column renames the bare references of its table's other columns.
+  press(input("edit-calculated-column-1"));
+  input("calculated-column-name").value = "Margin";
+  submit();
+  expect(columns().map((column) => [column.name, column.formula])).toEqual([
+    ["Margin", "=[Amount] * 0.9"],
+    ["Doubled", "=[Margin] * 2"],
+  ]);
+
+  press(input("remove-calculated-column-2"));
+  expect(columns().map((column) => column.name)).toEqual(["Margin"]);
+  grid.undo();
+  expect(columns().map((column) => column.name)).toEqual(["Margin", "Doubled"]);
+});
+
 it("keeps the form and shows the reason when the model refuses a measure", async () => {
   const { grid, input, submit, addTable: add_table, openPanel: open_panel } = await setup();
   add_table(orders);

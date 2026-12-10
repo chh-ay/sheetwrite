@@ -81,6 +81,14 @@ type BoundaryTransferKind
 variable CELL_ERROR_CODES
   readonly CellErrorCode[]
 
+interface CalculatedColumn
+  export interface CalculatedColumn {
+    id: string;
+    name: string;
+    table: WorkbookTableId;
+    formula: string;
+  }
+
 interface CalculationSettings
   export interface CalculationSettings {
     iterate: boolean;
@@ -1207,6 +1215,7 @@ interface DataModel
   export interface DataModel {
     relationships: TableRelationship[];
     measures?: Measure[];
+    calculatedColumns?: CalculatedColumn[];
     dateTables?: TableColumnRef[];
   }
 
@@ -1627,6 +1636,14 @@ type DocumentOp
     | {
     op: "removeDateTable";
     table: string
+  }
+    | {
+    op: "setCalculatedColumn";
+    column: CalculatedColumn
+  }
+    | {
+    op: "removeCalculatedColumn";
+    id: string
   }
     | {
     op: "setQuery";
@@ -2416,6 +2433,7 @@ variable ICON_NAMES
     "manageRules",
     "pivotCalculatedField",
     "pivotGroupField",
+    "calculatedColumn",
     "getData",
     "refreshAll",
     "queries",
@@ -3645,6 +3663,7 @@ interface RowBridgeMetadataDelta
       | "relationship"
       | "measure"
       | "date-table"
+      | "calculated-column"
       | "query"
       | "chart"
       | "pivot"
@@ -4381,6 +4400,7 @@ class SheetwriteStore
     ensureColumns: (sheet: SheetId, columns: readonly Column[]) => void;
     exportSnapshot: () => WorkbookSnapshot;
     filterBy: (sheet: SheetId, col: number, needle: string) => ApplyTransactionResult;
+    getCalculatedColumns: () => CalculatedColumn[];
     getCell: (addr: CellAddress) => ResolvedCell;
     getCellLoadState: (addr: CellAddress) => CellLoadState;
     getClipboardWindow: (sheet: SheetId, viewRows: {
@@ -4423,6 +4443,7 @@ class SheetwriteStore
     on: (_evt: "change", fn: ChangeListener) => () => void;
     queryCapability: (sheet: SheetId) => QueryCapability;
     recalculateVolatile: (now?: Date) => void;
+    removeCalculatedColumn: (id: string) => ApplyTransactionResult;
     removeDashboardItem: (sheet: SheetId, id: string) => ApplyTransactionResult;
     removeDateTable: (table: string) => ApplyTransactionResult;
     removeMeasure: (id: string) => ApplyTransactionResult;
@@ -4449,6 +4470,7 @@ class SheetwriteStore
       lookIn?: "formulas"
         | "values";
     }) => Uint32Array;
+    setCalculatedColumn: (column: CalculatedColumn) => ApplyTransactionResult;
     setColumnFilter: (sheet: SheetId, col: number, filter: ColumnFilter | null) => ApplyTransactionResult;
     setDashboardItem: (sheet: SheetId, item: DashboardItem) => ApplyTransactionResult;
     setDateTable: (dateTable: TableColumnRef) => ApplyTransactionResult;
