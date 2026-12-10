@@ -24,7 +24,7 @@ impl CellStore {
     /// whose every measure is BLANK.
     pub(super) fn pivot_layout(
         &self,
-        cache: &mut PivotCache,
+        cache: &PivotCache,
         source: &SourceRef,
     ) -> Result<LaidOutPivot, FormulaError> {
         let SourceRef::Model { table, fields } = source else {
@@ -33,7 +33,6 @@ impl CellStore {
                 measures: Vec::new(),
             });
         };
-        cache.leave_out_blank_items(Vec::new(), Vec::new());
         let layout = cache.layout()?;
         let values = self.pivot_measure_cells(cache, &layout, table, fields);
         let measures_only = !cache.values().is_empty()
@@ -46,8 +45,7 @@ impl CellStore {
                 .collect();
             return Ok(LaidOutPivot { layout, measures });
         };
-        cache.leave_out_blank_items(rows, columns);
-        let kept = cache.layout()?;
+        let kept = cache.layout_leaving_out(&rows, &columns)?;
         let measures = values
             .into_iter()
             .filter_map(|cell| {

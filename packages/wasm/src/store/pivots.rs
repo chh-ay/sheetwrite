@@ -12,7 +12,6 @@
 //! changed output cells and recomputes the formulas that read them.
 
 use std::collections::BTreeMap;
-use std::num::NonZeroU32;
 
 use rustc_hash::{FxHashMap, FxHashSet};
 use wasm_bindgen::prelude::*;
@@ -408,9 +407,6 @@ struct Pivot {
     /// them rebuild it, and output over any of them shows `#SPILL!`. No key
     /// index or row map is kept.
     related: Option<Box<[SourceRect]>>,
-    /// The digest of the item combinations the cache holds after its base
-    /// rows (see `model_items`); `None` without them.
-    items: Option<NonZeroU32>,
     /// The layout of the installed output.
     layout: Option<PivotLayout>,
     error: Option<FormulaError>,
@@ -423,7 +419,7 @@ struct Pivot {
 // retained several times over per sheet with pivots. Only the shipped
 // target is pinned: native test builds carry test-only fields.
 #[cfg(target_arch = "wasm32")]
-assert_size!(Pivot, 1328);
+assert_size!(Pivot, 1300);
 
 impl Pivot {
     /// Whether `next` changes only the row filters of this pivot, so its
@@ -447,7 +443,6 @@ impl Pivot {
             cache: None,
             source: None,
             related: None,
-            items: None,
             layout: None,
             error: None,
             attempt: None,
@@ -1560,14 +1555,20 @@ impl CellStore {
             *related = rects.into_boxed_slice();
         }
 
-        // Other item combinations shift the rows after the base rows.
-        let items = source
-            .model
-            .as_ref()
-            .and_then(|model| model.items.as_ref())
-            .map(|items| items.digest);
+        // The rows after the base rows are a model's item combinations. The
+        // cache reads them again on every update, so other combinations move
+        // their rows to other items; another number of them builds anew.
+        let rows = source.rows();
+        let item_rows = source.model.as_ref().map_or(0, |model| model.item_rows());
+        pivot
+            .pending
+            .rows
+            .extend((rows - item_rows..rows).map(crate::convert::u32_from_usize));
         let updated = pivot.source == Some(rect)
-            && pivot.items == items
+            && pivot
+                .cache
+                .as_ref()
+                .is_some_and(|cache| cache.source_rows() == rows)
             && pivot
                 .pending
                 .apply(pivot.cache.as_mut(), &pivot.saved.definition, &source);
@@ -1576,7 +1577,6 @@ impl CellStore {
             // `None` when the build fails.
             pivot.cache = None;
             pivot.source = Some(rect);
-            pivot.items = items;
             let mut cache = PivotCache::build(&pivot.saved.definition, &source)?;
             cache.name_measures(|id| {
                 self.measure_by_id(id)
