@@ -50,6 +50,11 @@ export interface ModelColumn {
 export interface ModelTable {
   readonly name: string;
   readonly columns: readonly ModelColumn[];
+  /**
+   * The position of the date column when the table is marked as a date
+   * table; its values are unique dates.
+   */
+  readonly dateColumn?: number;
 }
 
 /** A one-to-many relationship, by table and column positions. */
@@ -332,7 +337,13 @@ interface ModelContext {
   readonly encoded: readonly (readonly EncodedColumn[])[];
 }
 
+/**
+ * A column's role: the one-side key of a relationship, or a date table's
+ * date column, is a key, unique and without blanks; a many-side key is a
+ * foreign key.
+ */
 function column_roles(model: Model, table: number, column: number): ColumnRole {
+  if (model.tables[table]?.dateColumn === column) return "key";
   for (const relationship of model.relationships) {
     if (relationship.toTable === table && relationship.toColumn === column) return "key";
   }
@@ -426,10 +437,14 @@ function dimension_group(context: ModelContext, table_index: number): ModelBacku
   });
   data_files.push({ path: `${folder}\\${name}.0.tbl.xml`, content: ENCODER.encode(store) });
 
+  // A date table is a time dimension whose date column is a date attribute
+  // that names each row once.
+  const date_column = table?.dateColumn;
   const attributes = columns.map((column, index) =>
     fill_template(template.DIMENSION_ATTRIBUTE, {
       COLUMN: escape_xml(column.column.name),
       SHORT_ID: short_column_id(index),
+      ATTRIBUTE_TYPE: index === date_column ? "Date" : "Regular",
       DATA_TYPE: column.storage.dataType,
       NULL_PROCESSING: column.role === "key" ? "Error" : "Preserve",
     }),
@@ -457,6 +472,7 @@ function dimension_group(context: ModelContext, table_index: number): ModelBacku
   const definition = fill_template(template.DIMENSION, {
     DATABASE_ID: model.databaseId,
     TABLE: escape_xml(name),
+    DIMENSION_TYPE: date_column === undefined ? "Regular" : "Time",
     TIME: MODEL_TIME,
     OBJECT_ID: object_id,
     ORDINAL: table_index,

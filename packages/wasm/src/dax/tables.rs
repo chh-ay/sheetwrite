@@ -332,22 +332,21 @@ impl<C: CellFilter> Evaluator<'_, '_, C> {
             FilterArgument::Remove(function, arguments) => {
                 self.remove_filters(*function, program.arguments(*arguments), &mut inner)
             }
-            FilterArgument::Add(_) | FilterArgument::Dates(_) | FilterArgument::Activate(_) => {
-                Ok(())
-            }
+            FilterArgument::Add(_) | FilterArgument::Activate(_) => Ok(()),
         });
         if let Err(error) = removed {
             return Value::Error(error);
         }
         for argument in added {
             match argument {
-                FilterArgument::Add(filter) => inner.replace(self.model, self.cell, filter),
-                FilterArgument::Dates(filter) => {
-                    // Dates replace every filter on their date table, as in
-                    // Excel's model: a month name filter does not cut a year
-                    // to date down to that month.
-                    let table = filter.table();
-                    inner.remove(self.model, self.cell, |column| column.table == table);
+                FilterArgument::Add(filter) => {
+                    // As in Excel's model, a filter on a date table's date
+                    // column replaces every filter on that table: a month
+                    // filter does not cut a year to date down to that month.
+                    if filter.on_date_column(self.model) {
+                        let table = filter.table();
+                        inner.remove(self.model, self.cell, |column| column.table == table);
+                    }
                     inner.replace(self.model, self.cell, filter);
                 }
                 FilterArgument::Remove(..) | FilterArgument::Activate(_) => {}
@@ -382,10 +381,6 @@ impl<C: CellFilter> Evaluator<'_, '_, C> {
             if comparison(operator).is_some() {
                 return self.comparison_filter(id, context);
             }
-        }
-        if let Expr::Call(Function::Table(TableFunction::Dates(_)), _) = expression {
-            let table = self.table(id, context)?;
-            return table_filter(&table).map(FilterArgument::Dates);
         }
         if self.program.is_table(id) || self.is_table_variable(id) {
             let table = self.table(id, context)?;
@@ -617,9 +612,6 @@ enum FilterArgument {
     /// `USERELATIONSHIP`'s relationship, turned on before `ALL` applies.
     Activate(usize),
     Add(Filter),
-    /// The dates of a time-intelligence function, which replace every filter
-    /// on their table.
-    Dates(Filter),
 }
 
 /// Whether `VALUES`, `ALL` or `DISTINCT` lists a table's blank row.

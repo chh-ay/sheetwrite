@@ -443,6 +443,8 @@ export class StoreMutationPolicy {
       case "removeRelationship":
       case "setMeasure":
       case "removeMeasure":
+      case "setDateTable":
+      case "removeDateTable":
       case "setQuery":
       case "removeQuery":
       case "setPivot":

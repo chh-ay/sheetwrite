@@ -33,6 +33,7 @@ const SALES: [Sale; 11] = [
 ];
 
 /// Excel's values for a month across both years.
+#[derive(Clone, Copy)]
 enum MonthTotals {
     Values([Option<f64>; 12]),
     /// Excel refuses dates that are not one run, such as January of two
@@ -40,8 +41,21 @@ enum MonthTotals {
     NotContiguous,
 }
 
+/// How sales relate to the dates table, and whether it is a date table.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum DateLink {
+    /// By `Date`, a column of dates: the dates table is a date table
+    /// without being marked.
+    Date,
+    /// By the whole number `DateKey`, the table not marked.
+    Key,
+    /// By `DateKey`, the table marked as a date table with `Date`.
+    KeyMarked,
+}
+
 /// A measure and Excel's values: by month and year (2025, 2026), by year,
 /// by month across years, and in total (`None` for BLANK).
+#[derive(Clone, Copy)]
 struct ExcelMeasure {
     name: &'static str,
     formula: &'static str,
@@ -351,24 +365,37 @@ fn serial(year: i64, month: i64, day: i64) -> f64 {
     FIRST_DAY + f64::from(i32::try_from((year - 2025) * 365 + month_start + day - 1).unwrap_or(0))
 }
 
-/// The dates table, sales and every measure, with one pivot per measure,
-/// months down and years across, on sheets after the tables.
-fn install_model() -> (CellStore, usize) {
+/// The whole number `yyyymmdd` of a date, as a date key column holds it.
+fn date_key(year: i64, month: i64, day: i64) -> f64 {
+    f64::from(i32::try_from(year * 10_000 + month * 100 + day).unwrap_or(0))
+}
+
+/// The dates table, sales and `measures`, with one pivot per measure,
+/// months down and years across, on sheets after the tables. Sales relate
+/// to the dates as `link` says. A date column record stands for what core
+/// sends for a marked date table and for a relationship key of dates.
+fn install_model(link: DateLink, measures: &[ExcelMeasure]) -> (CellStore, usize) {
     let mut store = CellStore::new();
-    let dates = store.add_sheet(4, DAYS + 1);
-    let sales = store.add_sheet(2, SALES.len() + 1);
+    let dates = store.add_sheet(5, DAYS + 1);
+    let sales = store.add_sheet(3, SALES.len() + 1);
     let first_output = store.add_sheet(5, 20);
-    for _ in 1..MEASURES.len() {
+    for _ in 1..measures.len() {
         store.add_sheet(5, 20);
     }
     install_table(
         &mut store,
         dates,
         "Dates",
-        &["Date", "Year", "MonthNo", "Month"],
+        &["Date", "Year", "MonthNo", "Month", "DateKey"],
         DAYS,
     );
-    install_table(&mut store, sales, "Sales", &["Date", "Amount"], SALES.len());
+    install_table(
+        &mut store,
+        sales,
+        "Sales",
+        &["Date", "Amount", "DateKey"],
+        SALES.len(),
+    );
     let names = [
         "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
     ];
@@ -400,6 +427,7 @@ fn install_model() -> (CellStore, usize) {
                     names[usize::try_from(month - 1).unwrap_or(0)],
                     0,
                 );
+                store.set_number(dates, row, 4, date_key(year, month, day), 0);
                 row += 1;
             }
         }
@@ -407,11 +435,20 @@ fn install_model() -> (CellStore, usize) {
     for (index, (year, month, day, amount)) in SALES.iter().enumerate() {
         store.set_number(sales, index + 1, 0, serial(*year, *month, *day), 0);
         store.set_number(sales, index + 1, 1, *amount, 0);
+        store.set_number(sales, index + 1, 2, date_key(*year, *month, *day), 0);
     }
-    let mut model: Vec<String> = ["r1", "Sales", "Date", "Dates", "Date"]
+    let key = if link == DateLink::Date {
+        "Date"
+    } else {
+        "DateKey"
+    };
+    let mut model: Vec<String> = ["r1", "Sales", key, "Dates", key]
         .map(String::from)
         .to_vec();
-    for (index, entry) in MEASURES.iter().enumerate() {
+    if link != DateLink::Key {
+        model.extend(["Dates", "Dates", "Date", "\u{1}", ""].map(String::from));
+    }
+    for (index, entry) in measures.iter().enumerate() {
         model.extend([
             format!("m{index}"),
             "Sales".into(),
@@ -424,7 +461,7 @@ fn install_model() -> (CellStore, usize) {
         store.set_relationships(model, Vec::new()),
         "the model installs"
     );
-    for index in 0..MEASURES.len() {
+    for index in 0..measures.len() {
         let strings = ["pivot", "Sales", "Dates", "MonthNo", "Year"]
             .map(String::from)
             .into_iter()
@@ -473,13 +510,12 @@ fn label_number(label: &Value) -> Option<usize> {
     }
 }
 
-/// Every cell of each measure's pivot holds Excel's value. Method: one
-/// pivot per measure, each value cell against Excel's value for its
-/// month, year or total.
-#[test]
-fn time_intelligence_matches_excel() {
-    let (store, first_output) = install_model();
-    for (index, entry) in MEASURES.iter().enumerate() {
+/// Every cell of each measure's pivot holds Excel's value, with sales
+/// related to the dates as `link` says. Method: one pivot per measure, each
+/// value cell against Excel's value for its month, year or total.
+fn assert_matches_excel(link: DateLink, measures: &[ExcelMeasure]) {
+    let (store, first_output) = install_model(link, measures);
+    for (index, entry) in measures.iter().enumerate() {
         let output = first_output + index;
         let status = store.pivot_status(output);
         assert_eq!(status[0], 0, "{} shows output", entry.name);
@@ -504,4 +540,87 @@ fn time_intelligence_matches_excel() {
         }
         assert!(rows > header + 1, "{} lists months", entry.name);
     }
+}
+
+#[test]
+fn time_intelligence_matches_excel() {
+    assert_matches_excel(DateLink::Date, &MEASURES);
+}
+
+/// One value in every cell.
+const fn everywhere(name: &'static str, formula: &'static str, value: f64) -> ExcelMeasure {
+    ExcelMeasure {
+        name,
+        formula,
+        months: [[Some(value); 2]; 12],
+        years: [Some(value); 2],
+        month_totals: MonthTotals::Values([Some(value); 12]),
+        total: Some(value),
+    }
+}
+
+const YTD_FORMULA: &str = "=TOTALYTD([Sales], Dates[Date])";
+const JANUARY_5_FORMULA: &str = "=CALCULATE([Sales], Dates[Date] = DATE(2025, 1, 5))";
+const ALL_DATES_FORMULA: &str = "=CALCULATE([Sales], ALL(Dates[Date]))";
+
+/// A filter on the date column of a date table replaces every filter on
+/// that table; on another column it joins them, and `ALL` of the date
+/// column removes only that column's. Excel 16.0.20625 computed these
+/// through COM with sales related by an unmarked whole-number key, by a
+/// marked one and by a date (the third case's model is what core sends for
+/// a relationship key of dates).
+#[test]
+fn date_tables_match_excel() {
+    let sales = MEASURES[0];
+    let all_dates = ExcelMeasure {
+        name: "All dates",
+        formula: ALL_DATES_FORMULA,
+        ..sales
+    };
+    // The month and year filters stay, so each cell holds its own month;
+    // the total is the year to date of the last date.
+    let mut month_ytd = ExcelMeasure {
+        name: "YTD",
+        formula: YTD_FORMULA,
+        total: Some(37.0),
+        ..sales
+    };
+    month_ytd.month_totals = MonthTotals::Values([
+        Some(20.0),
+        Some(3.0),
+        Some(6.0),
+        None,
+        None,
+        None,
+        Some(8.0),
+        None,
+        None,
+        None,
+        None,
+        None,
+    ]);
+    let mut january_5 = ExcelMeasure {
+        name: "January 5",
+        formula: JANUARY_5_FORMULA,
+        months: [[None; 2]; 12],
+        years: [Some(10.0), None],
+        month_totals: MonthTotals::Values([None; 12]),
+        total: Some(10.0),
+    };
+    january_5.months[0][0] = Some(10.0);
+    january_5.month_totals = MonthTotals::Values({
+        let mut totals = [None; 12];
+        totals[0] = Some(10.0);
+        totals
+    });
+    assert_matches_excel(DateLink::Key, &[sales, month_ytd, january_5, all_dates]);
+
+    let date_table = [
+        sales,
+        MEASURES[1],
+        everywhere("January 5", JANUARY_5_FORMULA, 10.0),
+        all_dates,
+    ];
+    assert_matches_excel(DateLink::KeyMarked, &date_table);
+    assert_matches_excel(DateLink::Date, &date_table);
 }

@@ -7,7 +7,14 @@ import {
 import { readBlockArraysOnce } from "./block-ingress.js";
 import { chartTouchesSheet, cloneChartDefinition } from "./chart-definition.js";
 import { findDashboardItem } from "./dashboard.js";
-import { cloneMeasure, cloneRelationship, findMeasure, findRelationship } from "./data-model.js";
+import {
+  cloneColumnRef,
+  cloneMeasure,
+  cloneRelationship,
+  findDateTable,
+  findMeasure,
+  findRelationship,
+} from "./data-model.js";
 import {
   type AdmittedTransactionResources,
   admitTransactionResources,
@@ -1116,6 +1123,17 @@ export class DocumentController {
           previous,
           (measure) => ({ op: "setMeasure", measure: cloneMeasure(measure) }),
           patch.op === "setMeasure" ? { op: "removeMeasure", id } : null,
+        );
+      }
+
+      case "setDateTable":
+      case "removeDateTable": {
+        const table = patch.op === "setDateTable" ? patch.dateTable.table : patch.table;
+        const previous = findDateTable(this.options.store.getWorkbook().dataModel, table);
+        return entry_inverse(
+          previous,
+          (dateTable) => ({ op: "setDateTable", dateTable: cloneColumnRef(dateTable) }),
+          patch.op === "setDateTable" ? { op: "removeDateTable", table } : null,
         );
       }
 

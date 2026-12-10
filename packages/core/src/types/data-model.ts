@@ -64,6 +64,14 @@ export interface DataModel {
   relationships: TableRelationship[];
   /** Saved model formulas; absent means none. */
   measures?: Measure[];
+  /**
+   * The tables marked as date tables, each with its date column, as Excel's
+   * Mark as Date Table: a filter on that column, such as the dates a
+   * `TOTALYTD` computes, replaces every filter on its table. At most one per
+   * table; absent means none. A relationship's key column of dates acts so
+   * without a mark, as in Excel.
+   */
+  dateTables?: TableColumnRef[];
 }
 
 /**

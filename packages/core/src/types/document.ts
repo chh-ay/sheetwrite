@@ -14,7 +14,7 @@ import type {
 import type { ChartDefinition } from "./chart.js";
 import type { CellAddress, MergeRange, Range, SheetId } from "./coordinates.js";
 import type { Dashboard, DashboardItem, SheetKind } from "./dashboard.js";
-import type { DataModel, Measure, TableRelationship } from "./data-model.js";
+import type { DataModel, Measure, TableColumnRef, TableRelationship } from "./data-model.js";
 import type { ExternalLink } from "./external-link.js";
 import type { PivotDefinition } from "./pivot.js";
 import type { SavedQuery } from "./query.js";
@@ -958,6 +958,10 @@ export type DocumentOp =
   | { op: "setMeasure"; measure: Measure }
   /** Remove a measure while keeping pivot references for undo. */
   | { op: "removeMeasure"; id: string }
+  /** Mark `dateTable.table` as a date table with its date column, replacing its mark. */
+  | { op: "setDateTable"; dateTable: TableColumnRef }
+  /** Remove the date table mark of `table`. */
+  | { op: "removeDateTable"; table: string }
   /** Insert or replace the saved query with `query.id`. */
   | { op: "setQuery"; query: SavedQuery }
   /** Remove a saved query; its output table and values stay. */
