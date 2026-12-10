@@ -5,6 +5,7 @@
 //! seasons. Inferred from Excel's results; it reproduces every recorded
 //! case, and about 70% of random series (see the family's documentation).
 
+use super::model::slope;
 use crate::convert::{div_floor, f64_from_usize};
 
 /// The correlation a local maximum needs to count as a season.
@@ -52,23 +53,14 @@ pub(super) fn seasonality(series: &[f64]) -> usize {
 
 /// The residuals of `series` from its least-squares line, less their mean.
 fn detrended_deviations(series: &[f64]) -> Vec<f64> {
-    let count = series.len();
-    let size = f64_from_usize(count);
-    let center = (size + 1.0) / 2.0;
+    let size = f64_from_usize(series.len());
     let mean = series.iter().fold(0.0, |sum, value| sum + value) / size;
-    let mut products = 0.0;
-    let mut squares = 0.0;
-    for (index, value) in series.iter().enumerate() {
-        let offset = f64_from_usize(index + 1) - center;
-        products += offset * (value - mean);
-        squares += offset * offset;
-    }
-    let slope = products / squares;
-    let intercept = mean - slope * (size + 1.0) / 2.0;
+    let trend = slope(series);
+    let intercept = mean - trend * (size + 1.0) / 2.0;
     let mut residuals: Vec<f64> = series
         .iter()
         .enumerate()
-        .map(|(index, value)| value - (intercept + slope * f64_from_usize(index + 1)))
+        .map(|(index, value)| value - (intercept + trend * f64_from_usize(index + 1)))
         .collect();
     let residual_mean = residuals.iter().fold(0.0, |sum, residual| sum + residual) / size;
     for residual in &mut residuals {

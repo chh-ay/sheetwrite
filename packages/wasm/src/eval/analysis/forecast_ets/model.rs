@@ -153,7 +153,13 @@ impl Fit {
         let mut state = start.state;
         let mut seasons = start.seasons;
         let mut forecasts = Vec::with_capacity(series.len());
-        smooth_recording(series, weights, &mut state, &mut seasons, &mut forecasts);
+        smooth(
+            series,
+            weights,
+            &mut state,
+            &mut seasons,
+            Some(&mut forecasts),
+        );
         Self {
             weights,
             period: if seasonal { period } else { 1 },
@@ -295,16 +301,27 @@ const fn test_size(count: usize) -> usize {
 }
 
 /// Runs the recursion over `series`, updating `state` and the seasonal
-/// states, cycled from the first; returns the sum of squared one-step
+/// states, cycled from the first, and keeping each point's one-step
+/// forecast in `forecasts` when given; returns the sum of squared one-step
 /// errors.
-fn smooth(series: &[f64], weights: Weights, state: &mut State, seasons: &mut [f64]) -> f64 {
+fn smooth(
+    series: &[f64],
+    weights: Weights,
+    state: &mut State,
+    seasons: &mut [f64],
+    mut forecasts: Option<&mut Vec<f64>>,
+) -> f64 {
     let mut squares = 0.0;
     let mut season = 0;
     for &value in series {
         let Some(seasonal) = seasons.get_mut(season) else {
             break;
         };
-        let error = value - (state.level + state.trend + *seasonal);
+        let forecast = state.level + state.trend + *seasonal;
+        if let Some(kept) = forecasts.as_deref_mut() {
+            kept.push(forecast);
+        }
+        let error = value - forecast;
         squares += error * error;
         state.level = state.level + state.trend + weights.level * error;
         state.trend += weights.trend * error;
@@ -315,32 +332,6 @@ fn smooth(series: &[f64], weights: Weights, state: &mut State, seasons: &mut [f6
         }
     }
     squares
-}
-
-/// [`smooth`], keeping each point's one-step forecast in `forecasts`.
-fn smooth_recording(
-    series: &[f64],
-    weights: Weights,
-    state: &mut State,
-    seasons: &mut [f64],
-    forecasts: &mut Vec<f64>,
-) {
-    let mut season = 0;
-    for &value in series {
-        let Some(seasonal) = seasons.get_mut(season) else {
-            break;
-        };
-        let forecast = state.level + state.trend + *seasonal;
-        forecasts.push(forecast);
-        let error = value - forecast;
-        state.level = state.level + state.trend + weights.level * error;
-        state.trend += weights.trend * error;
-        *seasonal += weights.season * error;
-        season += 1;
-        if season == seasons.len() {
-            season = 0;
-        }
-    }
 }
 
 /// Adds to `squares` the squared errors of the forecasts from `state` over
@@ -383,7 +374,7 @@ fn choose_weights(
     for &candidate in candidates {
         seasons.copy_from_slice(&start.seasons);
         let mut state = start.state;
-        let training_squares = smooth(training, candidate, &mut state, &mut seasons);
+        let training_squares = smooth(training, candidate, &mut state, &mut seasons, None);
         let score = if seasonal {
             training_squares + holdout_squares(test, state, &seasons, first_season, 0.0)
         } else {
@@ -397,19 +388,13 @@ fn choose_weights(
 }
 
 /// The least-squares slope of `values` against 1, 2, 3, …
-fn slope(values: impl Iterator<Item = f64> + Clone) -> f64 {
-    let mut count = 0;
-    let mut total = 0.0;
-    for value in values.clone() {
-        count += 1;
-        total += value;
-    }
-    let size = f64_from_usize(count);
+pub(super) fn slope(values: &[f64]) -> f64 {
+    let size = f64_from_usize(values.len());
     let center = (size + 1.0) / 2.0;
-    let mean = total / size;
+    let mean = values.iter().fold(0.0, |sum, value| sum + value) / size;
     let mut products = 0.0;
     let mut squares = 0.0;
-    for (index, value) in values.enumerate() {
+    for (index, value) in values.iter().enumerate() {
         let offset = f64_from_usize(index + 1) - center;
         products += offset * (value - mean);
         squares += offset * offset;
@@ -423,7 +408,7 @@ fn extend_trend(series: &[f64]) -> Vec<f64> {
     let mut extended = Vec::with_capacity(series.len().max(SHORTEST_TREND_SERIES));
     extended.extend_from_slice(series);
     if series.len() < SHORTEST_TREND_SERIES {
-        let line = slope(series.iter().copied());
+        let line = slope(series);
         for position in series.len()..SHORTEST_TREND_SERIES {
             let base = rem_floor(position, 2);
             let value = series.get(base).copied().unwrap_or(0.0);
@@ -436,7 +421,7 @@ fn extend_trend(series: &[f64]) -> Vec<f64> {
 /// The model without seasons starts on the least-squares line through its
 /// first point.
 fn trend_start(extended: &[f64]) -> Start {
-    let trend = slope(extended.iter().copied());
+    let trend = slope(extended);
     Start {
         state: State {
             level: extended.first().copied().unwrap_or(0.0) - trend,
@@ -536,11 +521,12 @@ fn seasonal_start(extended: &[f64], period: usize) -> Start {
     for season in &mut seasons {
         *season -= mean;
     }
-    let deseasonalized = extended
+    let deseasonalized: Vec<f64> = extended
         .iter()
         .zip(seasons.iter().cycle())
-        .map(|(value, season)| value - season);
-    let trend = slope(deseasonalized);
+        .map(|(value, season)| value - season)
+        .collect();
+    let trend = slope(&deseasonalized);
     let first = extended.first().copied().unwrap_or(0.0);
     let level = first - seasons.first().copied().unwrap_or(0.0) - trend;
     Start {
