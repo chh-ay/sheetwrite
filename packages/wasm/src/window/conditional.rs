@@ -198,7 +198,7 @@ impl<'a> WindowRules<'a> {
             if !hit {
                 continue;
             }
-            if let Some(word) = masks.get_mut(local / MASK_BITS) {
+            if let Some(word) = masks.get_mut(local.div_euclid(MASK_BITS)) {
                 *word |= 1 << (local % MASK_BITS);
             }
             if rule.stop_if_true {
