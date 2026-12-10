@@ -173,6 +173,7 @@ import type { ChartDefinition } from "../types/chart.js";
 import type { CellAddress, MergeRange, Range, SheetId } from "../types/coordinates.js";
 import type {
   DataModel,
+  DateColumnStatus,
   RelationshipStatus,
   TableColumnRef,
   TableRelationship,
@@ -1374,44 +1375,58 @@ export class StoreDataEngine {
   }
 
   /**
-   * The one-side key columns that Excel's model types as dates, the way the
-   * XLSX export types a model column: every value is a number shown with a
-   * date format, its first cell's own or its sheet column's. Excel treats a
-   * relationship on such a key as marking its table a date table. A key on
-   * a sheet that has not loaded every cell counts once it has.
+   * The one-side key columns that Excel's model types as dates (see
+   * `dateColumnStatus`). Excel treats a relationship on such a key as
+   * marking its table a date table.
    */
   private date_key_columns(relationships: readonly TableRelationship[]): TableColumnRef[] {
-    const keys: TableColumnRef[] = [];
-    for (const relationship of relationships) {
-      const table = findTable(this.workbook.sheets, relationship.to.table);
-      const index = table?.columns.findIndex((column) => column.id === relationship.to.column);
-      if (!table || index === undefined || index < 0) continue;
-      const sheet = table.range.sheet;
-      if (this.queryCapability(sheet).status !== "complete") continue;
-      const column_index = table.range.start.col + index;
-      const rows = {
-        start: table.range.start.row + (table.headerRow ? 1 : 0),
-        end: table.range.end.row + (table.totalsRow ? 0 : 1),
-      };
-      const { values, styles } = this.view.distinctValues(
-        sheet,
-        column_index,
-        0,
-        rows,
-        undefined,
-        true,
-      );
-      const sheet_column = this.sheets.sheetMeta(sheet).columns[column_index];
-      const dated = values.every((value, position) => {
-        if (value === null) return true;
-        if (typeof value !== "number") return false;
-        const format =
-          this.styles.get(styles[position] ?? 0).numberFormat ?? sheet_column?.numberFormat;
-        return numberFormatDateKind(format) === "date" || sheet_column?.type === "date";
-      });
-      if (dated && values.some((value) => value !== null)) keys.push(relationship.to);
-    }
-    return keys;
+    return relationships
+      .filter((relationship) => {
+        const status = this.dateColumnStatus(relationship.to);
+        return status !== "notDates" && status !== "unavailable";
+      })
+      .map((relationship) => relationship.to);
+  }
+
+  /**
+   * Whether the data rows of `ref` can be a date table's date column, as
+   * Excel's Mark as Date Table checks: `notDates` unless every value is a
+   * number shown with a date format (its first cell's own or its sheet
+   * column's), the way the XLSX export types a model column; otherwise
+   * `blanks` or `repeats` when a row is blank or a date repeats.
+   * `unavailable` for a missing table or column, or a sheet that has not
+   * loaded every cell.
+   */
+  dateColumnStatus(ref: TableColumnRef): DateColumnStatus {
+    const table = findTable(this.workbook.sheets, ref.table);
+    const index = table?.columns.findIndex((column) => column.id === ref.column);
+    if (!table || index === undefined || index < 0) return "unavailable";
+    const sheet = table.range.sheet;
+    if (this.queryCapability(sheet).status !== "complete") return "unavailable";
+    const column_index = table.range.start.col + index;
+    const rows = {
+      start: table.range.start.row + (table.headerRow ? 1 : 0),
+      end: table.range.end.row + (table.totalsRow ? 0 : 1),
+    };
+    const { values, styles, counts } = this.view.distinctValues(
+      sheet,
+      column_index,
+      0,
+      rows,
+      undefined,
+      true,
+    );
+    const sheet_column = this.sheets.sheetMeta(sheet).columns[column_index];
+    const dated = values.every((value, position) => {
+      if (value === null) return true;
+      if (typeof value !== "number") return false;
+      const format =
+        this.styles.get(styles[position] ?? 0).numberFormat ?? sheet_column?.numberFormat;
+      return numberFormatDateKind(format) === "date" || sheet_column?.type === "date";
+    });
+    if (!dated || values.every((value) => value === null)) return "notDates";
+    if (values.includes(null)) return "blanks";
+    return counts.some((count) => count > 1) ? "repeats" : "ok";
   }
 
   /**
