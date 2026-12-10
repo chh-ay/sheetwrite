@@ -26,6 +26,12 @@ export interface TableRelationship {
   from: TableColumnRef;
   /** One side: the key column, whose non-blank values must be unique. */
   to: TableColumnRef;
+  /**
+   * Whether filters follow the relationship; absent means active. Between
+   * two tables there is one active path, as in Excel. An inactive one takes
+   * part only where a measure's `USERELATIONSHIP` turns it on.
+   */
+  active?: boolean;
 }
 
 /** A DAX formula evaluated separately in each pivot cell's filter context. */

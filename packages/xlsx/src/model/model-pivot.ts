@@ -191,7 +191,8 @@ function maps_xml(
       const next: number[] = [];
       for (const table of queue) {
         for (const relationship of model.relationships) {
-          if (relationship.fromTable !== table || reached.has(relationship.toTable)) continue;
+          if (!relationship.active || relationship.fromTable !== table) continue;
+          if (reached.has(relationship.toTable)) continue;
           reached.add(relationship.toTable);
           next.push(relationship.toTable);
         }

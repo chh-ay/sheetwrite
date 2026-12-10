@@ -6,6 +6,7 @@ use wasm_bindgen::prelude::wasm_bindgen;
 
 use super::CellStore;
 use crate::cells::payload_str_id;
+use crate::convert::u32_from_usize;
 use crate::data_model::{KeyCell, KeyIndex, KeyProblem, KEY_ERROR, NO_MATCH};
 use crate::eval::settled_cell_value;
 use crate::tables::{Table, TableColumn};
@@ -108,10 +109,12 @@ impl CellStore {
     /// Replaces every relationship and measure with the packed definitions:
     /// five strings each, `[id, fromTable, fromColumn, toTable, toColumn]`,
     /// by stable table and column IDs, or `[id, homeTable, formula, "",
-    /// name]` for a measure. Returns `false`, changing nothing, for a
-    /// malformed payload.
+    /// name]` for a measure. `inactive` lists the record indices of the
+    /// inactive relationships, which filters follow only where a measure's
+    /// `USERELATIONSHIP` turns them on. Returns `false`, changing nothing,
+    /// for a malformed payload.
     #[wasm_bindgen(js_name = setRelationships)]
-    pub fn set_relationships(&mut self, strings: Vec<String>) -> bool {
+    pub fn set_relationships(&mut self, strings: Vec<String>, inactive: Vec<u32>) -> bool {
         if !strings.len().is_multiple_of(RELATIONSHIP_STRIDE)
             || strings.len() / RELATIONSHIP_STRIDE > MAX_RELATIONSHIPS
         {
@@ -137,7 +140,7 @@ impl CellStore {
                     table: to_table,
                     column: to_column,
                 },
-                active: true,
+                active: !inactive.contains(&u32_from_usize(relationships.len())),
             });
         }
         self.relationships = (!relationships.is_empty()).then(|| Box::new(relationships));
@@ -324,12 +327,12 @@ mod tests {
     fn malformed_payloads_change_nothing_and_an_empty_one_frees_the_model() {
         let mut store = CellStore::new();
         let relationship = ["r", "orders", "customer", "customers", "id"];
-        assert!(store.set_relationships(relationship.map(String::from).to_vec()));
+        assert!(store.set_relationships(relationship.map(String::from).to_vec(), Vec::new()));
 
-        assert!(!store.set_relationships(vec!["r".into(), "orders".into()]));
+        assert!(!store.set_relationships(vec!["r".into(), "orders".into()], Vec::new()));
         assert!(store.relationships.is_some());
 
-        assert!(store.set_relationships(Vec::new()));
+        assert!(store.set_relationships(Vec::new(), Vec::new()));
         assert!(store.relationships.is_none());
     }
 }
