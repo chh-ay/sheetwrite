@@ -116,8 +116,21 @@ enum Seasons {
 #[derive(Clone, Copy, Debug)]
 struct Options {
     seasons: Seasons,
+    data: DataOptions,
+}
+
+/// How missing steps are filled and points on one date combined.
+#[derive(Clone, Copy, Debug)]
+struct DataOptions {
     completion: Completion,
     aggregation: Aggregation,
+}
+
+/// A series and the model fitted to it.
+#[derive(Debug)]
+struct Fitted {
+    series: Series,
+    fit: Fit,
 }
 
 fn calculate(function: Function, values: &FuncAccumulator) -> FormulaResult<f64> {
@@ -126,7 +139,7 @@ fn calculate(function: Function, values: &FuncAccumulator) -> FormulaResult<f64>
             require_arity(values, 3, 6)?;
             let target = number_arg(values, 0, None)?;
             let options = read_options(values, 3)?;
-            let (series, fit) = fitted(values, 1, options)?;
+            let Fitted { series, fit } = fitted(values, 1, options)?;
             let horizon = series.horizon(target)?;
             if horizon >= HORIZON_LIMIT {
                 return Err(FormulaError::Num);
@@ -141,7 +154,7 @@ fn calculate(function: Function, values: &FuncAccumulator) -> FormulaResult<f64>
                 return Err(FormulaError::Num);
             }
             let options = read_options(values, 4)?;
-            let (series, fit) = fitted(values, 1, options)?;
+            let Fitted { series, fit } = fitted(values, 1, options)?;
             let horizon = series.horizon(target)?;
             if horizon <= 0.0 || horizon > HORIZON_LIMIT - 1.0 {
                 return Err(FormulaError::Num);
@@ -150,8 +163,8 @@ fn calculate(function: Function, values: &FuncAccumulator) -> FormulaResult<f64>
         }
         Function::FORECAST_ETS_SEASONALITY => {
             require_arity(values, 2, 4)?;
-            let (completion, aggregation) = read_data_options(values, 2)?;
-            let series = read_series(values, 0, completion, aggregation)?;
+            let data = read_data_options(values, 2)?;
+            let series = read_series(values, 0, data)?;
             Ok(f64_from_usize(detection::seasonality(&series.values)))
         }
         Function::FORECAST_ETS_STAT => {
@@ -159,9 +172,9 @@ fn calculate(function: Function, values: &FuncAccumulator) -> FormulaResult<f64>
             let statistic = whole_number(values, 2, STATISTIC_CODES)?;
             let options = read_options(values, 3)?;
             if statistic == STEP {
-                return Ok(read_series(values, 0, options.completion, options.aggregation)?.step);
+                return Ok(read_series(values, 0, options.data)?.step);
             }
-            let (series, fit) = fitted(values, 0, options)?;
+            let Fitted { series, fit } = fitted(values, 0, options)?;
             Ok(shown_statistic(&fit, &series.values, statistic))
         }
     }
@@ -189,27 +202,26 @@ fn shown_statistic(fit: &Fit, series: &[f64], code: usize) -> f64 {
 
 /// The series in the values and timeline arguments at `data` and
 /// `data + 1`, and the model fitted to it.
-fn fitted(values: &FuncAccumulator, data: usize, options: Options) -> FormulaResult<(Series, Fit)> {
-    let series = read_series(values, data, options.completion, options.aggregation)?;
+fn fitted(values: &FuncAccumulator, data: usize, options: Options) -> FormulaResult<Fitted> {
+    let series = read_series(values, data, options.data)?;
     let period = match options.seasons {
         Seasons::Detect => detection::seasonality(&series.values),
         Seasons::Length(length) => length,
     };
     let fit = Fit::new(&series.values, period);
-    Ok((series, fit))
+    Ok(Fitted { series, fit })
 }
 
 fn read_series(
     values: &FuncAccumulator,
     data: usize,
-    completion: Completion,
-    aggregation: Aggregation,
+    options: DataOptions,
 ) -> FormulaResult<Series> {
     Series::read(
         values.arg(data).unwrap_or_default(),
         values.arg(data + 1).unwrap_or_default(),
-        completion,
-        aggregation,
+        options.completion,
+        options.aggregation,
     )
 }
 
@@ -221,19 +233,14 @@ fn read_options(values: &FuncAccumulator, first: usize) -> FormulaResult<Options
     } else {
         Seasons::Length(length)
     };
-    let (completion, aggregation) = read_data_options(values, first + 1)?;
     Ok(Options {
         seasons,
-        completion,
-        aggregation,
+        data: read_data_options(values, first + 1)?,
     })
 }
 
 /// The completion and aggregation arguments from `first`.
-fn read_data_options(
-    values: &FuncAccumulator,
-    first: usize,
-) -> FormulaResult<(Completion, Aggregation)> {
+fn read_data_options(values: &FuncAccumulator, first: usize) -> FormulaResult<DataOptions> {
     let completion = match whole_number(values, first, COMPLETION_CODES)? {
         0 => Completion::Zeros,
         _ => Completion::Interpolate,
@@ -247,7 +254,10 @@ fn read_data_options(
         6 => Aggregation::Min,
         _ => Aggregation::Sum,
     };
-    Ok((completion, aggregation))
+    Ok(DataOptions {
+        completion,
+        aggregation,
+    })
 }
 
 /// The code argument at `index`; a fraction or a number outside the codes

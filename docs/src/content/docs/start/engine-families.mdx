@@ -6,7 +6,7 @@ added: "0.8.0"
 
 Sheetwrite has one formula engine, `@sheetwrite/wasm`, and `@sheetwrite/core` installs it. Every
 function, `LAMBDA`, `GROUPBY` and `PIVOTBY`, pivot table, data model and custom function computes
-with it. The engine ships as a primary module and fourteen families. The first load holds only
+with it. The engine ships as a primary module and fifteen families. The first load holds only
 the primary module; each family loads the first time a formula needs it.
 
 ## The families
@@ -27,6 +27,7 @@ text, logic, date and dynamic array functions. Each family holds the rest of one
 | `database` | `DSUM`, `DAVERAGE`, `DCOUNT`, `DGET` and the other database functions |
 | `pivot` | Pivot tables, `GETPIVOTDATA`, and the data model's relationships |
 | `dax` | The DAX language of the data model's measures |
+| `forecast` | `FORECAST.ETS` and its interval, seasonality and statistics |
 | `xlsx` | Formula conversion for XLSX import and export |
 | `memory` | Engine memory-state export and import, and memory statistics |
 | `functions` | Host functions that [`functionsAddon`](/docs/features/formulas/custom-functions/) installs |
@@ -89,7 +90,7 @@ await initSheetwrite();
 await loadEngineFamilies(REPORT_FAMILIES);
 ```
 
-`EngineFamily` is the union of the fourteen names, and `EngineOptions` is the type of the
+`EngineFamily` is the union of the fifteen names, and `EngineOptions` is the type of the
 `engine` option.
 
 ## Add-ons that need a family

@@ -494,7 +494,7 @@ const FAMILIES: &[Family] = &[
     },
     Family {
         names: forecast_ets::NAMES,
-        module: Module::Stats,
+        module: Module::Forecast,
         reference_cells: NO_REFERENCE_CELLS,
         value_args: |id| forecast_ets::value_args(forecast_ets::Function::of(id)),
         evaluate: Some(scalar_hook!(forecast_ets_scalar: forecast_ets::evaluate)),

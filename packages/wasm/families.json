@@ -6,8 +6,7 @@
       "eval::analysis::compatibility::",
       "eval::analysis::discrete::",
       "eval::analysis::hypothesis::",
-      "eval::analysis::regression::",
-      "eval::analysis::forecast_ets::"
+      "eval::analysis::regression::"
     ],
     "bit": 0
   },
@@ -81,6 +80,10 @@
     "entries": ["(dax_syntax|dax_rename|dax_measure_cells)_family$"],
     "requires": ["pivot", "lambda"],
     "bit": 13
+  },
+  "forecast": {
+    "paths": ["eval::analysis::forecast_ets::"],
+    "bit": 14
   },
   "xlsx": {
     "paths": ["formula_xlsx::"],

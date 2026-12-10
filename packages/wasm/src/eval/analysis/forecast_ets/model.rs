@@ -234,9 +234,9 @@ impl Fit {
     fn variance(&self, horizon: f64) -> f64 {
         let whole = horizon.trunc();
         let fraction = horizon - whole;
-        let (below, above) = variance_sums(self.weights, self.period, whole);
-        let at_below = if whole == 0.0 { 0.0 } else { 1.0 + below };
-        at_below + fraction * ((1.0 + above) - at_below)
+        let sums = variance_sums(self.weights, self.period, whole);
+        let at_below = if whole == 0.0 { 0.0 } else { 1.0 + sums.before };
+        at_below + fraction * ((1.0 + sums.through) - at_below)
     }
 
     /// MASE, SMAPE, MAE and RMSE of the one-step forecasts over the holdout
@@ -345,8 +345,9 @@ fn holdout_squares(
 ) -> f64 {
     let mut total = squares;
     let mut season = first_season;
-    for (step, &value) in test.iter().enumerate() {
-        let horizon = f64_from_usize(step + 1);
+    let mut horizon = 0.0;
+    for &value in test {
+        horizon += 1.0;
         let seasonal = seasons.get(season).copied().unwrap_or(0.0);
         let error = value - (state.level + horizon * state.trend + seasonal);
         total += error * error;
@@ -356,6 +357,13 @@ fn holdout_squares(
         }
     }
     total
+}
+
+/// A candidate's weights and its sum of squared errors.
+#[derive(Clone, Copy, Debug)]
+struct Scored {
+    score: f64,
+    weights: Weights,
 }
 
 /// The candidate whose one-step errors over the training points and
@@ -370,7 +378,7 @@ fn choose_weights(
     let (training, test) = extended.split_at(extended.len() - test_size(extended.len()));
     let first_season = rem_floor(training.len(), start.seasons.len().max(1));
     let mut seasons = start.seasons.clone();
-    let mut best: Option<(f64, Weights)> = None;
+    let mut best: Option<Scored> = None;
     for &candidate in candidates {
         seasons.copy_from_slice(&start.seasons);
         let mut state = start.state;
@@ -380,11 +388,14 @@ fn choose_weights(
         } else {
             holdout_squares(test, state, &seasons, first_season, training_squares)
         };
-        if best.is_none_or(|(best_score, _)| score < best_score) {
-            best = Some((score, candidate));
+        if best.is_none_or(|chosen| score < chosen.score) {
+            best = Some(Scored {
+                score,
+                weights: candidate,
+            });
         }
     }
-    best.map_or(TREND_WEIGHTS[0], |(_, chosen)| chosen)
+    best.map_or(TREND_WEIGHTS[0], |chosen| chosen.weights)
 }
 
 /// The least-squares slope of `values` against 1, 2, 3, …
@@ -394,8 +405,10 @@ pub(super) fn slope(values: &[f64]) -> f64 {
     let mean = values.iter().fold(0.0, |sum, value| sum + value) / size;
     let mut products = 0.0;
     let mut squares = 0.0;
-    for (index, value) in values.iter().enumerate() {
-        let offset = f64_from_usize(index + 1) - center;
+    let mut position = 0.0;
+    for value in values {
+        position += 1.0;
+        let offset = position - center;
         products += offset * (value - mean);
         squares += offset * offset;
     }
@@ -452,39 +465,52 @@ fn extend_seasonal(series: &[f64], period: usize) -> Vec<f64> {
 /// The mean, over the seasons with two points or more, of each season's
 /// least-squares slope against its positions in the series.
 fn season_slope(series: &[f64], period: usize) -> f64 {
+    let length = f64_from_usize(period);
     let mut total = 0.0;
-    let mut seasons = 0;
+    let mut slopes = 0.0;
+    let mut first_position = 0.0;
     for season in 0..period {
-        let points = series.iter().enumerate().skip(season).step_by(period);
-        let mut count = 0;
-        let mut positions = 0;
+        first_position += 1.0;
+        let points = series.iter().skip(season).step_by(period);
+        let mut count = 0.0;
+        let mut positions = 0.0;
+        let mut position = first_position;
         let mut sum = 0.0;
-        for (index, &value) in points.clone() {
-            count += 1;
-            positions += index + 1;
+        for value in points.clone() {
+            count += 1.0;
+            positions += position;
+            position += length;
             sum += value;
         }
-        if count < 2 {
+        if count < 2.0 {
             continue;
         }
-        let size = f64_from_usize(count);
-        let center = f64_from_usize(positions) / size;
-        let mean = sum / size;
+        let center = positions / count;
+        let mean = sum / count;
         let mut products = 0.0;
         let mut squares = 0.0;
-        for (index, &value) in points {
-            let offset = f64_from_usize(index + 1) - center;
+        position = first_position;
+        for value in points {
+            let offset = position - center;
             products += offset * (value - mean);
             squares += offset * offset;
+            position += length;
         }
         total += products / squares;
-        seasons += 1;
+        slopes += 1.0;
     }
-    if seasons == 0 {
+    if slopes == 0.0 {
         0.0
     } else {
-        total / f64_from_usize(seasons)
+        total / slopes
     }
+}
+
+/// One season's values in the start window: their sum and how many.
+#[derive(Clone, Copy, Debug)]
+struct SeasonTotal {
+    sum: f64,
+    count: f64,
 }
 
 /// The seasonal model's start: each season's mean, over a window of
@@ -496,8 +522,13 @@ fn seasonal_start(extended: &[f64], period: usize) -> Start {
     let gap = 2 * period;
     let window = (3 * period).min(extended.len().saturating_sub(gap));
     let gap_size = f64_from_usize(gap);
-    let mut seasons = vec![0.0; period];
-    let mut counts = vec![0_usize; period];
+    let mut totals = vec![
+        SeasonTotal {
+            sum: 0.0,
+            count: 0.0
+        };
+        period
+    ];
     let mut drift = 0.0;
     for step in 0..window {
         if step > 0 {
@@ -506,18 +537,13 @@ fn seasonal_start(extended: &[f64], period: usize) -> Start {
             drift += (later - earlier) / gap_size;
         }
         let position = window_start + step - 1;
-        let season = rem_floor(position, period);
-        if let (Some(sum), Some(count)) = (seasons.get_mut(season), counts.get_mut(season)) {
-            *sum += extended.get(position).copied().unwrap_or(0.0) - drift;
-            *count += 1;
+        if let Some(total) = totals.get_mut(rem_floor(position, period)) {
+            total.sum += extended.get(position).copied().unwrap_or(0.0) - drift;
+            total.count += 1.0;
         }
     }
-    let mut total = 0.0;
-    for (sum, &count) in seasons.iter_mut().zip(&counts) {
-        *sum /= f64_from_usize(count);
-        total += *sum;
-    }
-    let mean = total / f64_from_usize(period);
+    let mut seasons: Vec<f64> = totals.iter().map(|total| total.sum / total.count).collect();
+    let mean = seasons.iter().fold(0.0, |sum, season| sum + season) / f64_from_usize(period);
     for season in &mut seasons {
         *season -= mean;
     }
@@ -535,18 +561,28 @@ fn seasonal_start(extended: &[f64], period: usize) -> Start {
     }
 }
 
-/// The sums `Σ_{j=1}^{steps-1} term(j)²` and `Σ_{j=1}^{steps} term(j)²` of
-/// the variance for a whole `steps` ≥ 0, with
+/// The variance sums up to a whole horizon `steps`: `before` is
+/// `Σ_{j=1}^{steps-1} term(j)²` and `through` is `Σ_{j=1}^{steps} term(j)²`.
+#[derive(Clone, Copy, Debug)]
+struct VarianceSums {
+    before: f64,
+    through: f64,
+}
+
+/// The [`VarianceSums`] for a whole `steps` ≥ 0, with
 /// `term(j) = α + j·β + γ·[j is a whole period]`.
-fn variance_sums(weights: Weights, period: usize, steps: f64) -> (f64, f64) {
+fn variance_sums(weights: Weights, period: usize, steps: f64) -> VarianceSums {
     if steps == 0.0 {
-        return (0.0, 0.0);
+        return VarianceSums {
+            before: 0.0,
+            through: 0.0,
+        };
     }
     if steps > LONGEST_SUMMED_HORIZON {
-        return (
-            closed_variance_sum(weights, period, steps - 1.0),
-            closed_variance_sum(weights, period, steps),
-        );
+        return VarianceSums {
+            before: closed_variance_sum(weights, period, steps - 1.0),
+            through: closed_variance_sum(weights, period, steps),
+        };
     }
     let term_at = |index: f64, season: usize| {
         let seasonal = if period > 1 && season == period {
@@ -565,7 +601,10 @@ fn variance_sums(weights: Weights, period: usize, steps: f64) -> (f64, f64) {
         index += 1.0;
         season = if season >= period { 1 } else { season + 1 };
     }
-    (sum, sum + term_at(index, season))
+    VarianceSums {
+        before: sum,
+        through: sum + term_at(index, season),
+    }
 }
 
 /// `Σ_{j=1}^{last} term(j)²` in closed form, for a whole `last`.

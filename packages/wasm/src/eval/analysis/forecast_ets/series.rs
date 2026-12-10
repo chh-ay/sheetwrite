@@ -275,12 +275,24 @@ fn total(values: &[f64]) -> f64 {
     values.iter().fold(0.0, |sum, value| sum + value)
 }
 
+/// A gap value, how often it occurs, and where it first appears.
+#[derive(Clone, Copy, Debug)]
+struct GapCount {
+    count: usize,
+    first: usize,
+    gap: f64,
+}
+
 /// The most common of `gaps`; of equally common ones, the first to appear.
 fn most_common(gaps: &[f64]) -> f64 {
     let order = sorted_positions(gaps.len(), &mut |left, right| {
         gaps[left].total_cmp(&gaps[right])
     });
-    let mut best = (0, usize::MAX, f64::NAN);
+    let mut best = GapCount {
+        count: 0,
+        first: usize::MAX,
+        gap: f64::NAN,
+    };
     let mut start = 0;
     while start < order.len() {
         let gap = gaps[order[start]];
@@ -290,12 +302,12 @@ fn most_common(gaps: &[f64]) -> f64 {
         }
         let count = end - start;
         let first = order[start];
-        if count > best.0 || (count == best.0 && first < best.1) {
-            best = (count, first, gap);
+        if count > best.count || (count == best.count && first < best.first) {
+            best = GapCount { count, first, gap };
         }
         start = end;
     }
-    best.2
+    best.gap
 }
 
 /// The months since year 0 of the date at `serial`, from the year and month
