@@ -7,6 +7,11 @@ use super::super::lift::ValueArgs;
 use crate::types::{EvalResult, FormulaError, FormulaResult, Value, RANGE_CELL_LIMIT};
 
 family_functions! {
+    #[expect(
+        non_camel_case_types,
+        clippy::upper_case_acronyms,
+        reason = "variants spell the Excel names, with `_` for `.`"
+    )]
     AVEDEV,
     DEVSQ,
     FORECAST,

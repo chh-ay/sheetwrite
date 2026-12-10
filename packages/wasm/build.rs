@@ -3,8 +3,7 @@
 //! address and size from it, to move the data only one family uses into that
 //! family's module. A link argument from here leaves `RUSTFLAGS` to the caller.
 
-#[allow(
-    clippy::print_stdout,
+#[expect(
     clippy::disallowed_macros,
     clippy::disallowed_methods,
     reason = "cargo reads a build script's instructions from its standard output, and the \

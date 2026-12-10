@@ -148,7 +148,7 @@ pub use formula_tokens::{check_formula_syntax, formula_tokens, FormulaSyntaxErro
 #[cfg(feature = "formula-engine")]
 pub use formula_xlsx::{convert_xlsx_formulas, export_xlsx_formulas, xlsx_array_formulas};
 #[cfg(feature = "formula-engine")]
-pub use query::DistinctColumn;
+pub use query::distinct::DistinctColumn;
 #[cfg(feature = "analysis")]
 pub use store::pivots::{PivotFields, PivotOutput};
 #[cfg(feature = "formula-engine")]

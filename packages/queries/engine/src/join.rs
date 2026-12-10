@@ -148,6 +148,47 @@ impl<'a> JoinOutput<'a> {
         })
     }
 
+    /// Appends each left row of `run` (positions in `left_rows`) without a
+    /// right partner.
+    fn append_left_only(&mut self, left_rows: &[u32], run: Range<usize>) -> Result<(), Diagnostic> {
+        for index in run {
+            self.append(Some(*at(left_rows, index)?), None)?;
+        }
+        Ok(())
+    }
+
+    /// Appends each right row of `run` (positions in `right_rows`) without a
+    /// left partner.
+    fn append_right_only(
+        &mut self,
+        right_rows: &[u32],
+        run: Range<usize>,
+    ) -> Result<(), Diagnostic> {
+        for index in run {
+            self.append(None, Some(*at(right_rows, index)?))?;
+        }
+        Ok(())
+    }
+
+    /// Appends every pair of a left row of `merge`'s `left_run` and a right
+    /// row of its `right_run`: the rows of one matched key.
+    fn append_pairs(
+        &mut self,
+        merge: &Merge<'_>,
+        left_run: Range<usize>,
+        right_run: Range<usize>,
+    ) -> Result<(), Diagnostic> {
+        for left_index in left_run {
+            for right_index in right_run.clone() {
+                self.append(
+                    Some(*at(&merge.left_rows, left_index)?),
+                    Some(*at(&merge.right_rows, right_index)?),
+                )?;
+            }
+        }
+        Ok(())
+    }
+
     fn append(&mut self, left_row: Option<u32>, right_row: Option<u32>) -> Result<(), Diagnostic> {
         let mut output = 0;
 
@@ -251,36 +292,17 @@ pub(crate) fn join(
             return Ok(());
         }
 
-        if left_only || right_only {
-            if left_only {
-                for index in left_run {
-                    output.append(Some(*at(&merge.left_rows, index)?), None)?;
-                }
-            } else {
-                for index in right_run {
-                    output.append(None, Some(*at(&merge.right_rows, index)?))?;
-                }
-            }
-        } else if matched {
-            for left_index in left_run {
-                for right_index in right_run.clone() {
-                    output.append(
-                        Some(*at(&merge.left_rows, left_index)?),
-                        Some(*at(&merge.right_rows, right_index)?),
-                    )?;
-                }
-            }
-        } else {
-            for index in left_run {
-                output.append(Some(*at(&merge.left_rows, index)?), None)?;
-            }
-
-            for index in right_run {
-                output.append(None, Some(*at(&merge.right_rows, index)?))?;
-            }
+        if left_only {
+            return output.append_left_only(&merge.left_rows, left_run);
         }
-
-        Ok(())
+        if right_only {
+            return output.append_right_only(&merge.right_rows, right_run);
+        }
+        if matched {
+            return output.append_pairs(&merge, left_run, right_run);
+        }
+        output.append_left_only(&merge.left_rows, left_run)?;
+        output.append_right_only(&merge.right_rows, right_run)
     })?;
 
     Batch::new(output.columns, rows, limits)

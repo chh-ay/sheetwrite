@@ -14,6 +14,7 @@ use crate::calc::Func;
 use crate::types::{EvalResult, Value};
 
 family_functions! {
+    #[expect(clippy::upper_case_acronyms, reason = "variants spell the Excel names")]
     ASC,
     BAHTTEXT,
     DBCS,

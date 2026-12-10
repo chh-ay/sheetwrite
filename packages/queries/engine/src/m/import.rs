@@ -224,10 +224,9 @@ fn csv_source(arguments: &[Expr]) -> Outcome<Source> {
 
         for (name, value) in fields {
             match (name.as_str(), value) {
+                // The guard holds one ASCII byte, so `next` always finds it.
                 ("Delimiter", Expr::Text(text)) if text.len() == 1 && text.is_ascii() => {
-                    if let Some(&byte) = text.as_bytes().first() {
-                        delimiter = byte;
-                    }
+                    delimiter = text.bytes().next().unwrap_or(delimiter);
                 }
                 ("Columns", Expr::Number(count)) => columns = Some(*count),
                 ("Encoding", Expr::Number(code)) if *code == UTF8_CODE_PAGE => {}

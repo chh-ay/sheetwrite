@@ -13,6 +13,7 @@ use super::super::value::number_from_value;
 use super::super::{EvalAt, EvalPass};
 
 family_functions! {
+    #[expect(clippy::upper_case_acronyms, reason = "variants spell the Excel names")]
     AGGREGATE,
 }
 

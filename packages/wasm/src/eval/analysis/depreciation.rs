@@ -9,6 +9,7 @@ use super::whole_steps;
 use crate::types::{EvalResult, FormulaError, FormulaResult, Value};
 
 family_functions! {
+    #[expect(clippy::upper_case_acronyms, reason = "variants spell the Excel names")]
     AMORDEGRC,
     AMORLINC,
     VDB,

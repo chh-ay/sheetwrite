@@ -275,21 +275,22 @@ impl DiffKernel {
                 }
             });
             let flags = compare::flags(before, after);
-            if flags != 0 {
-                self.page.len += 1;
-                self.page.sheet.push(slot);
-                self.page.row.push(row0 + row);
-                self.page.col.push(col0 + col);
-                self.page
-                    .before_row
-                    .push(if earlier { before_row0 + row } else { NONE });
-                self.page
-                    .before_col
-                    .push(if earlier { before_col0 + col } else { NONE });
-                self.page.flags.push(flags);
-                self.page.author.push(NONE);
-            }
             ordinal += 1;
+            if flags == 0 {
+                continue;
+            }
+            self.page.len += 1;
+            self.page.sheet.push(slot);
+            self.page.row.push(row0 + row);
+            self.page.col.push(col0 + col);
+            self.page
+                .before_row
+                .push(if earlier { before_row0 + row } else { NONE });
+            self.page
+                .before_col
+                .push(if earlier { before_col0 + col } else { NONE });
+            self.page.flags.push(flags);
+            self.page.author.push(NONE);
         }
 
         // One sweep over the write log for this call's changes, which are
