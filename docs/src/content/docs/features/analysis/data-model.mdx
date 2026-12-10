@@ -84,7 +84,7 @@ store.dispose();
 
 In the ribbon, **Data › Data Tools › Manage Data Model** (its button is labeled **Data Model**) and **Relationships** open the data model panel. Data Model appears when the workbook has a table, and Relationships when it has two. The panels come with the [pivots add-on](/docs/features/analysis/pivot-tables/#install-the-add-on) and load on first use.
 
-- **Tables** lists each table with its column and data-row counts, and **Date table by Date** after a table marked as a date table. Select a table to pick its **Date column**, as Excel's Mark as Date Table does, or **Not a date table** to remove the mark; each change is one undo step.
+- **Tables** lists each table with its column and data-row counts, and **Date table by Date** after a table marked as a date table. Select a table to pick its **Date column**, as Excel's Mark as Date Table does, or **Not a date table** to remove the mark; each change is one undo step. As in Excel, the panel keeps only a column of dates, each once and without blank rows, and shows the reason otherwise; the API keeps any column, because cells can change later.
 - **Relationships** lists each relationship as `Data[Key] → Lookup[Key]` with its key status, **Inactive** before it when it is inactive, and **Edit** and **Delete** buttons.
 - The form picks the data table and its key column (the many side), and the lookup table and its key column (the one side). Its **Active** box is ticked for a new relationship; untick it to save an inactive one, as in Excel's Edit Relationship dialog.
 

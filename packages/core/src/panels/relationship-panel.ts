@@ -8,7 +8,12 @@ import { h } from "../dom.js";
 import { dropdown, type Dropdown } from "../dropdown.js";
 import { iconNode } from "../icons/resolve.js";
 import { storeEngine } from "../store/engine-registry.js";
-import type { RelationshipStatus, TableColumnRef, TableRelationship } from "../types/data-model.js";
+import type {
+  DateColumnStatus,
+  RelationshipStatus,
+  TableColumnRef,
+  TableRelationship,
+} from "../types/data-model.js";
 import type { DocumentOp } from "../types/document.js";
 import type { Grid, GridPanel, IconOverrides } from "../types/grid.js";
 import type { WorkbookTable } from "../types/table.js";
@@ -26,6 +31,15 @@ import {
   panelSubmit,
   rejectionMessage,
 } from "./panel-dom.js";
+
+/** Why the panel does not mark a table by a column, as Excel's Mark as Date Table refuses it. */
+const DATE_COLUMN_PROBLEMS: Readonly<
+  Record<Exclude<DateColumnStatus, "ok" | "unavailable">, string>
+> = {
+  notDates: "The date column must hold dates.",
+  blanks: "The date column can't have blank rows.",
+  repeats: "The date column must hold each date once.",
+};
 
 /** What `RelationshipStatus` means to a user; rows count from 1 below the header. */
 function status_text(status: RelationshipStatus): string {
@@ -197,16 +211,18 @@ export function relationshipPanel(grid: Grid, icons?: IconOverrides): GridPanel 
                 run: () => {
                   marking = table.id;
                   draw();
+                  date_column.control.value = marked_column?.id ?? "";
+                  date_column.setError(null);
                   date_column.control.focus();
                 },
               },
             });
+            // A redraw keeps the column being chosen; opening the row shows the mark.
             if (table.id === marking) {
               date_column.control.setOptions([
                 ["", "Not a date table"],
                 ...table.columns.map((column): [string, string] => [column.id, column.name]),
               ]);
-              date_column.control.value = marked_column?.id ?? "";
               row.setAttribute("aria-selected", "true");
               row.append(h("div", "sheetwrite-list-editor", date_form));
             }
@@ -287,6 +303,16 @@ export function relationshipPanel(grid: Grid, icons?: IconOverrides): GridPanel 
         const table = marking;
         if (table === undefined) return;
         const column = date_column.control.value;
+        // As Excel's Mark as Date Table does, the panel keeps only a column
+        // of dates, each once; the API keeps any, because cells change later.
+        const status =
+          column === ""
+            ? "ok"
+            : (storeEngine(grid.store)?.dateColumnStatus({ table, column }) ?? "unavailable");
+        if (status !== "ok" && status !== "unavailable") {
+          date_column.setError(DATE_COLUMN_PROBLEMS[status]);
+          return;
+        }
         const marked = date_tables().some((candidate) => candidate.table === table);
         const patch: DocumentOp | null =
           column !== ""
