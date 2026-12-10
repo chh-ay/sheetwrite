@@ -374,7 +374,7 @@ function source_tables(
     needed.add(relationship.to.table);
   }
   for (const measure of model?.measures ?? []) needed.add(measure.table);
-  for (const dateTable of model?.dateTables ?? []) needed.add(dateTable.table);
+  for (const date_table of model?.dateTables ?? []) needed.add(date_table.table);
   for (const sheet of snapshot.sheets) {
     for (const pivot of sheet.pivots ?? []) {
       if (!("model" in pivot.source)) continue;

@@ -1132,7 +1132,7 @@ export class DocumentController {
         const previous = findDateTable(this.options.store.getWorkbook().dataModel, table);
         return entry_inverse(
           previous,
-          (dateTable) => ({ op: "setDateTable", dateTable: cloneColumnRef(dateTable) }),
+          (date_table) => ({ op: "setDateTable", dateTable: cloneColumnRef(date_table) }),
           patch.op === "setDateTable" ? { op: "removeDateTable", table } : null,
         );
       }

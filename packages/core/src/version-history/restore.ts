@@ -800,10 +800,10 @@ function plan_workbook(
 
   // A date table mark names a table, so it goes before tables and comes back after them.
   const historical_date_tables = historical.workbook.dataModel?.dateTables ?? [];
-  const marked_tables = new Set(historical_date_tables.map((dateTable) => dateTable.table));
-  for (const dateTable of current.dataModel?.dateTables ?? []) {
-    if (!marked_tables.has(dateTable.table)) {
-      plan.removals.push({ op: "removeDateTable", table: dateTable.table });
+  const marked_tables = new Set(historical_date_tables.map((date_table) => date_table.table));
+  for (const date_table of current.dataModel?.dateTables ?? []) {
+    if (!marked_tables.has(date_table.table)) {
+      plan.removals.push({ op: "removeDateTable", table: date_table.table });
     }
   }
 
@@ -899,11 +899,11 @@ function plan_workbook(
   }
 
   const current_date_tables = new Map(
-    (current.dataModel?.dateTables ?? []).map((dateTable) => [dateTable.table, dateTable]),
+    (current.dataModel?.dateTables ?? []).map((date_table) => [date_table.table, date_table]),
   );
-  for (const dateTable of historical_date_tables) {
-    if (!same(current_date_tables.get(dateTable.table), dateTable)) {
-      plan.additions.push({ op: "setDateTable", dateTable });
+  for (const date_table of historical_date_tables) {
+    if (!same(current_date_tables.get(date_table.table), date_table)) {
+      plan.additions.push({ op: "setDateTable", dateTable: date_table });
     }
   }
 
