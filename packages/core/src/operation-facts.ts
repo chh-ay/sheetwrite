@@ -22,6 +22,8 @@ type WorkbookOp = Extract<
       | "removeMeasure"
       | "setDateTable"
       | "removeDateTable"
+      | "setCalculatedColumn"
+      | "removeCalculatedColumn"
       | "setQuery"
       | "removeQuery";
   }
@@ -55,6 +57,8 @@ export function patchSheetId(patch: DocumentOp): SheetId | null {
     case "removeMeasure":
     case "setDateTable":
     case "removeDateTable":
+    case "setCalculatedColumn":
+    case "removeCalculatedColumn":
     case "setQuery":
     case "removeQuery":
       return null;

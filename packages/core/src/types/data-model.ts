@@ -47,6 +47,23 @@ export interface Measure {
 }
 
 /**
+ * A column of the data model computed by a DAX formula once for each row of
+ * its table, in that row's context and with no filter, as Excel's Power
+ * Pivot computes a calculated column. Measures, other calculated columns and
+ * model pivots read it as a column of its table, `Table[Name]`.
+ */
+export interface CalculatedColumn {
+  /** Stable identity, unique in the workbook. */
+  id: string;
+  /** Column name, unique among its table's columns and the measures, ignoring case. */
+  name: string;
+  /** The table it is a column of. */
+  table: WorkbookTableId;
+  /** DAX formula with its leading `=`, as Excel's Power Pivot writes it. */
+  formula: string;
+}
+
+/**
  * Status of a saved measure, checked from the saved model. It is `missingTable`
  * when its home table is gone, `syntax` when the formula is not DAX syntax
  * (checked once the engine's pivot family has loaded), and
@@ -64,6 +81,8 @@ export interface DataModel {
   relationships: TableRelationship[];
   /** Saved model formulas; absent means none. */
   measures?: Measure[];
+  /** Calculated columns, in their tables' column order; absent means none. */
+  calculatedColumns?: CalculatedColumn[];
   /**
    * The tables marked as date tables, each with its date column, as Excel's
    * Mark as Date Table: a filter on that column, such as the dates a

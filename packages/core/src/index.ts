@@ -217,6 +217,7 @@ export type {
   ApplyTransactionResult,
   AutoFilter,
   BorderPreset,
+  CalculatedColumn,
   CalculationSettings,
   CellAddress,
   CellAlign,

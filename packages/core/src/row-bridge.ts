@@ -199,6 +199,7 @@ export interface RowBridgeMetadataDelta<
     | "relationship"
     | "measure"
     | "date-table"
+    | "calculated-column"
     | "query"
     | "chart"
     | "pivot"
@@ -976,6 +977,10 @@ export class RowBridge<
       case "setDateTable":
       case "removeDateTable":
         return this.metadata(transaction, operation, "date-table");
+
+      case "setCalculatedColumn":
+      case "removeCalculatedColumn":
+        return this.metadata(transaction, operation, "calculated-column");
 
       case "setQuery":
       case "removeQuery":

@@ -37,9 +37,9 @@ mod always_calculated;
 #[cfg(test)]
 mod always_calculated_tests;
 mod blocks;
-mod cell_reads;
 #[cfg(all(test, feature = "analysis"))]
 mod calculated_column_tests;
+mod cell_reads;
 #[cfg(all(test, feature = "analysis"))]
 mod dax_measure_tests;
 mod external_links;
