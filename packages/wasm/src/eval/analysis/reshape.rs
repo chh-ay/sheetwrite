@@ -553,7 +553,7 @@ fn flatten(
     let mut values = inputs.reserve(source.values.len(), 1)?;
     for index in 0..source.values.len() {
         let position = if scan_by_column {
-            (index % source.rows) * source.columns + index / source.rows
+            (index % source.rows) * source.columns + index.div_euclid(source.rows)
         } else {
             index
         };
@@ -596,7 +596,7 @@ fn sort_by(
     let source = &inputs.matrices[0];
     let arguments = evaluation.args;
     let mut agreed_sorts_rows = None;
-    let mut keys = Vec::with_capacity(arguments.len() / 2);
+    let mut keys = Vec::with_capacity(arguments.len().div_euclid(2));
     let mut work = inputs.cells;
     for by_index in (1..arguments.len()).step_by(2) {
         let by = evaluation.source(&arguments[by_index])?;

@@ -56,7 +56,7 @@ fn pivot_data(
     let pair_arguments = arguments.len().saturating_sub(FIXED_ARGUMENTS);
     if arguments.len() < FIXED_ARGUMENTS
         || !pair_arguments.is_multiple_of(2)
-        || pair_arguments / 2 > MAX_PAIRS
+        || pair_arguments.div_euclid(2) > MAX_PAIRS
     {
         return Err(FormulaError::Value);
     }
@@ -80,7 +80,7 @@ fn pivot_data(
         }
     };
 
-    let mut items = Vec::with_capacity(pair_arguments / 2);
+    let mut items = Vec::with_capacity(pair_arguments.div_euclid(2));
     let (pairs, _) = arguments[FIXED_ARGUMENTS..].as_chunks::<2>();
     for [field_ast, item_ast] in pairs {
         let field = text(field_ast, pass)?;

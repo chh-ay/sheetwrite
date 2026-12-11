@@ -262,7 +262,7 @@ fn shortest_from_one_scaling(binary: &Binary) -> Option<Digits> {
     let seventeen = (numerator >> twos_down) as u64;
     for dropped in (0..=MAX_DIGITS - EXCEL_DIGITS).rev() {
         let step = 10u64.pow(dropped);
-        let below = seventeen / step;
+        let below = seventeen.div_euclid(step);
         let unit = u128::from(step) << (twos_down + 1);
         let below_distance = twice - (u128::from(below * step) << (twos_down + 1));
         let above_distance = unit - below_distance;
@@ -552,7 +552,7 @@ fn scale_small(binary: &Binary, places: i32) -> Option<Scale> {
         let small_numerator = u64::try_from(numerator).ok()?;
         let small_denominator = u64::try_from(denominator).ok()?;
         (
-            u128::from(small_numerator / small_denominator),
+            u128::from(small_numerator.div_euclid(small_denominator)),
             u128::from(small_numerator % small_denominator),
         )
     };
@@ -688,7 +688,7 @@ impl Big {
         let mut remainder = 0;
         for limb in self.limbs[..self.len].iter_mut().rev() {
             let value = (remainder << 32) | u64::from(*limb);
-            *limb = (value / wide_divisor) as u32;
+            *limb = value.div_euclid(wide_divisor) as u32;
             remainder = value % wide_divisor;
         }
         remainder as u32

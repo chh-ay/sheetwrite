@@ -52,7 +52,7 @@ const fn mask(length: usize) -> u64 {
 
 /// Up to one word of loaded bits, possibly crossing a word boundary.
 const fn read_bits(bits: &[u64], start: usize, length: usize) -> u64 {
-    let word = start / BITS_PER_WORD;
+    let word = start.div_euclid(BITS_PER_WORD);
     let shift = start % BITS_PER_WORD;
     let low = bits[word] >> shift;
     let high = if shift != 0 && shift + length > BITS_PER_WORD {
@@ -64,7 +64,7 @@ const fn read_bits(bits: &[u64], start: usize, length: usize) -> u64 {
 }
 
 const fn write_bits(bits: &mut [u64], start: usize, value: u64, length: usize) {
-    let word = start / BITS_PER_WORD;
+    let word = start.div_euclid(BITS_PER_WORD);
     let shift = start % BITS_PER_WORD;
     let selected = mask(length);
     bits[word] = (bits[word] & !(selected << shift)) | (value << shift);
@@ -124,8 +124,8 @@ impl PagedStorage {
             if from < end {
                 let to = from - movement.from + movement.to;
                 let last = to + end - from - 1;
-                pages.push((column, to / self.chunk_rows));
-                pages.push((column, last / self.chunk_rows));
+                pages.push((column, to.div_euclid(self.chunk_rows)));
+                pages.push((column, last.div_euclid(self.chunk_rows)));
             }
         }
         pages.sort_unstable();
