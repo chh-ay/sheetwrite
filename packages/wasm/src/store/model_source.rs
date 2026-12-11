@@ -340,13 +340,13 @@ impl CellStore {
     #[inline(never)]
     pub(super) fn calculated_column_values_family(&self, id: &str) -> PivotOutput {
         let mut output = PivotOutput::default();
-        let record = self
+        let Some(record) = self
             .relationships
             .as_deref()
             .into_iter()
             .flatten()
-            .find(|record| record.is_calculated_column() && record.id == id);
-        let Some(record) = record else {
+            .find(|candidate| candidate.is_calculated_column() && candidate.id == id)
+        else {
             return output;
         };
         let Some(table) = self.table_by_id(&record.from.table) else {

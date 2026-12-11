@@ -5191,6 +5191,7 @@ interface XlsxWorkbookExportContext
     readonly filteredRows?: ReadonlyMap<SheetId, readonly number[]>;
     readonly spills?: ReadonlyMap<SheetId, readonly XlsxSpillExport[]>;
     readonly formulaValues?: ReadonlyMap<SheetId, readonly XlsxFormulaValueExport[]>;
+    readonly calculatedColumns?: ReadonlyMap<string, readonly CellScalar[]>;
   }
 
 interface XlsxWorkbookOptions

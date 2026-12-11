@@ -830,7 +830,7 @@ it("writes a calculated column as Excel's model keeps one, and reads it back fro
     /<Attribute><Name>Double<\/Name>[\s\S]*?<DataType>Empty<\/DataType>[\s\S]*?<Source xsi:type="ddl200_200:ExpressionBinding"><Expression>\[Amount\]\*2<\/Expression><\/Source><\/KeyColumn>/u,
   );
   const table_store = new TextDecoder().decode(
-    readBackupFile(item_data, (path) => /\\Orders\.0\.tbl\.xml$/u.test(path), 1 << 24),
+    readBackupFile(item_data, (path) => path.endsWith("\\Orders.0.tbl.xml"), 1 << 24),
   );
   expect(table_store).toContain(
     '<XMObject class="XMRawColumn" name="Double" ProviderVersion="1"><Properties><Settings xsi:type="xsd:long">3073</Settings>',
@@ -851,7 +851,7 @@ it("writes a calculated column as Excel's model keeps one, and reads it back fro
   if (!from_store) throw new Error("the store's export wrote no data model");
   const dictionary = readBackupFile(
     from_store,
-    (path) => /\\0\.Orders\.Double\.dictionary$/u.test(path),
+    (path) => path.endsWith("\\0.Orders.Double.dictionary"),
     1 << 24,
   );
   expect(dictionary?.length).toBeGreaterThan(0);
