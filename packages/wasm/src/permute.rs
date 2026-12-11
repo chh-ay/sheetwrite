@@ -38,7 +38,7 @@ struct PermutedBlock {
     start_row: usize,
     start_col: usize,
     rows: usize,
-    cols: usize,
+    columns: usize,
 }
 
 /// The source of one moved cell, read before any cell of its column is written.
@@ -50,7 +50,7 @@ enum MovedSource {
 #[wasm_bindgen]
 impl CellStore {
     /// Move the rows of a rectangle: target row offset `i` gets the cells of
-    /// source row offset `order[i]`, for the `cols` columns from `start_col`.
+    /// source row offset `order[i]`, for the `columns` columns from `start_col`.
     /// `order` must be a permutation of `0..order.len()`. Status: `0`
     /// success, `1` invalid shape, bounds or order, `3` resource limit (dirty
     /// capacity, or a cell write that failed), `4` a spill range that the
@@ -65,7 +65,7 @@ impl CellStore {
         sheet: usize,
         start_row: usize,
         start_col: usize,
-        cols: usize,
+        columns: usize,
         order: &[u32],
     ) -> u32 {
         let block = PermutedBlock {
@@ -73,7 +73,7 @@ impl CellStore {
             start_row,
             start_col,
             rows: order.len(),
-            cols,
+            columns,
         };
         if !self.permutation_fits(block, order) {
             return BLOCK_INVALID;
@@ -87,7 +87,7 @@ impl CellStore {
         if revision.is_some()
             && !self.sheets[sheet]
                 .cells
-                .can_dirty_rect(start_row, start_col, block.rows, cols)
+                .can_dirty_rect(start_row, start_col, block.rows, columns)
         {
             return BLOCK_RESOURCE_LIMIT;
         }
@@ -116,7 +116,7 @@ impl CellStore {
         self.move_block(sheet, true, (from, count, to))
     }
 
-    /// Cells, as `[sheet, row, col]` triples at their address before the
+    /// Cells, as `[sheet, row, column]` triples at their address before the
     /// move, whose formula a move back cannot restore: a range that loses a
     /// moved row or column at its edge does not get it back. Undo restores
     /// these cells from a capture. Pass `columns` for a column move.
@@ -157,7 +157,7 @@ impl CellStore {
         sheet: usize,
         start_row: usize,
         start_col: usize,
-        cols: usize,
+        columns: usize,
         order: &[u32],
     ) -> Vec<u32> {
         let block = PermutedBlock {
@@ -165,7 +165,7 @@ impl CellStore {
             start_row,
             start_col,
             rows: order.len(),
-            cols,
+            columns,
         };
         if !self.permutation_fits(block, order) {
             return Vec::new();
@@ -175,15 +175,15 @@ impl CellStore {
         for (target, &source) in order.iter().enumerate() {
             let source_offset = source as usize;
             let row_delta = target as i32 - source_offset as i32;
-            for col_offset in 0..cols {
+            for col_offset in 0..columns {
                 let row = start_row + source_offset;
-                let col = start_col + col_offset;
-                let Some(text) = self.formula_source(sheet, row, col) else {
+                let column = start_col + col_offset;
+                let Some(text) = self.formula_source(sheet, row, column) else {
                     continue;
                 };
                 let moved = sort_formula(&text, row_delta);
                 if sort_formula(&moved, -row_delta) != text {
-                    losses.push((source_offset * cols + col_offset) as u32);
+                    losses.push((source_offset * columns + col_offset) as u32);
                 }
             }
         }
@@ -203,29 +203,30 @@ impl CellStore {
     /// and columns (cells that touch it at a corner count). The quick sort
     /// sorts this region. Empty for a cell outside the sheet.
     #[wasm_bindgen(js_name = currentRegion)]
-    pub fn current_region(&self, sheet: usize, row: usize, col: usize) -> Vec<u32> {
+    pub fn current_region(&self, sheet: usize, row: usize, column: usize) -> Vec<u32> {
         let Some(data) = self.sheets.get(sheet) else {
             return Vec::new();
         };
         let rows = data.cells.row_count();
-        let cols = data.cells.n_cols();
-        if row >= rows || col >= cols {
+        let columns = data.cells.n_cols();
+        if row >= rows || column >= columns {
             return Vec::new();
         }
 
-        let occupied = |r: usize, c: usize| data.cells.kind_at(data.cells.idx(r, c)) != KIND_EMPTY;
+        let occupied =
+            |r: usize, c: usize| data.cells.kind_at(data.cells.index(r, c)) != KIND_EMPTY;
         let mut region = Region {
             top: row,
-            left: col,
+            left: column,
             bottom: row,
-            right: col,
+            right: column,
         };
 
         // Rows grow first and columns after, so a tall region checks each
         // full-height column once per round instead of once per added row.
         loop {
-            let grew_rows = grow_rows(&mut region, rows, cols, &occupied);
-            let grew_cols = grow_columns(&mut region, rows, cols, &occupied);
+            let grew_rows = grow_rows(&mut region, rows, columns, &occupied);
+            let grew_cols = grow_columns(&mut region, rows, columns, &occupied);
             if !grew_rows && !grew_cols {
                 break;
             }
@@ -245,7 +246,7 @@ impl CellStore {
             return false;
         };
         let fits = block.rows > 0
-            && block.cols > 0
+            && block.columns > 0
             && i32::try_from(block.rows).is_ok()
             && block
                 .start_row
@@ -253,7 +254,7 @@ impl CellStore {
                 .is_some_and(|end| end <= data.cells.row_count())
             && block
                 .start_col
-                .checked_add(block.cols)
+                .checked_add(block.columns)
                 .is_some_and(|end| end <= data.cells.n_cols());
         fits && order_targets(order).is_some()
     }
@@ -266,7 +267,7 @@ impl CellStore {
             block.start_row,
             block.start_col,
             block.start_row + block.rows - 1,
-            block.start_col + block.cols - 1,
+            block.start_col + block.columns - 1,
         ) else {
             return false;
         };
@@ -299,12 +300,12 @@ impl CellStore {
         revision: Option<u64>,
         adjust: bool,
     ) -> bool {
-        let mut column = MovedColumn {
+        let mut moved = MovedColumn {
             slots: Vec::with_capacity(block.rows),
             sources: FxHashMap::default(),
         };
-        for col in block.start_col..block.start_col + block.cols {
-            column.slots.clear();
+        for column in block.start_col..block.start_col + block.columns {
+            moved.slots.clear();
             for (target, &source) in order.iter().enumerate() {
                 let row_delta = if adjust {
                     target as i32 - source as i32
@@ -314,19 +315,19 @@ impl CellStore {
                 self.read_moved_cell(
                     block.sheet,
                     [
-                        (block.start_row + source as usize, col),
-                        (block.start_row + target, col),
+                        (block.start_row + source as usize, column),
+                        (block.start_row + target, column),
                     ],
                     row_delta,
-                    &mut column,
+                    &mut moved,
                 );
             }
             let at = RangeWriteAt {
                 sheet: block.sheet,
-                start: (block.start_row, col),
+                start: (block.start_row, column),
                 revision,
             };
-            if !self.write_moved_column(at, std::mem::take(&mut column.sources), &column.slots) {
+            if !self.write_moved_column(at, std::mem::take(&mut moved.sources), &moved.slots) {
                 return false;
             }
         }
@@ -396,7 +397,7 @@ impl CellStore {
     ) {
         let MovedColumn { slots, sources } = column;
         let data = &self.sheets[sheet];
-        let index = data.cells.idx(source_row, source_col);
+        let index = data.cells.index(source_row, source_col);
         let kind = data.cells.source_kind_at(index);
         let style = data.cells.style_at(index);
         if kind != KIND_FORMULA {
@@ -421,10 +422,10 @@ impl CellStore {
         &self,
         sheet: usize,
         row: usize,
-        col: usize,
+        column: usize,
         row_delta: i32,
     ) -> Option<MovedSource> {
-        if let Some(text) = self.formula_source(sheet, row, col) {
+        if let Some(text) = self.formula_source(sheet, row, column) {
             let shifted_text = if row_delta == 0 {
                 text
             } else {
@@ -433,11 +434,11 @@ impl CellStore {
             return Some(MovedSource::Formula(shifted_text));
         }
 
-        let target = self.reference_target(sheet, row, col)?;
+        let target = self.reference_target(sheet, row, column)?;
         Some(MovedSource::Reference(AbsCellKey {
             sheet: target[0],
             row: target[1],
-            col: target[2],
+            column: target[2],
         }))
     }
 
@@ -453,8 +454,8 @@ impl CellStore {
         let Some(data) = self.sheets.get(sheet).filter(|_| self.sheet_alive[sheet]) else {
             return BLOCK_INVALID;
         };
-        let (rows, cols) = (data.cells.row_count(), data.cells.n_cols());
-        let length = if columns { cols } else { rows };
+        let (rows, column_count) = (data.cells.row_count(), data.cells.n_cols());
+        let length = if columns { column_count } else { rows };
         let fits = count > 0
             && u32::try_from(length).is_ok()
             && from.checked_add(count).is_some_and(|end| end <= length)
@@ -472,7 +473,7 @@ impl CellStore {
         let (rect_start, rect_size) = if columns {
             ((0, start), (rows, span))
         } else {
-            ((start, 0), (span, cols))
+            ((start, 0), (span, column_count))
         };
         let revision = self.local_dirty_revision();
         if revision.is_some()
@@ -498,7 +499,7 @@ impl CellStore {
                     start_row: start,
                     start_col: 0,
                     rows: span,
-                    cols,
+                    columns: column_count,
                 };
                 self.permute_block_rows(rows, &order, revision, false)
             };
@@ -543,12 +544,12 @@ struct Region {
 fn grow_rows(
     region: &mut Region,
     rows: usize,
-    cols: usize,
+    columns: usize,
     occupied: &impl Fn(usize, usize) -> bool,
 ) -> bool {
     let mut grew = false;
     let left = region.left.saturating_sub(1);
-    let right = (region.right + 1).min(cols - 1);
+    let right = (region.right + 1).min(columns - 1);
 
     while region.top > 0 && (left..=right).any(|c| occupied(region.top - 1, c)) {
         region.top -= 1;
@@ -565,7 +566,7 @@ fn grow_rows(
 fn grow_columns(
     region: &mut Region,
     rows: usize,
-    cols: usize,
+    columns: usize,
     occupied: &impl Fn(usize, usize) -> bool,
 ) -> bool {
     let mut grew = false;
@@ -576,7 +577,7 @@ fn grow_columns(
         region.left -= 1;
         grew = true;
     }
-    while region.right + 1 < cols && (top..=bottom).any(|r| occupied(r, region.right + 1)) {
+    while region.right + 1 < columns && (top..=bottom).any(|r| occupied(r, region.right + 1)) {
         region.right += 1;
         grew = true;
     }

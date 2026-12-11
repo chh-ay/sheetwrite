@@ -110,8 +110,8 @@ impl PoolIdSlots {
 impl CellStore {
     /// Distinct resolved values of a whole column, in first-seen order.
     #[wasm_bindgen(js_name = distinctValues)]
-    pub fn distinct_values(&self, sheet: usize, col: usize, limit: usize) -> DistinctColumn {
-        self.distinct_values_in_rows(sheet, col, 0, usize::MAX, limit, None, false)
+    pub fn distinct_values(&self, sheet: usize, column: usize, limit: usize) -> DistinctColumn {
+        self.distinct_values_in_rows(sheet, column, 0, usize::MAX, limit, None, false)
     }
 
     /// Distinct resolved values of one column over the canonical data rows
@@ -131,7 +131,7 @@ impl CellStore {
     pub fn distinct_values_in_rows(
         &self,
         sheet: usize,
-        col: usize,
+        column: usize,
         start_row: usize,
         end_row: usize,
         limit: usize,
@@ -141,7 +141,7 @@ impl CellStore {
         let Some(data) = self.sheets.get(sheet) else {
             return DistinctColumn::default();
         };
-        if col >= data.cells.n_cols() {
+        if column >= data.cells.n_cols() {
             return DistinctColumn::default();
         }
         let row_count = data.cells.row_count();
@@ -156,10 +156,10 @@ impl CellStore {
                     .iter()
                     .map(|&row| row as usize)
                     .filter(|row| range.contains(row));
-                distinct_over(self, data, col, in_range, reach)
+                distinct_over(self, data, column, in_range, reach)
             }
-            None => distinct_dense(self, data, col, range.clone(), reach)
-                .unwrap_or_else(|| distinct_over(self, data, col, range, reach)),
+            None => distinct_dense(self, data, column, range.clone(), reach)
+                .unwrap_or_else(|| distinct_over(self, data, column, range, reach)),
         };
         QUERY_STATS.with(|stats| {
             let mut current = stats.get();
@@ -363,7 +363,7 @@ fn met_at<'a>(
     Some((kind, met))
 }
 
-/// The distinct resolved values of `col` over `rows`, in first-seen order, as
+/// The distinct resolved values of `column` over `rows`, in first-seen order, as
 /// far as `reach` reads. A counted scan also gives the style of each one's
 /// first cell and how many of the rows read hold it. [`DistinctScan`] says
 /// how it marks pool ids. [`distinct_dense`] does the same over a row range
@@ -371,7 +371,7 @@ fn met_at<'a>(
 fn distinct_over(
     store: &CellStore,
     data: &SheetData,
-    col: usize,
+    column: usize,
     rows: impl Iterator<Item = usize> + Clone,
     reach: DistinctLimit,
 ) -> DistinctColumn {
@@ -386,7 +386,7 @@ fn distinct_over(
         let mut scan = DistinctScan::new(store, data, reach);
         let mut needs_content = false;
         for row in rows.clone() {
-            let index = col * data.cells.row_count() + row;
+            let index = column * data.cells.row_count() + row;
             let Some((kind, met)) = met_at(store, data, index, pooled) else {
                 needs_content = true;
                 break;
@@ -415,18 +415,18 @@ fn distinct_over(
 fn distinct_dense(
     store: &CellStore,
     data: &SheetData,
-    col: usize,
+    column: usize,
     rows: Range<usize>,
     reach: DistinctLimit,
 ) -> Option<DistinctColumn> {
-    let column = data.cells.dense_column(col)?;
+    let dense = data.cells.dense_column(column)?;
     let RawCells {
         kinds: column_kinds,
         payloads: column_payloads,
-    } = column.raw_slices();
+    } = dense.raw_slices();
     let kinds = column_kinds.get(rows.clone())?;
     let payloads = column_payloads.get(rows.clone())?;
-    let first = col * data.cells.row_count() + rows.start;
+    let first = column * data.cells.row_count() + rows.start;
     let mut scan = DistinctScan::new(store, data, reach);
     let mut offset = 0;
     while let (Some(&kind), Some(&payload)) = (kinds.get(offset), payloads.get(offset)) {

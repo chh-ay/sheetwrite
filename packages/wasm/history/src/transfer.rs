@@ -25,12 +25,12 @@ const NO_ERROR: u32 = u32::MAX;
 /// A `[start, end)` byte range in a block's `text`.
 pub(crate) type TextRange = (u32, u32);
 
-/// One decoded block. Cells are column-major: cell `(row, col)` is at
-/// `col * rows + row`, as the engine captures them.
+/// One decoded block. Cells are column-major: cell `(row, column)` is at
+/// `column * rows + row`, as the engine captures them.
 #[derive(Debug, Default)]
 pub(crate) struct Block {
     pub rows: usize,
-    pub cols: usize,
+    pub columns: usize,
     pub kinds: Vec<u8>,
     pub payloads: Vec<u64>,
     pub styles: Vec<u32>,
@@ -57,16 +57,16 @@ impl Block {
         Some(&self.text[usize_from_u32(start)..usize_from_u32(end)])
     }
 
-    /// Whether rows `row..row + rows` and columns `col..col + cols` lie inside
+    /// Whether rows `row..row + rows` and columns `column..column + columns` lie inside
     /// the block.
-    pub(crate) fn holds(&self, row: u32, col: u32, rows: u32, cols: u32) -> bool {
+    pub(crate) fn holds(&self, row: u32, column: u32, rows: u32, columns: u32) -> bool {
         let inside = |start: u32, count: u32, size: usize| {
             start
                 .checked_add(count)
                 .is_some_and(|end| usize_from_u32(end) <= size)
         };
 
-        inside(row, rows, self.rows) && inside(col, cols, self.cols)
+        inside(row, rows, self.rows) && inside(column, columns, self.columns)
     }
 
     /// Formula source of a cell; empty when the cell has no formula entry.
@@ -176,8 +176,11 @@ pub(crate) fn read_block(bytes: &[u8], block: &mut Block) -> Result<(), InvalidT
     }
 
     block.rows = usize_from_u32(input.u32()?);
-    block.cols = usize_from_u32(input.u32()?);
-    let cells = block.rows.checked_mul(block.cols).ok_or(InvalidTransfer)?;
+    block.columns = usize_from_u32(input.u32()?);
+    let cells = block
+        .rows
+        .checked_mul(block.columns)
+        .ok_or(InvalidTransfer)?;
 
     block.kinds.clear();
     input.runs(&mut block.kinds)?;
@@ -231,13 +234,13 @@ pub(crate) fn read_block(bytes: &[u8], block: &mut Block) -> Result<(), InvalidT
 
     for _ in 0..input.count()? {
         let row = usize_from_u32(input.u32()?);
-        let col = usize_from_u32(input.u32()?);
-        if row >= block.rows || col >= block.cols {
+        let column = usize_from_u32(input.u32()?);
+        if row >= block.rows || column >= block.columns {
             return Err(InvalidTransfer);
         }
 
         let source = input.text(&mut block.text)?;
-        block.formulas[col * block.rows + row] = source;
+        block.formulas[column * block.rows + row] = source;
 
         skip_formula_tail(&mut input)?;
     }
@@ -306,16 +309,21 @@ pub(crate) mod tests {
     }
 
     /// Engine bytes of a block given row-major `cells` and `styles`.
-    pub(crate) fn block_bytes(rows: usize, cols: usize, cells: &[Cell], styles: &[u32]) -> Vec<u8> {
-        let mut kinds = vec![0u8; rows * cols];
-        let mut payloads = vec![0u64; rows * cols];
-        let mut style_ids = vec![0u32; rows * cols];
+    pub(crate) fn block_bytes(
+        rows: usize,
+        columns: usize,
+        cells: &[Cell],
+        styles: &[u32],
+    ) -> Vec<u8> {
+        let mut kinds = vec![0u8; rows * columns];
+        let mut payloads = vec![0u64; rows * columns];
+        let mut style_ids = vec![0u32; rows * columns];
         let mut strings: Vec<&str> = Vec::new();
 
         // `cells` and `styles` are row-major; the engine's columns are column-major.
-        let cell_count = rows * cols;
+        let cell_count = rows * columns;
         for (input, cell) in cells.iter().enumerate().take(cell_count) {
-            let at = (input % cols) * rows + input.div_euclid(cols);
+            let at = (input % columns) * rows + input.div_euclid(columns);
             style_ids[at] = styles.get(input).copied().unwrap_or_default();
             (kinds[at], payloads[at]) = match *cell {
                 Cell::Empty => (0, 0),
@@ -330,8 +338,8 @@ pub(crate) mod tests {
             .enumerate()
             .filter_map(|(input, cell)| match *cell {
                 Cell::Formula(source) => Some((
-                    u32_from_usize(input.div_euclid(cols)),
-                    u32_from_usize(input % cols),
+                    u32_from_usize(input.div_euclid(columns)),
+                    u32_from_usize(input % columns),
                     source,
                 )),
                 Cell::Empty | Cell::Number(_) | Cell::Text(_) => None,
@@ -341,7 +349,7 @@ pub(crate) mod tests {
         let mut out = Writer::default();
         out.u32(RANGE_TAG);
         out.u32(u32_from_usize(rows));
-        out.u32(u32_from_usize(cols));
+        out.u32(u32_from_usize(columns));
         out.runs(&kinds);
         out.runs(
             &payloads
@@ -361,9 +369,9 @@ pub(crate) mod tests {
         }
         out.u32(7);
         out.u32(u32_from_usize(formulas.len()));
-        for (row, col, source) in formulas {
+        for (row, column, source) in formulas {
             out.u32(row);
-            out.u32(col);
+            out.u32(column);
             out.runs(source.as_bytes());
             out.0.push(0);
             out.0.push(1);
@@ -406,7 +414,7 @@ pub(crate) mod tests {
         let mut block = Block::default();
         read_block(&bytes, &mut block).unwrap();
 
-        assert_eq!((block.rows, block.cols), (2, 2));
+        assert_eq!((block.rows, block.columns), (2, 2));
         assert_eq!(block.kinds, vec![1, KIND_FORMULA, KIND_STRING, KIND_EMPTY]);
         assert_eq!(f64::from_bits(block.payloads[0]), 1.5);
         assert_eq!(block.string(block.payloads[2]), Some(&b"north"[..]));

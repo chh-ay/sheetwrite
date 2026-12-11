@@ -23,7 +23,7 @@ pub(crate) fn bind_sheet_refs(
         *ast = Ast::AbsCell(
             SheetRef { handle },
             reference.row,
-            reference.col,
+            reference.column,
             reference.flags,
         );
         return true;

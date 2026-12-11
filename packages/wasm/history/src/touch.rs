@@ -16,8 +16,8 @@ pub(crate) struct Touch {
 }
 
 impl Touch {
-    const fn contains(&self, row: u32, col: u32) -> bool {
-        self.r0 <= row && row <= self.r1 && self.c0 <= col && col <= self.c1
+    const fn contains(&self, row: u32, column: u32) -> bool {
+        self.r0 <= row && row <= self.r1 && self.c0 <= column && column <= self.c1
     }
 
     /// This rectangle on lines `first..=last`: rows when `rows`, else columns.
@@ -38,12 +38,12 @@ impl Touch {
     }
 
     /// Gives this rectangle's author to each cell of one row run, at
-    /// `cols`, that has no author yet and lies in its columns; returns how
+    /// `columns`, that has no author yet and lies in its columns; returns how
     /// many it gave.
-    fn claim_authors(&self, cols: &[u32], authors: &mut [u32]) -> usize {
+    fn claim_authors(&self, columns: &[u32], authors: &mut [u32]) -> usize {
         let mut claimed = 0;
-        for (author, &col) in authors.iter_mut().zip(cols) {
-            if *author == NONE && self.c0 <= col && col <= self.c1 {
+        for (author, &column) in authors.iter_mut().zip(columns) {
+            if *author == NONE && self.c0 <= column && column <= self.c1 {
                 *author = self.author;
                 claimed += 1;
             }
@@ -106,12 +106,12 @@ impl Touches {
         std::mem::swap(&mut self.list, &mut self.scratch);
     }
 
-    /// The last person who wrote each cell `(rows[i], cols[i])`, into
+    /// The last person who wrote each cell `(rows[i], columns[i])`, into
     /// `authors[i]`, which holds `NONE` until a logged write reaches the cell.
     /// `rows` is in ascending order. One sweep over the log, newest write
     /// first, finds each write's rows by binary search and stops once every
     /// cell has its author, instead of sweeping the log once per cell.
-    pub(crate) fn last_authors(&self, rows: &[u32], cols: &[u32], authors: &mut [u32]) {
+    pub(crate) fn last_authors(&self, rows: &[u32], columns: &[u32], authors: &mut [u32]) {
         let mut missing = rows.len();
         for touch in self.list.iter().rev() {
             if missing == 0 {
@@ -119,14 +119,14 @@ impl Touches {
             }
             let first = rows.partition_point(|&row| row < touch.r0);
             let last = rows.partition_point(|&row| row <= touch.r1);
-            missing -= touch.claim_authors(&cols[first..last], &mut authors[first..last]);
+            missing -= touch.claim_authors(&columns[first..last], &mut authors[first..last]);
         }
     }
 
     /// Every person who wrote the cell, in the order of their first write.
-    pub(crate) fn authors(&self, row: u32, col: u32, out: &mut Vec<u32>) {
+    pub(crate) fn authors(&self, row: u32, column: u32, out: &mut Vec<u32>) {
         for touch in &self.list {
-            if touch.contains(row, col) && !out.contains(&touch.author) {
+            if touch.contains(row, column) && !out.contains(&touch.author) {
                 out.push(touch.author);
             }
         }
@@ -137,9 +137,9 @@ impl Touches {
 mod tests {
     use super::*;
 
-    fn last_author(touches: &Touches, row: u32, col: u32) -> u32 {
+    fn last_author(touches: &Touches, row: u32, column: u32) -> u32 {
         let mut authors = [NONE];
-        touches.last_authors(&[row], &[col], &mut authors);
+        touches.last_authors(&[row], &[column], &mut authors);
         authors[0]
     }
 

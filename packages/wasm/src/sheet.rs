@@ -27,12 +27,17 @@ impl SheetData {
         Self::with_cells(CellStorage::empty())
     }
 
-    /// The error stored as `payload` at (`row`, `col`) and its window kind:
+    /// The error stored as `payload` at (`row`, `column`) and its window kind:
     /// `KIND_ERROR` for a typed constant, which paints its text even when it
     /// is `#GETTING_DATA`, else `KIND_STRING`, as a formula's result, which
     /// paints a loading bar for `#GETTING_DATA`.
-    pub(crate) fn stored_error(&self, row: usize, col: usize, payload: u64) -> (FormulaError, u8) {
-        let typed = self.cells.source_kind_at(self.cells.idx(row, col)) == KIND_ERROR;
+    pub(crate) fn stored_error(
+        &self,
+        row: usize,
+        column: usize,
+        payload: u64,
+    ) -> (FormulaError, u8) {
+        let typed = self.cells.source_kind_at(self.cells.index(row, column)) == KIND_ERROR;
         let kind = if typed { KIND_ERROR } else { KIND_STRING };
         (FormulaError::of_payload(payload), kind)
     }
@@ -74,38 +79,38 @@ impl SheetData {
     pub(crate) fn write_cell(
         &mut self,
         row: usize,
-        col: usize,
+        column: usize,
         cell: SourceCell,
         dirty_revision: Option<u64>,
     ) -> bool {
         if let Some(revision) = dirty_revision {
-            if !self.cells.prepare_dirty_cells(&[(row, col)], revision) {
+            if !self.cells.prepare_dirty_cells(&[(row, column)], revision) {
                 return false;
             }
         }
-        self.prepare_cell_write(row, col);
-        self.cells.write_cell(row, col, cell, dirty_revision)
+        self.prepare_cell_write(row, column);
+        self.cells.write_cell(row, column, cell, dirty_revision)
     }
 
-    pub(crate) fn hydrate_cell(&mut self, row: usize, col: usize, cell: SourceCell) -> bool {
-        if !self.cells.hydrate_cell(row, col, cell) {
+    pub(crate) fn hydrate_cell(&mut self, row: usize, column: usize, cell: SourceCell) -> bool {
+        if !self.cells.hydrate_cell(row, column, cell) {
             return false;
         }
-        self.prepare_cell_write(row, col);
+        self.prepare_cell_write(row, column);
         true
     }
 
     /// Detach a direct write from any spill and dirty every attempted spill
     /// whose destination includes this cell.
     #[inline]
-    fn prepare_cell_write(&mut self, row: usize, col: usize) {
+    fn prepare_cell_write(&mut self, row: usize, column: usize) {
         // No spill metadata means nothing to detach, invalidate or enqueue; the
         // hash probes would only pay for empty-map lookups on every write.
         if self.spill.is_empty() {
             return;
         }
 
-        if let (Ok(cell_row), Ok(cell_col)) = (u32::try_from(row), u32::try_from(col)) {
+        if let (Ok(cell_row), Ok(cell_col)) = (u32::try_from(row), u32::try_from(column)) {
             let dirty = self
                 .spill
                 .detach_source((cell_row, cell_col), &mut self.cells);
@@ -235,11 +240,15 @@ pub(crate) fn formula_error_with_entry(
     key: CellKey,
     entry: Option<&FormulaEntry>,
 ) -> Option<FormulaError> {
-    let (row, col) = (key.0 as usize, key.1 as usize);
+    let (row, column) = (key.0 as usize, key.1 as usize);
     sheet
         .cells
-        .contains_cell(row, col)
-        .then(|| sheet.cells.calculated_error_at(sheet.cells.idx(row, col)))
+        .contains_cell(row, column)
+        .then(|| {
+            sheet
+                .cells
+                .calculated_error_at(sheet.cells.index(row, column))
+        })
         .flatten()
         .or_else(|| entry.and_then(FormulaEntry::source_error))
 }

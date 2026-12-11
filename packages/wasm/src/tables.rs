@@ -23,7 +23,7 @@ pub(crate) struct WrittenTableRef<'a> {
 pub(crate) struct TableColumn {
     pub(crate) id: String,
     pub(crate) name: String,
-    pub(crate) col: u32,
+    pub(crate) column: u32,
 }
 
 #[derive(Clone, Debug)]
@@ -76,7 +76,7 @@ impl Table {
     pub(crate) fn contains(&self, at: AbsCellKey) -> bool {
         at.sheet == self.sheet
             && (self.row_start..=self.row_end).contains(&at.row)
-            && (self.col_start..=self.col_end).contains(&at.col)
+            && (self.col_start..=self.col_end).contains(&at.column)
     }
 
     pub(crate) fn column_named(&self, name: &str) -> Option<&TableColumn> {
@@ -85,8 +85,10 @@ impl Table {
             .find(|column| same_name(&column.name, name))
     }
 
-    pub(crate) fn column_at(&self, col: u32) -> Option<&TableColumn> {
-        self.columns.iter().find(|column| column.col == col)
+    pub(crate) fn column_at(&self, column: u32) -> Option<&TableColumn> {
+        self.columns
+            .iter()
+            .find(|table_column| table_column.column == column)
     }
 
     /// An unqualified reference to `column` of this table, in slot `slot`.
@@ -107,7 +109,7 @@ impl Table {
             sheet: self.sheet,
             row_start,
             row_end,
-            col: column.col,
+            column: column.column,
         })
     }
 }

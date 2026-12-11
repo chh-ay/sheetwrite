@@ -8,19 +8,19 @@ pub(super) fn parse_col(letters: &str) -> Option<u32> {
         return None;
     }
 
-    let mut col: u32 = 0;
+    let mut column: u32 = 0;
 
     for ch in letters.chars() {
         if !ch.is_ascii_alphabetic() {
             return None;
         }
 
-        col = col
+        column = column
             .checked_mul(26)?
             .checked_add((ch.to_ascii_uppercase() as u32) - ('A' as u32) + 1)?;
     }
 
-    Some(col - 1)
+    Some(column - 1)
 }
 
 /// Parse an A1 token like `B12` or `$B$12`, preserving absolute markers.
@@ -56,11 +56,11 @@ pub(crate) fn parse_a1(token: &str) -> Option<CellRef> {
             .checked_mul(10)?
             .checked_add(u32::from(digit - b'0'))?;
     }
-    let col = col_number - 1;
+    let column = col_number - 1;
     let row = row_index(row_number)?;
-    (col < SHEET_COLS).then_some(CellRef {
+    (column < SHEET_COLS).then_some(CellRef {
         row,
-        column: col,
+        column,
         flags: RefFlags::new(row_abs, col_abs),
     })
 }
@@ -117,8 +117,8 @@ impl AreaEnd {
         let absolute = name.starts_with('$');
         let bare = name.strip_prefix('$').unwrap_or(name);
         if bare.bytes().all(|byte| byte.is_ascii_alphabetic()) {
-            let col = parse_col(bare).filter(|&col| col < SHEET_COLS)?;
-            return Some(Self::Column(col, absolute));
+            let column = parse_col(bare).filter(|&column| column < SHEET_COLS)?;
+            return Some(Self::Column(column, absolute));
         }
         if !bare.is_empty() && bare.bytes().all(|byte| byte.is_ascii_digit()) {
             let row = row_index(bare.parse().ok()?)?;
@@ -133,10 +133,10 @@ pub(crate) fn area(start: AreaEnd, end: AreaEnd) -> Option<AreaRef> {
     let whole_axis = |col_abs, row_abs| RefFlags::new(row_abs, col_abs);
     Some(match (start, end) {
         (AreaEnd::Cell(first), AreaEnd::Cell(last)) => normalize_range(first, last),
-        (AreaEnd::Column(col, col_abs), AreaEnd::Column(end_col, end_abs)) => normalize_range(
+        (AreaEnd::Column(column, col_abs), AreaEnd::Column(end_col, end_abs)) => normalize_range(
             CellRef {
                 row: 0,
-                column: col,
+                column,
                 flags: whole_axis(col_abs, true),
             },
             CellRef {
@@ -175,11 +175,7 @@ pub(super) const fn spans_all_cols(col_start: u32, col_end: u32) -> bool {
 /// with their `$` markers swapped to match. A whole column's rows and a
 /// whole row's columns are absolute.
 pub(super) fn normalize_range(start: CellRef, end: CellRef) -> AreaRef {
-    let CellRef {
-        row,
-        column: col,
-        flags,
-    } = start;
+    let CellRef { row, column, flags } = start;
     let CellRef {
         row: end_row,
         column: end_col,
@@ -191,7 +187,7 @@ pub(super) fn normalize_range(start: CellRef, end: CellRef) -> AreaRef {
         } else {
             end_flags.row_abs()
         },
-        if col <= end_col {
+        if column <= end_col {
             flags.col_abs()
         } else {
             end_flags.col_abs()
@@ -204,7 +200,7 @@ pub(super) fn normalize_range(start: CellRef, end: CellRef) -> AreaRef {
         } else {
             flags.row_abs()
         },
-        if col <= end_col {
+        if column <= end_col {
             end_flags.col_abs()
         } else {
             flags.col_abs()
@@ -216,7 +212,7 @@ pub(super) fn normalize_range(start: CellRef, end: CellRef) -> AreaRef {
         end: normalized_end_flags,
     };
     let (row_start, row_end) = (row.min(end_row), row.max(end_row));
-    let (col_start, col_end) = (col.min(end_col), col.max(end_col));
+    let (col_start, col_end) = (column.min(end_col), column.max(end_col));
     // The rows of a whole column, and the columns of a whole row, are fixed:
     // no edit or copy moves them, so they behave as absolute.
     if spans_all_rows(row_start, row_end) {

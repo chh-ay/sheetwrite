@@ -96,13 +96,13 @@ fn install_model() -> (CellStore, usize) {
     install_table(&mut store, orders, "Orders", &order_columns, ORDERS.len());
     install_table(&mut store, days, "Days", &["Day", "Week"], DAYS.len());
     for (row, values) in ORDERS.iter().enumerate() {
-        for (col, value) in values.iter().enumerate() {
-            store.set_number(orders, row + 1, col, *value, 0);
+        for (column, value) in values.iter().enumerate() {
+            store.set_number(orders, row + 1, column, *value, 0);
         }
     }
     for (row, values) in DAYS.iter().enumerate() {
-        for (col, value) in values.iter().enumerate() {
-            store.set_number(days, row + 1, col, *value, 0);
+        for (column, value) in values.iter().enumerate() {
+            store.set_number(days, row + 1, column, *value, 0);
         }
     }
     let mut model: Vec<String> = [

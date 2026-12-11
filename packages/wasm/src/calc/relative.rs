@@ -43,11 +43,11 @@ fn add_relative_reach(ast: &Ast, depth: usize, reach: &mut (u32, u32)) {
         return;
     }
     match ast {
-        Ast::Cell(row, col, flags) | Ast::AbsCell(_, row, col, flags) => {
-            add_end_reach(reach, (*row, *col), *flags);
+        Ast::Cell(row, column, flags) | Ast::AbsCell(_, row, column, flags) => {
+            add_end_reach(reach, (*row, *column), *flags);
         }
         Ast::SheetCell(reference) => {
-            add_end_reach(reach, (reference.row, reference.col), reference.flags);
+            add_end_reach(reach, (reference.row, reference.column), reference.flags);
         }
         Ast::Range(r0, c0, r1, c1, flags) | Ast::AbsRange(_, r0, c0, r1, c1, flags) => {
             add_end_reach(reach, (*r0, *c0), flags.start);
@@ -93,13 +93,13 @@ fn add_relative_reach(ast: &Ast, depth: usize, reach: &mut (u32, u32)) {
     }
 }
 
-/// Raise `reach` to cover one reference end at (`row`, `col`).
-fn add_end_reach(reach: &mut (u32, u32), (row, col): (u32, u32), flags: RefFlags) {
+/// Raise `reach` to cover one reference end at (`row`, `column`).
+fn add_end_reach(reach: &mut (u32, u32), (row, column): (u32, u32), flags: RefFlags) {
     if !flags.row_abs() {
         reach.0 = reach.0.max(row + 1);
     }
     if !flags.col_abs() {
-        reach.1 = reach.1.max(col + 1);
+        reach.1 = reach.1.max(column + 1);
     }
 }
 
@@ -111,14 +111,14 @@ fn add_children_reach(ast: &Ast, depth: usize, reach: &mut (u32, u32)) {
 }
 
 /// Move the relative references of a defined name's formula from cell A1,
-/// which they are written relative to, to the cell (`row`, `col`) whose
+/// which they are written relative to, to the cell (`row`, `column`) whose
 /// formula uses the name. As in Excel, a reference that passes the last row
 /// or column wraps around to the first, so a name can refer to cells above
 /// or left of the cell that uses it.
-pub(crate) fn translate_name_refs(ast: &mut Ast, row: u32, col: u32) {
+pub(crate) fn translate_name_refs(ast: &mut Ast, row: u32, column: u32) {
     let translation = Translation {
         row_delta: i64::from(row),
-        col_delta: i64::from(col),
+        col_delta: i64::from(column),
         wrap: true,
     };
     translate_relative_refs_inner(ast, translation);
@@ -205,7 +205,7 @@ impl Translation {
     }
 
     /// The column `value` after this translation; see [`Self::coordinate`].
-    fn col(self, value: u32, absolute: bool) -> Option<u32> {
+    fn column(self, value: u32, absolute: bool) -> Option<u32> {
         self.coordinate(value, self.col_delta, absolute, Axis::Col)
     }
 
@@ -227,17 +227,17 @@ impl Translation {
             .filter(|&index| index < axis.len())
     }
 
-    /// Move the cell reference at (`row`, `col`) in place. Returns false,
+    /// Move the cell reference at (`row`, `column`) in place. Returns false,
     /// leaving it as it was, when it would leave the sheet.
-    fn move_cell(self, row: &mut u32, col: &mut u32, flags: RefFlags) -> bool {
+    fn move_cell(self, row: &mut u32, column: &mut u32, flags: RefFlags) -> bool {
         let (Some(next_row), Some(next_col)) = (
             self.row(*row, flags.row_abs()),
-            self.col(*col, flags.col_abs()),
+            self.column(*column, flags.col_abs()),
         ) else {
             return false;
         };
         *row = next_row;
-        *col = next_col;
+        *column = next_col;
         true
     }
 
@@ -255,9 +255,9 @@ impl Translation {
 
         let (Some(next_r0), Some(next_c0), Some(next_r1), Some(next_c1)) = (
             self.row(*r0, flags.start.row_abs()),
-            self.col(*c0, flags.start.col_abs()),
+            self.column(*c0, flags.start.col_abs()),
             self.row(*r1, flags.end.row_abs()),
-            self.col(*c1, flags.end.col_abs()),
+            self.column(*c1, flags.end.col_abs()),
         ) else {
             return false;
         };
@@ -282,18 +282,18 @@ fn translate_relative_refs_inner(ast: &mut Ast, translation: Translation) -> boo
         false
     };
     match ast {
-        Ast::Cell(row, col, flags) | Ast::AbsCell(_, row, col, flags) => {
-            translation.move_cell(row, col, *flags)
+        Ast::Cell(row, column, flags) | Ast::AbsCell(_, row, column, flags) => {
+            translation.move_cell(row, column, *flags)
         }
         Ast::SheetCell(reference) => {
             let DetachedCellRef {
                 sheet: _,
                 row,
-                col,
+                column,
                 flags,
             } = &mut **reference;
 
-            translation.move_cell(row, col, *flags)
+            translation.move_cell(row, column, *flags)
         }
         Ast::Range(row_start, col_start, row_end, col_end, flags)
         | Ast::AbsRange(_, row_start, col_start, row_end, col_end, flags) => translation

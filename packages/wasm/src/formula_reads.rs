@@ -17,7 +17,7 @@ use crate::types::{cell_key, CellKey, CellRange};
 
 #[wasm_bindgen]
 impl CellStore {
-    /// Same-sheet calculation prerequisites for `start_row..end_row` × `cols`,
+    /// Same-sheet calculation prerequisites for `start_row..end_row` × `columns`,
     /// as flat `row_start, row_end, col_start, col_end` rectangles with
     /// exclusive ends.
     ///
@@ -39,7 +39,7 @@ impl CellStore {
         sheet: usize,
         start_row: usize,
         end_row: usize,
-        cols: &[u32],
+        columns: &[u32],
         max_cells: usize,
     ) -> Vec<u32> {
         let (Some(data), Ok(handle)) = (self.sheets.get(sheet), u32::try_from(sheet)) else {
@@ -50,9 +50,9 @@ impl CellStore {
         }
         let mut walk = ReadWalk::new(data, &self.formula_slots, handle, max_cells);
         let clamped_end_row = end_row.min(data.cells.row_count());
-        for &col in cols {
+        for &column in columns {
             for row in start_row..clamped_end_row {
-                if let Some(key) = cell_key(row, col as usize) {
+                if let Some(key) = cell_key(row, column as usize) {
                     walk.visit(key);
                 }
             }
@@ -71,7 +71,7 @@ struct RowSpan {
 
 /// One column's merged, disjoint row spans.
 struct ColumnRows {
-    col: u32,
+    column: u32,
     rows: Vec<RowSpan>,
 }
 
@@ -118,7 +118,8 @@ impl<'a> ReadWalk<'a> {
                     continue;
                 }
 
-                let range = CellRange::new(cell.sheet, cell.row, cell.col, cell.row, cell.col);
+                let range =
+                    CellRange::new(cell.sheet, cell.row, cell.column, cell.row, cell.column);
                 self.read_range(range);
             }
 
@@ -164,8 +165,8 @@ impl<'a> ReadWalk<'a> {
         }
 
         let rows = (row_end - row_start + 1) as usize;
-        let cols = (col_end - col_start + 1) as usize;
-        let Some(cells) = rows.checked_mul(cols) else {
+        let columns = (col_end - col_start + 1) as usize;
+        let Some(cells) = rows.checked_mul(columns) else {
             return;
         };
 
@@ -175,14 +176,14 @@ impl<'a> ReadWalk<'a> {
 
         self.remaining_cells -= cells;
 
-        for col in col_start..=col_end {
-            self.rows_by_col.entry(col).or_default().push(RowSpan {
+        for column in col_start..=col_end {
+            self.rows_by_col.entry(column).or_default().push(RowSpan {
                 start: row_start,
                 end: row_end + 1,
             });
 
             for row in row_start..=row_end {
-                self.visit((row, col));
+                self.visit((row, column));
             }
         }
     }
@@ -191,7 +192,7 @@ impl<'a> ReadWalk<'a> {
     fn into_rectangles(self) -> Vec<u32> {
         let mut merged: Vec<ColumnRows> = Vec::with_capacity(self.rows_by_col.len());
 
-        for (col, mut rows) in self.rows_by_col {
+        for (column, mut rows) in self.rows_by_col {
             rows.sort_unstable();
             let mut disjoint: Vec<RowSpan> = Vec::with_capacity(rows.len());
 
@@ -203,7 +204,7 @@ impl<'a> ReadWalk<'a> {
             }
 
             merged.push(ColumnRows {
-                col,
+                column,
                 rows: disjoint,
             });
         }
@@ -213,19 +214,19 @@ impl<'a> ReadWalk<'a> {
 
         while index < merged.len() {
             let ColumnRows {
-                col: first_col,
+                column: first_col,
                 rows,
             } = &merged[index];
             let mut next = index + 1;
 
             while next < merged.len()
-                && merged[next].col == merged[next - 1].col + 1
+                && merged[next].column == merged[next - 1].column + 1
                 && merged[next].rows == *rows
             {
                 next += 1;
             }
 
-            let col_end = merged[next - 1].col + 1;
+            let col_end = merged[next - 1].column + 1;
 
             for span in rows {
                 out.extend_from_slice(&[span.start, span.end, *first_col, col_end]);

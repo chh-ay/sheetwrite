@@ -611,9 +611,9 @@ fn write_values(ast: &mut Ast, values: &mut std::slice::Iter<'_, SiteValue>, dep
         return false;
     }
     match ast {
-        Ast::Cell(row, col, flags) => match values.next() {
+        Ast::Cell(row, column, flags) => match values.next() {
             Some(&SiteValue::Cell(new_row, new_col, new_flags)) => {
-                (*row, *col, *flags) = (new_row, new_col, new_flags);
+                (*row, *column, *flags) = (new_row, new_col, new_flags);
                 true
             }
             Some(SiteValue::Fixed) => true,
@@ -628,9 +628,9 @@ fn write_values(ast: &mut Ast, values: &mut std::slice::Iter<'_, SiteValue>, dep
             Some(SiteValue::Fixed) => true,
             Some(SiteValue::Cell(..)) | None => false,
         },
-        Ast::AbsCell(_, row, col, flags) => match values.next() {
+        Ast::AbsCell(_, row, column, flags) => match values.next() {
             Some(&SiteValue::Cell(new_row, new_col, new_flags)) => {
-                (*row, *col, *flags) = (new_row, new_col, new_flags.with_quoted(flags.quoted()));
+                (*row, *column, *flags) = (new_row, new_col, new_flags.with_quoted(flags.quoted()));
                 true
             }
             Some(SiteValue::Fixed) => true,

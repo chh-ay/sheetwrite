@@ -105,7 +105,7 @@ impl CellStore {
         Ok(AbsCellKey {
             sheet: range.sheet,
             row: range.row_start,
-            col: range.col_start,
+            column: range.col_start,
         })
     }
 
@@ -125,12 +125,12 @@ impl CellStore {
         let data = &self.sheets[usize_from_u32(cell.sheet)];
         if !data
             .cells
-            .is_loaded(usize_from_u32(cell.row), usize_from_u32(cell.col))
+            .is_loaded(usize_from_u32(cell.row), usize_from_u32(cell.column))
         {
             return Err(FormulaError::Loading);
         }
 
-        let source = cell_key(usize_from_u32(cell.row), usize_from_u32(cell.col))
+        let source = cell_key(usize_from_u32(cell.row), usize_from_u32(cell.column))
             .and_then(|key| data.formulas.get(key, &self.formula_slots))
             .filter(|entry| entry.is_formula())
             .map(|entry| entry.source(&self.written_names()));
@@ -198,11 +198,11 @@ impl CellStore {
         let cell = if let Some(reference) = optional_ast(arguments, 1) {
             self.reference_cell(reference, sheet, pass, depth)?
         } else {
-            let (row, col) = current_formula_origin().ok_or(FormulaError::Value)?;
+            let (row, column) = current_formula_origin().ok_or(FormulaError::Value)?;
             AbsCellKey {
                 sheet: u32_from_usize(sheet),
                 row,
-                col,
+                column,
             }
         };
 
@@ -210,7 +210,7 @@ impl CellStore {
             self.eval_at(
                 EvalAt::new(usize_from_u32(cell.sheet), depth + 1),
                 usize_from_u32(cell.row),
-                usize_from_u32(cell.col),
+                usize_from_u32(cell.column),
                 pass,
             )
         };
@@ -221,7 +221,7 @@ impl CellStore {
                     .then(|| self.sheet_names[usize_from_u32(cell.sheet)].as_str());
                 address_text(
                     usize_from_u32(cell.row),
-                    usize_from_u32(cell.col),
+                    usize_from_u32(cell.column),
                     ABSOLUTE_ADDRESS,
                     true,
                     other_sheet,
@@ -229,7 +229,7 @@ impl CellStore {
                 .map(Value::text)
             }
             "row" => Ok(Value::number(f64::from(cell.row) + 1.0)),
-            "col" => Ok(Value::number(f64::from(cell.col) + 1.0)),
+            "col" => Ok(Value::number(f64::from(cell.column) + 1.0)),
             "contents" => Ok(contents(pass)),
             "type" => Ok(Value::text(match contents(pass) {
                 Value::Blank => "b",

@@ -67,13 +67,13 @@ impl SkippedCells {
         self,
         sheet: &SheetData,
         row: u32,
-        col: u32,
+        column: u32,
         slots: &FormulaStore,
     ) -> bool {
         self.nested_subtotals
             && sheet
                 .formulas
-                .id((row, col))
+                .id((row, column))
                 .is_some_and(|id| slots.is_subtotal(id))
     }
 }
@@ -233,9 +233,9 @@ impl SubtotalReader<'_> {
         }
 
         let view = RangeView::clipped(self.store, range, depth)?;
-        let (rows, cols) = view.shape();
+        let (rows, columns) = view.shape();
         // A product past usize is past the limit too, so saturating is exact.
-        let cells = u64::try_from(rows.saturating_mul(cols)).unwrap_or(u64::MAX);
+        let cells = u64::try_from(rows.saturating_mul(columns)).unwrap_or(u64::MAX);
         if cells > RANGE_CELL_LIMIT || self.cells.saturating_add(cells) > RANGE_CELL_LIMIT {
             return Err(FormulaError::Num);
         }
@@ -249,8 +249,8 @@ impl SubtotalReader<'_> {
         } else {
             HiddenRowCursor::default()
         };
-        let skips_formula = |row: usize, col: usize| {
-            skips && skipped.skips_cell(data, u32_from_usize(row), u32_from_usize(col), slots)
+        let skips_formula = |row: usize, column: usize| {
+            skips && skipped.skips_cell(data, u32_from_usize(row), u32_from_usize(column), slots)
         };
         if self.folding {
             view.scan_visible(&mut hidden, skips_formula, pass, &mut self.fold)?;

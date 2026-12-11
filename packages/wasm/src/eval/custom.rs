@@ -35,8 +35,8 @@ impl CustomArgument {
         self.block.rows
     }
 
-    pub(crate) const fn cols(&self) -> usize {
-        self.block.cols
+    pub(crate) const fn columns(&self) -> usize {
+        self.block.columns
     }
 
     pub(crate) fn values(&self) -> &[Value] {
@@ -380,7 +380,7 @@ mod javascript {
             for argument in arguments {
                 flat.shapes.extend([
                     u32_from_usize(argument.rows()),
-                    u32_from_usize(argument.cols()),
+                    u32_from_usize(argument.columns()),
                 ]);
                 for value in argument.values() {
                     flat.push(value);
@@ -504,8 +504,8 @@ mod tests {
         }
     }
 
-    fn text(store: &CellStore, sheet: usize, row: usize, col: usize) -> Option<String> {
-        store.get_cell(sheet, row, col).string()
+    fn text(store: &CellStore, sheet: usize, row: usize, column: usize) -> Option<String> {
+        store.get_cell(sheet, row, column).string()
     }
 
     #[test]
@@ -563,7 +563,11 @@ mod tests {
                 seen_shapes
                     .borrow_mut()
                     .extend(arguments.iter().map(|argument| {
-                        (argument.rows(), argument.cols(), argument.values().to_vec())
+                        (
+                            argument.rows(),
+                            argument.columns(),
+                            argument.values().to_vec(),
+                        )
                     }));
                 Value::Blank
             }),

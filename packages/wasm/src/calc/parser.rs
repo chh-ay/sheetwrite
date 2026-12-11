@@ -362,7 +362,7 @@ impl<'a> Parser<'a, '_> {
 
     fn array_constant(&mut self) -> Result<Ast, String> {
         let mut values = Vec::new();
-        let mut cols = 0usize;
+        let mut columns = 0usize;
         let mut row_len = 0usize;
         loop {
             values.push(self.array_element()?);
@@ -372,10 +372,10 @@ impl<'a> Parser<'a, '_> {
                 Some(Tok::Comma) => {}
                 Some(separator @ (Tok::Semicolon | Tok::RBrace)) => {
                     // The first row sets the width every other row must have.
-                    if cols == 0 {
-                        cols = row_len;
+                    if columns == 0 {
+                        columns = row_len;
                     }
-                    if row_len != cols {
+                    if row_len != columns {
                         return Err(
                             "All rows of an array constant must have the same length.".into()
                         );
@@ -391,9 +391,9 @@ impl<'a> Parser<'a, '_> {
         }
         #[expect(clippy::map_err_ignore, reason = "only a width past u32 fails")]
         let width =
-            u32::try_from(cols).map_err(|_| "The array constant is too wide.".to_owned())?;
+            u32::try_from(columns).map_err(|_| "The array constant is too wide.".to_owned())?;
         Ok(Ast::Array(Box::new(ArrayLiteral {
-            cols: width,
+            columns: width,
             values: values.into(),
         })))
     }
@@ -667,7 +667,7 @@ impl<'a> Parser<'a, '_> {
         }
         let AreaEnd::Cell(CellRef {
             row,
-            column: col,
+            column,
             flags: cell_flags,
         }) = start
         else {
@@ -675,14 +675,14 @@ impl<'a> Parser<'a, '_> {
         };
         let flags = cell_flags.with_quoted(quoted);
         let reference = match bound {
-            Some(handle) => Ast::AbsCell(SheetRef { handle }, row, col, flags),
+            Some(handle) => Ast::AbsCell(SheetRef { handle }, row, column, flags),
             None => Ast::SheetCell(Box::new(DetachedCellRef {
                 sheet: UnresolvedSheetRef {
                     name: sheet_name.into_owned(),
                     quoted,
                 },
                 row,
-                col,
+                column,
                 flags,
             })),
         };

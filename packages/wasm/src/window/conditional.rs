@@ -53,17 +53,17 @@ pub(super) fn cond_matches_for_window<F: Fn(usize) -> u32>(
     store: &CellStore,
     sheet_index: usize,
     rows: &WindowRows<F>,
-    cols: &[u32],
+    columns: &[u32],
     cells: &WindowCells,
 ) -> CondWindow {
     let n_rows = cells.n_rows;
     let rules = store.conditional_rules.for_sheet(sheet_index);
-    if rules.is_empty() || n_rows == 0 || cols.is_empty() {
+    if rules.is_empty() || n_rows == 0 || columns.is_empty() {
         return CondWindow::default();
     }
 
-    let first_col = cols.iter().copied().min().unwrap_or_default();
-    let last_col = cols.iter().copied().max().unwrap_or_default();
+    let first_col = columns.iter().copied().min().unwrap_or_default();
+    let last_col = columns.iter().copied().max().unwrap_or_default();
     let mut evaluation = WindowRules {
         store,
         sheet: sheet_index,
@@ -88,17 +88,17 @@ pub(super) fn cond_matches_for_window<F: Fn(usize) -> u32>(
     }
 
     let words = active.len().div_ceil(MASK_BITS);
-    let n_cols = cols.len();
+    let n_cols = columns.len();
     let mut masks = vec![0u32; n_rows * n_cols * words];
     for (ri, row_masks) in masks.chunks_exact_mut(n_cols * words).enumerate() {
         let data_row = (rows.at)(ri);
         evaluation.row_holds.fill(None);
-        for (cj, (&col, cell_masks)) in cols
+        for (cj, (&column, cell_masks)) in columns
             .iter()
             .zip(row_masks.chunks_exact_mut(words))
             .enumerate()
         {
-            evaluation.mark_cell(ri * n_cols + cj, (data_row, col), cell_masks);
+            evaluation.mark_cell(ri * n_cols + cj, (data_row, column), cell_masks);
         }
     }
     CondWindow {
@@ -138,7 +138,7 @@ impl<'a> WindowRules<'a> {
             results,
             row_holds,
         } = self;
-        let (row, col) = target;
+        let (row, column) = target;
         let kind = cells.kind(slot);
         for (local, ((rule, stats), known)) in rules.iter().zip(row_holds.iter_mut()).enumerate() {
             if !rule.covers(target) {
@@ -151,7 +151,7 @@ impl<'a> WindowRules<'a> {
                         target,
                         shift: (
                             i64::from(row) - i64::from(anchor.0),
-                            i64::from(col) - i64::from(anchor.1),
+                            i64::from(column) - i64::from(anchor.1),
                         ),
                     };
                     if rule.same_across_row {

@@ -132,14 +132,14 @@ fn permute<T>(items: &mut [T], order: &mut [u32]) {
 pub(crate) fn sort_cells_row_major(cells: &mut [AbsCellKey]) {
     let mut keys: Vec<u128> = cells
         .iter()
-        .map(|cell| key96(cell.sheet, cell.row, cell.col))
+        .map(|cell| key96(cell.sheet, cell.row, cell.column))
         .collect();
     sort_u128(&mut keys);
     for (cell, key) in cells.iter_mut().zip(keys) {
         *cell = AbsCellKey {
             sheet: key_index(key >> 64),
             row: key_index(key >> 32),
-            col: key_index(key),
+            column: key_index(key),
         };
     }
 }
@@ -149,7 +149,7 @@ pub(crate) fn sort_cells_row_major(cells: &mut [AbsCellKey]) {
 /// packed copy would add 16 bytes per edge to its peak memory.
 #[inline(never)]
 pub(crate) fn sort_cell_formulas_column_major(pairs: &mut [(AbsCellKey, FormulaId)]) {
-    pairs.sort_unstable_by_key(|&(cell, formula)| (cell.sheet, cell.col, cell.row, formula));
+    pairs.sort_unstable_by_key(|&(cell, formula)| (cell.sheet, cell.column, cell.row, formula));
 }
 
 #[cfg(test)]
@@ -178,11 +178,11 @@ mod tests {
             .map(|_| AbsCellKey {
                 sheet: random.field(),
                 row: random.field(),
-                col: random.field(),
+                column: random.field(),
             })
             .collect();
         let mut expected = cells.clone();
-        expected.sort_by_key(|cell| (cell.sheet, cell.row, cell.col));
+        expected.sort_by_key(|cell| (cell.sheet, cell.row, cell.column));
         sort_cells_row_major(&mut cells);
         assert_eq!(cells, expected);
     }

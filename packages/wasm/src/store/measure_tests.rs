@@ -131,8 +131,8 @@ impl MeasureFixture {
             ),
             "the orders table installs"
         );
-        for (col, header) in COLUMN_IDS.iter().enumerate() {
-            store.set_string(orders, 0, col, header, 0);
+        for (column, header) in COLUMN_IDS.iter().enumerate() {
+            store.set_string(orders, 0, column, header, 0);
         }
 
         let mut random = Lcg(seed);
@@ -288,7 +288,7 @@ impl MeasureFixture {
         for out_row in header_rows..out_rows {
             let row_labels = if flags & TABULAR != 0 {
                 let labels = (0..label_cols)
-                    .map(|col| self.output_value(out_row, col))
+                    .map(|column| self.output_value(out_row, column))
                     .collect();
                 tabular_path(labels, &mut previous)
             } else {
@@ -313,8 +313,8 @@ impl MeasureFixture {
         cells
     }
 
-    fn output_value(&self, row: usize, col: usize) -> Value {
-        settled(&self.store, self.output, row, col)
+    fn output_value(&self, row: usize, column: usize) -> Value {
+        settled(&self.store, self.output, row, column)
     }
 
     /// Rows passing the report filter whose fields equal the labels, level
@@ -337,8 +337,8 @@ impl MeasureFixture {
 
     fn oracle(&mut self, template: &str, selected: &[usize]) -> Value {
         for row in 0..self.scratch_rows.max(selected.len()) {
-            for col in 0..2 {
-                self.store.clear_cell(self.scratch, row, col, 0);
+            for column in 0..2 {
+                self.store.clear_cell(self.scratch, row, column, 0);
             }
         }
         for (target, &row) in selected.iter().enumerate() {
@@ -357,24 +357,24 @@ impl MeasureFixture {
 }
 
 /// The settled value of a cell: a formula's result or a pivot's output.
-fn settled(store: &CellStore, sheet: usize, row: usize, col: usize) -> Value {
+fn settled(store: &CellStore, sheet: usize, row: usize, column: usize) -> Value {
     settled_cell_value(
         &store.sheets[sheet],
         &store.strings,
         row,
-        col,
+        column,
         &store.formula_slots,
     )
 }
 
-fn write_amount(store: &mut CellStore, sheet: usize, row: usize, col: usize, amount: &Amount) {
+fn write_amount(store: &mut CellStore, sheet: usize, row: usize, column: usize, amount: &Amount) {
     match amount {
-        Amount::Number(number) => store.set_number(sheet, row, col, *number, 0),
-        Amount::Text => store.set_string(sheet, row, col, "n/a", 0),
-        Amount::Blank => store.clear_cell(sheet, row, col, 0),
-        Amount::Bool(value) => store.set_bool(sheet, row, col, *value, 0),
+        Amount::Number(number) => store.set_number(sheet, row, column, *number, 0),
+        Amount::Text => store.set_string(sheet, row, column, "n/a", 0),
+        Amount::Blank => store.clear_cell(sheet, row, column, 0),
+        Amount::Bool(value) => store.set_bool(sheet, row, column, *value, 0),
         Amount::Error => {
-            store.set_formula(sheet, row, col, "=1/0", 0);
+            store.set_formula(sheet, row, column, "=1/0", 0);
         }
     }
 }
@@ -431,7 +431,7 @@ fn compact_path(rows: &[usize], label: Value, outer: &mut Value) -> Vec<Value> {
 fn tabular_path(labels: Vec<Value>, previous: &mut Vec<Value>) -> Vec<Value> {
     let width = labels.len();
     let mut path = Vec::with_capacity(width + 1);
-    for (col, label) in labels.into_iter().enumerate() {
+    for (column, label) in labels.into_iter().enumerate() {
         if is_total(&label) {
             path.push(label);
             break;
@@ -445,7 +445,7 @@ fn tabular_path(labels: Vec<Value>, previous: &mut Vec<Value>) -> Vec<Value> {
             break;
         }
         path.push(if label == Value::Blank {
-            previous.get(col).cloned().unwrap_or(Value::Blank)
+            previous.get(column).cloned().unwrap_or(Value::Blank)
         } else {
             label
         });
@@ -526,7 +526,7 @@ fn measure_errors_show_in_their_cells_and_a_missing_measure_at_the_anchor() {
         "the measure name heads its value column",
     );
     let errors: Vec<Value> = (1..=3)
-        .map(|col| settled(&fixture.store, fixture.output, top + 2, col))
+        .map(|column| settled(&fixture.store, fixture.output, top + 2, column))
         .collect();
     assert_eq!(
         errors,
