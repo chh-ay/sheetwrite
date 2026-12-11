@@ -188,16 +188,55 @@ fn items_whose_every_cell_is_blank_leave() {
 #[test]
 fn fields_of_two_tables_cross_every_item() {
     let (store, output) = install_model("=1", &[REGION, WEEK], &[]);
-    let weeks = [number(1.0), number(2.0), number(3.0), text("(blank)")];
-    let mut excel = vec![text("Row Labels")];
-    for region in ["North", "South", "West", "(blank)"] {
-        excel.push(text(region));
-        excel.extend(weeks.iter().cloned());
-    }
-    excel.push(text("Grand Total"));
     let labels: Vec<Value> = output_grid(&store, output)
         .into_iter()
         .map(|row| row[0].clone())
         .collect();
-    assert_eq!(labels, excel);
+    assert_eq!(
+        labels,
+        crossed_labels(&["North", "South", "West", "(blank)"])
+    );
+}
+
+/// The row labels of a pivot with regions, then weeks, down, for `regions`
+/// crossed with every week and the blank week, as Excel lists them.
+fn crossed_labels(regions: &[&str]) -> Vec<Value> {
+    let weeks = [number(1.0), number(2.0), number(3.0), text("(blank)")];
+    let mut labels = vec![text("Row Labels")];
+    for region in regions {
+        labels.push(text(region));
+        labels.extend(weeks.iter().cloned());
+    }
+    labels.push(text("Grand Total"));
+    labels
+}
+
+/// Edits keep the combinations right: when the one sale whose customer
+/// matches no row (`c9`, the fifth) names `c1`, customers have no blank
+/// row and the blank region leaves; a quantity edit keeps the items; the
+/// blank region comes back with `c9`. Method: the row labels against the
+/// crossing Excel lists for each model.
+#[test]
+fn edits_keep_the_crossed_items() {
+    let (mut store, output) = install_model("=1", &[REGION, WEEK], &[]);
+    let labels = |store: &CellStore| -> Vec<Value> {
+        output_grid(store, output)
+            .into_iter()
+            .map(|row| row[0].clone())
+            .collect()
+    };
+    store.set_string(0, 5, 0, "c1", 0);
+    store.recompute_changed();
+    assert_eq!(labels(&store), crossed_labels(&["North", "South", "West"]));
+
+    store.set_number(0, 5, 2, 9.0, 0);
+    store.recompute_changed();
+    assert_eq!(labels(&store), crossed_labels(&["North", "South", "West"]));
+
+    store.set_string(0, 5, 0, "c9", 0);
+    store.recompute_changed();
+    assert_eq!(
+        labels(&store),
+        crossed_labels(&["North", "South", "West", "(blank)"])
+    );
 }
