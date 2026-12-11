@@ -168,8 +168,8 @@ fn install_tables(
             ),
             "the table installs"
         );
-        for (col, id) in ids.iter().enumerate() {
-            store.set_string(sheet, 0, col, id, 0);
+        for (column, id) in ids.iter().enumerate() {
+            store.set_string(sheet, 0, column, id, 0);
         }
     }
 }
@@ -226,7 +226,7 @@ impl Fixture {
             model.extend([id, "customers", formula, "", name].map(String::from));
         }
         assert!(
-            self.store.set_relationships(model),
+            self.store.set_relationships(model, Vec::new()),
             "the relationships install"
         );
     }
@@ -389,7 +389,7 @@ impl Fixture {
     fn assert_matches(&self) {
         let status = self.store.pivot_status(self.output);
         assert_eq!(status[0], 0, "the pivot shows output");
-        let (rows, cols) = (status[3] as usize, status[4] as usize);
+        let (rows, columns) = (status[3] as usize, status[4] as usize);
         let (header_rows, page_rows) = (status[5] as usize, status[7] as usize);
         let mut checked = 0;
         // The report filter rows, "Column Labels", the column labels, then
@@ -397,9 +397,9 @@ impl Fixture {
         // "Total <caption>".
         for row in header_rows..rows {
             let row_label = settled(&self.store, self.output, row, 0);
-            for col in 1..cols {
-                let slot = (col - 1) % VALUES.len();
-                let label = settled(&self.store, self.output, page_rows + 1, col - slot);
+            for column in 1..columns {
+                let slot = (column - 1) % VALUES.len();
+                let label = settled(&self.store, self.output, page_rows + 1, column - slot);
                 let grand = matches!(&label, Value::Text(text) if text.starts_with("Total "));
                 let col_label = if grand {
                     Value::text("Grand Total")
@@ -411,7 +411,7 @@ impl Fixture {
                 } else {
                     (&row_label, &col_label)
                 };
-                let actual = settled(&self.store, self.output, row, col);
+                let actual = settled(&self.store, self.output, row, column);
                 let expected = self.expected(VALUES[slot], region, month);
                 match (&actual, &expected) {
                     (Value::Number(actual_number), Value::Number(expected_number)) => {
@@ -429,12 +429,12 @@ impl Fixture {
     }
 }
 
-fn settled(store: &CellStore, sheet: usize, row: usize, col: usize) -> Value {
+fn settled(store: &CellStore, sheet: usize, row: usize, column: usize) -> Value {
     settled_cell_value(
         &store.sheets[sheet],
         &store.strings,
         row,
-        col,
+        column,
         &store.formula_slots,
     )
 }

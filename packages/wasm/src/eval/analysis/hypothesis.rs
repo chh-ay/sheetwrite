@@ -151,18 +151,18 @@ fn paired_numbers(left: &[FuncValue], right: &[FuncValue]) -> FormulaResult<Vec<
 /// statistic. The ranges must have the same shape.
 fn chi_squared_test(values: &FuncAccumulator) -> FormulaResult<f64> {
     require_arity(values, 2, 2)?;
-    let (rows, cols) = values.arg_shape(0).ok_or(FormulaError::Value)?;
+    let (rows, columns) = values.arg_shape(0).ok_or(FormulaError::Value)?;
 
-    if values.arg_shape(1) != Some((rows, cols)) || rows * cols == 1 {
+    if values.arg_shape(1) != Some((rows, columns)) || rows * columns == 1 {
         return Err(FormulaError::Na);
     }
 
     let degrees = if rows == 1 {
-        cols - 1
-    } else if cols == 1 {
+        columns - 1
+    } else if columns == 1 {
         rows - 1
     } else {
-        (rows - 1) * (cols - 1)
+        (rows - 1) * (columns - 1)
     } as f64;
     let pairs = paired_numbers(
         values.arg(0).unwrap_or_default(),

@@ -25,7 +25,7 @@ impl PagedStorage {
         out.usize(self.records.len());
         for record in &self.records {
             for value in [
-                record.col,
+                record.column,
                 record.page,
                 record.clean,
                 record.previous,
@@ -73,7 +73,7 @@ impl PagedStorage {
         self.dirty.write_transfer(out);
         out.usize(self.dirty_blocks.len());
         for block in &self.dirty_blocks {
-            out.u32(block.col);
+            out.u32(block.column);
             out.u32(block.block);
             let offsets: Vec<u32> = block.offsets.iter().map(|&offset| offset.into()).collect();
             out.ints(&offsets);
@@ -82,7 +82,7 @@ impl PagedStorage {
         out.ints(&self.free_dirty_blocks);
         out.usize(self.single_blocks.len());
         for single in &self.single_blocks {
-            out.u32(single.col);
+            out.u32(single.column);
             out.u32(single.block);
         }
         out.ints(&self.free_single_blocks);
@@ -112,7 +112,7 @@ impl PagedStorage {
         self.calculated.write_transfer(out);
         out.usize(self.calculated_blocks.len());
         for block in &self.calculated_blocks {
-            out.u32(block.col);
+            out.u32(block.column);
             out.u32(block.block);
             out.u32(block.cells);
             out.words(&block.values);
@@ -162,9 +162,9 @@ impl PagedStorage {
             for field in &mut fields {
                 *field = input.u32()?;
             }
-            let [col, page, clean, previous, next, state, pins] = fields;
+            let [column, page, clean, previous, next, state, pins] = fields;
             self.records.push(PageRecord {
-                col,
+                column,
                 page,
                 clean,
                 previous,
@@ -251,7 +251,7 @@ impl PagedStorage {
         self.free_dirty_blocks = input.ints()?;
         for _ in 0..input.count()? {
             self.single_blocks.push(SingleBlock {
-                col: input.u32()?,
+                column: input.u32()?,
                 block: input.u32()?,
             });
         }
@@ -293,12 +293,12 @@ impl PagedStorage {
         self.calculated = Directory::read_transfer(input)?;
         for _ in 0..input.count()? {
             let block = CalculatedBlock {
-                col: input.u32()?,
+                column: input.u32()?,
                 block: input.u32()?,
                 cells: input.u32()?,
                 values: input.words()?,
             };
-            let is_live = block.col != FREE_ENTRY;
+            let is_live = block.column != FREE_ENTRY;
             if is_live && block.values.len() != self.calculated_rows() {
                 return Err("invalid transferred calculated block".into());
             }

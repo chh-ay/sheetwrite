@@ -77,38 +77,38 @@ impl CellPath {
 }
 
 impl PivotCache {
-    /// What output cell (`row`, `col`) of `layout` is; see [`CellPath`].
-    pub(crate) fn cell_path(&self, layout: &PivotLayout, row: usize, col: usize) -> CellPath {
-        if row >= layout.rows || col >= layout.cols {
+    /// What output cell (`row`, `column`) of `layout` is; see [`CellPath`].
+    pub(crate) fn cell_path(&self, layout: &PivotLayout, row: usize, column: usize) -> CellPath {
+        if row >= layout.rows || column >= layout.columns {
             return CellPath::area(CellArea::Outside);
         }
         if row < layout.page_rows {
-            return self.page_path(layout, row, col);
+            return self.page_path(layout, row, column);
         }
         if layout.placeholder {
             return CellPath::area(CellArea::Outside);
         }
         if row < layout.header_rows {
-            return self.header_path(layout, row - layout.page_rows, col);
+            return self.header_path(layout, row - layout.page_rows, column);
         }
         let Some(&line) = layout.row_lines.get(row - layout.header_rows) else {
             return CellPath::area(CellArea::Outside);
         };
-        if col < layout.label_cols {
-            return self.row_label_path(layout, line, col);
+        if column < layout.label_cols {
+            return self.row_label_path(layout, line, column);
         }
-        let Some(&column) = layout.col_lines.get(col - layout.label_cols) else {
+        let Some(&column_line) = layout.col_lines.get(column - layout.label_cols) else {
             return CellPath::area(CellArea::Outside);
         };
         let mut path = CellPath::area(CellArea::Blank);
         path.row_group = Some(line.group);
-        path.col_group = Some(column.group);
-        if line.shows_values() && column.shows_values() {
+        path.col_group = Some(column_line.group);
+        if line.shows_values() && column_line.shows_values() {
             path.area = CellArea::Value;
             path.slot = if layout.values_on_rows {
                 line.slot()
             } else {
-                column.slot()
+                column_line.slot()
             }
             .or_else(|| (self.outputs.len() == 1).then_some(0));
         }
@@ -116,14 +116,14 @@ impl PivotCache {
     }
 
     /// A report filter row: its caption and selection name its field.
-    fn page_path(&self, layout: &PivotLayout, row: usize, col: usize) -> CellPath {
+    fn page_path(&self, layout: &PivotLayout, row: usize, column: usize) -> CellPath {
         let field = layout
             .pages
             .get(row)
             .and_then(|&index| self.definition.filters.get(index))
             .map(|filter| filter.field);
         match field {
-            Some(page_field) if col < 2 => CellPath {
+            Some(page_field) if column < 2 => CellPath {
                 page_field: Some(page_field),
                 ..CellPath::area(CellArea::Page)
             },
@@ -134,13 +134,13 @@ impl PivotCache {
     /// A header cell: the corner's value caption, the row captions in the
     /// last header row, the column captions in the first, and the column
     /// labels and value captions between (`header_cell` in layout.rs).
-    fn header_path(&self, layout: &PivotLayout, row: usize, col: usize) -> CellPath {
+    fn header_path(&self, layout: &PivotLayout, row: usize, column: usize) -> CellPath {
         let has_columns = !self.definition.columns.is_empty();
         let headers = self.definition.options.field_headers;
         let body_header_rows = layout.header_rows - layout.page_rows;
-        if col < layout.label_cols {
+        if column < layout.label_cols {
             if row == 0
-                && col == 0
+                && column == 0
                 && has_columns
                 && !layout.values_shown_on_columns
                 && self.outputs.len() == 1
@@ -154,12 +154,12 @@ impl PivotCache {
                 return CellPath::area(CellArea::Blank);
             }
             return CellPath {
-                field: self.row_caption_field(layout, col),
+                field: self.row_caption_field(layout, column),
                 ..CellPath::area(CellArea::RowHeader)
             };
         }
 
-        let Some(&line) = layout.col_lines.get(col - layout.label_cols) else {
+        let Some(&line) = layout.col_lines.get(column - layout.label_cols) else {
             return CellPath::area(CellArea::Outside);
         };
         if !has_columns {
@@ -176,19 +176,19 @@ impl PivotCache {
             };
         }
         if row == 0 {
-            return self.column_caption_path(layout, col - layout.label_cols);
+            return self.column_caption_path(layout, column - layout.label_cols);
         }
         let level = layout.col_header_levels.get(row - 1).copied();
         self.column_label_path(layout, line, level)
     }
 
-    /// The field of the caption over label column `col`: none for a compact
+    /// The field of the caption over label column `column`: none for a compact
     /// "Row Labels", the column's first field otherwise.
-    fn row_caption_field(&self, layout: &PivotLayout, col: usize) -> Option<(bool, u32)> {
+    fn row_caption_field(&self, layout: &PivotLayout, column: usize) -> Option<(bool, u32)> {
         let first = layout
             .level_columns
             .iter()
-            .position(|&column| usize::from(column) == col)?;
+            .position(|&level_column| usize::from(level_column) == column)?;
         match layout.row_levels.get(first)? {
             Level::Field(depth)
                 if self
@@ -295,16 +295,16 @@ impl PivotCache {
         }
     }
 
-    /// Label column `col` of row `line` (`row_label` in layout.rs): its
+    /// Label column `column` of row `line` (`row_label` in layout.rs): its
     /// item's label in its level's column, an ancestor's to its left where
     /// the line shows it.
-    fn row_label_path(&self, layout: &PivotLayout, line: Line, col: usize) -> CellPath {
+    fn row_label_path(&self, layout: &PivotLayout, line: Line, column: usize) -> CellPath {
         let mut path = CellPath::area(CellArea::Blank);
         path.row_group = Some(line.group);
         match line.kind {
             LineKind::Blank => return path,
             LineKind::Total if line.level == ROOT_LEVEL => {
-                if col == 0 {
+                if column == 0 {
                     path.area = CellArea::RowLabel;
                     path.slot = line.slot();
                 }
@@ -315,10 +315,10 @@ impl PivotCache {
         let Some(&own) = layout.level_columns.get(usize::from(line.level)) else {
             return path;
         };
-        let level = if col == usize::from(own) {
+        let level = if column == usize::from(own) {
             line.level
-        } else if col < usize::from(own) {
-            let Some(&ancestor) = layout.column_levels.get(col) else {
+        } else if column < usize::from(own) {
+            let Some(&ancestor) = layout.column_levels.get(column) else {
                 return path;
             };
             if line.carry > ancestor && !self.row_level_repeats(layout, ancestor) {
@@ -437,10 +437,10 @@ impl PivotCache {
                 };
                 let row = layout.page_rows + 1 + header;
                 if rows.contains(&row) {
-                    let col = layout.label_cols + index;
+                    let column = layout.label_cols + index;
                     buttons.extend([
                         u32_from_usize(row),
-                        u32_from_usize(col),
+                        u32_from_usize(column),
                         u32::from(collapsed),
                         depth,
                     ]);

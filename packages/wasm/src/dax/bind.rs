@@ -59,6 +59,9 @@ pub(crate) enum Function {
     MinPair,
     /// Two-argument `MAX`: the larger scalar.
     MaxPair,
+    /// `USERELATIONSHIP(column, column)`: a `CALCULATE` modifier that
+    /// turns on the relationship between the two columns.
+    UseRelationship,
 }
 
 /// The DAX functions that return a table.
@@ -110,7 +113,7 @@ const fn of_column(name: &'static str, function: Function) -> Signature {
 }
 
 /// The functions with their signatures, from DAX's function reference.
-const SIGNATURES: [Signature; 34] = [
+const SIGNATURES: [Signature; 35] = [
     of_column("SUM", Function::Sum),
     of_column("AVERAGE", Function::Average),
     of_column("MIN", Function::Min),
@@ -153,6 +156,10 @@ const SIGNATURES: [Signature; 34] = [
     signature("NOT", Function::Not, 1, 1),
     signature("MIN", Function::MinPair, 2, 2),
     signature("MAX", Function::MaxPair, 2, 2),
+    Signature {
+        columns_from: Some(0),
+        ..signature("USERELATIONSHIP", Function::UseRelationship, 2, 2)
+    },
 ];
 
 /// DAX scalar functions that mean what the worksheet function of the same

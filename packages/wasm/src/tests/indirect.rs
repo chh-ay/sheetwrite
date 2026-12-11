@@ -22,12 +22,12 @@ fn offset_indirect_a1_and_r1c1_resolve_absolute_relative_and_quoted_sheet_addres
         ("=INDIRECT(\"R[-2]C1\",FALSE)", 17.0),
         ("=OFFSET('O''Brien Data'!B2,-1,-1)", 5.0),
     ];
-    for (col, (formula, _)) in cases.iter().enumerate() {
-        store.set_formula(report, 3, col, formula, 0);
+    for (column, (formula, _)) in cases.iter().enumerate() {
+        store.set_formula(report, 3, column, formula, 0);
     }
     store.recompute(report);
-    for (col, (formula, expected)) in cases.iter().enumerate() {
-        assert_eq!(number(&store, report, 3, col), *expected, "{formula}");
+    for (column, (formula, expected)) in cases.iter().enumerate() {
+        assert_eq!(number(&store, report, 3, column), *expected, "{formula}");
     }
 }
 
@@ -156,8 +156,8 @@ fn offset_indirect_runtime_mutual_cycles_propagate_and_recover() {
     store.set_formula(sheet, 0, 1, "=OFFSET(C1,0,-2)", 0);
     store.set_formula(sheet, 0, 3, "=A1+1", 0);
     store.recompute(sheet);
-    for col in [0, 1, 3] {
-        assert_eq!(string(&store, sheet, 0, col).as_deref(), Some("#CYCLE!"));
+    for column in [0, 1, 3] {
+        assert_eq!(string(&store, sheet, 0, column).as_deref(), Some("#CYCLE!"));
     }
     store.set_number(sheet, 0, 1, 7.0, 0);
     store.recompute(sheet);
@@ -290,8 +290,8 @@ fn offset_indirect_merged_reads_do_not_report_a_false_cycle() {
     store.recompute(sheet);
 
     for row in [0, READS / 2, READS - 1] {
-        for (reader_row, col) in [(row, 4), (row + 1, 1)] {
-            assert_eq!(string(&store, sheet, reader_row, col), None);
+        for (reader_row, column) in [(row, 4), (row + 1, 1)] {
+            assert_eq!(string(&store, sheet, reader_row, column), None);
         }
         let map_value = number(&store, sheet, row, 4);
         assert!((0.0..1.0).contains(&map_value), "E{}: {map_value}", row + 1);
@@ -338,13 +338,13 @@ fn offset_indirect_spills_with_evaluated_shapes_share_the_spill_budget_by_size()
             store.set_number(sheet, 0, 0, 4.0, 0);
             store.set_number(sheet, 1, 0, 6.0, 0);
             let anchors: Vec<usize> = (0..rows).map(|index| 2 + index * 3).collect();
-            for (col, &row) in anchors.iter().enumerate() {
-                store.set_formula(sheet, row, col + 1, pattern, 0);
+            for (column, &row) in anchors.iter().enumerate() {
+                store.set_formula(sheet, row, column + 1, pattern, 0);
             }
             store.recompute(sheet);
-            for (col, &row) in anchors.iter().enumerate() {
+            for (column, &row) in anchors.iter().enumerate() {
                 assert_eq!(
-                    [row, row + 1].map(|read_row| number(&store, sheet, read_row, col + 1)),
+                    [row, row + 1].map(|read_row| number(&store, sheet, read_row, column + 1)),
                     [4.0, 6.0],
                     "{pattern} with {rows} anchors"
                 );

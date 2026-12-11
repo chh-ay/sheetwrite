@@ -63,6 +63,10 @@ export function validateRelationshipShape(
 
   validate_column_ref_shape(ownValue(value, "from"), `${path}.from`, issues);
   validate_column_ref_shape(ownValue(value, "to"), `${path}.to`, issues);
+  const active = ownValue(value, "active");
+  if (active !== undefined && typeof active !== "boolean") {
+    invalid(issues, `${path}.active`, "active must be a boolean");
+  }
 }
 
 /** Key of the unordered pair of tables that a relationship joins. */
@@ -86,11 +90,19 @@ function find_root(parents: Map<string, string>, table: string): string {
   return current;
 }
 
+/** Key of the columns a relationship joins, many side first. */
+function column_pair_key(relationship: TableRelationship): string {
+  const { from, to } = relationship;
+  return JSON.stringify([from.table, from.column, to.table, to.column]);
+}
+
 /**
  * Structural checks for shape-valid relationships: unique IDs, two different
- * tables, at most one relationship per pair of tables, and no cycle when
- * direction is ignored. The last rule gives one path between two related
- * tables, so a pivot never chooses between paths.
+ * tables, no two relationships between the same columns, and, among the
+ * active ones, at most one per pair of tables and no cycle when direction is
+ * ignored. The last rule is Excel's: one active path between two related
+ * tables, so a pivot never chooses between paths. An inactive relationship
+ * takes part only through `USERELATIONSHIP`.
  */
 function validate_relationship_structure(
   relationships: readonly TableRelationship[],
@@ -108,6 +120,7 @@ function validate_relationship_structure(
   }
 
   const ids = new Set<string>();
+  const columns = new Set<string>();
   const pairs = new Set<string>();
   const parents = new Map<string, string>();
   relationships.forEach((relationship, index) => {
@@ -126,10 +139,17 @@ function validate_relationship_structure(
       invalid(issues, item_path, "A relationship must join two different tables");
       return;
     }
+    const joined = column_pair_key(relationship);
+    if (columns.has(joined)) {
+      invalid(issues, item_path, "Two relationships must not join the same columns");
+      return;
+    }
+    columns.add(joined);
+    if (relationship.active === false) return;
 
     const pair = table_pair_key(relationship);
     if (pairs.has(pair)) {
-      invalid(issues, item_path, "At most one relationship may join two tables");
+      invalid(issues, item_path, "At most one active relationship may join two tables");
       return;
     }
     pairs.add(pair);
@@ -137,7 +157,7 @@ function validate_relationship_structure(
     const from_root = find_root(parents, relationship.from.table);
     const to_root = find_root(parents, relationship.to.table);
     if (from_root === to_root) {
-      invalid(issues, item_path, "Relationships must not form a cycle between tables");
+      invalid(issues, item_path, "Active relationships must not form a cycle between tables");
       return;
     }
     parents.set(from_root, to_root);
@@ -235,6 +255,7 @@ export function cloneRelationship(relationship: TableRelationship): TableRelatio
     id: relationship.id,
     from: { table: relationship.from.table, column: relationship.from.column },
     to: { table: relationship.to.table, column: relationship.to.column },
+    ...(relationship.active === false ? { active: false } : {}),
   };
 }
 

@@ -12,7 +12,7 @@ impl CellStore {
     /// calculates: every volatile formula (NOW, RAND, OFFSET, INDIRECT and
     /// the others), every member of a circular reference, every formula
     /// whose spill something blocks, and every formula that reads one of
-    /// them, directly or through other formulas. Packed `[sheet, row, col]`
+    /// them, directly or through other formulas. Packed `[sheet, row, column]`
     /// triples, in no particular order. One walk of the dependency graph from
     /// those formulas, for the whole workbook.
     #[wasm_bindgen(js_name = alwaysCalculatedCells)]
@@ -21,7 +21,7 @@ impl CellStore {
         let formulas = always_calculated_formulas(&self.sheets, &self.formula_slots, index);
         let mut cells = Vec::with_capacity(formulas.len() * 3);
         for key in formulas.keys(&self.formula_slots) {
-            cells.extend([key.sheet, key.row, key.col]);
+            cells.extend([key.sheet, key.row, key.column]);
         }
         cells
     }

@@ -64,23 +64,23 @@ impl CellStore {
     /// Column aggregate over numeric cells. op: 0 sum, 1 avg, 2 min, 3 max;
     /// 4, or any other op, counts.
     #[wasm_bindgen(js_name = aggregate)]
-    pub fn aggregate(&self, sheet: usize, col: usize, op: u8) -> f64 {
+    pub fn aggregate(&self, sheet: usize, column: usize, op: u8) -> f64 {
         let Some(s) = self.sheets.get(sheet) else {
             return 0.0;
         };
-        if col >= s.cells.n_cols() {
+        if column >= s.cells.n_cols() {
             return 0.0;
         }
 
         let row_count = s.cells.row_count();
-        let base = col * row_count;
+        let base = column * row_count;
         let mut accumulator = NumericAccumulator::new();
 
         // Dense columns scan their slices directly. A run read per cell adds a
         // dirty-overlay probe, a payload load and bounds checks for cells that
         // are not numbers, which makes the scan 2.6 to 6 times slower.
-        if let Some(column) = s.cells.dense_column(col) {
-            let RawCells { kinds, payloads } = column.raw_slices();
+        if let Some(dense) = s.cells.dense_column(column) {
+            let RawCells { kinds, payloads } = dense.raw_slices();
             for (row, &raw) in kinds.iter().enumerate() {
                 // The kind byte decides first, so text, booleans and blanks
                 // never load their payload. A formula decodes its own slot and
@@ -93,7 +93,7 @@ impl CellStore {
                     KIND_FORMULA => {
                         let (kind, payload) = dense_resolved(raw, payloads[row]);
                         (!matches!(kind, KIND_STRING | KIND_BOOL | KIND_EMPTY)
-                            && cell_key(row, col).is_some_and(|key| {
+                            && cell_key(row, column).is_some_and(|key| {
                                 formula_error_at(s, key, &self.formula_slots).is_none()
                             }))
                         .then(|| payload_num(payload))

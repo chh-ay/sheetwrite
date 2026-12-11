@@ -306,13 +306,13 @@ enum RunView {
     RankDescending,
 }
 
-/// Show Values As for one value field of one layout. `value(row, col)` is
+/// Show Values As for one value field of one layout. `value(row, column)` is
 /// the field's aggregate over a pair of row and column groups, blank when
 /// the pair has no source rows.
 #[derive(Debug)]
 pub(crate) struct ShowAsGrid<'a, F> {
     rows: &'a ShowAsAxis,
-    cols: &'a ShowAsAxis,
+    columns: &'a ShowAsAxis,
     value: F,
     runs: FxHashMap<RunKey, Run>,
     path: Vec<KeyPart>,
@@ -328,68 +328,72 @@ struct Along {
 }
 
 impl<'a, F: Fn(u32, u32) -> Value> ShowAsGrid<'a, F> {
-    /// The grid of `rows` and `cols`, reading aggregates from `value`.
-    pub(crate) fn new(rows: &'a ShowAsAxis, cols: &'a ShowAsAxis, value: F) -> Self {
+    /// The grid of `rows` and `columns`, reading aggregates from `value`.
+    pub(crate) fn new(rows: &'a ShowAsAxis, columns: &'a ShowAsAxis, value: F) -> Self {
         Self {
             rows,
-            cols,
+            columns,
             value,
             runs: FxHashMap::default(),
             path: Vec::new(),
         }
     }
 
-    /// The cell of the pair of `row` and `col` groups shown as `show`.
-    pub(crate) fn cell(&mut self, show: &ShowAs, row: u32, col: u32) -> Value {
-        let own = (self.value)(row, col);
+    /// The cell of the pair of `row` and `column` groups shown as `show`.
+    pub(crate) fn cell(&mut self, show: &ShowAs, row: u32, column: u32) -> Value {
+        let own = (self.value)(row, column);
         match show {
             ShowAs::Normal => own,
             ShowAs::PercentOfTotal => ratio(&own, &(self.value)(ROOT, ROOT)),
-            ShowAs::PercentOfColumn => ratio(&own, &(self.value)(ROOT, col)),
+            ShowAs::PercentOfColumn => ratio(&own, &(self.value)(ROOT, column)),
             ShowAs::PercentOfRow => ratio(&own, &(self.value)(row, ROOT)),
             ShowAs::PercentOfParentRow => {
                 let parent = match self.rows.parent(row) {
                     NO_GROUP => row,
                     parent => parent,
                 };
-                ratio(&own, &(self.value)(parent, col))
+                ratio(&own, &(self.value)(parent, column))
             }
             ShowAs::PercentOfParentColumn => {
-                let parent = match self.cols.parent(col) {
-                    NO_GROUP => col,
+                let parent = match self.columns.parent(column) {
+                    NO_GROUP => column,
                     parent => parent,
                 };
                 ratio(&own, &(self.value)(row, parent))
             }
-            ShowAs::Index => self.index(&own, row, col),
-            ShowAs::PercentOfParent(base) => self.with_base(*base, row, col, |grid, along| {
+            ShowAs::Index => self.index(&own, row, column),
+            ShowAs::PercentOfParent(base) => self.with_base(*base, row, column, |grid, along| {
                 let axis = grid.axis(along.base);
                 let item = axis.ancestor(along.group, along.base.level);
                 ratio(&own, &grid.value_along(along, item))
             }),
-            ShowAs::Percent(base) => self.compare_to_item(Comparison::Percent, base, row, col),
+            ShowAs::Percent(base) => self.compare_to_item(Comparison::Percent, base, row, column),
             ShowAs::Difference(base) => {
-                self.compare_to_item(Comparison::Difference, base, row, col)
+                self.compare_to_item(Comparison::Difference, base, row, column)
             }
             ShowAs::PercentDifference(base) => {
-                self.compare_to_item(Comparison::PercentDifference, base, row, col)
+                self.compare_to_item(Comparison::PercentDifference, base, row, column)
             }
-            ShowAs::RunningTotal(base) => self.from_run(RunView::Running, *base, row, col),
+            ShowAs::RunningTotal(base) => self.from_run(RunView::Running, *base, row, column),
             ShowAs::PercentOfRunningTotal(base) => {
-                self.from_run(RunView::PercentOfRunning, *base, row, col)
+                self.from_run(RunView::PercentOfRunning, *base, row, column)
             }
-            ShowAs::RankAscending(base) => self.from_run(RunView::RankAscending, *base, row, col),
-            ShowAs::RankDescending(base) => self.from_run(RunView::RankDescending, *base, row, col),
+            ShowAs::RankAscending(base) => {
+                self.from_run(RunView::RankAscending, *base, row, column)
+            }
+            ShowAs::RankDescending(base) => {
+                self.from_run(RunView::RankDescending, *base, row, column)
+            }
         }
     }
 
     /// ((cell) × (grand total)) / ((row total) × (column total)).
-    fn index(&self, own: &Value, row: u32, col: u32) -> Value {
+    fn index(&self, own: &Value, row: u32, column: u32) -> Value {
         let numbers = [
             own.clone(),
             (self.value)(ROOT, ROOT),
             (self.value)(row, ROOT),
-            (self.value)(ROOT, col),
+            (self.value)(ROOT, column),
         ];
         match numbers {
             [Value::Number(cell), Value::Number(grand), Value::Number(row_total), Value::Number(column_total)] =>
@@ -415,16 +419,16 @@ impl<'a, F: Fn(u32, u32) -> Value> ShowAsGrid<'a, F> {
         &mut self,
         base: Option<BaseLevel>,
         row: u32,
-        col: u32,
+        column: u32,
         compute: impl FnOnce(&mut Self, Along) -> Value,
     ) -> Value {
         let Some(level) = base else {
             return Value::Error(FormulaError::Na);
         };
         let (group, other) = if level.on_rows {
-            (row, col)
+            (row, column)
         } else {
-            (col, row)
+            (column, row)
         };
         if self.axis(level).depth(group) < level.level {
             return Value::Blank;
@@ -441,7 +445,7 @@ impl<'a, F: Fn(u32, u32) -> Value> ShowAsGrid<'a, F> {
         if base.on_rows {
             self.rows
         } else {
-            self.cols
+            self.columns
         }
     }
 
@@ -460,10 +464,10 @@ impl<'a, F: Fn(u32, u32) -> Value> ShowAsGrid<'a, F> {
         comparison: Comparison,
         base: &BaseRef,
         row: u32,
-        col: u32,
+        column: u32,
     ) -> Value {
-        let own = (self.value)(row, col);
-        self.with_base(base.base, row, col, |grid, along| {
+        let own = (self.value)(row, column);
+        self.with_base(base.base, row, column, |grid, along| {
             let Some(base_item) = grid.base_item(&base.item, along) else {
                 return Value::Error(FormulaError::Na);
             };
@@ -507,9 +511,9 @@ impl<'a, F: Fn(u32, u32) -> Value> ShowAsGrid<'a, F> {
 
     /// Running Total In, % Running Total In and the ranks, from the cell's
     /// run of sibling items.
-    fn from_run(&mut self, view: RunView, base: Option<BaseLevel>, row: u32, col: u32) -> Value {
-        let own = (self.value)(row, col);
-        self.with_base(base, row, col, |grid, along| {
+    fn from_run(&mut self, view: RunView, base: Option<BaseLevel>, row: u32, column: u32) -> Value {
+        let own = (self.value)(row, column);
+        self.with_base(base, row, column, |grid, along| {
             let axis = grid.axis(along.base);
             let anchor = axis.ancestor(along.group, along.base.level);
             let mut path = Vec::new();
@@ -658,7 +662,7 @@ mod tests {
     /// A pivot's axes and aggregates, written as nested items.
     struct Pivot {
         rows: ShowAsAxis,
-        cols: ShowAsAxis,
+        columns: ShowAsAxis,
         values: Aggregates,
         row_ids: Ids,
         col_ids: Ids,
@@ -695,12 +699,12 @@ mod tests {
         /// field's are.
         fn new(row_paths: &[Path], col_paths: &[Path], cells: &[Leaf]) -> Self {
             let (rows, row_ids) = axis(row_paths);
-            let (cols, col_ids) = axis(col_paths);
+            let (columns, col_ids) = axis(col_paths);
             let mut values = Aggregates::default();
-            for &(row, col, number) in cells {
+            for &(row, column, number) in cells {
                 for row_depth in 0..=row.len() {
-                    for col_depth in 0..=col.len() {
-                        let pair = (row_ids[&row[..row_depth]], col_ids[&col[..col_depth]]);
+                    for col_depth in 0..=column.len() {
+                        let pair = (row_ids[&row[..row_depth]], col_ids[&column[..col_depth]]);
                         let sum = match values.get(&pair) {
                             Some(Value::Number(sum)) => sum + number,
                             _ => number,
@@ -711,7 +715,7 @@ mod tests {
             }
             Self {
                 rows,
-                cols,
+                columns,
                 values,
                 row_ids,
                 col_ids,
@@ -719,15 +723,15 @@ mod tests {
         }
 
         fn show(&self, show: &ShowAs, cells: &[CellAt]) -> Vec<Value> {
-            let mut grid = ShowAsGrid::new(&self.rows, &self.cols, |row, col| {
+            let mut grid = ShowAsGrid::new(&self.rows, &self.columns, |row, column| {
                 self.values
-                    .get(&(row, col))
+                    .get(&(row, column))
                     .cloned()
                     .unwrap_or(Value::Blank)
             });
             cells
                 .iter()
-                .map(|(row, col)| grid.cell(show, self.row_ids[*row], self.col_ids[*col]))
+                .map(|(row, column)| grid.cell(show, self.row_ids[*row], self.col_ids[*column]))
                 .collect()
         }
     }

@@ -104,13 +104,13 @@ pub(super) fn reference_target(
     formula_sheet: u32,
     shift: (u32, u32),
 ) -> Option<CellRange> {
-    let cell = |sheet: u32, row: u32, col: u32, flags: RefFlags| {
-        let (placed_row, placed_col) = shifted_cell(shift, row, col, flags);
+    let cell = |sheet: u32, row: u32, column: u32, flags: RefFlags| {
+        let (placed_row, placed_col) = shifted_cell(shift, row, column, flags);
         CellRange::new(sheet, placed_row, placed_col, placed_row, placed_col)
     };
     Some(match ast {
-        Ast::Cell(row, col, flags) => cell(formula_sheet, *row, *col, *flags),
-        Ast::AbsCell(sheet, row, col, flags) => cell(sheet.handle, *row, *col, *flags),
+        Ast::Cell(row, column, flags) => cell(formula_sheet, *row, *column, *flags),
+        Ast::AbsCell(sheet, row, column, flags) => cell(sheet.handle, *row, *column, *flags),
         Ast::Range(r0, c0, r1, c1, flags) => {
             shifted_range(shift, formula_sheet, (*r0, *c0), (*r1, *c1), *flags)
         }

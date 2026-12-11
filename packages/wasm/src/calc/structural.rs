@@ -16,10 +16,10 @@ impl Axis {
         }
     }
 
-    const fn pick<'a>(self, row: &'a mut u32, col: &'a mut u32) -> &'a mut u32 {
+    const fn pick<'a>(self, row: &'a mut u32, column: &'a mut u32) -> &'a mut u32 {
         match self {
             Self::Row => row,
-            Self::Col => col,
+            Self::Col => column,
         }
     }
 }
@@ -177,9 +177,11 @@ pub(crate) fn move_refs(
 fn rewrite_axis(ast: &mut Ast, edit: AxisEdit) -> bool {
     let on_edited_sheet = edit.formula_sheet == edit.edited_sheet;
     let moved = match ast {
-        Ast::Cell(row, col, _) if on_edited_sheet => edit.move_index(edit.axis.pick(row, col)),
-        Ast::AbsCell(sheet, row, col, _) if sheet.handle == edit.edited_sheet => {
-            edit.move_index(edit.axis.pick(row, col))
+        Ast::Cell(row, column, _) if on_edited_sheet => {
+            edit.move_index(edit.axis.pick(row, column))
+        }
+        Ast::AbsCell(sheet, row, column, _) if sheet.handle == edit.edited_sheet => {
+            edit.move_index(edit.axis.pick(row, column))
         }
         Ast::Range(r0, c0, r1, c1, _) if on_edited_sheet => {
             edit.move_span(edit.axis.pick(r0, c0), edit.axis.pick(r1, c1))
@@ -189,7 +191,7 @@ fn rewrite_axis(ast: &mut Ast, edit: AxisEdit) -> bool {
         }
         Ast::Structured(reference) if reference.sheet == edit.edited_sheet => match edit.axis {
             Axis::Row => edit.move_span(&mut reference.row_start, &mut reference.row_end),
-            Axis::Col => edit.move_index(&mut reference.col),
+            Axis::Col => edit.move_index(&mut reference.column),
         },
         Ast::Num(_)
         | Ast::Str(_)

@@ -4639,6 +4639,7 @@ interface TableRelationship
     id: string;
     from: TableColumnRef;
     to: TableColumnRef;
+    active?: boolean;
   }
 
 interface Theme

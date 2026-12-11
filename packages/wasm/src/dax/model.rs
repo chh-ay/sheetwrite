@@ -36,7 +36,7 @@ pub(crate) struct ColumnId {
 pub(crate) struct ModelColumn {
     pub(crate) id: Box<str>,
     pub(crate) name: Box<str>,
-    col: u32,
+    column: u32,
 }
 
 /// One table of the model, over the data rows of a workbook table.
@@ -145,7 +145,7 @@ impl<'s> Model<'s> {
                         .map(|column| ModelColumn {
                             id: column.id.as_str().into(),
                             name: column.name.as_str().into(),
-                            col: column.col,
+                            column: column.column,
                         })
                         .collect(),
                 }
@@ -255,17 +255,17 @@ impl<'s> Model<'s> {
             strings: &self.store.strings,
             slots: &self.store.formula_slots,
             first_row: usize_from_u32(table.first_row),
-            col: usize_from_u32(self.column(column).col),
+            column: usize_from_u32(self.column(column).column),
             rows: table.rows,
         }
     }
 
-    /// Whether `table` has a blank row under `activation`: some active
-    /// relationship into it has a many-side key that matches no row.
-    pub(crate) fn has_blank_row(&self, table: TableIndex, activation: Activation) -> bool {
+    /// Whether `table` has a blank row: some relationship into it, active
+    /// or not, has a many-side key that matches no row. Excel's model adds
+    /// the row for an inactive relationship too.
+    pub(crate) fn has_blank_row(&self, table: TableIndex) -> bool {
         (0..self.relationships.len()).any(|relationship| {
             self.relationships[relationship].one.table == table
-                && self.is_active(activation, relationship)
                 && self.map(relationship).is_ok_and(|rows| {
                     rows.iter()
                         .any(|&row| matches!(row, NO_MATCH | BLANK_KEY | KEY_ERROR))
@@ -305,6 +305,50 @@ impl<'s> Model<'s> {
             *slot = Some(map.clone());
         }
         map
+    }
+
+    /// The relationship that joins columns `first` and `second`, in either
+    /// order, as `USERELATIONSHIP` names it.
+    pub(crate) fn relationship_between(&self, first: ColumnId, second: ColumnId) -> Option<usize> {
+        self.relationships.iter().position(|relationship| {
+            (relationship.many == first && relationship.one == second)
+                || (relationship.many == second && relationship.one == first)
+        })
+    }
+
+    /// The activation of `base` with `relationship` active, as
+    /// `USERELATIONSHIP` makes it: the relationships of the active route it
+    /// replaces between its two tables become inactive, so there is still
+    /// one active path between two tables.
+    pub(crate) fn activate(&self, base: Activation, relationship: usize) -> Activation {
+        let mut active: Vec<bool> = (0..self.relationships.len())
+            .map(|index| self.is_active(base, index))
+            .collect();
+        let ends = &self.relationships[relationship];
+        if let Some(replaced) = self.route(ends.many.table, ends.one.table, base) {
+            for index in replaced.steps.iter() {
+                active[*index] = false;
+            }
+        }
+        active[relationship] = true;
+        if active
+            .iter()
+            .zip(&self.relationships)
+            .all(|(now, model)| *now == model.active)
+        {
+            return Activation::MODEL;
+        }
+        let mut activations = self.activations.borrow_mut();
+        let position = activations
+            .iter()
+            .position(|known| *known.active == *active)
+            .unwrap_or_else(|| {
+                activations.push(ActiveRelationships {
+                    active: active.into(),
+                });
+                activations.len() - 1
+            });
+        Activation(u32_from_usize(position + 1))
     }
 
     /// The relationships active under `activation`, which
@@ -421,7 +465,7 @@ pub(crate) struct ColumnCells<'s> {
     /// The sheet row of data row 0.
     first_row: usize,
     /// The sheet column.
-    col: usize,
+    column: usize,
     /// The table's data rows; others read as BLANK.
     rows: u32,
 }
@@ -436,10 +480,10 @@ impl ColumnCells<'_> {
             return None;
         }
         let line = self.first_row + usize_from_u32(row);
-        if !self.sheet.cells.contains_cell(line, self.col) {
+        if !self.sheet.cells.contains_cell(line, self.column) {
             return None;
         }
-        match self.sheet.cells.loaded_source_at(line, self.col) {
+        match self.sheet.cells.loaded_source_at(line, self.column) {
             Some((KIND_NUMBER, payload)) => {
                 Some(payload_num(payload)).filter(|number| number.is_finite())
             }
@@ -456,7 +500,7 @@ impl ColumnCells<'_> {
             self.sheet,
             self.strings,
             self.first_row + usize_from_u32(row),
-            self.col,
+            self.column,
             self.slots,
         )
     }

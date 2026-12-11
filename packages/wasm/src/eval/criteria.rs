@@ -197,14 +197,14 @@ fn count_numbers_where(
 /// The sum range of SUMIF and AVERAGEIF. Excel reads as many rows and columns
 /// as the criteria range has, from the sum range's top-left cell, whatever
 /// size the sum range is written with; the sheet edge cuts it short.
-pub(crate) fn sum_range_extent(sum: CellRange, rows: u32, cols: u32) -> CellRange {
+pub(crate) fn sum_range_extent(sum: CellRange, rows: u32, columns: u32) -> CellRange {
     let row_end = sum
         .row_start
         .saturating_add(rows.saturating_sub(1))
         .min(SHEET_ROWS - 1);
     let col_end = sum
         .col_start
-        .saturating_add(cols.saturating_sub(1))
+        .saturating_add(columns.saturating_sub(1))
         .min(SHEET_COLS - 1);
     CellRange::new(sum.sheet, sum.row_start, sum.col_start, row_end, col_end)
 }
@@ -512,12 +512,12 @@ impl CellStore {
         let col_end = (range.col_end as usize).min(cells.n_cols().checked_sub(1)?);
 
         let mut count = 0;
-        for col in range.col_start as usize..=col_end {
-            let column = cells.dense_column(col)?;
+        for column in range.col_start as usize..=col_end {
+            let dense = cells.dense_column(column)?;
             let RawCells {
                 kinds: column_kinds,
                 payloads: numbers,
-            } = column.raw_slices();
+            } = dense.raw_slices();
             let kinds = column_kinds.get(row_start..=row_end)?;
             // A literal's raw kind is its kind, and a number's payload is its
             // `f64` bits. Formulas and blanks have other raw kinds.
@@ -779,21 +779,22 @@ impl CellStore {
         let value_range = match arguments.get(2) {
             Some(ast) => match range_from_ast(ast, self.name_scope(sheet)) {
                 Some(range) => {
-                    let (rows, cols) = match range_from_ast(&arguments[0], self.name_scope(sheet)) {
-                        Some(criteria) => (
-                            criteria.row_end - criteria.row_start + 1,
-                            criteria.col_end - criteria.col_start + 1,
-                        ),
-                        None => (criteria_range.rows as u32, criteria_range.cols as u32),
-                    };
-                    let sum_range = sum_range_extent(range, rows, cols);
+                    let (rows, columns) =
+                        match range_from_ast(&arguments[0], self.name_scope(sheet)) {
+                            Some(criteria) => (
+                                criteria.row_end - criteria.row_start + 1,
+                                criteria.col_end - criteria.col_start + 1,
+                            ),
+                            None => (criteria_range.rows as u32, criteria_range.columns as u32),
+                        };
+                    let sum_range = sum_range_extent(range, rows, columns);
                     self.eval_range_matrix(sum_range, pass, depth + 1)?
                 }
                 None => self.eval_matrix_arg(ast, sheet, pass, depth + 1)?,
             },
             None => EvalMatrix::new(
                 criteria_range.rows,
-                criteria_range.cols,
+                criteria_range.columns,
                 criteria_range.values.clone(),
             ),
         };

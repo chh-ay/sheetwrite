@@ -55,7 +55,7 @@ pub(super) fn write_formula(
     if let Some(target) = reference {
         out.u32(target.sheet);
         out.u32(target.row);
-        out.u32(target.col);
+        out.u32(target.column);
     }
 
     out.bool(entry.ast.is_some());
@@ -68,7 +68,7 @@ pub(super) fn write_formula(
     for key in &entry.reads.cells {
         out.u32(key.sheet);
         out.u32(key.row);
-        out.u32(key.col);
+        out.u32(key.column);
     }
 
     out.usize(entry.reads.ranges.len());
@@ -89,7 +89,7 @@ impl CellStore {
         input: &mut Reader<'_>,
         sheet: u32,
         row: u32,
-        col: u32,
+        column: u32,
     ) -> TransferResult<FormulaEntry> {
         let source = input.text()?;
         let sheets = self.sheet_names.len();
@@ -99,7 +99,7 @@ impl CellStore {
             let target = AbsCellKey {
                 sheet: sheet_handle(input, sheets)?,
                 row: input.u32()?,
-                col: input.u32()?,
+                column: input.u32()?,
             };
 
             Some(Ast::AbsCell(
@@ -107,7 +107,7 @@ impl CellStore {
                     handle: target.sheet,
                 },
                 target.row,
-                target.col,
+                target.column,
                 RefFlags::default(),
             ))
         } else {
@@ -120,7 +120,7 @@ impl CellStore {
             } else {
                 #[expect(clippy::map_err_ignore, reason = "the host needs only the failure")]
                 let (tree, features) = self
-                    .resolve_formula_ast(&source, sheet, row, col)
+                    .resolve_formula_ast(&source, sheet, row, column)
                     .map_err(|_| "invalid transferred formula".to_owned())?;
                 (Some(tree), features)
             }
@@ -137,7 +137,7 @@ impl CellStore {
                 Ok(AbsCellKey {
                     sheet: sheet_handle(input, sheets)?,
                     row: input.u32()?,
-                    col: input.u32()?,
+                    column: input.u32()?,
                 })
             })
             .collect::<TransferResult<Vec<_>>>()?;
@@ -154,7 +154,7 @@ impl CellStore {
             })
             .collect::<TransferResult<Vec<_>>>()?;
 
-        let mut entry = crate::eval::with_formula_origin((row, col), || {
+        let mut entry = crate::eval::with_formula_origin((row, column), || {
             FormulaEntry::transferred_source(
                 ast,
                 source,
@@ -264,7 +264,7 @@ impl CellStore {
                 table.columns.push(TableColumn {
                     id: input.text()?,
                     name: input.text()?,
-                    col: input.u32()?,
+                    column: input.u32()?,
                 });
             }
 
@@ -320,10 +320,10 @@ impl CellStore {
 
             for _ in 0..input.count()? {
                 let row = input.u32()?;
-                let col = input.u32()?;
-                let entry = store.read_transfer_formula(&mut input, sheet as u32, row, col)?;
+                let column = input.u32()?;
+                let entry = store.read_transfer_formula(&mut input, sheet as u32, row, column)?;
                 data.formulas
-                    .insert((row, col), entry, sheet, &mut store.formula_slots);
+                    .insert((row, column), entry, sheet, &mut store.formula_slots);
             }
 
             store.sheets.push(data);
@@ -395,7 +395,7 @@ impl CellStore {
             for column in &table.columns {
                 out.text(&column.id);
                 out.text(&column.name);
-                out.u32(column.col);
+                out.u32(column.column);
             }
         }
     }
@@ -446,9 +446,9 @@ impl CellStore {
         for (sheet, data) in self.sheets.iter().enumerate() {
             data.write_transfer(&mut out);
             out.usize(data.formulas.len());
-            for ((row, col), entry) in data.formulas.iter(&self.formula_slots) {
+            for ((row, column), entry) in data.formulas.iter(&self.formula_slots) {
                 out.u32(row);
-                out.u32(col);
+                out.u32(column);
                 write_formula(&mut out, entry, sheet as u32, &self.written_names());
             }
         }
