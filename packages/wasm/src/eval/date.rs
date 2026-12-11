@@ -80,7 +80,9 @@ fn civil_from_days(days: i64) -> YearMonthDay {
     YearMonthDay { year, month, day }
 }
 
-pub(super) fn date_serial(mut year: i64, month: i64, day: i64) -> Result<f64, FormulaError> {
+/// The serial of a date, as `DATE` builds it: a month or day out of range
+/// rolls into the next; `#NUM!` outside the years 0–9999.
+pub(crate) fn date_serial(mut year: i64, month: i64, day: i64) -> Result<f64, FormulaError> {
     if (0..=1899).contains(&year) {
         year += 1900;
     }
@@ -110,7 +112,8 @@ pub(super) fn date_serial(mut year: i64, month: i64, day: i64) -> Result<f64, Fo
     Ok(serial as f64)
 }
 
-pub(super) fn date_parts(serial: f64) -> Option<YearMonthDay> {
+/// The year, month and day of a serial; `None` outside Excel's dates.
+pub(crate) fn date_parts(serial: f64) -> Option<YearMonthDay> {
     if !serial.is_finite() {
         return None;
     }

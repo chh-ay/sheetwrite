@@ -329,7 +329,7 @@ impl KeyIndex {
         let mut base = 0;
         let mut length = keys.len();
         while length > 1 {
-            let half = length / 2;
+            let half = length.div_euclid(2);
             if keys[base + half] <= number {
                 base += half;
             }
@@ -341,7 +341,7 @@ impl KeyIndex {
     fn search_text(&self, key: &[u8]) -> Option<usize> {
         let (mut low, mut high) = (0, self.text_ends.len());
         while low < high {
-            let middle = low + (high - low) / 2;
+            let middle = low + (high - low).div_euclid(2);
             match self.text_key(middle).cmp(key) {
                 Ordering::Less => low = middle + 1,
                 Ordering::Greater => high = middle,
@@ -395,7 +395,7 @@ fn sorted_entries(count: usize, compare: &dyn Fn(u32, u32) -> Ordering) -> Vec<u
     let mut order: Vec<u32> = (0..count as u32).collect();
     let less = |left: u32, right: u32| compare(left, right).then(left.cmp(&right)).is_lt();
 
-    for start in (0..count / 2).rev() {
+    for start in (0..count.div_euclid(2)).rev() {
         sift_down(&mut order, start, count, &less);
     }
 

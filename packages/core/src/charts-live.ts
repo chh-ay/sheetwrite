@@ -682,6 +682,8 @@ function classify_patch(patch: DocumentOp, context: PatchContext): void {
     case "removeRelationship":
     case "setMeasure":
     case "removeMeasure":
+    case "setDateTable":
+    case "removeDateTable":
       // A model change can change pivot output read by a chart.
       context.valuesChanged = true;
       return;

@@ -303,8 +303,8 @@ impl Reader<'_> {
         // Runs of zeros take no stream bytes, so the declared length cannot be
         // checked against the input. A length that memory cannot hold is an
         // error, not an allocation abort.
-        let mut values =
-            zeroed_vec::<T>(length / width).ok_or("transfer array exceeds available memory")?;
+        let mut values = zeroed_vec::<T>(length.div_euclid(width))
+            .ok_or("transfer array exceeds available memory")?;
         let pointer = values.as_mut_ptr().cast::<u8>();
         #[expect(
             unsafe_code,

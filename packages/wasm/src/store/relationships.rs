@@ -36,11 +36,18 @@ pub(crate) struct ColumnRef {
     pub(crate) column: String,
 }
 
+/// The `to.table` of a date column's record. A table ID is never a lone
+/// control character; twin of `DATE_COLUMN_RECORD` in
+/// `packages/core/src/store/data-engine.ts`.
+pub(crate) const DATE_COLUMN: &str = "\u{1}";
+
 /// One relationship: `from` is the many side, `to` the one side.
 ///
-/// A record whose `to.table` is empty is a measure of the data model,
-/// sent in the same payload: `from.table` is its home table, `from.column`
-/// its formula and `to.column` its name.
+/// The same payload carries the data model's measures and date columns. A
+/// record whose `to.table` is empty is a measure: `from.table` is its home
+/// table, `from.column` its formula and `to.column` its name. One whose
+/// `to.table` is [`DATE_COLUMN`] names in `from` a date table's date
+/// column, whose filters replace every filter on its table.
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct Relationship {
     pub(crate) id: String,
@@ -53,6 +60,16 @@ pub(crate) struct Relationship {
 impl Relationship {
     pub(crate) const fn is_measure(&self) -> bool {
         self.to.table.is_empty()
+    }
+
+    pub(crate) fn is_date_column(&self) -> bool {
+        self.to.table == DATE_COLUMN
+    }
+
+    /// Whether the record joins two table columns: neither a measure nor a
+    /// date column.
+    pub(crate) fn is_link(&self) -> bool {
+        !self.is_measure() && !self.is_date_column()
     }
 }
 
@@ -106,23 +123,24 @@ impl KeyColumn {
 
 #[wasm_bindgen]
 impl CellStore {
-    /// Replaces every relationship and measure with the packed definitions:
-    /// five strings each, `[id, fromTable, fromColumn, toTable, toColumn]`,
-    /// by stable table and column IDs, or `[id, homeTable, formula, "",
-    /// name]` for a measure. `inactive` lists the record indices of the
-    /// inactive relationships, which filters follow only where a measure's
-    /// `USERELATIONSHIP` turns them on. Returns `false`, changing nothing,
-    /// for a malformed payload.
+    /// Replaces every relationship, measure and date column with the packed
+    /// definitions: five strings each, `[id, fromTable, fromColumn, toTable,
+    /// toColumn]`, by stable table and column IDs, `[id, homeTable,
+    /// formula, "", name]` for a measure, or `[id, table, column, "\u{1}",
+    /// ""]` for the date column of a date table. `inactive` lists the record
+    /// indices of the inactive relationships, which filters follow only
+    /// where a measure's `USERELATIONSHIP` turns them on. Returns `false`,
+    /// changing nothing, for a malformed payload.
     #[wasm_bindgen(js_name = setRelationships)]
     pub fn set_relationships(&mut self, strings: Vec<String>, inactive: Vec<u32>) -> bool {
         if !strings.len().is_multiple_of(RELATIONSHIP_STRIDE)
-            || strings.len() / RELATIONSHIP_STRIDE > MAX_RELATIONSHIPS
+            || strings.len().div_euclid(RELATIONSHIP_STRIDE) > MAX_RELATIONSHIPS
         {
             return false;
         }
 
         let mut parts = strings.into_iter();
-        let mut relationships = Vec::with_capacity(parts.len() / RELATIONSHIP_STRIDE);
+        let mut relationships = Vec::with_capacity(parts.len().div_euclid(RELATIONSHIP_STRIDE));
         while let (Some(id), Some(from_table), Some(from_column), Some(to_table), Some(to_column)) = (
             parts.next(),
             parts.next(),
@@ -194,7 +212,7 @@ impl CellStore {
         let Some(relationship) = self.relationships.as_deref().and_then(|relationships| {
             relationships
                 .iter()
-                .find(|candidate| !candidate.is_measure() && candidate.id == id)
+                .find(|candidate| candidate.is_link() && candidate.id == id)
         }) else {
             return Vec::new();
         };

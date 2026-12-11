@@ -39,10 +39,16 @@ import {
   withoutDashboardItem,
 } from "../dashboard.js";
 import {
+  dataModelHasMembers,
+  findDateTable,
+  findTable,
   findMeasure,
   findRelationship,
+  validateDateTableAdmission,
   validateMeasureAdmission,
+  withDateTable,
   withMeasure,
+  withoutDateTable,
   withoutMeasure,
   cloneRelationships,
   validateRelationshipAdmission,
@@ -85,6 +91,7 @@ import {
   sanitizeCellHyperlink,
 } from "../hyperlink.js";
 import { formulaNameKey } from "../name-key.js";
+import { numberFormatDateKind } from "../number-format-kind.js";
 import { movedCellBounds, patchSheetId, pivotWrittenRange } from "../operation-facts.js";
 import { packedCellValue, packedSources } from "../packed-cell.js";
 import {
@@ -164,7 +171,12 @@ import type {
 } from "../types/cell.js";
 import type { ChartDefinition } from "../types/chart.js";
 import type { CellAddress, MergeRange, Range, SheetId } from "../types/coordinates.js";
-import type { DataModel, RelationshipStatus, TableRelationship } from "../types/data-model.js";
+import type {
+  DataModel,
+  RelationshipStatus,
+  TableColumnRef,
+  TableRelationship,
+} from "../types/data-model.js";
 import type {
   AggregateOp,
   ColumnarData,
@@ -340,6 +352,26 @@ const RELATIONSHIP_STATUS = {
   manySideType: 4,
   duplicateKey: 5,
 } as const;
+
+/**
+ * The one-side table of a date column's record in `setRelationships`; twin
+ * of `DATE_COLUMN` in `store/relationships.rs`.
+ */
+const DATE_COLUMN_RECORD = "\u0001";
+
+/** `columns` as one `table\u0000column` line each, to compare two lists. */
+function date_key_lines(columns: readonly TableColumnRef[]): string {
+  return columns.map((column) => `${column.table}\u0000${column.column}`).join("\n");
+}
+
+/**
+ * Whether a table column can be a date table's date column, as Excel's Mark
+ * as Date Table checks: `ok`; `notDates` when a value is not a number shown
+ * with a date format; `blanks` when a row is blank; `repeats` when a date
+ * repeats; `unavailable` for a missing column, or before every cell of its
+ * sheet has loaded.
+ */
+export type DateColumnStatus = "ok" | "notDates" | "blanks" | "repeats" | "unavailable";
 
 function relationship_status_of(record: Uint32Array): RelationshipStatus {
   const [code, first = 0, second = 0, unmatched = 0] = record;
@@ -758,6 +790,12 @@ export class StoreDataEngine {
   /** Sheets whose pivots must be sent to the engine before the mutation commits. */
   private readonly pivot_sheets_dirty = new Set<SheetId>();
   /**
+   * The relationship keys of dates last sent to the engine as date columns,
+   * as `table\u0000column` lines, so a format edit resends the model only
+   * when it changes them.
+   */
+  private sent_date_keys = "";
+  /**
    * The definitions the engine computes for a sheet's pivots, when they
    * differ from the saved ones. The dashboard chunk sets it to add slicer
    * filters, so first paint carries only this slot.
@@ -951,12 +989,9 @@ export class StoreDataEngine {
         }
       }
 
-      // A new engine holds no relationships or measures.
+      // A new engine holds no relationships, measures or date tables.
       const model = workbook.dataModel;
-      if (
-        ((model?.relationships?.length ?? 0) > 0 || (model?.measures?.length ?? 0) > 0) &&
-        !this.sync_relationships(model)
-      ) {
+      if (dataModelHasMembers(model) && !this.sync_relationships(model)) {
         throw store_failure(
           "invalid-snapshot",
           errorMessage("store-data-model-invalid", "invalid data model"),
@@ -1307,18 +1342,21 @@ export class StoreDataEngine {
   }
 
   /**
-   * Sends every relationship and measure of `model` to the engine. A measure
-   * travels as a relationship record with an empty one-side table:
-   * `[id, homeTable, formula, "", name]`. The indices of the inactive
-   * relationships travel beside the records. Returns false when the engine
-   * refuses them. Until the pivot family loads, the model waits in the
-   * workbook and its arrival sends it (`send_waiting_pivots`). Measures
-   * also need the DAX family, which their model pivots wait for.
+   * Sends every relationship, measure and date column of `model` to the
+   * engine. A measure travels as a relationship record with an empty
+   * one-side table: `[id, homeTable, formula, "", name]`. A date column, of
+   * a marked date table or a relationship key of dates (see
+   * `date_key_columns`), travels as `[table, table, column, "\u0001", ""]`.
+   * The indices of the inactive relationships travel beside the records.
+   * Returns false when the engine refuses them. Until the pivot family
+   * loads, the model waits in the workbook and its arrival sends it
+   * (`send_waiting_pivots`). Measures also need the DAX family, which their
+   * model pivots wait for.
    */
   private sync_relationships(model: DataModel | undefined, wasm: CellStore = this.wasm): boolean {
     if (model?.measures?.length && !isEngineFamilyLoaded("dax")) requestEngineFamily("dax");
     if (!isEngineFamilyLoaded("pivot")) {
-      if (model?.relationships.length || model?.measures?.length) requestEngineFamily("pivot");
+      if (dataModelHasMembers(model)) requestEngineFamily("pivot");
       return true;
     }
     const relationships = model?.relationships ?? [];
@@ -1335,7 +1373,83 @@ export class StoreDataEngine {
     for (const measure of model?.measures ?? []) {
       strings.push(measure.id, measure.table, measure.formula, "", measure.name);
     }
-    return wasm.setRelationships(strings, new Uint32Array(inactive));
+    const date_keys = this.date_key_columns(relationships);
+    for (const column of [...(model?.dateTables ?? []), ...date_keys]) {
+      strings.push(column.table, column.table, column.column, DATE_COLUMN_RECORD, "");
+    }
+    if (!wasm.setRelationships(strings, new Uint32Array(inactive))) return false;
+    this.sent_date_keys = date_key_lines(date_keys);
+    return true;
+  }
+
+  /**
+   * The one-side key columns that Excel's model types as dates (see
+   * `dateColumnStatus`). Excel treats a relationship on such a key as
+   * marking its table a date table.
+   */
+  private date_key_columns(relationships: readonly TableRelationship[]): TableColumnRef[] {
+    return relationships
+      .filter((relationship) => {
+        const status = this.dateColumnStatus(relationship.to);
+        return status !== "notDates" && status !== "unavailable";
+      })
+      .map((relationship) => relationship.to);
+  }
+
+  /**
+   * Whether the data rows of `ref` can be a date table's date column, as
+   * Excel's Mark as Date Table checks: `notDates` unless every value is a
+   * number shown with a date format (its first cell's own or its sheet
+   * column's), the way the XLSX export types a model column; otherwise
+   * `blanks` or `repeats` when a row is blank or a date repeats.
+   * `unavailable` for a missing table or column, or a sheet that has not
+   * loaded every cell.
+   */
+  dateColumnStatus(ref: TableColumnRef): DateColumnStatus {
+    const table = findTable(this.workbook.sheets, ref.table);
+    const index = table?.columns.findIndex((column) => column.id === ref.column);
+    if (!table || index === undefined || index < 0) return "unavailable";
+    const sheet = table.range.sheet;
+    if (this.queryCapability(sheet).status !== "complete") return "unavailable";
+    const column_index = table.range.start.col + index;
+    const rows = {
+      start: table.range.start.row + (table.headerRow ? 1 : 0),
+      end: table.range.end.row + (table.totalsRow ? 0 : 1),
+    };
+    const { values, styles, counts } = this.view.distinctValues(
+      sheet,
+      column_index,
+      0,
+      rows,
+      undefined,
+      true,
+    );
+    const sheet_column = this.sheets.sheetMeta(sheet).columns[column_index];
+    const dated = values.every((value, position) => {
+      if (value === null) return true;
+      if (typeof value !== "number") return false;
+      const format =
+        this.styles.get(styles[position] ?? 0).numberFormat ?? sheet_column?.numberFormat;
+      return numberFormatDateKind(format) === "date" || sheet_column?.type === "date";
+    });
+    if (!dated || values.every((value) => value === null)) return "notDates";
+    if (values.includes(null)) return "blanks";
+    return counts.some((count) => count > 1) ? "repeats" : "ok";
+  }
+
+  /**
+   * Resends the model when a format edit over `range` changes which
+   * relationship keys hold dates.
+   */
+  private refresh_date_keys(range: Range): void {
+    const relationships = this.workbook.dataModel?.relationships ?? [];
+    const touched = relationships.some((relationship) => {
+      const table = findTable(this.workbook.sheets, relationship.to.table);
+      return table !== undefined && rangesIntersect(table.range, range);
+    });
+    if (!touched) return;
+    if (date_key_lines(this.date_key_columns(relationships)) === this.sent_date_keys) return;
+    this.sync_relationships(this.workbook.dataModel);
   }
 
   /**
@@ -1359,7 +1473,7 @@ export class StoreDataEngine {
       changed ||= formula !== measure.formula;
       return { ...measure, formula };
     });
-    return changed ? { relationships: cloneRelationships(model), measures } : model;
+    return changed ? { ...model, relationships: cloneRelationships(model), measures } : model;
   }
 
   private sync_table(table: WorkbookTable): boolean {
@@ -2509,7 +2623,7 @@ export class StoreDataEngine {
 
   private send_waiting_pivots(): void {
     const model = this.workbook.dataModel;
-    const has_model = (model?.relationships.length ?? 0) > 0 || (model?.measures?.length ?? 0) > 0;
+    const has_model = dataModelHasMembers(model);
     if (!has_model && !this.workbook.sheets.some((sheet) => sheet.pivots?.length)) return;
 
     this.wasm.beginMutation();
@@ -3848,7 +3962,7 @@ export class StoreDataEngine {
         }
 
         this.note_range_mutation_ffi(Math.max(old_ids.length, new_ids.length));
-        return this.wasm.remapRangeStyles(
+        const remapped = this.wasm.remapRangeStyles(
           this.sheets.handleOf(bounds.sheet),
           bounds.start.row,
           bounds.start.col,
@@ -3857,6 +3971,8 @@ export class StoreDataEngine {
           old_ids,
           new_ids,
         );
+        if (remapped) this.refresh_date_keys(bounds);
+        return remapped;
       }
 
       case "clearRange": {
@@ -4052,6 +4168,13 @@ export class StoreDataEngine {
         }
 
         meta.columns[patch.col] = next;
+        if (next.numberFormat !== column.numberFormat || next.type !== column.type) {
+          this.refresh_date_keys({
+            sheet: patch.sheet,
+            start: { row: 0, col: patch.col },
+            end: { row: Math.max(meta.rowCount - 1, 0), col: patch.col },
+          });
+        }
         return true;
       }
 
@@ -4644,6 +4767,24 @@ export class StoreDataEngine {
                 ["", previous?.name ?? "", patch.measure.name],
               ])
             : withoutMeasure(current, patch.id);
+        if (!this.sync_relationships(model)) return false;
+        this.workbook.dataModel = model;
+        return true;
+      }
+
+      case "setDateTable": {
+        const issues: DocumentValidationError[] = [];
+        validateDateTableAdmission(patch.dateTable, this.workbook.sheets, issues);
+        if (issues.length > 0) return false;
+        const model = withDateTable(this.workbook.dataModel, patch.dateTable);
+        if (!this.sync_relationships(model)) return false;
+        this.workbook.dataModel = model;
+        return true;
+      }
+
+      case "removeDateTable": {
+        if (!findDateTable(this.workbook.dataModel, patch.table)) return false;
+        const model = withoutDateTable(this.workbook.dataModel, patch.table);
         if (!this.sync_relationships(model)) return false;
         this.workbook.dataModel = model;
         return true;

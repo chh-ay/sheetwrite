@@ -20,6 +20,8 @@ type WorkbookOp = Extract<
       | "removeRelationship"
       | "setMeasure"
       | "removeMeasure"
+      | "setDateTable"
+      | "removeDateTable"
       | "setQuery"
       | "removeQuery";
   }
@@ -51,6 +53,8 @@ export function patchSheetId(patch: DocumentOp): SheetId | null {
     case "removeRelationship":
     case "setMeasure":
     case "removeMeasure":
+    case "setDateTable":
+    case "removeDateTable":
     case "setQuery":
     case "removeQuery":
       return null;

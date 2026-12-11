@@ -1056,8 +1056,8 @@ const SHIP_RELATIONSHIPS: TableRelationship[] = [
   },
 ];
 
-/** The pivot's label rows: its header, the two weeks, the blank week and the grand total. */
-const SHIP_PIVOT_ROWS = 4;
+/** The pivot's label rows: its header, the two weeks and the grand total. */
+const SHIP_PIVOT_ROWS = 3;
 
 /**
  * Check dax-userelationship: a measure that turns on an inactive relationship
@@ -1133,6 +1133,172 @@ function dax_userelationship_check(): BuiltCheck {
     info: {
       sheet: sheet.name,
       check: "USERELATIONSHIP against Excel's data model",
+      issues: "#1446",
+      seconds: 240,
+    },
+    sheet,
+  };
+}
+
+const MILLISECONDS_PER_DAY = 86_400_000;
+/** Day 0 of the worksheet date system. */
+const SERIAL_ORIGIN = Date.UTC(1899, 11, 30);
+
+/** The worksheet serial of a date. */
+function date_serial(year: number, month: number, day: number): number {
+  return Math.round((Date.UTC(year, month - 1, day) - SERIAL_ORIGIN) / MILLISECONDS_PER_DAY);
+}
+
+/** Sales for the time-intelligence check: year, month, day and amount. */
+const TIME_SALES: readonly (readonly [number, number, number, number])[] = [
+  [2025, 1, 5, 10],
+  [2025, 1, 20, 5],
+  [2025, 2, 3, 7],
+  [2025, 3, 31, 2],
+  [2025, 4, 1, 9],
+  [2025, 7, 15, 4],
+  [2025, 12, 31, 1],
+  [2026, 1, 5, 20],
+  [2026, 2, 10, 3],
+  [2026, 3, 1, 6],
+  [2026, 7, 1, 8],
+];
+const TIME_FIRST_DAY = date_serial(2025, 1, 1);
+const TIME_LAST_DAY = date_serial(2026, 12, 31);
+/** The dates table sits right of Excel's PivotTable at Q9, clear of both pivots. */
+const TIME_DATES_COL = 23;
+/** Sheetwrite's pivot sits below the eleven sales. */
+const TIME_PIVOT_ROW = INPUT_ROW + TIME_SALES.length + 3;
+/** The pivot's label rows: its header, the two years and the grand total. */
+const TIME_PIVOT_ROWS = 3;
+
+/** The time-intelligence check's measures; Excel's values are in its steps file. */
+const TIME_MEASURES = [
+  { id: "time-sales", name: "DAX Sales", formula: "=SUM(Sales1446t[Amount])" },
+  { id: "time-ytd", name: "DAX YTD", formula: "=TOTALYTD([DAX Sales], Dates1446t[Date])" },
+  {
+    id: "time-last-year",
+    name: "DAX LY",
+    formula: "=CALCULATE([DAX Sales], SAMEPERIODLASTYEAR(Dates1446t[Date]))",
+  },
+  {
+    id: "time-fiscal-ytd",
+    name: "DAX Fiscal YTD",
+    formula: '=TOTALYTD([DAX Sales], Dates1446t[Date], "6/30")',
+  },
+  {
+    id: "time-month-ago",
+    name: "DAX Month Ago",
+    formula: "=CALCULATE([DAX Sales], DATEADD(Dates1446t[Date], -1, MONTH))",
+  },
+].map((measure) => ({ ...measure, table: "sales1446t" }));
+
+/** The time-intelligence check's relationship: sales by date to every day of 2025 and 2026. */
+const TIME_RELATIONSHIPS: TableRelationship[] = [
+  {
+    id: "sales1446t-date",
+    from: { table: "sales1446t", column: "date" },
+    to: { table: "dates1446t", column: "date" },
+  },
+];
+
+/**
+ * Check dax-time-intelligence: time-intelligence measures over a table of
+ * dates, in a Sheetwrite model pivot by year, against Excel's data model, as
+ * `dax-measures` compares its measures.
+ */
+function dax_time_intelligence_check(): BuiltCheck {
+  const sheet = new CheckSheet("c1446t", "dax-time-intelligence");
+  const date_style = { numberFormat: DATE_FORMAT };
+  sheet.grid(INPUT_ROW, 0, [["Date", "Amount"]]);
+  TIME_SALES.forEach(([year, month, day, amount], index) => {
+    sheet.put(INPUT_ROW + 1 + index, 0, date_serial(year, month, day), date_style);
+    sheet.put(INPUT_ROW + 1 + index, 1, amount);
+  });
+  sheet.grid(INPUT_ROW, TIME_DATES_COL, [["Date", "Year"]]);
+  for (let day = TIME_FIRST_DAY; day <= TIME_LAST_DAY; day++) {
+    const row = INPUT_ROW + 1 + day - TIME_FIRST_DAY;
+    sheet.put(row, TIME_DATES_COL, day, date_style);
+    sheet.put(
+      row,
+      TIME_DATES_COL + 1,
+      new Date(SERIAL_ORIGIN + day * MILLISECONDS_PER_DAY).getUTCFullYear(),
+    );
+  }
+  sheet.grid(INPUT_ROW, DAX_MEASURES_COL, [
+    ["Measure", "Formula"],
+    ...TIME_MEASURES.map((measure) => [measure.name, measure.formula.slice(1)]),
+  ]);
+  sheet.tables = [
+    {
+      id: "sales1446t",
+      name: "Sales1446t",
+      range: range(sheet.id, INPUT_ROW, 0, INPUT_ROW + TIME_SALES.length, 1),
+      columns: [
+        { id: "date", name: "Date" },
+        { id: "amount", name: "Amount" },
+      ],
+      headerRow: true,
+      totalsRow: false,
+    },
+    {
+      id: "dates1446t",
+      name: "Dates1446t",
+      range: range(
+        sheet.id,
+        INPUT_ROW,
+        TIME_DATES_COL,
+        INPUT_ROW + 1 + TIME_LAST_DAY - TIME_FIRST_DAY,
+        TIME_DATES_COL + 1,
+      ),
+      columns: [
+        { id: "date", name: "Date" },
+        { id: "year", name: "Year" },
+      ],
+      headerRow: true,
+      totalsRow: false,
+    },
+  ];
+  sheet.pivots = [
+    {
+      id: "time-by-year",
+      name: "Time intelligence by year",
+      source: { model: { table: "sales1446t", fields: [{ table: "dates1446t", column: "year" }] } },
+      anchor: { row: TIME_PIVOT_ROW, col: 0 },
+      rows: [0],
+      columns: [],
+      values: TIME_MEASURES.map((measure) => ({ measure: measure.id })),
+    },
+  ];
+  sheet.results(
+    INPUT_ROW,
+    DAX_RESULTS_COL,
+    model_result_rows({
+      measures: TIME_MEASURES,
+      pivotRow: TIME_PIVOT_ROW,
+      pivotRows: TIME_PIVOT_ROWS,
+      field: "[Dates1446t].[Year]",
+      items: [
+        ["2025", 2025],
+        ["2026", 2026],
+        [null, "Grand Total"],
+      ],
+    }),
+  );
+  sheet.intro(
+    "dax-time-intelligence (#1446): time intelligence against Excel's data model",
+    `Excel for Windows only; on a Mac, skip it. Sheetwrite's pivot at A${TIME_PIVOT_ROW + 1} is written as plain values; the steps build the same model in Excel, so the Excel column shows Excel's own values.`,
+    [
+      "Select Data › Relationships › New. Table: Sales1446t, Column: Date. Related Table: Dates1446t, Related Column: Date. Select OK, then Close.",
+      "Select Insert › PivotTable › From Data Model. Choose Existing Worksheet, location dax-time-intelligence!$Q$9, then OK.",
+      "In PivotTable Fields, right-click Sales1446t › Add Measure for each measure in I10:J14, in order: its name, and its formula after the =.",
+      "Tick Dates1446t › Year, which goes to Rows, and the five measures, which go to Values. Every Same cell should be TRUE.",
+    ],
+  );
+  return {
+    info: {
+      sheet: sheet.name,
+      check: "Time intelligence against Excel's data model",
       issues: "#1446",
       seconds: 240,
     },
@@ -2298,6 +2464,7 @@ async function layout(sheetwrite: Sheetwrite, after_steps: boolean): Promise<Lay
     measures_model_check(),
     dax_measures_check(),
     dax_userelationship_check(),
+    dax_time_intelligence_check(),
     dax_model_axis_check(),
     dashboard_check(),
     chart_levels_check(after_steps),
@@ -2454,9 +2621,16 @@ function workbook_snapshot(built: Layout, start: CheckSheet): WorkbookSnapshot {
             to: { table: "customers1446", column: "id" },
           },
           ...SHIP_RELATIONSHIPS,
+          ...TIME_RELATIONSHIPS,
           ...AXIS_RELATIONSHIPS,
         ],
-        measures: [...MEASURES, ...DAX_MEASURES, ...SHIP_MEASURES, ...AXIS_MEASURES],
+        measures: [
+          ...MEASURES,
+          ...DAX_MEASURES,
+          ...SHIP_MEASURES,
+          ...TIME_MEASURES,
+          ...AXIS_MEASURES,
+        ],
       },
       queries: [built.query],
       namedRanges: [LAMBDA_SUBTOTAL_NAME],

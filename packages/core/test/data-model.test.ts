@@ -230,6 +230,43 @@ describe("saved measures", () => {
   });
 });
 
+describe("date tables", () => {
+  it("keeps a mark through measure edits, snapshots, undo and redo, and refuses a missing column", () => {
+    const grid = mount_grid();
+    const apply = (operation: unknown) =>
+      grid.applyTransaction({ patches: [operation as DocumentOp] }).status;
+    const date_table = { table: "customers", column: "id" };
+
+    expect(apply({ op: "setDateTable", dateTable: { table: "customers", column: "gone" } })).toBe(
+      "noop",
+    );
+    expect(apply({ op: "setDateTable", dateTable: date_table })).toBe("applied");
+    expect(apply({ op: "setMeasure", measure: revenue_measure })).toBe("applied");
+    expect(apply({ op: "removeMeasure", id: revenue_measure.id })).toBe("applied");
+    expect(grid.store.getWorkbook().dataModel).toEqual({
+      relationships: [],
+      dateTables: [date_table],
+    });
+
+    const exported = grid.store.exportSnapshot?.();
+    if (!exported) throw new Error("snapshot export is required");
+    expect(validateWorkbookSnapshot(exported).ok).toBe(true);
+    const restored = SheetwriteStore.fromSnapshot(exported);
+    try {
+      expect(restored.getWorkbook().dataModel).toEqual(grid.store.getWorkbook().dataModel);
+    } finally {
+      restored.dispose();
+    }
+
+    expect(apply({ op: "removeDateTable", table: "customers" })).toBe("applied");
+    expect(grid.store.getWorkbook().dataModel).toBeUndefined();
+    grid.undo();
+    expect(grid.store.getWorkbook().dataModel?.dateTables).toEqual([date_table]);
+    grid.redo();
+    expect(grid.store.getWorkbook().dataModel).toBeUndefined();
+  });
+});
+
 describe("relationship shape", () => {
   it("refuses saved models with a cycle, a repeated table pair or a self link", () => {
     const cycle: TableRelationship = {

@@ -76,6 +76,9 @@ pub(crate) struct Model<'s> {
     /// is entry `n - 1`.
     activations: RefCell<Vec<ActiveRelationships>>,
     routes: RefCell<RouteCache>,
+    /// The date columns of date tables: a filter on one replaces every
+    /// filter on its table.
+    date_columns: Vec<ColumnId>,
 }
 
 /// The routes a pass has looked up, `None` for an unreachable table.
@@ -124,7 +127,8 @@ struct RouteKey {
 
 impl<'s> Model<'s> {
     /// The model of `store`'s tables and its relationships whose tables and
-    /// columns exist. Measures among `relationships` are skipped.
+    /// columns exist, and the date columns among `relationships`. Measures
+    /// among them are skipped.
     pub(crate) fn build(store: &'s CellStore, relationships: &[Relationship]) -> Self {
         let tables: Vec<ModelTable> = store
             .bindings
@@ -158,8 +162,18 @@ impl<'s> Model<'s> {
             maps: RefCell::new(Vec::new()),
             activations: RefCell::new(Vec::new()),
             routes: RefCell::new(RouteCache::default()),
+            date_columns: Vec::new(),
         };
-        for relationship in relationships.iter().filter(|record| !record.is_measure()) {
+        for relationship in relationships {
+            if relationship.is_date_column() {
+                model
+                    .date_columns
+                    .extend(model.column_by_ref(&relationship.from));
+                continue;
+            }
+            if relationship.is_measure() {
+                continue;
+            }
             if let (Some(many), Some(one)) = (
                 model.column_by_ref(&relationship.from),
                 model.column_by_ref(&relationship.to),
@@ -239,6 +253,12 @@ impl<'s> Model<'s> {
             table,
             column: u32_from_usize(column),
         })
+    }
+
+    /// Whether `column` is a date table's date column: the one a marked
+    /// date table names, or a relationship's one-side key of date type.
+    pub(crate) fn is_date_column(&self, column: ColumnId) -> bool {
+        self.date_columns.contains(&column)
     }
 
     /// The value of data row `row` of `column`; BLANK for the blank row and

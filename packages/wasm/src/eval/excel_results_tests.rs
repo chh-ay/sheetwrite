@@ -73,7 +73,7 @@ fn assert_spills(cases: &[SpillCase<'_>]) {
             store.set_formula(report, 0, 0, formula, 0);
             store.commit_sources();
             let actual: Vec<String> = (0..expected.len())
-                .map(|index| shown(&store, report, index / columns, index % columns))
+                .map(|index| shown(&store, report, index.div_euclid(columns), index % columns))
                 .collect();
             (actual != expected)
                 .then(|| format!("{formula}: expected {expected:?}, got {actual:?}"))

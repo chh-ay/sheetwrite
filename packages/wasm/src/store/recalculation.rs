@@ -158,7 +158,7 @@ impl CellStore {
             .as_deref()
             .filter(|changes| !changes.overflow)
             .map_or(-1, |changes| {
-                i32::try_from(changes.rects.len() / RECT_WIDTH).unwrap_or(i32::MAX)
+                i32::try_from(changes.rects.len().div_euclid(RECT_WIDTH)).unwrap_or(i32::MAX)
             })
     }
 

@@ -44,6 +44,7 @@ import { Route as TestGridMemoryRouteImport } from './routes/test.grid-memory'
 import { Route as TestIslandsRouteImport } from './routes/test.islands'
 import { Route as TestModelAxisRouteImport } from './routes/test.model-axis'
 import { Route as TestPrefetchRouteImport } from './routes/test.prefetch'
+import { Route as TestTimeIntelligenceRouteImport } from './routes/test.time-intelligence'
 import { Route as TestXlsxRouteImport } from './routes/test.xlsx'
 import { Route as TestFrameworkLifecycleFrameworkRouteImport } from './routes/test.framework-lifecycle.$framework'
 
@@ -223,6 +224,11 @@ const TestPrefetchRoute = TestPrefetchRouteImport.update({
   path: '/test/prefetch',
   getParentRoute: () => rootRouteImport,
 } as any)
+const TestTimeIntelligenceRoute = TestTimeIntelligenceRouteImport.update({
+  id: '/test/time-intelligence',
+  path: '/test/time-intelligence',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const TestXlsxRoute = TestXlsxRouteImport.update({
   id: '/test/xlsx',
   path: '/test/xlsx',
@@ -269,6 +275,7 @@ export interface FileRoutesByFullPath {
   '/test/islands': typeof TestIslandsRoute
   '/test/model-axis': typeof TestModelAxisRoute
   '/test/prefetch': typeof TestPrefetchRoute
+  '/test/time-intelligence': typeof TestTimeIntelligenceRoute
   '/test/xlsx': typeof TestXlsxRoute
   '/docs/': typeof DocsIndexRoute
   '/showcases/': typeof ShowcasesIndexRoute
@@ -308,6 +315,7 @@ export interface FileRoutesByTo {
   '/test/islands': typeof TestIslandsRoute
   '/test/model-axis': typeof TestModelAxisRoute
   '/test/prefetch': typeof TestPrefetchRoute
+  '/test/time-intelligence': typeof TestTimeIntelligenceRoute
   '/test/xlsx': typeof TestXlsxRoute
   '/docs': typeof DocsIndexRoute
   '/showcases': typeof ShowcasesIndexRoute
@@ -348,6 +356,7 @@ export interface FileRoutesById {
   '/test/islands': typeof TestIslandsRoute
   '/test/model-axis': typeof TestModelAxisRoute
   '/test/prefetch': typeof TestPrefetchRoute
+  '/test/time-intelligence': typeof TestTimeIntelligenceRoute
   '/test/xlsx': typeof TestXlsxRoute
   '/docs/': typeof DocsIndexRoute
   '/showcases/': typeof ShowcasesIndexRoute
@@ -389,6 +398,7 @@ export interface FileRouteTypes {
     | '/test/islands'
     | '/test/model-axis'
     | '/test/prefetch'
+    | '/test/time-intelligence'
     | '/test/xlsx'
     | '/docs/'
     | '/showcases/'
@@ -428,6 +438,7 @@ export interface FileRouteTypes {
     | '/test/islands'
     | '/test/model-axis'
     | '/test/prefetch'
+    | '/test/time-intelligence'
     | '/test/xlsx'
     | '/docs'
     | '/showcases'
@@ -467,6 +478,7 @@ export interface FileRouteTypes {
     | '/test/islands'
     | '/test/model-axis'
     | '/test/prefetch'
+    | '/test/time-intelligence'
     | '/test/xlsx'
     | '/docs/'
     | '/showcases/'
@@ -507,6 +519,7 @@ export interface RootRouteChildren {
   TestIslandsRoute: typeof TestIslandsRoute
   TestModelAxisRoute: typeof TestModelAxisRoute
   TestPrefetchRoute: typeof TestPrefetchRoute
+  TestTimeIntelligenceRoute: typeof TestTimeIntelligenceRoute
   TestXlsxRoute: typeof TestXlsxRoute
   DocsIndexRoute: typeof DocsIndexRoute
   ShowcasesIndexRoute: typeof ShowcasesIndexRoute
@@ -760,6 +773,13 @@ declare module '@tanstack/solid-router' {
       preLoaderRoute: typeof TestPrefetchRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/test/time-intelligence': {
+      id: '/test/time-intelligence'
+      path: '/test/time-intelligence'
+      fullPath: '/test/time-intelligence'
+      preLoaderRoute: typeof TestTimeIntelligenceRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/test/xlsx': {
       id: '/test/xlsx'
       path: '/test/xlsx'
@@ -811,6 +831,7 @@ const rootRouteChildren: RootRouteChildren = {
   TestIslandsRoute: TestIslandsRoute,
   TestModelAxisRoute: TestModelAxisRoute,
   TestPrefetchRoute: TestPrefetchRoute,
+  TestTimeIntelligenceRoute: TestTimeIntelligenceRoute,
   TestXlsxRoute: TestXlsxRoute,
   DocsIndexRoute: DocsIndexRoute,
   ShowcasesIndexRoute: ShowcasesIndexRoute,

@@ -216,7 +216,7 @@ fn median(values: &mut StatisticArgs) -> Result<f64, FormulaError> {
     if numbers.is_empty() {
         return Err(FormulaError::Num);
     }
-    let middle = numbers.len() / 2;
+    let middle = numbers.len().div_euclid(2);
     let odd = middle * 2 != numbers.len();
     let (left, upper, _) = numbers.select_nth_unstable_by(middle, f64::total_cmp);
     if odd {
@@ -661,13 +661,16 @@ fn count_blank(values: &FuncAccumulator) -> Value {
 
 fn conditional_extreme(values: &FuncAccumulator, maximum: bool) -> Value {
     let arg_count = values.arg_count();
-    if arg_count < 3 || arg_count.is_multiple_of(2) || (arg_count - 1) / 2 > MAX_CRITERIA_PAIRS {
+    if arg_count < 3
+        || arg_count.is_multiple_of(2)
+        || (arg_count - 1).div_euclid(2) > MAX_CRITERIA_PAIRS
+    {
         return Value::Error(FormulaError::Value);
     }
     let target = values.arg(0).unwrap_or_default();
     let target_shape = values.arg_shape(0);
     let mut criteria = Vec::new();
-    if criteria.try_reserve((arg_count - 1) / 2).is_err() {
+    if criteria.try_reserve((arg_count - 1).div_euclid(2)).is_err() {
         return Value::Error(FormulaError::Num);
     }
     for pair in (1..arg_count).step_by(2) {

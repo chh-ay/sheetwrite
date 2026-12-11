@@ -207,7 +207,7 @@ fn parity(values: &FuncAccumulator, is_odd: bool) -> Value {
 
         let number = number_arg(values, 0, None)?.trunc();
 
-        Ok((number % 2.0 != 0.0) == is_odd)
+        Ok((number.rem_euclid(2.0) != 0.0) == is_odd)
     });
 
     result.map_or_else(Value::Error, Value::Bool)

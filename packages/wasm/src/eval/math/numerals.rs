@@ -79,7 +79,7 @@ fn roman_text(mut number: u16, form: usize) -> String {
     let mut text = String::new();
 
     for power in (0..ROMAN_DIGITS.len()).step_by(2) {
-        let digit = number / ROMAN_DIGITS[power].1;
+        let digit = number.div_euclid(ROMAN_DIGITS[power].1);
 
         if digit % 5 == 4 {
             let larger = if digit == 4 { power - 1 } else { power - 2 };

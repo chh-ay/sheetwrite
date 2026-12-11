@@ -56,6 +56,8 @@ mod model_items;
 mod model_layout;
 #[cfg(feature = "analysis")]
 mod model_source;
+#[cfg(all(test, feature = "analysis"))]
+mod time_intelligence_tests;
 #[cfg(feature = "analysis")]
 pub(crate) use model_source::model_error;
 pub(crate) mod names;
@@ -928,7 +930,7 @@ impl CellStore {
                 {
                     continue;
                 }
-                if sources.len() / 3 >= max_entries {
+                if sources.len().div_euclid(3) >= max_entries {
                     return None;
                 }
                 sources.extend_from_slice(&[source_sheet as u32, row, column]);

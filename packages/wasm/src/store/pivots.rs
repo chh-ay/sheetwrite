@@ -1627,7 +1627,7 @@ impl CellStore {
         let mut changed = Vec::new();
         for (offset, value) in values {
             let cell = (
-                anchor.0 + (offset / columns) as u32,
+                anchor.0 + offset.div_euclid(columns) as u32,
                 anchor.1 + (offset % columns) as u32,
             );
             let index = data.cells.index(cell.0 as usize, cell.1 as usize);
@@ -1787,7 +1787,7 @@ impl CellStore {
             settled_cell_value(
                 &self.sheets[sheet],
                 &self.strings,
-                attempt.anchor.0 as usize + offset / layout.columns,
+                attempt.anchor.0 as usize + offset.div_euclid(layout.columns),
                 attempt.anchor.1 as usize + offset % layout.columns,
                 &self.formula_slots,
             )
