@@ -43,6 +43,23 @@ const DAYS: [(f64, f64); 4] = [(1.0, 1.0), (2.0, 1.0), (4.0, 2.0), (5.0, 3.0)];
 const REGION: usize = 0;
 const WEEK: usize = 1;
 
+/// The rows of the sales, customers and days sheets.
+fn fill_tables(store: &mut CellStore, sales: usize, customers: usize, days: usize) {
+    for (row, entry) in SALES.iter().enumerate() {
+        store.set_string(sales, row + 1, 0, entry.customer, 0);
+        store.set_number(sales, row + 1, 1, entry.day, 0);
+        store.set_number(sales, row + 1, 2, entry.qty, 0);
+    }
+    for (row, (id, region)) in CUSTOMERS.iter().enumerate() {
+        store.set_string(customers, row + 1, 0, id, 0);
+        store.set_string(customers, row + 1, 1, region, 0);
+    }
+    for (row, (day, week)) in DAYS.iter().enumerate() {
+        store.set_number(days, row + 1, 0, *day, 0);
+        store.set_number(days, row + 1, 1, *week, 0);
+    }
+}
+
 /// Sales, customers and days on three sheets, related, with one measure
 /// and a model pivot over sales on a fourth sheet: `rows` and `columns`
 /// are model fields, both grand totals shown.
@@ -67,19 +84,7 @@ fn install_model(formula: &str, rows: &[usize], columns: &[usize]) -> (CellStore
         CUSTOMERS.len(),
     );
     install_table(&mut store, days, "Days", &["Day", "Week"], DAYS.len());
-    for (row, entry) in SALES.iter().enumerate() {
-        store.set_string(sales, row + 1, 0, entry.customer, 0);
-        store.set_number(sales, row + 1, 1, entry.day, 0);
-        store.set_number(sales, row + 1, 2, entry.qty, 0);
-    }
-    for (row, (id, region)) in CUSTOMERS.iter().enumerate() {
-        store.set_string(customers, row + 1, 0, id, 0);
-        store.set_string(customers, row + 1, 1, region, 0);
-    }
-    for (row, (day, week)) in DAYS.iter().enumerate() {
-        store.set_number(days, row + 1, 0, *day, 0);
-        store.set_number(days, row + 1, 1, *week, 0);
-    }
+    fill_tables(&mut store, sales, customers, days);
     let model = [
         "r1",
         "Sales",
