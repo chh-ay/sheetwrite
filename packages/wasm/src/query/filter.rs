@@ -385,28 +385,28 @@ fn compare_number(op: u8, cell: f64, value: f64) -> bool {
     }
 }
 
-/// The rows of `rows`, or of the whole sheet when `None`, whose cell in `col`
+/// The rows of `rows`, or of the whole sheet when `None`, whose cell in `column`
 /// passes `rule`, in their order. A dense column answers literal cells from
 /// their raw slots; every other cell goes through [`FilterRule::keeps`].
 pub(super) fn filter_column(
     store: &CellStore,
     data: &SheetData,
-    col: usize,
+    column: usize,
     rule: &mut FilterRule<'_>,
     rows: Option<Vec<u32>>,
 ) -> Vec<u32> {
     let row_count = data.cells.row_count();
-    let base = col * row_count;
+    let base = column * row_count;
     let cell = |row: usize| FilterCell {
         data,
         store,
         index: base + row,
     };
-    let Some(column) = data.cells.dense_column(col) else {
+    let Some(dense) = data.cells.dense_column(column) else {
         return keep_rows(row_count, rows, |row| rule.keeps(cell(row)));
     };
 
-    let RawCells { kinds, payloads } = column.raw_slices();
+    let RawCells { kinds, payloads } = dense.raw_slices();
     keep_rows(row_count, rows, |row| {
         let literal = match (kinds.get(row), payloads.get(row)) {
             (Some(&raw), Some(&payload)) => rule.keeps_literal(&store.strings, raw, payload),

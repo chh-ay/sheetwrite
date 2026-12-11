@@ -69,7 +69,7 @@ impl VacatedSpill {
     }
 
     const fn offset(range: SpillRange, cell: CellKey) -> usize {
-        (cell.0 - range.anchor.0) as usize * range.cols() + (cell.1 - range.anchor.1) as usize
+        (cell.0 - range.anchor.0) as usize * range.columns() + (cell.1 - range.anchor.1) as usize
     }
 
     fn keep(&mut self, cell: CellKey, value: Option<(u8, u64)>) {
@@ -89,9 +89,9 @@ impl VacatedSpill {
         let Some(range) = self.range.filter(|vacated| vacated.anchor == anchor) else {
             return &[];
         };
-        let cols = range.cols();
-        let start = row_offset * cols;
-        self.values.get(start..start + cols).unwrap_or_default()
+        let columns = range.columns();
+        let start = row_offset * columns;
+        self.values.get(start..start + columns).unwrap_or_default()
     }
 
     /// The number of cells the vacated spill owned, its anchor excluded.
@@ -112,8 +112,8 @@ impl VacatedSpill {
         );
         let mut cleared = Vec::new();
         let mut push_owned = |row: u32, first_col: u32| {
-            for col in first_col..=range.col_end {
-                let cell = (row, col);
+            for column in first_col..=range.col_end {
+                let cell = (row, column);
                 if self
                     .values
                     .get(Self::offset(range, cell))
@@ -150,12 +150,12 @@ pub(crate) struct SpillRange {
 }
 
 impl SpillRange {
-    pub(crate) fn new(anchor: CellKey, rows: usize, cols: usize) -> Option<Self> {
-        if rows == 0 || cols == 0 {
+    pub(crate) fn new(anchor: CellKey, rows: usize, columns: usize) -> Option<Self> {
+        if rows == 0 || columns == 0 {
             return None;
         }
         let row_end = anchor.0.checked_add(u32::try_from(rows - 1).ok()?)?;
-        let col_end = anchor.1.checked_add(u32::try_from(cols - 1).ok()?)?;
+        let col_end = anchor.1.checked_add(u32::try_from(columns - 1).ok()?)?;
         Some(Self {
             anchor,
             row_end,
@@ -181,13 +181,13 @@ impl SpillRange {
         self.row_end == self.anchor.0 && self.col_end == self.anchor.1
     }
 
-    const fn cols(self) -> usize {
+    const fn columns(self) -> usize {
         (self.col_end - self.anchor.1) as usize + 1
     }
 
     /// Cells the range covers, its anchor included.
     pub(crate) const fn cells(self) -> usize {
-        ((self.row_end - self.anchor.0) as usize + 1) * self.cols()
+        ((self.row_end - self.anchor.0) as usize + 1) * self.columns()
     }
 }
 
@@ -243,7 +243,7 @@ impl OwnedRun {
 /// The runs of one column that holds owned cells.
 #[derive(Debug)]
 struct ColumnRuns {
-    col: u32,
+    column: u32,
     runs: Vec<OwnedRun>,
 }
 
@@ -266,21 +266,24 @@ struct OwnerRuns {
 impl OwnerRuns {
     /// The anchor of the live run that covers `cell`.
     fn owner(&self, cell: CellKey) -> Option<CellKey> {
-        let column = self.runs(cell.1)?;
-        let after = column.partition_point(|run| run.row_start <= cell.0);
-        let run = column.get(after.checked_sub(1)?)?;
+        let column_runs = self.runs(cell.1)?;
+        let after = column_runs.partition_point(|run| run.row_start <= cell.0);
+        let run = column_runs.get(after.checked_sub(1)?)?;
         (run.is_live() && run.row_end >= cell.0).then_some(run.anchor)
     }
 
     /// Room for one more run in each column from `col_start` to `col_end`.
     fn reserve_runs(&mut self, col_start: u32, col_end: u32) -> bool {
-        for col in col_start..=col_end {
-            match self.columns.binary_search_by_key(&col, |column| column.col) {
+        for column in col_start..=col_end {
+            match self
+                .columns
+                .binary_search_by_key(&column, |spill_column| spill_column.column)
+            {
                 Ok(at) => {
-                    let Some(column) = self.columns.get_mut(at) else {
+                    let Some(spill_column) = self.columns.get_mut(at) else {
                         return false;
                     };
-                    if column.runs.try_reserve(1).is_err() {
+                    if spill_column.runs.try_reserve(1).is_err() {
                         return false;
                     }
                 }
@@ -289,28 +292,28 @@ impl OwnerRuns {
                     if runs.try_reserve(1).is_err() || self.columns.try_reserve(1).is_err() {
                         return false;
                     }
-                    self.columns.insert(at, ColumnRuns { col, runs });
+                    self.columns.insert(at, ColumnRuns { column, runs });
                 }
             }
         }
         true
     }
 
-    /// Gives `anchor` the rows from its own row to `row_end` in column `col`.
+    /// Gives `anchor` the rows from its own row to `row_end` in column `column`.
     /// A vacated run over exactly those rows is taken in place; otherwise the
     /// rows are cut from whatever covered them and a new run is inserted.
-    fn own(&mut self, col: u32, anchor: CellKey, row_end: u32) {
+    fn own(&mut self, column: u32, anchor: CellKey, row_end: u32) {
         let row_start = anchor.0;
         let run = OwnedRun {
             row_start,
             row_end,
             anchor,
         };
-        let Some(column) = runs_mut(&mut self.columns, col) else {
+        let Some(column_runs) = runs_mut(&mut self.columns, column) else {
             return;
         };
-        let at = column.partition_point(|other| other.row_start < row_start);
-        if let Some(slot) = column.get_mut(at) {
+        let at = column_runs.partition_point(|other| other.row_start < row_start);
+        if let Some(slot) = column_runs.get_mut(at) {
             if !slot.is_live() && slot.row_start == row_start && slot.row_end == row_end {
                 *slot = run;
                 self.vacant_runs -= 1;
@@ -319,42 +322,42 @@ impl OwnerRuns {
             }
         }
 
-        self.cut(col, row_start, row_end);
-        let Some(column) = runs_mut(&mut self.columns, col) else {
+        self.cut(column, row_start, row_end);
+        let Some(column_runs) = runs_mut(&mut self.columns, column) else {
             return;
         };
-        let at = column.partition_point(|other| other.row_start < row_start);
-        column.insert(at, run);
+        let at = column_runs.partition_point(|other| other.row_start < row_start);
+        column_runs.insert(at, run);
         self.owned_cells += run.rows();
     }
 
-    /// The runs of column `col` that meet rows `row_start..=row_end`.
-    fn runs_meeting(&self, col: u32, row_start: u32, row_end: u32) -> &[OwnedRun] {
-        let Some(column) = self.runs(col) else {
+    /// The runs of column `column` that meet rows `row_start..=row_end`.
+    fn runs_meeting(&self, column: u32, row_start: u32, row_end: u32) -> &[OwnedRun] {
+        let Some(column_runs) = self.runs(column) else {
             return &[];
         };
-        let first = column.partition_point(|run| run.row_end < row_start);
-        let last = column.partition_point(|run| run.row_start <= row_end);
-        column.get(first..last).unwrap_or_default()
+        let first = column_runs.partition_point(|run| run.row_end < row_start);
+        let last = column_runs.partition_point(|run| run.row_start <= row_end);
+        column_runs.get(first..last).unwrap_or_default()
     }
 
     /// Whether a live run owns any cell of `range`.
     fn owns_any_of(&self, range: SpillRange) -> bool {
-        (range.anchor.1..=range.col_end).any(|col| {
-            self.runs_meeting(col, range.anchor.0, range.row_end)
+        (range.anchor.1..=range.col_end).any(|column| {
+            self.runs_meeting(column, range.anchor.0, range.row_end)
                 .iter()
                 .any(|run| run.is_live())
         })
     }
 
-    /// Marks the runs of `anchor` in column `col` that meet rows
+    /// Marks the runs of `anchor` in column `column` that meet rows
     /// `row_start..=row_end` vacant.
-    fn vacate(&mut self, col: u32, anchor: CellKey, row_start: u32, row_end: u32) {
-        let Some(column) = runs_mut(&mut self.columns, col) else {
+    fn vacate(&mut self, column: u32, anchor: CellKey, row_start: u32, row_end: u32) {
+        let Some(column_runs) = runs_mut(&mut self.columns, column) else {
             return;
         };
-        let first = column.partition_point(|run| run.row_end < row_start);
-        for run in column[first..]
+        let first = column_runs.partition_point(|run| run.row_end < row_start);
+        for run in column_runs[first..]
             .iter_mut()
             .take_while(|run| run.row_start <= row_end)
         {
@@ -366,21 +369,21 @@ impl OwnerRuns {
         }
     }
 
-    /// Removes rows `row_start..=row_end` of column `col` from every run:
+    /// Removes rows `row_start..=row_end` of column `column` from every run:
     /// live runs keep what lies outside them, vacated runs that meet them are
     /// dropped.
-    fn cut(&mut self, col: u32, row_start: u32, row_end: u32) {
-        let Some(column) = runs_mut(&mut self.columns, col) else {
+    fn cut(&mut self, column: u32, row_start: u32, row_end: u32) {
+        let Some(column_runs) = runs_mut(&mut self.columns, column) else {
             return;
         };
-        let first = column.partition_point(|run| run.row_end < row_start);
-        let last = column.partition_point(|run| run.row_start <= row_end);
+        let first = column_runs.partition_point(|run| run.row_end < row_start);
+        let last = column_runs.partition_point(|run| run.row_start <= row_end);
         if first >= last {
             return;
         }
 
         let mut kept = Vec::new();
-        for run in &column[first..last] {
+        for run in &column_runs[first..last] {
             if !run.is_live() {
                 self.vacant_runs -= 1;
                 continue;
@@ -401,17 +404,18 @@ impl OwnerRuns {
                 });
             }
         }
-        column.splice(first..last, kept);
+        column_runs.splice(first..last, kept);
     }
 
     /// Drops every vacated run once there are more than `VACANT_RUN_SLACK`
     /// of them and more than the live runs.
     fn drop_vacant_runs(&mut self) {
         if self.vacant_runs > VACANT_RUN_SLACK && self.vacant_runs > self.live_runs() {
-            for column in &mut self.columns {
-                column.runs.retain(|run| run.is_live());
+            for spill_column in &mut self.columns {
+                spill_column.runs.retain(|run| run.is_live());
             }
-            self.columns.retain(|column| !column.runs.is_empty());
+            self.columns
+                .retain(|spill_column| !spill_column.runs.is_empty());
             self.vacant_runs = 0;
         }
     }
@@ -419,17 +423,17 @@ impl OwnerRuns {
     fn live_runs(&self) -> usize {
         self.columns
             .iter()
-            .map(|column| column.runs.len())
+            .map(|spill_column| spill_column.runs.len())
             .sum::<usize>()
             - self.vacant_runs
     }
 
-    fn runs(&self, col: u32) -> Option<&Vec<OwnedRun>> {
+    fn runs(&self, column: u32) -> Option<&Vec<OwnedRun>> {
         let at = self
             .columns
-            .binary_search_by_key(&col, |column| column.col)
+            .binary_search_by_key(&column, |spill_column| spill_column.column)
             .ok()?;
-        self.columns.get(at).map(|column| &column.runs)
+        self.columns.get(at).map(|spill_column| &spill_column.runs)
     }
 }
 
@@ -573,8 +577,8 @@ impl SpillState {
             self.ranges.remove(&anchor);
         }
         if let Some(owners) = self.owners.as_deref_mut() {
-            for col in rect.col_start..=rect.col_end {
-                owners.cut(col, rect.row_start, rect.row_end);
+            for column in rect.col_start..=rect.col_end {
+                owners.cut(column, rect.row_start, rect.row_end);
             }
         }
         self.compact(cells);
@@ -603,9 +607,9 @@ impl SpillState {
             return true;
         }
 
-        for col in c0..=c1 {
+        for column in c0..=c1 {
             for row in r0..=r1 {
-                if let Some((owner_row, owner_col)) = self.owner((row as u32, col as u32)) {
+                if let Some((owner_row, owner_col)) = self.owner((row as u32, column as u32)) {
                     if (owner_row as usize) < r0
                         || (owner_row as usize) > r1
                         || (owner_col as usize) < c0
@@ -676,7 +680,7 @@ impl SpillState {
             if cell == anchor || !cells.contains_cell(cell.0 as usize, cell.1 as usize) {
                 return;
             }
-            let index = cells.idx(cell.0 as usize, cell.1 as usize);
+            let index = cells.index(cell.0 as usize, cell.1 as usize);
             let value = if KEEP_VALUES {
                 cells.calculated_cell_at(index)
             } else {
@@ -689,29 +693,29 @@ impl SpillState {
             // A one-column spill reads its own runs in row order, which is
             // also the row-major order its cells were written in.
             Some(owners) if range.anchor.1 == range.col_end => {
-                let col = range.anchor.1;
-                for run in owners.runs_meeting(col, range.anchor.0, range.row_end) {
+                let column = range.anchor.1;
+                for run in owners.runs_meeting(column, range.anchor.0, range.row_end) {
                     if run.anchor != anchor {
                         continue;
                     }
                     for row in run.row_start.max(range.anchor.0)..=run.row_end.min(range.row_end) {
-                        remove((row, col));
+                        remove((row, column));
                     }
                 }
             }
             _ => {
                 for row in range.anchor.0..=range.row_end {
-                    for col in range.anchor.1..=range.col_end {
-                        if self.owner((row, col)) == Some(anchor) {
-                            remove((row, col));
+                    for column in range.anchor.1..=range.col_end {
+                        if self.owner((row, column)) == Some(anchor) {
+                            remove((row, column));
                         }
                     }
                 }
             }
         }
         if let Some(owners) = self.owners.as_deref_mut() {
-            for col in range.anchor.1..=range.col_end {
-                owners.vacate(col, anchor, range.anchor.0, range.row_end);
+            for column in range.anchor.1..=range.col_end {
+                owners.vacate(column, anchor, range.anchor.0, range.row_end);
             }
         }
     }
@@ -810,18 +814,18 @@ impl SpillState {
             .as_deref()
             .is_some_and(|owners| owners.owns_any_of(range));
         for row in range.anchor.0..=range.row_end {
-            for col in range.anchor.1..=range.col_end {
-                let cell = (row, col);
+            for column in range.anchor.1..=range.col_end {
+                let cell = (row, column);
 
                 if cell == range.anchor {
                     continue;
                 }
 
-                if !cells.is_loaded(row as usize, col as usize) {
+                if !cells.is_loaded(row as usize, column as usize) {
                     return Err(FormulaError::Loading);
                 }
 
-                let index = cells.idx(row as usize, col as usize);
+                let index = cells.index(row as usize, column as usize);
                 if (owned && self.owner(cell).is_some())
                     || formulas.contains(cell)
                     || cells.source_kind_at(index) != KIND_EMPTY
@@ -871,23 +875,23 @@ impl SpillState {
         mut value_at: impl FnMut(usize) -> (u8, u64),
     ) -> Vec<CellKey> {
         let anchor = range.anchor;
-        let cols = range.cols();
+        let columns = range.columns();
         let rows = (range.row_end - anchor.0) as usize + 1;
-        let mut changed = Vec::with_capacity((rows * cols).saturating_sub(1));
+        let mut changed = Vec::with_capacity((rows * columns).saturating_sub(1));
 
         let owners = self.owners.get_or_insert_with(Box::default);
-        for col in anchor.1..=range.col_end {
-            owners.own(col, anchor, range.row_end);
+        for column in anchor.1..=range.col_end {
+            owners.own(column, anchor, range.row_end);
         }
         for row_offset in 0..rows {
-            for col_offset in 0..cols {
+            for col_offset in 0..columns {
                 let cell = (anchor.0 + row_offset as u32, anchor.1 + col_offset as u32);
                 if cell == anchor {
                     continue;
                 }
 
-                let (kind, payload) = value_at(row_offset * cols + col_offset);
-                let index = cells.idx(cell.0 as usize, cell.1 as usize);
+                let (kind, payload) = value_at(row_offset * columns + col_offset);
+                let index = cells.index(cell.0 as usize, cell.1 as usize);
                 cells.set_derived(index, kind, payload);
                 changed.push(cell);
             }
@@ -910,24 +914,24 @@ impl SpillState {
         mut value_at: impl FnMut(usize) -> (u8, u64),
     ) -> Vec<CellKey> {
         let anchor = range.anchor;
-        let cols = range.cols();
+        let columns = range.columns();
         let rows = (range.row_end - anchor.0) as usize + 1;
         let mut changed = Vec::new();
 
         let owners = self.owners.get_or_insert_with(Box::default);
-        for col in anchor.1..=range.col_end {
-            owners.own(col, anchor, range.row_end);
+        for column in anchor.1..=range.col_end {
+            owners.own(column, anchor, range.row_end);
         }
         for row_offset in 0..rows {
             let previous = vacated.row(anchor, row_offset);
-            for col_offset in 0..cols {
+            for col_offset in 0..columns {
                 let cell = (anchor.0 + row_offset as u32, anchor.1 + col_offset as u32);
                 if cell == anchor {
                     continue;
                 }
 
-                let value = value_at(row_offset * cols + col_offset);
-                let index = cells.idx(cell.0 as usize, cell.1 as usize);
+                let value = value_at(row_offset * columns + col_offset);
+                let index = cells.index(cell.0 as usize, cell.1 as usize);
                 cells.set_derived(index, value.0, value.1);
                 // A calculated slot stores a value exactly as `calculated_slot`
                 // made it, so it compares with the kept one without a read back.
@@ -970,8 +974,8 @@ impl SpillState {
             let owners = stats.owner_mut(SPILL_OWNERS);
             owners.add_vec::<OwnerRuns>(1, 1);
             owners.add_vec::<ColumnRuns>(runs.columns.len(), runs.columns.capacity());
-            for column in &runs.columns {
-                owners.add_vec::<OwnedRun>(column.runs.len(), column.runs.capacity());
+            for spill_column in &runs.columns {
+                owners.add_vec::<OwnedRun>(spill_column.runs.len(), spill_column.runs.capacity());
             }
         }
         stats
@@ -981,9 +985,9 @@ impl SpillState {
 
     pub(crate) fn write_transfer(&self, out: &mut Writer) {
         out.usize(self.ranges.len());
-        for (&(row, col), range) in &self.ranges {
+        for (&(row, column), range) in &self.ranges {
             out.u32(row);
-            out.u32(col);
+            out.u32(column);
             out.u32(range.anchor.0);
             out.u32(range.anchor.1);
             out.u32(range.row_end);
@@ -994,11 +998,16 @@ impl SpillState {
             .owners
             .iter()
             .flat_map(|owners| owners.columns.iter())
-            .flat_map(|column| column.runs.iter().map(move |run| (column.col, run)))
+            .flat_map(|spill_column| {
+                spill_column
+                    .runs
+                    .iter()
+                    .map(move |run| (spill_column.column, run))
+            })
             .filter(|(_, run)| run.is_live());
         out.usize(live.clone().count());
-        for (col, run) in live {
-            out.u32(col);
+        for (column, run) in live {
+            out.u32(column);
             out.u32(run.row_start);
             out.u32(run.row_end);
             out.u32(run.anchor.0);
@@ -1029,7 +1038,7 @@ impl SpillState {
         }
 
         for _ in 0..input.count()? {
-            let col = input.u32()?;
+            let column = input.u32()?;
             let run = OwnedRun {
                 row_start: input.u32()?,
                 row_end: input.u32()?,
@@ -1039,20 +1048,20 @@ impl SpillState {
             // would break the binary searches.
             let owners = state.owners.get_or_insert_with(Box::default);
             let in_order = match owners.columns.last() {
-                Some(last) if last.col == col => last
+                Some(last) if last.column == column => last
                     .runs
                     .last()
                     .is_none_or(|previous| previous.row_end < run.row_start),
-                Some(last) => last.col < col,
+                Some(last) => last.column < column,
                 None => true,
             };
-            if !in_order || run.row_end < run.row_start || !run.is_live() || col >= SHEET_COLS {
+            if !in_order || run.row_end < run.row_start || !run.is_live() || column >= SHEET_COLS {
                 return Err("invalid spill ownership transfer".into());
             }
             match owners.columns.last_mut() {
-                Some(last) if last.col == col => last.runs.push(run),
+                Some(last) if last.column == column => last.runs.push(run),
                 _ => owners.columns.push(ColumnRuns {
-                    col,
+                    column,
                     runs: vec![run],
                 }),
             }
@@ -1072,11 +1081,13 @@ impl SpillState {
     }
 }
 
-fn runs_mut(columns: &mut [ColumnRuns], col: u32) -> Option<&mut Vec<OwnedRun>> {
+fn runs_mut(columns: &mut [ColumnRuns], column: u32) -> Option<&mut Vec<OwnedRun>> {
     let at = columns
-        .binary_search_by_key(&col, |column| column.col)
+        .binary_search_by_key(&column, |spill_column| spill_column.column)
         .ok()?;
-    columns.get_mut(at).map(|column| &mut column.runs)
+    columns
+        .get_mut(at)
+        .map(|spill_column| &mut spill_column.runs)
 }
 
 #[cfg(test)]
@@ -1084,10 +1095,10 @@ mod tests {
     use crate::store::CellStore;
     use crate::tests::support::evaluations;
 
-    fn anchor(store: &CellStore, sheet: usize, row: usize, col: usize) -> (u32, u32) {
+    fn anchor(store: &CellStore, sheet: usize, row: usize, column: usize) -> (u32, u32) {
         (
-            store.spill_anchor_row(sheet, row, col),
-            store.spill_anchor_col(sheet, row, col),
+            store.spill_anchor_row(sheet, row, column),
+            store.spill_anchor_col(sheet, row, column),
         )
     }
 
@@ -1157,15 +1168,15 @@ mod tests {
             store.get_cell(sheet, 0, 0).string().as_deref(),
             Some("#SPILL!")
         );
-        for (row, col) in [(0, 1), (3, 2), (5, 2), (9, 3)] {
-            assert_eq!(anchor(&store, sheet, row, col), NONE);
+        for (row, column) in [(0, 1), (3, 2), (5, 2), (9, 3)] {
+            assert_eq!(anchor(&store, sheet, row, column), NONE);
         }
 
         store.clear_cell(sheet, 4, 2, 0);
         store.recompute(sheet);
         for row in 0..10 {
-            for col in 0..4 {
-                assert_eq!(anchor(&store, sheet, row, col), (0, 0), "{row},{col}");
+            for column in 0..4 {
+                assert_eq!(anchor(&store, sheet, row, column), (0, 0), "{row},{column}");
             }
         }
         assert_eq!(store.get_cell(sheet, 9, 3).num(), 40.0);
@@ -1247,13 +1258,13 @@ mod tests {
 
             let (fresh, fresh_sheet) = oracle_sheet(&values, &kept);
             for shown_row in 0..ORACLE_ROWS + 2 {
-                for col in 2..8 {
-                    let incremental = store.get_cell(sheet, shown_row, col);
-                    let expected = fresh.get_cell(fresh_sheet, shown_row, col);
+                for column in 2..8 {
+                    let incremental = store.get_cell(sheet, shown_row, column);
+                    let expected = fresh.get_cell(fresh_sheet, shown_row, column);
                     assert_eq!(
                         (incremental.kind(), incremental.num(), incremental.string()),
                         (expected.kind(), expected.num(), expected.string()),
-                        "step {step}, cell {shown_row},{col}"
+                        "step {step}, cell {shown_row},{column}"
                     );
                 }
             }

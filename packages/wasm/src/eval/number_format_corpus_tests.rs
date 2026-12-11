@@ -271,14 +271,14 @@ fn formula_digest(templates: &[&str]) -> String {
     let sheet = store.add_sheet(columns, numbers.len());
     for (row, &number) in numbers.iter().enumerate() {
         store.set_number(sheet, row, 0, number, 0);
-        let mut col = 1;
+        let mut column = 1;
         for template in templates {
             for decimals in DECIMALS {
                 let source = template
                     .replace("{row}", &(row + 1).to_string())
                     .replace("{decimals}", &decimals.to_string());
-                store.set_formula(sheet, row, col, &format!("={source}"), 0);
-                col += 1;
+                store.set_formula(sheet, row, column, &format!("={source}"), 0);
+                column += 1;
             }
         }
     }
@@ -286,8 +286,8 @@ fn formula_digest(templates: &[&str]) -> String {
 
     let mut outputs = Vec::new();
     for row in 0..numbers.len() {
-        for col in 1..columns {
-            let cell = store.get_cell(sheet, row, col);
+        for column in 1..columns {
+            let cell = store.get_cell(sheet, row, column);
             outputs.push(
                 cell.string()
                     .unwrap_or_else(|| cell.num().to_bits().to_string()),

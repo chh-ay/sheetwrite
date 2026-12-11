@@ -16,12 +16,14 @@ fn sheet() -> (CellStore, usize) {
     (store, sheet)
 }
 
-fn losses(store: &CellStore, sheet: usize, cols: usize, order: &[u32]) -> Vec<u32> {
-    store.permute_rows_losses(sheet, 0, 0, cols, order)
+fn losses(store: &CellStore, sheet: usize, columns: usize, order: &[u32]) -> Vec<u32> {
+    store.permute_rows_losses(sheet, 0, 0, columns, order)
 }
 
-fn column(store: &CellStore, sheet: usize, col: usize, rows: usize) -> Vec<String> {
-    (0..rows).map(|row| shown(store, sheet, row, col)).collect()
+fn column(store: &CellStore, sheet: usize, column: usize, rows: usize) -> Vec<String> {
+    (0..rows)
+        .map(|row| shown(store, sheet, row, column))
+        .collect()
 }
 
 #[test]

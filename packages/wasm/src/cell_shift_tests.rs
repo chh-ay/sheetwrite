@@ -36,10 +36,10 @@ fn after(formulas: &[&str], edit: impl FnOnce(&mut CellStore, usize)) -> Vec<Str
         .collect()
 }
 
-fn column(store: &CellStore, sheet: usize, col: usize, rows: usize) -> Vec<Option<f64>> {
+fn column(store: &CellStore, sheet: usize, column: usize, rows: usize) -> Vec<Option<f64>> {
     (0..rows)
         .map(|row| {
-            let cell = store.get_cell(sheet, row, col);
+            let cell = store.get_cell(sheet, row, column);
             (cell.kind() != KIND_EMPTY).then(|| cell.num())
         })
         .collect()

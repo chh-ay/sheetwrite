@@ -137,11 +137,11 @@ fn install_model(formula: &str, rows: &[usize], columns: &[usize]) -> (CellStore
 fn output_grid(store: &CellStore, output: usize) -> Vec<Vec<Value>> {
     let status = store.pivot_status(output);
     assert_eq!(status[0], 0, "the pivot shows output");
-    let (rows, cols) = (usize_from_u32(status[3]), usize_from_u32(status[4]));
+    let (rows, columns) = (usize_from_u32(status[3]), usize_from_u32(status[4]));
     (0..rows)
         .map(|row| {
-            (0..cols)
-                .map(|col| settled(store, output, row, col))
+            (0..columns)
+                .map(|column| settled(store, output, row, column))
                 .collect()
         })
         .collect()

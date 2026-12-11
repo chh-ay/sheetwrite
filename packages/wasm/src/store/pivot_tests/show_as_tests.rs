@@ -24,8 +24,8 @@ fn sales_fixture() -> (CellStore, usize, usize) {
     let mut store = CellStore::new();
     let source = store.add_sheet(4, 5);
     let output = store.add_sheet(8, 12);
-    for (col, header) in ["Date", "Region", "Amount", "Cost"].iter().enumerate() {
-        store.set_string(source, 0, col, header, 0);
+    for (column, header) in ["Date", "Region", "Amount", "Cost"].iter().enumerate() {
+        store.set_string(source, 0, column, header, 0);
     }
     let sales = [
         (45_306.0, "East", 10.0, 4.0),
@@ -77,14 +77,14 @@ fn sales_pivot(
     }
 }
 
-/// The text of the first seven cells of output column `col`, empty for a blank.
-fn sales_column(store: &CellStore, output: usize, col: usize) -> Vec<String> {
+/// The text of the first seven cells of output column `column`, empty for a blank.
+fn sales_column(store: &CellStore, output: usize, column: usize) -> Vec<String> {
     (0..7)
         .map(|row| {
-            if store.get_cell(output, row, col).kind() == KIND_EMPTY {
+            if store.get_cell(output, row, column).kind() == KIND_EMPTY {
                 String::new()
             } else {
-                shown(store, output, row, col)
+                shown(store, output, row, column)
             }
         })
         .collect()
@@ -131,7 +131,7 @@ fn pivot_groups_dates_by_years_and_months() {
 #[test]
 fn pivot_shows_values_as_calculates_fields_and_sorts_by_value() {
     let (mut store, source, output) = sales_fixture();
-    let column = |store: &CellStore, col: usize| sales_column(store, output, col);
+    let column = |store: &CellStore, column: usize| sales_column(store, output, column);
 
     // % of Grand Total, and Running Total In Region on a second copy.
     let mut show_numbers = vec![0.0, 0.0, 2.0, SHOW_PERCENT_OF_TOTAL, NO_NAME];

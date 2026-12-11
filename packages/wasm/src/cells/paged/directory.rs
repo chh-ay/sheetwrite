@@ -13,7 +13,7 @@ const LEAF_SHIFT: u32 = 6;
 const LEAF_IDS: usize = 1 << LEAF_SHIFT;
 
 /// Maps (column, block) to a slab id or [`NONE`] through two levels:
-/// `columns[col][block / LEAF_IDS]` names a leaf of [`LEAF_IDS`] ids in
+/// `columns[column][block / LEAF_IDS]` names a leaf of [`LEAF_IDS`] ids in
 /// `leaves`. A column's leaf list grows only to its highest touched block, and
 /// a leaf is freed when its last id clears, so the directory follows the live
 /// blocks rather than the extent a scroll has passed.
@@ -27,10 +27,10 @@ pub(super) struct Directory {
 }
 
 impl Directory {
-    /// The slab id at `col` and `block`, or [`NONE`] when nothing is there.
+    /// The slab id at `column` and `block`, or [`NONE`] when nothing is there.
     #[inline]
-    pub(super) fn get(&self, col: usize, block: usize) -> u32 {
-        let Some(leaves) = self.columns.get(col) else {
+    pub(super) fn get(&self, column: usize, block: usize) -> u32 {
+        let Some(leaves) = self.columns.get(column) else {
             return NONE;
         };
 
@@ -40,15 +40,15 @@ impl Directory {
         }
     }
 
-    /// Names slab `id` at `col` and `block`, growing the column and taking a
+    /// Names slab `id` at `column` and `block`, growing the column and taking a
     /// free leaf as needed.
-    pub(super) fn set(&mut self, col: usize, block: usize, id: u32) {
-        if self.columns.len() <= col {
-            self.columns.resize_with(col + 1, Vec::new);
+    pub(super) fn set(&mut self, column: usize, block: usize, id: u32) {
+        if self.columns.len() <= column {
+            self.columns.resize_with(column + 1, Vec::new);
         }
 
         let leaf_index = block >> LEAF_SHIFT;
-        let leaves = &mut self.columns[col];
+        let leaves = &mut self.columns[column];
         if leaves.len() <= leaf_index {
             leaves.resize(leaf_index + 1, NONE);
         }
@@ -70,11 +70,11 @@ impl Directory {
         *entry = id;
     }
 
-    /// Clears the id at `col` and `block`, freeing its leaf when it was the
+    /// Clears the id at `column` and `block`, freeing its leaf when it was the
     /// leaf's last.
-    pub(super) fn clear(&mut self, col: usize, block: usize) {
+    pub(super) fn clear(&mut self, column: usize, block: usize) {
         let leaf_index = block >> LEAF_SHIFT;
-        let leaf = self.columns[col][leaf_index] as usize;
+        let leaf = self.columns[column][leaf_index] as usize;
         let entry = &mut self.leaves[leaf * LEAF_IDS + (block & (LEAF_IDS - 1))];
         if *entry == NONE {
             return;
@@ -84,7 +84,7 @@ impl Directory {
         self.leaf_ids[leaf] -= 1;
 
         if self.leaf_ids[leaf] == 0 {
-            self.columns[col][leaf_index] = NONE;
+            self.columns[column][leaf_index] = NONE;
             self.free_leaves.push(leaf as u32);
         }
     }

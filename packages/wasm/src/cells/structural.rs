@@ -12,9 +12,9 @@ impl CellStorage {
         let (mut kind, mut payload, mut style) = try_dense_buffers(self.n_cols, new_rows)?;
         self.invalidate_derived();
 
-        for col in 0..self.n_cols {
-            let old_base = col * self.row_count;
-            let new_base = col * new_rows;
+        for column in 0..self.n_cols {
+            let old_base = column * self.row_count;
+            let new_base = column * new_rows;
             for run in runs {
                 let old = old_base + run.from..old_base + run.from + run.len;
                 let new = new_base + run.to..new_base + run.to + run.len;
@@ -159,11 +159,11 @@ impl CellStorage {
             return Ok(());
         }
 
-        self.rebuild_cols(new_cols, |col| {
-            if col < clamped_at {
-                Some(col)
+        self.rebuild_cols(new_cols, |column| {
+            if column < clamped_at {
+                Some(column)
             } else {
-                (col >= clamped_at + count).then(|| col - count)
+                (column >= clamped_at + count).then(|| column - count)
             }
         })
     }
@@ -187,8 +187,12 @@ impl CellStorage {
             return Ok(());
         }
 
-        self.rebuild_cols(new_cols, |col| {
-            Some(if col < at { col } else { col + clamped_count })
+        self.rebuild_cols(new_cols, |column| {
+            Some(if column < at {
+                column
+            } else {
+                column + clamped_count
+            })
         })
     }
 }

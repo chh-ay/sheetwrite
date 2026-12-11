@@ -21,8 +21,8 @@ fn layout_store() -> (CellStore, usize, usize) {
     let mut store = CellStore::new();
     let source = store.add_sheet(4, LAYOUT_ROWS.len() + 1);
     let output = store.add_sheet(12, 30);
-    for (col, header) in ["Region", "City", "Sales", "Year"].into_iter().enumerate() {
-        store.set_string(source, 0, col, header, 0);
+    for (column, header) in ["Region", "City", "Sales", "Year"].into_iter().enumerate() {
+        store.set_string(source, 0, column, header, 0);
     }
     for (row, (region, city, sales, year)) in LAYOUT_ROWS.into_iter().enumerate() {
         store.set_string(source, row + 1, LAYOUT_REGION, region, 0);
@@ -74,11 +74,11 @@ fn installed_grid(
     (0..status[STATUS_ROWS] as usize)
         .map(|row| {
             (0..status[STATUS_COLS] as usize)
-                .map(|col| {
-                    if store.get_cell(output, row, col).kind() == KIND_EMPTY {
+                .map(|column| {
+                    if store.get_cell(output, row, column).kind() == KIND_EMPTY {
                         String::new()
                     } else {
-                        shown(store, output, row, col)
+                        shown(store, output, row, column)
                     }
                 })
                 .collect()
@@ -330,11 +330,11 @@ fn pivot_product_and_deviation_summaries_match_the_worksheet_functions() {
         ]
     );
 
-    let close = |store: &CellStore, row: usize, col: usize, expected: f64| {
-        let actual = store.get_cell(output, row, col).num();
+    let close = |store: &CellStore, row: usize, column: usize, expected: f64| {
+        let actual = store.get_cell(output, row, column).num();
         assert!(
             (actual - expected).abs() < 1e-9,
-            "({row}, {col}): {actual} vs {expected}"
+            "({row}, {column}): {actual} vs {expected}"
         );
     };
     // East sells 10 and 20.
