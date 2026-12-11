@@ -173,14 +173,14 @@ impl CellStore {
         let Some(sheet) = self.sheets.get(usize_from_u32(key.sheet)) else {
             return Value::Number(0.0);
         };
-        let (row, col) = (usize_from_u32(local.0), usize_from_u32(local.1));
-        if !sheet.cells.contains_cell(row, col) {
+        let (row, column) = (usize_from_u32(local.0), usize_from_u32(local.1));
+        if !sheet.cells.contains_cell(row, column) {
             return Value::Number(0.0);
         }
 
         let error =
             formula_error_with_entry(sheet, local, sheet.formulas.get(local, &self.formula_slots));
-        let index = sheet.cells.idx(row, col);
+        let index = sheet.cells.index(row, column);
         match cached_formula_value(sheet, &self.strings, index, error) {
             Value::Error(FormulaError::Cycle) => Value::Number(0.0),
             value @ (Value::Number(_)
@@ -303,11 +303,11 @@ impl CellStore {
                     let mut pass = EvalPass { affected, results };
                     self.eval_formula_body(id, &mut pass, 0)
                 };
-                let (row, col) = key.local();
+                let (row, column) = key.local();
                 let current = {
                     let mut pass = EvalPass { affected, results };
                     let at = EvalAt::new(usize_from_u32(key.sheet), 0);
-                    self.eval_at(at, usize_from_u32(row), usize_from_u32(col), &mut pass)
+                    self.eval_at(at, usize_from_u32(row), usize_from_u32(column), &mut pass)
                 };
                 converged &= !limits.moved(&current, &next);
                 self.flush_pulled(results);

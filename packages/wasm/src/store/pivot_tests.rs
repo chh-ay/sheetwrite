@@ -311,8 +311,8 @@ fn fixture(rows: usize) -> (CellStore, usize, usize) {
     let source = store.add_sheet(3, rows + 1);
     let output = store.add_sheet(32, rows + 10);
 
-    for (col, header) in ["Region", "Quarter", "Sales"].iter().enumerate() {
-        store.set_string(source, 0, col, header, 0);
+    for (column, header) in ["Region", "Quarter", "Sales"].iter().enumerate() {
+        store.set_string(source, 0, column, header, 0);
     }
     for row in 1..=rows {
         store.set_number(source, row, REGION, (row % 2) as f64, 0);
@@ -473,11 +473,11 @@ fn pivot_filter_change_moves_only_the_rows_it_adds_or_drops() {
         assert!(fresh.set_pivots(fresh_output, &rebuilt.numbers(), vec!["pivot".into()]));
         fresh.recompute(fresh_output);
         for row in 0..8 {
-            for col in 0..5 {
+            for column in 0..5 {
                 assert_eq!(
-                    shown(&store, output, row, col),
-                    shown(&fresh, fresh_output, row, col),
-                    "{case}: cell ({row}, {col})"
+                    shown(&store, output, row, column),
+                    shown(&fresh, fresh_output, row, column),
+                    "{case}: cell ({row}, {column})"
                 );
             }
         }
@@ -506,11 +506,11 @@ fn pivot_report_filter_removal_matches_a_fresh_pivot() {
     assert!(fresh.set_pivots(fresh_output, &built.numbers(), vec!["pivot".into()]));
     fresh.recompute(fresh_output);
     for row in 0..8 {
-        for col in 0..5 {
+        for column in 0..5 {
             assert_eq!(
-                shown(&store, output, row, col),
-                shown(&fresh, fresh_output, row, col),
-                "cell ({row}, {col})"
+                shown(&store, output, row, column),
+                shown(&fresh, fresh_output, row, column),
+                "cell ({row}, {column})"
             );
         }
     }
@@ -546,11 +546,11 @@ fn pivot_keep_list_change_under_a_value_filter_matches_a_fresh_pivot() {
     ));
     fresh.recompute(fresh_output);
     for row in 0..8 {
-        for col in 0..5 {
+        for column in 0..5 {
             assert_eq!(
-                shown(&store, output, row, col),
-                shown(&fresh, fresh_output, row, col),
-                "cell ({row}, {col})"
+                shown(&store, output, row, column),
+                shown(&fresh, fresh_output, row, column),
+                "cell ({row}, {column})"
             );
         }
     }
@@ -581,8 +581,8 @@ const VALUE_GREATER: u32 = 2;
 const VALUE_TOP_ITEMS: u32 = 8;
 
 /// The output's cell text, or its number as text.
-fn shown(store: &CellStore, sheet: usize, row: usize, col: usize) -> String {
-    let cell = store.get_cell(sheet, row, col);
+fn shown(store: &CellStore, sheet: usize, row: usize, column: usize) -> String {
+    let cell = store.get_cell(sheet, row, column);
     cell.string().unwrap_or_else(|| cell.num().to_string())
 }
 
@@ -600,7 +600,7 @@ fn pivot_shows_excel_captions_and_applies_label_and_value_filters() {
     };
     let header = |store: &CellStore| {
         [(0, 0), (0, 1), (1, 0), (1, 1), (1, 4), (4, 0)]
-            .map(|(row, col)| shown(store, output, row, col))
+            .map(|(row, column)| shown(store, output, row, column))
     };
 
     install_with(&mut store, fixture_pivot(source, 12, &[SUM]));
@@ -677,22 +677,22 @@ fn pivot_source_edit_reports_each_changed_output_cell_once() {
     let (mut store, source, output) = fixture(60);
     install(&mut store, source, output, 60, &[SUM]);
     // The value cell of row 6's group; the edit also changes its totals.
-    let (row, col) = (2, 1);
-    let before = store.get_cell(output, row, col).num();
+    let (row, column) = (2, 1);
+    let before = store.get_cell(output, row, column).num();
 
     store.set_recalculation_tracking(true);
     store.begin_mutation();
     store.set_number(source, 6, SALES, 106.0, 0);
     store.commit_sources();
     assert_ne!(
-        store.get_cell(output, row, col).num(),
+        store.get_cell(output, row, column).num(),
         before,
         "the edit changes the output"
     );
 
     // Chart tracking matches these rectangles; a cell listed twice is matched twice.
     let sheet = u32::try_from(output).unwrap();
-    let (cell_row, cell_col) = (u32::try_from(row).unwrap(), u32::try_from(col).unwrap());
+    let (cell_row, cell_col) = (u32::try_from(row).unwrap(), u32::try_from(column).unwrap());
     let report = store.recalculated_rects();
     let (rects, rest) = report.as_chunks::<5>();
     assert!(rest.is_empty(), "whole rectangles: {report:?}");
@@ -869,10 +869,10 @@ fn pivot_sums_stay_exact_through_edits_and_match_pivotby() {
 
         let assert_near_pivotby = |store: &CellStore, step: &str| {
             for row in 0..3 {
-                for col in 0..4 {
-                    let pivot = store.get_cell(output, row + 2, col + 1);
-                    let formula = store.get_cell(formula_sheet, row + 1, col + 1);
-                    let context = format!("{function}, {step}, {row}, {col}");
+                for column in 0..4 {
+                    let pivot = store.get_cell(output, row + 2, column + 1);
+                    let formula = store.get_cell(formula_sheet, row + 1, column + 1);
+                    let context = format!("{function}, {step}, {row}, {column}");
                     let formula_text = formula.string().filter(|text| !text.is_empty());
                     assert_eq!(pivot.string(), formula_text, "{context}");
                     assert!(
@@ -920,16 +920,16 @@ fn pivot_text_key_labels_follow_first_remaining_row_like_pivotby() {
 
     let assert_parity = |store: &CellStore, step: &str| {
         for row in 0..6 {
-            for col in 0..5 {
-                let pivot = store.get_cell(output, row + 2, col);
-                let formula = store.get_cell(formula_sheet, row + 1, col);
+            for column in 0..5 {
+                let pivot = store.get_cell(output, row + 2, column);
+                let formula = store.get_cell(formula_sheet, row + 1, column);
                 // PIVOTBY's empty cells are empty text; the pivot's are blank.
                 assert_eq!(
                     as_pivotby(pivot.string()),
                     formula.string().filter(|text| !text.is_empty()),
-                    "{step}, {row}, {col}"
+                    "{step}, {row}, {column}"
                 );
-                assert_eq!(pivot.num(), formula.num(), "{step}, {row}, {col}");
+                assert_eq!(pivot.num(), formula.num(), "{step}, {row}, {column}");
             }
         }
     };
@@ -1100,18 +1100,22 @@ fn assert_copy_matches_placed(store: &CellStore, output: usize) {
         .into_iter()
         .map(|count| count as usize)
         .collect();
-    let (rows, cols, header_rows, label_cols) = (layout[0], layout[1], layout[2], layout[3]);
+    let (rows, columns, header_rows, label_cols) = (layout[0], layout[1], layout[2], layout[3]);
     assert_eq!(
-        (rows - header_rows, cols - label_cols),
+        (rows - header_rows, columns - label_cols),
         (2, 3),
         "the copy has two regions by three quarters"
     );
 
     let numbers = copy.take_numbers();
     for row in header_rows..rows {
-        for col in label_cols..cols {
-            let placed = store.get_cell(output, row, col).num();
-            assert_eq!(numbers[row * cols + col], placed, "cell ({row}, {col})");
+        for column in label_cols..columns {
+            let placed = store.get_cell(output, row, column).num();
+            assert_eq!(
+                numbers[row * columns + column],
+                placed,
+                "cell ({row}, {column})"
+            );
         }
     }
 }
@@ -1281,8 +1285,8 @@ fn level_store() -> LevelStore {
     let fresh = store.add_sheet(LEVEL_SHEET_COLS, LEVEL_SHEET_ROWS);
     store.set_sheet_name(source, "source", "Source");
 
-    for (col, header) in LEVEL_HEADERS.into_iter().enumerate() {
-        store.set_string(source, 0, col, header, 0);
+    for (column, header) in LEVEL_HEADERS.into_iter().enumerate() {
+        store.set_string(source, 0, column, header, 0);
     }
     for (row, (region, city, product, flag, quarter, sales)) in LEVEL_ROWS.into_iter().enumerate() {
         store.set_string(source, row + 1, 0, region, 0);
@@ -1338,8 +1342,13 @@ fn assert_level_parity(level: &mut LevelStore, case: &LevelCase, step: &str) {
 fn formula_data_rows(level: &LevelStore) -> usize {
     (1..LEVEL_SHEET_ROWS)
         .take_while(|&row| {
-            (0..LEVEL_SHEET_COLS)
-                .any(|col| level.store.get_cell(level.formula_sheet, row, col).kind() != KIND_EMPTY)
+            (0..LEVEL_SHEET_COLS).any(|column| {
+                level
+                    .store
+                    .get_cell(level.formula_sheet, row, column)
+                    .kind()
+                    != KIND_EMPTY
+            })
         })
         .count()
 }
@@ -1355,17 +1364,17 @@ fn assert_level_column_keys(
 ) {
     let depth = case.row_fields.len();
     let pivot_label_cols = case.pivot_label_cols();
-    for col in 0..LEVEL_SHEET_COLS - depth {
+    for column in 0..LEVEL_SHEET_COLS - depth {
         let pivot = level
             .store
-            .get_cell(level.output, header_rows - 1, pivot_label_cols + col);
-        let formula = level.store.get_cell(level.formula_sheet, 0, depth + col);
+            .get_cell(level.output, header_rows - 1, pivot_label_cols + column);
+        let formula = level.store.get_cell(level.formula_sheet, 0, depth + column);
         assert_eq!(
             as_pivotby(pivot.string()),
             formula.string(),
-            "{context}, header {col}"
+            "{context}, header {column}"
         );
-        assert_eq!(pivot.num(), formula.num(), "{context}, header {col}");
+        assert_eq!(pivot.num(), formula.num(), "{context}, header {column}");
     }
 }
 
@@ -1388,15 +1397,15 @@ fn assert_level_data_rows(
         // A label PIVOTBY leaves empty is empty text, since a spilled blank
         // would show 0; the pivot leaves the cell blank. Both show nothing.
         let formula_labels: Vec<_> = (0..depth)
-            .map(|col| {
+            .map(|column| {
                 store
-                    .get_cell(formula_sheet, formula_row, col)
+                    .get_cell(formula_sheet, formula_row, column)
                     .string()
                     .filter(|text| !text.is_empty())
             })
             .collect();
         let pivot_labels: Vec<_> = (0..pivot_label_cols)
-            .map(|col| as_pivotby(store.get_cell(output, header_rows + row, col).string()))
+            .map(|column| as_pivotby(store.get_cell(output, header_rows + row, column).string()))
             .collect();
         let expected = if case.tabular {
             tabular_labels(&formula_labels, &mut previous)
@@ -1405,14 +1414,14 @@ fn assert_level_data_rows(
         };
         assert_eq!(pivot_labels, expected, "{context}, row {row} labels");
 
-        for col in 0..LEVEL_SHEET_COLS - depth {
-            let pivot = store.get_cell(output, header_rows + row, pivot_label_cols + col);
-            let formula = store.get_cell(formula_sheet, formula_row, depth + col);
+        for column in 0..LEVEL_SHEET_COLS - depth {
+            let pivot = store.get_cell(output, header_rows + row, pivot_label_cols + column);
+            let formula = store.get_cell(formula_sheet, formula_row, depth + column);
             // A row and column with no rows in common is empty text in
             // PIVOTBY, as Excel shows it, and blank in the pivot.
             let formula_text = formula.string().filter(|text| !text.is_empty());
-            assert_eq!(pivot.string(), formula_text, "{context}, {row}, {col}");
-            assert_eq!(pivot.num(), formula.num(), "{context}, {row}, {col}");
+            assert_eq!(pivot.string(), formula_text, "{context}, {row}, {column}");
+            assert_eq!(pivot.num(), formula.num(), "{context}, {row}, {column}");
         }
     }
 }
@@ -1441,17 +1450,17 @@ fn assert_matches_fresh_build(
 
     let status = store.pivot_status(output);
     assert_eq!(status, store.pivot_status(fresh), "{context}: status");
-    let (rows, cols) = (status[STATUS_ROWS] as usize, status[STATUS_COLS] as usize);
+    let (rows, columns) = (status[STATUS_ROWS] as usize, status[STATUS_COLS] as usize);
     for row in 0..rows {
-        for col in 0..cols {
-            let incremental = store.get_cell(output, row, col);
-            let built = store.get_cell(fresh, row, col);
+        for column in 0..columns {
+            let incremental = store.get_cell(output, row, column);
+            let built = store.get_cell(fresh, row, column);
             assert_eq!(
                 incremental.string(),
                 built.string(),
-                "{context}, {row}, {col}"
+                "{context}, {row}, {column}"
             );
-            assert_eq!(incremental.num(), built.num(), "{context}, {row}, {col}");
+            assert_eq!(incremental.num(), built.num(), "{context}, {row}, {column}");
         }
     }
 }
@@ -1510,8 +1519,8 @@ fn pivot_multi_level_layout_matches_pivotby_through_group_edits() {
         level.store.recompute_changed();
         assert_level_parity(&mut level, &case, "build");
 
-        for (step, row, col, text) in group_edits {
-            level.store.set_string(level.source, row, col, text, 0);
+        for (step, row, column, text) in group_edits {
+            level.store.set_string(level.source, row, column, text, 0);
             level.store.recompute_changed();
             assert_level_parity(&mut level, &case, step);
         }

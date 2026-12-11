@@ -1,10 +1,10 @@
 class DiffKernel
   class DiffKernel {
     constructor(limit: number);
-    addSheet: (rows: number, cols: number, earlier: boolean) => number;
-    cellAuthors: (slot: number, row: number, col: number) => Uint32Array;
+    addSheet: (rows: number, columns: number, earlier: boolean) => number;
+    cellAuthors: (slot: number, row: number, column: number) => Uint32Array;
     colSegments: (slot: number) => Uint32Array;
-    compare: (slot: number, earlier: boolean, piece_row: number, piece_col: number, rows: number, cols: number, row0: number, col0: number, before_row0: number, before_col0: number, from: number) => number;
+    compare: (slot: number, earlier: boolean, piece_row: number, piece_col: number, rows: number, columns: number, row0: number, col0: number, before_row0: number, before_col0: number, from: number) => number;
     free: () => void;
     insertCols: (slot: number, at: number, count: number) => void;
     insertRows: (slot: number, at: number, count: number) => void;

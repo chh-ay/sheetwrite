@@ -309,7 +309,7 @@ impl Payload<'_> {
                 Some(SourceRef::Range {
                     sheet,
                     rows: (r0, r1),
-                    cols: (c0, c1),
+                    columns: (c0, c1),
                 })
             }
             SOURCE_TABLE => {

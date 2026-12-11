@@ -76,7 +76,7 @@ struct EdgeChange {
 /// The exact readers of one source column.
 struct ExactColumn {
     sheet: u32,
-    col: u32,
+    column: u32,
     /// Sorted by band; empty bands are removed.
     bands: Vec<ExactBand>,
 }
@@ -243,10 +243,10 @@ impl DepIndex {
             return;
         };
 
-        let mut cols = IntervalStab::new(&sheet.col_intervals, cell.col);
+        let mut columns = IntervalStab::new(&sheet.col_intervals, cell.column);
         let mut rows = IntervalStab::new(&sheet.row_intervals, cell.row);
         let row_scan_ended = loop {
-            match cols.step() {
+            match columns.step() {
                 Stab::Done => break false,
                 Stab::Match(group) => matches.push(group),
                 Stab::Miss => {}
@@ -306,7 +306,9 @@ impl DepIndex {
     fn exact_readers(&self, cell: AbsCellKey) -> &[FormulaId] {
         let Ok(column) = self
             .exact
-            .binary_search_by_key(&(cell.sheet, cell.col), |column| (column.sheet, column.col))
+            .binary_search_by_key(&(cell.sheet, cell.column), |column| {
+                (column.sheet, column.column)
+            })
         else {
             return &[];
         };
@@ -344,7 +346,7 @@ impl DepIndex {
             .flat_map(move |column| {
                 column.bands.iter().flat_map(move |band| {
                     band.edges().map(move |(row, readers)| {
-                        (AbsCellKey::new(sheet as usize, row, column.col), readers)
+                        (AbsCellKey::new(sheet as usize, row, column.column), readers)
                     })
                 })
             })
@@ -503,17 +505,17 @@ impl DepIndex {
             u128::from(change.added) << 32 | u128::from(change.reader.raw())
         });
         sort_by_key96(changes, |change| {
-            key96(change.source.sheet, change.source.col, change.source.row)
+            key96(change.source.sheet, change.source.column, change.source.row)
         });
         let mut edges = Vec::new();
         for run in changes.chunk_by(|a, b| {
             (
                 a.source.sheet,
-                a.source.col,
+                a.source.column,
                 a.source.row / FORMULA_INDEX_PAGE_ROWS,
             ) == (
                 b.source.sheet,
-                b.source.col,
+                b.source.column,
                 b.source.row / FORMULA_INDEX_PAGE_ROWS,
             )
         }) {
@@ -521,8 +523,8 @@ impl DepIndex {
             let band = first.row / FORMULA_INDEX_PAGE_ROWS;
             let column = match self
                 .exact
-                .binary_search_by_key(&(first.sheet, first.col), |column| {
-                    (column.sheet, column.col)
+                .binary_search_by_key(&(first.sheet, first.column), |column| {
+                    (column.sheet, column.column)
                 }) {
                 Ok(column) => column,
                 Err(column) => {
@@ -530,7 +532,7 @@ impl DepIndex {
                         column,
                         ExactColumn {
                             sheet: first.sheet,
-                            col: first.col,
+                            column: first.column,
                             bands: Vec::new(),
                         },
                     );
@@ -762,7 +764,7 @@ impl DepIndex {
                 continue;
             };
 
-            let (rows, cols) = ids
+            let (rows, columns) = ids
                 .iter()
                 .map(|&group| {
                     let range = groups[group].range;
@@ -773,7 +775,7 @@ impl DepIndex {
                 })
                 .unzip();
             merge_intervals(&mut sheet.row_intervals, rows);
-            merge_intervals(&mut sheet.col_intervals, cols);
+            merge_intervals(&mut sheet.col_intervals, columns);
         }
     }
 
@@ -1003,7 +1005,7 @@ pub(crate) fn build_dep_index(sheets: &[SheetData], slots: &FormulaStore) -> Dep
 fn exact_columns(edges: &[(AbsCellKey, FormulaId)]) -> Vec<ExactColumn> {
     let mut exact = Vec::new();
     let mut band_edges = Vec::new();
-    for column in edges.chunk_by(|a, b| (a.0.sheet, a.0.col) == (b.0.sheet, b.0.col)) {
+    for column in edges.chunk_by(|a, b| (a.0.sheet, a.0.column) == (b.0.sheet, b.0.column)) {
         let bands = column
             .chunk_by(|a, b| a.0.row / FORMULA_INDEX_PAGE_ROWS == b.0.row / FORMULA_INDEX_PAGE_ROWS)
             .map(|run| {
@@ -1014,7 +1016,7 @@ fn exact_columns(edges: &[(AbsCellKey, FormulaId)]) -> Vec<ExactColumn> {
             .collect();
         exact.push(ExactColumn {
             sheet: column[0].0.sheet,
-            col: column[0].0.col,
+            column: column[0].0.column,
             bands,
         });
     }
@@ -1442,17 +1444,18 @@ impl<'a> EdgeCursor<'a> {
         // rest of a column are skipped by binary search rather than scanned.
         let members = &formulas.0;
         while let Some(&(key, _)) = members.get(self.next) {
-            let past_range = key.col > range.col_end;
+            let past_range = key.column > range.col_end;
             if key.sheet != range.sheet || past_range {
                 return None;
             }
             if key.row < range.row_start {
                 self.next += members[self.next..].partition_point(|&(cell, _)| {
-                    column_major(cell) < (key.sheet, key.col, range.row_start)
+                    column_major(cell) < (key.sheet, key.column, range.row_start)
                 });
             } else if key.row > range.row_end {
+                let key_column = (key.sheet, key.column);
                 self.next += members[self.next..]
-                    .partition_point(|&(cell, _)| (cell.sheet, cell.col) <= (key.sheet, key.col));
+                    .partition_point(|&(cell, _)| (cell.sheet, cell.column) <= key_column);
             } else {
                 let node = self.next;
                 self.next += 1;
@@ -1492,7 +1495,7 @@ impl DependencyFrame<'_> {
 }
 
 const fn column_major(key: AbsCellKey) -> (u32, u32, u32) {
-    (key.sheet, key.col, key.row)
+    (key.sheet, key.column, key.row)
 }
 
 /// Depth and cycle checks over the affected formulas. Scratch memory is one
@@ -1704,7 +1707,7 @@ mod tests {
             .flat_map(|column| {
                 column.bands.iter().flat_map(move |band| {
                     band.edges().map(move |(row, readers)| SourceReaders {
-                        source: AbsCellKey::new(column.sheet as usize, row, column.col),
+                        source: AbsCellKey::new(column.sheet as usize, row, column.column),
                         readers: sorted_readers(readers),
                     })
                 })
@@ -1778,10 +1781,10 @@ mod tests {
         for row in 1..=40 {
             store.set_formula(sheet, row - 1, 10, &format!("=SUM(A{row}:H{row})"), 0);
         }
-        for col in b'A'..=b'H' {
-            let name = char::from(col);
+        for column in b'A'..=b'H' {
+            let name = char::from(column);
             let source = format!("=SUM({name}1:{name}30)");
-            store.set_formula(sheet, usize::from(col - b'A'), 11, &source, 0);
+            store.set_formula(sheet, usize::from(column - b'A'), 11, &source, 0);
         }
         store.set_formula(sheet, 20, 11, "=SUM(B2:D9)", 0);
         store.set_formula(sheet, 21, 11, "=SUM(C5:C40)", 0);
@@ -1789,8 +1792,8 @@ mod tests {
 
         let (mut matches, mut scratch) = (Vec::new(), Vec::new());
         for row in 0..40 {
-            for col in 0..9 {
-                let cell = AbsCellKey::new(sheet, row, col);
+            for column in 0..9 {
+                let cell = AbsCellKey::new(sheet, row, column);
                 index.collect_matching_range_groups(cell, &mut matches, &mut scratch);
                 let mut expected: Vec<usize> = (0..index.range_groups.len())
                     .filter(|&group| index.range_groups[group].range.contains(cell))
@@ -1799,7 +1802,7 @@ mod tests {
                     let range = index.range_groups[group].range;
                     Reverse(((range.col_start, range.col_end), group))
                 });
-                assert_eq!(matches, expected, "cell {row}:{col}");
+                assert_eq!(matches, expected, "cell {row}:{column}");
             }
         }
     }

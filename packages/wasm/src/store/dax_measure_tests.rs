@@ -283,7 +283,7 @@ impl Fixture {
             .map(|row| PivotRow {
                 label: settled(&self.store, self.output, row, 0),
                 values: (1..=measures)
-                    .map(|col| settled(&self.store, self.output, row, col))
+                    .map(|column| settled(&self.store, self.output, row, column))
                     .collect(),
             })
             .collect()
@@ -356,18 +356,18 @@ pub(super) fn install_table(
         ),
         "the table installs"
     );
-    for (col, name) in columns.iter().enumerate() {
-        store.set_string(sheet, 0, col, name, 0);
+    for (column, name) in columns.iter().enumerate() {
+        store.set_string(sheet, 0, column, name, 0);
     }
 }
 
 /// The settled value of a cell.
-pub(super) fn settled(store: &CellStore, sheet: usize, row: usize, col: usize) -> Value {
+pub(super) fn settled(store: &CellStore, sheet: usize, row: usize, column: usize) -> Value {
     settled_cell_value(
         &store.sheets[sheet],
         &store.strings,
         row,
-        col,
+        column,
         &store.formula_slots,
     )
 }

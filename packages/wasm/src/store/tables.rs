@@ -27,7 +27,7 @@ fn rows_only_grew(previous: &Table, table: &Table) -> bool {
             .iter()
             .zip(&table.columns)
             .all(|(before, after)| {
-                before.id == after.id && before.name == after.name && before.col == after.col
+                before.id == after.id && before.name == after.name && before.column == after.column
             });
     same_columns
         && previous.name == table.name
@@ -67,7 +67,7 @@ fn table_columns(
         columns.push(TableColumn {
             id: column_id,
             name: column_name,
-            col: col_start as u32 + column_index as u32,
+            column: col_start as u32 + column_index as u32,
         });
     }
     Some(columns)
@@ -207,7 +207,7 @@ impl CellStore {
             self.rebind_table_users(users, &|entry, _, names| {
                 let refresh = |reference: &StructuredRef| {
                     let table = names.tables().get(slot)?;
-                    let column_id = &previous.column_at(reference.col)?.id;
+                    let column_id = &previous.column_at(reference.column)?.id;
                     let column = table
                         .columns
                         .iter()
@@ -244,7 +244,7 @@ impl CellStore {
             };
             let names = NameScope::new(&self.bindings, location.sheet);
             if let Some(entry) = self.formula_slots.get_mut(formula).and_then(|entry| {
-                crate::eval::with_formula_origin((location.row, location.col), || {
+                crate::eval::with_formula_origin((location.row, location.column), || {
                     rebind(entry, location, names)
                 })
             }) {

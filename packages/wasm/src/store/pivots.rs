@@ -134,7 +134,7 @@ pub(super) enum SourceRef {
     Range {
         sheet: usize,
         rows: (u32, u32),
-        cols: (u32, u32),
+        columns: (u32, u32),
     },
     Table(String),
     Model {
@@ -195,7 +195,7 @@ fn decode_definitions(numbers: &[f64], strings: &[String]) -> Option<Vec<SheetPi
 }
 
 /// The source cells a cache was built from: an optional header row, then
-/// `rows` data rows from `first`, over `cols` columns from `col_start`.
+/// `rows` data rows from `first`, over `columns` columns from `col_start`.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(super) struct SourceRect {
     sheet: usize,
@@ -203,7 +203,7 @@ pub(super) struct SourceRect {
     first: u32,
     rows: u32,
     col_start: u32,
-    cols: u32,
+    columns: u32,
 }
 
 impl SourceRect {
@@ -216,7 +216,7 @@ impl SourceRect {
             first,
             rows: end.saturating_sub(first),
             col_start: table.col_start,
-            cols: table.col_end - table.col_start + 1,
+            columns: table.col_end - table.col_start + 1,
         }
     }
 
@@ -227,7 +227,7 @@ impl SourceRect {
             top as usize,
             self.col_start as usize,
             bottom as usize,
-            (self.col_start + self.cols - 1) as usize,
+            (self.col_start + self.columns - 1) as usize,
         )
     }
 
@@ -242,13 +242,13 @@ impl SourceRect {
         })
     }
 
-    const fn holds_col(self, col: u32) -> bool {
-        col >= self.col_start && col - self.col_start < self.cols
+    const fn holds_col(self, column: u32) -> bool {
+        column >= self.col_start && column - self.col_start < self.columns
     }
 
-    /// Records that the cell at `(row, col)` changed.
-    fn touch(self, (row, col): CellKey, pending: &mut Pending) {
-        if !self.holds_col(col) {
+    /// Records that the cell at `(row, column)` changed.
+    fn touch(self, (row, column): CellKey, pending: &mut Pending) {
+        if !self.holds_col(column) {
             return;
         }
         if self.header == Some(row) {
@@ -260,7 +260,7 @@ impl SourceRect {
 
     /// Records that every cell of `rect` changed.
     fn touch_rect(self, rect: DirtyRect, pending: &mut Pending) {
-        let cols_end = self.col_start + self.cols - 1;
+        let cols_end = self.col_start + self.columns - 1;
         if rect.col_end < self.col_start || rect.col_start > cols_end {
             return;
         }
@@ -300,7 +300,7 @@ impl PivotSource for StoreSource<'_> {
     fn width(&self) -> usize {
         self.model
             .as_ref()
-            .map_or(self.rect.cols as usize, ModelSource::width)
+            .map_or(self.rect.columns as usize, ModelSource::width)
     }
 
     fn header(&self, field: usize) -> Value {
@@ -807,29 +807,29 @@ impl CellStore {
         let data = &self.sheets[sheet];
         let mut status = Vec::with_capacity(pivots.len() * STATUS_STRIDE);
         for pivot in pivots {
-            let (row, col) = pivot.saved.anchor;
+            let (row, column) = pivot.saved.anchor;
             let record: [u32; STATUS_STRIDE] = match (pivot.error, &pivot.layout) {
                 (Some(error), _) => {
-                    let user_anchor = data.formulas.contains((row, col))
-                        || (data.cells.contains_cell(row as usize, col as usize)
+                    let user_anchor = data.formulas.contains((row, column))
+                        || (data.cells.contains_cell(row as usize, column as usize)
                             && data
                                 .cells
-                                .source_kind_at(data.cells.idx(row as usize, col as usize))
+                                .source_kind_at(data.cells.index(row as usize, column as usize))
                                 != KIND_EMPTY);
                     let size = u32::from(!user_anchor);
-                    [error.slot() as u32 + 1, row, col, size, size, 0, 0, 0]
+                    [error.slot() as u32 + 1, row, column, size, size, 0, 0, 0]
                 }
                 (None, Some(layout)) => [
                     0,
                     row,
-                    col,
+                    column,
                     layout.rows as u32,
-                    layout.cols as u32,
+                    layout.columns as u32,
                     layout.header_rows as u32,
                     layout.label_cols as u32,
                     layout.page_rows as u32,
                 ],
-                (None, None) => [0, row, col, 0, 0, 0, 0, 0],
+                (None, None) => [0, row, column, 0, 0, 0, 0, 0],
             };
             status.extend(record);
         }
@@ -873,13 +873,13 @@ impl CellStore {
         };
         output.layout = [
             layout.rows,
-            layout.cols,
+            layout.columns,
             layout.header_rows,
             layout.label_cols,
             layout.page_rows,
         ]
         .map(|count| u32::try_from(count).unwrap_or(u32::MAX));
-        let mut cells: Vec<Value> = (0..layout.rows * layout.cols)
+        let mut cells: Vec<Value> = (0..layout.rows * layout.columns)
             .map(|offset| cache.cell(layout, offset))
             .collect();
         // Measure slots are blank in the cache; their values are computed
@@ -947,7 +947,7 @@ impl CellStore {
         output
     }
 
-    /// What output cell (`row`, `col`), counted from the anchor, of pivot
+    /// What output cell (`row`, `column`), counted from the anchor, of pivot
     /// `index` on `sheet` is, as cells. First come the info words as
     /// numbers: area, slot + 1, field axis (0 none, 1 rows, 2 columns),
     /// field depth, page field + 1, row item count and column item count,
@@ -960,16 +960,16 @@ impl CellStore {
         sheet: usize,
         index: usize,
         row: usize,
-        col: usize,
+        column: usize,
     ) -> PivotOutput {
         let mut output = PivotOutput::default();
         if let Some((cache, layout)) = self.pivot_cache_layout(sheet, index) {
-            output.push_cell_path(cache, &cache.cell_path(layout, row, col));
+            output.push_cell_path(cache, &cache.cell_path(layout, row, column));
         }
         output
     }
 
-    /// The source rows behind value cell (`row`, `col`) of pivot `index` on
+    /// The source rows behind value cell (`row`, `column`) of pivot `index` on
     /// `sheet`, ascending, counted from the source's first data row (a model
     /// source's base table): Excel's Show Details. Empty for any other cell.
     pub(crate) fn pivot_detail_rows(
@@ -977,12 +977,12 @@ impl CellStore {
         sheet: usize,
         index: usize,
         row: usize,
-        col: usize,
+        column: usize,
     ) -> Vec<u32> {
         let Some((cache, layout)) = self.pivot_cache_layout(sheet, index) else {
             return Vec::new();
         };
-        let path = cache.cell_path(layout, row, col);
+        let path = cache.cell_path(layout, row, column);
         match (path.area, path.row_group, path.col_group) {
             (CellArea::Value, Some(row_group), Some(col_group)) => {
                 cache.detail_rows((row_group, col_group))
@@ -992,7 +992,7 @@ impl CellStore {
     }
 
     /// Excel's +/- buttons of pivot `index` on `sheet` in its output rows
-    /// `start..end`: `[row, col, collapsed, depth]` per button, counted from
+    /// `start..end`: `[row, column, collapsed, depth]` per button, counted from
     /// the anchor, `depth` that of the item's field.
     pub(crate) fn pivot_expand_buttons(
         &self,
@@ -1118,7 +1118,7 @@ impl PivotOutput {
         std::mem::take(&mut self.texts)
     }
 
-    /// `[rows, cols, headerRows, labelCols, pageRows]` of the output; zeros
+    /// `[rows, columns, headerRows, labelCols, pageRows]` of the output; zeros
     /// without a layout.
     #[wasm_bindgen(js_name = layout)]
     #[must_use]
@@ -1155,14 +1155,18 @@ impl CellStore {
         source: &SourceRef,
     ) -> Result<PivotSourceArea<'_>, FormulaError> {
         match source {
-            SourceRef::Range { sheet, rows, cols } => {
+            SourceRef::Range {
+                sheet,
+                rows,
+                columns,
+            } => {
                 let data = self
                     .sheets
                     .get(*sheet)
                     .filter(|_| self.sheet_alive.get(*sheet).copied().unwrap_or(false))
                     .ok_or(FormulaError::Ref)?;
                 if rows.1 as usize >= data.cells.row_count()
-                    || cols.1 as usize >= data.cells.n_cols()
+                    || columns.1 as usize >= data.cells.n_cols()
                 {
                     return Err(FormulaError::Ref);
                 }
@@ -1172,8 +1176,8 @@ impl CellStore {
                         header: Some(rows.0),
                         first: rows.0 + 1,
                         rows: rows.1 - rows.0,
-                        col_start: cols.0,
-                        cols: cols.1 - cols.0 + 1,
+                        col_start: columns.0,
+                        columns: columns.1 - columns.0 + 1,
                     },
                     names: None,
                 })
@@ -1417,7 +1421,7 @@ impl CellStore {
                     .iter()
                     .any(|value| value.measure.is_some())
                 && self.sheets[owner].spill.installed(anchor)
-                    == SpillRange::new(anchor, layout.rows, layout.cols)
+                    == SpillRange::new(anchor, layout.rows, layout.columns)
         });
         if let Some(layout) = intact {
             if let Some(offsets) = cache.take_changes(layout) {
@@ -1444,7 +1448,7 @@ impl CellStore {
             pivot.layout = Some(laid_out.layout);
             return false;
         }
-        let Some(range) = SpillRange::new(anchor, laid_out.layout.rows, laid_out.layout.cols)
+        let Some(range) = SpillRange::new(anchor, laid_out.layout.rows, laid_out.layout.columns)
         else {
             return self.show_pivot_error(owner, pivot, FormulaError::Num, None);
         };
@@ -1483,13 +1487,13 @@ impl CellStore {
         match placed {
             Ok(()) => {
                 pivot.error = None;
-                let cols = layout.cols;
+                let columns = layout.columns;
                 pivot.layout = Some(layout);
                 let placed_changed = self.mark_pivot_cells_dirty(owner, changed);
                 // Measure cells are blank in the cache's output; their values
                 // go in after the output is installed.
                 let anchor = pivot.saved.anchor;
-                self.write_pivot_values(owner, anchor, cols, measures) || placed_changed
+                self.write_pivot_values(owner, anchor, columns, measures) || placed_changed
             }
             Err(error) => {
                 let vacated = self.mark_pivot_cells_dirty(owner, changed);
@@ -1607,33 +1611,33 @@ impl CellStore {
         debug_assert!(
             offsets
                 .iter()
-                .all(|&offset| offset >= layout.header_rows * layout.cols),
+                .all(|&offset| offset >= layout.header_rows * layout.columns),
             "a changed offset inside the header rows"
         );
 
         let values = offsets
             .iter()
             .map(|&offset| (offset, cache.cell(layout, offset)));
-        self.write_pivot_values(at.sheet as usize, at.local(), layout.cols, values)
+        self.write_pivot_values(at.sheet as usize, at.local(), layout.columns, values)
     }
 
-    /// Writes `(offset, value)` cells into installed output that is `cols`
+    /// Writes `(offset, value)` cells into installed output that is `columns`
     /// wide, and marks the cells whose value changed dirty.
     fn write_pivot_values(
         &mut self,
         owner: usize,
         anchor: CellKey,
-        cols: usize,
+        columns: usize,
         values: impl IntoIterator<Item = (usize, Value)>,
     ) -> bool {
         let data = &mut self.sheets[owner];
         let mut changed = Vec::new();
         for (offset, value) in values {
             let cell = (
-                anchor.0 + (offset / cols) as u32,
-                anchor.1 + (offset % cols) as u32,
+                anchor.0 + (offset / columns) as u32,
+                anchor.1 + (offset % columns) as u32,
             );
-            let index = data.cells.idx(cell.0 as usize, cell.1 as usize);
+            let index = data.cells.index(cell.0 as usize, cell.1 as usize);
             let slot = calculated_slot(&mut self.strings, &value);
             if data.cells.calculated_cell_at(index) != Some(slot) {
                 assert!(
@@ -1683,14 +1687,14 @@ impl CellStore {
                 if let SourceRef::Range {
                     sheet: source_sheet,
                     rows,
-                    cols,
+                    columns,
                 } = &mut definition.source
                 {
                     if *source_sheet == sheet {
                         moved = true;
                         let span = match axis {
                             ShiftAxis::Rows => rows,
-                            ShiftAxis::Cols => cols,
+                            ShiftAxis::Cols => columns,
                         };
                         match shift_range(span.0, span.1, at, delta) {
                             Some(shifted) => *span = shifted,
@@ -1790,8 +1794,8 @@ impl CellStore {
             settled_cell_value(
                 &self.sheets[sheet],
                 &self.strings,
-                attempt.anchor.0 as usize + offset / layout.cols,
-                attempt.anchor.1 as usize + offset % layout.cols,
+                attempt.anchor.0 as usize + offset / layout.columns,
+                attempt.anchor.1 as usize + offset % layout.columns,
                 &self.formula_slots,
             )
         };

@@ -12,11 +12,11 @@ use crate::tests::support::{evaluations, shown};
 const COLS: usize = 8;
 const ROWS: usize = 12;
 
-/// `"A1"` → `(row, col)` for the first 26 columns.
+/// `"A1"` → `(row, column)` for the first 26 columns.
 fn cell(name: &str) -> (usize, usize) {
-    let col = usize::from(name.as_bytes()[0] - b'A');
+    let column = usize::from(name.as_bytes()[0] - b'A');
     let row: usize = name[1..].parse().expect("row number");
-    (row - 1, col)
+    (row - 1, column)
 }
 
 /// One workbook: literal numbers, formulas in entry order, then one number
@@ -41,19 +41,19 @@ fn run(scenario: &Scenario) -> String {
         assert!(store.set_iterative_calculation(true, 100, 0.001));
     }
     for &(name, value) in scenario.numbers {
-        let (row, col) = cell(name);
-        store.set_number(sheet, row, col, value, 0);
+        let (row, column) = cell(name);
+        store.set_number(sheet, row, column, value, 0);
     }
     for &(name, source) in scenario.formulas {
-        let (row, col) = cell(name);
-        store.set_formula(sheet, row, col, source, 0);
+        let (row, column) = cell(name);
+        store.set_formula(sheet, row, column, source, 0);
     }
     let first_evaluations = evaluations(|| store.recompute(sheet));
     let first = snapshot(&store, sheet, scenario.shown);
 
     let (name, value) = scenario.edit;
-    let (row, col) = cell(name);
-    store.set_number(sheet, row, col, value, 0);
+    let (row, column) = cell(name);
+    store.set_number(sheet, row, column, value, 0);
     let edit_evaluations = evaluations(|| store.recompute(sheet));
     format!(
         "{first} #{first_evaluations}|{} #{edit_evaluations}",
@@ -65,8 +65,8 @@ fn snapshot(store: &CellStore, sheet: usize, cells: &[&str]) -> String {
     cells
         .iter()
         .map(|&name| {
-            let (row, col) = cell(name);
-            format!("{name}={}", shown(store, sheet, row, col))
+            let (row, column) = cell(name);
+            format!("{name}={}", shown(store, sheet, row, column))
         })
         .collect::<Vec<_>>()
         .join(" ")

@@ -213,13 +213,13 @@ pub(crate) fn reference_shift() -> (u32, u32) {
     EVALUATION_PLACE.with(|place| place.shift.get())
 }
 
-/// The cell at (`row`, `col`) with its relative axes moved by `shift` and
+/// The cell at (`row`, `column`) with its relative axes moved by `shift` and
 /// its `$` axes as written. The caller keeps every moved axis in the sheet.
 #[inline]
 pub(crate) const fn shifted_cell(
     (row_shift, col_shift): (u32, u32),
     row: u32,
-    col: u32,
+    column: u32,
     flags: RefFlags,
 ) -> (u32, u32) {
     (
@@ -229,9 +229,9 @@ pub(crate) const fn shifted_cell(
             row.wrapping_add(row_shift)
         },
         if flags.col_abs() {
-            col
+            column
         } else {
-            col.wrapping_add(col_shift)
+            column.wrapping_add(col_shift)
         },
     )
 }
@@ -255,8 +255,8 @@ pub(crate) const fn shifted_range(
 /// axes moved by the reference shift, its `$` axes as written. The caller
 /// that sets a shift keeps every shifted reference inside the sheet.
 #[inline]
-pub(crate) fn placed_cell(row: u32, col: u32, flags: RefFlags) -> (u32, u32) {
-    shifted_cell(reference_shift(), row, col, flags)
+pub(crate) fn placed_cell(row: u32, column: u32, flags: RefFlags) -> (u32, u32) {
+    shifted_cell(reference_shift(), row, column, flags)
 }
 
 /// The range a reference node names in this evaluation; see [`placed_cell`].
@@ -373,17 +373,17 @@ pub(crate) fn settled_cell_value(
     sheet: &SheetData,
     strings: &StringStorage,
     row: usize,
-    col: usize,
+    column: usize,
     slots: &FormulaStore,
 ) -> Value {
-    if !sheet.cells.contains_cell(row, col) {
+    if !sheet.cells.contains_cell(row, column) {
         return Value::Error(FormulaError::Ref);
     }
-    let Some((source_kind, source_payload)) = sheet.cells.loaded_source_at(row, col) else {
+    let Some((source_kind, source_payload)) = sheet.cells.loaded_source_at(row, column) else {
         return Value::Error(FormulaError::Loading);
     };
 
-    let index = sheet.cells.idx(row, col);
+    let index = sheet.cells.index(row, column);
     let (kind, payload) = if source_kind == KIND_EMPTY {
         sheet
             .cells
@@ -396,7 +396,7 @@ pub(crate) fn settled_cell_value(
         return literal_cell_value(strings, kind, payload);
     }
 
-    if let Some(key) = cell_key(row, col) {
+    if let Some(key) = cell_key(row, column) {
         if let Some(entry) = sheet.formulas.get(key, slots) {
             let error = formula_error_with_entry(sheet, key, Some(entry));
             return cached_formula_value(sheet, strings, index, error);
@@ -464,12 +464,12 @@ fn lookup_modes(
 
 fn address_text(
     row: usize,
-    col: usize,
+    column: usize,
     abs: i32,
     a1: bool,
     sheet: Option<&str>,
 ) -> Result<String, FormulaError> {
-    if row >= SHEET_ROWS as usize || col >= SHEET_COLS as usize {
+    if row >= SHEET_ROWS as usize || column >= SHEET_COLS as usize {
         return Err(FormulaError::Value);
     }
     let mut output = String::new();
@@ -485,7 +485,7 @@ fn address_text(
             output.push('$');
         }
         // The check above keeps the column inside the sheet, so it fits in `u32`.
-        write_col(col as u32, &mut output);
+        write_col(column as u32, &mut output);
         if row_absolute {
             output.push('$');
         }
@@ -501,10 +501,10 @@ fn address_text(
         }
         if col_absolute {
             output.push('C');
-            output.push_str(&(col + 1).to_string());
+            output.push_str(&(column + 1).to_string());
         } else {
             output.push_str("C[");
-            output.push_str(&(col + 1).to_string());
+            output.push_str(&(column + 1).to_string());
             output.push(']');
         }
     }
@@ -522,10 +522,13 @@ struct SpillChange {
 
 /// The bounding range of some cells of one sheet, or `None` without cells.
 fn cells_bounds(sheet: usize, cells: &[(u32, u32)]) -> Option<CellRange> {
-    let (&(row, col), rest) = cells.split_first()?;
-    let first = CellRange::new(sheet as u32, row, col, row, col);
-    Some(rest.iter().fold(first, |bounds, &(row, col)| {
-        range_union(bounds, CellRange::new(sheet as u32, row, col, row, col))
+    let (&(row, column), rest) = cells.split_first()?;
+    let first = CellRange::new(sheet as u32, row, column, row, column);
+    Some(rest.iter().fold(first, |bounds, &(row, column)| {
+        range_union(
+            bounds,
+            CellRange::new(sheet as u32, row, column, row, column),
+        )
     }))
 }
 
@@ -709,7 +712,7 @@ impl CellStore {
         &self,
         at: EvalAt,
         row: usize,
-        col: usize,
+        column: usize,
         pass: &mut EvalPass<'_>,
     ) -> EvalResult {
         let EvalAt { sheet, depth } = at;
@@ -720,15 +723,15 @@ impl CellStore {
         let Some(s) = self.sheets.get(sheet) else {
             return Value::Error(FormulaError::Ref);
         };
-        if !s.cells.contains_cell(row, col) {
+        if !s.cells.contains_cell(row, column) {
             return Value::Error(FormulaError::Ref);
         }
 
-        let Some((source_kind, source_payload)) = s.cells.loaded_source_at(row, col) else {
+        let Some((source_kind, source_payload)) = s.cells.loaded_source_at(row, column) else {
             return Value::Error(FormulaError::Loading);
         };
 
-        let i = s.cells.idx(row, col);
+        let i = s.cells.index(row, column);
         // Literal sources cannot be shadowed by calculated output. Decode their
         // payload directly instead of resolving the overlay a second time.
         let (kind, payload) = if source_kind == KIND_EMPTY {
@@ -740,13 +743,13 @@ impl CellStore {
         // A literal value needs no formula or calculated-error lookup.
         if kind != KIND_FORMULA {
             debug_assert!(
-                cell_key(row, col).is_none_or(|key| { !s.formulas.contains(key) }),
+                cell_key(row, column).is_none_or(|key| { !s.formulas.contains(key) }),
                 "a cell stored as a literal has no formula"
             );
             return literal_cell_value(&self.strings, kind, payload);
         }
 
-        if let Some(key) = cell_key(row, col) {
+        if let Some(key) = cell_key(row, column) {
             if let Some(id) = s.formulas.id(key) {
                 // A formula this pass settled has its result in its cell
                 // already; iteration still records the read.
@@ -817,11 +820,11 @@ impl CellStore {
             return Value::Error(FormulaError::Ref);
         };
         if pass.results.is_settled(id) {
-            let (row, col) = key.local();
+            let (row, column) = key.local();
             return self.eval_at(
                 EvalAt::new(key.sheet as usize, depth),
                 row as usize,
-                col as usize,
+                column as usize,
                 pass,
             );
         }
@@ -938,8 +941,8 @@ impl CellStore {
                 let crate::calc::ArrayLiteral { values, .. } = &**array;
                 values.first().cloned().unwrap_or(Value::Blank)
             }
-            Ast::Cell(row, col, flags) => {
-                let (placed_row, placed_col) = placed_cell(*row, *col, *flags);
+            Ast::Cell(row, column, flags) => {
+                let (placed_row, placed_col) = placed_cell(*row, *column, *flags);
                 self.eval_at(
                     EvalAt::new(sheet, depth + 1),
                     placed_row as usize,
@@ -947,8 +950,8 @@ impl CellStore {
                     pass,
                 )
             }
-            Ast::AbsCell(sheet_ref, row, col, flags) => {
-                let (placed_row, placed_col) = placed_cell(*row, *col, *flags);
+            Ast::AbsCell(sheet_ref, row, column, flags) => {
+                let (placed_row, placed_col) = placed_cell(*row, *column, *flags);
                 self.eval_at(
                     EvalAt::new(sheet_ref.handle as usize, depth + 1),
                     placed_row as usize,
@@ -996,7 +999,7 @@ impl CellStore {
             Ast::Structured(reference) if reference.row_start == reference.row_end => self.eval_at(
                 EvalAt::new(reference.sheet as usize, depth + 1),
                 reference.row_start as usize,
-                reference.col as usize,
+                reference.column as usize,
                 pass,
             ),
             Ast::Structured(_) | Ast::Range(..) | Ast::AbsRange(..) | Ast::SheetSpan(_) => {
@@ -1446,7 +1449,7 @@ impl CellStore {
                     },
                 ) {
                     let finished = read.and_then(|extent| {
-                        values.finish_arg_with_missing(extent.rows, extent.cols, false)
+                        values.finish_arg_with_missing(extent.rows, extent.columns, false)
                     });
                     if let Err(error) = finished {
                         break 'collect Err(error);
@@ -1472,7 +1475,7 @@ impl CellStore {
                             }
                             let shape = Extent {
                                 rows: matrix.rows,
-                                cols: matrix.cols,
+                                columns: matrix.columns,
                             };
                             for value in &matrix.values {
                                 if let (Value::Error(error), false) = (value, counts_errors) {
@@ -1522,7 +1525,7 @@ impl CellStore {
                 };
                 if let Err(error) = values.finish_arg_with_missing(
                     shape.rows,
-                    shape.cols,
+                    shape.columns,
                     matches!(argument, Ast::Missing),
                 ) {
                     break 'collect Err(error);
@@ -1751,12 +1754,12 @@ impl CellStore {
         let literals = LiteralSources::new(s, depth);
 
         for row in row_start..=row_end {
-            for col in col_start..=col_end {
-                if !s.cells.is_loaded(row, col) {
+            for column in col_start..=col_end {
+                if !s.cells.is_loaded(row, column) {
                     return Err(FormulaError::Loading);
                 }
 
-                let i = s.cells.idx(row, col);
+                let i = s.cells.index(row, column);
                 let value = if let Some(value) =
                     literals.and_then(|sources| sources.value_at(&self.strings, i))
                 {
@@ -1764,7 +1767,7 @@ impl CellStore {
                 } else if s.cells.kind_at(i) == KIND_EMPTY {
                     Value::Blank
                 } else {
-                    self.eval_at(EvalAt::new(sheet, depth + 1), row, col, pass)
+                    self.eval_at(EvalAt::new(sheet, depth + 1), row, column, pass)
                 };
                 if let (Value::Error(error), false) = (&value, values.counts_errors()) {
                     return Err(*error);
@@ -1775,7 +1778,7 @@ impl CellStore {
 
         Ok(Extent {
             rows: row_len,
-            cols: col_len,
+            columns: col_len,
         })
     }
 }

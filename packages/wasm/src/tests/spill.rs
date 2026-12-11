@@ -250,13 +250,13 @@ mod spill_query_fixtures {
         let ascending: Vec<u32> = (0..u32_from_usize(ROWS)).rev().collect();
         let descending: Vec<u32> = (0..u32_from_usize(ROWS)).collect();
 
-        for col in [0, 1] {
+        for column in [0, 1] {
             assert_eq!(
-                store.sort_rows_multi(sheet, &[col], &[1], &[], &[], Vec::new()),
+                store.sort_rows_multi(sheet, &[column], &[1], &[], &[], Vec::new()),
                 ascending
             );
             assert_eq!(
-                store.sort_rows_multi(sheet, &[col], &[0], &[], &[], Vec::new()),
+                store.sort_rows_multi(sheet, &[column], &[0], &[], &[], Vec::new()),
                 descending
             );
         }
@@ -285,7 +285,7 @@ fn spill_references_follow_the_current_spill_of_their_anchor() {
     assert_eq!(column_b(&store), [1.0, 2.0, 3.0, 0.0, 0.0, 0.0]);
     let results = |store: &CellStore| -> Vec<f64> {
         (2..=5)
-            .map(|col| store.get_cell(sheet, 0, col).num())
+            .map(|column| store.get_cell(sheet, 0, column).num())
             .collect()
     };
     assert_eq!(results(&store), [6.0, 3.0, 2.0, 2.0]);
@@ -407,14 +407,14 @@ fn array_sizes_read_from_cells_still_spend_the_pass_budget() {
     let mut store = CellStore::new();
     let sheet = store.add_sheet(4, 1_000_000);
     store.set_number(sheet, 0, 3, 900_000.0, 0);
-    for col in 0..3 {
-        store.set_formula(sheet, 0, col, "=SEQUENCE($D$1)", 0);
-        store.set_number(sheet, 5, col, 1.0, 0);
+    for column in 0..3 {
+        store.set_formula(sheet, 0, column, "=SEQUENCE($D$1)", 0);
+        store.set_number(sheet, 5, column, 1.0, 0);
     }
     store.recompute(sheet);
 
     let errors = (0..3)
-        .map(|col| string(&store, sheet, 0, col))
+        .map(|column| string(&store, sheet, 0, column))
         .collect::<Vec<_>>();
     assert_eq!(
         errors,

@@ -6,7 +6,7 @@ use super::*;
 #[wasm_bindgen]
 impl CellStore {
     /// Cell coordinates that Find's `query` matches, as a flat
-    /// `[row, col, ...]` list. `query` takes Excel's wildcards: `*`, `?` and
+    /// `[row, column, ...]` list. `query` takes Excel's wildcards: `*`, `?` and
     /// `~`. With `formulas`, a formula cell matches by its formula text, as in
     /// Excel's "Look in: Formulas"; otherwise every cell matches by its value.
     /// Scans the requested columns column-major (cache-local), then sorts
@@ -20,7 +20,7 @@ impl CellStore {
     pub fn search(
         &self,
         sheet: usize,
-        cols: &[u32],
+        columns: &[u32],
         query: &str,
         case_insensitive: bool,
         whole_cell: bool,
@@ -45,13 +45,13 @@ impl CellStore {
         let mut pairs: Vec<(u32, u32)> = Vec::new();
         let mut cache = MatchCache::new();
 
-        for &col_u in cols {
-            let col = col_u as usize;
-            if col >= s.cells.n_cols() {
+        for &col_u in columns {
+            let column = col_u as usize;
+            if column >= s.cells.n_cols() {
                 continue;
             }
 
-            let base = col * s.cells.row_count();
+            let base = column * s.cells.row_count();
             for row in 0..s.cells.row_count() {
                 let cell = FilterCell {
                     data: s,
@@ -67,9 +67,9 @@ impl CellStore {
         pairs.sort_unstable();
 
         let mut out = Vec::with_capacity(pairs.len() * 2);
-        for (row, col) in pairs {
+        for (row, column) in pairs {
             out.push(row);
-            out.push(col);
+            out.push(column);
         }
         out
     }

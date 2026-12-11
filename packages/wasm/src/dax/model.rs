@@ -181,7 +181,7 @@ impl<'s> Model<'s> {
                         .map(|column| ModelColumn {
                             id: column.id.as_str().into(),
                             name: column.name.as_str().into(),
-                            source: ColumnSource::Sheet(column.col),
+                            source: ColumnSource::Sheet(column.column),
                         })
                         .collect(),
                 }
@@ -338,8 +338,8 @@ impl<'s> Model<'s> {
     /// them.
     pub(crate) fn column_cells(&self, column: ColumnId) -> ColumnCells<'s> {
         let table = self.table(column.table);
-        let (col, computed) = match self.column(column).source {
-            ColumnSource::Sheet(col) => (col, None),
+        let (sheet_column, computed) = match self.column(column).source {
+            ColumnSource::Sheet(sheet_column) => (sheet_column, None),
             ColumnSource::Calculated(index) => (0, Some(self.calculated_column_values(index))),
         };
         ColumnCells {
@@ -347,7 +347,7 @@ impl<'s> Model<'s> {
             strings: &self.store.strings,
             slots: &self.store.formula_slots,
             first_row: usize_from_u32(table.first_row),
-            col: usize_from_u32(col),
+            column: usize_from_u32(sheet_column),
             rows: table.rows,
             computed,
         }
@@ -602,7 +602,7 @@ pub(crate) struct ColumnCells<'s> {
     /// The sheet row of data row 0.
     first_row: usize,
     /// The sheet column.
-    col: usize,
+    column: usize,
     /// The table's data rows; others read as BLANK.
     rows: u32,
     /// A calculated column's values, one per data row; `None` for a
@@ -631,10 +631,10 @@ impl ColumnCells<'_> {
             };
         }
         let line = self.first_row + usize_from_u32(row);
-        if !self.sheet.cells.contains_cell(line, self.col) {
+        if !self.sheet.cells.contains_cell(line, self.column) {
             return None;
         }
-        match self.sheet.cells.loaded_source_at(line, self.col) {
+        match self.sheet.cells.loaded_source_at(line, self.column) {
             Some((KIND_NUMBER, payload)) => {
                 Some(payload_num(payload)).filter(|number| number.is_finite())
             }
@@ -657,7 +657,7 @@ impl ColumnCells<'_> {
             self.sheet,
             self.strings,
             self.first_row + usize_from_u32(row),
-            self.col,
+            self.column,
             self.slots,
         )
     }

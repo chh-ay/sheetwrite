@@ -7,13 +7,9 @@
 import { h } from "../dom.js";
 import { dropdown, type Dropdown } from "../dropdown.js";
 import { iconNode } from "../icons/resolve.js";
+import type { DateColumnStatus } from "../store/data-engine.js";
 import { storeEngine } from "../store/engine-registry.js";
-import type {
-  DateColumnStatus,
-  RelationshipStatus,
-  TableColumnRef,
-  TableRelationship,
-} from "../types/data-model.js";
+import type { RelationshipStatus, TableColumnRef, TableRelationship } from "../types/data-model.js";
 import type { DocumentOp } from "../types/document.js";
 import type { Grid, GridPanel, IconOverrides } from "../types/grid.js";
 import type { WorkbookTable } from "../types/table.js";

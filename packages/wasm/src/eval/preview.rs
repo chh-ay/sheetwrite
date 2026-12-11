@@ -39,7 +39,7 @@ const PREVIEW_FIELDS: usize = 5;
 pub(crate) enum FormulaPreviewStatus {
     /// One value.
     Value = 0,
-    /// An array: `rows` × `cols`, with its top-left value.
+    /// An array: `rows` × `columns`, with its top-left value.
     Array = 1,
     /// The formula calls a function that changes state or a host function.
     UnsafeFunction = 2,
@@ -74,7 +74,7 @@ pub(crate) struct FormulaPreview {
     number: f64,
     text: Option<String>,
     rows: u32,
-    cols: u32,
+    columns: u32,
 }
 
 #[cfg(test)]
@@ -105,8 +105,8 @@ impl FormulaPreview {
     }
 
     /// Columns of an array result; 1 for a value.
-    pub(crate) const fn cols(&self) -> u32 {
-        self.cols
+    pub(crate) const fn columns(&self) -> u32 {
+        self.columns
     }
 }
 
@@ -133,7 +133,7 @@ impl FormulaPreview {
             kind,
             self.number,
             f64::from(self.rows),
-            f64::from(self.cols),
+            f64::from(self.columns),
         ]
     }
 }
@@ -146,11 +146,11 @@ impl FormulaPreview {
             number: 0.0,
             text: None,
             rows: 0,
-            cols: 0,
+            columns: 0,
         }
     }
 
-    fn value(status: FormulaPreviewStatus, value: Value, (rows, cols): (usize, usize)) -> Self {
+    fn value(status: FormulaPreviewStatus, value: Value, (rows, columns): (usize, usize)) -> Self {
         let (kind, number, text) = match value {
             Value::Blank => (FormulaPreviewKind::Blank, 0.0, None),
             Value::Number(number) => (FormulaPreviewKind::Number, number, None),
@@ -168,7 +168,7 @@ impl FormulaPreview {
             number,
             text,
             rows: u32::try_from(rows).unwrap_or(u32::MAX),
-            cols: u32::try_from(cols).unwrap_or(u32::MAX),
+            columns: u32::try_from(columns).unwrap_or(u32::MAX),
         }
     }
 }
@@ -176,7 +176,7 @@ impl FormulaPreview {
 #[wasm_bindgen]
 impl CellStore {
     /// The result `source` (a formula with its leading `=`) would have in the
-    /// cell `[sheet, row, col]`, without changing the store, as
+    /// cell `[sheet, row, column]`, without changing the store, as
     /// [`Self::preview_formula`] gives it. Writes five numbers into `out`
     /// (status, kind, number, rows, columns; see `formula-preview-result.ts`
     /// in core) and returns the text of a text or error value. Plain numbers
@@ -189,10 +189,10 @@ impl CellStore {
         source: &str,
         out: &mut [f64],
     ) -> Option<String> {
-        let &[sheet, row, col] = cell else {
+        let &[sheet, row, column] = cell else {
             return None;
         };
-        let preview = self.preview_formula(usize_from_u32(sheet), row, col, source);
+        let preview = self.preview_formula(usize_from_u32(sheet), row, column, source);
         for (slot, field) in out.iter_mut().zip(preview.fields()) {
             *slot = field;
         }
@@ -200,7 +200,7 @@ impl CellStore {
     }
 
     /// The sub-type an Excel file keeps beside a `#CALC!` result: why the
-    /// formula `source` in the cell `[sheet, row, col]` returns `#CALC!`, as a
+    /// formula `source` in the cell `[sheet, row, column]` returns `#CALC!`, as a
     /// preview evaluates it (1 a nested array, 3 an empty array, 24 a LAMBDA
     /// that nothing called). 0 when the formula only passes on another
     /// cell's `#CALC!`, which Excel marks propagated, or when its preview
@@ -209,12 +209,12 @@ impl CellStore {
     #[wasm_bindgen(js_name = calcErrorSubType)]
     #[must_use]
     pub fn calc_error_sub_type(&self, cell: &[u32], source: &str) -> u8 {
-        let &[sheet, row, col] = cell else {
+        let &[sheet, row, column] = cell else {
             return 0;
         };
         // A reason left by an earlier evaluation is not this formula's.
         super::calc_reason::take_calc_reason();
-        let preview = self.preview_formula(usize_from_u32(sheet), row, col, source);
+        let preview = self.preview_formula(usize_from_u32(sheet), row, column, source);
         let reason = super::calc_reason::take_calc_reason();
         let shows_calc = preview.kind == FormulaPreviewKind::Error
             && preview.text.as_deref() == Some(FormulaError::Calc.sentinel());
@@ -237,7 +237,7 @@ pub(crate) enum TrialValue<'a> {
 #[wasm_bindgen]
 impl CellStore {
     /// As [`Self::preview_formula_fields`], with a value in the cell
-    /// `[sheet, row, col]` instead of its content. `kind` numbers the value
+    /// `[sheet, row, column]` instead of its content. `kind` numbers the value
     /// as a preview's kind does: 0 blank, 1 the number `number`, 2 the text
     /// `text`, 3 the logical `number != 0`.
     #[wasm_bindgen(js_name = previewFormulaWith)]
@@ -255,7 +255,7 @@ impl CellStore {
         text: &str,
         out: &mut [f64],
     ) -> Option<String> {
-        let &[sheet, row, col] = cell else {
+        let &[sheet, row, column] = cell else {
             return None;
         };
         let value = match kind {
@@ -264,7 +264,8 @@ impl CellStore {
             3 => TrialValue::Boolean(number != 0.0),
             _ => TrialValue::Blank,
         };
-        let preview = self.preview_formula_with((usize_from_u32(sheet), row, col), source, value);
+        let preview =
+            self.preview_formula_with((usize_from_u32(sheet), row, column), source, value);
         for (slot, field) in out.iter_mut().zip(preview.fields()) {
             *slot = field;
         }
@@ -279,7 +280,7 @@ impl CellStore {
     /// [`Self::preview_formula`]. A paged sheet gives no preview (`Loading`).
     pub(crate) fn preview_formula_with(
         &mut self,
-        (sheet, row, col): (usize, u32, u32),
+        (sheet, row, column): (usize, u32, u32),
         source: &str,
         value: TrialValue<'_>,
     ) -> FormulaPreview {
@@ -289,14 +290,14 @@ impl CellStore {
             TrialValue::Boolean(flag) => (KIND_BOOL, encode_num(f64::from(u8::from(flag)))),
             TrialValue::Text(text) => (KIND_STRING, encode_str_id(self.intern(text))),
         };
-        let (cell_row, cell_col) = (usize_from_u32(row), usize_from_u32(col));
+        let (cell_row, cell_col) = (usize_from_u32(row), usize_from_u32(column));
         let Some(saved) = self.sheets.get_mut(sheet).and_then(|data| {
             data.cells
                 .show_dense_trial(cell_row, cell_col, kind, payload)
         }) else {
             return FormulaPreview::unavailable(FormulaPreviewStatus::Loading);
         };
-        let preview = self.preview_formula(sheet, row, col, source);
+        let preview = self.preview_formula(sheet, row, column, source);
         if let Some(data) = self.sheets.get_mut(sheet) {
             data.cells.restore_dense_slot(cell_row, cell_col, saved);
         }
@@ -306,7 +307,7 @@ impl CellStore {
 
 impl CellStore {
     /// The result `source` (a formula with its leading `=`) would have in the
-    /// cell at `row` and `col` of `sheet`, without changing the store. The
+    /// cell at `row` and `column` of `sheet`, without changing the store. The
     /// module docs say what a preview reads and refuses. A formula that needs
     /// more than the preview limits returns `CostLimit` rather than a partial
     /// answer.
@@ -314,7 +315,7 @@ impl CellStore {
         &self,
         sheet: usize,
         row: u32,
-        col: u32,
+        column: u32,
         source: &str,
     ) -> FormulaPreview {
         if source.len() > PREVIEW_SOURCE_UNITS
@@ -328,12 +329,12 @@ impl CellStore {
         if self.sheets.get(sheet).is_none() {
             return FormulaPreview::unavailable(FormulaPreviewStatus::Syntax);
         }
-        let Ok(mut ast) = self.resolve_preview_ast(source, formula_sheet, row, col) else {
+        let Ok(mut ast) = self.resolve_preview_ast(source, formula_sheet, row, column) else {
             return FormulaPreview::unavailable(FormulaPreviewStatus::Syntax);
         };
 
         let scope = PreviewScope::enter();
-        let _origin = FormulaOriginGuard::push((row, col));
+        let _origin = FormulaOriginGuard::push((row, column));
         let _reads = super::reference::RuntimeReadPause::enter();
         let mut walk = SafetyWalk {
             store: self,
@@ -372,11 +373,11 @@ impl CellStore {
             if ast_produces_array(&resolved, pass.shapes(self.name_scope(sheet))) {
                 match self.eval_matrix_arg(&resolved, sheet, &mut pass, 0) {
                     // A one-cell array, such as a one-cell OFFSET, shows as its value.
-                    Ok(matrix) if matrix.rows == 1 && matrix.cols == 1 => {
+                    Ok(matrix) if matrix.rows == 1 && matrix.columns == 1 => {
                         (FormulaPreviewStatus::Value, matrix.into_first(), (1, 1))
                     }
                     Ok(matrix) => {
-                        let shape = (matrix.rows, matrix.cols);
+                        let shape = (matrix.rows, matrix.columns);
                         (FormulaPreviewStatus::Array, matrix.into_first(), shape)
                     }
                     Err(error) => (FormulaPreviewStatus::Value, Value::Error(error), (1, 1)),

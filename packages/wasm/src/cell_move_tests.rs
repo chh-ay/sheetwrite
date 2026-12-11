@@ -21,18 +21,18 @@ fn store() -> (CellStore, usize, usize) {
     (store, data, summary)
 }
 
-fn is_empty(store: &CellStore, sheet: usize, row: usize, col: usize) -> bool {
-    store.get_cell(sheet, row, col).kind() == KIND_EMPTY
+fn is_empty(store: &CellStore, sheet: usize, row: usize, column: usize) -> bool {
+    store.get_cell(sheet, row, column).kind() == KIND_EMPTY
 }
 
 /// The text of `formula` in `Summary!A1` after the block of `Data` at
-/// `from` (`[row, col, rows, cols]`) moves to `to` on `Data`.
+/// `from` (`[row, column, rows, columns]`) moves to `to` on `Data`.
 fn after_move(formula: &str, from: [usize; 4], to: (usize, usize)) -> String {
     let (mut store, data, summary) = store();
     store.set_formula(summary, 0, 0, formula, 0);
-    let [row, col, rows, cols] = from;
+    let [row, column, rows, columns] = from;
     assert_eq!(
-        store.move_cells(data, row, col, rows, cols, data, to.0, to.1, false),
+        store.move_cells(data, row, column, rows, columns, data, to.0, to.1, false),
         BLOCK_OK,
         "the move succeeds"
     );

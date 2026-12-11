@@ -94,15 +94,6 @@ export interface DataModel {
 }
 
 /**
- * Whether a table column can be a date table's date column, as Excel's Mark
- * as Date Table checks: `ok`; `notDates` when a value is not a number shown
- * with a date format; `blanks` when a row is blank; `repeats` when a date
- * repeats; `unavailable` for a missing column, or before every cell of its
- * sheet has loaded.
- */
-export type DateColumnStatus = "ok" | "notDates" | "blanks" | "repeats" | "unavailable";
-
-/**
  * Whether the keys of a relationship resolve, checked from the current cell
  * values. Rows are data-row offsets in their table, header row excluded.
  *
