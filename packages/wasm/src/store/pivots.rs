@@ -195,7 +195,7 @@ fn decode_definitions(numbers: &[f64], strings: &[String]) -> Option<Vec<SheetPi
 }
 
 /// The source cells a cache was built from: an optional header row, then
-/// `rows` data rows from `first`, over `cols` columns from `col_start`.
+/// `rows` data rows from `first`, over `columns` columns from `col_start`.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(super) struct SourceRect {
     sheet: usize,
@@ -246,7 +246,7 @@ impl SourceRect {
         column >= self.col_start && column - self.col_start < self.columns
     }
 
-    /// Records that the cell at `(row, col)` changed.
+    /// Records that the cell at `(row, column)` changed.
     fn touch(self, (row, column): CellKey, pending: &mut Pending) {
         if !self.holds_col(column) {
             return;
@@ -947,7 +947,7 @@ impl CellStore {
         output
     }
 
-    /// What output cell (`row`, `col`), counted from the anchor, of pivot
+    /// What output cell (`row`, `column`), counted from the anchor, of pivot
     /// `index` on `sheet` is, as cells. First come the info words as
     /// numbers: area, slot + 1, field axis (0 none, 1 rows, 2 columns),
     /// field depth, page field + 1, row item count and column item count,
@@ -969,7 +969,7 @@ impl CellStore {
         output
     }
 
-    /// The source rows behind value cell (`row`, `col`) of pivot `index` on
+    /// The source rows behind value cell (`row`, `column`) of pivot `index` on
     /// `sheet`, ascending, counted from the source's first data row (a model
     /// source's base table): Excel's Show Details. Empty for any other cell.
     pub(crate) fn pivot_detail_rows(
@@ -992,7 +992,7 @@ impl CellStore {
     }
 
     /// Excel's +/- buttons of pivot `index` on `sheet` in its output rows
-    /// `start..end`: `[row, col, collapsed, depth]` per button, counted from
+    /// `start..end`: `[row, column, collapsed, depth]` per button, counted from
     /// the anchor, `depth` that of the item's field.
     pub(crate) fn pivot_expand_buttons(
         &self,
@@ -1118,7 +1118,7 @@ impl PivotOutput {
         std::mem::take(&mut self.texts)
     }
 
-    /// `[rows, cols, headerRows, labelCols, pageRows]` of the output; zeros
+    /// `[rows, columns, headerRows, labelCols, pageRows]` of the output; zeros
     /// without a layout.
     #[wasm_bindgen(js_name = layout)]
     #[must_use]
@@ -1493,7 +1493,8 @@ impl CellStore {
                 // Measure cells are blank in the cache's output; their values
                 // go in after the output is installed.
                 let anchor = pivot.saved.anchor;
-                self.write_pivot_values(owner, anchor, columns, measures) || placed_changed
+                let values = measures.into_iter().map(|cell| (cell.offset, cell.value));
+                self.write_pivot_values(owner, anchor, columns, values) || placed_changed
             }
             Err(error) => {
                 let vacated = self.mark_pivot_cells_dirty(owner, changed);
@@ -1614,7 +1615,7 @@ impl CellStore {
         self.write_pivot_values(at.sheet as usize, at.local(), layout.columns, values)
     }
 
-    /// Writes `(offset, value)` cells into installed output that is `cols`
+    /// Writes `(offset, value)` cells into installed output that is `columns`
     /// wide, and marks the cells whose value changed dirty.
     fn write_pivot_values(
         &mut self,

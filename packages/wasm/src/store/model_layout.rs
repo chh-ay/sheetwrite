@@ -14,8 +14,8 @@ use crate::types::{FormulaError, Value};
 /// A pivot's layout and the measure values at their offsets in it.
 pub(super) struct LaidOutPivot {
     pub(super) layout: PivotLayout,
-    /// `(offset, value)` per measure cell; empty for a pivot off the model.
-    pub(super) measures: Vec<(usize, Value)>,
+    /// One per measure cell of `layout`; empty for a pivot off the model.
+    pub(super) measures: Vec<MeasureValue>,
 }
 
 impl CellStore {
@@ -34,25 +34,25 @@ impl CellStore {
             });
         };
         let layout = cache.layout()?;
-        let values = self.pivot_measure_cells(cache, &layout, table, fields);
+        let mut measures = self.pivot_measure_cells(cache, &layout, table, fields);
         let measures_only = !cache.values().is_empty()
             && cache.values().iter().all(|value| value.measure.is_some());
-        let left_out = measures_only.then(|| blank_items(cache, &values)).flatten();
+        let left_out = measures_only
+            .then(|| blank_items(cache, &measures))
+            .flatten();
         let Some(LeftOut { rows, columns }) = left_out else {
-            let measures = values
-                .into_iter()
-                .map(|cell| (cell.offset, cell.value))
-                .collect();
             return Ok(LaidOutPivot { layout, measures });
         };
+        // The kept cells move to their offsets in the layout without the
+        // items left out; the others go.
         let kept = cache.layout_leaving_out(&rows, &columns)?;
-        let measures = values
-            .into_iter()
-            .filter_map(|cell| {
-                let offset = kept.value_offset(cell.groups.0, cell.groups.1, cell.slot)?;
-                Some((offset, cell.value))
-            })
-            .collect();
+        measures.retain_mut(|cell| {
+            kept.value_offset(cell.groups.0, cell.groups.1, cell.slot)
+                .is_some_and(|offset| {
+                    cell.offset = offset;
+                    true
+                })
+        });
         Ok(LaidOutPivot {
             layout: kept,
             measures,
@@ -70,6 +70,11 @@ struct LeftOut {
 /// is not BLANK, unless a group under it has one. `None` when every group
 /// keeps a value.
 fn blank_items(cache: &PivotCache, values: &[MeasureValue]) -> Option<LeftOut> {
+    // Every group shows at least one cell, so without a BLANK cell every
+    // group keeps a value.
+    if values.iter().all(|cell| cell.value != Value::Blank) {
+        return None;
+    }
     let mut kept_rows = vec![false; cache.axis_groups(true)];
     let mut kept_columns = vec![false; cache.axis_groups(false)];
     for cell in values.iter().filter(|cell| cell.value != Value::Blank) {
