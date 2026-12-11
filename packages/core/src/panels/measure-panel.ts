@@ -29,6 +29,34 @@ import {
 } from "./panel-dom.js";
 
 const NEEDS_NAME_AND_FORMULA = "Enter a name and a formula.";
+const NAME_TAKEN = "A column of this table, a measure or a calculated column has this name.";
+
+/**
+ * Whether `name` is the name, ignoring case, of a column of `table`, of a
+ * measure, or of a calculated column (any table's for a measure,
+ * else of `table`), other than the entry with ID `editing`: names the model
+ * refuses.
+ */
+function name_taken(
+  model: DataModel | undefined,
+  sheets: readonly { readonly tables?: readonly WorkbookTable[] }[],
+  entry: { readonly table: string; readonly name: string; readonly isMeasure: boolean },
+  editing: string | null,
+): boolean {
+  const key = entry.name.toLowerCase();
+  const named = (candidate: { readonly id: string; readonly name: string }) =>
+    candidate.id !== editing && candidate.name.toLowerCase() === key;
+  const columns = sheets
+    .flatMap((sheet) => sheet.tables ?? [])
+    .find((candidate) => candidate.id === entry.table)?.columns;
+  return (
+    (columns ?? []).some((column) => column.name.toLowerCase() === key) ||
+    (model?.measures ?? []).some(named) ||
+    (model?.calculatedColumns ?? []).some(
+      (column) => (entry.isMeasure || column.table === entry.table) && named(column),
+    )
+  );
+}
 
 /** What differs between the panel of measures and the panel of calculated columns. */
 interface FormulaKind {
@@ -203,8 +231,18 @@ function formula_panel(grid: Grid, kind: FormulaKind): GridPanel {
           formula.setError(kind.needs_table);
           return;
         }
+        const workbook = grid.store.getWorkbook();
+        const wanted = {
+          table: table.control.value,
+          name: next_name,
+          isMeasure: kind.key === MEASURES.key,
+        };
+        if (name_taken(workbook.dataModel, workbook.sheets, wanted, editing)) {
+          name.setError(NAME_TAKEN);
+          return;
+        }
         const entry: Measure = {
-          id: editing ?? next_id(kind.entries(grid.store.getWorkbook().dataModel), kind.key),
+          id: editing ?? next_id(kind.entries(workbook.dataModel), kind.key),
           name: next_name,
           table: table.control.value,
           // Saved formulas keep their leading `=`.

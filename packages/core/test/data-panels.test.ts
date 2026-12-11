@@ -403,8 +403,8 @@ it("creates, renames and removes a calculated column from Data › Calculated Co
   expect(columns().map((column) => column.name)).toEqual(["Margin", "Doubled"]);
 });
 
-it("keeps the form and shows the reason when the model refuses a measure", async () => {
-  const { grid, input, submit, addTable: add_table, openPanel: open_panel } = await setup();
+it("keeps the form and names a taken name the model would refuse", async () => {
+  const { grid, host, input, submit, addTable: add_table, openPanel: open_panel } = await setup();
   add_table(orders);
   await open_panel("Measures");
 
@@ -414,7 +414,20 @@ it("keeps the form and shows the reason when the model refuses a measure", async
   submit();
   expect(grid.store.getWorkbook().dataModel?.measures ?? []).toEqual([]);
   expect(input("measure-name").value).toBe("Amount");
-  expect(input("measure-formula").getAttribute("aria-invalid")).toBe("true");
+  expect(input("measure-name").getAttribute("aria-invalid")).toBe("true");
+  expect(host.textContent).toContain(
+    "A column of this table, a measure or a calculated column has this name.",
+  );
+
+  // Nor may a calculated column's: Total is a measure now.
+  input("measure-name").value = "Total";
+  submit();
+  await open_panel("Calculated Columns");
+  input("calculated-column-name").value = "total";
+  input("calculated-column-formula").value = "=[Amount] * 2";
+  submit();
+  expect(grid.store.getWorkbook().dataModel?.calculatedColumns ?? []).toEqual([]);
+  expect(input("calculated-column-name").getAttribute("aria-invalid")).toBe("true");
 });
 
 it("runs one Refresh All, and a second press cancels it", async () => {

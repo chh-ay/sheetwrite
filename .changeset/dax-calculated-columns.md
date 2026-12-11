@@ -1,0 +1,7 @@
+---
+"@sheetwrite/core": minor
+"@sheetwrite/wasm": minor
+"@sheetwrite/xlsx": minor
+---
+
+Data model: calculated columns, as Power Pivot's. A calculated column adds a DAX formula column to a model table, computed per row; measures read it and model pivots group by it. The store's `getCalculatedColumns`, `setCalculatedColumn` and `removeCalculatedColumn` and the Data › Calculated Columns panel edit them, each change one undo step. XLSX export writes them into Excel's data model with their values, Excel calculates the same values, and import reads them back from Excel's files.
