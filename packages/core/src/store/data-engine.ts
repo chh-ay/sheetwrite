@@ -173,7 +173,6 @@ import type { ChartDefinition } from "../types/chart.js";
 import type { CellAddress, MergeRange, Range, SheetId } from "../types/coordinates.js";
 import type {
   DataModel,
-  DateColumnStatus,
   RelationshipStatus,
   TableColumnRef,
   TableRelationship,
@@ -364,6 +363,15 @@ const DATE_COLUMN_RECORD = "\u0001";
 function date_key_lines(columns: readonly TableColumnRef[]): string {
   return columns.map((column) => `${column.table}\u0000${column.column}`).join("\n");
 }
+
+/**
+ * Whether a table column can be a date table's date column, as Excel's Mark
+ * as Date Table checks: `ok`; `notDates` when a value is not a number shown
+ * with a date format; `blanks` when a row is blank; `repeats` when a date
+ * repeats; `unavailable` for a missing column, or before every cell of its
+ * sheet has loaded.
+ */
+export type DateColumnStatus = "ok" | "notDates" | "blanks" | "repeats" | "unavailable";
 
 function relationship_status_of(record: Uint32Array): RelationshipStatus {
   const [code, first = 0, second = 0, unmatched = 0] = record;
