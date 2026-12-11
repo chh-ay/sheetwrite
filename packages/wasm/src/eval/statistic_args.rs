@@ -358,8 +358,8 @@ impl Reader<'_> {
         }
 
         let view = RangeView::clipped(self.store, area, depth)?;
-        let (rows, cols) = view.shape();
-        let cells = (rows as u64).saturating_mul(cols as u64);
+        let (rows, columns) = view.shape();
+        let cells = (rows as u64).saturating_mul(columns as u64);
         if cells > RANGE_CELL_LIMIT {
             return Err(FormulaError::Num);
         }
@@ -401,8 +401,8 @@ impl Reader<'_> {
             return self.range(area, pass, depth);
         };
         let view = RangeView::clipped(self.store, area, depth)?;
-        let (rows, cols) = view.shape();
-        let cells = (rows as u64).saturating_mul(cols as u64);
+        let (rows, columns) = view.shape();
+        let cells = (rows as u64).saturating_mul(columns as u64);
         if cells > RANGE_CELL_LIMIT {
             return Err(FormulaError::Num);
         }

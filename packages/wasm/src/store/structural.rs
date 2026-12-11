@@ -13,7 +13,7 @@ impl CellStore {
             return false;
         };
         let rows = data.cells.row_count();
-        let cols = data.cells.n_cols();
+        let columns = data.cells.n_cols();
         let Some(new_rows) = rows.checked_add(count) else {
             return false;
         };
@@ -21,7 +21,7 @@ impl CellStore {
             return true;
         }
         let clamped_at = at.min(rows);
-        if !self.begin_structural_edit(sheet, new_rows, cols)
+        if !self.begin_structural_edit(sheet, new_rows, columns)
             || !self.finish_cell_edit(sheet, |data, slots, names| {
                 data.insert_rows(names, clamped_at, count, slots)
             })
@@ -47,12 +47,12 @@ impl CellStore {
         let Some(data) = self.sheets.get(sheet) else {
             return false;
         };
-        let (rows, cols) = (data.cells.row_count(), data.cells.n_cols());
+        let (rows, columns) = (data.cells.row_count(), data.cells.n_cols());
         if count == 0 || at >= rows {
             return true;
         }
         let clamped_count = count.min(rows - at);
-        if !self.begin_structural_edit(sheet, rows - clamped_count, cols)
+        if !self.begin_structural_edit(sheet, rows - clamped_count, columns)
             || !self.finish_cell_edit(sheet, |data, slots, names| {
                 data.delete_rows(names, at, clamped_count, slots)
             })
@@ -77,14 +77,14 @@ impl CellStore {
         let Some(data) = self.sheets.get(sheet) else {
             return false;
         };
-        let (rows, cols) = (data.cells.row_count(), data.cells.n_cols());
-        let Some(new_cols) = cols.checked_add(count) else {
+        let (rows, columns) = (data.cells.row_count(), data.cells.n_cols());
+        let Some(new_cols) = columns.checked_add(count) else {
             return false;
         };
         if count == 0 {
             return true;
         }
-        let clamped_at = at.min(cols);
+        let clamped_at = at.min(columns);
         if !self.begin_structural_edit(sheet, rows, new_cols)
             || !self.finish_cell_edit(sheet, |data, slots, names| {
                 data.insert_cols(names, clamped_at, count, slots)
@@ -111,12 +111,12 @@ impl CellStore {
         let Some(data) = self.sheets.get(sheet) else {
             return false;
         };
-        let (rows, cols) = (data.cells.row_count(), data.cells.n_cols());
-        if count == 0 || at >= cols {
+        let (rows, columns) = (data.cells.row_count(), data.cells.n_cols());
+        if count == 0 || at >= columns {
             return true;
         }
-        let clamped_count = count.min(cols - at);
-        if !self.begin_structural_edit(sheet, rows, cols - clamped_count)
+        let clamped_count = count.min(columns - at);
+        if !self.begin_structural_edit(sheet, rows, columns - clamped_count)
             || !self.finish_cell_edit(sheet, |data, slots, names| {
                 data.delete_cols(names, at, clamped_count, slots)
             })
@@ -139,8 +139,8 @@ impl CellStore {
     /// detaches spills and drops calculated values, which the edit moves.
     /// Returns `false`, changing nothing, when the new size passes the
     /// local-cell limit or the move to local pages fails.
-    fn begin_structural_edit(&mut self, sheet: usize, rows: usize, cols: usize) -> bool {
-        let cells = rows.saturating_mul(cols);
+    fn begin_structural_edit(&mut self, sheet: usize, rows: usize, columns: usize) -> bool {
+        let cells = rows.saturating_mul(columns);
         let data = &self.sheets[sheet];
         // Dense sheets share the dense-cell limit across the workbook; a
         // dense sheet that would pass it continues in local pages.
@@ -241,8 +241,8 @@ impl CellStore {
                 let mut placed: Vec<Option<TableColumn>> =
                     table.columns.iter().map(|_| None).collect();
                 for mut column in std::mem::take(&mut table.columns) {
-                    column.col = moved_index(column.col, from, count, to);
-                    let slot = column.col.saturating_sub(table.col_start) as usize;
+                    column.column = moved_index(column.column, from, count, to);
+                    let slot = column.column.saturating_sub(table.col_start) as usize;
                     if let Some(empty) = placed.get_mut(slot) {
                         *empty = Some(column);
                     }
@@ -299,10 +299,11 @@ impl CellStore {
                 .collect();
             for key in invalid {
                 sheet.formulas.remove(key, &mut self.formula_slots);
-                let (row, col) = (key.0 as usize, key.1 as usize);
-                if sheet.cells.contains_cell(row, col) {
-                    let style = sheet.cells.style_at(sheet.cells.idx(row, col));
-                    let _ = sheet.write_cell(row, col, SourceCell::new(KIND_EMPTY, 0, style), None);
+                let (row, column) = (key.0 as usize, key.1 as usize);
+                if sheet.cells.contains_cell(row, column) {
+                    let style = sheet.cells.style_at(sheet.cells.index(row, column));
+                    let _ =
+                        sheet.write_cell(row, column, SourceCell::new(KIND_EMPTY, 0, style), None);
                 }
             }
         }
@@ -334,11 +335,13 @@ impl CellStore {
             };
             table.col_start = start;
             table.col_end = end;
-            table.columns.retain_mut(|column| {
-                let Some((col, _)) = shift_range(column.col, column.col, at, delta) else {
+            table.columns.retain_mut(|table_column| {
+                let Some((column, _)) =
+                    shift_range(table_column.column, table_column.column, at, delta)
+                else {
                     return false;
                 };
-                column.col = col;
+                table_column.column = column;
                 true
             });
             !table.columns.is_empty()

@@ -638,16 +638,16 @@ fn a_name_change_binds_only_the_formulas_that_use_it() {
 }
 
 /// The first operand of the operator at the root of the formula at (`row`,
-/// `col`), as an address that changes when the formula is parsed again.
+/// `column`), as an address that changes when the formula is parsed again.
 fn first_operand_address(
     store: &CellStore,
     sheet: usize,
     row: u32,
-    col: u32,
+    column: u32,
 ) -> Option<*const crate::calc::Ast> {
     let entry = store.sheets[sheet]
         .formulas
-        .get((row, col), &store.formula_slots)?;
+        .get((row, column), &store.formula_slots)?;
     let crate::calc::Ast::Bin(_, left, _, _) = entry.ast.as_ref()? else {
         return None;
     };

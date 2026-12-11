@@ -275,7 +275,7 @@ impl CellStore {
             })
             .collect();
         sort_by_key96(&mut pending, |anchor| {
-            key96(anchor.key.sheet, anchor.key.row, anchor.key.col)
+            key96(anchor.key.sheet, anchor.key.row, anchor.key.column)
         });
         pending
     }
@@ -702,7 +702,7 @@ impl CellStore {
     {
         if let (Some(changes), Some(work)) = (self.recalculation.as_deref_mut(), affected) {
             for key in work.keys(&self.formula_slots) {
-                changes.cell(key.sheet, key.row, key.col);
+                changes.cell(key.sheet, key.row, key.column);
             }
         }
         if self.pivots.is_some() {
@@ -755,7 +755,7 @@ impl CellStore {
                 return Vec::new();
             }
         };
-        let Some(range) = SpillRange::new(local, matrix.rows, matrix.cols) else {
+        let Some(range) = SpillRange::new(local, matrix.rows, matrix.columns) else {
             let data = &mut self.sheets[sheet];
             data.spill.forget(local, &mut data.cells);
             results.pull(id, Value::Error(FormulaError::Num));
@@ -955,12 +955,12 @@ impl CellStore {
             return;
         };
 
-        let (row, col) = key.local();
-        if !data.cells.contains_cell(row as usize, col as usize) {
+        let (row, column) = key.local();
+        if !data.cells.contains_cell(row as usize, column as usize) {
             return;
         }
 
-        let index = data.cells.idx(row as usize, col as usize);
+        let index = data.cells.index(row as usize, column as usize);
 
         let (kind, payload) = match result {
             Value::Number(value) => (KIND_NUMBER, encode_num(value)),

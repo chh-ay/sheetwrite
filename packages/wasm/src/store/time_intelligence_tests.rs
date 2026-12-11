@@ -519,13 +519,13 @@ fn assert_matches_excel(link: DateLink, measures: &[ExcelMeasure]) {
         let output = first_output + index;
         let status = store.pivot_status(output);
         assert_eq!(status[0], 0, "{} shows output", entry.name);
-        let (rows, cols) = (usize_from_u32(status[3]), usize_from_u32(status[4]));
+        let (rows, columns) = (usize_from_u32(status[3]), usize_from_u32(status[4]));
         let header = usize_from_u32(status[5]) - 1;
         for row in header + 1..rows {
             let month = label_number(&settled(&store, output, row, 0));
-            for col in 1..cols {
-                let year = label_number(&settled(&store, output, header, col));
-                let actual = settled(&store, output, row, col);
+            for column in 1..columns {
+                let year = label_number(&settled(&store, output, header, column));
+                let actual = settled(&store, output, row, column);
                 let expected = excel_value(entry, month, year);
                 let close = match (&actual, &expected) {
                     (Value::Number(got), Value::Number(wanted)) => (got - wanted).abs() < 1e-9,

@@ -218,8 +218,8 @@ impl DirtyWalk<'_> {
         let is_small = |rect: &DirtyRect| walks_cells && area(rect) <= ENUMERATED_RECT_CELLS;
         for rect in rects.iter().filter(|rect| is_small(rect)) {
             for row in rect.row_start..=rect.row_end {
-                for col in rect.col_start..=rect.col_end {
-                    self.seed_cell(AbsCellKey::from_local(seed, (row, col)));
+                for column in rect.col_start..=rect.col_end {
+                    self.seed_cell(AbsCellKey::from_local(seed, (row, column)));
                 }
             }
         }

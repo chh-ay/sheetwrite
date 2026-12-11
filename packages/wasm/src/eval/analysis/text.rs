@@ -515,13 +515,13 @@ fn to_text(
         if row != 0 {
             output.push_str(if strict { ";" } else { ", " });
         }
-        for column in 0..matrix.cols {
+        for column in 0..matrix.columns {
             if column != 0 {
                 output.push_str(if strict { "," } else { ", " });
             }
             serialize(
                 &mut output,
-                &matrix.values[row * matrix.cols + column],
+                &matrix.values[row * matrix.columns + column],
                 strict,
             )?;
             if output.len() > MAX_TEXT_BYTES {
@@ -873,7 +873,7 @@ pub(super) fn shape(
     let matrix = evaluated?;
     Ok(ArrayShape {
         rows: matrix.rows,
-        cols: matrix.cols,
+        columns: matrix.columns,
         cells: matrix.values.len(),
     })
 }

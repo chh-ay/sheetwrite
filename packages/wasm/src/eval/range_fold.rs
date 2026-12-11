@@ -174,14 +174,14 @@ impl CellStore {
         depth: usize,
     ) -> Result<bool, FormulaError> {
         let mut reader = RangeReader::new(self, range, depth)?;
-        let (rows, cols) = reader.shape();
+        let (rows, columns) = reader.shape();
 
         let data = &self.sheets[range.sheet as usize];
         let dense = data.cells.dense_sources();
-        if cols == 1 && dense.is_none() && depth < FORMULA_RECURSION_LIMIT {
+        if columns == 1 && dense.is_none() && depth < FORMULA_RECURSION_LIMIT {
             let start = data
                 .cells
-                .idx(range.row_start as usize, range.col_start as usize);
+                .index(range.row_start as usize, range.col_start as usize);
             if let Some(result) = fold_paged_number_column(&data.cells, start..start + rows, fold) {
                 return result.map(|()| true);
             }
@@ -203,8 +203,8 @@ impl CellStore {
 
         // A single column is one contiguous run of storage: fold it as a
         // slice when it holds only numbers and empty cells.
-        if cols == 1 {
-            let start = data.cells.idx(row_start, col_start);
+        if columns == 1 {
+            let start = data.cells.index(row_start, col_start);
             let column = kinds
                 .get(start..start + rows)
                 .zip(payloads.get(start..start + rows));
@@ -217,8 +217,8 @@ impl CellStore {
 
         let mut literal_only = true;
         for row in row_start..row_start + rows {
-            for col in col_start..col_start + cols {
-                let index = data.cells.idx(row, col);
+            for column in col_start..col_start + columns {
+                let index = data.cells.index(row, column);
                 match kinds[index] {
                     KIND_EMPTY => {}
                     KIND_NUMBER => {
@@ -237,7 +237,7 @@ impl CellStore {
                     }
                     _ => {
                         literal_only = false;
-                        let value = reader.dense_value_at(row, col, pass);
+                        let value = reader.dense_value_at(row, column, pass);
                         if let (Value::Error(error), false) = (&value, fold.counts_errors()) {
                             return Err(*error);
                         }

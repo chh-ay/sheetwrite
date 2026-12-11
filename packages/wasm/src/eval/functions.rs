@@ -29,7 +29,7 @@ pub(super) struct FuncValue {
 struct FuncArg {
     end: u32,
     rows: u32,
-    cols: u32,
+    columns: u32,
     missing: bool,
 }
 
@@ -165,13 +165,13 @@ impl FuncAccumulator {
     pub(super) fn finish_arg_with_missing(
         &mut self,
         rows: usize,
-        cols: usize,
+        columns: usize,
         missing: bool,
     ) -> Result<(), FormulaError> {
-        if self.arg_count >= MAX_FUNCTION_ARGS || rows == 0 || cols == 0 {
+        if self.arg_count >= MAX_FUNCTION_ARGS || rows == 0 || columns == 0 {
             return Err(FormulaError::Value);
         }
-        let cells = rows.checked_mul(cols).ok_or(FormulaError::Num)?;
+        let cells = rows.checked_mul(columns).ok_or(FormulaError::Num)?;
         let start = self
             .arg_count
             .checked_sub(1)
@@ -183,7 +183,7 @@ impl FuncAccumulator {
         self.args[self.arg_count].write(FuncArg {
             end: u32::try_from(self.values.len())?,
             rows: u32::try_from(rows)?,
-            cols: u32::try_from(cols)?,
+            columns: u32::try_from(columns)?,
             missing,
         });
         self.arg_count += 1;
@@ -213,7 +213,7 @@ impl FuncAccumulator {
 
     pub(super) fn arg_shape(&self, index: usize) -> Option<(usize, usize)> {
         self.arg_metadata(index)
-            .map(|argument| (argument.rows as usize, argument.cols as usize))
+            .map(|argument| (argument.rows as usize, argument.columns as usize))
     }
 
     pub(super) fn arg_missing(&self, index: usize) -> bool {

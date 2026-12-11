@@ -410,9 +410,9 @@ impl<'a> NameRead<'a> {
     pub(crate) fn placed_formula(&self) -> Option<Ast> {
         match &self.view {
             NameView::Formula(expression) => Some((*expression).clone()),
-            NameView::Shifted(expression, (row, col)) => {
+            NameView::Shifted(expression, (row, column)) => {
                 let mut placed = (*expression).clone();
-                translate_name_refs(&mut placed, *row, *col);
+                translate_name_refs(&mut placed, *row, *column);
                 Some(placed)
             }
             NameView::Placed(expression) => Some((**expression).clone()),
@@ -620,13 +620,13 @@ impl<'a> NameScope<'a> {
     #[cold]
     #[inline(never)]
     fn guarded_read(self, entry: &'a NameEntry, formula: &'a Definition) -> NameRead<'a> {
-        let (row, col) = current_formula_origin().unwrap_or_default();
-        let cell = (self.sheet, row, col);
+        let (row, column) = current_formula_origin().unwrap_or_default();
+        let cell = (self.sheet, row, column);
         if formula.follows_names && entry.role.get() == EntryRole::FollowedBy(cell) {
             return NameRead::unguarded(NameView::Undefined);
         }
         let mut view = self.view_in_place(formula).unwrap_or_else(|| {
-            let placed = formula.placed(self.sheet, row, col, self.tables());
+            let placed = formula.placed(self.sheet, row, column, self.tables());
             reference_target(&placed, self.sheet, (0, 0))
                 .map_or(NameView::Placed(placed), NameView::Range)
         });
@@ -1154,31 +1154,31 @@ impl NameTable {
 }
 
 impl Definition {
-    /// Whether a cell at `(row, col)` reads the formula in place: moved by
+    /// Whether a cell at `(row, column)` reads the formula in place: moved by
     /// that row and column, every relative reference stays in the sheet.
     #[inline]
-    const fn fits_at(&self, (row, col): (u32, u32)) -> bool {
+    const fn fits_at(&self, (row, column): (u32, u32)) -> bool {
         row.saturating_add(self.reach.0) <= SHEET_ROWS
-            && col.saturating_add(self.reach.1) <= SHEET_COLS
+            && column.saturating_add(self.reach.1) <= SHEET_COLS
     }
 
-    /// `expression` placed for the cell at (`row`, `col`) on `sheet`: its
+    /// `expression` placed for the cell at (`row`, `column`) on `sheet`: its
     /// relative references moved there and its table references bound.
-    fn placed(&self, sheet: u32, row: u32, col: u32, tables: &TableSlots) -> Box<Ast> {
+    fn placed(&self, sheet: u32, row: u32, column: u32, tables: &TableSlots) -> Box<Ast> {
         let mut tree = Box::new(self.expression.clone());
-        translate_name_refs(&mut tree, row, col);
+        translate_name_refs(&mut tree, row, column);
         resolve_structured_refs(
             &mut tree,
             sheet,
             row,
-            col,
+            column,
             &|reference, at, at_row, at_col| {
                 tables.bind(
                     reference.written(),
                     AbsCellKey {
                         sheet: at,
                         row: at_row,
-                        col: at_col,
+                        column: at_col,
                     },
                 )
             },
@@ -1401,11 +1401,11 @@ impl CellStore {
                 else {
                     continue;
                 };
-                Some(self.parse_formula_entry(&source, at.sheet, at.row, at.col))
+                Some(self.parse_formula_entry(&source, at.sheet, at.row, at.column))
             } else {
                 let names = NameScope::new(&self.bindings, at.sheet);
                 self.formula_slots.get_mut(formula).and_then(|entry| {
-                    crate::eval::with_formula_origin((at.row, at.col), || entry.rebound(names))
+                    crate::eval::with_formula_origin((at.row, at.column), || entry.rebound(names))
                 })
             };
             if let Some(entry) = replacement {
@@ -1471,7 +1471,7 @@ impl CellStore {
             });
             if let Some(formula) = oversized.then(|| table.formula_at_position(at)).flatten() {
                 formula.expression = Ast::Array(Box::new(ArrayLiteral {
-                    cols: 1,
+                    columns: 1,
                     values: Rc::from([Value::Error(FormulaError::Num)]),
                 }));
             }

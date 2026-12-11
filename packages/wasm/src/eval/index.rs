@@ -46,7 +46,7 @@ pub(super) fn index_selects_whole_axis(arguments: &[Ast]) -> bool {
 /// The rows and columns of an area that INDEX selects.
 struct Selection {
     rows: Range<usize>,
-    cols: Range<usize>,
+    columns: Range<usize>,
 }
 
 /// The area INDEX reads and the 1-based row and column it selects, where
@@ -54,14 +54,14 @@ struct Selection {
 struct IndexTarget<'a> {
     matrix: ArrayView<'a>,
     row: usize,
-    col: usize,
+    column: usize,
 }
 
 impl IndexTarget<'_> {
-    /// The cells `row` and `col` select; zero selects every row or column.
+    /// The cells `row` and `column` select; zero selects every row or column.
     /// `None` when a position is outside the area.
     fn selection(&self) -> Option<Selection> {
-        let (rows, cols) = self.matrix.shape();
+        let (rows, columns) = self.matrix.shape();
         let axis = |index: usize, count: usize| match index {
             0 => Some(0..count),
             position if position <= count => Some(position - 1..position),
@@ -69,7 +69,7 @@ impl IndexTarget<'_> {
         };
         Some(Selection {
             rows: axis(self.row, rows)?,
-            cols: axis(self.col, cols)?,
+            columns: axis(self.column, columns)?,
         })
     }
 }
@@ -114,19 +114,23 @@ impl CellStore {
                 self.eval_matrix_arg(area, sheet, pass, depth + 1)?,
             )),
         };
-        let (rows, cols) = matrix.shape();
+        let (rows, columns) = matrix.shape();
         let first = position(&self.eval_ast(&arguments[ROW_ARG], sheet, pass, depth + 1))?;
 
-        let (row, col) = match col_arg(arguments) {
+        let (row, column) = match col_arg(arguments) {
             None if rows == 1 => (1, first),
-            None if cols == 1 => (first, 1),
+            None if columns == 1 => (first, 1),
             None => return Err(FormulaError::Value),
-            Some(col) => (
+            Some(column) => (
                 first,
-                position(&self.eval_ast(col, sheet, pass, depth + 1))?,
+                position(&self.eval_ast(column, sheet, pass, depth + 1))?,
             ),
         };
-        Ok(IndexTarget { matrix, row, col })
+        Ok(IndexTarget {
+            matrix,
+            row,
+            column,
+        })
     }
 
     /// INDEX in a value position: the one selected cell.
@@ -141,14 +145,14 @@ impl CellStore {
             Ok(target) => target,
             Err(error) => return Value::Error(error),
         };
-        let Some(Selection { rows, cols }) = target.selection() else {
+        let Some(Selection { rows, columns }) = target.selection() else {
             return Value::Error(FormulaError::Ref);
         };
-        if rows.len() != 1 || cols.len() != 1 {
+        if rows.len() != 1 || columns.len() != 1 {
             return Value::Error(FormulaError::Value);
         }
 
-        let value = target.matrix.cell(rows.start, cols.start, pass);
+        let value = target.matrix.cell(rows.start, columns.start, pass);
         if let Value::Text(text) = &value {
             if let Err(error) = EvalMatrix::validate_shape(1, 1, 1, text.len()) {
                 return Value::Error(error);
@@ -166,15 +170,15 @@ impl CellStore {
         depth: usize,
     ) -> Result<EvalMatrix, FormulaError> {
         let target = self.index_target(arguments, sheet, pass, depth)?;
-        let Selection { rows, cols } = target.selection().ok_or(FormulaError::Ref)?;
-        let (row_count, col_count) = (rows.len(), cols.len());
+        let Selection { rows, columns } = target.selection().ok_or(FormulaError::Ref)?;
+        let (row_count, col_count) = (rows.len(), columns.len());
         let cells = EvalMatrix::validate_shape(row_count, col_count, 1, 0)?;
 
         let mut values = Vec::new();
         values.try_reserve_exact(cells)?;
         for row in rows {
-            for col in cols.clone() {
-                values.push(target.matrix.cell(row, col, pass));
+            for column in columns.clone() {
+                values.push(target.matrix.cell(row, column, pass));
             }
         }
         Ok(EvalMatrix::new(row_count, col_count, values))

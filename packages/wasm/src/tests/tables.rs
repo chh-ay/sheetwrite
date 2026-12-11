@@ -39,8 +39,8 @@ fn structured_references_cover_body_headers_totals_current_row_and_dependencies(
     assert_close(number(&store, sheet, 2, 2), 60.0);
     assert_close(number(&store, sheet, 1, 1), 20.0);
     assert_close(number(&store, sheet, 2, 1), 40.0);
-    for (row, col) in [(1, 1), (2, 1), (1, 2), (2, 2)] {
-        assert_eq!(store.spill_anchor_row(sheet, row, col), u32::MAX);
+    for (row, column) in [(1, 1), (2, 1), (1, 2), (2, 2)] {
+        assert_eq!(store.spill_anchor_row(sheet, row, column), u32::MAX);
     }
 
     assert!(store.set_named_range("Scale", -1, sheet, 1, 0, 1, 0));

@@ -186,7 +186,7 @@ impl UnresolvedStructuredRef {
 /// A table reference bound to a table slot of the store. It holds the cells
 /// it covers, so evaluation reads it like a range; the table's names live
 /// once, in the slot, and an edit of the table refreshes the cells of only
-/// the formulas that use it. The column is the one at `col` in the table.
+/// the formulas that use it. The column is the one at `column` in the table.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct StructuredRef {
     pub(crate) table: u16,
@@ -196,7 +196,7 @@ pub(crate) struct StructuredRef {
     pub(crate) sheet: u32,
     pub(crate) row_start: u32,
     pub(crate) row_end: u32,
-    pub(crate) col: u32,
+    pub(crate) column: u32,
 }
 
 /// A sheet-qualified cell whose sheet is not one of this workbook's: an
@@ -206,7 +206,7 @@ pub(crate) struct StructuredRef {
 pub(crate) struct DetachedCellRef {
     pub(crate) sheet: UnresolvedSheetRef,
     pub(crate) row: u32,
-    pub(crate) col: u32,
+    pub(crate) column: u32,
     pub(crate) flags: RefFlags,
 }
 
@@ -232,7 +232,7 @@ pub(crate) struct UnknownCall {
 /// The row-major values of an array constant.
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct ArrayLiteral {
-    pub(crate) cols: u32,
+    pub(crate) columns: u32,
     /// Shared with the arrays that read the constant, so a read copies none.
     pub(crate) values: Rc<[Value]>,
 }
@@ -328,7 +328,7 @@ pub(crate) enum Ast {
         slot: u32,
         name: Box<str>,
     },
-    /// An array constant such as `{1,2;3,4}`: row-major values with `cols`
+    /// An array constant such as `{1,2;3,4}`: row-major values with `columns`
     /// values in each row.
     Array(Box<ArrayLiteral>),
 }

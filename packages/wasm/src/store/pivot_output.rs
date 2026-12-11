@@ -38,11 +38,11 @@ fn set_anchor_value(
     anchor: CellKey,
     value: &Value,
 ) -> bool {
-    let (row, col) = (anchor.0 as usize, anchor.1 as usize);
-    if !data.cells.contains_cell(row, col) || data.formulas.contains(anchor) {
+    let (row, column) = (anchor.0 as usize, anchor.1 as usize);
+    if !data.cells.contains_cell(row, column) || data.formulas.contains(anchor) {
         return false;
     }
-    let index = data.cells.idx(row, col);
+    let index = data.cells.index(row, column);
     if data.cells.source_kind_at(index) != KIND_EMPTY {
         return false;
     }
@@ -143,7 +143,7 @@ impl CellStore {
         };
 
         // An anchor that holds a value or formula cannot show the output.
-        let anchor_index = data.cells.idx(anchor.0 as usize, anchor.1 as usize);
+        let anchor_index = data.cells.index(anchor.0 as usize, anchor.1 as usize);
         if data.formulas.contains(anchor) || data.cells.source_kind_at(anchor_index) != KIND_EMPTY {
             vacated_cells(&mut changed);
             return OutputPlacement {
@@ -247,9 +247,9 @@ impl CellStore {
         let mut changed = self.vacate_pivot(owner, anchor);
         let data = &mut self.sheets[owner];
         data.spill.forget(anchor, &mut data.cells);
-        let (row, col) = (anchor.0 as usize, anchor.1 as usize);
-        if data.cells.contains_cell(row, col) && !data.formulas.contains(anchor) {
-            let index = data.cells.idx(row, col);
+        let (row, column) = (anchor.0 as usize, anchor.1 as usize);
+        if data.cells.contains_cell(row, column) && !data.formulas.contains(anchor) {
+            let index = data.cells.index(row, column);
             if data.cells.source_kind_at(index) == KIND_EMPTY
                 && data.cells.calculated_cell_at(index).is_some()
             {
@@ -303,7 +303,7 @@ mod saved {
         sheet: usize,
         anchor: CellKey,
         rows: u32,
-        cols: u32,
+        columns: u32,
         /// Row-major from the anchor.
         cells: Vec<Value>,
         /// Heap bytes of the texts in `cells`, for memory stats.
@@ -320,7 +320,7 @@ mod saved {
             self.sheet == other.sheet
                 && self.anchor == other.anchor
                 && self.rows == other.rows
-                && self.cols == other.cols
+                && self.columns == other.columns
                 && self.cells == other.cells
         }
     }
@@ -363,9 +363,9 @@ mod saved {
         let mut pivots = Vec::with_capacity(entries.len());
         let mut cell = 0;
         let mut text = 0;
-        for &[anchor_row, anchor_col, rows, cols] in entries {
+        for &[anchor_row, anchor_col, rows, columns] in entries {
             let anchor = (anchor_row, anchor_col);
-            let size = (rows as usize).checked_mul(cols as usize)?;
+            let size = (rows as usize).checked_mul(columns as usize)?;
             if size == 0 || size > MAX_PIVOT_OUTPUT_CELLS || size > kinds.len() - cell {
                 return None;
             }
@@ -394,7 +394,7 @@ mod saved {
                 sheet,
                 anchor,
                 rows,
-                cols,
+                columns,
                 cells,
                 text_bytes,
                 attempt: None,
@@ -411,7 +411,7 @@ mod saved {
         /// computes no pivots: it shows output a file saved, from the anchor,
         /// at the next recalculation, and never recalculates it.
         ///
-        /// - `layout`: per output `[anchorRow, anchorCol, rows, cols]`.
+        /// - `layout`: per output `[anchorRow, anchorCol, rows, columns]`.
         /// - `kinds` and `numbers`: one entry per cell, row-major, output
         ///   after output. Kinds: 0 blank, 1 number, 2 text, 3 boolean
         ///   (`numbers` holds 0 or 1). Text cells take `numbers` 0.
@@ -522,7 +522,7 @@ mod saved {
             pivot.is_pending = false;
             pivot.is_installed = false;
             let (sheet, anchor) = (pivot.sheet, pivot.anchor);
-            let Some(range) = SpillRange::new(anchor, pivot.rows as usize, pivot.cols as usize)
+            let Some(range) = SpillRange::new(anchor, pivot.rows as usize, pivot.columns as usize)
             else {
                 let (changed, attempt) =
                     self.show_output_error(sheet, anchor, FormulaError::Num, None);

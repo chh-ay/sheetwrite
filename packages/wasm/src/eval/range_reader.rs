@@ -47,7 +47,7 @@ pub(crate) struct RangeReader<'a> {
     /// Present when dense literal sources may bypass `eval_at`.
     literals: Option<LiteralSources<'a>>,
     row: usize,
-    col: usize,
+    column: usize,
     row_start: usize,
     row_end: usize,
     col_start: usize,
@@ -86,7 +86,7 @@ impl<'a> RangeReader<'a> {
         read: RangeRead,
     ) -> Result<Self, FormulaError> {
         let view = super::range_view::RangeView::clipped(store, range, depth)?;
-        let (rows, cols) = view.shape();
+        let (rows, columns) = view.shape();
         view.charge_preview(read)?;
 
         let literals = LiteralSources::new(view.data, depth);
@@ -96,11 +96,11 @@ impl<'a> RangeReader<'a> {
             view,
             literals,
             row: row_start,
-            col: col_start,
+            column: col_start,
             row_start,
             row_end: row_start + rows - 1,
             col_start,
-            col_end: col_start + cols - 1,
+            col_end: col_start + columns - 1,
             tile_end_row: 0,
         })
     }
@@ -148,7 +148,7 @@ impl<'a> RangeReader<'a> {
             return Ok(None);
         }
 
-        let index = self.view.data.cells.idx(self.row, self.col);
+        let index = self.view.data.cells.index(self.row, self.column);
         let value = if self.view.data.cells.is_paged() {
             self.paged_value_at(index, pass)?
         } else {
@@ -158,14 +158,14 @@ impl<'a> RangeReader<'a> {
             {
                 value
             } else {
-                self.dense_value_at(self.row, self.col, pass)
+                self.dense_value_at(self.row, self.column, pass)
             }
         };
 
-        self.col += 1;
+        self.column += 1;
 
-        if self.col > self.col_end {
-            self.col = self.col_start;
+        if self.column > self.col_end {
+            self.column = self.col_start;
             self.row += 1;
         }
 
@@ -175,13 +175,18 @@ impl<'a> RangeReader<'a> {
     /// The value of a dense cell that is not a literal source: a formula is
     /// evaluated, and spill output, which shares the dense source slot, is
     /// read directly even when the source is empty.
-    pub(crate) fn dense_value_at(&self, row: usize, col: usize, pass: &mut EvalPass<'_>) -> Value {
-        let index = self.view.data.cells.idx(row, col);
+    pub(crate) fn dense_value_at(
+        &self,
+        row: usize,
+        column: usize,
+        pass: &mut EvalPass<'_>,
+    ) -> Value {
+        let index = self.view.data.cells.index(row, column);
         if self.view.data.cells.source_kind_at(index) != KIND_EMPTY {
             return self.view.store.eval_at(
                 EvalAt::new(self.view.sheet, self.view.depth + 1),
                 row,
-                col,
+                column,
                 pass,
             );
         }
@@ -223,7 +228,7 @@ impl<'a> RangeReader<'a> {
         Ok(self.view.store.eval_at(
             EvalAt::new(self.view.sheet, self.view.depth + 1),
             self.row,
-            self.col,
+            self.column,
             pass,
         ))
     }
@@ -280,8 +285,8 @@ mod tests {
         const ROWS: usize = 2;
         let mut store = CellStore::new();
         let sheet = store.add_paged_sheet(COLUMNS + 1, ROWS, ROWS, 0, ROWS * COLUMNS);
-        for col in 0..COLUMNS {
-            crate::tests::support::write_number_column(&mut store, sheet, col, 0, &[0.0; ROWS]);
+        for column in 0..COLUMNS {
+            crate::tests::support::write_number_column(&mut store, sheet, column, 0, &[0.0; ROWS]);
         }
         store.set_number(sheet, 0, 0, 7.0, 0);
         store.set_formula(sheet, 1, COLUMNS - 1, "=9", 0);

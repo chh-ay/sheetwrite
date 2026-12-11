@@ -3,7 +3,7 @@
 
 use crate::store::CellStore;
 
-/// The cells of `sheet` that `alwaysCalculatedCells` lists, as `(row, col)`, sorted.
+/// The cells of `sheet` that `alwaysCalculatedCells` lists, as `(row, column)`, sorted.
 fn listed(store: &mut CellStore, sheet: usize) -> Vec<(u32, u32)> {
     let wanted = u32::try_from(sheet).expect("a test sheet index fits u32");
     let packed = store.always_calculated_cells();
@@ -12,7 +12,7 @@ fn listed(store: &mut CellStore, sheet: usize) -> Vec<(u32, u32)> {
         .0
         .iter()
         .filter(|&&[cell_sheet, _, _]| cell_sheet == wanted)
-        .map(|&[_, row, col]| (row, col))
+        .map(|&[_, row, column]| (row, column))
         .collect();
     cells.sort_unstable();
     cells

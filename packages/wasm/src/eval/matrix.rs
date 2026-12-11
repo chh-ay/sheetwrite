@@ -40,13 +40,13 @@ pub(super) const UNKNOWN_SIZE_PRECHARGE: usize = 1;
 #[derive(Debug)]
 pub(super) struct EvalMatrix {
     pub(super) rows: usize,
-    pub(super) cols: usize,
+    pub(super) columns: usize,
     pub(super) values: Vec<Value>,
     accounted_bytes: u64,
 }
 
 impl EvalMatrix {
-    pub(super) fn new(rows: usize, cols: usize, values: Vec<Value>) -> Self {
+    pub(super) fn new(rows: usize, columns: usize, values: Vec<Value>) -> Self {
         // A path that skipped the shape check still cannot hand an oversized
         // array to a preview: the refusal is sticky, so the preview fails.
         let _refused = preview_limits::array(values.len());
@@ -59,7 +59,7 @@ impl EvalMatrix {
         });
         Self {
             rows,
-            cols,
+            columns,
             values,
             accounted_bytes: bytes,
         }
@@ -87,16 +87,16 @@ impl Drop for EvalMatrix {
 }
 
 impl EvalMatrix {
-    /// The cell count of an array of `rows` × `cols` that is about to be
+    /// The cell count of an array of `rows` × `columns` that is about to be
     /// built, checked against the array shape, cell and byte limits and,
     /// during a result preview, its smaller array limit.
     pub(super) fn validate_shape(
         rows: usize,
-        cols: usize,
+        columns: usize,
         value_buffers: usize,
         extra_bytes: usize,
     ) -> Result<usize, FormulaError> {
-        let cells = Self::validate_buffers(rows, cols, value_buffers, extra_bytes)?;
+        let cells = Self::validate_buffers(rows, columns, value_buffers, extra_bytes)?;
         preview_limits::array(cells)?;
         Ok(cells)
     }
@@ -106,22 +106,22 @@ impl EvalMatrix {
     /// limit does not apply.
     pub(super) fn validate_reference_shape(
         rows: usize,
-        cols: usize,
+        columns: usize,
     ) -> Result<usize, FormulaError> {
-        Self::validate_buffers(rows, cols, 1, 0)
+        Self::validate_buffers(rows, columns, 1, 0)
     }
 
     fn validate_buffers(
         rows: usize,
-        cols: usize,
+        columns: usize,
         value_buffers: usize,
         extra_bytes: usize,
     ) -> Result<usize, FormulaError> {
-        if rows == 0 || cols == 0 || rows > SPILL_MAX_ROWS || cols > SPILL_MAX_COLS {
+        if rows == 0 || columns == 0 || rows > SPILL_MAX_ROWS || columns > SPILL_MAX_COLS {
             return Err(FormulaError::Num);
         }
         let cells = rows
-            .checked_mul(cols)
+            .checked_mul(columns)
             .filter(|cells| *cells <= SPILL_MAX_CELLS)
             .ok_or(FormulaError::Num)?;
         let value_bytes = cells
@@ -163,14 +163,14 @@ impl EvalMatrix {
         Ok(())
     }
 
-    pub(super) fn get(&self, row: usize, col: usize) -> Option<&Value> {
-        (row < self.rows && col < self.cols)
-            .then(|| self.values.get(row * self.cols + col))
+    pub(super) fn get(&self, row: usize, column: usize) -> Option<&Value> {
+        (row < self.rows && column < self.columns)
+            .then(|| self.values.get(row * self.columns + column))
             .flatten()
     }
 
     pub(super) const fn same_shape(&self, other: &Self) -> bool {
-        self.rows == other.rows && self.cols == other.cols
+        self.rows == other.rows && self.columns == other.columns
     }
 }
 
@@ -242,9 +242,9 @@ pub(super) fn argument_range(argument: &Ast, names: NameScope<'_>) -> Option<Cel
         Ast::Structured(reference) => Some(CellRange::new(
             reference.sheet,
             reference.row_start,
-            reference.col,
+            reference.column,
             reference.row_end,
-            reference.col,
+            reference.column,
         )),
         Ast::Func(Func::Intersect, operands, _) => intersection_range(operands, names).ok(),
         Ast::Num(_)
@@ -314,8 +314,8 @@ fn node_range(ast: &Ast, names: NameScope<'_>) -> Option<CellRange> {
     match ast {
         Ast::LetSlot { expression, .. } => range_from_ast(expression, names),
         Ast::DefinedName(id, _) => name_reference_family(*id, names),
-        Ast::Cell(row, col, flags) => {
-            let (placed_row, placed_col) = placed_cell(*row, *col, *flags);
+        Ast::Cell(row, column, flags) => {
+            let (placed_row, placed_col) = placed_cell(*row, *column, *flags);
             Some(CellRange::new(
                 formula_sheet,
                 placed_row,
@@ -324,8 +324,8 @@ fn node_range(ast: &Ast, names: NameScope<'_>) -> Option<CellRange> {
                 placed_col,
             ))
         }
-        Ast::AbsCell(sheet, row, col, flags) => {
-            let (placed_row, placed_col) = placed_cell(*row, *col, *flags);
+        Ast::AbsCell(sheet, row, column, flags) => {
+            let (placed_row, placed_col) = placed_cell(*row, *column, *flags);
             Some(CellRange::new(
                 sheet.handle,
                 placed_row,
@@ -343,9 +343,9 @@ fn node_range(ast: &Ast, names: NameScope<'_>) -> Option<CellRange> {
         Ast::Structured(reference) => Some(CellRange::new(
             reference.sheet,
             reference.row_start,
-            reference.col,
+            reference.column,
             reference.row_end,
-            reference.col,
+            reference.column,
         )),
         Ast::Func(Func::Intersect, operands, _) => intersection_range(operands, names).ok(),
         Ast::Num(_)

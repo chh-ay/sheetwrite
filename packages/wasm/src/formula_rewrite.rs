@@ -137,9 +137,9 @@ pub fn move_formula_cells(
     #[wasm_bindgen(param_description = "Zero-based first row of the block before the move.")]
     row: u32,
     #[wasm_bindgen(param_description = "Zero-based first column of the block before the move.")]
-    col: u32,
+    column: u32,
     #[wasm_bindgen(param_description = "Rows in the block.")] rows: u32,
-    #[wasm_bindgen(param_description = "Columns in the block.")] cols: u32,
+    #[wasm_bindgen(param_description = "Columns in the block.")] columns: u32,
     #[wasm_bindgen(param_description = "Zero-based first row of the block after the move.")]
     to_row: u32,
     #[wasm_bindgen(param_description = "Zero-based first column of the block after the move.")]
@@ -149,7 +149,7 @@ pub fn move_formula_cells(
     )]
     shift: bool,
 ) -> String {
-    let edit = CellMove::on_own_sheet((row, col), (rows, cols), (to_row, to_col), shift);
+    let edit = CellMove::on_own_sheet((row, column), (rows, columns), (to_row, to_col), shift);
     rewrite_references(source, |reference, qualified| {
         if !qualified {
             move_cell_refs(reference, 0, &edit);
@@ -647,15 +647,10 @@ fn reference_at(lexemes: &[Lexeme<'_>], index: usize) -> Option<(Ast, usize)> {
         return Some((Ast::Range(r0, c0, r1, c1, flags), end_index + 1));
     }
 
-    let AreaEnd::Cell(CellRef {
-        row,
-        column: col,
-        flags,
-    }) = start
-    else {
+    let AreaEnd::Cell(CellRef { row, column, flags }) = start else {
         return None;
     };
-    let cell = Ast::Cell(row, col, flags);
+    let cell = Ast::Cell(row, column, flags);
     if tok(index + 1) == Some(&Tok::Hash) {
         return Some((Ast::call(Func::AnchorArray, (vec![cell]).into()), index + 2));
     }

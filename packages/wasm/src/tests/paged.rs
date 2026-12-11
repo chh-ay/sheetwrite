@@ -451,9 +451,9 @@ mod aggregate_storage_parity {
         // Load every page as blank first: an unloaded paged cell reads as
         // #GETTING_DATA, which would hide the spill.
         paged.begin_page_load();
-        for col in 0..COLS {
+        for column in 0..COLS {
             for row in 0..ROWS {
-                paged.clear_cell(paged_sheet, row, col, 0);
+                paged.clear_cell(paged_sheet, row, column, 0);
             }
         }
         paged.commit_sources();
