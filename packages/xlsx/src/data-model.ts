@@ -1,4 +1,5 @@
 import type {
+  CalculatedColumn,
   DataModel,
   Measure,
   SheetSnapshot,
@@ -22,10 +23,12 @@ import { decodeXstring, type XmlElement, xmlAttribute, xmlChild, xmlChildren } f
  * - A model table loaded from a worksheet table has a connection in
  *   `connections.xml` whose `x15:rangePr sourceName` is the worksheet table.
  * - The model itself is an [MS-XLDM] binary, `xl/model/item.data`; import
- *   reads the measures of its MDX script (`model/measure-import.ts`).
+ *   reads the measures of its MDX script (`model/measure-import.ts`) and the
+ *   calculated columns of its table definitions (`model/relationship-import.ts`).
  * Only relationships between two worksheet tables become Sheetwrite
- * relationships, and only measures over worksheet tables in DAX that the
- * measure language evaluates become Sheetwrite measures; others are reported.
+ * relationships, and only measures and calculated columns over worksheet
+ * tables in DAX that the measure language evaluates become Sheetwrite
+ * measures and calculated columns; others are reported.
  */
 
 const DATA_MODEL_EXTENSION = "{FCE2AD5D-F65C-4FA6-A056-5C36A1767C68}";
@@ -126,14 +129,16 @@ function relationship_key({ from, to }: Pick<TableRelationship, "from" | "to">):
 
 /**
  * What import reads from Excel's model part: the measures, how a measure
- * becomes a Sheetwrite formula, and the inactive relationships and date
- * tables, which `workbook.xml` does not list.
+ * or calculated column becomes a Sheetwrite formula, and the inactive
+ * relationships, date tables and calculated columns, which `workbook.xml`
+ * does not list.
  */
 export interface ExcelModelPart {
   readonly measures: readonly ExcelMeasure[];
   readonly formula: typeof measureFormula;
   readonly inactiveRelationships: readonly ExcelRelationshipNames[];
   readonly dateTables: readonly ExcelDateTableNames[];
+  readonly calculatedColumns: readonly ExcelMeasure[];
 }
 
 /**
@@ -144,9 +149,10 @@ export interface ExcelModelPart {
  * and Excel no longer has it, which is how Excel keeps a relationship that
  * was deleted there; one Excel has takes Excel's active or inactive state.
  * Excel's measures, from `excelPart`, join by name: a saved measure of the
- * same name keeps its ID and takes Excel's formula. Date table marks follow
- * the rule of relationships, by table. Undefined when neither has
- * relationships, measures or date tables.
+ * same name keeps its ID and takes Excel's formula. Calculated columns join
+ * the same way, by table and name. Date table marks follow the rule of
+ * relationships, by table. Undefined when neither has relationships,
+ * measures, calculated columns or date tables.
  */
 export function readExcelDataModel(
   workbookRoot: XmlElement,
@@ -238,6 +244,13 @@ export function readExcelDataModel(
     in_model,
     excelPart,
   );
+  const calculated_columns = merged_calculated_columns(
+    saved?.calculatedColumns ?? [],
+    model_tables,
+    measures,
+    excelPart,
+    context,
+  );
   const merged: DataModel = {
     ...saved,
     relationships,
@@ -245,8 +258,73 @@ export function readExcelDataModel(
   };
   if (date_tables.length > 0) merged.dateTables = date_tables;
   else delete merged.dateTables;
-  const empty = relationships.length === 0 && measures.length === 0 && date_tables.length === 0;
+  if (calculated_columns.length > 0) merged.calculatedColumns = calculated_columns;
+  else delete merged.calculatedColumns;
+  const empty =
+    relationships.length === 0 &&
+    measures.length === 0 &&
+    date_tables.length === 0 &&
+    calculated_columns.length === 0;
   return empty ? undefined : merged;
+}
+
+/**
+ * `saved` calculated columns with Excel's merged in by table and name,
+ * ignoring case: a saved one of the same table and name keeps its ID and
+ * takes Excel's formula. One whose table is not a worksheet table, whose
+ * name a column of its worksheet table or a measure has, or whose DAX the
+ * measure language cannot evaluate, is reported. Without Excel's model
+ * part, the saved ones stay.
+ */
+function merged_calculated_columns(
+  saved: readonly CalculatedColumn[],
+  model_tables: ReadonlyMap<string, WorkbookTable>,
+  measures: readonly Measure[],
+  excel: ExcelModelPart | undefined,
+  context: XlsxCodecContext,
+): CalculatedColumn[] {
+  const columns = saved.map((column) => ({ ...column }));
+  if (excel === undefined) return columns;
+  const tables = new Map(
+    [...model_tables].map(([model_name, table]) => [model_name.toLowerCase(), table]),
+  );
+  const table_names = new Map([...tables].map(([key, table]) => [key, table.name]));
+  const measure_names = new Set(measures.map((measure) => measure.name.toLowerCase()));
+  for (const column of excel.calculatedColumns) {
+    const table = tables.get(column.table.toLowerCase());
+    const read = excel.formula(column, table_names);
+    const key = column.name.toLowerCase();
+    const reason =
+      table === undefined
+        ? `its table ${column.table} is not a worksheet table`
+        : "reason" in read
+          ? read.reason
+          : table.columns.some((candidate) => candidate.name.toLowerCase() === key) ||
+              measure_names.has(key)
+            ? "a column of its worksheet table or a measure has its name"
+            : undefined;
+    if (table === undefined || "reason" in read || reason !== undefined) {
+      emitWarning(context, {
+        code: "unsupported-feature",
+        message: `Excel data model calculated column ${column.table}[${column.name}] was not imported because ${reason}`,
+      });
+      continue;
+    }
+    const existing = columns.find(
+      (candidate) => candidate.table === table.id && candidate.name.toLowerCase() === key,
+    );
+    if (existing !== undefined) {
+      existing.formula = read.formula;
+      continue;
+    }
+    columns.push({
+      id: unused_id(columns, "excel-column"),
+      name: column.name,
+      table: table.id,
+      formula: read.formula,
+    });
+  }
+  return columns;
 }
 
 /**

@@ -1,5 +1,6 @@
 import { resolveChartView } from "./charts-live.js";
 import { isDashboard } from "./dashboard.js";
+import { loadEngineFamilies } from "./engine.js";
 import { errorMessage } from "./error-text.js";
 import { normalizeSheetwriteError, SheetwriteError } from "./errors.js";
 import { readableBytes } from "./export-stream.js";
@@ -221,10 +222,10 @@ function workbook_snapshot_of(input: WorkbookSnapshot | Pick<Grid, "exportSnapsh
 
 /**
  * The export context with what only the store's engine can compute: the
- * rows AutoFilters hide, the spills, the formula values, the current output of
- * worksheet pivots, the static content of dashboards and the values of charts
- * over pivots. The pivot module loads only for a workbook with a pivot or a
- * dashboard.
+ * rows AutoFilters hide, the spills, the formula values, the values of the
+ * data model's calculated columns, the current output of worksheet pivots,
+ * the static content of dashboards and the values of charts over pivots.
+ * The pivot module loads only for a workbook with a pivot or a dashboard.
  */
 async function with_engine_content(
   source: ReturnType<typeof workbook_snapshot_of>,
@@ -244,12 +245,14 @@ async function with_engine_content(
     ? sheet_formula_values(engine, sheets)
     : new Map<SheetId, XlsxFormulaValueExport[]>();
   const chart_views = cell_chart_views(store, sheets);
+  const calculated_columns = await calculated_column_values(store, source.snapshot);
   const context = {
     ...source.context,
     ...(chart_views.size > 0 ? { chartViews: chart_views } : {}),
     ...(filtered_rows.size > 0 ? { filteredRows: filtered_rows } : {}),
     ...(spills.size > 0 ? { spills } : {}),
     ...(formula_values.size > 0 ? { formulaValues: formula_values } : {}),
+    ...(calculated_columns.size > 0 ? { calculatedColumns: calculated_columns } : {}),
   };
   const pivots = sheets.some((sheet) => !isDashboard(sheet) && (sheet.pivots?.length ?? 0) > 0);
   const dashboards = sheets.some(isDashboard);
@@ -258,6 +261,16 @@ async function with_engine_content(
   const { pivotViewExports: pivot_view_exports, worksheetPivotExports: worksheet_pivot_exports } =
     await import("./dashboard/dashboard-export.js");
   // The store can be disposed, with its grid, while the module loads.
+  throw_if_disposed(store);
+  return {
+    ...context,
+    ...(pivots ? { pivotOutputs: worksheet_pivot_exports(store) } : {}),
+    ...(dashboards || charts ? pivot_view_exports(store) : {}),
+  };
+}
+
+/** Stops an export whose store was disposed, with its grid, while a module loaded. */
+function throw_if_disposed(store: SheetwriteStore): void {
   if (storeEngine(store)?.isDisposed) {
     throw new SheetwriteError(
       "aborted",
@@ -265,11 +278,27 @@ async function with_engine_content(
       errorMessage("xlsx-export-store-disposed", "The store was disposed during the export"),
     );
   }
-  return {
-    ...context,
-    ...(pivots ? { pivotOutputs: worksheet_pivot_exports(store) } : {}),
-    ...(dashboards || charts ? pivot_view_exports(store) : {}),
-  };
+}
+
+/**
+ * The values of each calculated column of the data model, by ID, which the
+ * export writes into Excel's model. They need the pivot and DAX families.
+ */
+async function calculated_column_values(
+  store: SheetwriteStore,
+  snapshot: WorkbookSnapshot,
+): Promise<Map<string, CellScalar[]>> {
+  const values = new Map<string, CellScalar[]>();
+  const columns = snapshot.workbook.dataModel?.calculatedColumns ?? [];
+  if (columns.length === 0) return values;
+  await loadEngineFamilies(["pivot", "dax"]);
+  throw_if_disposed(store);
+  const engine = storeEngine(store);
+  for (const column of columns) {
+    const column_values = engine?.calculatedColumnValues(column.id);
+    if (column_values !== undefined) values.set(column.id, column_values);
+  }
+  return values;
 }
 
 /** The view of each worksheet chart over cells, whose points the chart part caches. */

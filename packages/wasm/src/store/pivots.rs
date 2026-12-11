@@ -1080,7 +1080,8 @@ impl PivotOutput {
         }
     }
 
-    fn push(&mut self, value: &Value) {
+    /// Lists `value` as the next output cell.
+    pub(super) fn push(&mut self, value: &Value) {
         let (kind, number) = match value {
             Value::Blank => (0, 0.0),
             Value::Number(number) => (1, *number),

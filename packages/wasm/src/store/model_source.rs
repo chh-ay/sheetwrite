@@ -8,7 +8,7 @@
 use std::rc::Rc;
 
 use super::model_items::{model_items, ItemField, ItemSource, MappedRelationship, ModelItems};
-use super::pivots::SourceRect;
+use super::pivots::{PivotOutput, SourceRect};
 use super::relationships::{
     ColumnRef, KeyColumn, Relationship, RelationshipError, RelationshipRows,
 };
@@ -277,6 +277,34 @@ fn calculated_values_family(store: &CellStore, column: &ColumnRef, rows: u32) ->
         .column_by_ref(column)
         .and_then(|found| model.calculated_values(found))
         .unwrap_or_else(|| repeated(Value::Error(FormulaError::Ref), rows))
+}
+
+impl CellStore {
+    /// The DAX family's body of [`CellStore::calculated_column_values`].
+    #[inline(never)]
+    pub(super) fn calculated_column_values_family(&self, id: &str) -> PivotOutput {
+        let mut output = PivotOutput::default();
+        let record = self
+            .relationships
+            .as_deref()
+            .into_iter()
+            .flatten()
+            .find(|record| record.is_calculated_column() && record.id == id);
+        let Some(record) = record else {
+            return output;
+        };
+        let Some(table) = self.table_by_id(&record.from.table) else {
+            return output;
+        };
+        let column = ColumnRef {
+            table: record.from.table.clone(),
+            column: record.id.clone(),
+        };
+        for value in calculated_values_family(self, &column, data_rows(table)).iter() {
+            output.push(value);
+        }
+        output
+    }
 }
 
 /// The error value a pivot or measure shows for a relationship whose keys

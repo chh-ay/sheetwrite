@@ -1412,6 +1412,32 @@ export class StoreDataEngine {
   }
 
   /**
+   * The values of the calculated column with `id`, one per data row of its
+   * table, as the XLSX export writes them into Excel's model; undefined for
+   * an unknown ID, or before the pivot and DAX families load.
+   */
+  calculatedColumnValues(id: string): CellScalar[] | undefined {
+    const output = this.wasm.calculatedColumnValues(id);
+    try {
+      const kinds = output.takeKinds();
+      if (kinds.length === 0) return undefined;
+      const numbers = output.takeNumbers();
+      const texts = output.takeTexts();
+      let text = 0;
+      return Array.from(kinds, (kind, index): CellScalar => {
+        const number = numbers[index] ?? 0;
+        if (kind === 1) return number;
+        if (kind === 2) return texts[text++] ?? "";
+        if (kind === 3) return number !== 0;
+        if (kind === KIND_ERROR) return ERROR_SENTINELS[number] ?? "#VALUE!";
+        return null;
+      });
+    } finally {
+      output.free();
+    }
+  }
+
+  /**
    * Whether the data rows of `ref` can be a date table's date column, as
    * Excel's Mark as Date Table checks: `notDates` unless every value is a
    * number shown with a date format (its first cell's own or its sheet
