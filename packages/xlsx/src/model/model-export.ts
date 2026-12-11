@@ -16,6 +16,7 @@
 import type {
   CellScalar,
   DashboardItemExport,
+  DataModel,
   Measure,
   PivotDefinition,
   SheetSnapshot,
@@ -236,6 +237,27 @@ function check_keys(model: ModelTable, column: number, described: string): void 
   }
 }
 
+/**
+ * `table` with the date column its date table mark names, checked as Excel's
+ * Mark as Date Table checks it: a column of dates, each once, without blanks.
+ */
+function marked_table(
+  table: ModelTable,
+  source: SourceTable,
+  model: DataModel | undefined,
+): ModelTable {
+  const mark = model?.dateTables?.find((candidate) => candidate.table === source.table.id);
+  if (!mark) return table;
+  const described = `date table ${table.name}`;
+  const column = source.table.columns.findIndex((candidate) => candidate.id === mark.column);
+  if (column < 0) throw new ModelRefusal(`${described} names a removed column`);
+  if (table.columns[column]?.type !== "date") {
+    throw new ModelRefusal(`the date column of ${described} does not hold dates`);
+  }
+  check_keys(table, column, described);
+  return { ...table, dateColumn: column };
+}
+
 /** A relationship by table and column positions, checked as Excel's Create Relationship checks it. */
 function model_relationship(
   relationship: TableRelationship,
@@ -306,8 +328,9 @@ function measure_expression(
     if (name !== undefined) {
       // A bare name is a whole table, as in COUNTROWS(Sales); followed by `(` it is a function.
       const is_table = opener === undefined && table_names.has(name.toLowerCase());
-      // DAX reads TRUE and FALSE without parentheses as well.
-      const is_constant = opener === undefined && /^(?:TRUE|FALSE)$/i.test(name);
+      // DAX reads TRUE and FALSE without parentheses as well, and DATEADD's interval is a keyword.
+      const is_constant =
+        opener === undefined && /^(?:TRUE|FALSE|DAY|MONTH|QUARTER|YEAR)$/i.test(name);
       if (
         !is_table &&
         !is_constant &&
@@ -351,6 +374,7 @@ function source_tables(
     needed.add(relationship.to.table);
   }
   for (const measure of model?.measures ?? []) needed.add(measure.table);
+  for (const date_table of model?.dateTables ?? []) needed.add(date_table.table);
   for (const sheet of snapshot.sheets) {
     for (const pivot of sheet.pivots ?? []) {
       if (!("model" in pivot.source)) continue;
@@ -381,9 +405,11 @@ function build_model(
   try {
     const sources = source_tables(snapshot, retained_tables);
     if (sources.length === 0) return new ModelRefusal("it has no model tables");
-    const tables = sources.map((source) => model_table(source, content));
-    const positions = new Map(sources.map((source, index) => [source.table.id, index]));
     const data_model = snapshot.workbook.dataModel;
+    const tables = sources.map((source) =>
+      marked_table(model_table(source, content), source, data_model),
+    );
+    const positions = new Map(sources.map((source, index) => [source.table.id, index]));
     const relationships = (data_model?.relationships ?? []).map((relationship) =>
       model_relationship(relationship, positions, sources, tables),
     );

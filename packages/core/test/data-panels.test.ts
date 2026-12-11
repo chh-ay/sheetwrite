@@ -277,6 +277,59 @@ it("creates, edits and deletes a relationship as single undo steps", async () =>
   expect(grid.store.getWorkbook().dataModel).toBeUndefined();
 });
 
+it("marks a table as a date table by a column of dates and removes the mark, each as one undo step", async () => {
+  const {
+    grid,
+    host,
+    field,
+    press,
+    choose,
+    addTable: add_table,
+    openPanel: open_panel,
+  } = await setup();
+  add_table(table("orders", 0, ["customer", "amount"]));
+  add_table(table("customers", 3, ["id", "region"]));
+  await open_panel("Relationships");
+
+  const pick = host.querySelector<HTMLButtonElement>(
+    '[aria-label="Date table settings of Customers"]',
+  );
+  if (pick === null) throw new Error("missing date table settings");
+  press(pick);
+  choose(field("Date column"), "id");
+  const save = host.querySelector<HTMLButtonElement>('[data-focus-key="save-date-table"]');
+  if (save === null) throw new Error("missing date table save button");
+  // As Excel's Mark as Date Table, the panel refuses a column that is not dates.
+  press(save);
+  expect(grid.store.getWorkbook().dataModel).toBeUndefined();
+  expect(host.querySelector(".sheetwrite-panel")?.textContent).toContain(
+    "The date column must hold dates.",
+  );
+
+  const dates = [46_023, 46_024, 46_025].map((day, index): DocumentOp => ({
+    op: "set",
+    addr: { sheet: "s1", row: index + 1, col: 3 },
+    value: { kind: "literal", value: day },
+    style: { numberFormat: "yyyy-mm-dd" },
+  }));
+  expect(grid.applyTransaction({ patches: dates }).status).toBe("applied");
+  press(save);
+  const marked = { table: "customers", column: "id" };
+  expect(grid.store.getWorkbook().dataModel?.dateTables).toEqual([marked]);
+  expect(host.querySelector(".sheetwrite-panel")?.textContent).toContain("Date table by id");
+
+  press(pick);
+  choose(field("Date column"), "");
+  const save_again = host.querySelector<HTMLButtonElement>('[data-focus-key="save-date-table"]');
+  if (save_again === null) throw new Error("missing date table save button");
+  press(save_again);
+  expect(grid.store.getWorkbook().dataModel).toBeUndefined();
+  grid.undo();
+  expect(grid.store.getWorkbook().dataModel?.dateTables).toEqual([marked]);
+  grid.undo();
+  expect(grid.store.getWorkbook().dataModel).toBeUndefined();
+});
+
 it("creates, renames and removes a measure from Data › Measures, each as one undo step", async () => {
   const { grid, input, press, submit, addTable: add_table, openPanel: open_panel } = await setup();
   add_table(orders);

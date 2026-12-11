@@ -159,7 +159,7 @@ pub(super) fn model_routes<'a>(store: &'a CellStore, base: &'a str) -> Vec<Route
     while next < routes.len() {
         for relationship in relationships {
             let to = relationship.to.table.as_str();
-            if !relationship.is_measure()
+            if relationship.is_link()
                 && relationship.active
                 && relationship.from.table == routes[next].0
                 && !routes.iter().any(|route| route.0 == to)
