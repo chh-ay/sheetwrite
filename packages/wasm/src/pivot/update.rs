@@ -18,10 +18,11 @@ impl PivotCache {
     /// repeats, inside the source the cache was built from) with its current
     /// values. With value filters, the twin updates the same rows and ranks
     /// the items again; only when the items a filter hides change does every
-    /// source row whose item came in or went out update too.
-    pub(crate) fn update_rows(&mut self, rows: &[u32], source: &impl PivotSource) {
+    /// source row whose item came in or went out update too. Returns whether
+    /// a row moved to other groups, or the groups changed.
+    pub(crate) fn update_rows(&mut self, rows: &[u32], source: &impl PivotSource) -> bool {
         let groups = Rc::clone(&self.groups);
-        self.update_grouped_rows(rows, &GroupedSource::new(source, &groups));
+        self.update_grouped_rows(rows, &GroupedSource::new(source, &groups))
     }
 
     /// The number of source rows the cache was built from and updates.
@@ -136,10 +137,9 @@ impl PivotCache {
     }
 
     /// [`Self::update_rows`] from a source with the grouped fields.
-    fn update_grouped_rows(&mut self, rows: &[u32], source: &impl PivotSource) {
+    fn update_grouped_rows(&mut self, rows: &[u32], source: &impl PivotSource) -> bool {
         let Some(mut ranking) = self.ranking.take() else {
-            self.update_source_rows(rows, source);
-            return;
+            return self.update_source_rows(rows, source);
         };
         ranking.twin.update_grouped_rows(rows, source);
         // A group created or removed may reuse an id, so ids then compare
@@ -163,14 +163,15 @@ impl PivotCache {
                 ranking.twin.left_out(row as usize, &ranking.hidden);
         }
         self.ranking = Some(ranking);
-        self.update_source_rows(&changed, source);
+        self.update_source_rows(&changed, source)
     }
 
     /// [`Self::update_rows`] of a cache without value filters, or of the
     /// rows whose filter state a value-filtered cache has set.
-    fn update_source_rows(&mut self, rows: &[u32], source: &impl PivotSource) {
+    fn update_source_rows(&mut self, rows: &[u32], source: &impl PivotSource) -> bool {
         let mut row_orphans = Vec::new();
         let mut col_orphans = Vec::new();
+        let mut moved = false;
         for &row in rows {
             let index = row as usize;
             self.track_pages(index, source);
@@ -192,6 +193,7 @@ impl PivotCache {
             } else {
                 self.add_row(index, source);
             }
+            moved |= self.row_leaf[index] != row_leaf || self.col_leaf[index] != col_leaf;
 
             // Keep the old axis membership until the replacement enters:
             // changing a singleton's value must not destroy its layout.
@@ -220,6 +222,7 @@ impl PivotCache {
             &self.definition.columns,
             source,
         );
+        moved || self.relayout
     }
 
     /// Reads the headers again; a changed header changes the output labels.

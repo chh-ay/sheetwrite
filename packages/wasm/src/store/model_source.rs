@@ -38,6 +38,8 @@ struct Field<'a> {
 /// lookup-flattened column would.
 pub(super) struct ModelSource<'a> {
     store: &'a CellStore,
+    base: &'a str,
+    routes: Vec<Route<'a>>,
     fields: Vec<Field<'a>>,
     /// The hop into each route's table; `None` for the base table and for
     /// tables that no field reads.
@@ -46,16 +48,19 @@ pub(super) struct ModelSource<'a> {
     pub(super) dependencies: Box<[SourceRect]>,
     /// The base table's data rows; rows from here on are item combinations.
     base_rows: usize,
-    /// The item combinations Excel lists that the base rows may not reach.
-    pub(super) items: Option<ModelItems>,
+    /// The number of item combinations after the base rows.
+    item_rows: usize,
+    /// The item combinations, once listed (see [`Self::list_items`]).
+    items: Option<ModelItems>,
 }
 
 impl<'a> ModelSource<'a> {
+    /// The source over `base` with `columns` as its fields, without item
+    /// combinations until [`Self::list_items`] or [`Self::keep_item_rows`].
     pub(super) fn build(
         store: &'a CellStore,
         base: &'a str,
         columns: &'a [ColumnRef],
-        definition: &PivotDefinition,
     ) -> Result<Self, FormulaError> {
         let routes = model_routes(store, base);
 
@@ -97,16 +102,36 @@ impl<'a> ModelSource<'a> {
             }
         }
 
-        let item_fields: Vec<ItemField<'_>> = fields
+        let first_row = base_table.row_start + u32::from(base_table.header_row);
+        let end = base_table.row_end + 1 - u32::from(base_table.totals_row);
+        Ok(Self {
+            store,
+            base,
+            routes,
+            fields,
+            hops,
+            dependencies: dependencies.into(),
+            base_rows: usize_from_u32(end.saturating_sub(first_row)),
+            item_rows: 0,
+            items: None,
+        })
+    }
+
+    /// Lists the item combinations Excel lists for `definition`, which the
+    /// base rows may not reach (see `model_items`).
+    pub(super) fn list_items(&mut self, definition: &PivotDefinition) {
+        let item_fields: Vec<ItemField<'_>> = self
+            .fields
             .iter()
             .map(|field| ItemField {
                 column: field.column,
-                table: routes[field.route].0,
+                table: self.routes[field.route].0,
             })
             .collect();
-        let mapped: Vec<MappedRelationship<'_>> = routes
+        let mapped: Vec<MappedRelationship<'_>> = self
+            .routes
             .iter()
-            .zip(&hops)
+            .zip(&self.hops)
             .filter_map(|(route, hop)| {
                 Some(MappedRelationship {
                     relationship: route.2?,
@@ -115,27 +140,58 @@ impl<'a> ModelSource<'a> {
             })
             .collect();
         let source = ItemSource {
-            store,
-            base,
+            store: self.store,
+            base: self.base,
             fields: &item_fields,
             mapped: &mapped,
         };
         let items = model_items(&source, definition);
-        let first_row = base_table.row_start + u32::from(base_table.header_row);
-        let end = base_table.row_end + 1 - u32::from(base_table.totals_row);
-        Ok(Self {
-            store,
-            fields,
-            hops,
-            dependencies: dependencies.into(),
-            base_rows: usize_from_u32(end.saturating_sub(first_row)),
-            items,
-        })
+        self.item_rows = items.as_ref().map_or(0, ModelItems::rows);
+        self.items = items;
+    }
+
+    /// Takes the `rows` item combinations a cache already holds, without
+    /// their values: the cache reads none of them while they stay.
+    pub(super) const fn keep_item_rows(&mut self, rows: usize) {
+        self.item_rows = rows;
+    }
+
+    /// Whether an edit of base rows can change the item combinations only
+    /// by moving a row to other items. A key of a relationship into a
+    /// field's table that this source does not follow, such as an inactive
+    /// one, decides that table's blank item without moving any row.
+    pub(super) fn items_follow_rows(&self) -> bool {
+        let relationships = self
+            .store
+            .relationships
+            .as_deref()
+            .map_or(&[][..], Vec::as_slice);
+        let field_table = |table: &str| {
+            self.fields
+                .iter()
+                .any(|field| self.routes[field.route].0 == table)
+        };
+        let followed = |relationship: &Relationship| {
+            self.routes.iter().zip(&self.hops).any(|(route, hop)| {
+                hop.is_some()
+                    && route
+                        .2
+                        .is_some_and(|mapped| std::ptr::eq(mapped, relationship))
+            })
+        };
+        relationships
+            .iter()
+            .filter(|relationship| {
+                !relationship.is_measure()
+                    && relationship.from.table == self.base
+                    && field_table(&relationship.to.table)
+            })
+            .all(followed)
     }
 
     /// The source rows after the base rows: one per item combination.
-    pub(super) fn item_rows(&self) -> usize {
-        self.items.as_ref().map_or(0, ModelItems::rows)
+    pub(super) const fn item_rows(&self) -> usize {
+        self.item_rows
     }
 
     pub(super) const fn width(&self) -> usize {
