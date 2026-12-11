@@ -370,32 +370,9 @@ fn date_key(year: i64, month: i64, day: i64) -> f64 {
     f64::from(i32::try_from(year * 10_000 + month * 100 + day).unwrap_or(0))
 }
 
-/// The dates table, sales and `measures`, with one pivot per measure,
-/// months down and years across, on sheets after the tables. Sales relate
-/// to the dates as `link` says. A date column record stands for what core
-/// sends for a marked date table and for a relationship key of dates.
-fn install_model(link: DateLink, measures: &[ExcelMeasure]) -> (CellStore, usize) {
-    let mut store = CellStore::new();
-    let dates = store.add_sheet(5, DAYS + 1);
-    let sales = store.add_sheet(3, SALES.len() + 1);
-    let first_output = store.add_sheet(5, 20);
-    for _ in 1..measures.len() {
-        store.add_sheet(5, 20);
-    }
-    install_table(
-        &mut store,
-        dates,
-        "Dates",
-        &["Date", "Year", "MonthNo", "Month", "DateKey"],
-        DAYS,
-    );
-    install_table(
-        &mut store,
-        sales,
-        "Sales",
-        &["Date", "Amount", "DateKey"],
-        SALES.len(),
-    );
+/// Every day of 2025 and 2026 on the `dates` sheet, one per row: date,
+/// year, month number, month name and date key.
+fn fill_dates(store: &mut CellStore, dates: usize) {
     let names = [
         "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
     ];
@@ -432,6 +409,35 @@ fn install_model(link: DateLink, measures: &[ExcelMeasure]) -> (CellStore, usize
             }
         }
     }
+}
+
+/// The dates table, sales and `measures`, with one pivot per measure,
+/// months down and years across, on sheets after the tables. Sales relate
+/// to the dates as `link` says. A date column record stands for what core
+/// sends for a marked date table and for a relationship key of dates.
+fn install_model(link: DateLink, measures: &[ExcelMeasure]) -> (CellStore, usize) {
+    let mut store = CellStore::new();
+    let dates = store.add_sheet(5, DAYS + 1);
+    let sales = store.add_sheet(3, SALES.len() + 1);
+    let first_output = store.add_sheet(5, 20);
+    for _ in 1..measures.len() {
+        store.add_sheet(5, 20);
+    }
+    install_table(
+        &mut store,
+        dates,
+        "Dates",
+        &["Date", "Year", "MonthNo", "Month", "DateKey"],
+        DAYS,
+    );
+    install_table(
+        &mut store,
+        sales,
+        "Sales",
+        &["Date", "Amount", "DateKey"],
+        SALES.len(),
+    );
+    fill_dates(&mut store, dates);
     for (index, (year, month, day, amount)) in SALES.iter().enumerate() {
         store.set_number(sales, index + 1, 0, serial(*year, *month, *day), 0);
         store.set_number(sales, index + 1, 1, *amount, 0);
