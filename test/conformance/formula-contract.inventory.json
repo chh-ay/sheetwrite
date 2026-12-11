@@ -7069,11 +7069,10 @@
       "googleSheets": "unverified",
       "openFormula": "unverified",
       "divergences": [
-        "Excel does not publish its exponential-smoothing method; the rules were inferred from Excel's results. Of 141 recorded Excel values, 91 match bit for bit, 49 within 5e-15 relative, and 1 differs.",
-        "For about 10% of random-walk series Excel forecasts from the starting trend with weights it does not show, for a reason not found; these results differ, as does Microsoft's airline sample workbook.",
-        "In about 2% of series Excel refines the smoothing weights to sixths (1/6, 1/3, …); those results differ.",
-        "FORECAST.ETS.SEASONALITY and automatic seasonality agree with Excel on every recorded case and about 70% of random series.",
-        "A timeline with points off its step grid, and the step FORECAST.ETS.STAT shows for monthly and quarterly dates (Excel shows 31, 90 or 365), can differ. Beyond 2^24 steps CONFINT sums its variance in closed form."
+        "Excel does not publish its exponential-smoothing method; the rules were found by testing Excel and verified bit for bit. With an explicit seasonality, FORECAST.ETS and FORECAST.ETS.STAT match Excel on all 174 recorded values and on 6,000 random series.",
+        "FORECAST.ETS.CONFINT results can differ from Excel in the last one to three digits, because Excel's normal quantile uses its own algorithm.",
+        "FORECAST.ETS.SEASONALITY, and the seasonality the other three use when it is omitted, agree with Excel on every recorded case and about 69% of random series; where they differ, a forecast without an explicit seasonality uses a different season length.",
+        "A timeline with points off its step grid, and the step FORECAST.ETS.STAT shows for monthly and quarterly dates (Excel shows 31, 90 or 365), can differ."
       ]
     },
     "analysis-regression": {

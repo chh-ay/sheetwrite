@@ -602,7 +602,7 @@ pub(super) fn normal_cdf(input: f64) -> FormulaResult<f64> {
     Ok(if input < 0.0 { tail } else { 1.0 - tail })
 }
 
-fn normal_inverse(probability: f64) -> FormulaResult<f64> {
+pub(super) fn normal_inverse(probability: f64) -> FormulaResult<f64> {
     ensure(probability > 0.0 && probability < 1.0)?;
     let is_negative = probability < HALF;
     let tail = if is_negative {

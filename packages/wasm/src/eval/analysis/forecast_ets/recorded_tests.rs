@@ -1,9 +1,8 @@
 //! Every FORECAST.ETS value recorded from Excel 16.0.20625: the 75 values
 //! posted on #384, 66 more recorded with their cells, and the 33 of
 //! Microsoft's airline sample workbook. Each case runs in its own cell
-//! beside its data. A value matched bit for bit is pinned as Excel shows
-//! it; the others are pinned within the measured difference, `x±t`, and
-//! name their gap from the family's documentation.
+//! beside its data, and every value is pinned bit for bit as Excel
+//! returns it.
 
 use crate::store::CellStore;
 use crate::tests::support::{assert_formulas, write_cells};
@@ -211,21 +210,15 @@ fn season_of_four() {
         &ONE_TO_13,
         &SEASON_OF_FOUR,
         &[
-            (
-                "=FORECAST.ETS(14,B1:B13,A1:A13)",
-                "18.444672130041614±4e-15",
-            ),
-            (
-                "=FORECAST.ETS(16,B1:B13,A1:A13)",
-                "19.332352095542966±4e-15",
-            ),
+            ("=FORECAST.ETS(14,B1:B13,A1:A13)", "18.444672130041614"),
+            ("=FORECAST.ETS(16,B1:B13,A1:A13)", "19.332352095542966"),
             (
                 "=FORECAST.ETS.CONFINT(14,B1:B13,A1:A13)",
-                "3.3024002571616076±5e-16",
+                "3.3024002571616076",
             ),
             (
                 "=FORECAST.ETS.CONFINT(14,B1:B13,A1:A13,0.9)",
-                "2.7714616612776517±5e-16",
+                "2.7714616612776517",
             ),
             ("=FORECAST.ETS.SEASONALITY(B1:B13,A1:A13)", "2"),
             ("=FORECAST.ETS.STAT(B1:B13,A1:A13,1)", "0.126"),
@@ -236,15 +229,9 @@ fn season_of_four() {
             ("=FORECAST.ETS.STAT(B1:B13,A1:A13,6)", "1.5538430712827764"),
             ("=FORECAST.ETS.STAT(B1:B13,A1:A13,7)", "1.566220479788088"),
             ("=FORECAST.ETS.STAT(B1:B13,A1:A13,8)", "1"),
-            (
-                "=FORECAST.ETS(14,B1:B13,A1:A13,1)",
-                "18.444672130041614±4e-15",
-            ),
+            ("=FORECAST.ETS(14,B1:B13,A1:A13,1)", "18.444672130041614"),
             ("=FORECAST.ETS(14,B1:B13,A1:A13,4)", "20"),
-            (
-                "=FORECAST.ETS(14,B1:B13,A1:A13,0)",
-                "15.917203970037088±4e-15",
-            ),
+            ("=FORECAST.ETS(14,B1:B13,A1:A13,0)", "15.917203970037088"),
         ],
     );
 }
@@ -256,52 +243,28 @@ fn noisy_series() {
         &ONE_TO_13,
         &NOISY,
         &[
-            (
-                "=FORECAST.ETS(14,B1:B13,A1:A13)",
-                "13.799388542229378±6e-15",
-            ),
-            ("=FORECAST.ETS(16,B1:B13,A1:A13)", "14.87821254467215±6e-15"),
+            ("=FORECAST.ETS(14,B1:B13,A1:A13)", "13.799388542229378"),
+            ("=FORECAST.ETS(16,B1:B13,A1:A13)", "14.87821254467215"),
             (
                 "=FORECAST.ETS.CONFINT(14,B1:B13,A1:A13)",
-                "1.1271598203656787±3e-16",
+                "1.1271598203656787",
             ),
             (
                 "=FORECAST.ETS.CONFINT(14,B1:B13,A1:A13,0.9)",
-                "0.9459423404239434±2e-16",
+                "0.9459423404239434",
             ),
             ("=FORECAST.ETS.SEASONALITY(B1:B13,A1:A13)", "2"),
             ("=FORECAST.ETS.STAT(B1:B13,A1:A13,1)", "0.002"),
             ("=FORECAST.ETS.STAT(B1:B13,A1:A13,2)", "0.001"),
             ("=FORECAST.ETS.STAT(B1:B13,A1:A13,3)", "0.25"),
-            (
-                "=FORECAST.ETS.STAT(B1:B13,A1:A13,4)",
-                "0.08305697306355288±2e-16",
-            ),
-            (
-                "=FORECAST.ETS.STAT(B1:B13,A1:A13,5)",
-                "0.03003846831655031±2e-16",
-            ),
-            (
-                "=FORECAST.ETS.STAT(B1:B13,A1:A13,6)",
-                "0.30849732852176787±6e-16",
-            ),
-            (
-                "=FORECAST.ETS.STAT(B1:B13,A1:A13,7)",
-                "0.35017528989132995±7e-16",
-            ),
+            ("=FORECAST.ETS.STAT(B1:B13,A1:A13,4)", "0.08305697306355288"),
+            ("=FORECAST.ETS.STAT(B1:B13,A1:A13,5)", "0.03003846831655031"),
+            ("=FORECAST.ETS.STAT(B1:B13,A1:A13,6)", "0.30849732852176787"),
+            ("=FORECAST.ETS.STAT(B1:B13,A1:A13,7)", "0.35017528989132995"),
             ("=FORECAST.ETS.STAT(B1:B13,A1:A13,8)", "1"),
-            (
-                "=FORECAST.ETS(14,B1:B13,A1:A13,1)",
-                "13.799388542229378±6e-15",
-            ),
-            (
-                "=FORECAST.ETS(14,B1:B13,A1:A13,4)",
-                "13.597933668016475±2e-15",
-            ),
-            (
-                "=FORECAST.ETS(14,B1:B13,A1:A13,0)",
-                "11.361884635608263±6e-15",
-            ),
+            ("=FORECAST.ETS(14,B1:B13,A1:A13,1)", "13.799388542229378"),
+            ("=FORECAST.ETS(14,B1:B13,A1:A13,4)", "13.597933668016475"),
+            ("=FORECAST.ETS(14,B1:B13,A1:A13,0)", "11.361884635608263"),
         ],
     );
 }
@@ -314,35 +277,20 @@ fn noisy_series_arguments() {
         &ONE_TO_13,
         &NOISY,
         &[
-            (
-                "=FORECAST.ETS({14,15},B1:B13,A1:A13)",
-                "13.799388542229378±6e-15",
-            ),
+            ("=FORECAST.ETS({14,15},B1:B13,A1:A13)", "13.799388542229378"),
             (
                 "=FORECAST.ETS(14,B1:B13,A1:A13,{0,4})",
-                "11.361884635608263±6e-15",
+                "11.361884635608263",
             ),
-            (
-                "=FORECAST.ETS(14,B1:B13,A1:A13,C1)",
-                "11.361884635608263±6e-15",
-            ),
+            ("=FORECAST.ETS(14,B1:B13,A1:A13,C1)", "11.361884635608263"),
             ("=FORECAST.ETS(14,B1:B13,A1:A13,1.5)", "#NUM!"),
             ("=FORECAST.ETS(14,B1:B13,A1:A13,9000)", "#NUM!"),
-            (
-                "=FORECAST.ETS(14,B1:B13,A1:A13,8784)",
-                "11.361884635608263±6e-15",
-            ),
-            (
-                "=FORECAST.ETS(14,B1:B13,A1:A13,9)",
-                "11.361884635608263±6e-15",
-            ),
-            (
-                "=FORECAST.ETS(14,B1:B13,A1:A13,10)",
-                "11.361884635608263±6e-15",
-            ),
+            ("=FORECAST.ETS(14,B1:B13,A1:A13,8784)", "11.361884635608263"),
+            ("=FORECAST.ETS(14,B1:B13,A1:A13,9)", "11.361884635608263"),
+            ("=FORECAST.ETS(14,B1:B13,A1:A13,10)", "11.361884635608263"),
             (
                 "=FORECAST.ETS(14,B1:B13,A1:A13,\"4\")",
-                "13.597933668016475±2e-15",
+                "13.597933668016475",
             ),
             ("=FORECAST.ETS(14,B1:B13,A1:A13,1,2)", "#NUM!"),
             ("=FORECAST.ETS(14,B1:B13,A1:A13,1,1,8)", "#NUM!"),
@@ -370,24 +318,18 @@ fn noisy_series_targets() {
             ("=FORECAST.ETS.CONFINT(13,B1:B13,A1:A13)", "#NUM!"),
             (
                 "=FORECAST.ETS.CONFINT(13.5,B1:B13,A1:A13)",
-                "0.7970223524615823±2e-16",
+                "0.7970223524615823",
             ),
             (
                 "=FORECAST.ETS.CONFINT(20,B1:B13,A1:A13)",
                 "1.2330422651826467",
             ),
-            ("=FORECAST.ETS(13,B1:B13,A1:A13)", "9.16696302008358±6e-15"),
-            ("=FORECAST.ETS(5,B1:B13,A1:A13)", "4.85166701031249±5e-15"),
-            ("=FORECAST.ETS(5.5,B1:B13,A1:A13)", "11.2608932923098±4e-15"),
-            ("=FORECAST.ETS(1,B1:B13,A1:A13)", "2.694019005426945±5e-15"),
-            (
-                "=FORECAST.ETS(0.5,B1:B13,A1:A13)",
-                "0.37780624435404553±5e-15",
-            ),
-            (
-                "=FORECAST.ETS(14.5,B1:B13,A1:A13)",
-                "12.022587782377865±6e-15",
-            ),
+            ("=FORECAST.ETS(13,B1:B13,A1:A13)", "9.16696302008358"),
+            ("=FORECAST.ETS(5,B1:B13,A1:A13)", "4.85166701031249"),
+            ("=FORECAST.ETS(5.5,B1:B13,A1:A13)", "11.2608932923098"),
+            ("=FORECAST.ETS(1,B1:B13,A1:A13)", "2.694019005426945"),
+            ("=FORECAST.ETS(0.5,B1:B13,A1:A13)", "0.37780624435404553"),
+            ("=FORECAST.ETS(14.5,B1:B13,A1:A13)", "12.022587782377865"),
             ("=FORECAST.ETS(\"a\",B1:B13,A1:A13)", "#VALUE!"),
             ("=FORECAST.ETS(14,B1:B13,A1:A12)", "#N/A"),
             ("=FORECAST.ETS(3,B1:B2,A1:A2)", "11"),
@@ -396,11 +338,11 @@ fn noisy_series_targets() {
             ("=FORECAST.ETS.SEASONALITY(B1:B13,A1:A13,1,8)", "#NUM!"),
             (
                 "=INDEX(FORECAST.ETS({14,15},B1:B13,A1:A13),1,2)",
-                "10.245787022526352±6e-15",
+                "10.245787022526352",
             ),
             (
                 "=INDEX(FORECAST.ETS(14,B1:B13,A1:A13,{0,4}),1,2)",
-                "13.597933668016475±2e-15",
+                "13.597933668016475",
             ),
             (
                 "=INDEX(FORECAST.ETS.STAT(B1:B13,A1:A13,{1,2,3}),1,3)",
@@ -417,15 +359,9 @@ fn season_of_four_with_a_blank() {
         &ONE_TO_13,
         &SEASON_OF_FOUR_WITH_A_BLANK,
         &[
-            (
-                "=FORECAST.ETS(14,B1:B13,A1:A13,1)",
-                "15.664154546482365±6e-15",
-            ),
+            ("=FORECAST.ETS(14,B1:B13,A1:A13,1)", "15.664154546482365"),
             ("=FORECAST.ETS(14,B1:B13,A1:A13,1,0)", "21.585637815471248"),
-            (
-                "=FORECAST.ETS(14,B1:B13,A1:A13)",
-                "15.664154546482365±6e-15",
-            ),
+            ("=FORECAST.ETS(14,B1:B13,A1:A13)", "15.664154546482365"),
             ("=FORECAST.ETS.SEASONALITY(B1:B13,A1:A13)", "0"),
         ],
     );
@@ -440,7 +376,7 @@ fn duplicate_last_date() {
         &[
             (
                 "=FORECAST.ETS(14,B1:B13,A1:A13,1,1,1)",
-                "12.873712216594445±2e-15",
+                "12.873712216594445",
             ),
             (
                 "=FORECAST.ETS(14,B1:B13,A1:A13,1,1,2)",
@@ -456,18 +392,15 @@ fn duplicate_last_date() {
             ),
             (
                 "=FORECAST.ETS(14,B1:B13,A1:A13,1,1,5)",
-                "12.873712216594445±2e-15",
+                "12.873712216594445",
             ),
             (
                 "=FORECAST.ETS(14,B1:B13,A1:A13,1,1,6)",
                 "11.906147174758479",
             ),
-            // With SUM Excel forecasts from the starting trend: the first
-            // known gap in the family's documentation.
-            (
-                "=FORECAST.ETS(14,B1:B13,A1:A13,1,1,7)",
-                "23.82167832167832±20",
-            ),
+            // With SUM the late trend is unsteady, so Excel forecasts from
+            // the last point along the starting trend.
+            ("=FORECAST.ETS(14,B1:B13,A1:A13,1,1,7)", "23.82167832167832"),
         ],
     );
 }
@@ -522,14 +455,8 @@ fn missing_step() {
         &SKIPS_SEVEN,
         &NOISY,
         &[
-            (
-                "=FORECAST.ETS(15,B1:B13,A1:A13)",
-                "13.786763289761652±2e-15",
-            ),
-            (
-                "=FORECAST.ETS(15,B1:B13,A1:A13,1,0)",
-                "12.929679236822828±4e-15",
-            ),
+            ("=FORECAST.ETS(15,B1:B13,A1:A13)", "13.786763289761652"),
+            ("=FORECAST.ETS(15,B1:B13,A1:A13,1,0)", "12.929679236822828"),
         ],
     );
 }
@@ -565,37 +492,19 @@ fn thirty_points() {
             ("=FORECAST.ETS(36,B1:B30,A1:A30)", "74.76733947810168"),
             (
                 "=FORECAST.ETS.CONFINT(33,B1:B30,A1:A30)",
-                "5.204156156309436±2e-15",
+                "5.204156156309436",
             ),
             ("=FORECAST.ETS.SEASONALITY(B1:B30,A1:A30)", "2"),
             ("=FORECAST.ETS.STAT(B1:B30,A1:A30,1)", "0.002"),
             ("=FORECAST.ETS.STAT(B1:B30,A1:A30,2)", "0.001"),
             ("=FORECAST.ETS.STAT(B1:B30,A1:A30,3)", "0.125"),
-            (
-                "=FORECAST.ETS.STAT(B1:B30,A1:A30,4)",
-                "0.3228377440324396±8e-16",
-            ),
-            (
-                "=FORECAST.ETS.STAT(B1:B30,A1:A30,5)",
-                "0.03721104121188962±1e-16",
-            ),
-            (
-                "=FORECAST.ETS.STAT(B1:B30,A1:A30,6)",
-                "2.614645897458516±6e-15",
-            ),
-            (
-                "=FORECAST.ETS.STAT(B1:B30,A1:A30,7)",
-                "2.9215043282727016±3e-15",
-            ),
+            ("=FORECAST.ETS.STAT(B1:B30,A1:A30,4)", "0.3228377440324396"),
+            ("=FORECAST.ETS.STAT(B1:B30,A1:A30,5)", "0.03721104121188962"),
+            ("=FORECAST.ETS.STAT(B1:B30,A1:A30,6)", "2.614645897458516"),
+            ("=FORECAST.ETS.STAT(B1:B30,A1:A30,7)", "2.9215043282727016"),
             ("=FORECAST.ETS(31,B1:B30,A1:A30,0)", "74.13248147027713"),
-            (
-                "=FORECAST.ETS(31,B1:B30,A1:A30,6)",
-                "78.7612979777302±3e-14",
-            ),
-            (
-                "=FORECAST.ETS(31,B1:B30,A1:A30,12)",
-                "79.06866694953213±6e-14",
-            ),
+            ("=FORECAST.ETS(31,B1:B30,A1:A30,6)", "78.7612979777302"),
+            ("=FORECAST.ETS(31,B1:B30,A1:A30,12)", "79.06866694953213"),
         ],
     );
 }
@@ -607,184 +516,124 @@ fn monthly_dates() {
         &MONTH_STARTS,
         &MONTHLY,
         &[
-            (
-                "=FORECAST.ETS(45658,B1:B24,A1:A24)",
-                "159.9887095173321±3e-14",
-            ),
-            (
-                "=FORECAST.ETS(45717,B1:B24,A1:A24)",
-                "147.05598398822178±3e-14",
-            ),
-            (
-                "=FORECAST.ETS(45672,B1:B24,A1:A24)",
-                "157.8616852245057±3e-14",
-            ),
+            ("=FORECAST.ETS(45658,B1:B24,A1:A24)", "159.9887095173321"),
+            ("=FORECAST.ETS(45717,B1:B24,A1:A24)", "147.05598398822178"),
+            ("=FORECAST.ETS(45672,B1:B24,A1:A24)", "157.8616852245057"),
             (
                 "=FORECAST.ETS.CONFINT(45717,B1:B24,A1:A24)",
-                "1.840728587049944±4e-15",
+                "1.840728587049944",
             ),
             ("=FORECAST.ETS.SEASONALITY(B1:B24,A1:A24)", "6"),
             ("=FORECAST.ETS.STAT(B1:B24,A1:A24,8)", "31"),
             ("=FORECAST.ETS.STAT(B1:B24,A1:A24,1)", "0.126"),
-            (
-                "=FORECAST.ETS.STAT(B1:B24,A1:A24,7)",
-                "1.2870029784145052±4e-15",
-            ),
+            ("=FORECAST.ETS.STAT(B1:B24,A1:A24,7)", "1.2870029784145052"),
         ],
     );
 }
 
-/// Microsoft's sample workbook: 57 months of airline passengers. Excel
-/// forecasts it from the starting trend with hidden weights 0.251, 0.25
-/// and 0.001 (the first known gap in the family's documentation), so only
-/// the season length, γ and the step match; the rest are pinned within the
-/// measured difference. These are its forecasts and intervals from October
-/// 2013 to March 2014.
+/// Microsoft's sample workbook: 57 months of airline passengers. Its late
+/// trend is unsteady, so Excel forecasts from the last point along the
+/// starting trend and shows β = 0.001. These are its forecasts and
+/// intervals from October 2013 to March 2014.
 #[test]
 fn airline_sample_first_half_year() {
     assert_series(
         &AIRLINE_MONTHS,
         &AIRLINE,
         &[
-            (
-                "=FORECAST.ETS(41548,B1:B57,A1:A57)",
-                "3858196.3569040108±30000",
-            ),
+            ("=FORECAST.ETS(41548,B1:B57,A1:A57)", "3858196.3569040108"),
             (
                 "=FORECAST.ETS.CONFINT(41548,B1:B57,A1:A57)",
-                "162369.28556641465±30000",
+                "162369.28556641465",
             ),
-            (
-                "=FORECAST.ETS(41579,B1:B57,A1:A57)",
-                "3562679.814792572±60000",
-            ),
+            ("=FORECAST.ETS(41579,B1:B57,A1:A57)", "3562679.814792572"),
             (
                 "=FORECAST.ETS.CONFINT(41579,B1:B57,A1:A57)",
-                "167445.48572995953±50000",
+                "167445.48572995953",
             ),
-            (
-                "=FORECAST.ETS(41609,B1:B57,A1:A57)",
-                "3633798.4729250954±80000",
-            ),
+            ("=FORECAST.ETS(41609,B1:B57,A1:A57)", "3633798.4729250954"),
             (
                 "=FORECAST.ETS.CONFINT(41609,B1:B57,A1:A57)",
-                "172410.87610330273±200000",
+                "172410.87610330273",
             ),
-            (
-                "=FORECAST.ETS(41640,B1:B57,A1:A57)",
-                "3366457.361281165±200000",
-            ),
+            ("=FORECAST.ETS(41640,B1:B57,A1:A57)", "3366457.361281165"),
             (
                 "=FORECAST.ETS.CONFINT(41640,B1:B57,A1:A57)",
-                "177274.91685237558±200000",
+                "177274.91685237558",
             ),
-            (
-                "=FORECAST.ETS(41671,B1:B57,A1:A57)",
-                "3110902.624029565±200000",
-            ),
+            ("=FORECAST.ETS(41671,B1:B57,A1:A57)", "3110902.624029565"),
             (
                 "=FORECAST.ETS.CONFINT(41671,B1:B57,A1:A57)",
-                "182045.87679438572±300000",
+                "182045.87679438572",
             ),
-            (
-                "=FORECAST.ETS(41699,B1:B57,A1:A57)",
-                "3614670.2108763144±200000",
-            ),
+            ("=FORECAST.ETS(41699,B1:B57,A1:A57)", "3614670.2108763144"),
             (
                 "=FORECAST.ETS.CONFINT(41699,B1:B57,A1:A57)",
-                "186731.03187402512±400000",
+                "186731.03187402512",
             ),
         ],
     );
 }
 
 /// The airline sample's forecasts and intervals from April to September
-/// 2014, within the measured difference.
+/// 2014.
 #[test]
 fn airline_sample_second_half_year() {
     assert_series(
         &AIRLINE_MONTHS,
         &AIRLINE,
         &[
-            (
-                "=FORECAST.ETS(41730,B1:B57,A1:A57)",
-                "3666432.117738775±200000",
-            ),
+            ("=FORECAST.ETS(41730,B1:B57,A1:A57)", "3666432.117738775"),
             (
                 "=FORECAST.ETS.CONFINT(41730,B1:B57,A1:A57)",
-                "191336.82315040936±500000",
+                "191336.82315040936",
             ),
-            (
-                "=FORECAST.ETS(41760,B1:B57,A1:A57)",
-                "3960805.0319508724±300000",
-            ),
+            ("=FORECAST.ETS(41760,B1:B57,A1:A57)", "3960805.0319508724"),
             (
                 "=FORECAST.ETS.CONFINT(41760,B1:B57,A1:A57)",
-                "195868.98394351505±600000",
+                "195868.98394351505",
             ),
-            (
-                "=FORECAST.ETS(41791,B1:B57,A1:A57)",
-                "4182885.96115275±300000",
-            ),
+            ("=FORECAST.ETS(41791,B1:B57,A1:A57)", "4182885.96115275"),
             (
                 "=FORECAST.ETS.CONFINT(41791,B1:B57,A1:A57)",
-                "200332.6431853526±700000",
+                "200332.6431853526",
             ),
-            (
-                "=FORECAST.ETS(41821,B1:B57,A1:A57)",
-                "4367447.1020645±300000",
-            ),
+            ("=FORECAST.ETS(41821,B1:B57,A1:A57)", "4367447.1020645"),
             (
                 "=FORECAST.ETS.CONFINT(41821,B1:B57,A1:A57)",
-                "204732.4101957365±800000",
+                "204732.4101957365",
             ),
-            (
-                "=FORECAST.ETS(41852,B1:B57,A1:A57)",
-                "4363455.167517515±300000",
-            ),
+            ("=FORECAST.ETS(41852,B1:B57,A1:A57)", "4363455.167517515"),
             (
                 "=FORECAST.ETS.CONFINT(41852,B1:B57,A1:A57)",
-                "209072.44480182295±900000",
+                "209072.44480182295",
             ),
-            (
-                "=FORECAST.ETS(41883,B1:B57,A1:A57)",
-                "3954015.425400786±400000",
-            ),
+            ("=FORECAST.ETS(41883,B1:B57,A1:A57)", "3954015.425400786"),
             (
                 "=FORECAST.ETS.CONFINT(41883,B1:B57,A1:A57)",
-                "213356.51577996762±1000000",
+                "213356.51577996762",
             ),
         ],
     );
 }
 
-/// The airline sample's statistics: the weights and errors within the
-/// measured difference, and γ, the step and the season length exactly.
+/// The airline sample's statistics.
 #[test]
 fn airline_sample_statistics() {
     assert_series(
         &AIRLINE_MONTHS,
         &AIRLINE,
         &[
-            ("=FORECAST.ETS.STAT(B1:B57,A1:A57,1)", "0.251±0.8"),
-            ("=FORECAST.ETS.STAT(B1:B57,A1:A57,2)", "0.001±0.3"),
+            ("=FORECAST.ETS.STAT(B1:B57,A1:A57,1)", "0.251"),
+            ("=FORECAST.ETS.STAT(B1:B57,A1:A57,2)", "0.001"),
             ("=FORECAST.ETS.STAT(B1:B57,A1:A57,3)", "0.001"),
-            (
-                "=FORECAST.ETS.STAT(B1:B57,A1:A57,4)",
-                "0.39269082373623726±0.0009",
-            ),
+            ("=FORECAST.ETS.STAT(B1:B57,A1:A57,4)", "0.39269082373623726"),
             (
                 "=FORECAST.ETS.STAT(B1:B57,A1:A57,5)",
-                "0.024598145864877893±0.0006",
+                "0.024598145864877893",
             ),
-            (
-                "=FORECAST.ETS.STAT(B1:B57,A1:A57,6)",
-                "89312.28428133727±2000",
-            ),
-            (
-                "=FORECAST.ETS.STAT(B1:B57,A1:A57,7)",
-                "117922.59746755386±9000",
-            ),
+            ("=FORECAST.ETS.STAT(B1:B57,A1:A57,6)", "89312.28428133727"),
+            ("=FORECAST.ETS.STAT(B1:B57,A1:A57,7)", "117922.59746755386"),
             ("=FORECAST.ETS.STAT(B1:B57,A1:A57,8)", "31"),
             ("=FORECAST.ETS.SEASONALITY(B1:B57,A1:A57)", "12"),
         ],

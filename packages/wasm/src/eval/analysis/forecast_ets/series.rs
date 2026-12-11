@@ -111,7 +111,8 @@ impl Series {
             Some(steps) => month_positions(steps)?,
             None => step_positions(times, first, step)?,
         };
-        let values = filled_grid(&positions, &points.values, completion)?;
+        let unit = if month_steps.is_some() { 1.0 } else { step };
+        let values = filled_grid(&positions, &points.values, completion, unit)?;
         Ok(Self {
             values,
             step,
@@ -275,24 +276,13 @@ fn total(values: &[f64]) -> f64 {
     values.iter().fold(0.0, |sum, value| sum + value)
 }
 
-/// A gap value, how often it occurs, and where it first appears.
-#[derive(Clone, Copy, Debug)]
-struct GapCount {
-    count: usize,
-    first: usize,
-    gap: f64,
-}
-
-/// The most common of `gaps`; of equally common ones, the first to appear.
+/// The most common of `gaps`; of equally common ones, the smallest.
 fn most_common(gaps: &[f64]) -> f64 {
     let order = sorted_positions(gaps.len(), &mut |left, right| {
         gaps[left].total_cmp(&gaps[right])
     });
-    let mut best = GapCount {
-        count: 0,
-        first: usize::MAX,
-        gap: f64::NAN,
-    };
+    let mut best_count = 0;
+    let mut best = f64::NAN;
     let mut start = 0;
     while start < order.len() {
         let gap = gaps[order[start]];
@@ -300,14 +290,13 @@ fn most_common(gaps: &[f64]) -> f64 {
         while end < order.len() && gaps[order[end]] == gap {
             end += 1;
         }
-        let count = end - start;
-        let first = order[start];
-        if count > best.count || (count == best.count && first < best.first) {
-            best = GapCount { count, first, gap };
+        if end - start > best_count {
+            best_count = end - start;
+            best = gap;
         }
         start = end;
     }
-    best.gap
+    best
 }
 
 /// The months since year 0 of the date at `serial`, from the year and month
@@ -380,11 +369,13 @@ fn step_positions(times: &[f64], first: f64, step: f64) -> FormulaResult<Vec<usi
 }
 
 /// The values on a grid of steps, missing steps filled; `#NUM!` when more
-/// than 30% of the steps have no point.
+/// than 30% of the steps have no point. `unit` is the timeline length of a
+/// step, which interpolation works in.
 fn filled_grid(
     positions: &[usize],
     points: &[f64],
     completion: Completion,
+    unit: f64,
 ) -> FormulaResult<Vec<f64>> {
     let length = positions.iter().copied().max().map_or(0, |last| last + 1);
     let size = f64_from_usize(length);
@@ -408,14 +399,15 @@ fn filled_grid(
                 *value = 0.0;
             }
         }
-        Completion::Interpolate => interpolate(&mut grid),
+        Completion::Interpolate => interpolate(&mut grid, unit),
     }
     Ok(grid)
 }
 
 /// Fills each run of missing (NaN) steps on the line between the points
-/// around it, or with the one neighbor at an end.
-fn interpolate(grid: &mut [f64]) {
+/// around it, as `low + (high - low)·elapsed / span` in timeline units, or
+/// with the one neighbor at an end.
+fn interpolate(grid: &mut [f64], unit: f64) {
     let mut start = 0;
     while start < grid.len() {
         if !grid[start].is_nan() {
@@ -431,10 +423,12 @@ fn interpolate(grid: &mut [f64]) {
             .and_then(|index| grid.get(index))
             .copied();
         let after = grid.get(end).copied();
-        let span = f64_from_usize(end - start + 1);
+        let span = f64_from_usize(end - start + 1) * unit;
         for (offset, slot) in grid[start..end].iter_mut().enumerate() {
             *slot = match (before, after) {
-                (Some(low), Some(high)) => low + (high - low) * f64_from_usize(offset + 1) / span,
+                (Some(low), Some(high)) => {
+                    (high - low) * (f64_from_usize(offset + 1) * unit) / span + low
+                }
                 (Some(only), None) | (None, Some(only)) => only,
                 (None, None) => 0.0,
             };

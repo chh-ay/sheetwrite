@@ -2,19 +2,20 @@
 //! FORECAST.ETS.STAT: Excel's additive exponential-smoothing forecasts.
 //!
 //! Microsoft documents the arguments of these functions but not the
-//! algorithm. This family was written clean-room: its rules were inferred
-//! from Microsoft's function pages, textbook Holt-Winters smoothing and
-//! black-box experiments on Excel 16.0.20625, with no other implementation
-//! consulted. The experiment log, each rule with the designed inputs and
-//! Excel's outputs behind it, is on issue #384.
+//! algorithm. Every rule here was verified bit for bit against Excel
+//! 16.0.20625; the experiment log, each rule with the inputs and Excel's
+//! outputs behind it, is on issue #384.
 //!
-//! The rules reproduce the 141 recorded Excel values: most bit for bit,
-//! the rest within 5e-15 relative, and one case of the gap below. Known
-//! gaps, measured on random series:
-//! - in about 10% of random walks Excel forecasts from the starting trend
-//!   rather than the fitted state, for a reason not found;
-//! - in about 2% Excel refines the weights to sixths (1/6, 1/3, …);
-//! - seasonality detection agrees on about 70% of random series;
+//! With an explicit seasonality, FORECAST.ETS and FORECAST.ETS.STAT match
+//! Excel bit for bit on all 174 recorded values and on random suites of
+//! 6,000 series (random walks, trends, seasons of 2 to 24, gaps, duplicate
+//! dates, monthly dates). Known gaps:
+//! - FORECAST.ETS.CONFINT can differ from Excel in the last one to three
+//!   digits, because Excel's normal quantile uses its own algorithm;
+//! - seasonality detection (FORECAST.ETS.SEASONALITY, and the default
+//!   seasonality of the other three) agrees on every recorded case and
+//!   about 69% of random series, so a forecast with the seasonality omitted
+//!   can use a different season length than Excel;
 //! - a timeline with points off the step grid, and the step FORECAST.ETS.STAT
 //!   shows for monthly dates (Excel shows 31, 90 or 365).
 
@@ -160,7 +161,7 @@ fn calculate(function: Function, values: &FuncAccumulator) -> FormulaResult<f64>
             if horizon <= 0.0 || horizon > HORIZON_LIMIT - 1.0 {
                 return Err(FormulaError::Num);
             }
-            Ok(fit.interval(&series.values, horizon, level))
+            fit.interval(&series.values, horizon, level)
         }
         Function::FORECAST_ETS_SEASONALITY => {
             require_arity(values, 2, 4)?;
