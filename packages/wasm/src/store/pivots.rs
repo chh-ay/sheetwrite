@@ -1502,30 +1502,21 @@ impl CellStore {
         }
     }
 
-    /// A measure may read any model table, so a pivot with a measure value
-    /// recalculates on a change in any of them.
-    fn read_every_table_for_measures(&self, pivot: &mut Pivot) {
-        if let Some(related) = pivot.related.as_mut().filter(|_| {
-            pivot
-                .saved
-                .definition
-                .values
-                .iter()
-                .any(|value| value.measure.is_some())
-        }) {
-            let mut rects = related.to_vec();
-            for rect in self
-                .bindings
-                .tables
-                .iter()
-                .map(|(_, table)| SourceRect::table(table))
-            {
-                if !rects.contains(&rect) {
-                    rects.push(rect);
-                }
+    /// Adds every model table to `related`: a measure may read any of them,
+    /// so a pivot with a measure value recalculates on a change in any.
+    fn add_every_table(&self, related: &mut Box<[SourceRect]>) {
+        let mut rects = related.to_vec();
+        for rect in self
+            .bindings
+            .tables
+            .iter()
+            .map(|(_, table)| SourceRect::table(table))
+        {
+            if !rects.contains(&rect) {
+                rects.push(rect);
             }
-            *related = rects.into_boxed_slice();
         }
+        *related = rects.into_boxed_slice();
     }
 
     /// Builds the cache when the definition or the source bounds changed,
@@ -1561,7 +1552,11 @@ impl CellStore {
             .model
             .as_mut()
             .map(|model| std::mem::take(&mut model.dependencies));
-        self.read_every_table_for_measures(pivot);
+        let reads_measures =
+            (pivot.saved.definition.values.iter()).any(|value| value.measure.is_some());
+        if let Some(related) = pivot.related.as_mut().filter(|_| reads_measures) {
+            self.add_every_table(related);
+        }
 
         // The rows after the base rows are a model's item combinations. The
         // cache reads them again on every update, so other combinations move
