@@ -102,11 +102,11 @@ impl Radix {
     }
 
     const fn minimum(self) -> i64 {
-        -(self.modulus() / 2)
+        -crate::convert::div_floor_nonnegative(self.modulus(), 2)
     }
 
     const fn maximum(self) -> i64 {
-        self.modulus() / 2 - 1
+        crate::convert::div_floor_nonnegative(self.modulus(), 2) - 1
     }
 }
 
@@ -247,7 +247,7 @@ fn digits(mut number: i64, base: u32) -> String {
     let mut reversed = Vec::with_capacity(MAX_DIGITS);
 
     loop {
-        let digit = (number % i64::from(base)) as u32;
+        let digit = crate::convert::rem_floor_nonnegative(number, i64::from(base)) as u32;
         let character = char::from_digit(digit, base).unwrap_or('0');
         reversed.push(character.to_ascii_uppercase());
         number /= i64::from(base);

@@ -421,7 +421,7 @@ fn dated_return(arguments: &FuncAccumulator, is_internal: bool) -> FormulaResult
     let date_count = (last_date - first_date) as usize + 1;
     // Cache one power per day of the date span only when the span is dense, with at least
     // two cash flows per day. Otherwise one power per cash flow costs less.
-    let mut cached_powers = (date_count <= cash_flows.len() / 2).then(|| {
+    let mut cached_powers = (date_count <= cash_flows.len().div_euclid(2)).then(|| {
         let years = (0..date_count)
             .map(|days| days as f64 / DAYS_PER_YEAR)
             .collect::<Vec<_>>();

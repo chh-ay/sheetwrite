@@ -465,7 +465,7 @@ fn is_deleted(reference: &Ast) -> bool {
 fn lex(source: &str) -> Option<Vec<Lexeme<'_>>> {
     // A token is about two bytes of a formula on average, so one
     // allocation holds the tokens of most formulas.
-    let mut lexemes: Vec<Lexeme<'_>> = Vec::with_capacity(source.len() / 2 + TOKEN_SLACK);
+    let mut lexemes: Vec<Lexeme<'_>> = Vec::with_capacity(source.len().div_euclid(2) + TOKEN_SLACK);
     let mut index = 0;
     while index < source.len() {
         let start = index;
@@ -484,7 +484,7 @@ fn lex(source: &str) -> Option<Vec<Lexeme<'_>>> {
 /// The references in source order; [`reference_lead`] reads the shape at
 /// each lexeme outside an array constant, which holds values only.
 fn references(lexemes: &[Lexeme<'_>]) -> Vec<Reference> {
-    let mut found = Vec::with_capacity(lexemes.len() / TOKENS_PER_REFERENCE + 1);
+    let mut found = Vec::with_capacity(lexemes.len().div_euclid(TOKENS_PER_REFERENCE) + 1);
     let mut open_arrays = 0usize;
     let mut index = 0;
     while index < lexemes.len() {

@@ -932,7 +932,7 @@ impl CellStore {
                 {
                     continue;
                 }
-                if sources.len() / 3 >= max_entries {
+                if sources.len().div_euclid(3) >= max_entries {
                     return None;
                 }
                 sources.extend_from_slice(&[source_sheet as u32, row, column]);
