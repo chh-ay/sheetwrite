@@ -143,6 +143,7 @@ export const PUBLIC_TYPE_DOMAINS: Readonly<Record<string, PublicTypeDomain>> = {
     source: "packages/core/src/types/data-model.ts",
     dependencies: ["table"],
     exports: [
+      "CalculatedColumn",
       "DataModel",
       "Measure",
       "MeasureStatus",

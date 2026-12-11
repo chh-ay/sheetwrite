@@ -1502,6 +1502,32 @@ impl CellStore {
         }
     }
 
+    /// A measure may read any model table, so a pivot with a measure value
+    /// recalculates on a change in any of them.
+    fn read_every_table_for_measures(&self, pivot: &mut Pivot) {
+        if let Some(related) = pivot.related.as_mut().filter(|_| {
+            pivot
+                .saved
+                .definition
+                .values
+                .iter()
+                .any(|value| value.measure.is_some())
+        }) {
+            let mut rects = related.to_vec();
+            for rect in self
+                .bindings
+                .tables
+                .iter()
+                .map(|(_, table)| SourceRect::table(table))
+            {
+                if !rects.contains(&rect) {
+                    rects.push(rect);
+                }
+            }
+            *related = rects.into_boxed_slice();
+        }
+    }
+
     /// Builds the cache when the definition or the source bounds changed,
     /// otherwise updates the pending rows and headers. Leaves the pending
     /// work for the caller to clear.
@@ -1535,29 +1561,7 @@ impl CellStore {
             .model
             .as_mut()
             .map(|model| std::mem::take(&mut model.dependencies));
-        // A measure may read any model table, so a change in any of them
-        // recalculates the pivot.
-        if let Some(related) = pivot.related.as_mut().filter(|_| {
-            pivot
-                .saved
-                .definition
-                .values
-                .iter()
-                .any(|value| value.measure.is_some())
-        }) {
-            let mut rects = related.to_vec();
-            for rect in self
-                .bindings
-                .tables
-                .iter()
-                .map(|(_, table)| SourceRect::table(table))
-            {
-                if !rects.contains(&rect) {
-                    rects.push(rect);
-                }
-            }
-            *related = rects.into_boxed_slice();
-        }
+        self.read_every_table_for_measures(pivot);
 
         // The rows after the base rows are a model's item combinations. The
         // cache reads them again on every update, so other combinations move
