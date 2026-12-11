@@ -1016,7 +1016,7 @@ impl PivotCache {
         #[cfg(test)]
         self.output_reads.set(self.output_reads.get() + 1);
 
-        let (row, column) = (offset / layout.columns, offset % layout.columns);
+        let (row, column) = (offset.div_euclid(layout.columns), offset % layout.columns);
         if row < layout.page_rows {
             self.page_cell(layout, row, column)
         } else if layout.placeholder {
@@ -1390,7 +1390,7 @@ impl PivotCache {
         for (page, &index) in self.pages.iter().enumerate() {
             let filter = &self.definition.filters[index];
             let fails = !filter.keeps(&source.value(row, filter.field), &mut self.folded);
-            let word = row * words + page / usize_from_u32(u64::BITS);
+            let word = row * words + page.div_euclid(usize_from_u32(u64::BITS));
             let bit = 1u64 << (page % usize_from_u32(u64::BITS));
             let Some(bits) = self.page_bits.get_mut(word) else {
                 continue;

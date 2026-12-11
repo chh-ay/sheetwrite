@@ -397,7 +397,7 @@ impl SheetFormulas {
             .binary_search_by_key(&column, |entry| entry.column)
             .ok()?;
         let pages = &self.columns.get(column_slot)?.pages;
-        let band = row / FORMULA_INDEX_PAGE_ROWS;
+        let band = row.div_euclid(FORMULA_INDEX_PAGE_ROWS);
         let first_band = pages.first()?.band;
         let page = offset_or_search(pages, band, band.wrapping_sub(first_band), |page| page.band)?;
         let cells = &pages.get(page)?.cells;
@@ -515,7 +515,7 @@ impl SheetFormulas {
             return false;
         };
         let pages = &mut formula_column.pages;
-        let band = key.0 / FORMULA_INDEX_PAGE_ROWS;
+        let band = key.0.div_euclid(FORMULA_INDEX_PAGE_ROWS);
         let page = match insert_position(pages, band, |page| page.band) {
             Ok(page) => page,
             Err(page) => {
@@ -627,7 +627,7 @@ impl SheetFormulas {
             .binary_search_by_key(&key.1, |column| column.column)
             .ok()?;
         let pages = &mut self.columns.get_mut(column)?.pages;
-        let band = key.0 / FORMULA_INDEX_PAGE_ROWS;
+        let band = key.0.div_euclid(FORMULA_INDEX_PAGE_ROWS);
         let page = pages.binary_search_by_key(&band, |page| page.band).ok()?;
         let cells = &mut pages.get_mut(page)?.cells;
         let offset = cells.binary_search_by_key(&key.0, |&(row, _)| row).ok()?;

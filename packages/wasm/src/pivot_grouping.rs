@@ -19,6 +19,7 @@ use std::rc::Rc;
 
 use rustc_hash::FxHashMap;
 
+use crate::convert::{div_floor_nonnegative, rem_floor_nonnegative};
 use crate::eval::analysis::grouping::{compare_group_values, key_part, KeyPart};
 use crate::eval::number_format::significant;
 use crate::eval::{excel_date_parts, YearMonthDay};
@@ -349,9 +350,12 @@ impl FieldGroup {
             return Value::Number(run);
         }
         let key = match part {
-            DatePart::Seconds => second_of_day(serial) % SECONDS_PER_MINUTE,
-            DatePart::Minutes => second_of_day(serial) / SECONDS_PER_MINUTE % SECONDS_PER_MINUTE,
-            DatePart::Hours => second_of_day(serial) / SECONDS_PER_HOUR,
+            DatePart::Seconds => rem_floor_nonnegative(second_of_day(serial), SECONDS_PER_MINUTE),
+            DatePart::Minutes => rem_floor_nonnegative(
+                div_floor_nonnegative(second_of_day(serial), SECONDS_PER_MINUTE),
+                SECONDS_PER_MINUTE,
+            ),
+            DatePart::Hours => div_floor_nonnegative(second_of_day(serial), SECONDS_PER_HOUR),
             DatePart::Days | DatePart::Months | DatePart::Quarters | DatePart::Years => {
                 match calendar_key(serial, part) {
                     Some(key) => key,
@@ -419,8 +423,12 @@ impl FieldGroup {
                 format!("{} - {}", short_date(first), short_date(last))
             }
             DatePart::Days => {
-                let month = whole / DAY_KEY_MONTH;
-                format!("{}-{}", whole % DAY_KEY_MONTH, month_name(month))
+                let month = div_floor_nonnegative(whole, DAY_KEY_MONTH);
+                format!(
+                    "{}-{}",
+                    rem_floor_nonnegative(whole, DAY_KEY_MONTH),
+                    month_name(month)
+                )
             }
             DatePart::Years => whole.to_string(),
             DatePart::Quarters => format!("Qtr{whole}"),
@@ -431,7 +439,7 @@ impl FieldGroup {
                 } else {
                     "PM"
                 };
-                let hour = match whole % HOURS_PER_HALF_DAY {
+                let hour = match rem_floor_nonnegative(whole, HOURS_PER_HALF_DAY) {
                     0 => HOURS_PER_HALF_DAY,
                     hour => hour,
                 };
@@ -457,7 +465,7 @@ fn calendar_key(serial: f64, part: DatePart) -> Option<i64> {
     Some(match part {
         DatePart::Days => month * DAY_KEY_MONTH + day,
         DatePart::Months => month,
-        DatePart::Quarters => (month - 1) / MONTHS_PER_QUARTER + 1,
+        DatePart::Quarters => div_floor_nonnegative(month - 1, MONTHS_PER_QUARTER) + 1,
         DatePart::Years | DatePart::Hours | DatePart::Minutes | DatePart::Seconds => year,
     })
 }
@@ -466,7 +474,7 @@ fn calendar_key(serial: f64, part: DatePart) -> Option<i64> {
 /// second as `SECOND` reads it.
 fn second_of_day(serial: f64) -> i64 {
     let seconds = (serial.rem_euclid(1.0) * SECONDS_PER_DAY).round() as i64;
-    seconds % SECONDS_PER_DAY as i64
+    rem_floor_nonnegative(seconds, SECONDS_PER_DAY as i64)
 }
 
 /// `m/d/yyyy`, the short date Excel writes in out-of-range items.

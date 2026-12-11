@@ -233,10 +233,10 @@ fn round_digit_integer(
     let Some(unit) = dropped_unit.filter(|&unit| unit <= digits.saturating_mul(10)) else {
         return (u64::from(rounding == Rounding::Away), kept_place);
     };
-    let kept = digits / unit;
+    let kept = digits.div_euclid(unit);
     let rest = digits % unit;
     let round_up = match rounding {
-        Rounding::Nearest => rest >= unit / 2,
+        Rounding::Nearest => rest >= unit.div_euclid(2),
         Rounding::Away => rest != 0,
         Rounding::Toward => false,
     };
@@ -810,7 +810,7 @@ fn scientific_parts(value: f64, layout: &Layout) -> (f64, i32) {
 }
 
 fn grouped(integer: &str) -> String {
-    let mut text = String::with_capacity(integer.len() + integer.len() / GROUP_SIZE);
+    let mut text = String::with_capacity(integer.len() + integer.len().div_euclid(GROUP_SIZE));
     for (index, digit) in integer.char_indices() {
         if index != 0 && (integer.len() - index).is_multiple_of(GROUP_SIZE) {
             text.push(',');
@@ -1287,12 +1287,13 @@ mod tests {
             let digit_count = 1 + (self.next() % u64::from(MAX_DIGITS)) as u32;
             let mut digits = self.next() % 10u64.pow(digit_count);
             if self.next().is_multiple_of(3) {
-                digits = digits / 10 * 10 + 5;
+                digits = digits.div_euclid(10) * 10 + 5;
             }
             let scale_count = scales.end().abs_diff(*scales.start()) + 1;
             let scale = scales.start() + (self.next() % u64::from(scale_count)) as i32;
             // Two steps, so a tiny scale does not underflow before the digits apply.
-            let magnitude = digits as f64 * 10f64.powi(scale / 2) * 10f64.powi(scale - scale / 2);
+            let half_scale = scale.div_euclid(2);
+            let magnitude = digits as f64 * 10f64.powi(half_scale) * 10f64.powi(scale - half_scale);
             if self.next().is_multiple_of(2) {
                 -magnitude
             } else {

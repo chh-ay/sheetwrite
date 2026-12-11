@@ -191,11 +191,11 @@ fn a_three_d_reference_aggregates_the_same_cells_on_every_sheet_of_the_span() {
         ("=SUM(First:Missing!A1)", "#REF!"),
     ];
     for (row, (formula, _)) in cases.iter().enumerate() {
-        store.set_formula(summary, row % 3, row / 3, formula, 0);
+        store.set_formula(summary, row % 3, row.div_euclid(3), formula, 0);
     }
     store.recompute(summary);
     for (index, (formula, expected)) in cases.iter().enumerate() {
-        let (row, column) = (index % 3, index / 3);
+        let (row, column) = (index % 3, index.div_euclid(3));
         let actual = string(&store, summary, row, column)
             .unwrap_or_else(|| number(&store, summary, row, column).to_string());
         assert_eq!(&actual, expected, "{formula}");

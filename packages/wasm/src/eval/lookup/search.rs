@@ -167,7 +167,7 @@ fn binary_approximate<L: SearchList>(
     let (mut low, mut high) = (0, list.len());
     let mut found = None;
     while low < high {
-        let middle = low + (high - low) / 2;
+        let middle = low + (high - low).div_euclid(2);
         let fits = |position: &usize| same_type(list.entry(*position), probe_key);
         let Some(probe) = (low..=middle)
             .rev()
@@ -409,7 +409,7 @@ fn approximate_boundary<L: SearchList>(
 fn first_not_below<L: SearchList>(list: &L, probe: Entry<'_>) -> Result<usize, FormulaError> {
     let (mut low, mut high) = (0, list.len());
     while low < high {
-        let middle = low + (high - low) / 2;
+        let middle = low + (high - low).div_euclid(2);
         if compare(list.entry(middle), probe)? == Ordering::Less {
             low = middle + 1;
         } else {
@@ -422,7 +422,7 @@ fn first_not_below<L: SearchList>(list: &L, probe: Entry<'_>) -> Result<usize, F
 fn first_above<L: SearchList>(list: &L, probe: Entry<'_>) -> Result<usize, FormulaError> {
     let (mut low, mut high) = (0, list.len());
     while low < high {
-        let middle = low + (high - low) / 2;
+        let middle = low + (high - low).div_euclid(2);
         if compare(list.entry(middle), probe)? == Ordering::Greater {
             high = middle;
         } else {
@@ -577,7 +577,7 @@ impl ExactIndex {
         };
         let (mut low, mut high) = (0, self.text_ends.len());
         while low < high {
-            let middle = low + (high - low) / 2;
+            let middle = low + (high - low).div_euclid(2);
             match text(middle).cmp(folded) {
                 Ordering::Less => low = middle + 1,
                 Ordering::Greater => high = middle,

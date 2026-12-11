@@ -373,7 +373,7 @@ impl LookupArg {
     /// The value at a row-major position.
     fn value(&self, store: &CellStore, position: usize) -> Option<Value> {
         let (_, columns) = self.shape();
-        self.cell(store, position / columns, position % columns)
+        self.cell(store, position.div_euclid(columns), position % columns)
     }
 }
 

@@ -503,13 +503,15 @@ mod tests {
         let sources = formulas();
 
         for (index, source) in sources.iter().enumerate() {
-            store.set_formula(sheet, index % ROWS, 6 + index / ROWS, source, 0);
+            store.set_formula(sheet, index % ROWS, 6 + index.div_euclid(ROWS), source, 0);
         }
         store.recompute(sheet);
         LITERAL_COLUMNS_OFF.with(|off| off.set(false));
 
         (0..sources.len())
-            .map(|index| CellResult::from(store.get_cell(sheet, index % ROWS, 6 + index / ROWS)))
+            .map(|index| {
+                CellResult::from(store.get_cell(sheet, index % ROWS, 6 + index.div_euclid(ROWS)))
+            })
             .collect()
     }
 
