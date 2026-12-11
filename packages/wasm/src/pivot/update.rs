@@ -25,7 +25,7 @@ impl PivotCache {
     }
 
     /// The number of source rows the cache was built from and updates.
-    pub(crate) fn source_rows(&self) -> usize {
+    pub(crate) const fn source_rows(&self) -> usize {
         self.row_leaf.len()
     }
 
