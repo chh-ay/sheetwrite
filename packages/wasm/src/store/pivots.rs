@@ -1564,7 +1564,14 @@ impl CellStore {
             .pending
             .rows
             .extend((rows - item_rows..rows).map(crate::convert::u32_from_usize));
-        let updated = pivot.source == Some(rect)
+        // A calculated column's values follow every table, not the rows that
+        // changed, so a pivot that groups by one builds anew.
+        let reads_calculated = source
+            .model
+            .as_ref()
+            .is_some_and(|model| model.reads_calculated);
+        let updated = !reads_calculated
+            && pivot.source == Some(rect)
             && pivot
                 .cache
                 .as_ref()

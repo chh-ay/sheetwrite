@@ -7,7 +7,9 @@
 //! row values, 15 in every row; an iterator would see the region filter,
 //! which a calculated column does not.
 
-use super::dax_measure_tests::{assert_excel_values, measure, ExcelMeasure, Fixture};
+use super::dax_measure_tests::{
+    assert_excel_values, install_pivot, measure, settled, ExcelMeasure, Fixture,
+};
 use crate::types::{FormulaError, Value};
 
 /// The calculated columns: `[table, name, formula]`.
@@ -102,6 +104,49 @@ fn calculated_column_cycles_and_bad_names_show_errors() {
             Value::Error(FormulaError::Value),
             Value::Error(FormulaError::Ref),
             Value::Number(15.0),
+        ]
+    );
+}
+
+/// A model pivot groups by a calculated column as by a table column, and
+/// an edit that moves a row between its values moves the row's measure.
+/// `Big` is Excel's `small, small, big, big, big` above; the units follow
+/// the orders' quantities 2, 1, 3, 4 and 5.
+#[test]
+fn pivots_group_by_calculated_columns() {
+    let units = [measure("Units", "=SUM(Orders[Qty])", [NONE; 5])];
+    let mut fixture = Fixture::new(&units, &COLUMNS);
+    let output = fixture.store.add_sheet(3, 8);
+    // `Big` is the third calculated column, `c2`.
+    install_pivot(&mut fixture.store, output, ["orders", "orders", "c2"], 1);
+    let grid = |store: &super::CellStore| -> Vec<[Value; 2]> {
+        (1..4)
+            .map(|row| {
+                [
+                    settled(store, output, row, 0),
+                    settled(store, output, row, 1),
+                ]
+            })
+            .collect()
+    };
+    assert_eq!(
+        grid(&fixture.store),
+        [
+            [Value::text("big"), Value::Number(12.0)],
+            [Value::text("small"), Value::Number(3.0)],
+            [Value::text("Grand Total"), Value::Number(15.0)],
+        ]
+    );
+
+    // The second order's quantity becomes 4: it is big now.
+    fixture.store.set_number(0, 2, 1, 4.0, 0);
+    fixture.store.recompute_changed();
+    assert_eq!(
+        grid(&fixture.store),
+        [
+            [Value::text("big"), Value::Number(16.0)],
+            [Value::text("small"), Value::Number(2.0)],
+            [Value::text("Grand Total"), Value::Number(18.0)],
         ]
     );
 }

@@ -8,7 +8,8 @@
 
 use rustc_hash::FxHashSet;
 
-use super::relationships::{KeyColumn, Relationship};
+use super::model_source::FieldColumn;
+use super::relationships::Relationship;
 use super::CellStore;
 use crate::data_model::{BLANK_KEY, KEY_ERROR, NO_MATCH};
 use crate::eval::analysis::grouping::{key_part, KeyPart};
@@ -20,11 +21,13 @@ use crate::types::Value;
 /// source row whose measures every update evaluates.
 const MAX_ITEM_COMBINATIONS: usize = 1 << 15;
 
-/// A model field as the item search reads it: its column and its table.
+/// A model field as the item search reads it: its column, its table and
+/// that table's data rows.
 #[derive(Clone, Copy, Debug)]
 pub(super) struct ItemField<'a> {
-    pub(super) column: KeyColumn,
+    pub(super) column: &'a FieldColumn,
     pub(super) table: &'a str,
+    pub(super) rows: u32,
 }
 
 /// A relationship whose many-side rows the model source has already mapped
@@ -159,7 +162,7 @@ fn table_tuples(
     let only_filters = columns
         .iter()
         .all(|field| !definition.rows.contains(field) && !definition.columns.contains(field));
-    let rows = source.fields.get(*columns.first()?)?.column.rows;
+    let rows = source.fields.get(*columns.first()?)?.rows;
     let mut seen: FxHashSet<Vec<KeyPart>> = FxHashSet::default();
     let mut keys: Vec<KeyPart> = Vec::with_capacity(columns.len());
     let mut tuples = Vec::new();
@@ -194,7 +197,7 @@ fn table_tuples(
 /// Field `field` of data row `row`, or BLANK for the blank row (`None`).
 fn cell_value(source: &ItemSource<'_>, field: usize, row: Option<u32>) -> Value {
     row.map_or(Value::Blank, |found| {
-        source.store.key_value(source.fields[field].column, found)
+        source.fields[field].column.value(source.store, found)
     })
 }
 

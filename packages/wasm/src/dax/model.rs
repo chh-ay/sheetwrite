@@ -353,6 +353,15 @@ impl<'s> Model<'s> {
         }
     }
 
+    /// The values of `column`, one per data row of its table, when it is a
+    /// calculated column; `None` for a worksheet column.
+    pub(crate) fn calculated_values(&self, column: ColumnId) -> Option<Rc<[Value]>> {
+        match self.column(column).source {
+            ColumnSource::Sheet(_) => None,
+            ColumnSource::Calculated(index) => Some(self.calculated_column_values(index)),
+        }
+    }
+
     /// The values of calculated column `index`, one per data row of its
     /// table. A formula that reaches its own column, through other
     /// calculated columns or measures, gives `#VALUE!` in every row, as a

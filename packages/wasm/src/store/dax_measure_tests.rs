@@ -199,8 +199,10 @@ const MEASURES: [ExcelMeasure; 21] = [
     ),
 ];
 
+/// The orders and customers model on sheets 0 and 1, and the measures'
+/// pivot on `output`.
 pub(super) struct Fixture {
-    store: CellStore,
+    pub(super) store: CellStore,
     output: usize,
 }
 
