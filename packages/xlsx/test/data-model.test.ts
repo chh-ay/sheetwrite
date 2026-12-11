@@ -155,6 +155,8 @@ it("writes the data model as Excel's own, or keeps it in metadata when DAX canno
   for (const [formula, written] of [
     ['=CALCULATE(SUM(Orders[Amount]), Customers[Region]="West")', true],
     ["=DIVIDE(SUM(Orders[Amount]), COUNTROWS(Orders))", true],
+    ["=CALCULATE(SUM(Orders[Amount]), DATEADD(Orders[Customer], -1, MONTH))", true],
+    ['=TOTALYTD(SUM(Orders[Amount]), Orders[Customer], "6/30")', true],
     ["=SUMPRODUCT(Orders[Amount])", false],
   ] as const) {
     const measure = { id: "west", name: "West", table: "orders", formula };
@@ -740,4 +742,50 @@ it("writes an inactive relationship as Excel does, and reads it back from Excel'
     data_model.measures[0]?.formula,
   );
   expect((await fromXlsxWorkbook(saved)).workbook.dataModel).toEqual(data_model);
+});
+
+it("writes a date table as Excel's model keeps one, and reads the mark back from it", async () => {
+  // Excel 16.0.20625 keeps a marked date table as a dimension of type Time whose date column is
+  // the attribute of type Date, and opens such a file with the table marked.
+  const data_model = {
+    relationships: [orders_to_customers],
+    dateTables: [{ table: "customers", column: "id" }],
+  };
+  const dated = (snapshot: WorkbookSnapshot): WorkbookSnapshot => {
+    const data = sheetAt(snapshot);
+    data.columns = data.columns.map((column, index) =>
+      index === 0 || index === 3 ? { ...column, numberFormat: "yyyy-mm-dd" } : column,
+    );
+    return snapshot;
+  };
+  const { warnings, onWarning: on_warning } = collectWarnings();
+  const saved = await toXlsxWorkbook(dated(authored(data_model)), { onWarning: on_warning });
+
+  expect(warnings).toEqual([]);
+  const item_data = unzipSync(saved)["xl/model/item.data"];
+  if (!item_data) throw new Error("the export wrote no data model");
+  const customers = readBackupFile(
+    item_data,
+    (path) => /\\Customers\.\d+\.dim\.xml$/u.test(path),
+    1 << 24,
+  );
+  const xml = new TextDecoder().decode(customers);
+  expect(xml).toContain("<MiningModelID/><Type>Time</Type>");
+  expect(xml).toMatch(/<Attribute><Name>ID<\/Name>[\s\S]*?<Type>Date<\/Type>/u);
+
+  const from_excel = await fromXlsxWorkbook(withoutSidecar(saved));
+  const tables = sheetAt(from_excel).tables ?? [];
+  expect(
+    from_excel.workbook.dataModel?.dateTables?.map(({ table, column }) => {
+      const found = tables.find((candidate) => candidate.id === table);
+      return `${found?.name}[${found?.columns.find((entry) => entry.id === column)?.name}]`;
+    }),
+  ).toEqual(["Customers[ID]"]);
+  expect((await fromXlsxWorkbook(saved)).workbook.dataModel).toEqual(data_model);
+
+  // Excel marks only a column of dates; without date formats the model stays in metadata.
+  await toXlsxWorkbook(authored(data_model), { onWarning: on_warning });
+  expect(warnings.map((warning) => warning.message).join("\n")).toContain(
+    "the date column of date table Customers does not hold dates",
+  );
 });

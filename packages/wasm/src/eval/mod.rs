@@ -9,7 +9,7 @@ mod calc_reason;
 mod criteria;
 #[cfg(feature = "host-functions")]
 pub(crate) mod custom;
-mod date;
+pub(crate) mod date;
 mod dependency;
 #[cfg(test)]
 mod excel_results_tests;

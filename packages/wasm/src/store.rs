@@ -50,6 +50,8 @@ mod measure_tests;
 mod measures;
 #[cfg(feature = "analysis")]
 mod model_source;
+#[cfg(all(test, feature = "analysis"))]
+mod time_intelligence_tests;
 #[cfg(feature = "analysis")]
 pub(crate) use model_source::model_error;
 pub(crate) mod names;

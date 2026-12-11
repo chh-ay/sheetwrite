@@ -203,6 +203,19 @@ impl Filter {
         }
     }
 
+    /// Whether the filter is on a date table's date column, so it replaces
+    /// every filter on that table. A filter of whole rows replaces them
+    /// already.
+    pub(crate) fn on_date_column(&self, model: &Model<'_>) -> bool {
+        match self {
+            Self::Compare { column, .. } => model.is_date_column(*column),
+            Self::Values { columns, .. } => {
+                columns.iter().any(|column| model.is_date_column(*column))
+            }
+            Self::Rows { .. } => false,
+        }
+    }
+
     /// Whether every column the filter is on is one `removed` names, so
     /// removing those columns' filters removes this one.
     fn covered_by(&self, model: &Model<'_>, removed: &impl Fn(ColumnId) -> bool) -> bool {
