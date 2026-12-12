@@ -1160,6 +1160,9 @@ it("reads a table only Excel's model holds as a read-only table that model pivot
         measures: [
           { id: "total", name: "Total", table: orders.id, formula: "=SUM(Orders[Amount])" },
         ],
+        calculatedColumns: [
+          { id: "double", name: "Double", table: orders.id, formula: "=[Amount]*2" },
+        ],
       },
     },
     sheets: reopened.sheets.map((entry, index) =>
@@ -1244,6 +1247,10 @@ it("reads a table only Excel's model holds as a read-only table that model pivot
     ["Orders", 2],
   ]);
   expect(again.workbook.dataModel?.measures?.map((entry) => entry.name)).toEqual(["Total"]);
+  // The calculated column comes back as one, not as a stored column.
+  expect(
+    again.workbook.dataModel?.calculatedColumns?.map((entry) => [entry.name, entry.formula]),
+  ).toEqual([["Double", "=[Amount]*2"]]);
 });
 
 /** The value of data identifier `id` of a stored column; `null` for the blank. */

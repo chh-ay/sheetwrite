@@ -47,6 +47,8 @@ const CODE_LENGTH_BYTES = 128;
 const FROM_SUBSEGMENT = -1;
 const BITS_PER_WORD = 64;
 const ROW_NUMBER_COLUMN = "__XL_RowNumber";
+/** The `Settings` bit of a calculated column in a table store (3073, against 1025 for another). */
+const CALCULATED = 2048;
 
 /** DBType ([MS-XLDM] 2.5.2.21) of each column type Sheetwrite reads. */
 const COLUMN_TYPES: Readonly<Record<number, StoredColumnType>> = {
@@ -61,7 +63,7 @@ const COLUMN_TYPES: Readonly<Record<number, StoredColumnType>> = {
   130: "text",
 };
 
-class UnreadableStore extends Error {}
+class UnreadableStore extends Error { }
 
 function check(condition: boolean, what: string): asserts condition {
   if (!condition) throw new UnreadableStore(what);
@@ -151,7 +153,10 @@ function column_segments(column: string, data_objects: number): Segment[] {
 function column_stores(xml: string): ColumnStore[] {
   return raw_columns(xml).flatMap((column): ColumnStore[] => {
     const name = unescape(/name="([^"]*)"/u.exec(column)?.[1] ?? "");
-    if (name === ROW_NUMBER_COLUMN) return [];
+    // A calculated column's rows are the model's to compute, and import reads its formula.
+    if (name === ROW_NUMBER_COLUMN || (Number(property(column, "Settings")) & CALCULATED) !== 0) {
+      return [];
+    }
     // The intrinsic hierarchy of a value-encoded column has data objects of its own; the column's come last.
     const data_objects = column.lastIndexOf("<DataObjects>");
     check(data_objects >= 0, `column ${name} has no data objects`);
@@ -500,7 +505,7 @@ export function decodeStoredTables(
   maxBytes: number,
 ): DecodedStoredTable[] {
   const steps = decodeStoredTableSteps(part, tables, maxBytes);
-  for (;;) {
+  for (; ;) {
     const step = steps.next();
     if (step.done === true) return step.value;
   }
