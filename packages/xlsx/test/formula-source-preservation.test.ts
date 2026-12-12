@@ -179,10 +179,10 @@ it("reads Excel's range operators and trim references as Excel shows them, and w
     "=SUM(Trimmed)",
     "=ROWS(C1:.C4:C8)",
   ];
-  const formulas = valuesOf(decoded).filter((value) => value.kind === "formula");
-  expect(formulas).toEqual(
-    [...shown.slice(0, 1), "=C1.:.C8", "=A1:A2:A3", ...shown.slice(1)].map(formula),
+  const sources = valuesOf(decoded).flatMap((value) =>
+    value.kind === "formula" ? [value.src] : [],
   );
+  expect(sources).toEqual([...shown.slice(0, 1), "=C1.:.C8", "=A1:A2:A3", ...shown.slice(1)]);
   expect(decoded.workbook.namedRanges).toEqual([{ name: "Trimmed", formula: "=Data!$C$1:.$C$8" }]);
 
   const store = SheetwriteStore.fromSnapshot(decoded);
