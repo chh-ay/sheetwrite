@@ -9,7 +9,6 @@
  */
 
 export { cellA1, colToA1, labelToCol, rangeA1 } from "./a1.js";
-export { base64ToBytes, bytesToBase64 } from "./base64.js";
 export {
   isCellFontFamily,
   isCellIndent,

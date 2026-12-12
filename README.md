@@ -251,7 +251,9 @@ static docs output; it does not install the toolchain or run a build.
 
 Bun 1.4.5 and Node 26.14.0 include the Brotli decoder fix for
 [CVE-2026-111497](https://nodejs.org/en/blog/vulnerability/october-2026-security-releases).
-The Node 24 consumer target is 24.23.0, which also includes the fix.
+Consumers need Node 25 or later: Node 24 lacks the `Uint8Array` base64 and hex
+methods the packages call. [Supported browsers](https://www.sheetwrite.dev/docs/start/installation/#supported-browsers)
+lists every runtime.
 
 ```sh
 rustup toolchain install

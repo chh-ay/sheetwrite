@@ -1,6 +1,5 @@
 import { deflateSync } from "fflate";
 
-import { bytesToBase64 } from "./base64.js";
 import { validateDocumentOperationShape } from "./document-protocol.js";
 import { errorMessage } from "./error-text.js";
 import { boundedJsonByteLength, JsonByteLengthError } from "./json-bytes.js";
@@ -74,7 +73,7 @@ export function encodeMeasuredRestoreBlock(
     range: { ...range, start: { ...range.start }, end: { ...range.end } },
     encoding: "deflate-json-v1",
     decodedBytes: bytes.length,
-    data: bytesToBase64(compressed),
+    data: compressed.toBase64(),
   };
 }
 

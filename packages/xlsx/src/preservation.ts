@@ -10,7 +10,7 @@ import type {
   XlsxSourcePart,
   XlsxSourceSnapshot,
 } from "@sheetwrite/core";
-import { base64ToBytes, bytesToBase64, XlsxResourceError } from "@sheetwrite/core/codec";
+import { XlsxResourceError } from "@sheetwrite/core/codec";
 import { inflateSync } from "fflate";
 
 import type { DrawingChart } from "./chart-write.js";
@@ -527,7 +527,7 @@ export async function capturePreserved(
           method: entry.method,
           crc32: entry.crc32,
           uncompressedSize: entry.uncompressedSize,
-          data: bytesToBase64(entry.data),
+          data: entry.data.toBase64(),
         }),
       );
     }
@@ -591,7 +591,7 @@ function shared_part_units(graphs: readonly XlsxSourceGraph[]): XlsxSourceGraph[
 }
 
 function stored_entry(part: XlsxSourcePart): StoredZipEntry {
-  const data = base64ToBytes(part.data);
+  const data = Uint8Array.fromBase64(part.data);
   return {
     method: part.method,
     crc32: part.crc32,

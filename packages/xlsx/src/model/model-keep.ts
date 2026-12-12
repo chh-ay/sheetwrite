@@ -5,7 +5,6 @@ import type {
   XlsxSourceModelTable,
   XlsxSourcePart,
 } from "@sheetwrite/core";
-import { bytesToBase64 } from "@sheetwrite/core/codec";
 
 import { dataModelElement, type ExcelModelTables, listedRelationships } from "../data-model.js";
 import { relationshipTypeMatches } from "../opc.js";
@@ -152,7 +151,7 @@ export async function keepExcelModel(
     method: entry.method,
     crc32: entry.crc32,
     uncompressedSize: entry.uncompressedSize,
-    data: bytesToBase64(entry.data),
+    data: entry.data.toBase64(),
   });
   const source = snapshot.workbook.xlsxSource;
   snapshot.workbook.xlsxSource = {

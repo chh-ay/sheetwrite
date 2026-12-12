@@ -4,7 +4,6 @@
  * the sync and history format only; the engine checks, inverts and applies
  * the decoded values.
  */
-import { base64ToBytes, bytesToBase64 } from "./base64.js";
 import type { DocumentOp } from "./types/document.js";
 
 /** An operation that moves the rows of a range by a permutation. */
@@ -20,7 +19,7 @@ const BYTES_PER_ROW = 4;
 
 /** Base64 text of a row order. */
 export function encodeRowOrder(order: Uint32Array): string {
-  return bytesToBase64(new Uint8Array(order.buffer, order.byteOffset, order.byteLength));
+  return new Uint8Array(order.buffer, order.byteOffset, order.byteLength).toBase64();
 }
 
 /**
@@ -31,10 +30,10 @@ export function decodeRowOrder(operation: PermuteRowsOperation): Uint32Array | n
   const rows = Math.abs(operation.range.end.row - operation.range.start.row) + 1;
   let bytes: Uint8Array;
   try {
-    bytes = base64ToBytes(operation.order);
+    bytes = Uint8Array.fromBase64(operation.order);
   } catch (error) {
-    // The runtime's decoder throws a SyntaxError and `atob` a DOMException.
-    if (error instanceof SyntaxError || error instanceof DOMException) return null;
+    // The decoder's answer to text that is not base64.
+    if (error instanceof SyntaxError) return null;
     throw error;
   }
   if (operation.encoding !== ROW_ORDER_ENCODING || bytes.length !== rows * BYTES_PER_ROW) {

@@ -4,7 +4,7 @@ import type {
   WorkbookTable,
   XlsxUnsupportedQuery,
 } from "@sheetwrite/core";
-import { base64ToBytes, bytesToBase64, validateWorkbookSnapshot } from "@sheetwrite/core/codec";
+import { validateWorkbookSnapshot } from "@sheetwrite/core/codec";
 import { unzipSync, zipSync } from "fflate";
 
 import { CONTENT_TYPES_NS, MAIN_NS, PACKAGE_RELATIONSHIPS_NS, RELATIONSHIPS_NS } from "./format.js";
@@ -118,7 +118,7 @@ function decode_base64(text: string): Uint8Array {
   const compact = text.replace(/\s+/gu, "");
   if ((compact.length * 3) / 4 > MAX_MASHUP_BYTES) throw new RangeError("DataMashup is too large");
 
-  return base64ToBytes(compact);
+  return Uint8Array.fromBase64(compact);
 }
 
 function strip_bom(text: string): string {
@@ -636,7 +636,7 @@ function prepare_power_query(
 
   const item_part = `customXml/item${number}.xml`;
   const props_part = `customXml/itemProps${number}.xml`;
-  const item = `<?xml version="1.0" encoding="utf-8"?><DataMashup xmlns="${DATA_MASHUP_NS}">${bytesToBase64(mashup_binary(exported.section, members))}</DataMashup>`;
+  const item = `<?xml version="1.0" encoding="utf-8"?><DataMashup xmlns="${DATA_MASHUP_NS}">${mashup_binary(exported.section, members).toBase64()}</DataMashup>`;
   const props = `<?xml version="1.0" encoding="UTF-8" standalone="no"?><ds:datastoreItem ds:itemID="${guid()}" xmlns:ds="${CUSTOM_XML_PROPS_NS}"><ds:schemaRefs><ds:schemaRef ds:uri="${DATA_MASHUP_NS}"/></ds:schemaRefs></ds:datastoreItem>`;
   const item_rels = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="${PACKAGE_RELATIONSHIPS_NS}"><Relationship Id="rId1" Type="${CUSTOM_XML_PROPS_REL}" Target="itemProps${number}.xml"/></Relationships>`;
   const parts: ZipPart[] = [
@@ -842,7 +842,7 @@ function filled_mashup_item(
     ),
     length_prefixed(bindings),
   ]);
-  const patched_text = `${text.slice(0, match.index)}${match[1]}${bytesToBase64(patched)}${match[3]}${text.slice(match.index + match[0].length)}`;
+  const patched_text = `${text.slice(0, match.index)}${match[1]}${patched.toBase64()}${match[3]}${text.slice(match.index + match[0].length)}`;
   return utf16
     ? concat([Uint8Array.from(UTF16_LE_BOM), utf16le_bytes(patched_text)])
     : utf8.encode(patched_text);

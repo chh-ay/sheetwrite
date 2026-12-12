@@ -9,7 +9,7 @@ import type {
   XlsxModelStoreReader,
   XlsxSourcePart,
 } from "@sheetwrite/core";
-import { base64ToBytes, DEFAULT_XLSX_RESOURCE_LIMITS } from "@sheetwrite/core/codec";
+import { DEFAULT_XLSX_RESOURCE_LIMITS } from "@sheetwrite/core/codec";
 
 import { decodeStoredTableSteps } from "./stored-table-read.js";
 import type { StoredTableReply, StoredTableRequest } from "./stored-table-worker.js";
@@ -26,7 +26,7 @@ const STORED_METHOD = 0;
  * first load already has it.
  */
 async function part_bytes(part: XlsxSourcePart): Promise<Uint8Array> {
-  const compressed = base64ToBytes(part.data);
+  const compressed = Uint8Array.fromBase64(part.data);
   if (part.method === STORED_METHOD) return compressed;
   const inflate = new DecompressionStream("deflate-raw");
   const writer = inflate.writable.getWriter();
