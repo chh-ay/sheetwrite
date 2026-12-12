@@ -29,7 +29,6 @@ const DECLARATION_FILE = /\.d\.[mc]?ts$/;
 const DECLARATION_FOR_RUNTIME: readonly (readonly [runtime: string, declaration: string])[] = [
   [".js", ".d.ts"],
   [".mjs", ".d.mts"],
-  [".cjs", ".d.cts"],
 ];
 
 interface TypedManifest {
