@@ -70,17 +70,18 @@ impl CellStorage {
 
         let mut dense_calculated_cells = 0;
         for (&kind, &payload) in kind.iter().zip(&payload) {
-            if kind & CALCULATED != 0 {
-                if !matches!(kind & !CALCULATED, KIND_EMPTY | KIND_FORMULA) || payload == ABSENT_TAG
-                {
-                    return Err("invalid transferred dense calculated slot".into());
-                }
-                dense_calculated_cells += 1;
-            } else if source_kind(kind.into()).is_none() {
-                return Err(INVALID_SOURCE_KIND.into());
-            } else {
-                // A literal source of a known kind.
+            let calculated = kind & CALCULATED != 0;
+            if calculated
+                && (!matches!(kind & !CALCULATED, KIND_EMPTY | KIND_FORMULA)
+                    || payload == ABSENT_TAG)
+            {
+                return Err("invalid transferred dense calculated slot".into());
             }
+            // Any other slot is a literal source of a known kind.
+            if !calculated && source_kind(kind.into()).is_none() {
+                return Err(INVALID_SOURCE_KIND.into());
+            }
+            dense_calculated_cells += usize::from(calculated);
         }
 
         values_changed();
