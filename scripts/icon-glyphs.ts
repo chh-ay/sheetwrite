@@ -50,9 +50,12 @@ const TAB_EDGE = "M2.5 5h19";
 const AXES = "M4 4v16h16";
 /** Three rising columns; Insert › Chart uses them as the chart family's face. */
 const COLUMNS = "M7 20v-8h2.5v8M11.5 20V7H14v13M16 20V10h2.5v10";
-/** A radar chart's outer gridline, a hexagon, and a series's shape inside it. */
+/**
+ * A radar chart's outer gridline, a hexagon, and a series's shape inside it:
+ * a point on each of the six spokes, each at its own distance from the centre.
+ */
 const RADAR_WEB = "M12 3l7.8 4.5v9L12 21l-7.8-4.5v-9Z";
-const RADAR_SHAPE = "M12 6l6.9 2-3.4 6-3.5 5-4.3-4.5-.9-5.5Z";
+const RADAR_SHAPE = "M12 5l5.2 4 1.3 6.75-6.5.75-5.63-1.25.87-6Z";
 const COLUMNS_FILL = "M7 12h2.5v8H7ZM11.5 7H14v13h-2.5ZM16 10h2.5v10H16Z";
 const PIE = "M20 12a8 8 0 1 1-16 0 8 8 0 0 1 16 0Z";
 /**
@@ -1335,7 +1338,7 @@ export const ICON_ROWS: readonly (readonly Glyph[])[] = [
       [
         guide(RADAR_WEB),
         RADAR_SHAPE,
-        bold("M12 6h.01M18.9 8h.01M15.5 14h.01M12 19h.01M7.7 14.5h.01M6.8 9h.01"),
+        bold("M12 5h.01M17.2 9h.01M18.5 15.75h.01M12 16.5h.01M6.37 15.25h.01M7.24 9.25h.01"),
       ],
     ],
     ["chartRadarFilled", [guide(RADAR_WEB), tint(RADAR_SHAPE), RADAR_SHAPE]],
