@@ -15,7 +15,7 @@ import {
 } from "../src/index.js";
 import { updatePivot } from "../src/panels/pivot-update.js";
 import { installCanvasTestStubs } from "../src/testing.js";
-import { answerDialog, elementAdded } from "./fixtures.js";
+import { answerDialog, elementAdded, snapshotLiteral } from "./fixtures.js";
 
 beforeAll(async () => {
   await initSheetwrite();
@@ -30,12 +30,6 @@ afterEach(() => {
   for (const grid of grids.splice(0)) grid.destroy();
   document.body.replaceChildren();
   restore();
-});
-
-const literal = (row: number, col: number, value: string | number) => ({
-  rowOffset: row,
-  colOffset: col,
-  value: { kind: "literal" as const, value },
 });
 
 /** Names in A1:A4 and scores in B1:B4; a note in D4, three rows below the pivot at D1. */
@@ -79,15 +73,15 @@ function snapshot(pivots: PivotDefinition[], note: boolean): WorkbookSnapshot {
             rowCount: 4,
             colCount: 4,
             cells: [
-              literal(0, 0, "Name"),
-              literal(0, 1, "Score"),
-              literal(1, 0, "Ann"),
-              literal(1, 1, 5),
-              literal(2, 0, "Bob"),
-              literal(2, 1, 6),
-              literal(3, 0, "Cy"),
-              literal(3, 1, 7),
-              ...(note ? [literal(3, 3, "note")] : []),
+              snapshotLiteral(0, 0, "Name"),
+              snapshotLiteral(0, 1, "Score"),
+              snapshotLiteral(1, 0, "Ann"),
+              snapshotLiteral(1, 1, 5),
+              snapshotLiteral(2, 0, "Bob"),
+              snapshotLiteral(2, 1, 6),
+              snapshotLiteral(3, 0, "Cy"),
+              snapshotLiteral(3, 1, 7),
+              ...(note ? [snapshotLiteral(3, 3, "note")] : []),
             ],
           },
         ],
