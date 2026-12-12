@@ -504,21 +504,29 @@ function layout_checks({ touch, theme, scope, min_contrast, body_contrast, touch
       const in_view =
         box.bottom > 0 && box.top < innerHeight && box.right > 0 && box.left < innerWidth;
       if (touch && !is_inline_link(element)) {
-        let { left, top, right, bottom } = box;
-        const before = getComputedStyle(element, "::before");
-        if (before.content !== "none" && before.position === "absolute") {
+        // A check, radio or switch inside a label is pressed through the label.
+        const label = element.matches("input") ? element.closest("label") : null;
+        let { left, top, right, bottom } = label ? label.getBoundingClientRect() : box;
+        // A transparent positioned pseudo-element extends the hit area: a
+        // button's ::before, or a lone check's ::after (its ::before draws the mark).
+        for (const pseudo of label ? [] : ["::before", "::after"]) {
+          const extension = getComputedStyle(element, pseudo);
+          if (extension.content === "none" || extension.position !== "absolute") continue;
           left = Math.min(
             left,
-            box.left + parseFloat(style.borderLeftWidth) + parseFloat(before.left),
+            box.left + parseFloat(style.borderLeftWidth) + parseFloat(extension.left),
           );
-          top = Math.min(top, box.top + parseFloat(style.borderTopWidth) + parseFloat(before.top));
+          top = Math.min(
+            top,
+            box.top + parseFloat(style.borderTopWidth) + parseFloat(extension.top),
+          );
           right = Math.max(
             right,
-            box.right - parseFloat(style.borderRightWidth) - parseFloat(before.right),
+            box.right - parseFloat(style.borderRightWidth) - parseFloat(extension.right),
           );
           bottom = Math.max(
             bottom,
-            box.bottom - parseFloat(style.borderBottomWidth) - parseFloat(before.bottom),
+            box.bottom - parseFloat(style.borderBottomWidth) - parseFloat(extension.bottom),
           );
         }
         const width = right - left;
