@@ -1534,9 +1534,10 @@
 }
 
 /* Its letters stack, so its width is a line's height: at least a control's,
-   as square icon buttons are, which reaches the 44 px touch size. */
+   as square icon buttons are, and the pointer's target on a touch screen,
+   where the dialog's denser control is narrower than the stack's padding. */
 .sheetwrite-format-cells-stacked {
-  min-width: var(--sheetwrite-size-control);
+  min-width: max(var(--sheetwrite-size-control), var(--sheetwrite-target, 0px));
   height: auto;
   min-height: calc(3 * var(--sheetwrite-size-control));
   padding-block: var(--sheetwrite-space-sm);
