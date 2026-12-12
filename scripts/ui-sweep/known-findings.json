@@ -1,35 +1,5 @@
 [
   {
-    "where": "lists/shortcuts",
-    "check": "contrast<4.5",
-    "element": "button.sheetwrite-icon-slot.sheetwrite-keys-remove \"Remove Ctrl+Alt+V from Paste Special\"",
-    "why": "The Keyboard shortcuts list draws its key controls and note under 4.5:1."
-  },
-  {
-    "where": "lists/shortcuts",
-    "check": "contrast<4.5",
-    "element": "button.sheetwrite-icon-slot.sheetwrite-keys-remove \"Remove Ctrl+Shift+V from Paste Values\"",
-    "why": "The Keyboard shortcuts list draws its key controls and note under 4.5:1."
-  },
-  {
-    "where": "lists/shortcuts",
-    "check": "contrast<4.5",
-    "element": "button.sheetwrite-icon-slot.sheetwrite-keys-remove \"Remove Ctrl+V from Paste\"",
-    "why": "The Keyboard shortcuts list draws its key controls and note under 4.5:1."
-  },
-  {
-    "where": "lists/shortcuts",
-    "check": "contrast<4.5",
-    "element": "button.sheetwrite-icon-slot.sheetwrite-keys-remove \"Remove Ctrl+X from Cut\"",
-    "why": "The Keyboard shortcuts list draws its key controls and note under 4.5:1."
-  },
-  {
-    "where": "lists/shortcuts",
-    "check": "contrast<4.5",
-    "element": "button.sheetwrite-icon-slot.sheetwrite-keys-remove \"Remove Ctrl+Z from Undo\"",
-    "why": "The Keyboard shortcuts list draws its key controls and note under 4.5:1."
-  },
-  {
     "where": "lists/name-manager-selected",
     "check": "contrast<4.5",
     "element": "p.sheetwrite-panel-note \"References without $ signs are relative \"",

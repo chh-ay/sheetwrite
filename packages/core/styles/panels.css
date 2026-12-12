@@ -781,7 +781,9 @@ button.sheetwrite-panel-card {
 .sheetwrite-keys-remove {
   position: relative;
   z-index: var(--sheetwrite-z-overlay);
-  color: var(--sheetwrite-color-text-tertiary);
+  /* Secondary, as a list row's lead glyph: tertiary misses 4.5:1 on the
+     chip's subtle surface. */
+  color: var(--sheetwrite-color-text-secondary);
   cursor: pointer;
 }
 
