@@ -6,7 +6,7 @@ use crate::calc::{Ast, CmpOp, Op};
 use crate::store::CellStore;
 use crate::types::{FormulaError, Value, FORMULA_RECURSION_LIMIT};
 
-use super::matrix::{EvalMatrix, SPILL_MAX_BYTES};
+use super::matrix::{add_text_bytes, EvalMatrix};
 use super::value::{compare_values, number_from_value, text_from_value};
 use super::EvalPass;
 
@@ -203,12 +203,7 @@ impl CellStore {
                     },
                     _ => Value::Error(FormulaError::Na),
                 };
-                if let Value::Text(text) = &value {
-                    bytes = bytes.checked_add(text.len()).ok_or(FormulaError::Num)?;
-                    if bytes > SPILL_MAX_BYTES {
-                        return Err(FormulaError::Num);
-                    }
-                }
+                add_text_bytes(&mut bytes, &value)?;
                 values.push(value);
             }
         }

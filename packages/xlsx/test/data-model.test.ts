@@ -2,6 +2,7 @@ import { beforeAll, expect, it } from "bun:test";
 
 import {
   type CellStyle,
+  type DecodedStoredColumn,
   fromXlsxWorkbook,
   initSheetwrite,
   SheetwriteStore,
@@ -20,6 +21,7 @@ import { sheetwriteWorkbookBackend, xlsxAddon } from "../src/index.js";
 import { readBackupFile } from "../src/model/backup-read.js";
 import { writeModelBackup } from "../src/model/container.js";
 import { cryptKeyBytes, decryptDataSourceText } from "../src/model/data-source-cipher.js";
+import { decodeStoredTables, readStoredTables } from "../src/model/stored-table-read.js";
 import { packageProblems } from "./raw-opc.js";
 import {
   book,
@@ -801,7 +803,9 @@ it("writes a date table as Excel's model keeps one, and reads the mark back from
 
 it("writes a calculated column as Excel's model keeps one, and reads it back from it", async () => {
   // Excel 16.0.20625 keeps a calculated column as an attribute whose key binds to its DAX
-  // expression, with its values stored as any column's, and a table column flagged 3073.
+  // expression and that names the type of its values, with its values stored as any column's,
+  // and a table column flagged 3073. Without the type, its model holds the column as needing a
+  // recalculation, and a measure over it fails until a refresh.
   const data_model = {
     relationships: [orders_to_customers],
     calculatedColumns: [{ id: "double", table: "orders", name: "Double", formula: "=[Amount]*2" }],
@@ -835,7 +839,7 @@ it("writes a calculated column as Excel's model keeps one, and reads it back fro
     readBackupFile(item_data, (path) => /\\Orders\.\d+\.dim\.xml$/u.test(path), 1 << 24),
   );
   expect(orders).toMatch(
-    /<Attribute><Name>Double<\/Name>[\s\S]*?<DataType>Empty<\/DataType>[\s\S]*?<Source xsi:type="ddl200_200:ExpressionBinding"><Expression>\[Amount\]\*2<\/Expression><\/Source><\/KeyColumn>/u,
+    /<Attribute><Name>Double<\/Name>[\s\S]*?<ddl200:InferredDatatype>BigInt<\/ddl200:InferredDatatype><KeyColumns><KeyColumn><DataType>Empty<\/DataType>[\s\S]*?<Source xsi:type="ddl200_200:ExpressionBinding"><Expression>\[Amount\]\*2<\/Expression><\/Source><\/KeyColumn>/u,
   );
   const table_store = new TextDecoder().decode(
     readBackupFile(item_data, (path) => path.endsWith("\\Orders.0.tbl.xml"), 1 << 24),
@@ -1156,6 +1160,9 @@ it("reads a table only Excel's model holds as a read-only table that model pivot
         measures: [
           { id: "total", name: "Total", table: orders.id, formula: "=SUM(Orders[Amount])" },
         ],
+        calculatedColumns: [
+          { id: "double", name: "Double", table: orders.id, formula: "=[Amount]*2" },
+        ],
       },
     },
     sheets: reopened.sheets.map((entry, index) =>
@@ -1210,13 +1217,47 @@ it("reads a table only Excel's model holds as a read-only table that model pivot
     15,
   ]);
 
-  // Until a save writes the stored tables back, it reports the table it cannot write.
+  // A save writes the stored table back as its query loads it, with the rows the model stored,
+  // in their order, so it loses nothing.
   const export_warnings = collectWarnings();
-  await toXlsxWorkbook(store, { onWarning: export_warnings.onWarning });
-  expect(
-    export_warnings.warnings.flatMap((warning) =>
-      warning.lost === undefined ? [] : [[warning.code, warning.lost.includes("Orders")]],
-    ),
-  ).toEqual([["model-loss", true]]);
+  const written = await toXlsxWorkbook(store, { onWarning: export_warnings.onWarning });
   store.dispose();
+  expect(export_warnings.warnings.filter((warning) => warning.lost !== undefined)).toEqual([]);
+  expect(packageProblems(written)).toEqual([]);
+  const connections = partText(written, "xl/connections.xml");
+  expect(connections).toContain('name="Query - Orders"');
+  // No worksheet table is filled from it.
+  expect(connections).not.toContain("ModelConnection_Orders");
+  const rows_of = (bytes: Uint8Array, id: string) => {
+    const part = unzipSync(bytes)["xl/model/item.data"];
+    if (!part) throw new Error("no data model part");
+    const [table] = readStoredTables(part, [{ id, name: "Orders" }], 1 << 24);
+    if (!table) throw new Error("no Orders table store");
+    const [decoded] = decodeStoredTables(part, [table], 1 << 24);
+    return table.columns.map((column, index) => {
+      const read = decoded?.columns[index];
+      return [column.name, Array.from(read?.ids ?? [], (data_id) => stored_value(read, data_id))];
+    });
+  };
+  expect(rows_of(written, "Orders")).toEqual(rows_of(model_only, orders.source.table));
+  const again = await sheetwriteWorkbookBackend.fromXlsxWorkbook(written, {
+    powerQuery: orders_codec,
+  });
+  expect(again.workbook.dataModel?.storedTables?.map((table) => [table.name, table.rows])).toEqual([
+    ["Orders", 2],
+  ]);
+  expect(again.workbook.dataModel?.measures?.map((entry) => entry.name)).toEqual(["Total"]);
+  // The calculated column comes back as one, not as a stored column.
+  expect(
+    again.workbook.dataModel?.calculatedColumns?.map((entry) => [entry.name, entry.formula]),
+  ).toEqual([["Double", "=[Amount]*2"]]);
 });
+
+/** The value of data identifier `id` of a stored column; `null` for the blank. */
+function stored_value(column: DecodedStoredColumn | undefined, id: number): string | number | null {
+  const values = column?.values;
+  if (values === undefined || id < 3) return null;
+  if (values.encoding === "arithmetic") return (id + values.base) / values.magnitude;
+  if (values.encoding === "numbers") return values.numbers[id - 3] ?? null;
+  return values.text.slice(values.ends[id - 4] ?? 0, values.ends[id - 3]);
+}

@@ -10,6 +10,7 @@ import { parseCellInput } from "./cell-input.js";
 import { findMeasure } from "./data-model.js";
 import { formatNumber } from "./number-format.js";
 import { pivotValueCaptions } from "./panels/chart-model.js";
+import { engineFieldItems } from "./panels/pivot-items.js";
 import { setSortOrder } from "./panels/pivot-model.js";
 import type { PivotFieldButton } from "./pivot-buttons.js";
 import { sourceDataRange } from "./pivot-source-cells.js";
@@ -57,14 +58,19 @@ function field_items(
   const tables = host.grid.store.getWorkbook().sheets.flatMap((sheet) => sheet.tables ?? []);
   const model_field = "model" in pivot.source ? pivot.source.model.fields[field] : undefined;
   const range = sourceDataRange(model_field ? { table: model_field.table } : pivot.source, tables);
-  if (!engine || range === null || engine.queryCapability(range.sheet).status !== "complete") {
-    return none;
-  }
   const offset = model_field
     ? (tables
         .find((table) => table.id === model_field.table)
         ?.columns.findIndex((column) => column.id === model_field.column) ?? -1)
     : field;
+  // A stored table's or a calculated column's field has no cells: the engine reads it.
+  if (model_field && (range === null || offset < 0)) {
+    const values = engineFieldItems(host.grid, pivot, field, PIVOT_ITEM_LIMIT) ?? [];
+    return { values, formats: values.map(() => undefined) };
+  }
+  if (!engine || range === null || engine.queryCapability(range.sheet).status !== "complete") {
+    return none;
+  }
   if (offset < 0) return none;
   const rows = { start: range.start.row, end: range.end.row + 1 };
   return engine.distinctEntries(range.sheet, range.start.col + offset, PIVOT_ITEM_LIMIT, rows);

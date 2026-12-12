@@ -40,6 +40,7 @@ import { Route as TestHierarchiesRouteImport } from './routes/test.hierarchies'
 import { Route as TestIslandsRouteImport } from './routes/test.islands'
 import { Route as TestModelAxisRouteImport } from './routes/test.model-axis'
 import { Route as TestPrefetchRouteImport } from './routes/test.prefetch'
+import { Route as TestStoredTablesRouteImport } from './routes/test.stored-tables'
 import { Route as TestTimeIntelligenceRouteImport } from './routes/test.time-intelligence'
 import { Route as TestXlsxRouteImport } from './routes/test.xlsx'
 import { Route as TestXlsxLossRouteImport } from './routes/test.xlsx-loss'
@@ -201,6 +202,11 @@ const TestPrefetchRoute = TestPrefetchRouteImport.update({
   path: '/test/prefetch',
   getParentRoute: () => rootRouteImport,
 } as any)
+const TestStoredTablesRoute = TestStoredTablesRouteImport.update({
+  id: '/test/stored-tables',
+  path: '/test/stored-tables',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const TestTimeIntelligenceRoute = TestTimeIntelligenceRouteImport.update({
   id: '/test/time-intelligence',
   path: '/test/time-intelligence',
@@ -253,6 +259,7 @@ export interface FileRoutesByFullPath {
   '/test/islands': typeof TestIslandsRoute
   '/test/model-axis': typeof TestModelAxisRoute
   '/test/prefetch': typeof TestPrefetchRoute
+  '/test/stored-tables': typeof TestStoredTablesRoute
   '/test/time-intelligence': typeof TestTimeIntelligenceRoute
   '/test/xlsx': typeof TestXlsxRoute
   '/test/xlsx-loss': typeof TestXlsxLossRoute
@@ -290,6 +297,7 @@ export interface FileRoutesByTo {
   '/test/islands': typeof TestIslandsRoute
   '/test/model-axis': typeof TestModelAxisRoute
   '/test/prefetch': typeof TestPrefetchRoute
+  '/test/stored-tables': typeof TestStoredTablesRoute
   '/test/time-intelligence': typeof TestTimeIntelligenceRoute
   '/test/xlsx': typeof TestXlsxRoute
   '/test/xlsx-loss': typeof TestXlsxLossRoute
@@ -328,6 +336,7 @@ export interface FileRoutesById {
   '/test/islands': typeof TestIslandsRoute
   '/test/model-axis': typeof TestModelAxisRoute
   '/test/prefetch': typeof TestPrefetchRoute
+  '/test/stored-tables': typeof TestStoredTablesRoute
   '/test/time-intelligence': typeof TestTimeIntelligenceRoute
   '/test/xlsx': typeof TestXlsxRoute
   '/test/xlsx-loss': typeof TestXlsxLossRoute
@@ -367,6 +376,7 @@ export interface FileRouteTypes {
     | '/test/islands'
     | '/test/model-axis'
     | '/test/prefetch'
+    | '/test/stored-tables'
     | '/test/time-intelligence'
     | '/test/xlsx'
     | '/test/xlsx-loss'
@@ -404,6 +414,7 @@ export interface FileRouteTypes {
     | '/test/islands'
     | '/test/model-axis'
     | '/test/prefetch'
+    | '/test/stored-tables'
     | '/test/time-intelligence'
     | '/test/xlsx'
     | '/test/xlsx-loss'
@@ -441,6 +452,7 @@ export interface FileRouteTypes {
     | '/test/islands'
     | '/test/model-axis'
     | '/test/prefetch'
+    | '/test/stored-tables'
     | '/test/time-intelligence'
     | '/test/xlsx'
     | '/test/xlsx-loss'
@@ -479,6 +491,7 @@ export interface RootRouteChildren {
   TestIslandsRoute: typeof TestIslandsRoute
   TestModelAxisRoute: typeof TestModelAxisRoute
   TestPrefetchRoute: typeof TestPrefetchRoute
+  TestStoredTablesRoute: typeof TestStoredTablesRoute
   TestTimeIntelligenceRoute: typeof TestTimeIntelligenceRoute
   TestXlsxRoute: typeof TestXlsxRoute
   TestXlsxLossRoute: typeof TestXlsxLossRoute
@@ -706,6 +719,13 @@ declare module '@tanstack/solid-router' {
       preLoaderRoute: typeof TestPrefetchRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/test/stored-tables': {
+      id: '/test/stored-tables'
+      path: '/test/stored-tables'
+      fullPath: '/test/stored-tables'
+      preLoaderRoute: typeof TestStoredTablesRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/test/time-intelligence': {
       id: '/test/time-intelligence'
       path: '/test/time-intelligence'
@@ -767,6 +787,7 @@ const rootRouteChildren: RootRouteChildren = {
   TestIslandsRoute: TestIslandsRoute,
   TestModelAxisRoute: TestModelAxisRoute,
   TestPrefetchRoute: TestPrefetchRoute,
+  TestStoredTablesRoute: TestStoredTablesRoute,
   TestTimeIntelligenceRoute: TestTimeIntelligenceRoute,
   TestXlsxRoute: TestXlsxRoute,
   TestXlsxLossRoute: TestXlsxLossRoute,

@@ -23,9 +23,12 @@ import {
   idToPositionFile,
   maxDataId,
   type ModelValue,
+  type PackedSegment,
   positionToIdFile,
   relationshipIndexFile,
   rowNumberFile,
+  SEGMENT_ROWS,
+  segmentRows,
   userHierarchyColumnFile,
   userHierarchyStore,
   XM_TYPE_LONG,
@@ -44,16 +47,31 @@ import * as template from "./templates.js";
 /** The model types a worksheet column can have, as Excel's Power Pivot names them. */
 export type ModelColumnType = "text" | "wholeNumber" | "decimalNumber" | "date" | "boolean";
 
-/** One column of a model table. */
-export interface ModelColumn {
+/**
+ * One column of a model table: its `values`, or the data identifiers and
+ * dictionary of a column Excel's model stored (`encoded`), which are written
+ * as they are, without a value per row.
+ */
+export type ModelColumn = {
   readonly name: string;
-  /** The stable ID of its worksheet table column or calculated column, by which pivots name it. */
+  /** The stable ID of its table column or calculated column, by which pivots name it. */
   readonly id?: string;
   readonly type: ModelColumnType;
-  /** One value per row; a date is its serial number. */
-  readonly values: readonly ModelValue[];
   /** A calculated column's DAX formula, without a leading `=`; its values are the formula's. */
   readonly expression?: string;
+} & (
+  | {
+      /** One value per row; a date is its serial number, a true/false value a boolean. */
+      readonly values: readonly ModelValue[];
+      readonly encoded?: undefined;
+    }
+  | { readonly encoded: HashEncodedColumn; readonly values?: undefined }
+);
+
+/** Every value a column holds, each at least once, a blank as `null`. */
+export function heldValues(column: ModelColumn): readonly ModelValue[] {
+  if (column.encoded === undefined) return column.values;
+  return column.encoded.hasBlanks ? [...column.encoded.values, null] : column.encoded.values;
 }
 
 /** The Power Query query that loads a model table, and the connection that names it. */
@@ -186,6 +204,10 @@ const RESERVED_PROPERTY_NAMES: Readonly<Record<string, true>> = {
   member_value: true,
 };
 
+/** `OriginalMinSegmentDataID` of a column's statistics: the blank's identifier. */
+const BLANK_SEGMENT_DATA_ID = 2;
+/** `OriginalMinSegmentDataID` of a column of blanks only, which has no value (Excel's INT_MIN). */
+const NO_SEGMENT_DATA_ID = -2147483648;
 /** Creation and processing time written into every object: fixed, so an export is reproducible. */
 const MODEL_TIME = "2026-01-01T00:00:00";
 /**
@@ -377,16 +399,21 @@ function key_fields(
   };
 }
 
-/** The `XMRawColumn` of a column in its table store (2.5.2.3). */
+/**
+ * The `XMRawColumn` of a column in its table store (2.5.2.3), with the
+ * segments of its data file. A column of blanks only has no dictionary file,
+ * and Excel marks its statistics as having no value.
+ */
 function table_column_xml(
   table: string,
   column: EncodedColumn,
-  width: number,
-  min: number,
+  segments: readonly PackedSegment[],
 ): string {
   const { encoded, role } = column;
   const dictionary = dictionary_metadata(column);
   const text = column.storage.dictionary === XM_TYPE_STRING;
+  const blank_only = encoded.values.length === 0;
+  const original_min_id = blank_only ? NO_SEGMENT_DATA_ID : BLANK_SEGMENT_DATA_ID;
   return fill_template(template.TABLE_COLUMN, {
     TABLE: escape_xml(table),
     COLUMN: escape_xml(column.column.name),
@@ -401,11 +428,29 @@ function table_column_xml(
     // Excel marks a non-text key column hash-encoded and unique; a text key is hash-encoded anyway.
     ENCODING_HINT: role === "key" && !text ? 1 : 0,
     MAX_ID: maxDataId(encoded),
+    MIN_ID: blank_only ? BLANK_SEGMENT_DATA_ID : FIRST_DATA_ID,
+    ORIGINAL_MIN_ID: original_min_id,
     HAS_BLANKS: String(encoded.hasBlanks),
     UNIQUE: String(role === "key" && !text),
     ROW_COUNT: encoded.rowIds.length,
-    WIDTH: width,
-    MIN_ID: min,
+    SEGMENT_COUNT: segments.length,
+    SEGMENTS: segments
+      .map((segment) =>
+        fill_template(template.COLUMN_SEGMENT, {
+          ROW_COUNT: segment.rows,
+          MASK: blank_only ? 1 : 0,
+          WIDTH: segment.width,
+          MIN: segment.min,
+          MIN_ID: blank_only ? BLANK_SEGMENT_DATA_ID : segment.minId,
+          MAX_ID: segment.maxId,
+          ORIGINAL_MIN_ID: original_min_id,
+          HAS_BLANKS: String(segment.hasBlanks),
+        }),
+      )
+      .join(""),
+    DICTIONARY_NAME: blank_only
+      ? ""
+      : ` name="0.${escape_xml(table)}.${escape_xml(column.column.name)}.dictionary"`,
     DICTIONARY_CLASS: dictionary.className,
     DICTIONARY_FLAGS: dictionary.flags,
   });
@@ -439,13 +484,20 @@ function column_files(
     SEGMENTS: segments.join(""),
   });
   const store = `H$${table}$${name}`;
+  // A column of blanks only has no dictionary file, as Excel writes one.
+  const dictionary =
+    column.encoded.values.length === 0
+      ? []
+      : [
+          {
+            path: `${folder}\\0.${table}.${name}.dictionary`,
+            content: dictionaryFile(column.storage.dictionary, stored_values(column)),
+          },
+        ];
   return {
     files: [
       { path: `${folder}\\0.${table}.${name}.0.idf`, content: packed.file },
-      {
-        path: `${folder}\\0.${table}.${name}.dictionary`,
-        content: dictionaryFile(column.storage.dictionary, stored_values(column)),
-      },
+      ...dictionary,
       { path: `${folder}\\${store}.0.tbl.xml`, content: ENCODER.encode(hierarchy) },
       {
         path: `${folder}\\0.${store}.POS_TO_ID.0.idf`,
@@ -456,7 +508,7 @@ function column_files(
         content: idToPositionFile(column.encoded, layout),
       },
     ],
-    tableXml: table_column_xml(table, column, packed.width, packed.min),
+    tableXml: table_column_xml(table, column, packed.segments),
   };
 }
 
@@ -620,12 +672,25 @@ function dimension_group(context: ModelContext, table_index: number): ModelBacku
     path: `${folder}\\0.${name}.${row_number}.0.idf`,
     content: rowNumberFile(row_count),
   });
+  const segment_rows = segmentRows(row_count);
+  let first_row = 0;
+  const row_number_segments = segment_rows.map((rows) => {
+    const min_id = first_row + FIRST_DATA_ID;
+    first_row += rows;
+    return fill_template(template.ROW_NUMBER_SEGMENT, {
+      ROW_COUNT: rows,
+      MIN_ID: min_id,
+      MAX_ID: min_id + rows - 1,
+    });
+  });
   column_xml.push(
     fill_template(template.TABLE_ROW_NUMBER, {
       TABLE: escape_xml(name),
       ROW_COUNT: row_count,
       ROW_NUMBER: row_number,
       MAX_ID: row_count + FIRST_DATA_ID - 1,
+      SEGMENT_COUNT: segment_rows.length,
+      SEGMENTS: row_number_segments.join(""),
     }),
   );
 
@@ -661,7 +726,14 @@ function dimension_group(context: ModelContext, table_index: number): ModelBacku
   data_files.push(...hierarchies.files);
   const store = fill_template(template.TABLE_STORE, {
     TABLE: escape_xml(name),
-    ROW_COUNT: row_count,
+    SEGMENT_MAP:
+      segment_rows.length === 1
+        ? fill_template(template.SEGMENT_MAP_ONE, { ROW_COUNT: row_count })
+        : fill_template(template.SEGMENT_MAP_EQUAL, {
+            ROW_COUNT: row_count,
+            SEGMENT_COUNT: segment_rows.length,
+            SEGMENT_ROWS: SEGMENT_ROWS,
+          }),
     COLUMNS: column_xml.join(""),
     RELATIONSHIPS: relationship_xml.join(""),
     USER_HIERARCHIES: hierarchies.tableXml,
@@ -687,6 +759,10 @@ function dimension_group(context: ModelContext, table_index: number): ModelBacku
       ATTRIBUTE_TYPE: index === date_column ? "Date" : "Regular",
       ...key_fields(table, column, column.role === "key" ? "Error" : "Preserve"),
       NAME_NULL_PROCESSING: column.column.expression === undefined ? "ZeroOrBlank" : "Automatic",
+      INFERRED_TYPE:
+        column.column.expression === undefined
+          ? ""
+          : `<ddl200:InferredDatatype>${column.storage.dataType}</ddl200:InferredDatatype>`,
     });
   });
   const attribute_relationships = columns.map((column) =>
@@ -1200,11 +1276,13 @@ function model_backup(model: Model): ModelBackup {
     table.columns.map((column, column_index) => ({
       column,
       storage: TYPE_STORAGE[column.type],
-      encoded: hashEncode(
-        column.type === "boolean"
-          ? column.values.map((value) => (value === null ? null : Boolean(value)))
-          : column.values,
-      ),
+      encoded:
+        column.encoded ??
+        hashEncode(
+          column.type === "boolean"
+            ? column.values.map((value) => (value === null ? null : Boolean(value)))
+            : column.values,
+        ),
       role: column_roles(model, table_index, column_index),
     })),
   );

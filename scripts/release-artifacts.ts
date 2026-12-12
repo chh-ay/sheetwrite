@@ -416,6 +416,7 @@ export const REQUIRED_PACKAGE_FILES: Readonly<Record<string, readonly string[]>>
     "dist/index.js",
     "dist/worker.d.ts",
     "dist/worker.js",
+    "dist/styles.css",
     "styles.css",
     "styles/grid.css",
     "styles/icons.svg",

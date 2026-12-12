@@ -413,6 +413,19 @@ struct SafetyWalk<'a> {
 }
 
 impl SafetyWalk<'_> {
+    /// Walks the formula of defined name `id` the first time the walk meets
+    /// it; returns true once the formula is refused.
+    fn name_refused(&mut self, id: NameId, depth: usize) -> bool {
+        if self.named.contains(&id) {
+            return false;
+        }
+        self.named.push(id);
+        let names = self.store.name_scope(self.sheet);
+        let read = names.read(id);
+        read.formula()
+            .is_some_and(|expression| self.visit(expression, depth + 1))
+    }
+
     /// Walks `ast`; returns true once the formula is refused.
     fn visit(&mut self, ast: &Ast, depth: usize) -> bool {
         if depth > PREVIEW_NESTING || self.scope.charge_work(1).is_err() {
@@ -423,16 +436,8 @@ impl SafetyWalk<'_> {
             return self.refuse(FormulaPreviewStatus::UnsafeFunction);
         }
         if let Ast::DefinedName(id, _) = ast {
-            if !self.named.contains(id) {
-                self.named.push(*id);
-                let names = self.store.name_scope(self.sheet);
-                let read = names.read(*id);
-                let refused = read
-                    .formula()
-                    .is_some_and(|expression| self.visit(expression, depth + 1));
-                if refused {
-                    return true;
-                }
+            if self.name_refused(*id, depth) {
+                return true;
             }
         }
         if let Ast::UnknownFunc(call) = ast {

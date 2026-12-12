@@ -51,9 +51,10 @@ export function pivotInsertForm(grid: Grid, group: string): PivotInsertForm {
   });
   data.append(h("label", null, "Table/Range", field));
 
-  const has_tables = grid.store
-    .getWorkbook()
-    .sheets.some((sheet) => (sheet.tables?.length ?? 0) > 0);
+  const workbook = grid.store.getWorkbook();
+  const has_tables =
+    workbook.sheets.some((sheet) => (sheet.tables?.length ?? 0) > 0) ||
+    (workbook.dataModel?.storedTables?.length ?? 0) > 0;
   const model_choice = choice_row(data, "Use this workbook's Data Model", radio(group, false));
   model_choice.disabled = !has_tables;
 

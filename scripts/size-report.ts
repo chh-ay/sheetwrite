@@ -1,10 +1,11 @@
 import { createHash } from "node:crypto";
 import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { basename, dirname, join, relative, resolve, sep } from "node:path";
+import { basename, join, relative, resolve, sep } from "node:path";
 import { brotliCompressSync, constants, gzipSync } from "node:zlib";
 
 import { optionValue } from "../bench/src/cli-options.js";
+import { inlineCssImports } from "./flatten-styles.js";
 import { readReleaseManifestDigest } from "./release-artifacts.js";
 import { readJson } from "./script-io.js";
 import {
@@ -361,7 +362,7 @@ async function core_stylesheets(): Promise<{ name: string; owner: string; bytes:
     parts.map(async (part) => ({
       name: `styles.${metric_segment(part)}`,
       owner: `@sheetwrite/core/styles/${part}.css`,
-      bytes: Buffer.from(await inline_css_imports(join(core, "styles", `${part}.css`))),
+      bytes: Buffer.from(await inlineCssImports(join(core, "styles", `${part}.css`))),
     })),
   );
   return [
@@ -382,19 +383,6 @@ async function core_stylesheets(): Promise<{ name: string; owner: string; bytes:
       bytes: await readFile(join(core, "shell.css")),
     },
   ];
-}
-
-/** A stylesheet with its relative `@import`s inlined, as a bundler serves it. */
-async function inline_css_imports(path: string): Promise<string> {
-  const css = await readFile(path, "utf8");
-  const imports = [...css.matchAll(/@import "(\.\/[a-z/-]+\.css)";/g)];
-  const inlined = await Promise.all(
-    imports.map((match) => inline_css_imports(join(dirname(path), match[1] ?? ""))),
-  );
-  return imports.reduce(
-    (result, match, index) => result.replace(match[0], inlined[index] ?? ""),
-    css,
-  );
 }
 
 /**

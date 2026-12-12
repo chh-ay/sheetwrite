@@ -466,13 +466,14 @@ const model_formulas: RibbonMenuSpec = {
       description: "Hierarchies: columns of a table in levels, such as Year, Quarter, Month",
     },
   ],
-  available: (grid) => pivotsInstalled() && workbook_table_count(grid) > 0,
+  available: (grid) => pivotsInstalled() && model_table_count(grid) > 0,
 };
 
-/** The data model needs workbook tables: one to manage, two to relate. */
-function workbook_table_count(grid: Grid): number {
-  let count = 0;
-  for (const sheet of grid.store.getWorkbook().sheets) count += sheet.tables?.length ?? 0;
+/** The data model needs tables, workbook or stored: one to manage, two to relate. */
+function model_table_count(grid: Grid): number {
+  const workbook = grid.store.getWorkbook();
+  let count = workbook.dataModel?.storedTables?.length ?? 0;
+  for (const sheet of workbook.sheets) count += sheet.tables?.length ?? 0;
   return count;
 }
 
@@ -1174,11 +1175,11 @@ const RIBBON_TABS: readonly RibbonTabSpec[] = [
             // glyph, so the label is short and the tooltip keeps Excel's name.
             ...button("Data Model", "dataModel", open_data_model, "view", { large: true }),
             description: "Manage Data Model",
-            available: (grid) => pivotsInstalled() && workbook_table_count(grid) > 0,
+            available: (grid) => pivotsInstalled() && model_table_count(grid) > 0,
           },
           {
             ...button("Relationships", "relationships", open_data_model, "view", { large: true }),
-            available: (grid) => pivotsInstalled() && workbook_table_count(grid) > 1,
+            available: (grid) => pivotsInstalled() && model_table_count(grid) > 1,
           },
           model_formulas,
         ],
