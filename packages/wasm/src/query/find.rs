@@ -58,9 +58,8 @@ impl CellStore {
                     store: self,
                     index: base + row,
                 };
-                if find.cell_matches(cell, &mut cache) {
-                    pairs.push((row as u32, col_u));
-                }
+                let matched = find.cell_matches(cell, &mut cache);
+                pairs.extend(matched.then_some((row as u32, col_u)));
             }
         }
 

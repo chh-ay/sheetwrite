@@ -106,32 +106,43 @@ impl ComponentWalk<'_> {
     fn walk(&mut self, root: DependencyNode, output: &mut CircularComponents) {
         self.enter(root);
         while let Some(frame) = self.stack.last_mut() {
-            if let Some(dependency) = frame.edges.next_dependency(self.index, &self.formulas) {
-                if dependency == frame.edges.node {
-                    frame.reads_itself = true;
-                    continue;
-                }
-                match self.state(dependency) {
-                    Some(ComponentState::Open(index)) => {
-                        if let Some(frame) = self.stack.last_mut() {
-                            frame.low_link = frame.low_link.min(index);
-                        }
-                    }
-                    Some(ComponentState::Closed) => {}
-                    Some(ComponentState::Unvisited) | None => self.enter(dependency),
-                }
+            let Some(dependency) = frame.edges.next_dependency(self.index, &self.formulas) else {
+                self.finish_frame(output);
+                continue;
+            };
+            if dependency == frame.edges.node {
+                frame.reads_itself = true;
                 continue;
             }
+            self.visit(dependency);
+        }
+    }
 
-            let Some(frame) = self.stack.pop() else {
-                break;
-            };
-            if let Some(parent) = self.stack.last_mut() {
-                parent.low_link = parent.low_link.min(frame.low_link);
+    /// Takes `dependency` of the top frame: an open one lowers the frame's
+    /// low link, and an unvisited one is walked next.
+    fn visit(&mut self, dependency: DependencyNode) {
+        match self.state(dependency) {
+            Some(ComponentState::Open(index)) => {
+                if let Some(frame) = self.stack.last_mut() {
+                    frame.low_link = frame.low_link.min(index);
+                }
             }
-            if frame.low_link == frame.index {
-                self.close_component(&frame, output);
-            }
+            Some(ComponentState::Closed) => {}
+            Some(ComponentState::Unvisited) | None => self.enter(dependency),
+        }
+    }
+
+    /// Pops the top frame, whose dependencies are all walked, into its parent,
+    /// and closes its component when it is the component's root.
+    fn finish_frame(&mut self, output: &mut CircularComponents) {
+        let Some(frame) = self.stack.pop() else {
+            return;
+        };
+        if let Some(parent) = self.stack.last_mut() {
+            parent.low_link = parent.low_link.min(frame.low_link);
+        }
+        if frame.low_link == frame.index {
+            self.close_component(&frame, output);
         }
     }
 
