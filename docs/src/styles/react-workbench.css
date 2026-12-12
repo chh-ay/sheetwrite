@@ -645,6 +645,11 @@
     flex: 1 1 100%;
   }
 
+  /* The thread choice takes the row under its label, so no segment's label wraps. */
+  .sw-rwb-toolgroup--runtime .sw-demo-render-mode {
+    display: grid;
+  }
+
   .sw-rwb-tools__shelf {
     position: static;
     max-height: none;

@@ -725,6 +725,18 @@
     padding: var(--sw-space-1);
   }
 
+  /* Three scenario names do not fit one row of the narrowest phones without
+     wrapping, so there each takes a row, and the list scrolls with the page. */
+  @media (max-width: 22.5rem) {
+    .sw-vw-scenarios {
+      position: static;
+    }
+
+    .sw-vw-scenarios > .sheetwrite-segmented {
+      grid-auto-flow: row;
+    }
+  }
+
   .sw-vw-stagewrap {
     height: auto;
     min-height: 24rem;
