@@ -201,7 +201,7 @@ export function alignment_checks({ scope, slack_px, max_stray_indent_px, max_inl
         members.some(
           (member) =>
             Math.min(member.layout.bottom, item.layout.bottom) -
-            Math.max(member.layout.top, item.layout.top) >
+              Math.max(member.layout.top, item.layout.top) >
             0,
         ),
       );
