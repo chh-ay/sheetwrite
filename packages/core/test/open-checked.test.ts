@@ -5,9 +5,9 @@
 
 import { afterEach, beforeAll, beforeEach, expect, it } from "bun:test";
 
-import { type CheckedSnapshot, checkBuiltWorkbookSnapshot } from "../src/document-protocol.js";
 import { createGrid, initSheetwrite } from "../src/grid.js";
 import { createGridFromSnapshot } from "../src/persistence.js";
+import { type CheckedSnapshot, checkBuiltWorkbookSnapshot } from "../src/snapshot-check.js";
 import { SheetwriteStore } from "../src/store.js";
 import { installCanvasTestStubs } from "../src/testing.js";
 import type { Grid, WorkbookSnapshot, XlsxWorkbookBackend } from "../src/types.js";

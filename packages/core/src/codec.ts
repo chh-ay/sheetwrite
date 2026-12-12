@@ -59,10 +59,6 @@ export {
 export { predicateFormula } from "./conditional-formulas.js";
 export { dateToSerial, serialToDate } from "./date-serial.js";
 export {
-  type BuiltSnapshotCheck,
-  checkBuiltWorkbookSnapshot,
-  type CheckedSnapshot,
-  claimStoreBuiltSnapshot,
   DEFAULT_MAX_CHANGE,
   DEFAULT_MAX_ITERATIONS,
   MAX_ITERATIONS,
@@ -88,6 +84,12 @@ export {
   pivotValueNumberFormat,
 } from "./pivot-calculations.js";
 export { validateSheetName } from "./sheet-name.js";
+export {
+  type BuiltSnapshotCheck,
+  checkBuiltWorkbookSnapshot,
+  type CheckedSnapshot,
+  claimStoreBuiltSnapshot,
+} from "./snapshot-check.js";
 export { isDynamicDateFilter } from "./store/autofilter.js";
 export { MAX_VALIDATION_RULES } from "./store/ranges.js";
 export {

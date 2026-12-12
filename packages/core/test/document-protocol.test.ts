@@ -3,7 +3,6 @@ import { beforeAll, describe, expect, it } from "bun:test";
 import { deflateSync } from "fflate";
 
 import {
-  CheckedSnapshot,
   DEFAULT_SNAPSHOT_RESOURCE_LIMITS,
   DEFAULT_TRANSACTION_RESOURCE_LIMITS,
   type DocumentValidationError,
@@ -24,6 +23,7 @@ import {
   encodeRestoreBlock,
   MAX_RESTORE_BLOCK_DECODED_BYTES,
 } from "../src/restore-block.js";
+import { CheckedSnapshot } from "../src/snapshot-check.js";
 import { SheetwriteStore } from "../src/store.js";
 import type { DataValidationCondition, DocumentOp, WorkbookSnapshot } from "../src/types.js";
 import { makeWorkbook } from "./fixtures.js";

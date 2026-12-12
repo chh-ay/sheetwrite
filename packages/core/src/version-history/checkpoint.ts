@@ -1,9 +1,6 @@
-import {
-  type CheckedSnapshot,
-  checkedSnapshot,
-  validateWorkbookSnapshot,
-} from "../document-protocol.js";
+import { validateWorkbookSnapshot } from "../document-protocol.js";
 import { errorMessage } from "../error-text.js";
+import { type CheckedSnapshot, checkedSnapshot } from "../snapshot-check.js";
 import type { SheetSnapshot, SnapshotCell, WorkbookSnapshot } from "../types/document.js";
 import {
   decodeRecord,

@@ -1,7 +1,5 @@
 import { dashboardFields } from "../dashboard.js";
 import {
-  claimOpenedSnapshot,
-  isCheckedSnapshot,
   recheckSnapshotResources,
   SnapshotValidationError,
   type SnapshotValidationOptions,
@@ -10,6 +8,7 @@ import {
 } from "../document-protocol.js";
 import { cloneJsonValue } from "../plain-data.js";
 import { RangeSourceProjection } from "../reference.js";
+import { claimOpenedSnapshot, isCheckedSnapshot } from "../snapshot-check.js";
 import type { CellStyle, CellValue } from "../types/cell.js";
 import type { SheetId } from "../types/coordinates.js";
 import type {

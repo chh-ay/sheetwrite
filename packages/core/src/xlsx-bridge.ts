@@ -1,11 +1,11 @@
 import { resolveChartView } from "./charts-live.js";
 import { isDashboard } from "./dashboard.js";
-import { admitOpenedSnapshot, markStoreBuiltSnapshot } from "./document-protocol.js";
 import { loadEngineFamilies } from "./engine.js";
 import { errorMessage } from "./error-text.js";
 import { normalizeSheetwriteError, SheetwriteError } from "./errors.js";
 import { readableBytes } from "./export-stream.js";
 import { withSheetViews } from "./saved-sheet-views.js";
+import { admitOpenedSnapshot, markStoreBuiltSnapshot } from "./snapshot-check.js";
 import { SheetwriteStore } from "./store.js";
 import { autoFilterBody, filterScopes } from "./store/autofilter.js";
 import type { StoreDataEngine } from "./store/data-engine.js";

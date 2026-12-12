@@ -1,7 +1,7 @@
 // XLSX backend contracts shared by core's XLSX bridge and the XLSX add-on.
 // No runtime values live here.
 
-import type { CheckedSnapshot } from "../document-protocol.js";
+import type { CheckedSnapshot } from "../snapshot-check.js";
 import type { CellScalar } from "./cell.js";
 import type { ChartView } from "./chart.js";
 import type { SheetId } from "./coordinates.js";
