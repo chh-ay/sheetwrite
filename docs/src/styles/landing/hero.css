@@ -840,7 +840,8 @@
   .ha-acts button {
     display: flex;
     gap: var(--sw-space-3);
-    align-items: baseline;
+    align-items: center;
+    min-height: var(--sw-target-coarse);
   }
 
   .ha-acts button::before {
