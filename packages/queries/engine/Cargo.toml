@@ -1,6 +1,6 @@
 [package]
 name = "sheetwrite-queries"
-version = "0.7.4"
+version = "0.8.0"
 edition = "2021"
 license = "MIT"
 description = "Optional columnar query steps with typed buffers and no source fetching."
