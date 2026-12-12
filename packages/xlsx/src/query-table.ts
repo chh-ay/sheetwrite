@@ -27,11 +27,17 @@ const utf8 = new TextEncoder();
  * Binding of one output table to its connection, for the writer's table part:
  * a new queryTable part for a saved query's connection, or a queryTable part
  * kept from the imported file with its `name` and the `queryTableField` id of
- * each column.
+ * each column. A table the data model loads is filled from the model: its
+ * connection is the model's, and `sourceDataName` names the query's own
+ * connection, as Excel writes a query loaded to a table and to the model.
  */
 export type QueryTableBinding =
-  | { readonly connectionId: number }
+  | { readonly connectionId: number; readonly sourceDataName?: string }
   | { readonly part: Uint8Array; readonly name: string; readonly fieldIds: readonly number[] };
+
+/** [MS-XLSX] 2.2.4.6: the `x15:queryTable` extension of `<queryTable>`. */
+const QUERY_TABLE_EXTENSION = "{883FBD77-0823-4a55-B5E3-86C4891E6966}";
+const X15_NS = "http://schemas.microsoft.com/office/spreadsheetml/2010/11/main";
 
 /** A table's queryTable part: its XML, its `name` and the `queryTableFieldId` of each column. */
 export interface QueryTablePart {
@@ -64,10 +70,17 @@ export function queryTablePart(
     )
     .join("");
   const name = `ExternalData_${number}`;
+  // Excel refreshes a table the model fills in the foreground, after the model.
+  const source = binding.sourceDataName;
+  const model_filled = source === undefined ? "" : ' backgroundRefresh="0"';
+  const extension =
+    source === undefined
+      ? ""
+      : `<extLst><ext uri="${QUERY_TABLE_EXTENSION}" xmlns:x15="${X15_NS}"><x15:queryTable sourceDataName="${escapeXml(source)}"/></ext></extLst>`;
 
   return {
     xml: utf8.encode(
-      `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><queryTable xmlns="${MAIN_NS}" name="${name}" connectionId="${binding.connectionId}" autoFormatId="16" applyNumberFormats="0" applyBorderFormats="0" applyFontFormats="0" applyPatternFormats="0" applyAlignmentFormats="0" applyWidthHeightFormats="0"><queryTableRefresh nextId="${table.columns.length + 1}"><queryTableFields count="${table.columns.length}">${fields}</queryTableFields></queryTableRefresh></queryTable>`,
+      `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><queryTable xmlns="${MAIN_NS}" name="${name}"${model_filled} connectionId="${binding.connectionId}" autoFormatId="16" applyNumberFormats="0" applyBorderFormats="0" applyFontFormats="0" applyPatternFormats="0" applyAlignmentFormats="0" applyWidthHeightFormats="0"><queryTableRefresh nextId="${table.columns.length + 1}"><queryTableFields count="${table.columns.length}">${fields}</queryTableFields></queryTableRefresh>${extension}</queryTable>`,
     ),
     name,
     fieldIds: table.columns.map((_column, index) => index + 1),

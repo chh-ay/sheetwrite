@@ -6,6 +6,8 @@ import {
   initSheetwrite,
   SheetwriteStore,
   type PivotDefinition,
+  type PowerQueryCodec,
+  type SavedQuery,
   type SnapshotCell,
   type TableRelationship,
   toXlsxWorkbook,
@@ -17,6 +19,7 @@ import { unzipSync } from "fflate";
 import { sheetwriteWorkbookBackend, xlsxAddon } from "../src/index.js";
 import { readBackupFile } from "../src/model/backup-read.js";
 import { writeModelBackup } from "../src/model/container.js";
+import { cryptKeyBytes, decryptDataSourceText } from "../src/model/data-source-cipher.js";
 import { packageProblems } from "./raw-opc.js";
 import {
   book,
@@ -930,4 +933,91 @@ it("writes a hierarchy as Excel's model keeps one, and reads it back from it", a
   expect(warnings.map((warning) => warning.message).join("\n")).toContain(
     "hierarchy Customers[Geo$] has a name the model cannot store",
   );
+});
+
+it("loads the table a saved query fills into the model through the query, as Excel does, and again after a reopen", async () => {
+  // Excel 16.0.20625 loads a query "to a table and to the Data Model" through a data source
+  // that names the query's connection, its connection string encrypted with the model's key;
+  // the worksheet table is filled from the model.
+  const orders_query: SavedQuery = {
+    id: "orders-query",
+    name: "Orders",
+    source: {
+      kind: "host",
+      sourceId: "orders",
+      columns: [
+        { id: "customer", name: "Customer", type: "number" },
+        { id: "amount", name: "Amount", type: "number" },
+      ],
+    },
+    steps: [],
+    output: { table: "orders", tableName: "Orders", anchor: { sheet: "data", row: 0, col: 0 } },
+  };
+  const section = "section Section1;\n\nshared Orders = #table({}, {});\n";
+  const codec: PowerQueryCodec = {
+    encode: (queries) => ({ section, members: queries.map((query) => query.name), losses: [] }),
+    decode: () => ({ queries: [], unsupported: [] }),
+  };
+  const snapshot = authored({ relationships: [orders_to_customers] });
+  const queried = { ...snapshot, workbook: { ...snapshot.workbook, queries: [orders_query] } };
+  const { warnings, onWarning: on_warning } = collectWarnings();
+  const saved = await sheetwriteWorkbookBackend.toXlsxWorkbook(queried, {
+    onWarning: on_warning,
+    powerQuery: codec,
+  });
+
+  expect(warnings).toEqual([]);
+  expect(packageProblems(saved)).toEqual([]);
+  const data_source_of = (bytes: Uint8Array): { id: string; text: string | undefined } => {
+    const item_data = unzipSync(bytes)["xl/model/item.data"];
+    if (!item_data) throw new Error("the export wrote no data model");
+    const key_file = readBackupFile(item_data, (path) => path.endsWith("CryptKey.bin"), 1 << 20);
+    const key = key_file && cryptKeyBytes(key_file);
+    if (!key) throw new Error("the model has no key");
+    const definition = new TextDecoder().decode(
+      readBackupFile(item_data, (path) => path.endsWith(".ds.xml"), 1 << 20),
+    );
+    const encrypted = /<ConnectionString>([^<]*)<\/ConnectionString>/u.exec(definition)?.[1];
+    return {
+      id: /<ID>([^<]*)<\/ID>/u.exec(definition)?.[1] ?? "",
+      text: encrypted === undefined ? undefined : decryptDataSourceText(encrypted, key),
+    };
+  };
+  for (const bytes of [
+    saved,
+    // Reopened and written again, the queries' and the model's connections are written anew.
+    await sheetwriteWorkbookBackend.toXlsxWorkbook(
+      await sheetwriteWorkbookBackend.fromXlsxWorkbook(saved, { powerQuery: codec }),
+      { onWarning: on_warning, powerQuery: codec },
+    ),
+  ]) {
+    const data_source = data_source_of(bytes);
+    expect(data_source.text).toBe(
+      "Provider=Microsoft.Mashup.OleDb.1;Data Source=$Workbook$;Location=Orders;Extended Properties=",
+    );
+    const connections = partText(bytes, "xl/connections.xml");
+    expect(connections).toContain(
+      `name="Query - Orders" description="Connection to the &apos;Orders&apos; query in the workbook." type="100" refreshedVersion="8" minRefreshableVersion="5"><extLst><ext uri="{DE250136-89BD-433C-8126-D09CA5730AF9}" xmlns:x15="http://schemas.microsoft.com/office/spreadsheetml/2010/11/main"><x15:connection id="${data_source.id}"/>`,
+    );
+    // Customers stays a worksheet table of the model; Orders is the query's.
+    expect(partText(bytes, "xl/workbook.xml")).toContain(
+      '<x15:modelTable id="Orders" name="Orders" connection="Query - Orders"/>',
+    );
+    expect(connections).toContain('name="WorksheetConnection_Customers"');
+    // The worksheet table is filled from the model table.
+    const model_connection =
+      /<connection id="(\d+)"[^>]*name="ModelConnection_Orders"[^>]*><dbPr connection="Data Model Connection" command="Orders" commandType="3"\/>/u.exec(
+        connections,
+      )?.[1];
+    expect(model_connection).toBeDefined();
+    const query_table = Object.entries(unzipSync(bytes)).find(([name]) =>
+      name.startsWith("xl/queryTables/"),
+    )?.[1];
+    expect(new TextDecoder().decode(query_table)).toMatch(
+      new RegExp(
+        `connectionId="${model_connection}"[\\s\\S]*<x15:queryTable sourceDataName="Query - Orders"/>`,
+        "u",
+      ),
+    );
+  }
 });

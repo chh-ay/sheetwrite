@@ -10,6 +10,7 @@ import { unzipSync, zipSync } from "fflate";
 import { CONTENT_TYPES_NS, MAIN_NS, PACKAGE_RELATIONSHIPS_NS, RELATIONSHIPS_NS } from "./format.js";
 import { type OpcPackage, relationshipTypeMatches } from "./opc.js";
 import { retainedPartBytes } from "./preservation.js";
+import { type QueryConnection, queryConnectionXml } from "./query-connection.js";
 import { queriesDigest, queryWarning, textDigest } from "./query-digest.js";
 import type { QueryTableBinding } from "./query-table.js";
 import type { XlsxCodecContext } from "./resources.js";
@@ -39,10 +40,6 @@ const CONNECTIONS_CONTENT =
 const XML_CONTENT = "application/xml";
 const RELATIONSHIPS_CONTENT = "application/vnd.openxmlformats-package.relationships+xml";
 
-/** The connection string Excel writes for a workbook query, followed by the query name. */
-const MASHUP_PROVIDER = "Provider=Microsoft.Mashup.OleDb.1;Data Source=$Workbook$;Location=";
-/** ECMA-376 `ST_ConnectionType`: 5 is an OLE DB data source. */
-const OLE_DB_CONNECTION = 5;
 /** Metadata entry that records which Section1.m text Sheetwrite wrote with the hidden workbook metadata. */
 const SECTION_DIGEST_ENTRY = "SheetwriteSectionDigest";
 
@@ -404,6 +401,8 @@ interface TableFill {
 interface MemberEntry {
   readonly member: string;
   readonly fill?: TableFill;
+  /** Whether the data model loads the table the query fills. */
+  readonly inModel: boolean;
 }
 
 function table_fill(table: WorkbookTable): TableFill {
@@ -429,8 +428,13 @@ function metadata_entry(type: string, value: string): string {
  * The entries Excel writes for a query loaded to a table, as type and value: `FillObjectType`
  * Table and `FillTarget` bind the worksheet's query table to the query, and the column names,
  * their identities and the row count describe the result the table holds.
+ * `FillToDataModelEnabled` says whether the data model loads the table too.
  */
-function table_fill_values(member: string, fill: TableFill): [type: string, value: string][] {
+function table_fill_values(
+  member: string,
+  fill: TableFill,
+  in_model: boolean,
+): [type: string, value: string][] {
   const identities = fill.columns.map(
     (column, index) => `Section1/${member}/AutoRemovedColumns1.{${column},${index}}`,
   );
@@ -447,7 +451,7 @@ function table_fill_values(member: string, fill: TableFill): [type: string, valu
   return [
     ["FillEnabled", "l1"],
     ["FillObjectType", "sTable"],
-    ["FillToDataModelEnabled", "l0"],
+    ["FillToDataModelEnabled", in_model ? "l1" : "l0"],
     ["QueryID", `s${stable_guid(member)}`],
     ["BufferNextRefresh", "l1"],
     ["ResultType", "sTable"],
@@ -465,9 +469,11 @@ function table_fill_values(member: string, fill: TableFill): [type: string, valu
 
 /** The metadata item of each query, in the order and shape Excel writes. */
 function metadata_xml(members: readonly MemberEntry[], digest: string): string {
-  const items = members.map(({ member, fill }) => {
+  const items = members.map(({ member, fill, inModel: in_model }) => {
     const fill_entries = fill
-      ? table_fill_values(member, fill).map(([type, value]) => metadata_entry(type, value))
+      ? table_fill_values(member, fill, in_model).map(([type, value]) =>
+          metadata_entry(type, value),
+        )
       : [
           metadata_entry("FillEnabled", "l0"),
           metadata_entry("FillObjectType", "sConnectionOnly"),
@@ -479,7 +485,7 @@ function metadata_xml(members: readonly MemberEntry[], digest: string): string {
       metadata_entry("IsPrivate", "l0"),
       metadata_entry("LoadToReportDisabled", "l0"),
       ...fill_entries,
-      metadata_entry("AddedToDataModel", "l0"),
+      metadata_entry("AddedToDataModel", in_model ? "l1" : "l0"),
     ];
     return `<Item><ItemLocation><ItemType>Formula</ItemType><ItemPath>${escapeXml(`Section1/${member}`)}</ItemPath></ItemLocation><StableEntries>${entries.join("")}</StableEntries></Item>`;
   });
@@ -532,6 +538,8 @@ interface PowerQueryParts {
   /** Retained parts written with these bytes instead of their own. */
   readonly replaced: ReadonlyMap<string, Uint8Array>;
   readonly tables: ReadonlyMap<string, QueryTableBinding>;
+  /** The queries that fill tables, when the data model writes their connections. */
+  readonly queryConnections?: readonly QueryConnection[];
 }
 
 /** The table each query fills, by its member name in the section. */
@@ -552,11 +560,15 @@ function query_fills(
 /**
  * Parts to write for the saved queries, or undefined when retained parts are
  * still valid, there are no queries, or no codec is given. Differences
- * between M and the engine are reported as warnings.
+ * between M and the engine are reported as warnings. With `model_tables`,
+ * the data model writes `connections.xml`: the queries that fill tables are
+ * listed for it instead, and those whose table the model loads say so in
+ * their metadata.
  */
 function prepare_power_query(
   snapshot: WorkbookSnapshot,
   context: XlsxCodecContext,
+  model_tables: ReadonlySet<string> | undefined,
 ): PowerQueryParts | undefined {
   const queries = snapshot.workbook.queries ?? [];
   const source = snapshot.workbook.xlsxSource;
@@ -576,11 +588,29 @@ function prepare_power_query(
     )?.target;
     const item = mashup === undefined ? undefined : retainedPartBytes(source, mashup);
     const patched = item && filled_mashup_item(item, query_fills(snapshot, queries, members));
+    const replaced = new Map(mashup !== undefined && patched ? [[mashup, patched]] : []);
+    // When the data model writes connections.xml, it writes these queries' connections again.
+    if (model_tables) {
+      return {
+        workbookRelationships: [],
+        contentTypeOverrides: [],
+        parts: [],
+        replaced,
+        tables: new Map(),
+        queryConnections: queries.flatMap((query, index) => {
+          const member = members[index];
+          const table = query.output?.table;
+          return member !== undefined && table
+            ? [{ member, table, inModel: model_tables.has(table) }]
+            : [];
+        }),
+      };
+    }
     return {
       workbookRelationships: [],
       contentTypeOverrides: [],
       parts: [],
-      replaced: new Map(mashup !== undefined && patched ? [[mashup, patched]] : []),
+      replaced,
       tables: retained_bindings(source, retained.target, queries, members),
     };
   }
@@ -612,7 +642,8 @@ function prepare_power_query(
   const members: MemberEntry[] = queries.map((query, index) => {
     const member = exported.members[index] ?? query.name;
     const fill = fills.get(member);
-    return fill ? { member, fill } : { member };
+    const in_model = fill !== undefined && model_tables?.has(query.output?.table ?? "") === true;
+    return fill ? { member, fill, inModel: in_model } : { member, inModel: false };
   });
 
   const item_part = `customXml/item${number}.xml`;
@@ -637,6 +668,21 @@ function prepare_power_query(
     (graph) => graph.queries === undefined && relationshipTypeMatches(graph.type, "connections"),
   );
   const bound = members.filter((member) => member.fill !== undefined);
+  if (model_tables) {
+    const query_connections = queries.flatMap((query, index) => {
+      const entry = members[index];
+      const table = query.output?.table;
+      return entry?.fill && table ? [{ member: entry.member, table, inModel: entry.inModel }] : [];
+    });
+    return {
+      workbookRelationships: relationships,
+      contentTypeOverrides: overrides,
+      parts,
+      replaced: new Map(),
+      tables,
+      queryConnections: query_connections,
+    };
+  }
   if (retained_connections) {
     if (bound.length > 0) {
       queryWarning(
@@ -650,7 +696,7 @@ function prepare_power_query(
       const table = queries.find((_query, position) => members[position] === member)?.output?.table;
       if (table) tables.set(table, { connectionId: id });
 
-      return `<connection id="${id}" keepAlive="1" name="${escapeXml(`Query - ${member.member}`)}" description="${escapeXml(`Connection to the '${member.member}' query in the workbook.`)}" type="${OLE_DB_CONNECTION}" refreshedVersion="8" background="1" saveData="1"><dbPr connection="${escapeXml(`${MASHUP_PROVIDER}${member.member};Extended Properties=""`)}" command="${escapeXml(`SELECT * FROM [${member.member}]`)}"/></connection>`;
+      return queryConnectionXml(id, member.member);
     });
     parts.push({
       name: "xl/connections.xml",
@@ -745,7 +791,7 @@ function filled_metadata_xml(
     const present = new Set(
       [...body.matchAll(/<Entry\b[^>]*\bType="([^"]*)"/gu)].map((match) => match[1]),
     );
-    const missing = table_fill_values(member, fill)
+    const missing = table_fill_values(member, fill, false)
       .filter(([type]) => !present.has(type))
       .map(([type, value]) => metadata_entry(type, value))
       .join("");
@@ -823,8 +869,10 @@ export function withPowerQuery(
   preserved: WorkbookWriteHook | undefined,
   snapshot: WorkbookSnapshot,
   context: XlsxCodecContext,
+  /** The model's tables that saved queries fill, when the data model writes `connections.xml`. */
+  modelTables: ReadonlySet<string> | undefined,
 ): WorkbookWriteHook | undefined {
-  const query = prepare_power_query(snapshot, context);
+  const query = prepare_power_query(snapshot, context, modelTables);
   if (!query) return preserved;
 
   const workbook_xml = preserved?.workbookXml;
@@ -851,5 +899,6 @@ export function withPowerQuery(
     },
     // A queryTable part kept from the file is written unchanged before a new one.
     queryTable: (table) => preserved?.queryTable?.(table) ?? query.tables.get(table.id),
+    ...(query.queryConnections ? { queryConnections: query.queryConnections } : {}),
   };
 }
