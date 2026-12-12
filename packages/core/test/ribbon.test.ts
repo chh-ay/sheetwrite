@@ -735,6 +735,42 @@ it("offers Excel's cell dialogs in the Cells menus", async () => {
   expect(offered).toEqual([true, true, true]);
 });
 
+it("keeps an Escape pressed in a field the focus moved to after a popup opened", () => {
+  const popup_host = document.createElement("div");
+  const trigger = document.createElement("button");
+  const elsewhere = document.createElement("input");
+  document.body.append(popup_host, trigger, elsewhere);
+  const popup = new RibbonPopup(popup_host);
+  try {
+    // A tap opens the popup and leaves the focus where it was, on the trigger here.
+    trigger.focus();
+    popup.open(trigger, document.createElement("div"), {
+      label: "More",
+      role: "menu",
+      focus: false,
+    });
+    const heard: string[] = [];
+    elsewhere.addEventListener("keydown", (event) => heard.push(event.key));
+    const escape = (target: HTMLElement) =>
+      target.dispatchEvent(
+        new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }),
+      );
+
+    // Another grid's formula bar, focused since, keeps its Escape.
+    elsewhere.focus();
+    escape(elsewhere);
+    expect(heard).toEqual(["Escape"]);
+    expect(popup.isOpen(trigger)).toBe(true);
+
+    // From where the popup opened, Escape closes it.
+    trigger.focus();
+    escape(trigger);
+    expect(popup.isOpen(trigger)).toBe(false);
+  } finally {
+    popup.destroy();
+  }
+});
+
 it("shows a failed placement command in its form instead of rejecting", async () => {
   const { grid } = await setup();
   const popup_host = document.createElement("div");
