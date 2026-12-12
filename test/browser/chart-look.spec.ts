@@ -1,4 +1,4 @@
-import type { Browser, Page } from "@playwright/test";
+import type { Browser, Locator, Page } from "@playwright/test";
 
 import type { Grid } from "../../packages/core/src/types.js";
 import type { ChartDefinition } from "../../packages/core/src/types/chart.js";
@@ -27,6 +27,12 @@ const DATA_ROW = 43;
 const NEGATIVE_COLUMN = 4;
 /** The first column of the series with a share on another scale, for combo charts. */
 const COMBO_COLUMN = 8;
+/** The first column of six categories' scores, for radar charts. */
+const RADAR_COLUMN = 13;
+/** The categories of every block but the radar's. */
+const QUARTERS = 4;
+/** The categories of the radar block. */
+const RADAR_CATEGORIES = 6;
 
 const LOOKS = [
   { width: 1_440, height: 900, theme: "light", chartWidth: 470 },
@@ -60,13 +66,24 @@ const COMBO_CHARTS: readonly ChartCase[] = [
   ["combo-stacked-area-column", "area", { grouping: "stacked" }],
   ["combo-custom-right", "column", { legend: "right", axes: { y2Title: "Share" } }],
 ];
-/** Each combo chart's own series types, by series. */
-const COMBO_SERIES: Readonly<
+/** Excel's Radar with Markers and Filled Radar, as Insert › Radar makes them, and a Radar formatted. */
+const RADAR_CHARTS: readonly ChartCase[] = [
+  ["radar-markers", "radar", { legend: "top" }],
+  ["radar-filled", "radar", { legend: "top", radarFilled: true }],
+  [
+    "radar-reverse-labels",
+    "radar",
+    { legend: "right", axes: { x: { reverse: true } }, dataLabels: { value: true } },
+  ],
+];
+/** The series formats of the charts with more than North and South, or with their own, by series. */
+const SERIES_FORMATS: Readonly<
   Record<string, readonly Partial<ChartDefinition["series"][number]>[]>
 > = {
   "combo-column-line-secondary": [{}, {}, { kind: "line", secondaryAxis: true }],
   "combo-stacked-area-column": [{}, {}, { kind: "column" }],
   "combo-custom-right": [{}, { kind: "area" }, { kind: "line", marker: {}, secondaryAxis: true }],
+  "radar-markers": [{ marker: {} }, { marker: {} }],
 };
 
 /** Format Axis › Label Position on charts with negative values. */
@@ -112,12 +129,12 @@ async function open_showcase(browser: Browser, look: Look): Promise<Page> {
 
 /**
  * Two quarters' series, North and South, below the showcase's table, the
- * same series with negative values beside them, and larger ones with a
- * share for combo charts.
+ * same series with negative values beside them, larger ones with a share
+ * for combo charts, and six categories' scores for radar charts.
  */
 async function seed_data(page: Page): Promise<void> {
   await page.evaluate(
-    ({ first, negative, combo }) => {
+    ({ first, negative, combo, radar }) => {
       const grid = window.__sheetwriteSpreadsheetGrid;
       if (grid === undefined) throw new Error("the showcase grid is not mounted");
       const sheet = grid.getActiveSheet();
@@ -152,6 +169,18 @@ async function seed_data(page: Page): Promise<void> {
             ["Q4", 80, 60, 0.25],
           ],
         ],
+        [
+          radar,
+          [
+            ["", "North", "South"],
+            ["Speed", 4, 3],
+            ["Power", 6, 5],
+            ["Range", 5, 7],
+            ["Cost", 8, 6],
+            ["Comfort", 3, 4],
+            ["Safety", 7, 5],
+          ],
+        ],
       ];
       grid.applyTransaction({
         patches: blocks.flatMap(([left, rows]) =>
@@ -165,22 +194,63 @@ async function seed_data(page: Page): Promise<void> {
         ),
       });
     },
-    { first: DATA_ROW, negative: NEGATIVE_COLUMN, combo: COMBO_COLUMN },
+    { first: DATA_ROW, negative: NEGATIVE_COLUMN, combo: COMBO_COLUMN, radar: RADAR_COLUMN },
   );
 }
 
-/** Each chart alone at the top of the sheet, plotting the block from column `left`, shot and removed. */
+/** The id of the host that holds the copy of the chart being shot. */
+const SHOT_HOST = "chart-look-shot";
+
+/**
+ * A copy of `chart` in a host fixed at the top left of the window, above
+ * everything else, so its picture does not depend on where the chart sits on
+ * the page: a change above the grid that moves the chart by part of a pixel
+ * changes the antialiasing of every edge and glyph. The host takes the grid
+ * root's classes and the chart's custom properties, font and colour, so the
+ * copy draws with the same rules and tokens.
+ */
+async function fixed_copy(page: Page, chart: Locator): Promise<Locator> {
+  await chart.evaluate((frame: HTMLElement, id: string) => {
+    document.getElementById(id)?.remove();
+    const host = document.createElement("div");
+    host.id = id;
+    host.className = frame.closest(".sheetwrite")?.className ?? "";
+    const style = getComputedStyle(frame);
+    for (const name of Array.from(style).filter((property) => property.startsWith("--"))) {
+      host.style.setProperty(name, style.getPropertyValue(name));
+    }
+    Object.assign(host.style, {
+      position: "fixed",
+      inset: "0 auto auto 0",
+      zIndex: "2147483647",
+      font: style.font,
+      color: style.color,
+    });
+    const copy = frame.cloneNode(true) as HTMLElement;
+    copy.style.transform = "none";
+    copy.style.position = "static";
+    host.append(copy);
+    document.body.append(host);
+  }, SHOT_HOST);
+  return page.locator(`#${SHOT_HOST} > .sheetwrite-object`);
+}
+
+/**
+ * Each chart alone at the top of the sheet, plotting the block of `rows`
+ * categories from column `left`, shot and removed.
+ */
 async function shoot_charts(
   page: Page,
   cases: readonly ChartCase[],
   left: number,
   look: Look,
+  rows = QUARTERS,
 ): Promise<void> {
   const tag = `${look.width}-${look.theme}`;
   for (const [id, kind, fields] of cases) {
-    const formats = COMBO_SERIES[id] ?? [{}, {}];
+    const formats = SERIES_FORMATS[id] ?? [{}, {}];
     await page.evaluate(
-      ({ id, kind, fields, formats, first, left, width }) => {
+      ({ id, kind, fields, formats, first, left, width, rows }) => {
         const grid = window.__sheetwriteSpreadsheetGrid;
         if (grid === undefined) throw new Error("the showcase grid is not mounted");
         const sheet = grid.getActiveSheet();
@@ -193,8 +263,8 @@ async function shoot_charts(
           const col = left + 1 + index;
           return {
             nameRange: range(first, col, first, col),
-            values: range(first + 1, col, first + 4, col),
-            categories: range(first + 1, left, first + 4, left),
+            values: range(first + 1, col, first + rows, col),
+            categories: range(first + 1, left, first + rows, left),
             ...format,
           };
         });
@@ -207,16 +277,24 @@ async function shoot_charts(
         });
         grid.scrollToCell({ sheet, row: 1, col: 0 });
       },
-      { id, kind, fields, formats, first: DATA_ROW, left, width: look.chartWidth },
+      { id, kind, fields, formats, first: DATA_ROW, left, width: look.chartWidth, rows },
     );
     const chart = page.locator(`.sheetwrite-object[data-chart-id="${id}"]`);
     await expect(chart.locator("svg")).toBeVisible();
     await nextFrames(page);
-    await expect(chart).toHaveScreenshot(`${id}-${tag}.png`, {
+    const shot = await fixed_copy(page, chart);
+    await nextFrames(page);
+    await expect(shot).toHaveScreenshot(`${id}-${tag}.png`, {
       animations: "disabled",
       maxDiffPixelRatio: MAX_DIFF_PIXEL_RATIO,
     });
-    await page.evaluate((id) => window.__sheetwriteSpreadsheetGrid?.removeChart(id), id);
+    await page.evaluate(
+      ({ id, host }) => {
+        document.getElementById(host)?.remove();
+        window.__sheetwriteSpreadsheetGrid?.removeChart(id);
+      },
+      { id, host: SHOT_HOST },
+    );
   }
 }
 
@@ -244,6 +322,13 @@ test.describe("charts look", () => {
       const page = await open_showcase(browser, look);
       await seed_data(page);
       await shoot_charts(page, COMBO_CHARTS, COMBO_COLUMN, look);
+      await page.context().close();
+    });
+
+    test(`radar charts, ${tag}`, async ({ browser }) => {
+      const page = await open_showcase(browser, look);
+      await seed_data(page);
+      await shoot_charts(page, RADAR_CHARTS, RADAR_COLUMN, look, RADAR_CATEGORIES);
       await page.context().close();
     });
   }
