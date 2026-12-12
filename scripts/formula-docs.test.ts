@@ -28,11 +28,11 @@ describe("Excel function coverage", () => {
     const inventory = await loadFormulaContractInventory(ROOT);
     const page = renderExcelCoveragePage(
       inventory,
-      catalog(["SUM", "FORECAST", "REGEXTEST", "CELL", "FORECAST.ETS", "CUBEVALUE"]),
+      catalog(["SUM", "FORECAST", "REGEXTEST", "CELL", "FORECAST.ETS", "EUROCONVERT", "CUBEVALUE"]),
     );
     const rows = page.content.split("\n").filter((line) => line.startsWith("| [`"));
 
-    expect(rows).toHaveLength(6);
+    expect(rows).toHaveLength(7);
     expect(rows.find((row) => row.startsWith("| [`SUM`]"))).toContain("| Supported |");
     const forecast = rows.find((row) => row.startsWith("| [`FORECAST`]"));
     expect(forecast).toContain("| Supported |");
@@ -43,14 +43,17 @@ describe("Excel function coverage", () => {
     const cell = rows.find((row) => row.startsWith("| [`CELL`]"));
     expect(cell).toContain("| Partly supported |");
     expect(cell).toContain("Other info types return #VALUE!");
-    expect(rows.find((row) => row.startsWith("| [`FORECAST.ETS`]"))).toContain(
+    const ets = rows.find((row) => row.startsWith("| [`FORECAST.ETS`]"));
+    expect(ets).toContain("| Partly supported |");
+    expect(ets).toContain("found by testing Excel and verified bit for bit");
+    expect(rows.find((row) => row.startsWith("| [`EUROCONVERT`]"))).toContain(
       "| Not supported | Not registered.",
     );
     expect(rows.find((row) => row.startsWith("| [`CUBEVALUE`]"))).toContain(
       "| Not supported | Unsupported by design: OLAP cube members",
     );
     expect(page.content).toContain(
-      "**2 supported**, **2 partly supported**, and **2 not supported**",
+      "**2 supported**, **3 partly supported**, and **2 not supported**",
     );
   });
 
