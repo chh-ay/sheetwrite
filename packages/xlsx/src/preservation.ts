@@ -233,9 +233,31 @@ function kept_model_fresh(
   );
 }
 
-/** Report the tables a stale kept data model held that only Excel's model has. */
-function model_loss(context: XlsxCodecContext, graph: XlsxSourceGraph): void {
-  const model_only = graph.dataModel?.tables.filter((table) => table.modelOnly) ?? [];
+/**
+ * Whether `snapshot` keeps Excel's model part and it still fits: the export
+ * then writes it back as it is.
+ */
+export function keptDataModelFresh(snapshot: WorkbookSnapshot): boolean {
+  const model = snapshot.workbook.xlsxSource?.graphs.find((graph) => graph.dataModel)?.dataModel;
+  const sheets = new Map(snapshot.sheets.map((sheet) => [sheet.id, sheet]));
+  return model !== undefined && kept_model_fresh(model, snapshot, sheets);
+}
+
+/**
+ * Report the tables a stale kept data model held that only Excel's model
+ * has. The workbook's stored tables are left to the model writer, which
+ * writes them back or reports each one it cannot.
+ */
+function model_loss(
+  context: XlsxCodecContext,
+  graph: XlsxSourceGraph,
+  snapshot: WorkbookSnapshot,
+): void {
+  const stored = new Set(
+    (snapshot.workbook.dataModel?.storedTables ?? []).map((table) => table.source.table),
+  );
+  const model_only =
+    graph.dataModel?.tables.filter((table) => table.modelOnly && !stored.has(table.id)) ?? [];
   for (const table of model_only) {
     emitWarning(context, {
       code: "model-loss",
@@ -244,7 +266,8 @@ function model_loss(context: XlsxCodecContext, graph: XlsxSourceGraph): void {
       part: graph.target,
     });
   }
-  if (model_only.length === 0) {
+  // With stored tables, the model writer writes the part again, or reports what it loses.
+  if (model_only.length === 0 && stored.size === 0) {
     drop_warning(context, graph.target, "the data model, its queries or a table it loads changed");
   }
 }
@@ -826,7 +849,7 @@ function select_preserved(
       !kept_model_fresh(graph.dataModel, snapshot, sheets) &&
       !(loading && graph.dataModel.tables.some((table) => table.modelOnly))
     ) {
-      model_loss(context, graph);
+      model_loss(context, graph, snapshot);
       continue;
     }
 

@@ -7,7 +7,12 @@
 
 import type { CellScalar, PivotDefinition, WorkbookSnapshot } from "@sheetwrite/core";
 
-import type { Model, ModelAggregation, ModelImplicitMeasure } from "./item-data.js";
+import {
+  heldValues,
+  type Model,
+  type ModelAggregation,
+  type ModelImplicitMeasure,
+} from "./item-data.js";
 import type { ModelPivot, ModelPivotField, ModelPivotValue } from "./model-pivot.js";
 
 /** Definition properties an OLAP model pivot writes; any other one keeps the pivot in metadata. */
@@ -172,7 +177,7 @@ class PivotResolver {
       const field = fields[filter.field];
       const column = field && this.model.tables[field.table]?.columns[field.column];
       if (!column) return "a report filter names a column outside the data model";
-      const all = new Set(column.values.map(key_of));
+      const all = new Set(heldValues(column).map(key_of));
       const kept = new Set(filter.values.map(key_of));
       if (kept.size === all.size && [...all].every((key) => kept.has(key))) {
         pages.set(filter.field, undefined);

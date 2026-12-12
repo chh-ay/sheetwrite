@@ -577,9 +577,11 @@
   font: var(--sw-weight-semibold) var(--sw-text-small) / 1 var(--sw-font-mono);
 }
 
+/* The version's line is the font's own height, so the release's summary row
+   holds its glyphs rather than a line one size high that they overrun. */
 .size-history__version-step strong {
   color: var(--sw-fg-strong);
-  font: var(--sw-weight-bold) var(--sw-text-h3) / 1 var(--sw-font-mono);
+  font: var(--sw-weight-bold) var(--sw-text-h3) / normal var(--sw-font-mono);
 }
 
 .size-history__release[data-current="true"] .size-history__version-step strong {
