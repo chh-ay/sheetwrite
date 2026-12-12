@@ -6,6 +6,12 @@
  * the workbook. Excel on Windows then opens the file with the relationships
  * and measures in its data model.
  *
+ * A model table whose worksheet table a saved query fills is loaded by that
+ * query, as Excel loads a query "to a table and to the Data Model": the
+ * model binds the table to an encrypted data source naming the query's
+ * connection, and the worksheet table is filled from the model. This writer
+ * then writes `connections.xml` for the queries too.
+ *
  * A model this writer cannot represent is not written at all, and the
  * export says why: the workbook then keeps its model in Sheetwrite metadata,
  * as before, rather than risk a part Excel rejects.
@@ -26,6 +32,13 @@ import type {
 import { numberFormatDateKind } from "@sheetwrite/core/codec";
 
 import { RELATIONSHIPS_NS } from "../format.js";
+import {
+  type QueryConnection,
+  queryConnectionDescription,
+  queryConnectionName,
+  queryConnectionXml,
+} from "../query-connection.js";
+import type { QueryTableBinding } from "../query-table.js";
 import { emitWarning, type XlsxCodecContext } from "../resources.js";
 import type { EngineContent, WorkbookWriteHook } from "../writer.js";
 import { escapeXml } from "../xml.js";
@@ -43,7 +56,7 @@ import {
 import { modelNamesFormula, type PivotFormulaTarget } from "./model-formula.js";
 import { type ModelPivotPlan, planModelPivots } from "./model-pivot-plan.js";
 import { type ModelPivotParts, modelPivotParts } from "./model-pivot.js";
-import { retainedModelConnections } from "./retained-connections.js";
+import { type RetainedModelConnections, retainedModelConnections } from "./retained-connections.js";
 
 const MAIN_NS = "http://schemas.openxmlformats.org/spreadsheetml/2006/main";
 const X15_NS = "http://schemas.microsoft.com/office/spreadsheetml/2010/11/main";
@@ -67,20 +80,15 @@ class ModelRefusal {
   constructor(readonly reason: string) {}
 }
 
-/** What the export writes for the model. */
-export interface DataModelParts {
-  /** A cell formula, on the named sheet, with its GETPIVOTDATA calls over model pivots in Excel's model names. */
-  readonly formula: (formula: string, sheet: string) => string;
-  /** Whether these connections replace the retained `connections.xml` of the source file. */
-  readonly replacesRetained: boolean;
-  /** The native parts of each model pivot by ID, or why it stays in Sheetwrite metadata. */
-  readonly pivots: ReadonlyMap<string, ModelPivotParts | string>;
-  readonly itemData: Uint8Array;
-  readonly connections: string;
-  /** Whole `<definedName>` elements, one per model table. */
-  readonly definedNames: readonly string[];
-  /** The whole `<ext>` element of the workbook's `<extLst>`. */
-  readonly extension: string;
+/**
+ * A model the export writes as Excel's own, before the queries that load
+ * its tables are known: the Power Query writer runs between the two steps.
+ */
+export interface DataModelPlan {
+  readonly built: BuiltModel;
+  readonly retained: RetainedModelConnections | undefined;
+  /** The model's worksheet tables that saved queries fill, by stable ID. */
+  readonly queryTables: ReadonlySet<string>;
 }
 
 /** A worksheet table of the model and where its cells are. */
@@ -531,23 +539,68 @@ function build_model(
   }
 }
 
-/** `connections.xml`: the model connection, then one worksheet connection per model table. */
-function connections_xml(model: Model, model_connection_id: number): string {
-  const tables = model.tables.map(
-    (table, index) =>
-      `<connection id="${model_connection_id + index + 1}" name="WorksheetConnection_${escapeXml(table.name)}" type="102" refreshedVersion="8" minRefreshableVersion="5"><extLst><ext uri="${CONNECTION_EXTENSION}" xmlns:x15="${X15_NS}"><x15:connection id="${escapeXml(table.name)}"><x15:rangePr sourceName="_xlcn.WorksheetConnection_${escapeXml(table.name)}"/></x15:connection></ext></extLst></connection>`,
-  );
-  return (
-    `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><connections xmlns="${MAIN_NS}">` +
-    `<connection id="${model_connection_id}" keepAlive="1" name="${MODEL_CONNECTION_NAME}" description="Data Model" type="5" refreshedVersion="8" minRefreshableVersion="5"><dbPr connection="Data Model Connection" command="Model" commandType="1"/><olapPr sendLocale="1" rowDrillCount="1000"/><extLst><ext uri="${CONNECTION_EXTENSION}" xmlns:x15="${X15_NS}"><x15:connection id="" model="1"/></ext></extLst></connection>` +
-    `${tables.join("")}</connections>`
-  );
+/** The connection a model table is loaded through: its query's, or its worksheet table's. */
+function table_connection_name(table: ModelTable): string {
+  return table.query ? queryConnectionName(table.query.name) : `WorksheetConnection_${table.name}`;
+}
+
+/**
+ * `connections.xml`: the model connection, then each model table's
+ * connection, then those of the queries that fill a table the model does
+ * not load; and the connection each query's output table binds to. A table
+ * a query loads has the query's connection, naming its data source as
+ * Excel's does, and a connection to the model, which fills the worksheet
+ * table.
+ */
+function connections_xml(
+  model: Model,
+  sources: readonly SourceTable[],
+  model_connection_id: number,
+  sheet_queries: readonly QueryConnection[],
+): { xml: string; bindings: Map<string, QueryTableBinding> } {
+  const extension = (content: string) =>
+    `<extLst><ext uri="${CONNECTION_EXTENSION}" xmlns:x15="${X15_NS}">${content}</ext></extLst>`;
+  const bindings = new Map<string, QueryTableBinding>();
+  const connections: string[] = [];
+  let next_id = model_connection_id + 1;
+  for (const [index, table] of model.tables.entries()) {
+    const name = escapeXml(table.name);
+    const query = table.query;
+    if (!query) {
+      connections.push(
+        `<connection id="${next_id++}" name="WorksheetConnection_${name}" type="102" refreshedVersion="8" minRefreshableVersion="5">${extension(`<x15:connection id="${name}"><x15:rangePr sourceName="_xlcn.WorksheetConnection_${name}"/></x15:connection>`)}</connection>`,
+      );
+      continue;
+    }
+    const query_connection = queryConnectionName(query.name);
+    connections.push(
+      `<connection id="${next_id++}" name="${escapeXml(query_connection)}" description="${escapeXml(queryConnectionDescription(query.name))}" type="100" refreshedVersion="8" minRefreshableVersion="5">${extension(`<x15:connection id="${query.dataSourceId}"/>`)}</connection>`,
+    );
+    const table_id = sources[index]?.table.id;
+    if (table_id !== undefined) {
+      bindings.set(table_id, { connectionId: next_id, sourceDataName: query_connection });
+    }
+    connections.push(
+      `<connection id="${next_id++}" keepAlive="1" name="ModelConnection_${name}" description="Data Model" type="5" refreshedVersion="8" minRefreshableVersion="5" saveData="1"><dbPr connection="Data Model Connection" command="${name}" commandType="3"/>${extension('<x15:connection id="" model="1"/>')}</connection>`,
+    );
+  }
+  for (const query of sheet_queries) {
+    bindings.set(query.table, { connectionId: next_id });
+    connections.push(queryConnectionXml(next_id++, query.member));
+  }
+  return {
+    xml:
+      `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><connections xmlns="${MAIN_NS}">` +
+      `<connection id="${model_connection_id}" keepAlive="1" name="${MODEL_CONNECTION_NAME}" description="Data Model" type="5" refreshedVersion="8" minRefreshableVersion="5"><dbPr connection="Data Model Connection" command="Model" commandType="1"/><olapPr sendLocale="1" rowDrillCount="1000"/>${extension('<x15:connection id="" model="1"/>')}</connection>` +
+      `${connections.join("")}</connections>`,
+    bindings,
+  };
 }
 
 function extension_xml(model: Model): string {
   const tables = model.tables.map(
     (table) =>
-      `<x15:modelTable id="${escapeXml(table.name)}" name="${escapeXml(table.name)}" connection="WorksheetConnection_${escapeXml(table.name)}"/>`,
+      `<x15:modelTable id="${escapeXml(table.name)}" name="${escapeXml(table.name)}" connection="${escapeXml(table_connection_name(table))}"/>`,
   );
   // Excel lists the active relationships here; an inactive one is only in item.data.
   const active = model.relationships.filter((relationship) => relationship.active);
@@ -565,18 +618,19 @@ function extension_xml(model: Model): string {
   );
 }
 
-/** The model parts of `snapshot`, or undefined with a warning when its model cannot be written. */
+/**
+ * The model of `snapshot` when it can be written as Excel's own, or
+ * undefined with a warning when it cannot. A workbook kept from a file with
+ * connections other than the model's keeps its model in metadata.
+ */
 export function prepareDataModel(
   snapshot: WorkbookSnapshot,
   content: EngineContent,
   context: XlsxCodecContext,
-  /** Whether another writer already writes `connections.xml`, which a workbook has one of. */
-  connectionsTaken: boolean,
-): DataModelParts | undefined {
+): DataModelPlan | undefined {
   const retained = retainedModelConnections(snapshot, context);
   const built =
-    // A retained connections part declares its own content type, which is not another writer's.
-    retained === "other" || (connectionsTaken && retained === undefined)
+    retained === "other"
       ? new ModelRefusal("the workbook has other data connections")
       : build_model(snapshot, content, retained?.tableNames ?? new Set());
   if (built instanceof ModelRefusal) {
@@ -586,34 +640,17 @@ export function prepareDataModel(
     });
     return undefined;
   }
-  const plan = planModelPivots(snapshot, built.model, built.positions);
-  const model: Model = { ...built.model, implicitMeasures: plan.implicitMeasures };
-  const connection_id =
-    typeof retained === "object" ? retained.modelConnectionId : MODEL_CONNECTION_ID;
-  const outputs = new Map(
-    (content.pivotOutputs ?? []).flatMap((entry) => entry.items.map((item) => [item.id, item])),
-  );
-  const pivots = new Map<string, ModelPivotParts | string>();
-  for (const [id, pivot] of plan.pivots) {
-    pivots.set(
-      id,
-      typeof pivot === "string"
-        ? pivot
-        : modelPivotParts(model, pivot, connection_id, row_labels(pivot.pivot, outputs.get(id))),
-    );
-  }
-  const targets = formula_targets(snapshot, content, model, plan);
-  return {
-    pivots,
-    formula: (formula, sheet) => modelNamesFormula(formula, sheet, targets),
-    replacesRetained: retained !== undefined,
-    itemData: writeItemData(model),
-    connections: connections_xml(model, connection_id),
-    definedNames: model.tables.map(
-      (table) =>
-        `<definedName name="_xlcn.WorksheetConnection_${escapeXml(table.name)}" hidden="1">${escapeXml(table.name)}[]</definedName>`,
+  const filled = new Set(
+    (snapshot.workbook.queries ?? []).flatMap((query) =>
+      query.output ? [query.output.table] : [],
     ),
-    extension: extension_xml(model),
+  );
+  return {
+    built,
+    retained: retained === "other" ? undefined : retained,
+    queryTables: new Set(
+      built.sources.flatMap((source) => (filled.has(source.table.id) ? [source.table.id] : [])),
+    ),
   };
 }
 
@@ -672,22 +709,67 @@ function formula_targets(
   return targets;
 }
 
-/** `preserved` plus the data model parts of `snapshot`. */
+/**
+ * `preserved` plus the parts of the model `plan` describes. The saved
+ * queries that `preserved` lists load the model tables they fill; the
+ * connections of all of them are written here.
+ */
 export function withDataModel(
   preserved: WorkbookWriteHook | undefined,
+  plan: DataModelPlan,
   snapshot: WorkbookSnapshot,
   content: EngineContent,
-  context: XlsxCodecContext,
-): WorkbookWriteHook | undefined {
-  const connections_taken =
-    preserved?.contentTypeOverrides?.some((override) => override.part === "xl/connections.xml") ??
-    false;
-  const parts = prepareDataModel(snapshot, content, context, connections_taken);
-  if (!parts) return preserved;
+): WorkbookWriteHook {
+  const { built, retained } = plan;
+  const queries = new Map((preserved?.queryConnections ?? []).map((entry) => [entry.table, entry]));
+  const tables = built.model.tables.map((table, index) => {
+    const id = built.sources[index]?.table.id;
+    const query = id === undefined ? undefined : queries.get(id);
+    if (!query?.inModel) return table;
+    return {
+      ...table,
+      query: {
+        name: query.member,
+        connection: queryConnectionName(query.member),
+        dataSourceId: derived_guid(`data source ${query.member}`),
+      },
+    };
+  });
+  const loaded: Model = { ...built.model, tables };
+  const pivot_plan = planModelPivots(snapshot, loaded, built.positions);
+  const model: Model = { ...loaded, implicitMeasures: pivot_plan.implicitMeasures };
+  const connection_id = retained?.modelConnectionId ?? MODEL_CONNECTION_ID;
+  const outputs = new Map(
+    (content.pivotOutputs ?? []).flatMap((entry) => entry.items.map((item) => [item.id, item])),
+  );
+  const pivots = new Map<string, ModelPivotParts | string>();
+  for (const [id, pivot] of pivot_plan.pivots) {
+    pivots.set(
+      id,
+      typeof pivot === "string"
+        ? pivot
+        : modelPivotParts(model, pivot, connection_id, row_labels(pivot.pivot, outputs.get(id))),
+    );
+  }
+  const targets = formula_targets(snapshot, content, model, pivot_plan);
+  const connections = connections_xml(
+    model,
+    built.sources,
+    connection_id,
+    (preserved?.queryConnections ?? []).filter((query) => !query.inModel),
+  );
+  const item_data = writeItemData(model);
+  const defined_names = model.tables.flatMap((table) =>
+    table.query
+      ? []
+      : [
+          `<definedName name="_xlcn.WorksheetConnection_${escapeXml(table.name)}" hidden="1">${escapeXml(table.name)}[]</definedName>`,
+        ],
+  );
   const workbook_xml = preserved?.workbookXml;
   const own_count = preserved?.workbookRelationships?.length ?? 0;
   // Replacing the retained connections part keeps its relationship and content type.
-  const own = parts.replacesRetained;
+  const own = retained !== undefined;
   return {
     ...preserved,
     workbookRelationships: [
@@ -703,10 +785,13 @@ export function withDataModel(
       ...(preserved?.contentTypeDefaults ?? []),
       { extension: "data", contentType: MODEL_CONTENT },
     ],
-    definedNames: [...(preserved?.definedNames ?? []), ...parts.definedNames],
-    modelPivot: (pivot) => parts.pivots.get(pivot.id),
-    modelFormula: parts.formula,
-    workbookExtensions: [...(preserved?.workbookExtensions ?? []), parts.extension],
+    definedNames: [...(preserved?.definedNames ?? []), ...defined_names],
+    modelPivot: (pivot) => pivots.get(pivot.id),
+    modelFormula: (formula, sheet) => modelNamesFormula(formula, sheet, targets),
+    workbookExtensions: [...(preserved?.workbookExtensions ?? []), extension_xml(model)],
+    // The connections are written anew, so a queryTable part kept from the file would name a
+    // stale connection: the saved query's binding wins.
+    queryTable: (table) => connections.bindings.get(table.id) ?? preserved?.queryTable?.(table),
     ...(workbook_xml
       ? { workbookXml: (ids: readonly string[]) => workbook_xml(ids.slice(0, own_count)) }
       : {}),
@@ -714,8 +799,8 @@ export function withDataModel(
       for (const part of preserved?.parts?.() ?? []) {
         if (part.name !== "xl/connections.xml") yield part;
       }
-      yield { name: "xl/connections.xml", data: new TextEncoder().encode(parts.connections) };
-      yield { name: "xl/model/item.data", data: parts.itemData };
+      yield { name: "xl/connections.xml", data: new TextEncoder().encode(connections.xml) };
+      yield { name: "xl/model/item.data", data: item_data };
     },
   };
 }
