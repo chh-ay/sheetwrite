@@ -226,15 +226,17 @@ button.sheetwrite-panel-control:not(.sheetwrite-select) {
 }
 
 /* A panel form's commit row (OK, Cancel) stays at the panel's foot while a
-   long form scrolls under it, as a task pane's does, over a divider on the
-   panel's surface; it covers the body's bottom padding as it sticks. When
-   nothing scrolls it sits right under the form, where it is in the flow. */
+   long form scrolls under it, as a task pane's does: a band across the
+   panel, over a divider, on the panel's surface, covering the body's padding
+   as it sticks. When nothing scrolls it sits right under the form, where it
+   is in the flow. */
 .sheetwrite-panel-body > .sheetwrite-panel-form > .sheetwrite-panel-actions:last-child {
   position: sticky;
   bottom: calc(-1 * var(--sheetwrite-space-lg));
   z-index: 1;
+  margin-inline: calc(-1 * var(--sheetwrite-space-lg));
   margin-block-end: calc(-1 * var(--sheetwrite-space-lg));
-  padding-block: var(--sheetwrite-space-sm) var(--sheetwrite-space-lg);
+  padding: var(--sheetwrite-space-sm) var(--sheetwrite-space-lg) var(--sheetwrite-space-lg);
   border-top: var(--sheetwrite-hairline) solid var(--sheetwrite-color-border-subtle);
   background-color: var(--sheetwrite-color-surface);
 }

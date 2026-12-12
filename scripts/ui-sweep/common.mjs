@@ -123,14 +123,23 @@ function layout_checks({ touch, theme, scope, min_contrast, body_contrast, touch
   };
 
   /**
-   * The page's sticky bar `element` is in (itself or an ancestor), or null.
-   * Only the site's own: a sticky part of the spreadsheet (a tab strip's
-   * buttons) over its scrolled content is checked as any control is.
+   * The sticky bar `element` is in (itself or an ancestor), or null: any of
+   * the site's own, and a band of the spreadsheet as wide as its scroller (a
+   * panel's pinned OK and Cancel, a table's header), which is where what
+   * scrolls under it leaves view. A narrower sticky part of the spreadsheet
+   * (a tab strip's buttons) over its scrolled content is checked as any
+   * control is.
    */
   const sticky_of = (element) => {
-    if (element.closest(".sheetwrite, .sheetwrite-scope")) return null;
+    const product = element.closest(".sheetwrite, .sheetwrite-scope") !== null;
     for (let node = element; node && node !== html; node = node.parentElement) {
-      if (getComputedStyle(node).position === "sticky") return node;
+      if (getComputedStyle(node).position !== "sticky") continue;
+      if (!product) return node;
+      let scroller = node.parentElement;
+      while (scroller && scroller !== html && getComputedStyle(scroller).overflowY === "visible")
+        scroller = scroller.parentElement;
+      if (scroller && node.getBoundingClientRect().width >= scroller.clientWidth - EDGE_GAP_PX)
+        return node;
     }
     return null;
   };
@@ -148,6 +157,8 @@ function layout_checks({ touch, theme, scope, min_contrast, body_contrast, touch
     let in_scroller = false;
     let shown_left = box.left;
     let shown_right = box.right;
+    let shown_top = box.top;
+    let shown_bottom = box.bottom;
     for (let node = element.parentElement; node && node !== html; node = node.parentElement) {
       const style = getComputedStyle(node);
       if (style.overflowX === "visible" && style.overflowY === "visible") continue;
@@ -155,13 +166,17 @@ function layout_checks({ touch, theme, scope, min_contrast, body_contrast, touch
       const clip = node.getBoundingClientRect();
       const width = Math.min(clip.right, box.right) - Math.max(clip.left, box.left);
       const height = Math.min(clip.bottom, box.bottom) - Math.max(clip.top, box.top);
-      if (width <= 1 || height <= 1) return { clipped: true, in_scroller, shown_left, shown_right };
+      if (width <= 1 || height <= 1) return { clipped: true, in_scroller };
       if (style.overflowX !== "visible") {
         shown_left = Math.max(shown_left, clip.left);
         shown_right = Math.min(shown_right, clip.right);
       }
+      if (style.overflowY !== "visible") {
+        shown_top = Math.max(shown_top, clip.top);
+        shown_bottom = Math.min(shown_bottom, clip.bottom);
+      }
     }
-    return { clipped: false, in_scroller, shown_left, shown_right };
+    return { clipped: false, in_scroller, shown_left, shown_right, shown_top, shown_bottom };
   };
 
   const is_shown = (element, box) => {
@@ -621,8 +636,10 @@ function layout_checks({ touch, theme, scope, min_contrast, body_contrast, touch
             element: describe(element),
             detail: `${Math.round(box.left)}..${Math.round(box.right)} of ${innerWidth}`,
           });
-        const middle_x = box.left + box.width / 2;
-        const middle_y = box.top + box.height / 2;
+        // The middle of the part its scrollers show: a control scrolled half
+        // out of a panel or the grid is not covered by what lies past the edge.
+        const middle_x = (lineage.shown_left + lineage.shown_right) / 2;
+        const middle_y = (lineage.shown_top + lineage.shown_bottom) / 2;
         if (middle_x > 0 && middle_x < innerWidth && middle_y > 0 && middle_y < innerHeight) {
           const hit = document.elementFromPoint(middle_x, middle_y);
           if (hit && !element.contains(hit) && !hit.contains(element)) {
