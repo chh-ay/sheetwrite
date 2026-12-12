@@ -1653,6 +1653,17 @@ impl CellStore {
                 .owner_mut(SHEET_INDEXES_METADATA)
                 .add_payload(bytes, bytes);
         }
+        #[cfg(feature = "analysis")]
+        {
+            let bytes: usize = self
+                .stored_table_list()
+                .iter()
+                .map(stored_tables::StoredTable::retained_bytes)
+                .sum();
+            stats
+                .owner_mut(SHEET_INDEXES_METADATA)
+                .add_payload(bytes, bytes);
+        }
 
         let metadata = stats.owner_mut(SHEET_INDEXES_METADATA);
         metadata.add_payload(size_of::<Self>(), size_of::<Self>());
