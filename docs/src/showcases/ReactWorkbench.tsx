@@ -132,7 +132,8 @@ export default function ReactWorkbench() {
             </fieldset>
           </div>
           <button
-            className="sw-workbench-primary"
+            className="sheetwrite-button"
+            data-variant="primary"
             type="button"
             disabled={bench.generation === 0}
             onClick={() => bench.chooseMarket(bench.market === "Tokyo" ? "all" : "Tokyo")}

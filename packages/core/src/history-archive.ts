@@ -1,6 +1,5 @@
 import { MAX_ATOMIC_BATCH_VERSIONS } from "./atomic-batch.js";
 import {
-  type CheckedSnapshot,
   DEFAULT_SNAPSHOT_RESOURCE_LIMITS,
   DEFAULT_TRANSACTION_RESOURCE_LIMITS,
   validateDocumentOperationShape,
@@ -8,6 +7,7 @@ import {
 import { buildOnEngineInstance, prepareEngineInstance } from "./engine.js";
 import { errorMessage } from "./error-text.js";
 import { commitRestore } from "./restore-commit.js";
+import type { CheckedSnapshot } from "./snapshot-check.js";
 import { SheetwriteStore } from "./store.js";
 import { forgetLiveStoreEngine } from "./store/engine-registry.js";
 import { DEFAULT_SYNC_COORDINATOR_LIMITS } from "./sync-protocol.js";

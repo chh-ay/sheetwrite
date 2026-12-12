@@ -1641,11 +1641,14 @@ async function walk_name_and_chart_steps(page: Page, how: SalesSelection): Promi
     window.__sheetwriteSpreadsheetGrid?.getCharts().map((chart) => ({
       kind: chart.kind,
       series: chart.series.map((series) => ({
-        values: series.values === "#REF!" ? null : series.values.start.col,
+        values:
+          series.values !== "#REF!" && "start" in series.values ? series.values.start.col : null,
         categories:
-          series.categories === undefined || series.categories === "#REF!"
-            ? null
-            : series.categories.start.col,
+          series.categories !== undefined &&
+          series.categories !== "#REF!" &&
+          "start" in series.categories
+            ? series.categories.start.col
+            : null,
       })),
     })),
   );

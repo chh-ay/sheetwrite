@@ -432,7 +432,7 @@ function CheckBrowser(props: Readonly<{ kind: KindFilter; onKind: (kind: KindFil
           </table>
           <Show when={!expanded() && rows().length > PHONE_ROWS}>
             <div class="sw-vault-more">
-              <button class="sw-button" onClick={() => set_expanded(true)} type="button">
+              <button class="sheetwrite-button" onClick={() => set_expanded(true)} type="button">
                 Show {rows().length - PHONE_ROWS} more checks
               </button>
             </div>
@@ -679,7 +679,7 @@ export function VaultLab() {
           />
           . The {nf(TEST_SET.publishedExamples)} published checks download as JSON.
         </span>
-        <a class="sw-button" download="" href={compatibilityResultsUrl}>
+        <a class="sheetwrite-button" download="" href={compatibilityResultsUrl}>
           <Icon name="download" />
           Published checks
         </a>

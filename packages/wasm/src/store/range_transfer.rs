@@ -449,31 +449,30 @@ impl CellStore {
         let mut reference_offsets = Vec::new();
         let mut reference_targets = Vec::new();
         let mut spill_derived = Vec::new();
-        for (row_index, &row) in rows.iter().enumerate() {
-            for (col_index, &column) in columns.iter().enumerate() {
-                let offset = row_index * columns.len() + col_index;
-                let cell = (row, column);
-                if data.spill.owner(cell).is_some_and(|anchor| anchor != cell) {
-                    if spill_derived.is_empty() {
-                        spill_derived.resize(cell_count, 0);
-                    }
-                    spill_derived[offset] = 1;
-                }
-                let Some(entry) = data.formulas.get(cell, &self.formula_slots) else {
-                    continue;
-                };
-                if entry.is_formula() {
-                    formula_offsets.push(offset as u32);
-                    formula_sources.push(entry.source(&self.written_names()).into_owned());
-                    continue;
-                }
-                // A literal cell has no source to keep.
-                let Some(target) = entry.reference_target(sheet as u32) else {
-                    continue;
-                };
-                reference_offsets.push(offset as u32);
-                reference_targets.extend_from_slice(&[target.sheet, target.row, target.column]);
+        // Row-major, so the position in this sequence is the caller's offset.
+        let cells = rows
+            .iter()
+            .flat_map(|&row| columns.iter().map(move |&column| (row, column)));
+        for (offset, cell) in cells.enumerate() {
+            if data.spill.owner(cell).is_some_and(|anchor| anchor != cell) {
+                // Sized on the first derived cell; later calls leave it as it is.
+                spill_derived.resize(cell_count, 0);
+                spill_derived[offset] = 1;
             }
+            let Some(entry) = data.formulas.get(cell, &self.formula_slots) else {
+                continue;
+            };
+            if entry.is_formula() {
+                formula_offsets.push(offset as u32);
+                formula_sources.push(entry.source(&self.written_names()).into_owned());
+                continue;
+            }
+            // A literal cell has no source to keep.
+            let Some(target) = entry.reference_target(sheet as u32) else {
+                continue;
+            };
+            reference_offsets.push(offset as u32);
+            reference_targets.extend_from_slice(&[target.sheet, target.row, target.column]);
         }
         if formula_offsets.is_empty() && reference_offsets.is_empty() && spill_derived.is_empty() {
             return None;
@@ -586,13 +585,7 @@ impl CellStore {
                 source_length as f64,
             ]);
             if let Some(formula_text) = &text {
-                for chunk in formula_text.as_bytes().chunks(4) {
-                    let mut word = 0u32;
-                    for (shift, byte) in chunk.iter().enumerate() {
-                        word |= u32::from(*byte) << (shift * 8);
-                    }
-                    cells.push(f64::from(word));
-                }
+                push_text_words(&mut cells, formula_text);
             } else if let Some(target) = reference_target {
                 cells.extend_from_slice(&[
                     f64::from(target.sheet),
@@ -643,13 +636,9 @@ impl CellStore {
                 let row = r0 + row_offset;
                 let index = data.cells.index(row, column);
                 kind.push(data.cells.source_kind_at(index));
-                let source_payload = data.cells.source_payload_at(index);
-                let source_string = payload_str_id(source_payload);
-                payload.push(if source_string == NO_STRING {
-                    source_payload
-                } else {
-                    encode_str_id(strings.intern(self.strings.get(source_string)?))
-                });
+                payload.push(
+                    self.captured_payload(data.cells.source_payload_at(index), &mut strings)?,
+                );
                 style.push(data.cells.style_at(index));
             }
         }
@@ -821,63 +810,95 @@ impl CellStore {
         // storage takes it whole: write storage column by column, then retire
         // any formulas the block covered. A cell past `u32` coordinates has no
         // key and holds no formula, so skipping it retires nothing.
-        if !HAS_SOURCES {
-            let sheet_data = &mut self.sheets[sheet];
-            if sheet_data
+        if !HAS_SOURCES
+            && self.sheets[sheet]
                 .cells
                 .write_literal_block(start, dimensions, revision, &cell)
-            {
-                if !sheet_data.formulas.is_empty() {
-                    for column in start.1..start.1 + dimensions.1 {
-                        for row in start.0..start.0 + dimensions.0 {
-                            if let Some(key) = cell_key(row, column) {
-                                self.graph.replace_entry(
-                                    &mut sheet_data.formulas,
-                                    &mut self.formula_slots,
-                                    AbsCellKey::from_local(sheet, key),
-                                    None,
-                                );
-                            }
-                        }
-                    }
-                }
-                return true;
-            }
+        {
+            self.retire_block_formulas(sheet, start, dimensions);
+            return true;
         }
 
-        for col_offset in 0..dimensions.1 {
-            let column = start.1 + col_offset;
-            for row_offset in 0..dimensions.0 {
-                let row = start.0 + row_offset;
-                let Some(key) = cell_key(row, column) else {
-                    return false;
-                };
-                let source = if HAS_SOURCES && !sources.is_empty() {
-                    sources.remove(&key)
-                } else {
-                    None
-                };
-                let StyledCell {
-                    kind,
-                    payload,
-                    style,
-                } = cell(row_offset, col_offset);
-                if !self.replace_prepared_cell_source(CellSourceWrite {
-                    sheet,
-                    row,
-                    column,
-                    kind,
-                    payload,
-                    style,
-                    source,
-                    revision,
-                    hydrating: false,
-                }) {
-                    return false;
-                }
+        // Column by column, as the storage lays cells out.
+        let offsets = (0..dimensions.1).flat_map(|col_offset| {
+            (0..dimensions.0).map(move |row_offset| (row_offset, col_offset))
+        });
+        for (row_offset, col_offset) in offsets {
+            let (row, column) = (start.0 + row_offset, start.1 + col_offset);
+            let Some(key) = cell_key(row, column) else {
+                return false;
+            };
+            let source = if HAS_SOURCES && !sources.is_empty() {
+                sources.remove(&key)
+            } else {
+                None
+            };
+            let StyledCell {
+                kind,
+                payload,
+                style,
+            } = cell(row_offset, col_offset);
+            if !self.replace_prepared_cell_source(CellSourceWrite {
+                sheet,
+                row,
+                column,
+                kind,
+                payload,
+                style,
+                source,
+                revision,
+                hydrating: false,
+            }) {
+                return false;
             }
         }
         true
+    }
+
+    /// Retire the formulas of a block that literal storage now holds whole.
+    fn retire_block_formulas(
+        &mut self,
+        sheet: usize,
+        start: (usize, usize),
+        dimensions: (usize, usize),
+    ) {
+        let sheet_data = &mut self.sheets[sheet];
+        if sheet_data.formulas.is_empty() {
+            return;
+        }
+        let keys = (start.1..start.1 + dimensions.1).flat_map(|column| {
+            (start.0..start.0 + dimensions.0).filter_map(move |row| cell_key(row, column))
+        });
+        for key in keys {
+            self.graph.replace_entry(
+                &mut sheet_data.formulas,
+                &mut self.formula_slots,
+                AbsCellKey::from_local(sheet, key),
+                None,
+            );
+        }
+    }
+
+    /// A captured cell's payload: a string moves into the snapshot's own pool.
+    fn captured_payload(&self, source_payload: u64, strings: &mut StringStorage) -> Option<u64> {
+        let source_string = payload_str_id(source_payload);
+        if source_string == NO_STRING {
+            return Some(source_payload);
+        }
+        Some(encode_str_id(
+            strings.intern(self.strings.get(source_string)?),
+        ))
+    }
+}
+
+/// Append `text`'s UTF-8 bytes as little-endian 32-bit words, one per `f64`.
+fn push_text_words(cells: &mut Vec<f64>, text: &str) {
+    for chunk in text.as_bytes().chunks(4) {
+        let mut word = 0u32;
+        for (shift, byte) in chunk.iter().enumerate() {
+            word |= u32::from(*byte) << (shift * 8);
+        }
+        cells.push(f64::from(word));
     }
 }
 

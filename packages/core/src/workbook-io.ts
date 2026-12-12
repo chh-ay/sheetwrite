@@ -4,7 +4,7 @@ import type { RibbonButtonSpec } from "./ribbon/command-spec.js";
 import { Scope } from "./scope.js";
 import type { WorkbookSnapshot } from "./types/document.js";
 import type { Grid } from "./types/grid.js";
-import { fromXlsxWorkbookFile, hasXlsxWorkbookBackend, toXlsxTable } from "./xlsx-bridge.js";
+import { hasXlsxWorkbookBackend, openXlsxWorkbookFile, toXlsxTable } from "./xlsx-bridge.js";
 
 /** The registry loads this module before activation, so opening the native picker needs no network turn. */
 export const xlsxImportCommand: RibbonButtonSpec = {
@@ -74,7 +74,7 @@ export async function pickXlsxWorkbook(
     picker.click();
     const file = await selected.promise;
     if (file !== null) {
-      await grid.importWorkbook((signal) => fromXlsxWorkbookFile(file, { signal }), {
+      await grid.importWorkbook((signal) => openXlsxWorkbookFile(file, { signal }), {
         signal: run.signal,
       });
     }
