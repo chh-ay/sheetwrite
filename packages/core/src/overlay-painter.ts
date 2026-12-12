@@ -1,3 +1,10 @@
+// `OverlayPainter`: the DOM drawn over the canvas: the selection and its fill
+// handle, the cut marching ants, search matches, highlights, collaborators'
+// presence and names, notes' markers and the validation input message. It
+// keeps pools of elements and repaints only what changed since its last
+// frame. Created by `GridImpl`; the interaction and read-window controllers
+// ask it to repaint.
+
 import {
   filterButtonRect,
   labelGlyphs,

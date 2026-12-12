@@ -2,6 +2,7 @@
 //!
 //! All payloads cross JS as packed bytes; parsed ASTs and capacity slack never do.
 //! Only WASM imports transfers; native builds read them in round-trip tests.
+use crate::slab_id::SlabId;
 use crate::types::{FormulaError, StringStorage};
 
 #[cfg(any(target_arch = "wasm32", test))]
@@ -116,6 +117,14 @@ impl Writer {
         self.bytes(unsafe {
             std::slice::from_raw_parts(value.as_ptr().cast(), size_of_val(value))
         });
+    }
+
+    /// Writes slab ids in the order [`Reader::ids`] reads them.
+    pub(crate) fn ids<T>(&mut self, ids: &[SlabId<T>]) {
+        self.usize(ids.len());
+        for id in ids {
+            self.u32(id.raw());
+        }
     }
 
     pub(crate) fn strings(&mut self, strings: &StringStorage) {
@@ -356,6 +365,16 @@ impl Reader<'_> {
 
     pub(crate) fn ints(&mut self) -> TransferResult<Vec<u32>> {
         self.array()
+    }
+
+    /// Reads slab ids that [`Writer::ids`] wrote.
+    pub(crate) fn ids<T>(&mut self) -> TransferResult<Vec<SlabId<T>>> {
+        let count = self.count()?;
+        let mut ids = Vec::with_capacity(count);
+        for _ in 0..count {
+            ids.push(SlabId::from_raw(self.u32()?));
+        }
+        Ok(ids)
     }
 
     pub(crate) fn strings(&mut self) -> TransferResult<StringStorage> {
