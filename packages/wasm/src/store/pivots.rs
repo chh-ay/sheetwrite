@@ -198,6 +198,9 @@ fn decode_definitions(numbers: &[f64], strings: &[String]) -> Option<Vec<SheetPi
         .then_some(definitions)
 }
 
+/// The `sheet` of a stored table's [`SourceRect`], which is on no sheet.
+const NO_SHEET: usize = usize::MAX;
+
 /// The source cells a cache was built from: an optional header row, then
 /// `rows` data rows from `first`, over `columns` columns from `col_start`.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -221,6 +224,19 @@ impl SourceRect {
             rows: end.saturating_sub(first),
             col_start: table.col_start,
             columns: table.col_end - table.col_start + 1,
+        }
+    }
+
+    /// The rows of a stored table, which are on no sheet: no pass changes
+    /// them, so a pivot over one rebuilds only when the store replaces it.
+    pub(super) const fn stored(rows: u32, columns: u32) -> Self {
+        Self {
+            sheet: NO_SHEET,
+            header: None,
+            first: 0,
+            rows,
+            col_start: 0,
+            columns,
         }
     }
 
@@ -287,7 +303,8 @@ impl SourceRect {
 
 /// One source as the cache reads it: settled cell values below the header.
 struct StoreSource<'a> {
-    sheet: &'a SheetData,
+    /// `None` for a stored table, which only a model source reads.
+    sheet: Option<&'a SheetData>,
     strings: &'a StringStorage,
     slots: &'a FormulaStore,
     rect: SourceRect,
@@ -316,23 +333,27 @@ impl PivotSource for StoreSource<'_> {
                 .get(field)
                 .map_or(Value::Blank, |column| Value::text(column.name.as_str()));
         }
-        self.rect.header.map_or(Value::Blank, |row| {
-            settled_cell_value(
-                self.sheet,
-                self.strings,
-                row as usize,
-                self.rect.col_start as usize + field,
-                self.slots,
-            )
-        })
+        let (Some(sheet), Some(row)) = (self.sheet, self.rect.header) else {
+            return Value::Blank;
+        };
+        settled_cell_value(
+            sheet,
+            self.strings,
+            row as usize,
+            self.rect.col_start as usize + field,
+            self.slots,
+        )
     }
 
     fn value(&self, row: usize, field: usize) -> Value {
         if let Some(model) = &self.model {
             return model.value(row, field);
         }
+        let Some(sheet) = self.sheet else {
+            return Value::Blank;
+        };
         settled_cell_value(
-            self.sheet,
+            sheet,
             self.strings,
             self.rect.first as usize + row,
             self.rect.col_start as usize + field,
@@ -1162,7 +1183,7 @@ impl CellStore {
             SourceRef::Range { .. } | SourceRef::Table(_) | SourceRef::Invalid => None,
         };
         Ok(StoreSource {
-            sheet: &self.sheets[rect.sheet],
+            sheet: self.sheets.get(rect.sheet),
             strings: &self.strings,
             slots: &self.formula_slots,
             rect,
@@ -1203,11 +1224,24 @@ impl CellStore {
                     names: None,
                 })
             }
-            SourceRef::Table(id) | SourceRef::Model { table: id, .. } => {
+            SourceRef::Table(id) => {
                 let table = self.table_by_id(id).ok_or(FormulaError::Ref)?;
                 Ok(PivotSourceArea {
                     rect: SourceRect::table(table),
                     names: Some(&table.columns),
+                })
+            }
+            SourceRef::Model { table: id, .. } => {
+                if let Some(table) = self.table_by_id(id) {
+                    return Ok(PivotSourceArea {
+                        rect: SourceRect::table(table),
+                        names: Some(&table.columns),
+                    });
+                }
+                let (_, stored) = self.stored_table(id).ok_or(FormulaError::Ref)?;
+                Ok(PivotSourceArea {
+                    rect: SourceRect::stored(stored.rows, u32_from_usize(stored.columns.len())),
+                    names: None,
                 })
             }
             SourceRef::Invalid => Err(FormulaError::Ref),
@@ -1903,7 +1937,9 @@ fn capture_source(
         slots,
         affected,
     } = changes;
-    let data = &sheets[rect.sheet];
+    let Some(data) = sheets.get(rect.sheet) else {
+        return;
+    };
     if pending.rebuild {
         return;
     }

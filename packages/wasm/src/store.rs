@@ -78,6 +78,10 @@ mod sheets;
 #[cfg(test)]
 mod sparse_tests;
 mod spills;
+#[cfg(all(test, feature = "analysis"))]
+mod stored_table_tests;
+#[cfg(feature = "analysis")]
+pub(crate) mod stored_tables;
 mod structural;
 mod tables;
 mod transfer;
@@ -208,6 +212,14 @@ pub struct CellStore {
         reason = "boxed so the field stays one pointer: most workbooks have no model"
     )]
     pub(crate) relationships: Option<Box<Vec<relationships::Relationship>>>,
+    /// Read-only model tables whose rows only Excel's data model holds.
+    /// `None` until the host sends one.
+    #[cfg(feature = "analysis")]
+    #[expect(
+        clippy::box_collection,
+        reason = "boxed so the field stays one pointer: most workbooks have no stored table"
+    )]
+    pub(crate) stored_tables: Option<Box<Vec<stored_tables::StoredTable>>>,
 }
 
 /// A summary: the store holds whole workbooks.
@@ -258,6 +270,8 @@ impl CellStore {
             pivots: None,
             #[cfg(feature = "analysis")]
             relationships: None,
+            #[cfg(feature = "analysis")]
+            stored_tables: None,
         }
     }
 
