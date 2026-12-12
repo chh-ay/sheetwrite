@@ -34,7 +34,7 @@ import type { ModelColumn, ModelColumnType } from "./item-data.js";
 import { decodeStoredTables, isUnreadableStore } from "./stored-table-read.js";
 
 /** The Power Query query that loads a stored table, and the connection Excel names after it. */
-export interface StoredQueryBinding {
+interface StoredQueryBinding {
   /** The query's name in the workbook's mashup (`Location=`). */
   readonly query: string;
   /** The workbook connection that loads the table, such as `Query - Sales`. */
@@ -78,7 +78,7 @@ function element_text(xml: string, name: string): string | undefined {
  * undefined for another provider. OLE DB quotes a value that holds `;` or
  * quotes, doubling its quotes.
  */
-export function mashupLocation(connection: string): string | undefined {
+function mashup_location(connection: string): string | undefined {
   if (!connection.startsWith(MASHUP_PROVIDER)) return undefined;
   const rest = connection.slice(MASHUP_PROVIDER.length);
   if (rest.startsWith('"')) {
@@ -101,10 +101,10 @@ export function mashupLocation(connection: string): string | undefined {
  * The query binding of each of Excel's model tables `tables` (by Excel's
  * table ID) in the kept model part, or why it has none it can be loaded by.
  */
-export function storedQueryBindings(
+function stored_query_bindings(
   part: Uint8Array,
   tables: readonly string[],
-  maxBytes: number,
+  max_bytes: number,
 ): Map<string, StoredQueryBinding | string> {
   const paths: string[] = [];
   const contents =
@@ -116,7 +116,7 @@ export function storedQueryBindings(
         if (wanted) paths.push(path);
         return wanted;
       },
-      maxBytes,
+      max_bytes,
     ) ?? [];
   let key: Uint8Array | undefined;
   const sources = new Map<string, string>();
@@ -155,7 +155,7 @@ export function storedQueryBindings(
       bindings.set(table, "its connection cannot be decrypted");
       continue;
     }
-    const query = mashupLocation(connection);
+    const query = mashup_location(connection);
     bindings.set(
       table,
       query === undefined
@@ -311,7 +311,7 @@ export async function readStoredWrites(
     return writes;
   }
   const max_bytes = context.limits.maxEntryUncompressedBytes;
-  const bindings = storedQueryBindings(
+  const bindings = stored_query_bindings(
     part,
     tables.map((table) => table.source.table),
     max_bytes,

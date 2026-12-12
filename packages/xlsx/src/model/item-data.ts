@@ -75,7 +75,7 @@ export function heldValues(column: ModelColumn): readonly ModelValue[] {
 }
 
 /** The Power Query query that loads a model table, and the connection that names it. */
-export interface ModelQuery {
+interface ModelQuery {
   /** The query's name in the workbook's mashup, which the connection string's `Location=` names. */
   readonly name: string;
   /** The workbook connection of the query, `Query - <name>`, which the data source is named after. */

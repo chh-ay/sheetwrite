@@ -38,8 +38,8 @@ async function write_hook(
   const stored =
     data_model && snapshot.workbook.dataModel?.storedTables?.length && !keptDataModelFresh(snapshot)
       ? await import("./model/stored-table-write.js").then(({ readStoredWrites: read }) =>
-        read(snapshot, context),
-      )
+          read(snapshot, context),
+        )
       : undefined;
 
   return (validated, content) => {
