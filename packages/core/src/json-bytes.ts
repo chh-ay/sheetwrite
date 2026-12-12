@@ -74,7 +74,7 @@ export const CANONICAL_ARRAY_INDEX = /^(0|[1-9]\d*)$/;
 
 /** Thrown inside the walk to unwind to `measureJson`; never escapes it. */
 class JsonWalkStop {
-  constructor(readonly issue: JsonIssue) { }
+  constructor(readonly issue: JsonIssue) {}
 }
 
 /**
@@ -82,7 +82,7 @@ class JsonWalkStop {
  * issue or when the value nests deeper than `UNTRACKED_DEPTH_LIMIT`.
  * `measureJson` then walks again with tracking, which reports the issue.
  */
-class JsonWalkRetry { }
+class JsonWalkRetry {}
 
 /** The quick exact walk carries no report, so one instance serves every throw. */
 const RETRY_WITH_TRACKING = new JsonWalkRetry();
