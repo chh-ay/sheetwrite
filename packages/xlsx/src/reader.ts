@@ -525,7 +525,7 @@ async function assemble_workbook(
     metadata,
     sheets,
     context,
-    readOptions.preserveOpaqueParts !== false,
+    read_options.preserveOpaqueParts !== false,
   );
   const snapshot: WorkbookSnapshot = {
     schemaVersion: 1,
