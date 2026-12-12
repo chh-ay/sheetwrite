@@ -98,6 +98,18 @@
   {
     "where": "*",
     "check": "controls-overlap",
+    "element": "button.sheetwrite-button.sheetwrite-tab[role=tab] \"Sales sheet\" / button.sheetwrite-icon-button.sheetwrite-tab-add \"Add sheet\"",
+    "why": "The sheet tab strip lays its add, scroll and options buttons over the ends of the tabs."
+  },
+  {
+    "where": "*",
+    "check": "controls-overlap",
+    "element": "button.sheetwrite-icon-button.sheetwrite-tab-options-button \"Options for Sales sheet\" / button.sheetwrite-icon-button.sheetwrite-tab-add \"Add sheet\"",
+    "why": "The sheet tab strip lays its add, scroll and options buttons over the ends of the tabs."
+  },
+  {
+    "where": "*",
+    "check": "controls-overlap",
     "element": "button.sheetwrite-button.sheetwrite-tab[role=tab] \"Sales sheet\" / button.sheetwrite-icon-button.sheetwrite-tab-scroll \"Show later sheets\"",
     "why": "The sheet tab strip lays its add, scroll and options buttons over the ends of the tabs."
   },
