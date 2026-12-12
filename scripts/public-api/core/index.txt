@@ -1222,6 +1222,7 @@ interface DataModel
     measures?: Measure[];
     calculatedColumns?: CalculatedColumn[];
     dateTables?: TableColumnRef[];
+    hierarchies?: ModelHierarchy[];
   }
 
 interface DataSource
@@ -1648,6 +1649,14 @@ type DocumentOp
   }
     | {
     op: "removeCalculatedColumn";
+    id: string
+  }
+    | {
+    op: "setHierarchy";
+    hierarchy: ModelHierarchy
+  }
+    | {
+    op: "removeHierarchy";
     id: string
   }
     | {
@@ -2407,6 +2416,7 @@ variable ICON_NAMES
     "pivotCollapse",
     "pivotExpandField",
     "pivotCollapseField",
+    "hierarchy",
     "chart",
     "chartColumn",
     "chartBar",
@@ -2489,6 +2499,8 @@ variable ICON_NAMES
     "hideSheet",
     "unhideSheet",
     "deleteSheet",
+    "moveUp",
+    "moveDown",
     "pasteVisibleRows",
     "pivotTableOptions",
     "clearPivot",
@@ -2694,6 +2706,14 @@ interface MergeRange
     c0: number;
     r1: number;
     c1: number;
+  }
+
+interface ModelHierarchy
+  export interface ModelHierarchy {
+    id: string;
+    name: string;
+    table: WorkbookTableId;
+    levels: string[];
   }
 
 interface MountedChart
@@ -3677,6 +3697,7 @@ interface RowBridgeMetadataDelta
       | "measure"
       | "date-table"
       | "calculated-column"
+      | "hierarchy"
       | "query"
       | "chart"
       | "pivot"
@@ -4429,6 +4450,7 @@ class SheetwriteStore
     }, cols: readonly number[]) => VisibleWindowView;
     getFormula: (addr: CellAddress) => string | null;
     getFormulaMatrixResourcePeak: () => TransientResourcePeak;
+    getHierarchies: () => ModelHierarchy[];
     getMeasureStatus: (id: string) => MeasureStatus;
     getMeasures: () => Measure[];
     getPagedStats: (sheet: SheetId) => PagedStoreStats;
@@ -4459,6 +4481,7 @@ class SheetwriteStore
     removeCalculatedColumn: (id: string) => ApplyTransactionResult;
     removeDashboardItem: (sheet: SheetId, id: string) => ApplyTransactionResult;
     removeDateTable: (table: string) => ApplyTransactionResult;
+    removeHierarchy: (id: string) => ApplyTransactionResult;
     removeMeasure: (id: string) => ApplyTransactionResult;
     removePivot: (id: string, sheet?: SheetId) => ApplyTransactionResult;
     removeRelationship: (id: string) => ApplyTransactionResult;
@@ -4489,6 +4512,7 @@ class SheetwriteStore
     setDateTable: (dateTable: TableColumnRef) => ApplyTransactionResult;
     setDetailedChangeCapture: (enabled: boolean) => void;
     setGroupCollapsed: (sheet: SheetId, start: number, collapsed: boolean) => ApplyTransactionResult;
+    setHierarchy: (hierarchy: ModelHierarchy) => ApplyTransactionResult;
     setMeasure: (measure: Measure) => ApplyTransactionResult;
     setPivot: (pivot: PivotDefinition, sheet?: SheetId) => ApplyTransactionResult;
     setProtectionResolver: (resolver: ProtectionResolver | undefined, mode?: MutationPolicyMode) => void;
