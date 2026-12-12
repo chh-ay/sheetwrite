@@ -867,12 +867,13 @@ it("writes a calculated column as Excel's model keeps one, and reads it back fro
 it("writes a hierarchy as Excel's model keeps one, and reads it back from it", async () => {
   // Excel keeps a hierarchy in its dimension and cube dimension, and its members, level by level,
   // in a `U$<table>$<hierarchy>` table store of four columns (Microsoft's Human Resources sample).
-  const data_model = {
-    relationships: [orders_to_customers],
-    hierarchies: [
-      { id: "geography", table: "customers", name: "Geography", levels: ["region", "id"] },
-    ],
+  const geography = {
+    id: "geography",
+    table: "customers",
+    name: "Geography",
+    levels: ["region", "id"],
   };
+  const data_model = { relationships: [orders_to_customers], hierarchies: [geography] };
   const { warnings, onWarning: on_warning } = collectWarnings();
   const saved = await toXlsxWorkbook(authored(data_model), { onWarning: on_warning });
 
@@ -924,10 +925,7 @@ it("writes a hierarchy as Excel's model keeps one, and reads it back from it", a
   expect((await fromXlsxWorkbook(saved)).workbook.dataModel).toEqual(data_model);
 
   // A name the store's level list cannot hold keeps the model in metadata.
-  const dollar = {
-    ...data_model,
-    hierarchies: [{ ...data_model.hierarchies[0], name: "Geo$" }],
-  };
+  const dollar = { ...data_model, hierarchies: [{ ...geography, name: "Geo$" }] };
   await toXlsxWorkbook(authored(dollar), { onWarning: on_warning });
   expect(warnings.map((warning) => warning.message).join("\n")).toContain(
     "hierarchy Customers[Geo$] has a name the model cannot store",
