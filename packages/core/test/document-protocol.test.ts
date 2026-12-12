@@ -536,11 +536,36 @@ describe("workbook document protocol", () => {
     for (const data of [large, `${large}QQ==`, `${large}QUI=`, "", "AB+/"]) {
       expect(validateWorkbookSnapshot(with_part(data)).ok).toBe(true);
     }
-    for (const data of [`${large}Q===`, `${large}====`, `${large}QU=I`, `${large}QU-_`, "AB=C"]) {
+    for (const data of [
+      `${large}Q===`,
+      `${large}====`,
+      `${large}QU=I`,
+      `${large}QU-_`,
+      `${large}QU I`,
+      `QU\nI${large}`,
+      "AB=C",
+    ]) {
       expect_invalid(with_part(data), {
         path: "workbook.xlsxSource.parts[0].data",
         code: "invalid-value",
       });
+    }
+
+    // A runtime without the native decoder answers the same.
+    const set_from_base64 = Object.getOwnPropertyDescriptor(Uint8Array.prototype, "setFromBase64");
+    Reflect.deleteProperty(Uint8Array.prototype, "setFromBase64");
+    try {
+      expect(validateWorkbookSnapshot(with_part(`${large}QUI=`)).ok).toBe(true);
+      for (const data of [`${large}Q===`, `${large}QU-_`, `${large}QU I`]) {
+        expect_invalid(with_part(data), {
+          path: "workbook.xlsxSource.parts[0].data",
+          code: "invalid-value",
+        });
+      }
+    } finally {
+      if (set_from_base64) {
+        Object.defineProperty(Uint8Array.prototype, "setFromBase64", set_from_base64);
+      }
     }
   });
 

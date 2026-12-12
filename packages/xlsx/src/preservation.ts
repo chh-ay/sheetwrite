@@ -10,7 +10,7 @@ import type {
   XlsxSourcePart,
   XlsxSourceSnapshot,
 } from "@sheetwrite/core";
-import { XlsxResourceError } from "@sheetwrite/core/codec";
+import { base64ToBytes, bytesToBase64, XlsxResourceError } from "@sheetwrite/core/codec";
 import { inflateSync } from "fflate";
 
 import type { DrawingChart } from "./chart-write.js";
@@ -116,8 +116,6 @@ const RELATIONSHIPS_CONTENT = "application/vnd.openxmlformats-package.relationsh
 const REWRITTEN_PART =
   /^(?:\[content_types\]\.xml|_rels\/\.rels|xl\/workbook\.xml|xl\/_rels\/workbook\.xml\.rels|xl\/styles\.xml|xl\/sharedstrings\.xml|xl\/metadata\.xml|xl\/worksheets\/|xl\/tables\/table\d+\.xml|xl\/comments\d*\.xml|xl\/drawings\/vmldrawing\d*\.vml|xl\/drawings\/_rels\/vmldrawing)/i;
 const CHART_CONTENT = /drawingml\.chart/i;
-/** Below the engine's argument-count limit for `String.fromCharCode(...chunk)`. */
-const BASE64_CHUNK_BYTES = 24 * 1024;
 const FNV_OFFSET = 0x811c9dc5;
 const FNV_PRIME = 0x01000193;
 const SECOND_LANE_SEED = 0x9e3779b9;
@@ -131,21 +129,6 @@ const parsed_parts = new WeakMap<XlsxSourcePart, XmlElement | undefined>();
 
 function relationship_kind(type: string): string {
   return type.slice(type.lastIndexOf("/") + 1);
-}
-
-export function encodeBase64(bytes: Uint8Array): string {
-  const chunks: string[] = [];
-  for (let offset = 0; offset < bytes.length; offset += BASE64_CHUNK_BYTES) {
-    chunks.push(btoa(String.fromCharCode(...bytes.subarray(offset, offset + BASE64_CHUNK_BYTES))));
-  }
-  return chunks.join("");
-}
-
-function decode_base64(value: string): Uint8Array {
-  const binary = atob(value);
-  const bytes = new Uint8Array(binary.length);
-  for (let index = 0; index < binary.length; index++) bytes[index] = binary.charCodeAt(index);
-  return bytes;
 }
 
 /** Reused per digest so hashing a number allocates nothing. */
@@ -544,7 +527,7 @@ export async function capturePreserved(
           method: entry.method,
           crc32: entry.crc32,
           uncompressedSize: entry.uncompressedSize,
-          data: encodeBase64(entry.data),
+          data: bytesToBase64(entry.data),
         }),
       );
     }
@@ -608,7 +591,7 @@ function shared_part_units(graphs: readonly XlsxSourceGraph[]): XlsxSourceGraph[
 }
 
 function stored_entry(part: XlsxSourcePart): StoredZipEntry {
-  const data = decode_base64(part.data);
+  const data = base64ToBytes(part.data);
   return {
     method: part.method,
     crc32: part.crc32,

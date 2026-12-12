@@ -1,5 +1,6 @@
 import { deflateSync } from "fflate";
 
+import { bytesToBase64 } from "./base64.js";
 import { validateDocumentOperationShape } from "./document-protocol.js";
 import { errorMessage } from "./error-text.js";
 import { boundedJsonByteLength, JsonByteLengthError } from "./json-bytes.js";
@@ -73,25 +74,8 @@ export function encodeMeasuredRestoreBlock(
     range: { ...range, start: { ...range.start }, end: { ...range.end } },
     encoding: "deflate-json-v1",
     decodedBytes: bytes.length,
-    data: base64(compressed),
+    data: bytesToBase64(compressed),
   };
-}
-
-/** Bytes per `String.fromCharCode` call when the runtime has no native encoder. */
-const BINARY_STRING_CHUNK = 8192;
-
-/** `Uint8Array.prototype.toBase64` (ES2026); the ES2024 library this package compiles against lacks it. */
-type NativeBase64Encoder = (this: Uint8Array) => string;
-
-function base64(bytes: Uint8Array): string {
-  // Native since Chromium 140, Firefox 133 and Safari 18.2; older hosts build a binary string.
-  const to_base64: NativeBase64Encoder | undefined = Reflect.get(Uint8Array.prototype, "toBase64");
-  if (typeof to_base64 === "function") return to_base64.call(bytes);
-  let binary = "";
-  for (let at = 0; at < bytes.length; at += BINARY_STRING_CHUNK) {
-    binary += String.fromCharCode(...bytes.subarray(at, at + BINARY_STRING_CHUNK));
-  }
-  return btoa(binary);
 }
 
 /** Cells compressed to estimate how well a whole block compresses. */

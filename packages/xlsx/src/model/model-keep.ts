@@ -5,10 +5,11 @@ import type {
   XlsxSourceModelTable,
   XlsxSourcePart,
 } from "@sheetwrite/core";
+import { bytesToBase64 } from "@sheetwrite/core/codec";
 
 import { dataModelElement, type ExcelModelTables, listedRelationships } from "../data-model.js";
 import { relationshipTypeMatches } from "../opc.js";
-import { admitPreserved, encodeBase64, sheetDigest } from "../preservation.js";
+import { admitPreserved, sheetDigest } from "../preservation.js";
 import { modelDigest } from "../query-digest.js";
 import type { LoadedWorkbookPackage } from "../reader-package.js";
 import type { XlsxCodecContext } from "../resources.js";
@@ -151,7 +152,7 @@ export async function keepExcelModel(
     method: entry.method,
     crc32: entry.crc32,
     uncompressedSize: entry.uncompressedSize,
-    data: encodeBase64(entry.data),
+    data: bytesToBase64(entry.data),
   });
   const source = snapshot.workbook.xlsxSource;
   snapshot.workbook.xlsxSource = {

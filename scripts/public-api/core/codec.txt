@@ -228,6 +228,12 @@ class XlsxResourceError
     resource: keyof XlsxResourceLimits
   }
 
+function base64ToBytes
+  (text: string): Uint8Array<ArrayBuffer>
+
+function bytesToBase64
+  (bytes: Uint8Array): string
+
 function cellA1
   (row: number, col: number): string
 
