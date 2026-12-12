@@ -2282,7 +2282,7 @@ export async function renderEvidenceText(sizeHistoryOverride?: SizeHistory): Pro
     lines.push(
       "## Release comparison",
       "",
-      "The release comparison has no validated clean-tree artifact yet. Historical 0.5 evidence is preserved unmodified from `feat/chart-pivot-ui` under `bench/results/releases/0.5.0/`. No old/new timing claims are published until `bench/results/release-comparison.json` is available.",
+      "The release comparison has no validated clean-tree artifact yet. No old/new timing claims are published until `bench/results/release-comparison.json` is available.",
       "",
     );
     pending.push(release_comparison);
