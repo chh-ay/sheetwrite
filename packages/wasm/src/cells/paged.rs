@@ -1038,8 +1038,8 @@ impl PagedStorage {
         cell: &ColumnCell<'_>,
         dirty: DirtyRowWrite,
     ) {
-        // (page, clean page) of the run being written.
-        let mut current: Option<(usize, SlabId<CleanPage>)> = None;
+        // (page, clean page id) of the run being written.
+        let mut current = None;
 
         for index in 0..length {
             let (row, kind, payload, style) = cell(index);
