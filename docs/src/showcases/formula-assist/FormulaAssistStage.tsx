@@ -118,7 +118,8 @@ export function FormulaAssistStage(props: FormulaAssistStageProps) {
           />
           <ShowcaseAction
             disabled={action.disabled() || watching()}
-            label={`Another pattern: the margin in ${props.cells.margin}`}
+            hint="Another pattern."
+            label={`Click the empty margin ${props.cells.margin}`}
             onClick={() => void action.run("Select", (current) => current.select("margin"))}
             result={filled_text(live.snapshot(), "margin", props.cells.margin)}
           />
