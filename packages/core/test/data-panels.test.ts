@@ -147,11 +147,19 @@ async function setup(xlsx_source?: Workbook["xlsxSource"]) {
     const patch: DocumentOp = { op: "addTable", table: definition };
     expect(grid.applyTransaction({ patches: [patch] }).status).toBe("applied");
   };
-  const open_panel = async (command: string) => {
+  /** Runs a Data command, or the entry `item` of its menu. */
+  const open_panel = async (command: string, item?: string) => {
     open_tab("Data");
-    const button = control(command);
+    const button = control(item === undefined ? command : `${command} options`);
     if (button === null) throw new Error(`missing ${command} command`);
     press(button);
+    if (item !== undefined) {
+      const entry = [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find(
+        (candidate) => candidate.textContent?.includes(item),
+      );
+      if (entry === undefined) throw new Error(`no ${item} in the ${command} menu`);
+      press(entry);
+    }
     await loadPanels(grid);
     await Promise.resolve();
   };
@@ -370,10 +378,10 @@ it("creates, renames and removes a measure from Data › Measures, each as one u
   ]);
 });
 
-it("creates, renames and removes a calculated column from Data › Calculated Columns", async () => {
+it("creates, renames and removes a calculated column from the Data › Measures menu", async () => {
   const { grid, input, press, submit, addTable: add_table, openPanel: open_panel } = await setup();
   add_table(orders);
-  await open_panel("Calculated Columns");
+  await open_panel("Measures", "Calculated Columns");
   const columns = () => grid.store.getWorkbook().dataModel?.calculatedColumns ?? [];
 
   input("calculated-column-name").value = "Net";
@@ -481,7 +489,7 @@ it("keeps the form and names a taken name the model would refuse", async () => {
   // Nor may a calculated column's: Total is a measure now.
   input("measure-name").value = "Total";
   submit();
-  await open_panel("Calculated Columns");
+  await open_panel("Measures", "Calculated Columns");
   input("calculated-column-name").value = "total";
   input("calculated-column-formula").value = "=[Amount] * 2";
   submit();
