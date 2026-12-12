@@ -6,7 +6,7 @@
 // (panels/pivot-dialogs.ts), loaded on the first command that opens one.
 
 import { chartsInstalled } from "../chart-backend.js";
-import { CHART_KINDS } from "../chart-kinds.js";
+import { CHART_KINDS, type ChartType } from "../chart-kinds.js";
 import { h } from "../dom.js";
 import { loadedPanels, loadPanels, requestPanel } from "../panels/panel-loader.js";
 import { pivotCellAt } from "../panels/pivot-cell.js";
@@ -271,8 +271,8 @@ const clear: RibbonMenuSpec = {
  * comes with the charts add-on, as Insert › Chart does.
  */
 export const pivotChartMenu = (available: (grid: Grid) => boolean): RibbonMenuSpec => {
-  const insert_of = (kind: (typeof CHART_KINDS)[number]["kind"]) => async (grid: Grid) =>
-    (await loadPanels(grid)).insertPivotChart(grid, kind);
+  const insert_of = (type: ChartType) => async (grid: Grid) =>
+    (await loadPanels(grid)).insertPivotChart(grid, type);
   return {
     kind: "menu",
     id: "pivotChart",
@@ -280,8 +280,12 @@ export const pivotChartMenu = (available: (grid: Grid) => boolean): RibbonMenuSp
     icon: "pivotChart",
     availability: "newDashboard",
     large: true,
-    run: insert_of("column"),
-    items: CHART_KINDS.map(({ kind, label, icon }) => ({ label, icon, run: insert_of(kind) })),
+    run: insert_of({ kind: "column" }),
+    items: CHART_KINDS.map(({ kind, grouping, label, icon }) => ({
+      label,
+      icon,
+      run: insert_of(grouping === undefined ? { kind } : { kind, grouping }),
+    })),
     available: (grid) => chartsInstalled() && available(grid),
   };
 };

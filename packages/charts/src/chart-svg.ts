@@ -20,6 +20,8 @@ import {
   CHART_AUTOMATIC_MARKER_POINTS,
   CHART_AUTOMATIC_OVERLAP,
   CHART_AUTOMATIC_SLICE_BORDER_POINTS,
+  CHART_AUTOMATIC_STACKED_GAP_WIDTH,
+  CHART_AUTOMATIC_STACKED_OVERLAP,
   CHART_AUTOMATIC_TEXT_POINTS as TEXT_POINTS,
   CHART_AUTOMATIC_TITLE_POINTS as TITLE_POINTS,
   chartCssColor,
@@ -82,10 +84,17 @@ const ELLIPSIS = "…";
 
 const OUTER_PADDING = 8;
 const AXIS_LABEL_GAP = 4;
-/** Smallest pixel distance between value ticks on a vertical axis. */
+/**
+ * Smallest pixel distance between automatic value ticks on a horizontal axis.
+ * Excel 16.0.20625 keeps 43.2 px and refuses 41.8 px across its plot, which
+ * is about 13 px narrower than Sheetwrite's at the same chart width; 44 px
+ * gives Excel's step at every width from 240 to 720 px.
+ */
+const HORIZONTAL_TICK_SPACING = 44;
+/** Smallest pixel distance between automatic value ticks on a vertical axis. */
 const VERTICAL_TICK_SPACING = 18;
-/** Smallest pixel distance between value ticks on a horizontal axis. */
-const HORIZONTAL_TICK_SPACING = 32;
+/** Excel draws at most this many automatic major units along a value axis. */
+const MAX_AUTOMATIC_STEPS = 12;
 /** Below this plot size in pixels, axes and marks cannot be read, so they are not drawn. */
 const MIN_PLOT_SIZE = 8;
 /** Category labels of a bar chart take at most this share of the width; rotated labels, of the height. */
@@ -117,6 +126,8 @@ const PIE_LABEL_RADIUS_SHARE = 0.65;
 const INSIDE_END_SHARE = 0.8;
 /** A slice narrower than this angle in radians gets no label, because the label would not fit. */
 const MIN_LABELED_SLICE_ANGLE = 0.3;
+/** A 100% stacked chart's value axis reads as percentages. */
+const PERCENT_FORMAT = "0%";
 
 // Excel's legend, measured from its pictures: 7 px square keys, 28 px line
 // keys, entries 10 px apart, and rows 22 px apart for 9 pt text; rows grow
@@ -318,7 +329,10 @@ function value_axis_format(series: readonly ChartSeriesView[]): {
   };
 }
 
-function value_range(series: readonly ChartSeriesView[]): { min: number; max: number } {
+function value_range(series: ReadonlyArray<{ readonly values: ReadonlyArray<number | null> }>): {
+  min: number;
+  max: number;
+} {
   let min = Number.POSITIVE_INFINITY;
   let max = Number.NEGATIVE_INFINITY;
 
@@ -331,6 +345,61 @@ function value_range(series: readonly ChartSeriesView[]): { min: number; max: nu
   }
 
   return { min, max };
+}
+
+/** A stacked chart's points: where each point of each series starts and ends; null for a gap. */
+interface Stacks {
+  bases: Array<Array<number | null>>;
+  tops: Array<Array<number | null>>;
+}
+
+/**
+ * Each series stacked on the ones before it, as Excel's Stacked types draw
+ * them: bars stack positive and negative values apart, lines and areas keep
+ * one running total, and an area counts a blank as zero. `percent` scales
+ * each category to the sum of its values' sizes, as 100% Stacked does.
+ */
+function stack_values(
+  series: readonly ChartSeriesView[],
+  kind: ChartKind,
+  percent: boolean,
+): Stacks {
+  const count = point_count(series);
+  const bars = kind === "column" || kind === "bar";
+  const totals = new Float64Array(count);
+  if (percent) {
+    for (const entry of series) {
+      for (let index = 0; index < count; index += 1) {
+        totals[index] = (totals[index] ?? 0) + Math.abs(entry.values[index] ?? 0);
+      }
+    }
+  }
+  const above = new Float64Array(count);
+  const below = new Float64Array(count);
+  const stacks: Stacks = { bases: [], tops: [] };
+  for (const entry of series) {
+    const bases: Array<number | null> = [];
+    const tops: Array<number | null> = [];
+    for (let index = 0; index < count; index += 1) {
+      const raw = entry.values[index] ?? null;
+      if (raw === null && kind !== "area") {
+        bases.push(null);
+        tops.push(null);
+        continue;
+      }
+      const total = totals[index] ?? 0;
+      const value = percent ? (total === 0 ? 0 : (raw ?? 0) / total) : (raw ?? 0);
+      const negative = bars && value < 0;
+      const base = (negative ? below[index] : above[index]) ?? 0;
+      if (negative) below[index] = base + value;
+      else above[index] = base + value;
+      bases.push(base);
+      tops.push(base + value);
+    }
+    stacks.bases.push(bases);
+    stacks.tops.push(tops);
+  }
+  return stacks;
 }
 
 /** The tick count that keeps ticks at least `spacing` pixels apart. */
@@ -360,30 +429,34 @@ function value_ticks(
 }
 
 /**
- * Ticks for a horizontal value axis. Its labels sit side by side, centered
- * on their ticks, so they need as much room as the widest label, not one
- * fixed spacing: the tick count starts at one per `HORIZONTAL_TICK_SPACING`
- * and drops until the widest label fits between neighbouring ticks.
- * `axis_length` is the length of the axis once the widest label is known,
- * because an end label can need room past the plot. `bounds` are Format
- * Axis's Bounds and Major unit, which win over the rounded ticks. Labels are
- * `font_size` pixels.
+ * Excel's automatic ticks on a value axis: the smallest rounded step that
+ * leaves the axis's tick spacing between ticks, in at most
+ * `MAX_AUTOMATIC_STEPS` steps. The labels of a `horizontal` axis sit side by
+ * side, centered on their ticks, so its ticks are also at least the widest
+ * label apart. `axis_length` is the length of the axis once the widest label
+ * is known, because an end label can need room past the plot. `bounds` are
+ * Format Axis's Bounds and Major unit, which win over the rounded ticks.
+ * Labels are `font_size` pixels.
  */
-function horizontal_value_ticks(
+function value_axis_ticks(
   min: number,
   max: number,
   label: (tick: number) => string,
   axis_length: (widest: number) => number,
+  horizontal: boolean,
   bounds: Parameters<typeof boundedTickScale>[1],
   font_size: number,
 ): ValueTicks {
-  let max_ticks = max_tick_count(axis_length(0), HORIZONTAL_TICK_SPACING);
+  const spacing = horizontal ? HORIZONTAL_TICK_SPACING : VERTICAL_TICK_SPACING;
+  let max_ticks = Math.min(MAX_AUTOMATIC_STEPS, max_tick_count(axis_length(0), spacing));
   for (;;) {
     const scale = boundedTickScale(tickScale(min, max, max_ticks, true), bounds, max_ticks);
     const ticks = value_ticks(scale, label, font_size);
     const steps = ticks.scale.ticks.length - 1;
     const pitch = axis_length(ticks.widest) / Math.max(1, steps);
-    if (max_ticks <= 1 || steps <= 1 || pitch >= ticks.widest + AXIS_LABEL_GAP) return ticks;
+    const room = horizontal ? ticks.widest + AXIS_LABEL_GAP : 0;
+    const fits = steps <= MAX_AUTOMATIC_STEPS && pitch >= Math.max(spacing, room);
+    if (max_ticks <= 1 || steps <= 1 || bounds.majorUnit !== undefined || fits) return ticks;
     // Fewer steps than this scale has, so the step grows and the loop ends.
     max_ticks = Math.min(max_ticks, steps) - 1;
   }
@@ -427,8 +500,10 @@ function is_round(kind: ChartKind): boolean {
 }
 
 /**
- * The legend's entries in Excel's order: series order, bottom up on a bar
- * chart as its bars stack, without deleted entries. A pie names its slices.
+ * The legend's entries in Excel's order: series order, bottom up on a
+ * clustered bar chart as its bars run, and at the side of a stacked column,
+ * line or area chart as its series stack, without deleted entries. A pie
+ * names its slices.
  */
 function legend_entries(view: ChartView): LegendEntry[] {
   const { chart } = view;
@@ -437,8 +512,13 @@ function legend_entries(view: ChartView): LegendEntry[] {
     const entries = view.series
       .map((entry, index) => ({ label: entry.name, color: swatch_color(chart, index), index }))
       .filter((entry) => !deleted.has(entry.index));
-    // With Categories in reverse order the bars run top down, and so does the legend.
-    const bottom_up = chart.kind === "bar" && chart.axes?.y?.reverse !== true;
+    // With Categories in reverse order the bars run top down, and so does the
+    // legend; a stacked bar chart's series run left to right, in series order.
+    const side = chart.legend === "right" || chart.legend === "left" || chart.legend === "topRight";
+    const bottom_up =
+      chart.grouping !== undefined && chart.kind !== "scatter"
+        ? side && chart.kind !== "bar"
+        : chart.kind === "bar" && chart.axes?.y?.reverse !== true;
     return bottom_up ? entries.toReversed() : entries;
   }
 
@@ -1456,6 +1536,7 @@ function draw_bars(
   horizontal: boolean,
   categories: readonly string[],
   flip: boolean,
+  stacks: Stacks | null,
   slots?: Pick<DateSlots, "positions" | "count">,
 ): void {
   const { series, chart } = context.view;
@@ -1469,12 +1550,16 @@ function draw_bars(
   const band = length / count;
   // Excel's layout: a band holds the bars, overlapping by the overlap share of
   // one bar's width, and the gap width share of one bar's width between groups.
-  const overlap = (chart.overlap ?? CHART_AUTOMATIC_OVERLAP) / 100;
-  const gap = (chart.gapWidth ?? CHART_AUTOMATIC_GAP_WIDTH) / 100;
+  // A stacked chart's bars sit on each other, at its own gap width.
+  const overlap =
+    (chart.overlap ?? (stacks ? CHART_AUTOMATIC_STACKED_OVERLAP : CHART_AUTOMATIC_OVERLAP)) / 100;
+  const gap =
+    (chart.gapWidth ?? (stacks ? CHART_AUTOMATIC_STACKED_GAP_WIDTH : CHART_AUTOMATIC_GAP_WIDTH)) /
+    100;
   const bar_size = band / (series.length - (series.length - 1) * overlap + gap);
   const bar_step = bar_size * (1 - overlap);
   const group_offset = (bar_size * gap) / 2;
-  const baseline = baseline_pixel(axis);
+  const zero = baseline_pixel(axis);
 
   series.forEach((entry, series_index) => {
     const format = chart.series[series_index];
@@ -1495,9 +1580,12 @@ function draw_bars(
     let path = "";
 
     entry.values.forEach((value, index) => {
-      if (value === null) return;
+      const top = stacks ? (stacks.tops[series_index]?.[index] ?? null) : value;
+      if (top === null) return;
 
-      const value_pixel = axis_pixel(axis, value);
+      const value_pixel = axis_pixel(axis, top);
+      const bottom = stacks?.bases[series_index]?.[index];
+      const baseline = bottom === undefined || bottom === null ? zero : axis_pixel(axis, bottom);
       // `flip` runs the categories, and the bars in each, from the far end of the axis.
       const slot_index = slots?.positions[index] ?? index;
       const position = flip ? count - 1 - slot_index : slot_index;
@@ -1522,7 +1610,8 @@ function draw_bars(
             baseline,
             across,
             horizontal,
-            labels?.position,
+            // Excel centers a stacked bar's labels in the bar.
+            labels?.position ?? (stacks ? "center" : undefined),
             context.text.labels.size,
           ),
         );
@@ -1539,6 +1628,8 @@ interface PlottedSeries {
   /** Horizontal pixel of each point; `NaN` when the point has no x. */
   xs: number[];
   values: ReadonlyArray<number | null>;
+  /** A stacked area's lower edge: the value each point sits on. */
+  bases?: ReadonlyArray<number | null>;
 }
 
 /** Indices to draw: every point when the series fits the plot width, the per-pixel extremes otherwise. */
@@ -1742,17 +1833,25 @@ function point_labels(
 ): LabelPlacement[] {
   const labels = seriesLabels(context.view.chart, series_index);
   if (!showsLabels(labels) || points.values.length > plot_width) return [];
-  const automatic = context.view.chart.kind === "area" ? "center" : "right";
+  const area = context.view.chart.kind === "area";
+  const automatic = area ? "center" : "right";
+  const zero = baseline_pixel(axis);
   const placements: LabelPlacement[] = [];
   for (const index of indices) {
     const value = points.values[index] ?? null;
     const x = points.xs[index] ?? Number.NaN;
     if (value === null || !Number.isFinite(x)) continue;
+    // Excel centers an area's label between the point and the area's lower edge.
+    const base = points.bases?.[index];
+    const y = axis_pixel(axis, value);
+    const center = area
+      ? (y + (base === undefined || base === null ? zero : axis_pixel(axis, base))) / 2
+      : y;
     placements.push(
       point_label(
         index,
         x,
-        axis_pixel(axis, value),
+        (labels?.position ?? automatic) === "center" ? center : y,
         labels?.position,
         automatic,
         context.text.labels.size,
@@ -1780,12 +1879,16 @@ function draw_lines(
     const group = context.svg.element("g", { class: "sheetwrite-chart-series" }, context.root);
     const indices = drawn_indices(points, width);
     const runs = point_runs(points, indices, axis);
+    // A stacked area's runs close along the top of the areas under it; an area has no gaps.
+    const base_runs = points.bases
+      ? point_runs({ xs: points.xs, values: points.bases }, indices, axis)
+      : null;
     const stroke = strokeAttributes(format?.line, color, filled ? undefined : LINE_WIDTH);
 
-    for (const run of runs) {
+    runs.forEach((run, run_index) => {
       const first = run[0];
       const last = run[run.length - 1];
-      if (!first || !last) continue;
+      if (!first || !last) return;
 
       if (filled) {
         // The automatic fill is translucent so gridlines show through; a chosen fill is opaque.
@@ -1793,7 +1896,14 @@ function draw_lines(
           "path",
           {
             class: "sheetwrite-chart-area",
-            d: `${path_data(run)}L${last[0]} ${baseline}L${first[0]} ${baseline}Z`,
+            d: `${path_data(run)}${
+              base_runs
+                ? (base_runs[run_index] ?? [])
+                    .toReversed()
+                    .map(([x, y]) => `L${x} ${y}`)
+                    .join("")
+                : `L${last[0]} ${baseline}L${first[0]} ${baseline}`
+            }Z`,
             // Excel fills areas opaquely, so a later area hides an earlier one.
             fill: format?.fill === undefined ? color : chartCssColor(format.fill),
             ...stroke,
@@ -1816,7 +1926,7 @@ function draw_lines(
           group,
         );
       }
-    }
+    });
     if (!filled && format?.marker !== undefined) {
       draw_markers(context, group, format.marker, swatch_color(chart, series_index), runs.flat());
     }
@@ -1922,13 +2032,23 @@ function draw_cartesian(context: DrawContext, box: Box): void {
   const value_format = valueAxisFormat(chart) ?? {};
   const category_format = categoryAxisFormat(chart);
 
+  // A Stacked type plots each series on the ones before it, and 100% Stacked
+  // scales each category to 100%, read as percentages on an axis from 0 to 100%.
+  const stacked =
+    chart.grouping !== undefined &&
+    (kind === "column" || kind === "bar" || kind === "line" || kind === "area");
+  const percent = stacked && chart.grouping === "percentStacked";
+  const stacks = stacked ? stack_values(series, kind, percent) : null;
   // Bars and areas grow from zero, so their axis always contains it.
-  const range = value_range(series);
+  const range = value_range(stacks ? stacks.tops.map((values) => ({ values })) : series);
   const from_zero = kind === "column" || kind === "bar" || kind === "area";
   const value_min = from_zero ? Math.min(0, range.min) : range.min;
   const value_max = from_zero ? Math.max(0, range.max) : range.max;
+  // Excel's 100% axis ends at 100%; its minimum stays automatic, below zero with negative values.
+  const bounds =
+    percent && range.max > 0 ? { ...value_format, max: value_format.max ?? 1 } : value_format;
   const source_format = value_axis_format(series);
-  const format = value_format.numberFormat ?? source_format.format;
+  const format = value_format.numberFormat ?? (percent ? PERCENT_FORMAT : source_format.format);
   const value_label = (tick: number) => format_value(tick, format, source_format.locale);
 
   const count = point_count(series);
@@ -1978,12 +2098,13 @@ function draw_cartesian(context: DrawContext, box: Box): void {
     const outer_width = (tiers?.outer.length ?? 0) * (category_text_style.line + AXIS_LABEL_GAP);
     const left = Math.max(region.left + outer_width + category_width + AXIS_LABEL_GAP, names_right);
     // The last label is centered on the plot's right edge, so half of it is past the plot.
-    const value = horizontal_value_ticks(
+    const value = value_axis_ticks(
       value_min,
       value_max,
       value_label,
       (widest) => region.right - widest / 2 - left,
-      value_format,
+      true,
+      bounds,
       value_text.size,
     );
     const plot = {
@@ -2008,7 +2129,7 @@ function draw_cartesian(context: DrawContext, box: Box): void {
       value_format,
       reverse,
     );
-    draw_bars(context, axis, plot, true, labels, flip, dates ?? undefined);
+    draw_bars(context, axis, plot, true, labels, flip, stacks, dates ?? undefined);
     const zero = baseline_pixel(axis);
     if (!category_hidden) draw_baseline(context, plot, zero, true);
     // A deleted category axis draws no labels.
@@ -2028,10 +2149,13 @@ function draw_cartesian(context: DrawContext, box: Box): void {
     return;
   }
 
-  const value_count = max_tick_count(region.bottom - region.top, VERTICAL_TICK_SPACING);
-  const value = value_ticks(
-    boundedTickScale(tickScale(value_min, value_max, value_count, true), value_format, value_count),
+  const value = value_axis_ticks(
+    value_min,
+    value_max,
     value_label,
+    () => region.bottom - region.top,
+    false,
+    bounds,
     value_text.size,
   );
   // Categories in reverse order runs them from the right, and the value axis crosses there.
@@ -2082,7 +2206,7 @@ function draw_cartesian(context: DrawContext, box: Box): void {
   draw_value_axis(context, axis, plot, true, value_labels, value_text.line, value_format, reverse);
 
   if (kind === "column") {
-    draw_bars(context, axis, plot, false, labels, reverse, dates ?? undefined);
+    draw_bars(context, axis, plot, false, labels, reverse, stacks, dates ?? undefined);
   } else if (scatter) {
     draw_scatter(context, axis, plot, scatter, category_format);
   } else {
@@ -2091,11 +2215,12 @@ function draw_cartesian(context: DrawContext, box: Box): void {
     const x_of = (position: number) =>
       plot.left + (on_ticks ? position * tick_step : (position + 0.5) * band);
     const slot_of = (index: number) => dates?.positions[index] ?? index;
-    const plotted = series.map((entry) => ({
+    const plotted = series.map((entry, series_index) => ({
       xs: entry.values.map((_, index) =>
         x_of(reverse ? slot_count - 1 - slot_of(index) : slot_of(index)),
       ),
-      values: entry.values,
+      values: stacks?.tops[series_index] ?? entry.values,
+      ...(stacks && kind === "area" ? { bases: stacks.bases[series_index] } : {}),
     }));
     draw_lines(context, axis, plot, plotted, kind === "area", labels);
   }
@@ -2142,11 +2267,12 @@ function scatter_x_ticks(
 
   const code = format.numberFormat ?? scatter_x_format(series);
   const locale = series[0]?.numberLocale ?? null;
-  const ticks = horizontal_value_ticks(
+  const ticks = value_axis_ticks(
     min,
     max,
     (tick) => format_value(tick, code, locale),
     (widest) => right - widest / 2 - left,
+    true,
     format,
     font_size,
   );
