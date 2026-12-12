@@ -9,7 +9,7 @@ import {
   cloneRelationship,
   cloneRelationships,
   findMeasure,
-  findTable,
+  findModelTable,
 } from "./data-model.js";
 import { DocumentController, type RollbackCapture } from "./document-controller.js";
 import {
@@ -74,12 +74,14 @@ import { StoreMutationPolicy } from "./store/mutation-policy.js";
 import { addRowGroup, collapseRowGroup, removeRowGroup } from "./store/ranges.js";
 import { type SheetDimensions, SheetGrowth } from "./store/sheet-growth.js";
 import { decodeWorkbookSnapshot, freezeXlsxSource } from "./store/snapshot-codec.js";
+import { StoredTableLoader, type StoredTableHost } from "./store/stored-tables.js";
 import {
   clearViewPatch,
   columnFilterPatch,
   rowVisibilityPatches,
   viewSortPatch,
 } from "./store/view-patches.js";
+import { withoutStaleXlsxGraphs } from "./store/xlsx-graphs.js";
 import { setTransactionStorageRevision } from "./transaction-admission.js";
 import { preparedRestore, TransactionPreparation } from "./transaction-preparation.js";
 import { rollbackPrefix } from "./transaction-rollback.js";
@@ -92,6 +94,7 @@ import type {
   MeasureStatus,
   ModelHierarchy,
   RelationshipStatus,
+  StoredTableStatus,
   TableColumnRef,
   TableRelationship,
 } from "./types/data-model.js";
@@ -108,7 +111,6 @@ import type {
   SortKey,
   Workbook,
   WorkbookSnapshot,
-  XlsxSourceSnapshot,
 } from "./types/document.js";
 import type { PivotDefinition, PivotResultView, PivotSourceField } from "./types/pivot.js";
 import type {
@@ -127,6 +129,7 @@ import type {
   TransactionApplicationOptions,
   TransactionResourceLimits,
 } from "./types/transaction.js";
+import { xlsxModelStoreReader } from "./xlsx-slots.js";
 import { admitStoreXlsxSource, replaceStoreXlsxSource } from "./xlsx-source.js";
 
 export type { CompactRangeHistory, RangeMutationAllocationStats };
@@ -155,20 +158,6 @@ export const SHEET_LIFECYCLE_MESSAGES: Readonly<Record<SheetLifecycleIssueCode, 
   "invalid-position": "Sheet position is out of bounds",
   "last-visible-sheet": "Workbook must retain at least one visible sheet",
 };
-
-/** Edits that move or resize cells, and so the anchors of retained OOXML drawings. */
-const XLSX_LAYOUT_OPS: ReadonlySet<DocumentOp["op"]> = new Set([
-  "addRows",
-  "removeRows",
-  "moveRows",
-  "addColumns",
-  "removeColumns",
-  "moveColumns",
-  "setColumn",
-  "setRowMeta",
-  "addMerge",
-  "removeMerge",
-]);
 
 function is_snapshot_allocation_failure(error: unknown): boolean {
   if (error instanceof RangeError) return true;
@@ -240,6 +229,8 @@ export class SheetwriteStore implements Store {
   private readonly generation = engineGeneration();
   /** Held by this store alone; {@link FAMILY_WATCHERS} holds it weakly. */
   private readonly family_watcher: FamilyWatcher = (mask) => this.recalculate_families(mask);
+  /** Reads the rows of the workbook's stored tables into the engine. */
+  private stored_tables = new StoredTableLoader(this.stored_table_host());
 
   /** Creates a store for `workbook`, filled from `data` when given; too large a workbook throws. */
   constructor(
@@ -320,6 +311,7 @@ export class SheetwriteStore implements Store {
         });
         workbook.xlsxSource = admitted ? freezeXlsxSource(admitted) : undefined;
       }
+      store.load_stored_tables();
       return store;
     } catch (error) {
       if (store && isEngineTrap(error)) {
@@ -371,8 +363,10 @@ export class SheetwriteStore implements Store {
       (pivot) => this.pivot_refusal(pivot),
     );
     replaceStoreXlsxSource(this, replacement);
-    // `this` now recalculates the replacement's engine.
+    // `this` now recalculates the replacement's engine and takes its stored rows.
     forget_engine_families(replacement.family_watcher);
+    this.stored_tables = replacement.stored_tables.rehost(this.stored_table_host());
+    this.data_engine.storedRowsLost = () => this.load_stored_tables();
 
     previous.dispose();
   }
@@ -572,7 +566,9 @@ export class SheetwriteStore implements Store {
     const workbook = this.engine.getWorkbook();
     const measure = findMeasure(workbook.dataModel, id);
     if (!measure) return { status: "unavailable" };
-    if (!findTable(workbook.sheets, measure.table)) return { status: "missingTable" };
+    if (!findModelTable(workbook.sheets, workbook.dataModel, measure.table)) {
+      return { status: "missingTable" };
+    }
     if (getEngine().checkDaxSyntax(measure.formula) === false) return { status: "syntax" };
     return { status: "ok" };
   }
@@ -719,7 +715,11 @@ export class SheetwriteStore implements Store {
     } catch (error) {
       throw this.stop_on_trap(error);
     }
+    this.notify_engine_results();
+  }
 
+  /** Tells listeners that engine results changed without a transaction. */
+  private notify_engine_results(): void {
     this.epoch += 1;
     const event: ChangeEvent = {
       transaction: { patches: [] },
@@ -730,6 +730,33 @@ export class SheetwriteStore implements Store {
     };
     this.data_engine.captureChartRecalculation(event.epoch);
     for (const listener of this.listeners) listener(event);
+  }
+
+  /**
+   * Whether stored table `id`'s rows are in the engine; undefined for an ID
+   * the data model does not list.
+   */
+  getStoredTableStatus(id: string): StoredTableStatus | undefined {
+    return this.stored_tables.status(id);
+  }
+
+  /** What the stored table loader reads and calls on this store. */
+  private stored_table_host(): StoredTableHost {
+    return {
+      disposed: () => this.generation !== engineGeneration() || this.data_engine.isDisposed,
+      deliver: (decoded) => this.data_engine.setStoredRows(decoded),
+      changed: () => this.notify_engine_results(),
+    };
+  }
+
+  /** Starts reading the rows of the workbook's stored tables from its kept model part. */
+  private load_stored_tables(): void {
+    this.data_engine.storedRowsLost = () => this.load_stored_tables();
+    this.stored_tables.load(
+      this.workbook.dataModel,
+      this.workbook.xlsxSource,
+      xlsxModelStoreReader(),
+    );
   }
 
   /** The data row shown at a displayed row position, under the active sort and filters. */
@@ -1124,7 +1151,10 @@ export class SheetwriteStore implements Store {
     }
 
     const xlsx_source = this.workbook.xlsxSource;
-    if (xlsx_source) this.invalidate_xlsx_graphs(xlsx_source, effects.appliedPatches);
+    const kept =
+      xlsx_source &&
+      withoutStaleXlsxGraphs(xlsx_source, this.workbook.sheets, effects.appliedPatches);
+    if (kept) this.workbook.xlsxSource = freezeXlsxSource(kept);
 
     this.epoch += 1;
     const transaction =
@@ -1243,66 +1273,6 @@ export class SheetwriteStore implements Store {
     }
 
     return { tx: effective_tx, warnings: policy.warnings, rejections: policy.rejections };
-  }
-
-  /**
-   * Drop retained OOXML graphs that a committed edit may have made stale. Costs
-   * O(patches + graphs) and never reads cells; undo cannot restore a dropped
-   * graph because the original package is not kept.
-   */
-  private invalidate_xlsx_graphs(source: XlsxSourceSnapshot, patches: readonly DocumentOp[]): void {
-    const values_touched = new Set<SheetId>();
-    const layout_touched = new Set<SheetId>();
-    for (const patch of patches) {
-      // A native chart reads cells but changes neither values nor layout, so retained
-      // drawings and charts stay valid beside it; a slicer writes no cell either.
-      if (
-        patch.op === "setChart" ||
-        patch.op === "removeChart" ||
-        patch.op === "setSlicer" ||
-        patch.op === "removeSlicer"
-      ) {
-        continue;
-      }
-      if (
-        patch.op === "setNamedRange" ||
-        patch.op === "removeNamedRange" ||
-        patch.op === "setCalculation" ||
-        patch.op === "setExternalLinks"
-      ) {
-        // A chart or pivot may read through a defined name, whose target is not tracked,
-        // and a calculation change can move any formula result.
-        for (const sheet of this.workbook.sheets) values_touched.add(sheet.id);
-        continue;
-      }
-      const sheet = patchSheetId(patch);
-      if (sheet === null) continue;
-      values_touched.add(sheet);
-      if (XLSX_LAYOUT_OPS.has(patch.op)) layout_touched.add(sheet);
-    }
-
-    const live = new Map(this.workbook.sheets.map((sheet) => [sheet.id, sheet.name]));
-    const dropped = new Set(source.dropped);
-    const graphs = source.graphs.filter((graph) => {
-      const valid =
-        (graph.sheetId === undefined || live.has(graph.sheetId)) &&
-        graph.dependencies.every((dependency) =>
-          dependency.scope === "values"
-            ? live.get(dependency.sheetId) === dependency.name &&
-              !values_touched.has(dependency.sheetId)
-            : live.has(dependency.sheetId) && !layout_touched.has(dependency.sheetId),
-        );
-      if (!valid) dropped.add(graph.target);
-      return valid;
-    });
-    if (graphs.length === source.graphs.length) return;
-
-    const members = new Set(graphs.flatMap((graph) => graph.parts));
-    this.workbook.xlsxSource = freezeXlsxSource({
-      parts: source.parts.filter((part) => members.has(part.name)),
-      graphs,
-      dropped: [...dropped],
-    });
   }
 
   /** Calls `fn` after each committed transaction; returns a function that removes it. */

@@ -373,7 +373,7 @@ function merged_calculated_columns(
         : "reason" in read
           ? read.reason
           : table.columns.some((candidate) => candidate.name.toLowerCase() === key) ||
-            measure_names.has(key)
+              measure_names.has(key)
             ? "a column of its worksheet table or a measure has its name"
             : undefined;
     if (table === undefined || "reason" in read || reason !== undefined) {

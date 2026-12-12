@@ -2,7 +2,7 @@
  * The rows of the model tables that only Excel's data model holds, read
  * from the column store in `xl/model/item.data` ([MS-XLDM] 2.3, 2.7).
  *
- * Each model table has a table store (`<table>.0.tbl.xml`): per column, its
+ * Each model table has a table store (`<table>.<version>.tbl.xml`): per column, its
  * dictionary (a hash dictionary file, or a value encoding with `BaseId` and
  * `Magnitude`), its column data file and, per segment, the bit width, `Min`
  * and the used size of the XMHybridRLE primary segment. Excel cuts a segment
@@ -27,7 +27,7 @@ import type {
 import { readBackupFiles } from "./backup-read.js";
 
 /** Prefix of a stored table's ID before Excel's ID of the model table. */
-export const STORED_TABLE_PREFIX = "excel-model:";
+const STORED_TABLE_PREFIX = "excel-model:";
 
 const TEXT = new TextDecoder("utf-8");
 const UTF16 = new TextDecoder("utf-16le");
@@ -61,7 +61,7 @@ const COLUMN_TYPES: Readonly<Record<number, StoredColumnType>> = {
   130: "text",
 };
 
-class UnreadableStore extends Error { }
+class UnreadableStore extends Error {}
 
 function check(condition: boolean, what: string): asserts condition {
   if (!condition) throw new UnreadableStore(what);
@@ -88,7 +88,11 @@ interface ColumnStore {
 }
 
 const unescape = (value: string) =>
-  value.replaceAll("&lt;", "<").replaceAll("&gt;", ">").replaceAll("&quot;", '"').replaceAll("&amp;", "&");
+  value
+    .replaceAll("&lt;", "<")
+    .replaceAll("&gt;", ">")
+    .replaceAll("&quot;", '"')
+    .replaceAll("&amp;", "&");
 
 const property = (xml: string, name: string) =>
   new RegExp(`<${name}\\b[^>]*>([^<]*)</${name}>`, "u").exec(xml)?.[1];
@@ -122,7 +126,9 @@ function raw_columns(xml: string): string[] {
 function column_segments(column: string, data_objects: number): Segment[] {
   const segments_xml = column.slice(column.indexOf("<Name>Segments</Name>"), data_objects);
   const rows = [
-    ...segments_xml.matchAll(/<XMObject class="XMColumnSegment"[^>]*><Properties><Records[^>]*>(\d+)</gu),
+    ...segments_xml.matchAll(
+      /<XMObject class="XMColumnSegment"[^>]*><Properties><Records[^>]*>(\d+)</gu,
+    ),
   ]
     // Each segment holds one subsegment of the same rows, listed after it.
     .filter((_match, index) => index % 2 === 0)
@@ -156,7 +162,10 @@ function column_stores(xml: string): ColumnStore[] {
     const value_encoded = dictionary_class.startsWith("XMValueDataDictionary");
     const magnitude = Number(property(own, "Magnitude"));
     const base = Number(property(own, "BaseId"));
-    check(!value_encoded || (Number.isFinite(base) && Number.isFinite(magnitude) && magnitude !== 0), `column ${name} has no value encoding`);
+    check(
+      !value_encoded || (Number.isFinite(base) && Number.isFinite(magnitude) && magnitude !== 0),
+      `column ${name} has no value encoding`,
+    );
     return [
       {
         name,
@@ -310,7 +319,13 @@ function text_dictionary(reader: Reader): StoredColumnValues {
         lengths[2 * index + 1] = pair >> 4;
       });
       reader.i64();
-      pages.push({ totalBits: total_bits, characterSet: character_set, lengths, bits: reader.slice(allocation), starts: [] });
+      pages.push({
+        totalBits: total_bits,
+        characterSet: character_set,
+        lengths,
+        bits: reader.slice(allocation),
+        starts: [],
+      });
     }
     check(reader.i32() === STRING_STORE_END, "a string page has no end mark");
   }
@@ -432,11 +447,22 @@ function store_files(part: Uint8Array, maxBytes: number): Map<string, Uint8Array
   return new Map(names.map((name, index) => [name, contents[index] ?? new Uint8Array()]));
 }
 
-/** The table store of Excel's model table `id`, parsed. */
+/**
+ * The table store of Excel's model table `id`, parsed. Its file name carries
+ * a version, `<id>.<version>.tbl.xml`, that each change of the table counts up.
+ */
 function table_columns(files: ReadonlyMap<string, Uint8Array>, id: string): ColumnStore[] {
-  const bytes = files.get(`${id}.0.tbl.xml`);
-  check(bytes !== undefined, `the model has no table store for ${id}`);
-  return column_stores(TEXT.decode(bytes));
+  let latest: { version: number; bytes: Uint8Array } | undefined;
+  for (const [name, bytes] of files) {
+    if (!name.startsWith(`${id}.`) || !name.endsWith(".tbl.xml")) continue;
+    const version = name.slice(id.length + 1, -".tbl.xml".length);
+    if (!/^\d+$/u.test(version)) continue;
+    if (latest === undefined || Number(version) > latest.version) {
+      latest = { version: Number(version), bytes };
+    }
+  }
+  check(latest !== undefined, `the model has no table store for ${id}`);
+  return column_stores(TEXT.decode(latest.bytes));
 }
 
 /**
@@ -457,7 +483,11 @@ export function readStoredTables(
       id: STORED_TABLE_PREFIX + table.id,
       name: table.name,
       rows,
-      columns: columns.map((column): StoredTableColumn => ({ id: column.name, name: column.name, type: column.type })),
+      columns: columns.map((column): StoredTableColumn => ({
+        id: column.name,
+        name: column.name,
+        type: column.type,
+      })),
       source: { table: table.id },
     };
   });
@@ -469,27 +499,55 @@ export function decodeStoredTables(
   tables: readonly StoredTable[],
   maxBytes: number,
 ): DecodedStoredTable[] {
+  const steps = decodeStoredTableSteps(part, tables, maxBytes);
+  for (;;) {
+    const step = steps.next();
+    if (step.done === true) return step.value;
+  }
+}
+
+/**
+ * {@link decodeStoredTables} one step at a time: it pauses after unpacking
+ * the part and after each column, so a caller on the main thread can yield
+ * between steps.
+ */
+export function* decodeStoredTableSteps(
+  part: Uint8Array,
+  tables: readonly StoredTable[],
+  maxBytes: number,
+): Generator<void, DecodedStoredTable[]> {
   const files = store_files(part, maxBytes);
   const file = (name: string) => {
     const bytes = files.get(name);
     check(bytes !== undefined, `the model has no file ${name}`);
     return bytes;
   };
-  return tables.map((table) => {
-    const stores = new Map(table_columns(files, table.source.table).map((column) => [column.name, column]));
-    const columns = table.columns.map((column): DecodedStoredColumn => {
+  const decoded: DecodedStoredTable[] = [];
+  for (const table of tables) {
+    yield;
+    const stores = new Map(
+      table_columns(files, table.source.table).map((column) => [column.name, column]),
+    );
+    const columns: DecodedStoredColumn[] = [];
+    for (const column of table.columns) {
+      yield;
       const store = stores.get(column.id);
       check(store !== undefined, `table ${table.name} has no column ${column.id}`);
       const ids = data_ids(file(store.dataFile), store.segments);
-      check(ids.length === table.rows, `column ${column.id} of ${table.name} has ${ids.length} rows`);
+      check(
+        ids.length === table.rows,
+        `column ${column.id} of ${table.name} has ${ids.length} rows`,
+      );
       let values: StoredColumnValues;
       if (store.encoding !== undefined) values = { encoding: "arithmetic", ...store.encoding };
-      else if (store.dictionaryFile === undefined) values = { encoding: "numbers", numbers: new Float64Array() };
+      else if (store.dictionaryFile === undefined)
+        values = { encoding: "numbers", numbers: new Float64Array() };
       else values = dictionary_values(file(store.dictionaryFile));
-      return { id: column.id, ids, values };
-    });
-    return { id: table.id, rows: table.rows, columns };
-  });
+      columns.push({ id: column.id, ids, values });
+    }
+    decoded.push({ id: table.id, rows: table.rows, columns });
+  }
+  return decoded;
 }
 
 /** Whether `error` is this reader's account of an unreadable store. */
