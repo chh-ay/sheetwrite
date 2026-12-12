@@ -52,6 +52,47 @@ struct SparseLiteralBlock<'a> {
     string_ids: Vec<u32>,
 }
 
+/// Counts each of `columns` columns' `offsets` into `starts[column + 1]`,
+/// failing on an offset past `cells` or a repeat. Repeats are marked in a
+/// bitset of `cells` bits.
+#[inline]
+fn count_distinct_offsets(
+    offsets: &[u32],
+    cells: usize,
+    columns: usize,
+    starts: &mut [u32],
+) -> Option<()> {
+    let mut seen = vec![0u64; cells.div_ceil(u64::BITS as usize)];
+    for &offset in offsets {
+        let offset_index = offset as usize;
+        if offset_index >= cells {
+            return None;
+        }
+        let word = &mut seen[offset_index.div_euclid(u64::BITS as usize)];
+        let bit = 1u64 << (offset_index % u64::BITS as usize);
+        if *word & bit != 0 {
+            return None;
+        }
+        *word |= bit;
+        starts[offset_index % columns + 1] += 1;
+    }
+    Some(())
+}
+
+/// [`count_distinct_offsets`] without the repeat check, which the caller
+/// makes after sorting each column's offsets.
+#[inline]
+fn count_offsets(offsets: &[u32], cells: usize, columns: usize, starts: &mut [u32]) -> Option<()> {
+    for &offset in offsets {
+        let offset_index = offset as usize;
+        if offset_index >= cells {
+            return None;
+        }
+        starts[offset_index % columns + 1] += 1;
+    }
+    Some(())
+}
+
 impl SparseLiteralBlock<'_> {
     /// Counting-sort entry indexes by column while rejecting invalid or
     /// repeated offsets. Repeats are found with an offset bitset when it has
@@ -67,28 +108,9 @@ impl SparseLiteralBlock<'_> {
         // shared loop needs a `get_mut` per offset, which adds about three
         // instructions per cell to a dense load.
         if bitset {
-            let mut seen = vec![0u64; words];
-            for &offset in self.offsets {
-                let offset_index = offset as usize;
-                if offset_index >= cells {
-                    return None;
-                }
-                let word = &mut seen[offset_index.div_euclid(u64::BITS as usize)];
-                let bit = 1u64 << (offset_index % u64::BITS as usize);
-                if *word & bit != 0 {
-                    return None;
-                }
-                *word |= bit;
-                starts[offset_index % columns + 1] += 1;
-            }
+            count_distinct_offsets(self.offsets, cells, columns, &mut starts)?;
         } else {
-            for &offset in self.offsets {
-                let offset_index = offset as usize;
-                if offset_index >= cells {
-                    return None;
-                }
-                starts[offset_index % columns + 1] += 1;
-            }
+            count_offsets(self.offsets, cells, columns, &mut starts)?;
         }
         for column in 0..columns {
             starts[column + 1] += starts[column];
@@ -771,9 +793,8 @@ impl CellStore {
             let (kind, payload) = if source.is_some() {
                 (KIND_FORMULA, 0)
             } else {
-                packed_literal(block.kinds[index], block.numbers[index], || {
-                    string_ids[index]
-                })
+                let string_id = || string_ids[index];
+                packed_literal(block.kinds[index], block.numbers[index], string_id)
             };
 
             let accepted = self.replace_cell_source(CellSourceWrite {
