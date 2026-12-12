@@ -60,13 +60,13 @@ export type ModelColumn = {
   /** A calculated column's DAX formula, without a leading `=`; its values are the formula's. */
   readonly expression?: string;
 } & (
-    | {
+  | {
       /** One value per row; a date is its serial number, a true/false value a boolean. */
       readonly values: readonly ModelValue[];
       readonly encoded?: undefined;
     }
-    | { readonly encoded: HashEncodedColumn; readonly values?: undefined }
-  );
+  | { readonly encoded: HashEncodedColumn; readonly values?: undefined }
+);
 
 /** Every value a column holds, each at least once, a blank as `null`. */
 export function heldValues(column: ModelColumn): readonly ModelValue[] {
@@ -232,13 +232,13 @@ const GROUP_CLASS = {
 const IV_BYTES = 8;
 /** How each type's values are formatted in a query table's dimension: its format annotation and format string. */
 const QUERY_FORMATS: Readonly<Record<ModelColumnType, { format: string; formatString?: string }>> =
-{
-  text: { format: "Text" },
-  wholeNumber: { format: "General" },
-  decimalNumber: { format: "General" },
-  date: { format: "DateTimeGeneral", formatString: "General Date" },
-  boolean: { format: "Boolean", formatString: '"TRUE";"TRUE";"FALSE"' },
-};
+  {
+    text: { format: "Text" },
+    wholeNumber: { format: "General" },
+    decimalNumber: { format: "General" },
+    date: { format: "DateTimeGeneral", formatString: "General Date" },
+    boolean: { format: "Boolean", formatString: '"TRUE";"TRUE";"FALSE"' },
+  };
 /** The XML Schema type of each type's column in the data source view; text has its own element. */
 const VIEW_TYPES: Readonly<Record<ModelColumnType, string>> = {
   text: "",
@@ -489,11 +489,11 @@ function column_files(
     column.encoded.values.length === 0
       ? []
       : [
-        {
-          path: `${folder}\\0.${table}.${name}.dictionary`,
-          content: dictionaryFile(column.storage.dictionary, stored_values(column)),
-        },
-      ];
+          {
+            path: `${folder}\\0.${table}.${name}.dictionary`,
+            content: dictionaryFile(column.storage.dictionary, stored_values(column)),
+          },
+        ];
   return {
     files: [
       { path: `${folder}\\0.${table}.${name}.0.idf`, content: packed.file },
@@ -730,10 +730,10 @@ function dimension_group(context: ModelContext, table_index: number): ModelBacku
       segment_rows.length === 1
         ? fill_template(template.SEGMENT_MAP_ONE, { ROW_COUNT: row_count })
         : fill_template(template.SEGMENT_MAP_EQUAL, {
-          ROW_COUNT: row_count,
-          SEGMENT_COUNT: segment_rows.length,
-          SEGMENT_ROWS: SEGMENT_ROWS,
-        }),
+            ROW_COUNT: row_count,
+            SEGMENT_COUNT: segment_rows.length,
+            SEGMENT_ROWS: SEGMENT_ROWS,
+          }),
     COLUMNS: column_xml.join(""),
     RELATIONSHIPS: relationship_xml.join(""),
     USER_HIERARCHIES: hierarchies.tableXml,
@@ -759,6 +759,10 @@ function dimension_group(context: ModelContext, table_index: number): ModelBacku
       ATTRIBUTE_TYPE: index === date_column ? "Date" : "Regular",
       ...key_fields(table, column, column.role === "key" ? "Error" : "Preserve"),
       NAME_NULL_PROCESSING: column.column.expression === undefined ? "ZeroOrBlank" : "Automatic",
+      INFERRED_TYPE:
+        column.column.expression === undefined
+          ? ""
+          : `<ddl200:InferredDatatype>${column.storage.dataType}</ddl200:InferredDatatype>`,
     });
   });
   const attribute_relationships = columns.map((column) =>
@@ -1085,9 +1089,9 @@ function table_groups(
     ERROR_CONFIGURATION: query ? template.QUERY_ERROR_CONFIGURATION : "",
     SOURCE: query
       ? fill_template(template.QUERY_BINDING, {
-        DATA_SOURCE_ID: query.dataSourceId,
-        QUERY: escape_xml(query_definition(query)),
-      })
+          DATA_SOURCE_ID: query.dataSourceId,
+          QUERY: escape_xml(query_definition(query)),
+        })
       : "",
     TABLE: escape_xml(name),
     TIME: MODEL_TIME,

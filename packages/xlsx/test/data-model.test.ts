@@ -798,7 +798,9 @@ it("writes a date table as Excel's model keeps one, and reads the mark back from
 
 it("writes a calculated column as Excel's model keeps one, and reads it back from it", async () => {
   // Excel 16.0.20625 keeps a calculated column as an attribute whose key binds to its DAX
-  // expression, with its values stored as any column's, and a table column flagged 3073.
+  // expression and that names the type of its values, with its values stored as any column's,
+  // and a table column flagged 3073. Without the type, its model holds the column as needing a
+  // recalculation, and a measure over it fails until a refresh.
   const data_model = {
     relationships: [orders_to_customers],
     calculatedColumns: [{ id: "double", table: "orders", name: "Double", formula: "=[Amount]*2" }],
@@ -832,7 +834,7 @@ it("writes a calculated column as Excel's model keeps one, and reads it back fro
     readBackupFile(item_data, (path) => /\\Orders\.\d+\.dim\.xml$/u.test(path), 1 << 24),
   );
   expect(orders).toMatch(
-    /<Attribute><Name>Double<\/Name>[\s\S]*?<DataType>Empty<\/DataType>[\s\S]*?<Source xsi:type="ddl200_200:ExpressionBinding"><Expression>\[Amount\]\*2<\/Expression><\/Source><\/KeyColumn>/u,
+    /<Attribute><Name>Double<\/Name>[\s\S]*?<ddl200:InferredDatatype>BigInt<\/ddl200:InferredDatatype><KeyColumns><KeyColumn><DataType>Empty<\/DataType>[\s\S]*?<Source xsi:type="ddl200_200:ExpressionBinding"><Expression>\[Amount\]\*2<\/Expression><\/Source><\/KeyColumn>/u,
   );
   const table_store = new TextDecoder().decode(
     readBackupFile(item_data, (path) => path.endsWith("\\Orders.0.tbl.xml"), 1 << 24),
