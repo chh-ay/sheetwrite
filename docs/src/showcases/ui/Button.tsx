@@ -1,18 +1,20 @@
 import { type JSX, splitProps } from "solid-js";
 
-/** Props of {@link Button}: a native button with the site's button variants. */
+import { type ButtonVariant, buttonVariant } from "./button-variant.js";
+
+/** Props of {@link Button}: a native button with the UI system's button variants. */
 export type ButtonProps = JSX.ButtonHTMLAttributes<HTMLButtonElement> & {
-  readonly variant?: "default" | "primary" | "quiet";
+  readonly variant?: ButtonVariant;
 };
 
-/** A showcase control rendered as the site's shared `.sw-button`. */
+/** A showcase control: the product's own button (`sheetwrite-button`, primitives.css). */
 export function Button(props: ButtonProps) {
   const [local, rest] = splitProps(props, ["class", "variant", "type"]);
   return (
     <button
       {...rest}
-      class={local.class === undefined ? "sw-button" : `sw-button ${local.class}`}
-      data-variant={local.variant ?? "default"}
+      class={local.class === undefined ? "sheetwrite-button" : `sheetwrite-button ${local.class}`}
+      data-variant={buttonVariant(local.variant)}
       type={local.type ?? "button"}
     />
   );

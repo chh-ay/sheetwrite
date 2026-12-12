@@ -333,7 +333,9 @@ function element_sections(
     }));
   // A combo chart's series takes the options of its own kind.
   const series_kind = chartSeriesKind(chart, index);
-  const line_kind = series_kind === "line" || series_kind === "scatter";
+  // A radar series is a line with markers, unless the radar is filled, and has no smoothing.
+  const radar_line = series_kind === "radar" && chart.radarFilled !== true;
+  const line_kind = series_kind === "line" || series_kind === "scatter" || radar_line;
   const series_options: HTMLElement[] = [];
   // Series Options › Plot Series On, in a column, line or area chart, then
   // Series Overlap and Gap Width, which all series of a column or bar chart share.
@@ -395,13 +397,15 @@ function element_sections(
     line_kind,
   );
   if (line_kind) {
-    const smooth = panelCheckbox("Smoothed line", series.smooth === true, "line-smooth");
-    smooth.box.addEventListener("change", () =>
-      edit_series((entry) => with_key(entry, "smooth", smooth.box.checked || undefined)),
-    );
-    sections.at(-1)?.append(smooth.element);
+    if (!radar_line) {
+      const smooth = panelCheckbox("Smoothed line", series.smooth === true, "line-smooth");
+      smooth.box.addEventListener("change", () =>
+        edit_series((entry) => with_key(entry, "smooth", smooth.box.checked || undefined)),
+      );
+      sections.at(-1)?.append(smooth.element);
+    }
     sections.push(
-      ...marker_sections(series.marker, series_kind === "line", (marker) =>
+      ...marker_sections(series.marker, series_kind !== "scatter", (marker) =>
         edit_series((entry) => with_key(entry, "marker", marker)),
       ),
     );
@@ -907,21 +911,30 @@ function axis_sections(
     }
     sections.push(options);
   }
-  const gridlines = panelSection("Gridlines");
-  // The value axis draws major gridlines by default, but Excel's secondary one does not.
-  const value_role = chart.kind !== "scatter" && value_axis && key !== "y2";
-  const major = panelCheckbox(
-    "Major Gridlines",
-    axis?.majorGridlines ?? value_role,
-    "gridlines-major",
-  );
-  major.box.addEventListener("change", () =>
-    set("majorGridlines", major.box.checked === value_role ? undefined : major.box.checked),
-  );
-  const minor = panelCheckbox("Minor Gridlines", axis?.minorGridlines === true, "gridlines-minor");
-  minor.box.addEventListener("change", () => set("minorGridlines", minor.box.checked || undefined));
-  gridlines.append(major.element, minor.element);
-  sections.push(gridlines);
+  // A radar's category axis draws no gridlines in Excel 16.0.20625, so it has none to set.
+  if (chart.kind !== "radar" || value_axis) {
+    const gridlines = panelSection("Gridlines");
+    // The value axis draws major gridlines by default, but Excel's secondary one does not.
+    const value_role = chart.kind !== "scatter" && value_axis && key !== "y2";
+    const major = panelCheckbox(
+      "Major Gridlines",
+      axis?.majorGridlines ?? value_role,
+      "gridlines-major",
+    );
+    major.box.addEventListener("change", () =>
+      set("majorGridlines", major.box.checked === value_role ? undefined : major.box.checked),
+    );
+    const minor = panelCheckbox(
+      "Minor Gridlines",
+      axis?.minorGridlines === true,
+      "gridlines-minor",
+    );
+    minor.box.addEventListener("change", () =>
+      set("minorGridlines", minor.box.checked || undefined),
+    );
+    gridlines.append(major.element, minor.element);
+    sections.push(gridlines);
+  }
   // Labels › Label Position; a scatter chart's X axis keeps its labels next to the axis.
   if (chart.kind !== "scatter" || key === "y") {
     const labels = panelSection("Labels");

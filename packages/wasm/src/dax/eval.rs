@@ -9,7 +9,7 @@ use rustc_hash::FxHashMap;
 
 use super::bind::{comparison, Arguments, Expr, ExprId, Function, Program};
 use super::filter::{visible_rows, CellFilter, CellIdentity, Context, Filter, RowSet, ValueKey};
-use super::fold::{fold_calculated_rows, fold_rows, Fold, FoldKind};
+use super::fold::{fold_read_rows, fold_rows, Fold, FoldKind};
 use super::lexer::Operator;
 use super::model::{Activation, ColumnId, ColumnRead, Model, TableIndex};
 use super::parser::{BinaryOperator, UnaryOperator};
@@ -554,7 +554,21 @@ impl<'e, 'm, C: CellFilter> Evaluator<'e, 'm, C> {
         let value = match self.visible(column.table, context) {
             Ok(rows) => match self.model.column_cells(column) {
                 ColumnRead::Sheet(cells) => fold_rows(&cells, &rows, kind),
-                ColumnRead::Calculated(values) => fold_calculated_rows(&values, &rows, kind),
+                ColumnRead::Stored(stored) => fold_read_rows(
+                    |row| stored.map_or(Value::Blank, |found| found.value(row)),
+                    &rows,
+                    kind,
+                ),
+                ColumnRead::Calculated(values) => fold_read_rows(
+                    |row| {
+                        values
+                            .get(usize_from_u32(row))
+                            .cloned()
+                            .unwrap_or(Value::Blank)
+                    },
+                    &rows,
+                    kind,
+                ),
             },
             Err(error) => Value::Error(error),
         };

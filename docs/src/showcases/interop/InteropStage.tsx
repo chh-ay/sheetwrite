@@ -218,8 +218,9 @@ function ExchangeActions() {
     >
       <ShowcaseAction
         disabled={!gridReady() || actionPending()}
+        hint="Export as XLSX, import it again, and compare every cell."
         icon="refresh"
-        label={actionPending() ? "Comparing workbook…" : "Export, re-import and compare"}
+        label={actionPending() ? "Comparing workbook…" : "Round-trip workbook"}
         onClick={() => run((current) => current.handleRoundTrip())}
         result={(() => {
           const current = report();
@@ -239,7 +240,7 @@ function ExchangeActions() {
           </Show>
         }
       >
-        <label class="sw-button sw-si-file" data-variant="default">
+        <label class="sheetwrite-button sw-si-file">
           <Icon name="upload" />
           {actionPending() ? "Importing file…" : "Choose .xlsx or .csv"}
           <input

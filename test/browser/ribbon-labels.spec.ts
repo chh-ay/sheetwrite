@@ -78,6 +78,13 @@ function label_problems_on_every_tab(page: Page): Promise<string[]> {
         const box = range.getBoundingClientRect();
         if (box.width <= 2) continue;
         if (parent.scrollWidth > parent.clientWidth + 1) return text.textContent ?? "";
+        // A label box shorter than its line clips the glyphs' tops and tails.
+        if (
+          getComputedStyle(parent).overflowY !== "visible" &&
+          parent.scrollHeight > parent.clientHeight + 1
+        ) {
+          return text.textContent ?? "";
+        }
         if (outside(box)) return text.textContent ?? "";
       }
       for (const chevron of button.querySelectorAll(":scope > .sheetwrite-chevron")) {
@@ -261,6 +268,8 @@ test("no ribbon label overlaps another or leaves its button, full and compact, 1
       for (const width of [1_920, 1_440, 1_280]) {
         await page.setViewportSize({ width, height: 900 });
         await nextFrames(page);
+        // The window's foot is not a label's edge: measure the ribbon in view.
+        await page.locator(".sheetwrite-ribbon").scrollIntoViewIfNeeded();
         for (const problem of await label_problems_on_every_tab(page)) {
           problems.add(`${showcase}, ${compact ? "compact" : "full"} at ${width} px, ${problem}`);
         }

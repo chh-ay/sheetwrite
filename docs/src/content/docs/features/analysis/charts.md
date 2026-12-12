@@ -1,6 +1,6 @@
 ---
 title: Charts
-description: "Add column, bar, line, area, pie, doughnut, scatter and combo charts that read cell ranges and redraw when those cells change; place, move and edit them in the grid."
+description: "Add column, bar, line, area, pie, doughnut, scatter, radar and combo charts that read cell ranges and redraw when those cells change; place, move and edit them in the grid."
 ---
 
 A chart reads cell ranges and redraws when they change, whether by an edit, a
@@ -109,8 +109,9 @@ step and returns the transaction result, so a rejected chart reports why.
 | Field | Meaning |
 | --- | --- |
 | `id` | A stable ID, unique on its sheet. |
-| `kind` | `column`, `bar`, `line`, `area`, `pie`, `doughnut` or `scatter`. |
+| `kind` | `column`, `bar`, `line`, `area`, `pie`, `doughnut`, `scatter` or `radar`. |
 | `grouping` | `stacked` or `percentStacked`: the Stacked and 100% Stacked types of a column, bar, line or area chart. Each series stacks on the ones before it, and 100% Stacked scales each category to 100% on an axis that ends at 100%. Absent is Clustered, or a plain line or area. |
+| `radarFilled` | `true` is Filled Radar: each series of a radar chart is a filled shape. See [Radar charts](#radar-charts). |
 | `title` | Text above the chart. Without it, the chart has no title. |
 | `axes` | `{ xTitle, yTitle, multiLevelLabels, x, y }`: the axis titles, `false` to draw category levels in one row, and the format of the horizontal (`x`) and vertical (`y`) axis. A combo chart adds its secondary axes: `y2`, `x2`, `y2Title` and `x2Title`. See [Format a chart](#format-a-chart) and [Combo charts](#combo-charts). |
 | `legend` | `none`, `top`, `right`, `bottom`, `left` or `topRight` (Top Right). |
@@ -185,6 +186,44 @@ grid.setChart({
 });
 ```
 
+### Radar charts
+
+A radar chart draws a spoke for each category, from the top and clockwise,
+and each series as a closed line through its values, as Excel's Insert ›
+Radar does. Excel has three types:
+
+| Excel type | Definition |
+| --- | --- |
+| Radar | `kind: "radar"`; its series have no `marker`, or `symbol: "none"`. |
+| Radar with Markers | `kind: "radar"`, every series with a `marker` other than None; `{}` is Excel's automatic circle. |
+| Filled Radar | `kind: "radar"` and `radarFilled: true`; each series is a shape in its `fill`, a later one over an earlier one. |
+
+As in Excel:
+
+- The value axis runs from the centre out, with a polygon gridline at each
+  major unit and its labels up the first category's spoke. It ends at the
+  first major unit past the data, without the headroom of other kinds, and
+  `axes.y` sets its bounds, unit, number format, gridlines and labels.
+- The category labels sit past the corners of the outer polygon.
+  `axes.x.reverse` runs the categories anticlockwise, and `axes.x.hidden`
+  removes their labels, not the web.
+- A radar has no axis titles, data table or smoothed lines; Chart Elements
+  and the Format pane leave them out.
+
+```ts prelude="core" partial="requires a grid created after initSheetwrite({ addons: [chartsAddon()] }), with six measures in A2:A7 and two products' scores in B2:C7" title="Radar with Markers"
+grid.setChart({
+  id: "scores",
+  kind: "radar",
+  legend: "top",
+  anchor: { row: 0, col: 4, offsetX: 0, offsetY: 0, width: 480, height: 288 },
+  series: [1, 2].map((col) => ({
+    values: { sheet: "s", start: { row: 1, col }, end: { row: 6, col } },
+    categories: { sheet: "s", start: { row: 1, col: 0 }, end: { row: 6, col: 0 } },
+    marker: {},
+  })),
+});
+```
+
 ## Format a chart
 
 Every format field is optional; without it, the chart keeps Excel's
@@ -205,7 +244,7 @@ automatic format. The names follow Excel's Format pane.
 | `axes.x`, `axes.y`, `axes.x2`, `axes.y2` | Format Axis, Gridlines | `{ min, max, majorUnit, numberFormat, majorGridlines, minorGridlines, reverse, hidden, onTickMarks, type, labelPosition }`. `reverse` is Categories in reverse order, on the category axis; `hidden` deletes the axis (Chart Elements › Axes); `onTickMarks` is Axis position › On tick marks, the default for area charts; `type` is Axis Type, `text` or `date`, absent Automatic, which makes dates a date axis. `labelPosition` is Format Axis › Labels › Label Position: `low` or `high` puts the labels at that end of the axis the axis crosses, `none` draws none, and absent is Next to Axis, where category labels follow the axis line at zero. A bar chart's categories run from the bottom up, as in Excel. |
 | `series[n].fill`, `series[n].line` | Format Data Series › Fill and Border (or Line) | A fill color; `{ color, width, dash, compound, cap, join }` for the line. Compound types are `single`, `double`, `thickThin`, `thinThick` and `triple`; caps `flat`, `square` and `round`; joins `round`, `bevel` and `miter`. A line series draws 2.25 pt with round caps and joins by default, as in Excel. |
 | `series[n].smooth` | Format Data Series › Line › Smoothed line | `true` draws a line or scatter series in curves. |
-| `series[n].marker` | Format Data Series › Marker | `{ symbol, size, fill, line }`, for line and scatter charts: `{}` is Automatic, `symbol: "none"` is None, and `fill` and `line` are the marker's Fill and Border. |
+| `series[n].marker` | Format Data Series › Marker | `{ symbol, size, fill, line }`, for line, scatter and radar charts: `{}` is Automatic, `symbol: "none"` is None, and `fill` and `line` are the marker's Fill and Border. |
 | `series[n].dataLabels` | Format Data Labels of one series | As `dataLabels`; it replaces the chart's labels for that series. |
 
 - A color is `#rrggbb`, or a theme color `accent1` to `accent6`, which
@@ -261,6 +300,11 @@ the palette, and the import reads them back.
 - Text, booleans, errors and empty cells are gaps, not zeros.
 - Axis labels use the number format of the source cells.
 - A deleted source range becomes `#REF!`, and the chart shows a note.
+- A series's `values` or `categories` can be its own points instead of a
+  range, as Excel's Select Data takes an array constant such as `={1,2,3}`:
+  `values: [1, null, 3]` (`null` is a gap), `categories: ["Mon", "Tue", "Wed"]`.
+  They stay as they are when rows or columns move, and the chart panel shows
+  them as an array constant.
 - Dense line, area and scatter series are thinned to the lowest and highest
   value in each horizontal pixel, so a 10,000-point series stays fast.
 - A column or bar chart with more categories than pixels along its category
@@ -307,8 +351,10 @@ through every row.
 ## Insert and edit in the grid
 
 Grids with the ribbon and the charts add-on have **Insert › Charts › Chart**. Its face makes a column chart
-from the selection, and its menu makes any of the seven kinds, the Stacked
-or 100% Stacked type of a column, bar, line or area chart, or a combo chart.
+from the selection, and its menu makes any of the eight kinds, the Stacked
+or 100% Stacked type of a column, bar, line or area chart, Radar with
+Markers or Filled Radar, or a combo chart. A new radar chart has its legend
+at the top, as in Excel.
 The combo types are Excel's Insert › Combo Chart presets, **Clustered Column -
 Line**, **Clustered Column - Line on Secondary Axis** and **Stacked Area -
 Clustered Column**, which give the second half of the series (rounded down)
@@ -340,7 +386,12 @@ lands off screen. The cells in view are those inside the browser window, left
 of the chart panel. Where they are smaller than the chart, as on a
 phone, the new chart shrinks to fit them at the same proportions, down to
 160 pixels wide. The chart panel opens beside the grid, where you change the
-kind, the ranges and the titles. Each change is one undo step. On a combo
+kind, the ranges and the titles. Each change is one undo step. Its **Chart
+type** section is a row of icons per family, as in Excel's Change Chart Type:
+Column, Bar, Line, Area, Pie, Scatter, Radar and Combo. Each icon is named by
+its tooltip and accessible name, and the checked type's full name shows under
+the rows. The panel opens on the checked type; the arrow keys move through the
+types and choose as they go. On a combo
 chart, its **Series chart types** section has each series's **Chart Type**,
 Excel's twelve column, line and area types, and **Secondary Axis**, with the
 **Secondary horizontal axis** and **Secondary vertical axis** check boxes;
@@ -362,12 +413,12 @@ As in Excel, a selected chart has three ways to change its format, each change
 one undo step:
 
 - The **Chart Elements** button (+) in its top-right corner: check boxes for
-  Axis Titles, Chart Title, Data Labels, Data Table (on column, bar, line and
-  area charts), Gridlines and Legend, and
+  Axis Titles (not on radar charts), Chart Title, Data Labels, Data Table (on
+  column, bar, line and area charts), Gridlines and Legend, and
   **More Options…** for the Format pane.
 - The **Chart Design** tab, which shows while a chart is selected: **Add Chart
   Element** (each element's choices, such as Legend › Bottom or Data Labels ›
-  Outside End), **Quick Layout** (Layout 1 to 11; 1 to 10 for bars, 1 to 8 for areas and 1 to 7 for pies), **Change
+  Outside End), **Quick Layout** (Layout 1 to 11; 1 to 10 for bars, 1 to 8 for areas, 1 to 7 for pies and 1 to 4 for radars), **Change
   Colors** (Colorful Palettes 1 to 4 and Monochromatic Palettes 1 to 13) and
   **Chart Styles** (Style 1 onward).
 - The **Format** pane, from **Format Chart Area…** or **More Options…**. Its
@@ -433,7 +484,9 @@ chart is drawn.
 
 On a worksheet, select a cell of a pivot to show **Insert › Charts ›
 PivotChart**. It adds a chart of the chosen kind over that pivot, to the right
-of its output, and opens the chart panel. **Insert › Charts › Chart** does the
+of its output, and opens the chart panel. Its menu leaves out the combo types
+and Radar with Markers: a chart over a pivot plots the values in one kind and
+has no series of its own to mark. **Insert › Charts › Chart** does the
 same with the active cell in a pivot: Excel makes a PivotChart, not a chart of
 the selected cells, when you insert a chart from a PivotTable. A chart of the
 pivot's cells would plot its grand total row and shift its points when a
@@ -455,15 +508,16 @@ and LibreOffice open these files with the charts shown.
 | A series's `kind`, `grouping`, `secondaryAxis`; `axes.x2`, `axes.y2` | Combo chart: a `c:barChart`, `c:lineChart` or `c:areaChart` per kind and axis, saved areas first, then columns, then lines; the secondary ones on a second pair of axes, a value axis at the right and a category axis that is deleted unless drawn |
 | `pie`, `doughnut` | Pie or doughnut chart |
 | `scatter` | Scatter chart |
+| `radar` | Radar chart, `c:radarChart`: `c:radarStyle val="marker"` for Radar and Radar with Markers, which each series's `c:marker` tells apart, and `filled` with `radarFilled` |
 | `title`, `axes`, `legend` | Chart title, axis titles, legend position |
-| `series` | Series name, categories (x values in a scatter chart) and values, each one cell range or a name |
+| `series` | Series name, categories (x values in a scatter chart) and values, each one cell range or a name; categories and values can also be literal points (`c:numLit`, `c:strLit`), as Excel saves an array constant |
 | `anchor` | The top-left cell, its offset and the chart size |
 
 Imported charts read the same cells as the Excel chart, so a cell edit updates
 them. Import keeps an Excel chart that this table cannot hold as an opaque part
 and emits an `unsupported-feature` warning. Examples are 3-D charts, combo
 charts with a bar, scatter, pie or doughnut plot, Excel PivotCharts, and
-series that read literal values or several ranges. See
+series that read several ranges. See
 [Kept parts and round trips](/docs/import-export/kept-parts-and-round-trips/).
 
 Export writes a chart over a pivot with references to the cells that hold the

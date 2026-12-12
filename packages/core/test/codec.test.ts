@@ -2,10 +2,10 @@ import { expect, it } from "bun:test";
 
 import { claimStoreBuiltSnapshot, validateBuiltWorkbookSnapshot } from "../src/codec.js";
 import {
-  markStoreBuiltSnapshot,
   type SnapshotValidationOptions,
   validateWorkbookSnapshot,
 } from "../src/document-protocol.js";
+import { markStoreBuiltSnapshot } from "../src/snapshot-check.js";
 import type { CellStyle, SnapshotCell, WorkbookSnapshot } from "../src/types.js";
 
 function book(cells: unknown[]): WorkbookSnapshot {

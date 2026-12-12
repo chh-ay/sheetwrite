@@ -530,6 +530,7 @@ interface ChartDefinition
     grouping?: "stacked"
       | "percentStacked";
     holeSize?: number;
+    radarFilled?: boolean;
     dataTable?: ChartDataTable;
     anchor: ChartAnchor;
     series: ChartSeries[];
@@ -538,13 +539,15 @@ interface ChartDefinition
   }
 
 type ChartKind
-  export type ChartKind = "column"
+  export type ChartKind =
+    | "column"
     | "bar"
     | "line"
     | "area"
     | "pie"
     | "doughnut"
-    | "scatter";
+    | "scatter"
+    | "radar";
 
 type ChartLabelPosition
   export type ChartLabelPosition =
@@ -585,6 +588,9 @@ type ChartLineJoin
   export type ChartLineJoin = "round"
     | "bevel"
     | "miter";
+
+type ChartLiteral
+  export type ChartLiteral = readonly (number | string | null)[];
 
 interface ChartMarker
   export interface ChartMarker {
@@ -634,8 +640,8 @@ interface ChartSeries
   export interface ChartSeries {
     name?: string;
     nameRange?: ChartRange;
-    values: ChartRange;
-    categories?: ChartRange;
+    values: ChartSource;
+    categories?: ChartSource;
     marker?: ChartMarker;
     smooth?: boolean;
     dataLabels?: ChartDataLabels;
@@ -669,6 +675,10 @@ interface ChartShape
       | "none";
     line?: ChartLine;
   }
+
+type ChartSource
+  export type ChartSource = ChartRange
+    | ChartLiteral;
 
 interface ChartText
   export interface ChartText {
@@ -2537,6 +2547,9 @@ variable ICON_NAMES
     "findAll",
     "replace",
     "close",
+    "chartRadar",
+    "chartRadarMarkers",
+    "chartRadarFilled",
     "autoFitRowHeight",
     "autoFitColumnWidth",
     "freezeTopRow",
@@ -5263,6 +5276,7 @@ interface XlsxWorkbookBackend
     toXlsxWorkbookStream?( snapshot: WorkbookSnapshot, options?: XlsxWorkbookOptions, context?: XlsxWorkbookExportContext, ): AsyncIterable<Uint8Array>;
     fromXlsxWorkbookFile?(file: Blob, options?: XlsxWorkbookOptions): Promise<WorkbookSnapshot>;
     verifySource?(snapshot: WorkbookSnapshot): WorkbookSnapshot["workbook"]["xlsxSource"];
+    readCheckedFile?(file: Blob, options?: XlsxWorkbookOptions): Promise<() => CheckedSnapshot>;
   }
 
 interface XlsxWorkbookExportContext

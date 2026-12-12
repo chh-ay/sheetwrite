@@ -55,12 +55,13 @@ export function HubFilter(props: HubFilterProps) {
         root = element;
       }}
     >
-      <fieldset class="sw-hub__filters">
+      <fieldset class="sheetwrite-scope sw-hub__filters">
         <legend>Filter product examples</legend>
         <For each={props.groups}>
           {(item) => (
             <button
               aria-pressed={group() === item.id}
+              class="sheetwrite-chip"
               onClick={() => choose(item.id)}
               type="button"
             >

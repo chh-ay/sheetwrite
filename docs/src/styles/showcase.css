@@ -616,11 +616,6 @@
   outline-offset: calc(-1 * var(--sw-focus-width));
 }
 
-.sw-demo-heading__actions button[data-primary="true"]:focus-visible {
-  outline-offset: calc(-1 * var(--sw-focus-width));
-  outline-color: var(--sw-accent-ink);
-}
-
 /* Live showcase workbench: the docs palette reaches the chrome through the
    theme inputs only (the grid's colours, the widget variables and the
    chrome's surface, ink, line and accent), so every control, tab and field
@@ -630,11 +625,15 @@
    page each of the product's controls beside the grid declares it on its
    own scope, never the page: the page is the grid's ancestor, and a palette
    there would reach the charts, cards and menus of a grid whose host set
-   its own theme. The type is the system's: regular body text, medium labels
-   from the type tokens. */
-:is(.sw-demo-app, .sw-vanilla-app),
+   its own theme. A showcase select's popup renders outside the page and
+   declares it too. The type is the system's: regular body text, medium
+   labels from the type tokens. */
+:is(.sw-demo-app, .sw-vanilla-app, .sw-demo-select__positioner, .sw-hub__filters),
 :is(.sw-showcase, .sw-showcase-page)
-  .sheetwrite-scope:is(.sheetwrite-segmented, .sheetwrite-choice),
+  :is(
+    .sheetwrite-scope:is(.sheetwrite-segmented, .sheetwrite-choice, .sheetwrite-dialog-tabs),
+    .sheetwrite-button:not([class*="sheetwrite"] *)
+  ),
 .sw-showcase-stage__viewport :is(.sw-demo-app, .sw-vanilla-app) .sheetwrite {
   --demo-accent: var(--sw-accent);
   --sheetwrite-font: 400 13px / 1.4 var(--sw-font-body);
@@ -806,10 +805,8 @@
     align-items: center;
   }
 
-  .sw-demo-controlbar__controls .sw-demo-select__trigger {
+  .sw-demo-controlbar__controls .sw-demo-select > .sheetwrite-select {
     min-width: 7.5rem;
-    min-height: 2rem;
-    background: var(--sw-surface-1);
   }
 
   .sw-demo-controlbar__controls .sw-demo-render-mode {
@@ -917,6 +914,15 @@
       display: none;
     }
 
+    /* A long workbench name wraps inside the bar instead of running out of it. */
+    .sw-demo-controlbar__identity {
+      flex: 0 1 auto;
+    }
+
+    .sw-demo-controlbar__identity h2 {
+      white-space: normal;
+    }
+
     .sw-demo-workspace {
       grid-template-columns: minmax(0, 1fr);
     }
@@ -925,10 +931,6 @@
 
 :root {
   --demo-accent: var(--sw-accent);
-}
-
-.sw-demo-select__trigger {
-  border-radius: var(--sw-radius);
 }
 
 /* A measurement without a value yet shows its hint as quiet guidance, not as

@@ -11,9 +11,11 @@ import type {
   ChartAnchor,
   ChartDefinition,
   ChartKind,
+  ChartLiteral,
   ChartRange,
   ChartColors,
   ChartSeries,
+  ChartSource,
 } from "./types/chart.js";
 import type { Range, SheetId } from "./types/coordinates.js";
 
@@ -42,6 +44,7 @@ export const CHART_KIND_LABELS: Readonly<Record<ChartKind, string>> = {
   pie: "Pie",
   doughnut: "Doughnut",
   scatter: "Scatter",
+  radar: "Radar",
 };
 
 /** The kinds whose series can each take their own kind and the secondary axis (Change Chart Type › Combo). */
@@ -362,6 +365,7 @@ const CHART_FORMAT_CHECKS: FieldChecks = {
   overlap: (value) =>
     Number.isInteger(value) && Math.abs(value as number) <= MAX_OVERLAP ? value : null,
   grouping: one_of(["stacked", "percentStacked"]),
+  radarFilled: flag,
   holeSize: (value) =>
     Number.isInteger(value) && (value as number) >= 1 && (value as number) <= MAX_HOLE_SIZE
       ? value
@@ -457,6 +461,28 @@ function sanitize_chart_range(value: unknown): ChartRange | null {
   return value === "#REF!" ? value : sanitizeRange(value);
 }
 
+/** Whether a series source holds its points itself rather than naming cells. */
+export function isChartLiteral(source: ChartSource | undefined): source is ChartLiteral {
+  return Array.isArray(source);
+}
+
+/** A copy of a range source or of literal points: finite numbers, chart text or null, at most `MAX_CHART_POINTS`. */
+function sanitize_chart_source(value: unknown): ChartSource | null {
+  if (!Array.isArray(value)) return sanitize_chart_range(value);
+  if (value.length > MAX_CHART_POINTS) return null;
+
+  const points: (number | string | null)[] = [];
+  for (const point of value as unknown[]) {
+    const valid =
+      point === null ||
+      (typeof point === "number" && Number.isFinite(point)) ||
+      valid_chart_text(point);
+    if (!valid) return null;
+    points.push(point);
+  }
+  return points;
+}
+
 /** A copy of a valid chart, slicer or timeline anchor; null for anything else. */
 export function sanitizeChartAnchor(value: unknown): ChartAnchor | null {
   const anchor = dataProperties(value, ANCHOR_KEYS);
@@ -490,11 +516,11 @@ function sanitize_series(value: unknown): ChartSeries | null {
   const series = dataProperties(value, SERIES_KEYS);
   if (!series) return null;
 
-  const values = sanitize_chart_range(series.values);
+  const values = sanitize_chart_source(series.values);
   const name_range =
     series.nameRange === undefined ? undefined : sanitize_chart_range(series.nameRange);
   const categories =
-    series.categories === undefined ? undefined : sanitize_chart_range(series.categories);
+    series.categories === undefined ? undefined : sanitize_chart_source(series.categories);
   if (
     !values ||
     name_range === null ||
@@ -618,11 +644,11 @@ export function cloneChartDefinition(chart: ChartDefinition): ChartDefinition {
   return cloned;
 }
 
-/** Every live source rectangle of a chart; `#REF!` sources are skipped. */
+/** Every live source rectangle of a chart; `#REF!` and literal sources are skipped. */
 export function chartSourceRanges(chart: ChartDefinition): Range[] {
   const ranges: Range[] = [];
-  const add = (range: ChartRange | undefined): void => {
-    if (range !== undefined && range !== "#REF!") ranges.push(range);
+  const add = (range: ChartSource | undefined): void => {
+    if (range !== undefined && range !== "#REF!" && !isChartLiteral(range)) ranges.push(range);
   };
   for (const series of chart.series) {
     add(series.nameRange);
@@ -713,14 +739,14 @@ export function chartTouchesSheet(chart: ChartDefinition, owner: SheetId, sheet:
   return owner === sheet || chartSourceRanges(chart).some((range) => range.sheet === sheet);
 }
 
-/** Apply `map` to every live source; unchanged charts keep their identity. */
+/** Apply `map` to every live source; literal points stay. Unchanged charts keep their identity. */
 export function mapChartSources(
   chart: ChartDefinition,
   map: (range: Range) => ChartRange,
 ): ChartDefinition {
   let changed = false;
-  const map_range = (range: ChartRange): ChartRange => {
-    if (range === "#REF!") return range;
+  const map_range = <Source extends ChartSource>(range: Source): Source | ChartRange => {
+    if (range === "#REF!" || isChartLiteral(range)) return range;
     const next = map(range);
     if (next !== range) changed = true;
     return next;
