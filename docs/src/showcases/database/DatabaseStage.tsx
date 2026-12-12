@@ -242,6 +242,7 @@ export function DatabaseStage(props: DatabaseStageProps) {
             <fieldset aria-label="Durability actions" class="sw-dbx__controls">
               <label class="sheetwrite-scope sheetwrite-choice sw-proofs-switch">
                 <input
+                  aria-checked={autosave()}
                   class="sheetwrite-switch"
                   checked={autosave()}
                   disabled={!ready()}

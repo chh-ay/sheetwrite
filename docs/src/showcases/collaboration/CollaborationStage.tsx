@@ -274,6 +274,7 @@ function ClientPanel(props: Readonly<ClientPanelProps>) {
         </span>
         <label class="sheetwrite-scope sheetwrite-choice sw-proofs-switch">
           <input
+            aria-checked={props.view.online}
             aria-label={`${props.actor.displayName} online`}
             class="sheetwrite-switch"
             checked={props.view.online}

@@ -688,6 +688,7 @@ export function VanillaWorkbench(props: VanillaWorkbenchProps) {
                 </span>
                 <label class="sheetwrite-scope sheetwrite-choice">
                   <input
+                    aria-checked={read_only()}
                     checked={read_only()}
                     class="sheetwrite-switch"
                     onChange={(event) => toggle_read_only(event.currentTarget.checked)}
