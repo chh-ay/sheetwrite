@@ -1243,6 +1243,7 @@ interface DataModel
     calculatedColumns?: CalculatedColumn[];
     dateTables?: TableColumnRef[];
     hierarchies?: ModelHierarchy[];
+    storedTables?: StoredTable[];
   }
 
 interface DataSource
@@ -1381,6 +1382,20 @@ interface DataValidationRule
     showInputMessage?: boolean;
     inputTitle?: string;
     inputMessage?: string;
+  }
+
+interface DecodedStoredColumn
+  export interface DecodedStoredColumn {
+    readonly id: string;
+    readonly ids: Int32Array;
+    readonly values: StoredColumnValues;
+  }
+
+interface DecodedStoredTable
+  export interface DecodedStoredTable {
+    readonly id: StoredTableId;
+    readonly rows: number;
+    readonly columns: readonly DecodedStoredColumn[];
   }
 
 type DelimitedTextOperation
@@ -4491,6 +4506,7 @@ class SheetwriteStore
     getRelationships: () => TableRelationship[];
     getRuntimeResourceSnapshot: (operation: RuntimeResourceOperation, phase: RuntimeResourcePhase, runtime?: RuntimeMemoryObservation) => Promise<RuntimeResourceSnapshot>;
     getSpillAnchor: (addr: CellAddress) => CellAddress | null;
+    getStoredTableStatus: (id: string) => StoredTableStatus | undefined;
     getVisibleWindow: (sheet: SheetId, rows: {
       start: number;
       end: number;
@@ -4576,6 +4592,7 @@ interface SheetwriteXlsxParts
     readonly workbook?: XlsxWorkbookBackend;
     readonly tableImport?: XlsxTableImportBackend;
     readonly tableExport?: XlsxTableExportBackend;
+    readonly modelStore?: XlsxModelStoreReader;
   }
 
 interface Slicer
@@ -4706,6 +4723,66 @@ interface StoreMemoryBreakdown
     readonly allocatorMarginBytes: number | null;
     readonly unaccountedBytes: number;
   }
+
+type StoredColumnType
+  export type StoredColumnType = "text"
+    | "whole"
+    | "decimal"
+    | "currency"
+    | "date"
+    | "boolean";
+
+type StoredColumnValues
+  export type StoredColumnValues =
+    | {
+    readonly encoding: "text";
+    readonly text: string;
+    readonly ends: Uint32Array
+  }
+    | {
+    readonly encoding: "numbers";
+    readonly numbers: Float64Array
+  }
+    | {
+    readonly encoding: "arithmetic";
+    readonly base: number;
+    readonly magnitude: number
+  };
+
+interface StoredTable
+  export interface StoredTable {
+    id: StoredTableId;
+    name: string;
+    rows: number;
+    columns: StoredTableColumn[];
+    source: {
+      table: string
+    };
+  }
+
+interface StoredTableColumn
+  export interface StoredTableColumn {
+    id: string;
+    name: string;
+    type: StoredColumnType;
+    numberFormat?: string;
+  }
+
+type StoredTableId
+  export type StoredTableId = string;
+
+type StoredTableStatus
+  export type StoredTableStatus =
+    | {
+    status: "loading"
+  }
+    | {
+    status: "ok"
+  }
+    | {
+    status: "unavailable";
+    reason: string
+  };
 
 interface SyncMutationRecord
   export interface SyncMutationRecord {
@@ -5133,6 +5210,11 @@ interface XlsxFormulaEngine
     copy(formula: string, rowDelta: number, colDelta: number): string;
     refusedNames(snapshot: WorkbookSnapshot): Map<NamedRangeSnapshot, string>;
     refusedFormulas(formulas: readonly string[]): Map<number, string>;
+  }
+
+interface XlsxModelStoreReader
+  export interface XlsxModelStoreReader {
+    decodeStoredTables( part: XlsxSourcePart, tables: readonly StoredTable[], signal?: AbortSignal, ): Promise<DecodedStoredTable[]>;
   }
 
 class XlsxResourceError
