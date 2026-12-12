@@ -240,8 +240,16 @@
 /* The collapse chevron points up while the panel shows. Its aria-expanded
    says whether the panel shows, not that a popup is open, so the button
    keeps the ghost look. */
-.sheetwrite-ribbon-minimize[aria-expanded="true"]:not(:hover, :active) {
-  background-color: transparent;
+@media (hover: hover) {
+  .sheetwrite-ribbon-minimize[aria-expanded="true"]:not(:hover, :active) {
+    background-color: transparent;
+  }
+}
+
+@media (hover: none) {
+  .sheetwrite-ribbon-minimize[aria-expanded="true"]:not(:active) {
+    background-color: transparent;
+  }
 }
 
 .sheetwrite-ribbon-minimize[aria-expanded="true"] > .sheetwrite-chevron {
@@ -891,10 +899,16 @@
   cursor: pointer;
 }
 
-.sheetwrite-ribbon-gallery-item:hover,
 .sheetwrite-ribbon-gallery-item:focus-visible {
   border-color: var(--sheetwrite-color-accent);
   outline: none;
+}
+
+@media (hover: hover) {
+  .sheetwrite-ribbon-gallery-item:hover {
+    border-color: var(--sheetwrite-color-accent);
+    outline: none;
+  }
 }
 
 .sheetwrite-ribbon-gallery-item[aria-checked="true"] {

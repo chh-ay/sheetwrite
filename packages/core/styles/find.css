@@ -109,9 +109,14 @@
   color: var(--sheetwrite-color-text-tertiary);
 }
 
-.sheetwrite-find-actions > .sheetwrite-icon-button:hover,
 .sheetwrite-find-actions > .sheetwrite-icon-button[aria-expanded="true"] {
   color: var(--sheetwrite-color-text);
+}
+
+@media (hover: hover) {
+  .sheetwrite-find-actions > .sheetwrite-icon-button:hover {
+    color: var(--sheetwrite-color-text);
+  }
 }
 
 .sheetwrite-find-actions > .sheetwrite-icon-button[aria-expanded="true"] {

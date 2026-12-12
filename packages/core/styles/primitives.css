@@ -114,19 +114,25 @@
 /* Hover and press never reach a disabled control. The guards sit in
    :where(), so each state keeps the specificity it had and the order below
    decides as before. */
-.sheetwrite-button:hover:where(:not(:disabled, [aria-disabled="true"])),
-.sheetwrite-icon-button:hover:where(:not(:disabled, [aria-disabled="true"])) {
-  border-color: var(--sheetwrite-button-border-hover, var(--sheetwrite-color-border-hover));
-  background-color: var(--sheetwrite-button-bg-hover, var(--sheetwrite-color-fill-hover));
+@media (hover: hover) {
+  .sheetwrite-button:hover:where(:not(:disabled, [aria-disabled="true"])),
+  .sheetwrite-icon-button:hover:where(:not(:disabled, [aria-disabled="true"])) {
+    border-color: var(--sheetwrite-button-border-hover, var(--sheetwrite-color-border-hover));
+    background-color: var(--sheetwrite-button-bg-hover, var(--sheetwrite-color-fill-hover));
+  }
 }
 
-.sheetwrite-segment:hover:where(:not(:disabled, [aria-disabled="true"])) {
-  background-color: var(--sheetwrite-color-fill-hover);
+@media (hover: hover) {
+  .sheetwrite-segment:hover:where(:not(:disabled, [aria-disabled="true"])) {
+    background-color: var(--sheetwrite-color-fill-hover);
+  }
 }
 
-.sheetwrite-button[data-variant="ghost"]:hover,
-.sheetwrite-icon-button[data-variant="ghost"]:hover {
-  border-color: transparent;
+@media (hover: hover) {
+  .sheetwrite-button[data-variant="ghost"]:hover,
+  .sheetwrite-icon-button[data-variant="ghost"]:hover {
+    border-color: transparent;
+  }
 }
 
 .sheetwrite-button:active:where(:not(:disabled, [aria-disabled="true"])),
@@ -154,10 +160,14 @@
   color: var(--sheetwrite-color-text-accent);
 }
 
-.sheetwrite-button[aria-pressed="true"]:hover:where(:not(:disabled, [aria-disabled="true"])),
-.sheetwrite-icon-button[aria-pressed="true"]:hover:where(:not(:disabled, [aria-disabled="true"])) {
-  border-color: var(--sheetwrite-color-accent);
-  background-color: var(--sheetwrite-color-fill-selected-hover);
+@media (hover: hover) {
+  .sheetwrite-button[aria-pressed="true"]:hover:where(:not(:disabled, [aria-disabled="true"])),
+  .sheetwrite-icon-button[aria-pressed="true"]:hover:where(
+      :not(:disabled, [aria-disabled="true"])
+    ) {
+    border-color: var(--sheetwrite-color-accent);
+    background-color: var(--sheetwrite-color-fill-selected-hover);
+  }
 }
 
 .sheetwrite-button[data-variant="primary"] {
@@ -166,9 +176,14 @@
   color: var(--sheetwrite-button-primary-fg, var(--sheetwrite-color-text-on-accent));
 }
 
-.sheetwrite-button[data-variant="primary"]:hover:where(:not(:disabled, [aria-disabled="true"])) {
-  border-color: var(--sheetwrite-button-primary-bg-hover, var(--sheetwrite-color-accent-hover));
-  background-color: var(--sheetwrite-button-primary-bg-hover, var(--sheetwrite-color-accent-hover));
+@media (hover: hover) {
+  .sheetwrite-button[data-variant="primary"]:hover:where(:not(:disabled, [aria-disabled="true"])) {
+    border-color: var(--sheetwrite-button-primary-bg-hover, var(--sheetwrite-color-accent-hover));
+    background-color: var(
+      --sheetwrite-button-primary-bg-hover,
+      var(--sheetwrite-color-accent-hover)
+    );
+  }
 }
 
 .sheetwrite-button[data-variant="primary"]:active:where(:not(:disabled, [aria-disabled="true"])) {
@@ -185,9 +200,11 @@
   color: var(--sheetwrite-color-text-on-danger);
 }
 
-.sheetwrite-button[data-variant="danger"]:hover:where(:not(:disabled, [aria-disabled="true"])) {
-  border-color: var(--sheetwrite-color-danger-hover);
-  background-color: var(--sheetwrite-color-danger-hover);
+@media (hover: hover) {
+  .sheetwrite-button[data-variant="danger"]:hover:where(:not(:disabled, [aria-disabled="true"])) {
+    border-color: var(--sheetwrite-color-danger-hover);
+    background-color: var(--sheetwrite-color-danger-hover);
+  }
 }
 
 .sheetwrite-button[data-variant="danger"]:active:where(:not(:disabled, [aria-disabled="true"])) {
@@ -531,12 +548,14 @@
   cursor: text;
 }
 
-.sheetwrite-input:hover:where(:not(:disabled)),
-.sheetwrite-textarea:hover:where(:not(:disabled)),
-.sheetwrite-select:hover:where(:not(:disabled)),
-.sheetwrite-field:hover:where(:not(:has(> .sheetwrite-field-input:disabled))) {
-  border-color: var(--sheetwrite-color-border-hover);
-  border-bottom-color: var(--sheetwrite-color-border-strong-hover);
+@media (hover: hover) {
+  .sheetwrite-input:hover:where(:not(:disabled)),
+  .sheetwrite-textarea:hover:where(:not(:disabled)),
+  .sheetwrite-select:hover:where(:not(:disabled)),
+  .sheetwrite-field:hover:where(:not(:has(> .sheetwrite-field-input:disabled))) {
+    border-color: var(--sheetwrite-color-border-hover);
+    border-bottom-color: var(--sheetwrite-color-border-strong-hover);
+  }
 }
 
 .sheetwrite-input::placeholder,
@@ -634,8 +653,14 @@
   background-color: transparent;
 }
 
-.sheetwrite-dropdown .sheetwrite-row[aria-selected="true"]:is(:hover, :focus, [data-active]) {
+.sheetwrite-dropdown .sheetwrite-row[aria-selected="true"]:is(:focus, [data-active]) {
   background-color: var(--sheetwrite-color-fill-hover);
+}
+
+@media (hover: hover) {
+  .sheetwrite-dropdown .sheetwrite-row[aria-selected="true"]:hover {
+    background-color: var(--sheetwrite-color-fill-hover);
+  }
 }
 
 /* Checkbox, radio and switch: a native input or any element with
@@ -663,11 +688,13 @@
   cursor: pointer;
 }
 
-.sheetwrite-check:hover:where(:not(:disabled, [aria-disabled="true"])),
-.sheetwrite-radio:hover:where(:not(:disabled, [aria-disabled="true"])),
-.sheetwrite-switch:hover:where(:not(:disabled, [aria-disabled="true"])) {
-  border-color: var(--sheetwrite-color-border-strong-hover);
-  background-color: var(--sheetwrite-color-fill-hover);
+@media (hover: hover) {
+  .sheetwrite-check:hover:where(:not(:disabled, [aria-disabled="true"])),
+  .sheetwrite-radio:hover:where(:not(:disabled, [aria-disabled="true"])),
+  .sheetwrite-switch:hover:where(:not(:disabled, [aria-disabled="true"])) {
+    border-color: var(--sheetwrite-color-border-strong-hover);
+    background-color: var(--sheetwrite-color-fill-hover);
+  }
 }
 
 .sheetwrite-check:checked,
@@ -878,8 +905,10 @@ button.sheetwrite-chip {
   cursor: pointer;
 }
 
-button.sheetwrite-chip:hover {
-  background-color: var(--sheetwrite-color-fill-hover);
+@media (hover: hover) {
+  button.sheetwrite-chip:hover {
+    background-color: var(--sheetwrite-color-fill-hover);
+  }
 }
 
 .sheetwrite-chip[aria-pressed="true"],
@@ -1053,11 +1082,16 @@ button.sheetwrite-chip:hover {
 }
 
 /* Roving focus moves DOM focus to a row; it looks like the pointer's row. */
-.sheetwrite-row:hover,
 .sheetwrite-row:focus,
 .sheetwrite-row[data-active],
 .sheetwrite-row[aria-expanded="true"] {
   background-color: var(--sheetwrite-color-fill-hover);
+}
+
+@media (hover: hover) {
+  .sheetwrite-row:hover {
+    background-color: var(--sheetwrite-color-fill-hover);
+  }
 }
 
 .sheetwrite-row:active {
@@ -1143,8 +1177,10 @@ tr.sheetwrite-row > th {
 }
 
 /* The pointer's fill is an unselected row's; the selected row keeps its tint. */
-.sheetwrite-list-row:not([aria-selected="true"]):has(> .sheetwrite-list-pick:hover) {
-  background-color: var(--sheetwrite-color-fill-hover);
+@media (hover: hover) {
+  .sheetwrite-list-row:not([aria-selected="true"]):has(> .sheetwrite-list-pick:hover) {
+    background-color: var(--sheetwrite-color-fill-hover);
+  }
 }
 
 .sheetwrite-list-row[aria-selected="true"] {
