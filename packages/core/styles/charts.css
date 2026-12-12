@@ -234,8 +234,10 @@
   cursor: pointer;
 }
 
-.sheetwrite-slicer-tool:hover:not(:disabled) {
-  background: var(--sheetwrite-color-fill-hover);
+@media (hover: hover) {
+  .sheetwrite-slicer-tool:hover:not(:disabled) {
+    background: var(--sheetwrite-color-fill-hover);
+  }
 }
 
 .sheetwrite-slicer-tool[aria-pressed="true"] {
@@ -272,8 +274,10 @@
   cursor: pointer;
 }
 
-.sheetwrite-slicer-item:hover {
-  border-color: var(--sheetwrite-slicer-accent);
+@media (hover: hover) {
+  .sheetwrite-slicer-item:hover {
+    border-color: var(--sheetwrite-slicer-accent);
+  }
 }
 
 .sheetwrite-slicer-item[aria-selected="true"] {
@@ -433,6 +437,8 @@
   cursor: pointer;
 }
 
-.sheetwrite-chart-field:hover {
-  background: var(--sheetwrite-color-fill-hover);
+@media (hover: hover) {
+  .sheetwrite-chart-field:hover {
+    background: var(--sheetwrite-color-fill-hover);
+  }
 }
