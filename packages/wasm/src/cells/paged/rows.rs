@@ -5,7 +5,8 @@ mod tests;
 
 use crate::sorting::{key96, sort_by_key96};
 
-use super::{CleanPage, Directory, PagedStorage, BITS_PER_WORD, FREE_SLOT, NONE};
+use super::{CleanPage, Directory, PagedStorage, BITS_PER_WORD, FREE_SLOT};
+use crate::slab_id::SlabId;
 
 /// An edit maps the retained suffix `from..old_rows` to `to..new_rows`.
 #[derive(Clone, Copy)]
@@ -98,20 +99,20 @@ impl CleanPage {
 }
 
 impl PagedStorage {
-    fn clean_index(&self, column: usize, page: usize) -> Option<usize> {
+    fn clean_id(&self, column: usize, page: usize) -> Option<SlabId<CleanPage>> {
         let id = self.page_id(column, page);
-        if id == NONE {
+        if id.is_none() {
             return None;
         }
-        let clean = self.records[id as usize].clean;
-        (clean != NONE).then_some(clean as usize)
+        let clean = self.records[id].clean;
+        clean.is_some().then_some(clean)
     }
 
     /// Source pages and their mapped destinations are the only pages an edit
     /// can change. Including both also clears pages vacated by a large move.
     fn moved_pages(&self, movement: RowMove) -> Vec<(usize, usize)> {
         let mut pages = Vec::new();
-        for record in self.live_records().filter(|record| record.clean != NONE) {
+        for record in self.live_records().filter(|record| record.clean.is_some()) {
             let column = record.column as usize;
             let page = record.page as usize;
             let first = page * self.chunk_rows;
@@ -158,8 +159,8 @@ impl PagedStorage {
             let length = (boundary - row)
                 .min(self.chunk_rows - offset)
                 .min(end - row);
-            if let Some(index) = self.clean_index(column, source_page) {
-                target.copy_rows(&self.clean[index], offset, row - first, length);
+            if let Some(clean) = self.clean_id(column, source_page) {
+                target.copy_rows(&self.clean[clean], offset, row - first, length);
             }
             row += length;
         }
@@ -169,11 +170,11 @@ impl PagedStorage {
     /// move. The next datasource load applies the clean-page budget again.
     fn store_moved_page(&mut self, column: usize, page: usize, source: &CleanPage) {
         let loaded = source.loaded.iter().any(|&word| word != 0);
-        let existing = self.clean_index(column, page);
+        let existing = self.clean_id(column, page);
         if !loaded {
             if existing.is_some() {
                 let id = self.page_id(column, page);
-                if self.records[id as usize].is_evictable() {
+                if self.records[id].is_evictable() {
                     self.lru_unlink(id);
                 }
                 self.drop_clean(id);
@@ -183,14 +184,15 @@ impl PagedStorage {
         let clean = existing.unwrap_or_else(|| {
             let id = self.record_or_insert(column, page);
             let allocated = if let Some(reused) = self.free_clean.pop() {
-                self.clean[reused as usize].restore(self.chunk_rows);
+                self.clean[reused].restore(self.chunk_rows);
                 reused
             } else {
+                let id = SlabId::next(&self.clean);
                 self.clean.push(CleanPage::new(self.chunk_rows));
-                (self.clean.len() - 1) as u32
+                id
             };
             self.attach_clean(id, allocated);
-            allocated as usize
+            allocated
         });
         self.clean[clean].copy_rows(source, 0, 0, self.chunk_rows);
     }
@@ -201,15 +203,15 @@ impl PagedStorage {
         let mut positions: Vec<_> = self
             .slots
             .iter()
-            .enumerate()
-            .filter(|(_, slot)| slot.revision != FREE_SLOT)
-            .map(|(id, slot)| {
+            .zip(SlabId::all(&self.slots))
+            .filter(|(slot, _)| slot.revision != FREE_SLOT)
+            .map(|(slot, id)| {
                 let (row, column) = self.slot_cell(slot);
-                (column, row, id as u32)
+                (column, row, id)
             })
             .collect();
         sort_by_key96(&mut positions, |&(column, row, id)| {
-            key96(column as u32, row as u32, id)
+            key96(column as u32, row as u32, id.raw())
         });
         self.dirty = Directory::default();
         self.dirty_blocks.clear();
@@ -218,7 +220,7 @@ impl PagedStorage {
         self.free_single_blocks.clear();
         for (column, row, id) in positions {
             let Some(destination) = movement.destination(row) else {
-                let slot = self.slots[id as usize];
+                let slot = self.slots[id];
                 self.remove_revision_slot(slot.revision, slot.revision_index);
                 self.free_slot(id);
                 continue;
@@ -256,9 +258,7 @@ impl PagedStorage {
         while row <= end {
             let (page, offset) = self.split(row);
             let length = (end - row).saturating_add(1).min(self.chunk_rows - offset);
-            let clean = self
-                .clean_index(column, page)
-                .map(|index| &self.clean[index]);
+            let clean = self.clean_id(column, page).map(|clean| &self.clean[clean]);
             for done in (0..length).step_by(BITS_PER_WORD) {
                 let take = (length - done).min(BITS_PER_WORD);
                 let loaded =

@@ -22,12 +22,14 @@ mod rows;
 mod transfer;
 
 use super::{DirtyRowWrite, SourceCell, MAX_PAGE_CHUNK_ROWS};
+use crate::convert::u32_from_usize;
 use crate::derived::{decode_cell, encode_cell, ABSENT_TAG};
 use crate::graph::DirtyRect;
 use crate::memory::{
     StoreMemoryStats, FORMULAS, PAGED_DIRTY_BITMAPS, PAGED_INDEXES, PAGED_KINDS,
     PAGED_LOADED_BITMAPS, PAGED_PAYLOADS, PAGED_STYLES,
 };
+use crate::slab_id::{allocate, SlabId};
 use crate::types::{CellKey, KIND_EMPTY};
 use directory::Directory;
 
@@ -59,6 +61,55 @@ const DIRTY_BAND_SHIFT: u32 = DIRTY_BLOCK_SHIFT - u64::BITS.trailing_zeros();
 /// 32 bytes would take 64 GiB, so a tagged entry is never [`NONE`].
 const SINGLE: u32 = 1 << 31;
 
+/// What the dirty directory names for one block.
+#[derive(Clone, Copy)]
+enum DirtyEntry {
+    None,
+    /// The block holds one edit: the edit's slot.
+    Single(SlabId<DirtySlot>),
+    /// The block has row lists.
+    Rows(SlabId<DirtyBlock>),
+}
+
+impl DirtyEntry {
+    #[inline]
+    const fn from_raw(raw: u32) -> Self {
+        if raw == NONE {
+            Self::None
+        } else if raw & SINGLE == 0 {
+            Self::Rows(SlabId::from_raw(raw))
+        } else {
+            Self::Single(SlabId::from_raw(raw & !SINGLE))
+        }
+    }
+}
+
+/// The dirty block a slot's edit is filed in.
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+enum SlotBlock {
+    Rows(SlabId<DirtyBlock>),
+    Single(SlabId<SingleBlock>),
+}
+
+impl SlotBlock {
+    #[inline]
+    const fn from_raw(raw: u32) -> Self {
+        if raw & SINGLE == 0 {
+            Self::Rows(SlabId::from_raw(raw))
+        } else {
+            Self::Single(SlabId::from_raw(raw & !SINGLE))
+        }
+    }
+
+    #[inline]
+    const fn raw(self) -> u32 {
+        match self {
+            Self::Rows(id) => id.raw(),
+            Self::Single(id) => SINGLE | id.raw(),
+        }
+    }
+}
+
 /// log2 of the most rows a calculated block holds: 8 KiB of results.
 const MAX_CALCULATED_BLOCK_SHIFT: u32 = 10;
 
@@ -86,17 +137,6 @@ pub(super) fn all_bits(bits: &[u64], start: usize, length: usize) -> bool {
 #[inline]
 const fn set_bit(bits: &mut [u64], offset: usize) {
     bits[offset.div_euclid(BITS_PER_WORD)] |= 1 << (offset % BITS_PER_WORD);
-}
-
-/// Takes a free slab entry or appends `value`, returning its id.
-fn allocate<T>(slab: &mut Vec<T>, free: &mut Vec<u32>, value: T) -> u32 {
-    if let Some(id) = free.pop() {
-        slab[id as usize] = value;
-        return id;
-    }
-
-    slab.push(value);
-    (slab.len() - 1) as u32
 }
 
 /// One source cell of paged storage as a read finds it: its scalar and
@@ -210,12 +250,12 @@ pub(super) type ColumnCell<'a> = dyn Fn(usize) -> (usize, u8, u64, u32) + 'a;
 /// One (column, chunk) of the page directory: its clean page, pins and
 /// eviction links. A page is on the eviction list while it is resident and
 /// unpinned.
-struct PageRecord {
+pub(super) struct PageRecord {
     column: u32,
     page: u32,
-    clean: u32,
-    previous: u32,
-    next: u32,
+    clean: SlabId<CleanPage>,
+    previous: SlabId<Self>,
+    next: SlabId<Self>,
     /// The access stamp: the clock value of the last access, shifted left
     /// once, and [`QUEUED`]. Reads move it through `&self`; the eviction list
     /// changes only under `&mut self`.
@@ -235,9 +275,9 @@ impl PageRecord {
         Self {
             column,
             page,
-            clean: NONE,
-            previous: NONE,
-            next: NONE,
+            clean: SlabId::NONE,
+            previous: SlabId::NONE,
+            next: SlabId::NONE,
             last_access: Cell::new(0),
             state: PageState::Pinned,
             pins: 0,
@@ -271,7 +311,7 @@ pub(crate) struct DirtyBlock {
     column: u32,
     block: u32,
     offsets: Vec<u16>,
-    slots: Vec<u32>,
+    slots: Vec<SlabId<DirtySlot>>,
 }
 
 impl DirtyBlock {
@@ -296,7 +336,7 @@ impl DirtyBlock {
     }
 
     #[inline]
-    fn slot(&self, offset: usize) -> Option<u32> {
+    fn slot(&self, offset: usize) -> Option<SlabId<DirtySlot>> {
         if self.bands & Self::band_bit(offset) == 0 {
             return None;
         }
@@ -305,7 +345,7 @@ impl DirtyBlock {
     }
 
     #[inline(always)]
-    fn insert(&mut self, offset: usize, slot: u32) {
+    fn insert(&mut self, offset: usize, slot: SlabId<DirtySlot>) {
         match self.position(offset) {
             Ok(at) => self.slots[at] = slot,
             Err(at) => {
@@ -337,7 +377,7 @@ impl DirtyBlock {
     }
 
     /// Keeps the rows whose slot `keep` accepts, then recomputes the band bits.
-    fn retain(&mut self, mut keep: impl FnMut(u32) -> bool) {
+    fn retain(&mut self, mut keep: impl FnMut(SlabId<DirtySlot>) -> bool) {
         let mut kept = 0;
 
         for at in 0..self.slots.len() {
@@ -393,6 +433,19 @@ pub(crate) struct DirtySlot {
     pub(super) kind: u8,
 }
 
+impl DirtySlot {
+    #[inline]
+    const fn block(&self) -> SlotBlock {
+        SlotBlock::from_raw(self.block)
+    }
+
+    /// The [`SingleBlock`] of an edit that is its block's only one.
+    #[inline]
+    const fn single_block(&self) -> SlabId<SingleBlock> {
+        SlabId::from_raw(self.block & !SINGLE)
+    }
+}
+
 // One per unacknowledged edit of a paged sheet.
 const _: () = assert!(
     size_of::<DirtySlot>() == 32,
@@ -411,7 +464,7 @@ impl<'a> DirtyView<'a> {
     #[inline]
     pub(super) fn get(&self, offset: usize) -> Option<&'a DirtySlot> {
         let slots = self.slots;
-        self.block.slot(offset).map(|id| &slots[id as usize])
+        self.block.slot(offset).map(|id| &slots[id])
     }
 }
 
@@ -427,7 +480,7 @@ struct CalculatedBlock {
 /// The slot ids one revision owns, in write order.
 struct RevisionSlots {
     revision: u64,
-    slots: Vec<u32>,
+    slots: Vec<SlabId<DirtySlot>>,
 }
 
 /// What a borrowed run reads around one cell. Each part is bounded by its own
@@ -464,32 +517,34 @@ pub(super) struct PagedStorage {
     pub(super) max_dirty_cells: usize,
     pages: Directory,
     records: Vec<PageRecord>,
-    free_records: Vec<u32>,
+    free_records: Vec<SlabId<PageRecord>>,
     clean: Vec<CleanPage>,
-    free_clean: Vec<u32>,
+    free_clean: Vec<SlabId<CleanPage>>,
     dirty: Directory,
     dirty_blocks: Vec<DirtyBlock>,
-    free_dirty_blocks: Vec<u32>,
+    free_dirty_blocks: Vec<SlabId<DirtyBlock>>,
     single_blocks: Vec<SingleBlock>,
-    free_single_blocks: Vec<u32>,
+    free_single_blocks: Vec<SlabId<SingleBlock>>,
     slots: Vec<DirtySlot>,
-    free_slots: Vec<u32>,
+    free_slots: Vec<SlabId<DirtySlot>>,
     /// Sorted by revision.
     revisions: Vec<RevisionSlots>,
     calculated: Directory,
     calculated_blocks: Vec<CalculatedBlock>,
-    free_calculated_blocks: Vec<u32>,
+    free_calculated_blocks: Vec<SlabId<CalculatedBlock>>,
     /// Sorted, deduplicated record ids.
-    read_pins: Vec<u32>,
+    read_pins: Vec<SlabId<PageRecord>>,
     /// Sorted, deduplicated record ids.
-    viewport_pins: Vec<u32>,
-    /// Pin replacement and acknowledgement scratch, empty between calls.
-    scratch: Vec<u32>,
+    viewport_pins: Vec<SlabId<PageRecord>>,
+    /// Pin replacement scratch, empty between calls.
+    scratch: Vec<SlabId<PageRecord>>,
+    /// The blocks an acknowledgement touches, empty between calls.
+    touched_blocks: Vec<SlotBlock>,
     /// The eviction list: evictable pages in order of the access each was
     /// queued at. A queued access is a lower bound of the page's own, so the
     /// first page whose stamp still has [`QUEUED`] is the least recent one.
-    lru_head: u32,
-    lru_tail: u32,
+    lru_head: SlabId<PageRecord>,
+    lru_tail: SlabId<PageRecord>,
     clock: Cell<u64>,
     eviction_candidate_checks: u64,
     evictions: u64,
@@ -542,8 +597,9 @@ impl PagedStorage {
             read_pins: Vec::new(),
             viewport_pins: Vec::new(),
             scratch: Vec::new(),
-            lru_head: NONE,
-            lru_tail: NONE,
+            touched_blocks: Vec::new(),
+            lru_head: SlabId::NONE,
+            lru_tail: SlabId::NONE,
             clock: Cell::new(0),
             eviction_candidate_checks: 0,
             evictions: 0,
@@ -566,38 +622,38 @@ impl PagedStorage {
     }
 
     #[inline]
-    pub(super) fn page_id(&self, column: usize, page: usize) -> u32 {
-        self.pages.get(column, page)
+    pub(super) fn page_id(&self, column: usize, page: usize) -> SlabId<PageRecord> {
+        SlabId::from_raw(self.pages.get(column, page))
     }
 
     #[inline]
     fn clean_page(&self, row: usize, column: usize) -> (Option<&CleanPage>, usize) {
         let (page, offset) = self.split(row);
         let id = self.page_id(column, page);
-        if id == NONE {
+        if id.is_none() {
             return (None, offset);
         }
 
-        let clean = self.records[id as usize].clean;
-        ((clean != NONE).then(|| &self.clean[clean as usize]), offset)
+        let clean = self.records[id].clean;
+        (clean.is_some().then(|| &self.clean[clean]), offset)
     }
 
     #[inline(always)]
-    fn record_or_insert(&mut self, column: usize, page: usize) -> u32 {
+    fn record_or_insert(&mut self, column: usize, page: usize) -> SlabId<PageRecord> {
         let existing = self.page_id(column, page);
-        if existing != NONE {
+        if existing.is_some() {
             return existing;
         }
 
         let record = PageRecord::new(column as u32, page as u32);
         let id = allocate(&mut self.records, &mut self.free_records, record);
-        self.pages.set(column, page, id);
+        self.pages.set(column, page, id.raw());
         id
     }
 
     /// Frees a record that holds no clean page and no pins.
-    fn release_if_empty(&mut self, id: u32) {
-        let record = &mut self.records[id as usize];
+    fn release_if_empty(&mut self, id: SlabId<PageRecord>) {
+        let record = &mut self.records[id];
         if record.state == PageState::Resident || record.pins != 0 {
             return;
         }
@@ -611,10 +667,10 @@ impl PagedStorage {
     /// Returns a resident record's clean page to the free list. The record
     /// stays for its pins or is freed. The caller has unlinked it.
     #[inline(always)]
-    fn drop_clean(&mut self, id: u32) {
-        let record = &mut self.records[id as usize];
+    fn drop_clean(&mut self, id: SlabId<PageRecord>) {
+        let record = &mut self.records[id];
         self.free_clean.push(record.clean);
-        record.clean = NONE;
+        record.clean = SlabId::NONE;
         record.state = PageState::Pinned;
         self.release_if_empty(id);
     }
@@ -622,9 +678,9 @@ impl PagedStorage {
     /// Attaches a clean page to a record at a new access. The access is the
     /// newest, so an evictable page goes last on the eviction list.
     #[inline(always)]
-    fn attach_clean(&mut self, id: u32, clean: u32) {
+    fn attach_clean(&mut self, id: SlabId<PageRecord>, clean: SlabId<CleanPage>) {
         let access = self.next_access();
-        let record = &mut self.records[id as usize];
+        let record = &mut self.records[id];
         record.clean = clean;
         record.state = PageState::Resident;
         record.last_access.set(stamp(access));
@@ -647,12 +703,15 @@ impl PagedStorage {
 
     /// The (row, col) of a dirty slot.
     fn slot_cell(&self, slot: &DirtySlot) -> (usize, usize) {
-        let (column, block) = if slot.block & SINGLE == 0 {
-            let block = &self.dirty_blocks[slot.block as usize];
-            (block.column, block.block)
-        } else {
-            let single = self.single_blocks[(slot.block & !SINGLE) as usize];
-            (single.column, single.block)
+        let (column, block) = match slot.block() {
+            SlotBlock::Rows(id) => {
+                let block = &self.dirty_blocks[id];
+                (block.column, block.block)
+            }
+            SlotBlock::Single(id) => {
+                let single = self.single_blocks[id];
+                (single.column, single.block)
+            }
         };
         let row = ((block as usize) << DIRTY_BLOCK_SHIFT) + usize::from(slot.offset);
         (row, column as usize)
@@ -670,46 +729,46 @@ impl PagedStorage {
         next
     }
 
-    fn lru_unlink(&mut self, id: u32) {
-        let record = &mut self.records[id as usize];
+    fn lru_unlink(&mut self, id: SlabId<PageRecord>) {
+        let record = &mut self.records[id];
         let (previous, next) = (record.previous, record.next);
-        record.previous = NONE;
-        record.next = NONE;
+        record.previous = SlabId::NONE;
+        record.next = SlabId::NONE;
 
-        if previous == NONE {
+        if previous.is_none() {
             self.lru_head = next;
         } else {
-            self.records[previous as usize].next = next;
+            self.records[previous].next = next;
         }
 
-        if next == NONE {
+        if next.is_none() {
             self.lru_tail = previous;
         } else {
-            self.records[next as usize].previous = previous;
+            self.records[next].previous = previous;
         }
     }
 
-    /// Links `id` after `prev`, or at the head when `prev` is [`NONE`].
-    fn lru_link_after(&mut self, id: u32, previous: u32) {
-        let next = if previous == NONE {
+    /// Links `id` after `prev`, or at the head when `prev` is [`SlabId::NONE`].
+    fn lru_link_after(&mut self, id: SlabId<PageRecord>, previous: SlabId<PageRecord>) {
+        let next = if previous.is_none() {
             self.lru_head
         } else {
-            self.records[previous as usize].next
+            self.records[previous].next
         };
-        let record = &mut self.records[id as usize];
+        let record = &mut self.records[id];
         record.previous = previous;
         record.next = next;
 
-        if previous == NONE {
+        if previous.is_none() {
             self.lru_head = id;
         } else {
-            self.records[previous as usize].next = id;
+            self.records[previous].next = id;
         }
 
-        if next == NONE {
+        if next.is_none() {
             self.lru_tail = id;
         } else {
-            self.records[next as usize].previous = id;
+            self.records[next].previous = id;
         }
     }
 
@@ -717,14 +776,14 @@ impl PagedStorage {
     /// compares current accesses: a page it passes was read after `id`'s
     /// access, and every page before the stop was queued no later than it.
     /// Recently read or unpinned pages sort last, so the walk is short.
-    fn lru_queue(&mut self, id: u32) {
-        let record = &self.records[id as usize];
+    fn lru_queue(&mut self, id: SlabId<PageRecord>) {
+        let record = &self.records[id];
         record.last_access.set(record.last_access.get() | QUEUED);
         let key = record.eviction_key();
         let mut previous = self.lru_tail;
 
-        while previous != NONE && self.records[previous as usize].eviction_key() > key {
-            previous = self.records[previous as usize].previous;
+        while previous.is_some() && self.records[previous].eviction_key() > key {
+            previous = self.records[previous].previous;
         }
 
         self.lru_link_after(id, previous);
@@ -734,12 +793,12 @@ impl PagedStorage {
     /// already holds the newest one. The eviction list does not change; it
     /// finds the moved stamp when the page reaches its head.
     #[inline]
-    pub(super) fn touch(&self, id: u32) {
-        if id == NONE {
+    pub(super) fn touch(&self, id: SlabId<PageRecord>) {
+        if id.is_none() {
             return;
         }
 
-        let record = &self.records[id as usize];
+        let record = &self.records[id];
         if record.state == PageState::Resident && record.access() != self.clock.get() {
             record.last_access.set(stamp(self.next_access()));
         }
@@ -758,14 +817,14 @@ impl PagedStorage {
 
         while (self.resident_chunks() + 1) * chunk_bytes > self.byte_budget {
             let candidate = self.lru_head;
-            if candidate == NONE {
+            if candidate.is_none() {
                 break;
             }
 
             self.eviction_candidate_checks = self.eviction_candidate_checks.saturating_add(1);
             self.lru_unlink(candidate);
 
-            if self.records[candidate as usize].last_access.get() & QUEUED == 0 {
+            if self.records[candidate].last_access.get() & QUEUED == 0 {
                 // Read since it was queued: it goes back at its new access.
                 self.lru_queue(candidate);
                 continue;
@@ -782,25 +841,26 @@ impl PagedStorage {
     #[inline(always)]
     fn ensure_clean(&mut self, column: usize, page: usize) -> &mut CleanPage {
         let id = self.record_or_insert(column, page);
-        let existing = self.records[id as usize].clean;
+        let existing = self.records[id].clean;
 
-        if existing != NONE {
+        if existing.is_some() {
             self.touch(id);
-            return &mut self.clean[existing as usize];
+            return &mut self.clean[existing];
         }
 
         self.evict_for_chunk();
 
         let clean = if let Some(reused) = self.free_clean.pop() {
-            self.clean[reused as usize].restore(self.chunk_rows);
-            self.clean[reused as usize].reset();
+            self.clean[reused].restore(self.chunk_rows);
+            self.clean[reused].reset();
             reused
         } else {
+            let id = SlabId::next(&self.clean);
             self.clean.push(CleanPage::new(self.chunk_rows));
-            (self.clean.len() - 1) as u32
+            id
         };
         self.attach_clean(id, clean);
-        &mut self.clean[clean as usize]
+        &mut self.clean[clean]
     }
 
     pub(super) fn clean_loaded(&self, row: usize, column: usize) -> bool {
@@ -809,20 +869,19 @@ impl PagedStorage {
     }
 
     #[inline]
-    fn dirty_block_id(&self, row: usize, column: usize) -> u32 {
-        self.dirty.get(column, row >> DIRTY_BLOCK_SHIFT)
+    fn dirty_entry(&self, row: usize, column: usize) -> DirtyEntry {
+        DirtyEntry::from_raw(self.dirty.get(column, row >> DIRTY_BLOCK_SHIFT))
     }
 
     #[inline]
-    fn dirty_slot(&self, row: usize, column: usize) -> Option<u32> {
+    fn dirty_slot(&self, row: usize, column: usize) -> Option<SlabId<DirtySlot>> {
         let offset = row & (DIRTY_BLOCK_ROWS - 1);
-        match self.dirty_block_id(row, column) {
-            NONE => None,
-            entry if entry & SINGLE != 0 => {
-                let slot = entry & !SINGLE;
-                (usize::from(self.slots[slot as usize].offset) == offset).then_some(slot)
+        match self.dirty_entry(row, column) {
+            DirtyEntry::None => None,
+            DirtyEntry::Single(slot) => {
+                (usize::from(self.slots[slot].offset) == offset).then_some(slot)
             }
-            block => self.dirty_blocks[block as usize].slot(offset),
+            DirtyEntry::Rows(block) => self.dirty_blocks[block].slot(offset),
         }
     }
 
@@ -835,7 +894,7 @@ impl PagedStorage {
     #[inline(never)]
     pub(super) fn read(&self, row: usize, column: usize) -> PagedCell {
         if let Some(slot) = self.dirty_slot(row, column) {
-            let cell = &self.slots[slot as usize];
+            let cell = &self.slots[slot];
             return PagedCell {
                 kind: cell.kind,
                 payload: cell.payload,
@@ -847,17 +906,17 @@ impl PagedStorage {
 
         let (page, offset) = self.split(row);
         let id = self.page_id(column, page);
-        if id == NONE {
+        if id.is_none() {
             return PagedCell::empty(self.local);
         }
 
-        let clean = self.records[id as usize].clean;
-        if clean == NONE {
+        let clean = self.records[id].clean;
+        if clean.is_none() {
             return PagedCell::empty(self.local);
         }
 
         self.touch(id);
-        let clean_page = &self.clean[clean as usize];
+        let clean_page = &self.clean[clean];
 
         if !bit(&clean_page.loaded, offset) {
             return PagedCell::empty(self.local);
@@ -883,13 +942,14 @@ impl PagedStorage {
             self.touch(page_id);
         }
 
-        let clean = match page_id {
-            NONE => NONE,
-            id => self.records[id as usize].clean,
+        let clean = if page_id.is_none() {
+            SlabId::NONE
+        } else {
+            self.records[page_id].clean
         };
-        let dirty = self.dirty_block_id(row, column);
+        let dirty = self.dirty_entry(row, column);
         let (calculated_index, calculated_offset) = self.calculated_split(row);
-        let calculated = self.calculated.get(column, calculated_index);
+        let calculated = self.calculated_id(column, calculated_index);
         let clean_first_row = page << self.page_shift;
         let dirty_first_row = row & !(DIRTY_BLOCK_ROWS - 1);
         let calculated_first_row = row - calculated_offset;
@@ -905,15 +965,16 @@ impl PagedStorage {
             source_first_row: clean_first_row,
             dirty: None,
             dirty_first_row,
-            calculated: match calculated {
-                NONE => &[],
-                id => &self.calculated_blocks[id as usize].values,
+            calculated: if calculated.is_none() {
+                &[]
+            } else {
+                &self.calculated_blocks[calculated].values
             },
             calculated_first_row,
             end_row,
         };
-        if clean != NONE {
-            let page = &self.clean[clean as usize];
+        if clean.is_some() {
+            let page = &self.clean[clean];
             view.kinds = &page.kind;
             view.payloads = &page.payload;
             view.styles = &page.style;
@@ -921,9 +982,9 @@ impl PagedStorage {
         }
 
         match dirty {
-            NONE => {}
-            entry if entry & SINGLE != 0 => {
-                let edit = &self.slots[(entry & !SINGLE) as usize];
+            DirtyEntry::None => {}
+            DirtyEntry::Single(slot) => {
+                let edit = &self.slots[slot];
                 let edit_row = dirty_first_row + usize::from(edit.offset);
                 if row == edit_row {
                     view.kinds = std::slice::from_ref(&edit.kind);
@@ -936,9 +997,9 @@ impl PagedStorage {
                     view.end_row = end_row.min(edit_row);
                 }
             }
-            block => {
+            DirtyEntry::Rows(block) => {
                 view.dirty = Some(DirtyView {
-                    block: &self.dirty_blocks[block as usize],
+                    block: &self.dirty_blocks[block],
                     slots: &self.slots,
                 });
             }
@@ -974,14 +1035,14 @@ impl PagedStorage {
         cell: &ColumnCell<'_>,
         dirty: DirtyRowWrite,
     ) {
-        // (page, clean page index) of the run being written.
-        let mut current: Option<(usize, usize)> = None;
+        // (page, clean page) of the run being written.
+        let mut current: Option<(usize, SlabId<CleanPage>)> = None;
 
         for index in 0..length {
             let (row, kind, payload, style) = cell(index);
             if let Some(slot) = self.dirty_slot(row, column) {
                 if dirty == DirtyRowWrite::Update {
-                    let cell = &mut self.slots[slot as usize];
+                    let cell = &mut self.slots[slot];
                     cell.kind = kind;
                     cell.payload = payload;
                     cell.style = style;
@@ -995,7 +1056,7 @@ impl PagedStorage {
                 Some((current_page, clean)) if current_page == page => clean,
                 _ => {
                     self.ensure_clean(column, page);
-                    let clean = self.records[self.page_id(column, page) as usize].clean as usize;
+                    let clean = self.records[self.page_id(column, page)].clean;
                     current = Some((page, clean));
                     clean
                 }
@@ -1115,12 +1176,13 @@ impl PagedStorage {
         }
     }
 
-    fn reserve_revision_slot(&mut self, revision: u64, slot: u32) -> Option<u32> {
+    fn reserve_revision_slot(&mut self, revision: u64, slot: SlabId<DirtySlot>) -> Option<u32> {
         let list = self.revision_list(revision)?;
         let slots = &mut self.revisions[list].slots;
         slots.try_reserve(1).ok()?;
+        let index = u32_from_usize(slots.len());
         slots.push(slot);
-        Some((slots.len() - 1) as u32)
+        Some(index)
     }
 
     #[inline(always)]
@@ -1136,7 +1198,7 @@ impl PagedStorage {
         slots.swap_remove(index as usize);
 
         if let Some(&moved) = slots.get(index as usize) {
-            self.slots[moved as usize].revision_index = index;
+            self.slots[moved].revision_index = index;
         }
 
         if slots.is_empty() {
@@ -1148,32 +1210,31 @@ impl PagedStorage {
     /// block's first edit goes in the directory alone; its second gives the
     /// block row lists.
     #[inline(always)]
-    fn insert_dirty(&mut self, row: usize, column: usize, slot: u32) {
+    fn insert_dirty(&mut self, row: usize, column: usize, slot: SlabId<DirtySlot>) {
         let index = row >> DIRTY_BLOCK_SHIFT;
         let offset = row & (DIRTY_BLOCK_ROWS - 1);
-        let block = match self.dirty.get(column, index) {
-            NONE => {
-                self.dirty.set(column, index, SINGLE | slot);
+        let block = match DirtyEntry::from_raw(self.dirty.get(column, index)) {
+            DirtyEntry::None => {
+                self.dirty.set(column, index, SINGLE | slot.raw());
                 let single = SingleBlock {
                     column: column as u32,
                     block: index as u32,
                 };
-                let id = allocate(
+                SlotBlock::Single(allocate(
                     &mut self.single_blocks,
                     &mut self.free_single_blocks,
                     single,
-                );
-                SINGLE | id
+                ))
             }
-            entry if entry & SINGLE != 0 => self.add_block_rows(entry & !SINGLE),
-            block => block,
+            DirtyEntry::Single(first) => SlotBlock::Rows(self.add_block_rows(first)),
+            DirtyEntry::Rows(block) => SlotBlock::Rows(block),
         };
 
-        let cell = &mut self.slots[slot as usize];
-        cell.block = block;
+        let cell = &mut self.slots[slot];
+        cell.block = block.raw();
         cell.offset = offset as u16;
-        if block & SINGLE == 0 {
-            self.dirty_blocks[block as usize].insert(offset, slot);
+        if let SlotBlock::Rows(rows) = block {
+            self.dirty_blocks[rows].insert(offset, slot);
         }
     }
 
@@ -1182,39 +1243,40 @@ impl PagedStorage {
     /// out of line.
     #[cold]
     #[inline(never)]
-    fn add_block_rows(&mut self, first: u32) -> u32 {
-        let cell = self.slots[first as usize];
+    fn add_block_rows(&mut self, first: SlabId<DirtySlot>) -> SlabId<DirtyBlock> {
+        let cell = self.slots[first];
         let SingleBlock {
             column,
             block: index,
-        } = self.free_single_block(cell.block);
+        } = self.free_single_block(cell.single_block());
         let mut block = DirtyBlock::new(column, index);
         block.insert(usize::from(cell.offset), first);
         let id = allocate(&mut self.dirty_blocks, &mut self.free_dirty_blocks, block);
-        self.dirty.set(column as usize, index as usize, id);
-        self.slots[first as usize].block = id;
+        self.dirty.set(column as usize, index as usize, id.raw());
+        self.slots[first].block = SlotBlock::Rows(id).raw();
         id
     }
 
-    /// Puts the [`SingleBlock`] a slot's tagged `block` names on the free
-    /// list and returns where it was.
-    fn free_single_block(&mut self, block: u32) -> SingleBlock {
-        let id = block & !SINGLE;
+    /// Puts single block `id` on the free list and returns where it was.
+    fn free_single_block(&mut self, id: SlabId<SingleBlock>) -> SingleBlock {
         self.free_single_blocks.push(id);
-        std::mem::replace(&mut self.single_blocks[id as usize], FREE_SINGLE_BLOCK)
+        std::mem::replace(&mut self.single_blocks[id], FREE_SINGLE_BLOCK)
     }
 
-    /// Frees a dirty block that holds no edit. A slot's `block` naming a
-    /// [`SingleBlock`] is freed always: its caller has removed the only edit.
-    fn release_dirty_block(&mut self, id: u32) {
-        if id & SINGLE != 0 {
-            let single = self.free_single_block(id);
-            self.dirty
-                .clear(single.column as usize, single.block as usize);
-            return;
-        }
+    /// Frees a dirty block that holds no edit. A single block is freed
+    /// always: its caller has removed the only edit.
+    fn release_dirty_block(&mut self, block: SlotBlock) {
+        let id = match block {
+            SlotBlock::Single(single) => {
+                let freed = self.free_single_block(single);
+                self.dirty
+                    .clear(freed.column as usize, freed.block as usize);
+                return;
+            }
+            SlotBlock::Rows(id) => id,
+        };
 
-        let block = &mut self.dirty_blocks[id as usize];
+        let block = &mut self.dirty_blocks[id];
         if !block.slots.is_empty() {
             return;
         }
@@ -1225,8 +1287,8 @@ impl PagedStorage {
         self.free_dirty_blocks.push(id);
     }
 
-    fn free_slot(&mut self, slot: u32) {
-        self.slots[slot as usize].revision = FREE_SLOT;
+    fn free_slot(&mut self, slot: SlabId<DirtySlot>) {
+        self.slots[slot].revision = FREE_SLOT;
         self.free_slots.push(slot);
     }
 
@@ -1248,7 +1310,7 @@ impl PagedStorage {
         );
 
         if let Some(slot) = self.dirty_slot(row, column) {
-            let cell = self.slots[slot as usize];
+            let cell = self.slots[slot];
 
             let revision_index = if cell.revision == revision {
                 cell.revision_index
@@ -1260,7 +1322,7 @@ impl PagedStorage {
                 index
             };
 
-            self.slots[slot as usize] = DirtySlot {
+            self.slots[slot] = DirtySlot {
                 payload,
                 revision,
                 style,
@@ -1291,7 +1353,7 @@ impl PagedStorage {
             return false;
         };
 
-        self.slots[slot as usize].revision_index = revision_index;
+        self.slots[slot].revision_index = revision_index;
         self.insert_dirty(row, column, slot);
         true
     }
@@ -1312,7 +1374,7 @@ impl PagedStorage {
         }
 
         if let Some(slot) = self.dirty_slot(row, column) {
-            let cell = &mut self.slots[slot as usize];
+            let cell = &mut self.slots[slot];
             cell.kind = source.kind;
             cell.payload = source.payload;
             cell.style = source.style;
@@ -1338,12 +1400,12 @@ impl PagedStorage {
             return false;
         };
 
-        let cell = self.slots[slot as usize];
+        let cell = self.slots[slot];
         self.remove_revision_slot(cell.revision, cell.revision_index);
-        if cell.block & SINGLE == 0 {
-            self.dirty_blocks[cell.block as usize].remove(usize::from(cell.offset));
+        if let SlotBlock::Rows(block) = cell.block() {
+            self.dirty_blocks[block].remove(usize::from(cell.offset));
         }
-        self.release_dirty_block(cell.block);
+        self.release_dirty_block(cell.block());
         self.free_slot(slot);
         self.write_clean(
             row,
@@ -1364,27 +1426,28 @@ impl PagedStorage {
         };
 
         let owned = self.revisions.remove(list).slots;
-        let mut touched = std::mem::take(&mut self.scratch);
+        let mut touched = std::mem::take(&mut self.touched_blocks);
 
         for &slot in &owned {
-            touched.push(self.slots[slot as usize].block);
+            touched.push(self.slots[slot].block());
             self.free_slot(slot);
         }
 
         touched.sort_unstable();
         touched.dedup();
 
-        for &block in touched.iter().filter(|&&block| block & SINGLE == 0) {
-            let slots = &self.slots;
-            self.dirty_blocks[block as usize]
-                .retain(|slot| slots[slot as usize].revision != FREE_SLOT);
+        for &block in &touched {
+            if let SlotBlock::Rows(rows) = block {
+                let slots = &self.slots;
+                self.dirty_blocks[rows].retain(|slot| slots[slot].revision != FREE_SLOT);
+            }
         }
 
         // Freed slots keep their values, and writing clean values allocates
         // no slot, so the owned slots still describe their cells here. Blocks
         // are released afterwards because the slots name them.
         for slot in owned {
-            let cell = self.slots[slot as usize];
+            let cell = self.slots[slot];
             let (row, column) = self.slot_cell(&cell);
             self.write_clean(
                 row,
@@ -1398,12 +1461,12 @@ impl PagedStorage {
         }
 
         touched.clear();
-        self.scratch = touched;
+        self.touched_blocks = touched;
     }
 
     /// Appends the page record of (`column`, `page`) to `next`. The pin
     /// replacement removes duplicates.
-    fn collect_pin(&mut self, column: usize, page: usize, next: &mut Vec<u32>) {
+    fn collect_pin(&mut self, column: usize, page: usize, next: &mut Vec<SlabId<PageRecord>>) {
         next.push(self.record_or_insert(column, page));
     }
 
@@ -1435,7 +1498,7 @@ impl PagedStorage {
         self.replace_pins(previous, READ_PIN);
 
         for &id in &self.read_pins {
-            let record = &self.records[id as usize];
+            let record = &self.records[id];
             if record.state == PageState::Resident {
                 record.last_access.set(stamp(access));
             }
@@ -1471,7 +1534,7 @@ impl PagedStorage {
     /// Moves `pin` from `previous` to the pages of the current list for `pin`,
     /// which it sorts and deduplicates. Unpinned resident pages return to
     /// eviction order; newly pinned ones leave it.
-    fn replace_pins(&mut self, mut previous: Vec<u32>, pin: u8) {
+    fn replace_pins(&mut self, mut previous: Vec<SlabId<PageRecord>>, pin: u8) {
         let mut current = if pin == READ_PIN {
             std::mem::take(&mut self.read_pins)
         } else {
@@ -1485,7 +1548,7 @@ impl PagedStorage {
                 continue;
             }
 
-            let record = &mut self.records[id as usize];
+            let record = &mut self.records[id];
             record.pins &= !pin;
 
             if record.is_evictable() {
@@ -1496,7 +1559,7 @@ impl PagedStorage {
         }
 
         for &id in &current {
-            let record = &mut self.records[id as usize];
+            let record = &mut self.records[id];
             let was_evictable = record.is_evictable();
             record.pins |= pin;
 
@@ -1531,23 +1594,32 @@ impl PagedStorage {
         1 << self.calculated_shift
     }
 
+    #[inline]
+    fn calculated_id(&self, column: usize, index: usize) -> SlabId<CalculatedBlock> {
+        SlabId::from_raw(self.calculated.get(column, index))
+    }
+
     #[inline(never)]
     pub(super) fn calculated_at(&self, row: usize, column: usize) -> Option<(u8, u64)> {
         let (index, offset) = self.calculated_split(row);
-        let block = self.calculated.get(column, index);
-        if block == NONE {
+        let block = self.calculated_id(column, index);
+        if block.is_none() {
             return None;
         }
 
-        let value = self.calculated_blocks[block as usize].values[offset];
+        let value = self.calculated_blocks[block].values[offset];
         (value != ABSENT_TAG).then(|| decode_cell(value))
     }
 
     /// The calculated block of (`column`, `index`), allocating it when absent.
     /// `None` when memory runs out.
-    fn calculated_block_or_insert(&mut self, column: usize, index: usize) -> Option<u32> {
-        let existing = self.calculated.get(column, index);
-        if existing != NONE {
+    fn calculated_block_or_insert(
+        &mut self,
+        column: usize,
+        index: usize,
+    ) -> Option<SlabId<CalculatedBlock>> {
+        let existing = self.calculated_id(column, index);
+        if existing.is_some() {
             return Some(existing);
         }
 
@@ -1570,7 +1642,7 @@ impl PagedStorage {
             &mut self.free_calculated_blocks,
             block,
         );
-        self.calculated.set(column, index, id);
+        self.calculated.set(column, index, id.raw());
         Some(id)
     }
 
@@ -1587,7 +1659,7 @@ impl PagedStorage {
             return false;
         };
 
-        let block = &mut self.calculated_blocks[id as usize];
+        let block = &mut self.calculated_blocks[id];
         let value = &mut block.values[offset];
         block.cells += u32::from(*value == ABSENT_TAG);
         *value = encode_cell(kind, payload);
@@ -1618,12 +1690,12 @@ impl PagedStorage {
     #[inline(never)]
     pub(super) fn remove_calculated(&mut self, row: usize, column: usize) {
         let (index, offset) = self.calculated_split(row);
-        let id = self.calculated.get(column, index);
-        if id == NONE {
+        let id = self.calculated_id(column, index);
+        if id.is_none() {
             return;
         }
 
-        let block = &mut self.calculated_blocks[id as usize];
+        let block = &mut self.calculated_blocks[id];
         let value = &mut block.values[offset];
         if *value == ABSENT_TAG {
             return;
@@ -1637,8 +1709,8 @@ impl PagedStorage {
         }
     }
 
-    fn free_calculated_block(&mut self, id: u32) {
-        let block = &mut self.calculated_blocks[id as usize];
+    fn free_calculated_block(&mut self, id: SlabId<CalculatedBlock>) {
+        let block = &mut self.calculated_blocks[id];
         self.calculated
             .clear(block.column as usize, block.block as usize);
         block.column = FREE_ENTRY;
@@ -1648,8 +1720,8 @@ impl PagedStorage {
 
     /// Releases calculated blocks that hold no result.
     pub(super) fn compact_calculated(&mut self) {
-        for id in 0..self.calculated_blocks.len() as u32 {
-            let block = &self.calculated_blocks[id as usize];
+        for id in SlabId::all(&self.calculated_blocks) {
+            let block = &self.calculated_blocks[id];
             if block.column != FREE_ENTRY && block.cells == 0 {
                 self.free_calculated_block(id);
             }
@@ -1674,8 +1746,8 @@ impl PagedStorage {
     /// slot shadows, dirty slots and calculated results.
     pub(super) fn visit_payloads(&self, mut visit: impl FnMut(u64)) {
         for record in self.live_records() {
-            if record.clean != NONE {
-                for &payload in &self.clean[record.clean as usize].payload {
+            if record.clean.is_some() {
+                for &payload in &self.clean[record.clean].payload {
                     visit(payload);
                 }
             }
@@ -1700,7 +1772,7 @@ impl PagedStorage {
             .iter()
             .filter(|record| record.state == PageState::Resident)
         {
-            for payload in &mut self.clean[record.clean as usize].payload {
+            for payload in &mut self.clean[record.clean].payload {
                 remap(payload);
             }
         }
@@ -1729,9 +1801,9 @@ impl PagedStorage {
     /// Clean loaded cells a dirty slot does not shadow, as `(row, column, page, offset)`.
     fn visible_clean_cells(&self) -> impl Iterator<Item = (usize, usize, &CleanPage, usize)> {
         self.live_records()
-            .filter(|record| record.clean != NONE)
+            .filter(|record| record.clean.is_some())
             .flat_map(move |record| {
-                let clean = &self.clean[record.clean as usize];
+                let clean = &self.clean[record.clean];
                 let column = record.column as usize;
                 let first_row = (record.page as usize) << self.page_shift;
                 (0..self.chunk_rows).filter_map(move |offset| {
@@ -1779,8 +1851,8 @@ impl PagedStorage {
     /// Clean page bytes, the quantity the byte budget limits.
     pub(super) fn byte_len(&self) -> usize {
         self.live_records()
-            .filter(|record| record.clean != NONE)
-            .map(|record| self.clean[record.clean as usize].byte_len())
+            .filter(|record| record.clean.is_some())
+            .map(|record| self.clean[record.clean].byte_len())
             .sum()
     }
 
@@ -1812,9 +1884,9 @@ impl PagedStorage {
     pub(super) fn loaded_cells(&self) -> usize {
         let clean = self
             .live_records()
-            .filter(|record| record.clean != NONE)
+            .filter(|record| record.clean.is_some())
             .map(|record| {
-                self.clean[record.clean as usize]
+                self.clean[record.clean]
                     .loaded
                     .iter()
                     .map(|word| word.count_ones() as usize)
@@ -1840,13 +1912,13 @@ impl PagedStorage {
         indexes.add_vec::<CleanPage>(self.clean.len(), self.clean.capacity());
         for list in [
             &self.free_records,
-            &self.free_clean,
             &self.read_pins,
             &self.viewport_pins,
             &self.scratch,
         ] {
-            indexes.add_vec::<u32>(list.len(), list.capacity());
+            indexes.add_vec::<SlabId<PageRecord>>(list.len(), list.capacity());
         }
+        indexes.add_vec::<SlabId<CleanPage>>(self.free_clean.len(), self.free_clean.capacity());
 
         for clean in &self.clean {
             stats

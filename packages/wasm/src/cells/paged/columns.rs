@@ -1,6 +1,9 @@
 //! Structural column edits renumber records and blocks; no cell is copied.
 
-use super::{Directory, PageState, PagedStorage, FREE_ENTRY, FREE_SLOT, NONE, SINGLE};
+use super::{
+    Directory, PageRecord, PageState, PagedStorage, SlotBlock, FREE_ENTRY, FREE_SLOT, NONE,
+};
+use crate::slab_id::SlabId;
 
 impl Directory {
     fn insert_columns(&mut self, at: usize, count: usize) {
@@ -67,12 +70,12 @@ impl PagedStorage {
     /// Frees the page records of `deleted` columns with their clean pages and pins.
     fn drop_column_pages(&mut self, deleted: &std::ops::Range<usize>) {
         let records = &self.records;
-        let kept = |id: &u32| !deleted.contains(&(records[*id as usize].column as usize));
+        let kept = |&id: &SlabId<PageRecord>| !deleted.contains(&(records[id].column as usize));
         self.read_pins.retain(kept);
         self.viewport_pins.retain(kept);
 
-        for id in 0..self.records.len() as u32 {
-            let record = &mut self.records[id as usize];
+        for id in SlabId::all(&self.records) {
+            let record = &mut self.records[id];
             if record.state == PageState::Free || !deleted.contains(&(record.column as usize)) {
                 continue;
             }
@@ -92,8 +95,8 @@ impl PagedStorage {
 
     /// Frees the dirty slots and blocks of `deleted` columns.
     fn drop_column_edits(&mut self, deleted: &std::ops::Range<usize>) {
-        for id in 0..self.slots.len() as u32 {
-            let slot = self.slots[id as usize];
+        for id in SlabId::all(&self.slots) {
+            let slot = self.slots[id];
             // A free slot's block id may be stale: row moves rebuild the blocks.
             if slot.revision == FREE_SLOT {
                 continue;
@@ -103,18 +106,18 @@ impl PagedStorage {
                 self.free_slot(id);
             }
         }
-        for id in 0..self.dirty_blocks.len() as u32 {
-            let block = &mut self.dirty_blocks[id as usize];
+        for id in SlabId::all(&self.dirty_blocks) {
+            let block = &mut self.dirty_blocks[id];
             if block.column != FREE_ENTRY && deleted.contains(&(block.column as usize)) {
                 block.offsets.clear();
                 block.slots.clear();
-                self.release_dirty_block(id);
+                self.release_dirty_block(SlotBlock::Rows(id));
             }
         }
-        for id in 0..self.single_blocks.len() as u32 {
-            let column = self.single_blocks[id as usize].column;
+        for id in SlabId::all(&self.single_blocks) {
+            let column = self.single_blocks[id].column;
             if column != FREE_ENTRY && deleted.contains(&(column as usize)) {
-                self.release_dirty_block(SINGLE | id);
+                self.release_dirty_block(SlotBlock::Single(id));
             }
         }
     }
