@@ -551,6 +551,7 @@ function use_vue_workbench() {
       {
         id: `vue-task-${task.id}`,
         type: "button",
+        class: "sheetwrite-dialog-tab",
         role: "tab",
         tabindex: active ? 0 : -1,
         "aria-selected": active,
@@ -772,6 +773,7 @@ const ProtectionPanel: FunctionalComponent<{ workbench: VueWorkbench }> = ({ wor
         "button",
         {
           type: "button",
+          class: "sheetwrite-button",
           "data-testid": "challenge-authorize",
           disabled: role.value === "finance-lead" || challenge_state.value === "accepted",
           onClick: () => set_role("finance-lead"),
@@ -858,6 +860,7 @@ const NotesPanel: FunctionalComponent<{ workbench: VueWorkbench }> = ({ workbenc
           "button",
           {
             type: "button",
+            class: "sheetwrite-button",
             "data-testid": "note-save",
             disabled: selected.value === null || read_only.value,
             onClick: () => save_note(false),
@@ -868,6 +871,7 @@ const NotesPanel: FunctionalComponent<{ workbench: VueWorkbench }> = ({ workbenc
           "button",
           {
             type: "button",
+            class: "sheetwrite-button",
             "data-testid": "note-clear",
             disabled: selected.value === null || read_only.value || note_stored.value === null,
             onClick: () => save_note(true),
@@ -941,6 +945,7 @@ const SheetsPanel: FunctionalComponent<{ workbench: VueWorkbench }> = ({ workben
           "button",
           {
             type: "button",
+            class: "sheetwrite-button",
             "data-testid": "rename-apply",
             disabled: !ready.value || read_only.value,
             onClick: rename_active_sheet,
@@ -953,6 +958,7 @@ const SheetsPanel: FunctionalComponent<{ workbench: VueWorkbench }> = ({ workben
           "button",
           {
             type: "button",
+            class: "sheetwrite-button",
             "data-testid": "add-sheet",
             disabled:
               !ready.value ||
@@ -968,6 +974,7 @@ const SheetsPanel: FunctionalComponent<{ workbench: VueWorkbench }> = ({ workben
           "button",
           {
             type: "button",
+            class: "sheetwrite-button",
             "data-testid": "open-suppliers",
             disabled: !ready.value,
             onClick: open_suppliers,
@@ -1038,6 +1045,7 @@ const PersistencePanel: FunctionalComponent<{ workbench: VueWorkbench }> = ({ wo
         "button",
         {
           type: "button",
+          class: "sheetwrite-button",
           "data-testid": "sync",
           "data-variant": "primary",
           disabled: pending_count.value === 0 || sync_busy.value,
@@ -1076,28 +1084,39 @@ const RendererPanel: FunctionalComponent<{ workbench: VueWorkbench }> = ({ workb
         h("p", "Renderer changes rebuild the Vue-owned Grid; live props do not."),
       ]),
     ]),
-    h("div", { class: "sw-vuewb-renderers", role: "group", "aria-label": "Renderer mode" }, [
-      h(
-        "button",
-        {
-          type: "button",
-          "aria-pressed": renderer_mode.value === "canvas",
-          disabled: !ready.value || pending_count.value > 0,
-          onClick: () => set_renderer("canvas"),
-        },
-        "Canvas · main thread",
-      ),
-      h(
-        "button",
-        {
-          type: "button",
-          "aria-pressed": renderer_mode.value === "worker",
-          disabled: !ready.value || pending_count.value > 0,
-          onClick: () => set_renderer("worker"),
-        },
-        "Worker · off thread",
-      ),
-    ]),
+    h(
+      "div",
+      {
+        class: "sheetwrite-scope sheetwrite-segmented",
+        "data-width": "full",
+        role: "group",
+        "aria-label": "Renderer mode",
+      },
+      [
+        h(
+          "button",
+          {
+            type: "button",
+            class: "sheetwrite-segment",
+            "aria-pressed": renderer_mode.value === "canvas",
+            disabled: !ready.value || pending_count.value > 0,
+            onClick: () => set_renderer("canvas"),
+          },
+          "Canvas · main thread",
+        ),
+        h(
+          "button",
+          {
+            type: "button",
+            class: "sheetwrite-segment",
+            "aria-pressed": renderer_mode.value === "worker",
+            disabled: !ready.value || pending_count.value > 0,
+            onClick: () => set_renderer("worker"),
+          },
+          "Worker · off thread",
+        ),
+      ],
+    ),
     h("details", { class: "sw-vuewb-disclosure" }, [
       h("summary", "Adapter settings"),
       h("div", { class: "sw-vuewb-settings" }, [
@@ -1105,6 +1124,7 @@ const RendererPanel: FunctionalComponent<{ workbench: VueWorkbench }> = ({ workb
           "button",
           {
             type: "button",
+            class: "sheetwrite-button",
             "data-testid": "readonly",
             "aria-pressed": read_only.value,
             onClick: () => {
@@ -1118,6 +1138,7 @@ const RendererPanel: FunctionalComponent<{ workbench: VueWorkbench }> = ({ workb
           "button",
           {
             type: "button",
+            class: "sheetwrite-button",
             "data-testid": "mutation-policy",
             disabled: !ready.value || pending_count.value > 0,
             title:
@@ -1242,7 +1263,8 @@ const App = defineComponent({
               "button",
               {
                 type: "button",
-                class: "sw-workbench-primary",
+                class: "sheetwrite-button sw-vuewb-attempt",
+                "data-variant": "primary",
                 "data-testid": "challenge-attempt",
                 disabled: !ready.value || read_only.value || challenge_state.value === "accepted",
                 onClick: commit_challenge,
@@ -1265,6 +1287,7 @@ const App = defineComponent({
                 "button",
                 {
                   type: "button",
+                  class: "sheetwrite-button",
                   disabled: reset_state.value.pending,
                   "aria-busy": reset_state.value.pending || undefined,
                   onClick: () => reset_grid_input("retry", "Retrying workbook initialization"),
@@ -1306,7 +1329,11 @@ const App = defineComponent({
             h("aside", { class: "sw-vuewb-panel", "aria-label": "Policy and workbook tasks" }, [
               h(
                 "nav",
-                { class: "sw-vuewb-tasktabs", role: "tablist", "aria-label": "Workbook tasks" },
+                {
+                  class: "sheetwrite-scope sheetwrite-dialog-tabs sw-vuewb-tasktabs",
+                  role: "tablist",
+                  "aria-label": "Workbook tasks",
+                },
                 [...TASKS.map(task_tab)],
               ),
               h(ValidationPanel, { workbench }),

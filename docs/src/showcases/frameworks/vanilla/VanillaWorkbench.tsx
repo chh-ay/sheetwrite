@@ -361,8 +361,8 @@ export function VanillaWorkbench(props: VanillaWorkbenchProps) {
               {alive() ? selection() : "No grid mounted"}
             </span>
             <button
-              class="sw-workbench-primary"
-              data-tone={alive() ? "danger" : undefined}
+              class="sheetwrite-button"
+              data-variant={alive() ? "danger" : "primary"}
               {...pendingProps(transitioning())}
               onClick={toggle_grid}
               type="button"

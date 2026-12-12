@@ -1294,10 +1294,11 @@
    derives its states from the UI system as a host's would, with no rule of
    its own. Core declares its own defaults on the grid root, so the palette
    is also declared on that root at a more specific selector. A showcase
-   page declares it too, for the product's controls beside its grid. The
+   page declares it too, for the product's controls beside its grid, and so
+   does a showcase select's popup, which renders outside the page. The
    type is the system's: regular body text, medium labels from the type
    tokens. */
-:is(.sw-demo-app, .sw-vanilla-app, .sw-showcase, .sw-showcase-page),
+:is(.sw-demo-app, .sw-vanilla-app, .sw-showcase, .sw-showcase-page, .sw-demo-select__positioner),
 .sw-showcase-stage__viewport :is(.sw-demo-app, .sw-vanilla-app) .sheetwrite {
   --demo-accent: var(--sw-accent);
   --sheetwrite-font: 400 13px / 1.4 var(--sw-font-body);

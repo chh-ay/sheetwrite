@@ -782,7 +782,7 @@
   margin: 0;
 }
 
-.sw-lab-figure .sw-button {
+.sw-lab-figure .sheetwrite-button {
   justify-self: start;
   margin-top: var(--sw-space-1);
 }
@@ -2115,7 +2115,7 @@
     display: none;
   }
 
-  .sw-vault-more .sw-button {
+  .sw-vault-more .sheetwrite-button {
     justify-content: center;
     width: 100%;
   }
@@ -2163,7 +2163,7 @@
     font-size: var(--sw-text-caption);
   }
 
-  .sw-vault-verify-set .sw-button {
+  .sw-vault-verify-set .sheetwrite-button {
     grid-column: 1 / -1;
     justify-content: center;
   }

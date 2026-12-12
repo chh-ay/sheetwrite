@@ -74,7 +74,6 @@
   font: var(--sw-weight-semibold) var(--sw-text-small) var(--sw-font-display);
 }
 
-.sw-vw .sw-button:focus-visible,
 .sw-vw-details summary:focus-visible {
   outline: 2px solid var(--sw-accent-strong);
   outline-offset: 2px;
@@ -531,51 +530,6 @@
 .sw-vw-lifecycle-actions {
   display: grid;
   gap: var(--sw-space-2);
-}
-
-.sw-vw .sw-button {
-  padding: 0 var(--sw-space-3);
-  border: 1px solid var(--sw-border-strong);
-  border-radius: var(--sw-radius);
-  background: var(--sw-surface-1);
-  color: var(--sw-fg-strong);
-  font: var(--sw-weight-semibold) var(--sw-text-small) var(--sw-font-body);
-  cursor: pointer;
-  transition:
-    color var(--sw-motion-fast) var(--sw-motion-decelerate),
-    border-color var(--sw-motion-fast) var(--sw-motion-decelerate),
-    background var(--sw-motion-fast) var(--sw-motion-decelerate);
-}
-
-.sw-vw .sw-button:hover:not(:disabled) {
-  border-color: var(--sw-accent-strong);
-  color: var(--sw-accent-strong);
-}
-
-.sw-vw .sw-button:disabled {
-  color: var(--sw-fg-muted);
-  cursor: not-allowed;
-  opacity: 0.62;
-}
-
-/* Rail actions keep a comfortable target and grow with a long label instead
-   of overflowing the shared fixed height. */
-.sw-workbench-stage .sw-vw .sw-button {
-  height: auto;
-  min-height: 2.25rem;
-}
-
-/* The stage action keeps one primary slot: accent to create, danger-outline
-   to tear down. The danger tone follows the theme's foreground so the label
-   keeps contrast on both surfaces. */
-.sw-workbench-stage .sw-vw .sw-workbench-primary[data-tone="danger"] {
-  border-color: var(--sw-danger);
-  background: color-mix(in srgb, var(--sw-danger) 10%, var(--sw-surface-1));
-  color: var(--sw-danger);
-}
-
-.sw-workbench-stage .sw-vw .sw-workbench-primary[data-tone="danger"]:hover:not(:disabled) {
-  background: color-mix(in srgb, var(--sw-danger) 20%, var(--sw-surface-1));
 }
 
 .sw-vw-scenario-panel {
