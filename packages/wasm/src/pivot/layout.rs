@@ -434,12 +434,12 @@ impl AxisWalk<'_> {
             let subtotal = options.subtotal && field_below;
             let own_line = options.form != Form::Tabular;
             let total_on_top = subtotal && options.subtotal_top && own_line && !above_values;
+            let kind = if total_on_top {
+                LineKind::Item
+            } else {
+                LineKind::Label
+            };
             if own_line {
-                let kind = if total_on_top {
-                    LineKind::Item
-                } else {
-                    LineKind::Label
-                };
                 self.push(group, slot, at, kind);
             } else {
                 self.carry = self.carry.min(at);
@@ -606,20 +606,16 @@ impl PivotLayout {
             let Some(column) = shown(&self.col_positions, groups.1, self.col_slots, 0) else {
                 return;
             };
-            for slot in 0..values.min(self.row_slots) {
-                if let Some(row) = shown(&self.row_positions, groups.0, self.row_slots, slot) {
-                    offsets.push(at(row, column));
-                }
-            }
+            let rows = (0..values.min(self.row_slots))
+                .filter_map(|slot| shown(&self.row_positions, groups.0, self.row_slots, slot));
+            offsets.extend(rows.map(|row| at(row, column)));
         } else {
             let Some(row) = shown(&self.row_positions, groups.0, self.row_slots, 0) else {
                 return;
             };
-            for slot in 0..values.min(self.col_slots) {
-                if let Some(column) = shown(&self.col_positions, groups.1, self.col_slots, slot) {
-                    offsets.push(at(row, column));
-                }
-            }
+            let columns = (0..values.min(self.col_slots))
+                .filter_map(|slot| shown(&self.col_positions, groups.1, self.col_slots, slot));
+            offsets.extend(columns.map(|column| at(row, column)));
         }
     }
 

@@ -23,7 +23,7 @@ use super::matrix::{
     UNKNOWN_SIZE_PRECHARGE,
 };
 use super::range_view::ValueRows;
-use super::reference::{RewriteAt, RewriteScope};
+use super::reference::{is_runtime_reference, RewriteAt, RewriteScope};
 use super::shape::ArrayShape;
 use super::value::{bool_from_value, compare_values, number_from_value};
 use super::{expand_let_ast, ExpandedLet};
@@ -175,7 +175,7 @@ impl CellStore {
     ) -> Option<Result<usize, FormulaError>> {
         match ast {
             // The shape is known only after evaluation; see `UNKNOWN_SIZE_PRECHARGE`.
-            Ast::Func(Func::Offset | Func::Indirect, ..) => Some(Ok(UNKNOWN_SIZE_PRECHARGE)),
+            Ast::Func(func, ..) if is_runtime_reference(*func) => Some(Ok(UNKNOWN_SIZE_PRECHARGE)),
             Ast::Bin(..) | Ast::Cmp(..) | Ast::Neg(..) | Ast::Pos(..) | Ast::Percent(..)
                 if ast_produces_array(ast, pass.shapes(self.name_scope(formula_sheet))) =>
             {
@@ -428,7 +428,7 @@ impl CellStore {
                 let range = self.spill_reference(arguments, sheet);
                 return self.eval_array(&range, sheet, pass, depth);
             }
-            Ast::Func(func @ (Func::Offset | Func::Indirect), arguments, _) => self
+            Ast::Func(func, arguments, _) if is_runtime_reference(*func) => self
                 .eval_runtime_reference_matrix(
                     *func,
                     arguments,

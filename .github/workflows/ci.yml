@@ -839,7 +839,9 @@ jobs:
       - name: Exercise production site
         env:
           DOCS_OUTPUT_DIR: .vercel/output/static
-        run: bun run test:browser --workers=2 --shard=${{ matrix.shard }}/3
+        # The github reporter annotates each failure with its spec as it
+        # happens, so a job cancelled at its time limit still names them.
+        run: bun run test:browser --workers=2 --shard=${{ matrix.shard }}/3 --reporter=dot,github
       - name: Upload browser evidence on failure
         if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

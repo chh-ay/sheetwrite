@@ -519,7 +519,7 @@ impl CellStore {
         };
         match func {
             Func::Union | Func::AnchorArray => true,
-            Func::Offset | Func::Indirect => self
+            Func::Offset | Func::Indirect | Func::RangeOp | Func::TrimRef(_) => self
                 .runtime_range(*func, call_args, at.deeper(), pass)
                 .is_ok_and(covers_several_cells),
             Func::Index => index_selects_whole_axis(call_args),

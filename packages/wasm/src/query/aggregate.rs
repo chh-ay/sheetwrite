@@ -81,50 +81,61 @@ impl CellStore {
         // are not numbers, which makes the scan 2.6 to 6 times slower.
         if let Some(dense) = data.cells.dense_column(column) {
             let RawCells { kinds, payloads } = dense.raw_slices();
-            for (row, &raw) in kinds.iter().enumerate() {
-                // The kind byte decides first, so text, booleans and blanks
-                // never load their payload. A formula decodes its own slot and
-                // builds its key from the loop's row and column, without the
-                // style load and the divide that a general cell read costs.
-                // Like paged storage and Excel, logical and blank results are
-                // not numbers, and a spilled number counts.
-                let value = match source_kind(raw) {
-                    KIND_NUMBER => Some(f64::from_bits(payloads[row])),
-                    KIND_FORMULA => {
-                        let (kind, payload) = dense_resolved(raw, payloads[row]);
-                        (!matches!(kind, KIND_STRING | KIND_BOOL | KIND_EMPTY)
-                            && cell_key(row, column).is_some_and(|key| {
-                                formula_error_at(data, key, &self.formula_slots).is_none()
-                            }))
-                        .then(|| payload_num(payload))
-                    }
-                    // A spilled value sits in a calculated slot with no source.
-                    KIND_EMPTY if raw != KIND_EMPTY => {
-                        let (kind, payload) = dense_resolved(raw, payloads[row]);
-                        (kind == KIND_NUMBER).then(|| f64::from_bits(payload))
-                    }
-                    _ => None,
-                };
-                if let Some(found) = value {
-                    accumulator.add(found, op);
-                }
+            let numbers = kinds.iter().enumerate().filter_map(|(row, &raw)| {
+                dense_number(data, &self.formula_slots, (row, column), raw, payloads[row])
+            });
+            for found in numbers {
+                accumulator.add(found, op);
             }
-        } else {
-            // Paged runs touch each source page once, keeping eviction order
-            // the same as a windowed read of this column.
-            let end = base + row_count;
-            let mut start = base;
-            while start < end {
-                let run = data.cells.run(start, end);
-                for index in run.start..run.end {
-                    if let Some(value) = numeric_cell_value(data, index, &self.formula_slots) {
-                        accumulator.add(value, op);
-                    }
-                }
-                start = run.end;
-            }
+            return accumulator.result(op);
         }
 
+        // Paged runs touch each source page once, keeping eviction order
+        // the same as a windowed read of this column.
+        let end = base + row_count;
+        let mut start = base;
+        while start < end {
+            let run = data.cells.run(start, end);
+            let numbers = (run.start..run.end)
+                .filter_map(|index| numeric_cell_value(data, index, &self.formula_slots));
+            for value in numbers {
+                accumulator.add(value, op);
+            }
+            start = run.end;
+        }
         accumulator.result(op)
+    }
+}
+
+/// The number a dense column's cell at (`row`, `column`) holds, with its
+/// kind byte `raw` and `payload`. The kind byte decides first, so text,
+/// booleans and blanks never load their payload. A formula decodes its own
+/// slot and builds its key from the row and column, without the style load
+/// and the divide that a general cell read costs. Like paged storage and
+/// Excel, logical and blank results are not numbers, and a spilled number
+/// counts.
+#[inline]
+fn dense_number(
+    data: &SheetData,
+    slots: &FormulaStore,
+    (row, column): (usize, usize),
+    raw: u8,
+    source_payload: u64,
+) -> Option<f64> {
+    match source_kind(raw) {
+        KIND_NUMBER => Some(f64::from_bits(source_payload)),
+        KIND_FORMULA => {
+            let (kind, payload) = dense_resolved(raw, source_payload);
+            (!matches!(kind, KIND_STRING | KIND_BOOL | KIND_EMPTY)
+                && cell_key(row, column)
+                    .is_some_and(|key| formula_error_at(data, key, slots).is_none()))
+            .then(|| payload_num(payload))
+        }
+        // A spilled value sits in a calculated slot with no source.
+        KIND_EMPTY if raw != KIND_EMPTY => {
+            let (kind, payload) = dense_resolved(raw, source_payload);
+            (kind == KIND_NUMBER).then(|| f64::from_bits(payload))
+        }
+        _ => None,
     }
 }

@@ -210,14 +210,21 @@ impl<'a> RangeView<'a> {
 
         for row in self.row_start..self.row_start + self.rows {
             for column in self.col_start..self.col_start + self.columns {
-                if !self.data.cells.is_loaded(row, column) {
-                    return Err(FormulaError::Loading);
-                }
-
+                self.check_loaded(row, column)?;
                 self.scan_computed(row, column, pass, sink)?;
             }
         }
         Ok(())
+    }
+
+    /// `#GETTING_DATA` when the cell at (`row`, `column`) isn't loaded.
+    #[inline]
+    fn check_loaded(&self, row: usize, column: usize) -> Result<(), FormulaError> {
+        if self.data.cells.is_loaded(row, column) {
+            Ok(())
+        } else {
+            Err(FormulaError::Loading)
+        }
     }
 
     /// [`Self::scan_numbers`] over dense storage, which is always loaded:
@@ -359,41 +366,44 @@ impl<'a> RangeView<'a> {
         self.charge_preview(RangeRead::Typed)?;
         let literals =
             LiteralSources::new(self.data, self.depth).map(|sources| sources.sources.raw());
+        let (cells, strings) = (&self.data.cells, &self.store.strings);
         for row in self.row_start..self.row_start + self.rows {
             if hidden.skips(row as u32) {
                 continue;
             }
 
             for column in self.col_start..self.col_start + self.columns {
-                if !self.data.cells.is_loaded(row, column) {
-                    return Err(FormulaError::Loading);
-                }
-
-                let index = self.data.cells.index(row, column);
-                let literal = literals.and_then(|RawCells { kinds, payloads }| {
-                    literal_number(&self.store.strings, kinds, payloads, index)
-                        .map(|number| (number, kinds.get(index).copied()))
-                });
+                self.check_loaded(row, column)?;
+                let index = cells.index(row, column);
+                let literal = literals.and_then(|raw| kind_and_number(strings, raw, index));
                 match literal {
-                    Some((Ok(Some(number)), _)) => sink.number(number),
-                    Some((Ok(None), Some(KIND_EMPTY))) => {}
-                    Some((Ok(None), _)) => sink.other(),
-                    Some((Err(error), _)) => return Err(error),
-                    None if skips_formula(row, column)
-                        || self.data.cells.kind_at(index) == KIND_EMPTY => {}
-                    None => match self.store.eval_at(
-                        EvalAt::new(self.sheet, self.depth + 1),
-                        row,
-                        column,
-                        pass,
-                    ) {
-                        Value::Number(number) => sink.number(number),
-                        Value::Error(error) => sink.error(error)?,
-                        Value::Text(_) | Value::Bool(_) => sink.other(),
-                        Value::Blank => {}
-                    },
-                }
+                    Some(cell) => scan_visible_literal(cell, sink),
+                    None if skips_formula(row, column) => Ok(()),
+                    None => self.scan_visible_formula(row, column, pass, sink),
+                }?;
             }
+        }
+        Ok(())
+    }
+
+    /// Evaluates the cell at (`row`, `column`), which is not a dense literal,
+    /// into `sink`, for [`Self::scan_visible`]. An empty cell adds nothing.
+    fn scan_visible_formula(
+        &self,
+        row: usize,
+        column: usize,
+        pass: &mut EvalPass<'_>,
+        sink: &mut impl CellSink,
+    ) -> Result<(), FormulaError> {
+        if self.data.cells.kind_at(self.data.cells.index(row, column)) == KIND_EMPTY {
+            return Ok(());
+        }
+        let at = EvalAt::new(self.sheet, self.depth + 1);
+        match self.store.eval_at(at, row, column, pass) {
+            Value::Number(number) => sink.number(number),
+            Value::Error(error) => sink.error(error)?,
+            Value::Text(_) | Value::Bool(_) => sink.other(),
+            Value::Blank => {}
         }
         Ok(())
     }
@@ -411,10 +421,7 @@ impl<'a> RangeView<'a> {
         let mut values = Vec::with_capacity(total);
         for row in self.row_start..self.row_start + self.rows {
             for column in self.col_start..self.col_start + self.columns {
-                if !self.data.cells.is_loaded(row, column) {
-                    return Err(FormulaError::Loading);
-                }
-
+                self.check_loaded(row, column)?;
                 values.push(self.loaded_value(literals, row, column, pass));
             }
         }
@@ -437,27 +444,50 @@ impl<'a> RangeView<'a> {
         let mut bytes = cells
             .checked_mul(size_of::<Value>())
             .ok_or(FormulaError::Num)?;
-        for column in self.col_start..self.col_start + self.columns {
-            for row in self.row_start..self.row_start + self.rows {
-                let index = self.data.cells.index(row, column);
-                if !matches!(self.data.cells.kind_at(index), KIND_STRING | KIND_FORMULA) {
-                    continue;
-                }
-                let Some(text) =
-                    string_from_pool_ref(&self.store.strings, self.data.cells.str_id_at(index))
-                else {
-                    continue;
-                };
-
-                bytes = bytes.checked_add(text.len()).ok_or(FormulaError::Num)?;
-                if bytes > SPILL_MAX_BYTES {
-                    return Err(FormulaError::Num);
-                }
+        let cells = &self.data.cells;
+        let rows = self.row_start..self.row_start + self.rows;
+        let texts = (self.col_start..self.col_start + self.columns)
+            .flat_map(|column| rows.clone().map(move |row| cells.index(row, column)))
+            .filter(|&index| matches!(cells.kind_at(index), KIND_STRING | KIND_FORMULA))
+            .filter_map(|index| string_from_pool_ref(&self.store.strings, cells.str_id_at(index)));
+        for text in texts {
+            bytes = bytes.checked_add(text.len()).ok_or(FormulaError::Num)?;
+            if bytes > SPILL_MAX_BYTES {
+                return Err(FormulaError::Num);
             }
         }
         Ok(())
     }
 }
+
+/// The dense cell at `index` as a [`NumberCell`], with its kind byte, when
+/// it is a literal.
+#[inline]
+fn kind_and_number(
+    strings: &StringStorage,
+    RawCells { kinds, payloads }: RawCells<'_>,
+    index: usize,
+) -> Option<LiteralCell> {
+    literal_number(strings, kinds, payloads, index)
+        .map(|number| (number, kinds.get(index).copied()))
+}
+
+/// A dense literal cell, with its kind byte, into `sink`, for
+/// [`RangeView::scan_visible`]. A blank adds nothing.
+fn scan_visible_literal(
+    (cell, kind): LiteralCell,
+    sink: &mut impl CellSink,
+) -> Result<(), FormulaError> {
+    match (cell?, kind) {
+        (Some(number), _) => sink.number(number),
+        (None, Some(KIND_EMPTY)) => {}
+        (None, _) => sink.other(),
+    }
+    Ok(())
+}
+
+/// A dense literal cell as a [`NumberCell`], with its kind byte.
+type LiteralCell = (NumberCell, Option<u8>);
 
 /// A cell as a function that reads only numbers sees it: its number, `None`
 /// for text, a logical value or a blank, or the error that stops the read.
@@ -732,11 +762,10 @@ impl ValueRows {
             .cells()
             .checked_mul(size_of::<Value>())
             .ok_or(FormulaError::Num)?;
-        for row in 0..reader.len {
-            for value in reader.row(row) {
-                if let Value::Text(text) = value {
-                    bytes = bytes.checked_add(text.len()).ok_or(FormulaError::Num)?;
-                }
+        let values = (0..reader.len).flat_map(|row| reader.row(row));
+        for value in values {
+            if let Value::Text(text) = value {
+                bytes = bytes.checked_add(text.len()).ok_or(FormulaError::Num)?;
             }
         }
         if bytes

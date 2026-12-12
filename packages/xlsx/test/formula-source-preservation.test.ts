@@ -15,8 +15,8 @@ import {
 } from "../../../scripts/conformance/generate.js";
 import { exportWorkbookFormulas, workbookFormulaSources } from "../src/formula.js";
 import { xlsxAddon } from "../src/index.js";
-import { escapeXml } from "../src/xml.js";
-import { rawXlsx, worksheet } from "./raw-opc.js";
+import { decodePredefinedEntities, escapeXml } from "../src/xml.js";
+import { EXCEL_METADATA_PARTS, rawXlsx, worksheet } from "./raw-opc.js";
 import { book, formula, partText, sheet, sheetNamed, valuesOf } from "./workbook-fixtures.js";
 
 const INVENTORY_PATH = new URL(
@@ -137,6 +137,70 @@ it("spells plain export formulas as the engine does", async () => {
   );
   const engine = await withXlsxFormulaEngine((formulas) => formulas.convert(all, "export"));
   expect(all.map((source) => spelled.get(source))).toEqual(engine);
+});
+
+/**
+ * Sheet `Data` as Excel 16.0.20625 saved it: A1:A5 hold 1 to 5 and C3:C5 1
+ * to 3, H1:H7, J1 and K1 hold the range operator and trim references, with
+ * Excel's cached values, and the name `Trimmed` holds a trim reference.
+ */
+const EXCEL_RANGE_CELLS =
+  '<row r="1"><c r="A1"><v>1</v></c><c r="H1"><f>SUM(A1:A2:A3)</f><v>6</v></c><c r="J1" cm="1"><f t="array" ref="J1:J3">_xlfn._TRO_ALL(C1:C8)</f><v>1</v></c><c r="K1" cm="1"><f t="array" ref="K1:K3">A1:A2:A3</f><v>1</v></c></row>' +
+  '<row r="2"><c r="A2"><v>2</v></c><c r="H2"><f>SUM(A1:INDEX(A1:A5,3))</f><v>6</v></c><c r="J2"><v>2</v></c><c r="K2"><v>2</v></c></row>' +
+  '<row r="3"><c r="A3"><v>3</v></c><c r="C3"><v>1</v></c><c r="H3"><f>ROWS(_xlfn._TRO_TRAILING(C1:C8))</f><v>5</v></c><c r="J3"><v>3</v></c><c r="K3"><v>3</v></c></row>' +
+  '<row r="4"><c r="A4"><v>4</v></c><c r="C4"><v>2</v></c><c r="H4"><f>SUM(_xlfn._TRO_ALL(C:C))</f><v>6</v></c></row>' +
+  '<row r="5"><c r="A5"><v>5</v></c><c r="C5"><v>3</v></c><c r="H5"><f>COUNTIF(_xlfn._TRO_LEADING(C1:C8),"&gt;1")</f><v>2</v></c></row>' +
+  '<row r="6"><c r="H6"><f>SUM(Trimmed)</f><v>6</v></c></row>' +
+  '<row r="7"><c r="H7"><f>ROWS(_xlfn._TRO_TRAILING(C1:C4):C8)</f><v>8</v></c></row>';
+const EXCEL_RANGE_NAME =
+  '<definedName name="Trimmed">_xlfn._TRO_TRAILING(Data!$C$1:$C$8)</definedName>';
+
+/** Each `<f>` of `xml` as its attributes and its text with XML entities decoded. */
+const formula_elements = (xml: string) =>
+  [...xml.matchAll(/<f([^>]*)>([^<]*)<\/f>/gu)].map(
+    ([, attributes, text]) => `${attributes}>${decodePredefinedEntities(text ?? "")}`,
+  );
+
+it("reads Excel's range operators and trim references as Excel shows them, and writes them back as Excel stores them", async () => {
+  const decoded = await fromXlsxWorkbook(
+    rawXlsx({
+      sheets: [{ name: "Data", xml: worksheet(`<sheetData>${EXCEL_RANGE_CELLS}</sheetData>`) }],
+      workbookExtra: `<definedNames>${EXCEL_RANGE_NAME}</definedNames>`,
+      ...EXCEL_METADATA_PARTS,
+    }),
+  );
+  // The formula bar of Excel 16.0.20625 shows these sources.
+  const shown = [
+    "=SUM(A1:A2:A3)",
+    "=SUM(A1:INDEX(A1:A5,3))",
+    "=ROWS(C1:.C8)",
+    "=SUM(C.:.C)",
+    '=COUNTIF(C1.:C8,">1")',
+    "=SUM(Trimmed)",
+    "=ROWS(C1:.C4:C8)",
+  ];
+  const sources = valuesOf(decoded).flatMap((value) =>
+    value.kind === "formula" ? [value.src] : [],
+  );
+  expect(sources).toEqual([...shown.slice(0, 1), "=C1.:.C8", "=A1:A2:A3", ...shown.slice(1)]);
+  expect(decoded.workbook.namedRanges).toEqual([{ name: "Trimmed", formula: "=Data!$C$1:.$C$8" }]);
+
+  const store = SheetwriteStore.fromSnapshot(decoded);
+  const sheet_id = sheetNamed(decoded, "Data").id;
+  const value_at = (row: number, col: number) =>
+    store.getCell({ sheet: sheet_id, row, col }).resolved;
+  expect(shown.map((_, row) => value_at(row, 7))).toEqual([6, 6, 5, 6, 2, 6, 8]);
+  expect([0, 1, 2].map((row) => [value_at(row, 9), value_at(row, 10)])).toEqual([
+    [1, 1],
+    [2, 2],
+    [3, 3],
+  ]);
+  const encoded = await toXlsxWorkbook(store);
+  store.dispose();
+  expect(formula_elements(partText(encoded, "xl/worksheets/sheet1.xml"))).toEqual(
+    formula_elements(EXCEL_RANGE_CELLS),
+  );
+  expect(partText(encoded, "xl/workbook.xml")).toContain(EXCEL_RANGE_NAME);
 });
 
 it("converts empty and Unicode batches without shifting changed formula positions", async () => {
