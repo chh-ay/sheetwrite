@@ -660,8 +660,10 @@ pub(crate) fn repeated(value: Value, rows: u32) -> Rc<[Value]> {
 impl ColumnCells<'_> {
     /// The number data row `row` holds as a literal, read from its payload
     /// without building a value; `None` for every other cell, which
-    /// [`ColumnCells::value`] reads.
-    #[inline]
+    /// [`ColumnCells::value`] reads. Always inlined: a fold calls it for
+    /// every row, and the evaluator's second instance (for calculated
+    /// columns) would otherwise leave it a call.
+    #[inline(always)]
     pub(crate) fn literal_number(&self, row: u32) -> Option<f64> {
         if row >= self.rows {
             return None;
