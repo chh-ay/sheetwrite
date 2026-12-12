@@ -372,11 +372,11 @@ function table_xml(
   const style = definition.style?.name ?? "PivotStyleLight16";
   return (
     '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>' +
-    `<pivotTableDefinition xmlns="${MAIN_NS}" name="${attribute(definition.name)}" cacheId="${cache_id}" applyNumberFormats="0" applyBorderFormats="0" applyFontFormats="0" applyPatternFormats="0" applyAlignmentFormats="0" applyWidthHeightFormats="1" dataCaption="Values" updatedVersion="8" minRefreshableVersion="3" useAutoFormatting="1" itemPrintTitles="1" createdVersion="6" indent="0"${definition.columnTotals === false ? ' rowGrandTotals="0"' : ""}${definition.rowTotals === false ? ' colGrandTotals="0"' : ""}${values_on_rows && many_values ? ' dataOnRows="1"' : ""} outline="1" outlineData="1" multipleFieldFilters="0">` +
+    `<pivotTableDefinition xmlns="${MAIN_NS}" name="${attribute(definition.name)}" cacheId="${cache_id}" applyNumberFormats="0" applyBorderFormats="0" applyFontFormats="0" applyPatternFormats="0" applyAlignmentFormats="0" applyWidthHeightFormats="1" dataCaption="Values" updatedVersion="8" minRefreshableVersion="3" useAutoFormatting="1" itemPrintTitles="1" createdVersion="6" indent="0"${definition.rowTotals === false ? ' rowGrandTotals="0"' : ""}${definition.columnTotals === false ? ' colGrandTotals="0"' : ""}${values_on_rows && many_values ? ' dataOnRows="1"' : ""} outline="1" outlineData="1" multipleFieldFilters="0">` +
     `<location ${location}${pages.length > 0 ? ` rowPageCount="${pages.length}" colPageCount="1"` : ""}/>` +
     `<pivotFields count="${pivot_fields.length}">${pivot_fields.join("")}</pivotFields>` +
     fields_xml("rowFields", row_fields) +
-    (row_labels === undefined ? "" : row_items_xml(row_labels, definition.columnTotals !== false)) +
+    (row_labels === undefined ? "" : row_items_xml(row_labels, definition.rowTotals !== false)) +
     fields_xml("colFields", column_fields) +
     (row_labels === undefined ? "" : column_items_xml(values.length)) +
     (page_xml.length > 0

@@ -153,21 +153,27 @@ impl CellStore {
     #[inline(always)]
     fn select_spills_over_dirty_cells(&self, seeds: &[usize], affected: &mut FormulaWork) {
         for &sheet in seeds {
-            let data = &self.sheets[sheet];
-            match data.formulas.dirty_seeds() {
-                DirtySeeds::All => {
-                    for anchor in data.spill.anchors() {
-                        affected.select(&self.sheets, AbsCellKey::from_local(sheet, anchor));
-                    }
-                }
-                DirtySeeds::Cells(cells) => data.spill.for_each_anchor_covering(cells, |anchor| {
+            self.select_sheet_spills_over_dirty_cells(sheet, affected);
+        }
+    }
+
+    /// [`Self::select_spills_over_dirty_cells`] for one `sheet`.
+    #[inline(always)]
+    fn select_sheet_spills_over_dirty_cells(&self, sheet: usize, affected: &mut FormulaWork) {
+        let data = &self.sheets[sheet];
+        match data.formulas.dirty_seeds() {
+            DirtySeeds::All => {
+                for anchor in data.spill.anchors() {
                     affected.select(&self.sheets, AbsCellKey::from_local(sheet, anchor));
-                }),
-                DirtySeeds::Ranges(rects) => {
-                    data.spill.for_each_anchor_intersecting(rects, |anchor| {
-                        affected.select(&self.sheets, AbsCellKey::from_local(sheet, anchor));
-                    })
                 }
+            }
+            DirtySeeds::Cells(cells) => data.spill.for_each_anchor_covering(cells, |anchor| {
+                affected.select(&self.sheets, AbsCellKey::from_local(sheet, anchor));
+            }),
+            DirtySeeds::Ranges(rects) => {
+                data.spill.for_each_anchor_intersecting(rects, |anchor| {
+                    affected.select(&self.sheets, AbsCellKey::from_local(sheet, anchor));
+                });
             }
         }
     }
@@ -425,13 +431,9 @@ impl CellStore {
                 // formulas of the pass fail before reading their ranges.
                 evaluated.and_then(|matrix| {
                     let excess = matrix.values.len().saturating_sub(bound);
-                    if let Some(total) = dynamic_recompute_within_limit(*spill_work, excess) {
-                        *spill_work = total;
-                    } else {
-                        *spill_work = usize::MAX;
-                        return Err(FormulaError::Num);
-                    }
-                    Ok(matrix)
+                    let total = dynamic_recompute_within_limit(*spill_work, excess);
+                    *spill_work = total.unwrap_or(usize::MAX);
+                    total.map(|_| matrix).ok_or(FormulaError::Num)
                 })
             }
             Some(Err(error)) => Err(error),
@@ -710,12 +712,13 @@ impl CellStore {
         }
 
         for sheet in sheets {
-            if let Some(data) = self.sheets.get_mut(sheet) {
-                if let Some(changes) = self.recalculation.as_deref_mut() {
-                    changes.dirty_seeds(sheet, data);
-                }
-                data.finish_recompute();
+            let Some(data) = self.sheets.get_mut(sheet) else {
+                continue;
+            };
+            if let Some(changes) = self.recalculation.as_deref_mut() {
+                changes.dirty_seeds(sheet, data);
             }
+            data.finish_recompute();
         }
     }
 

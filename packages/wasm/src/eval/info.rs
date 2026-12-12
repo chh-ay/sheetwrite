@@ -310,17 +310,14 @@ impl CellStore {
         let count = match arguments {
             [] => self.tab_order().len(),
             [Ast::SheetSpan(span)] => span.sheets.len(),
+            [value] if self.is_reference(value, sheet, pass, depth) => 1,
             [value] => {
-                if self.is_reference(value, sheet, pass, depth) {
-                    1
-                } else {
-                    return match self.eval_ast(value, sheet, pass, depth + 1) {
-                        Value::Error(error) => Err(error),
-                        Value::Number(_) | Value::Text(_) | Value::Bool(_) | Value::Blank => {
-                            Err(FormulaError::Ref)
-                        }
-                    };
-                }
+                return match self.eval_ast(value, sheet, pass, depth + 1) {
+                    Value::Error(error) => Err(error),
+                    Value::Number(_) | Value::Text(_) | Value::Bool(_) | Value::Blank => {
+                        Err(FormulaError::Ref)
+                    }
+                };
             }
             _ => return Err(FormulaError::Value),
         };

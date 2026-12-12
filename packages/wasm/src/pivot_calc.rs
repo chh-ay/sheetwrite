@@ -391,15 +391,12 @@ impl<'a, 'r> Parser<'a, 'r> {
 
     fn call(&mut self, function: Function) -> Result<Node, CalcError> {
         let mut arguments = Vec::new();
-        if !self.eat(")") {
-            loop {
-                arguments.push(self.deeper(|parser| parser.expression(0))?);
-                if self.eat(")") {
-                    break;
-                }
-                if !self.eat(",") {
-                    return Err(CalcError::Syntax);
-                }
+        let mut closed = self.eat(")");
+        while !closed {
+            arguments.push(self.deeper(|parser| parser.expression(0))?);
+            closed = self.eat(")");
+            if !closed && !self.eat(",") {
+                return Err(CalcError::Syntax);
             }
         }
         let (fewest, most) = function.arity();

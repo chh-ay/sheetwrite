@@ -1,9 +1,9 @@
 {
-  "reason": "Develop's sizes from CI's Delivery Size at 8241d8850 (first load 423,305 B, primary 410,880 B), each plus a fixed headroom of 2,048 B that pull requests share. Reset after the merge batch with the engine's stored model tables (#1819), the paged storage's typed slab ids (#1829) and the nesting refactors of #1636 (#1795, #1799, #1817, #1827, #1832). A pull request doesn't edit this file; after each merge batch that used headroom, one pull request resets every budget to develop's measured size plus the headroom and rewrites this reason.",
+  "reason": "Develop's sizes from CI's Delivery Size at 8241d8850 (first load 423,305 B, primary 410,880 B), each plus a fixed headroom of 2,048 B that pull requests share. Reset after the merge batch with the engine's stored model tables (#1819), the paged storage's typed slab ids (#1829) and the nesting refactors of #1636 (#1795, #1799, #1817, #1827, #1832). Primary and first load raised to #1824's CI-measured Delivery Size (primary 415,057 B, first load 427,482 B) plus the headroom: range operator between any references and trim references (#1824): lexer, parser, printer and evaluation stay in the primary module because the syntax is core reference syntax. A pull request doesn't edit this file; after each merge batch that used headroom, one pull request resets every budget to develop's measured size plus the headroom and rewrites this reason.",
   "engine": {
-    "firstLoadBrotliBytes": 425353,
+    "firstLoadBrotliBytes": 429530,
     "modules": {
-      "primary": 412928,
+      "primary": 417105,
       "stats": 27212,
       "finance": 15855,
       "engineering": 15128,
