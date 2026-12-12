@@ -586,6 +586,19 @@ export const ICON_ROWS: readonly (readonly Glyph[])[] = [
       "pivotCollapseField",
       [frame(3, 3, 8, 8), "M5 7h4", frame(3, 13, 8, 8), "M5 17h4", "M14 7h7M14 17h7"],
     ],
+    // Data › Measures › Hierarchies (the data model's rows are full): three levels,
+    // each a bar under its parent's elbow, the outermost tinted, as Year
+    // holds Quarter and Quarter holds Month.
+    [
+      "hierarchy",
+      [
+        tint(frame(3, 3.5, 8, 4)),
+        frame(3, 3.5, 8, 4),
+        "M6 7.5V12h3M12 14v4.5h3",
+        frame(9, 10, 8, 4),
+        frame(15, 16.5, 6, 4),
+      ],
+    ],
   ],
   // Charts, one glyph per chart kind, and pivot tables.
   [
@@ -1202,6 +1215,10 @@ export const ICON_ROWS: readonly (readonly Glyph[])[] = [
       "deleteSheet",
       [TAB_EDGE, tint(`${tab(4, 9.5, 17)}Z`), tab(4, 9.5, 17), "m16 9.5 5 5m0-5-5 5"],
     ],
+    // Move Up and Move Down, for an entry of an ordered list such as a
+    // hierarchy's levels: the entry's tinted row and an arrow beside it.
+    ["moveUp", [tint(frame(3, 9, 10, 6)), frame(3, 9, 10, 6), "M18 19V5m-3 3 3-3 3 3"]],
+    ["moveDown", [tint(frame(3, 9, 10, 6)), frame(3, 9, 10, 6), "M18 5v14m-3-3 3 3 3-3"]],
   ],
   // Paste's options, continued (the clipboard row is full). Paste into
   // visible rows only: two shown rows on the board, the hidden row between

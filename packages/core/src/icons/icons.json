@@ -421,6 +421,10 @@
       "column": 14,
       "row": 6
     },
+    "hierarchy": {
+      "column": 15,
+      "row": 6
+    },
     "chart": {
       "column": 0,
       "row": 7
@@ -747,6 +751,14 @@
     },
     "deleteSheet": {
       "column": 6,
+      "row": 12
+    },
+    "moveUp": {
+      "column": 7,
+      "row": 12
+    },
+    "moveDown": {
+      "column": 8,
       "row": 12
     },
     "pasteVisibleRows": {

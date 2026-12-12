@@ -64,6 +64,26 @@ export interface CalculatedColumn {
 }
 
 /**
+ * A hierarchy of a model table, as Excel's Power Pivot creates one in
+ * Diagram View: some of its columns in order, outermost first. The
+ * PivotTable Fields list shows it under its table, and adding it puts its
+ * levels on an axis in that order.
+ */
+export interface ModelHierarchy {
+  /** Stable identity, unique in the workbook. */
+  id: string;
+  /** Name, unique among its table's hierarchies and columns, ignoring case. */
+  name: string;
+  /** The table whose columns it orders. */
+  table: WorkbookTableId;
+  /**
+   * Its levels, outermost first: IDs of its table's columns, worksheet or
+   * calculated, each once. A level whose column is gone is skipped.
+   */
+  levels: string[];
+}
+
+/**
  * Status of a saved measure, checked from the saved model. It is `missingTable`
  * when its home table is gone, `syntax` when the formula is not DAX syntax
  * (checked once the engine's pivot family has loaded), and
@@ -91,6 +111,8 @@ export interface DataModel {
    * without a mark, as in Excel.
    */
   dateTables?: TableColumnRef[];
+  /** Hierarchies of model tables; absent means none. */
+  hierarchies?: ModelHierarchy[];
 }
 
 /**

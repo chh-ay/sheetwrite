@@ -434,9 +434,13 @@ const open_measures = async (grid: Grid): Promise<void> =>
 const open_calculated_columns = async (grid: Grid): Promise<void> =>
   (await loadPanels(grid)).openCalculatedColumnPanel(grid);
 
+const open_hierarchies = async (grid: Grid): Promise<void> =>
+  (await loadPanels(grid)).openHierarchyPanel(grid);
+
 /**
  * Data › Measures: the face opens the Measures panel and the menu the model's
- * other formulas, as Power Pivot's Calculations group keeps them together.
+ * other formulas and its hierarchies, as Power Pivot's Calculations group
+ * keeps them together.
  * One control keeps the Data tab within 1440 with its large buttons.
  */
 const model_formulas: RibbonMenuSpec = {
@@ -454,6 +458,12 @@ const model_formulas: RibbonMenuSpec = {
       icon: "calculatedColumn",
       run: open_calculated_columns,
       description: "Calculated Columns: a formula for each row of a table",
+    },
+    {
+      label: "Hierarchies",
+      icon: "hierarchy",
+      run: open_hierarchies,
+      description: "Hierarchies: columns of a table in levels, such as Year, Quarter, Month",
     },
   ],
   available: (grid) => pivotsInstalled() && workbook_table_count(grid) > 0,
