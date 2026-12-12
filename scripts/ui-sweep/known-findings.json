@@ -230,8 +230,26 @@
   {
     "where": "*",
     "check": "control-taller-than-label",
+    "element": "button.sheetwrite-panel-kind[role=radio] \"Doughnut\"",
+    "why": "combo type names wrap in the chart type picker; fixed by ChartsParity"
+  },
+  {
+    "where": "*",
+    "check": "control-taller-than-label",
     "element": "button.sheetwrite-panel-kind[role=radio] \"Line\"",
     "why": "The chart kind tiles break a long kind name over two lines."
+  },
+  {
+    "where": "*",
+    "check": "control-taller-than-label",
+    "element": "button.sheetwrite-panel-kind[role=radio] \"Pie\"",
+    "why": "combo type names wrap in the chart type picker; fixed by ChartsParity"
+  },
+  {
+    "where": "*",
+    "check": "control-taller-than-label",
+    "element": "button.sheetwrite-panel-kind[role=radio] \"Scatter\"",
+    "why": "combo type names wrap in the chart type picker; fixed by ChartsParity"
   },
   {
     "where": "pivots/fields-items-sets",
@@ -464,8 +482,26 @@
   {
     "where": "*",
     "check": "label-wraps",
+    "element": "button.sheetwrite-panel-kind[role=radio] \"Clustered Column - Line\"",
+    "why": "combo type names wrap in the chart type picker; fixed by ChartsParity"
+  },
+  {
+    "where": "*",
+    "check": "label-wraps",
+    "element": "button.sheetwrite-panel-kind[role=radio] \"Custom Combination\"",
+    "why": "combo type names wrap in the chart type picker; fixed by ChartsParity"
+  },
+  {
+    "where": "*",
+    "check": "label-wraps",
     "element": "button.sheetwrite-panel-kind[role=radio] \"Stacked Area\"",
     "why": "The chart kind tiles break a long kind name over two lines."
+  },
+  {
+    "where": "*",
+    "check": "label-wraps",
+    "element": "button.sheetwrite-panel-kind[role=radio] \"Stacked Area - Clustered Column\"",
+    "why": "combo type names wrap in the chart type picker; fixed by ChartsParity"
   },
   {
     "where": "*",
