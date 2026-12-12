@@ -6,8 +6,8 @@ import { expect, test } from "./fixtures.js";
 /** The showcase and framework pages that mount a name box and formula bar. */
 const PAGES = [
   "/showcases/analysis/",
-  "/showcases/dashboards/",
-  "/showcases/data-model/",
+  "/showcases/analysis/#dashboards",
+  "/showcases/analysis/#data-model",
   "/showcases/formatting/",
   "/showcases/formula-assist/",
   "/showcases/formulas/",

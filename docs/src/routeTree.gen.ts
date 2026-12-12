@@ -20,8 +20,6 @@ import { Route as DocsSplatRouteImport } from './routes/docs.$'
 import { Route as ShowcasesIndexRouteImport } from './routes/showcases.index'
 import { Route as ShowcasesAnalysisRouteImport } from './routes/showcases.analysis'
 import { Route as ShowcasesCollaborationRouteImport } from './routes/showcases.collaboration'
-import { Route as ShowcasesDashboardsRouteImport } from './routes/showcases.dashboards'
-import { Route as ShowcasesDataModelRouteImport } from './routes/showcases.data-model'
 import { Route as ShowcasesDataToolsRouteImport } from './routes/showcases.data-tools'
 import { Route as ShowcasesDatabaseRouteImport } from './routes/showcases.database'
 import { Route as ShowcasesFormattingRouteImport } from './routes/showcases.formatting'
@@ -101,16 +99,6 @@ const ShowcasesAnalysisRoute = ShowcasesAnalysisRouteImport.update({
 const ShowcasesCollaborationRoute = ShowcasesCollaborationRouteImport.update({
   id: '/showcases/collaboration',
   path: '/showcases/collaboration',
-  getParentRoute: () => rootRouteImport,
-} as any)
-const ShowcasesDashboardsRoute = ShowcasesDashboardsRouteImport.update({
-  id: '/showcases/dashboards',
-  path: '/showcases/dashboards',
-  getParentRoute: () => rootRouteImport,
-} as any)
-const ShowcasesDataModelRoute = ShowcasesDataModelRouteImport.update({
-  id: '/showcases/data-model',
-  path: '/showcases/data-model',
   getParentRoute: () => rootRouteImport,
 } as any)
 const ShowcasesDataToolsRoute = ShowcasesDataToolsRouteImport.update({
@@ -251,8 +239,6 @@ export interface FileRoutesByFullPath {
   '/docs/$': typeof DocsSplatRoute
   '/showcases/analysis': typeof ShowcasesAnalysisRoute
   '/showcases/collaboration': typeof ShowcasesCollaborationRoute
-  '/showcases/dashboards': typeof ShowcasesDashboardsRoute
-  '/showcases/data-model': typeof ShowcasesDataModelRoute
   '/showcases/data-tools': typeof ShowcasesDataToolsRoute
   '/showcases/database': typeof ShowcasesDatabaseRoute
   '/showcases/formatting': typeof ShowcasesFormattingRoute
@@ -291,8 +277,6 @@ export interface FileRoutesByTo {
   '/docs/$': typeof DocsSplatRoute
   '/showcases/analysis': typeof ShowcasesAnalysisRoute
   '/showcases/collaboration': typeof ShowcasesCollaborationRoute
-  '/showcases/dashboards': typeof ShowcasesDashboardsRoute
-  '/showcases/data-model': typeof ShowcasesDataModelRoute
   '/showcases/data-tools': typeof ShowcasesDataToolsRoute
   '/showcases/database': typeof ShowcasesDatabaseRoute
   '/showcases/formatting': typeof ShowcasesFormattingRoute
@@ -332,8 +316,6 @@ export interface FileRoutesById {
   '/docs/$': typeof DocsSplatRoute
   '/showcases/analysis': typeof ShowcasesAnalysisRoute
   '/showcases/collaboration': typeof ShowcasesCollaborationRoute
-  '/showcases/dashboards': typeof ShowcasesDashboardsRoute
-  '/showcases/data-model': typeof ShowcasesDataModelRoute
   '/showcases/data-tools': typeof ShowcasesDataToolsRoute
   '/showcases/database': typeof ShowcasesDatabaseRoute
   '/showcases/formatting': typeof ShowcasesFormattingRoute
@@ -374,8 +356,6 @@ export interface FileRouteTypes {
     | '/docs/$'
     | '/showcases/analysis'
     | '/showcases/collaboration'
-    | '/showcases/dashboards'
-    | '/showcases/data-model'
     | '/showcases/data-tools'
     | '/showcases/database'
     | '/showcases/formatting'
@@ -414,8 +394,6 @@ export interface FileRouteTypes {
     | '/docs/$'
     | '/showcases/analysis'
     | '/showcases/collaboration'
-    | '/showcases/dashboards'
-    | '/showcases/data-model'
     | '/showcases/data-tools'
     | '/showcases/database'
     | '/showcases/formatting'
@@ -454,8 +432,6 @@ export interface FileRouteTypes {
     | '/docs/$'
     | '/showcases/analysis'
     | '/showcases/collaboration'
-    | '/showcases/dashboards'
-    | '/showcases/data-model'
     | '/showcases/data-tools'
     | '/showcases/database'
     | '/showcases/formatting'
@@ -495,8 +471,6 @@ export interface RootRouteChildren {
   DocsSplatRoute: typeof DocsSplatRoute
   ShowcasesAnalysisRoute: typeof ShowcasesAnalysisRoute
   ShowcasesCollaborationRoute: typeof ShowcasesCollaborationRoute
-  ShowcasesDashboardsRoute: typeof ShowcasesDashboardsRoute
-  ShowcasesDataModelRoute: typeof ShowcasesDataModelRoute
   ShowcasesDataToolsRoute: typeof ShowcasesDataToolsRoute
   ShowcasesDatabaseRoute: typeof ShowcasesDatabaseRoute
   ShowcasesFormattingRoute: typeof ShowcasesFormattingRoute
@@ -603,20 +577,6 @@ declare module '@tanstack/solid-router' {
       path: '/showcases/collaboration'
       fullPath: '/showcases/collaboration'
       preLoaderRoute: typeof ShowcasesCollaborationRouteImport
-      parentRoute: typeof rootRouteImport
-    }
-    '/showcases/dashboards': {
-      id: '/showcases/dashboards'
-      path: '/showcases/dashboards'
-      fullPath: '/showcases/dashboards'
-      preLoaderRoute: typeof ShowcasesDashboardsRouteImport
-      parentRoute: typeof rootRouteImport
-    }
-    '/showcases/data-model': {
-      id: '/showcases/data-model'
-      path: '/showcases/data-model'
-      fullPath: '/showcases/data-model'
-      preLoaderRoute: typeof ShowcasesDataModelRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/showcases/data-tools': {
@@ -807,8 +767,6 @@ const rootRouteChildren: RootRouteChildren = {
   DocsSplatRoute: DocsSplatRoute,
   ShowcasesAnalysisRoute: ShowcasesAnalysisRoute,
   ShowcasesCollaborationRoute: ShowcasesCollaborationRoute,
-  ShowcasesDashboardsRoute: ShowcasesDashboardsRoute,
-  ShowcasesDataModelRoute: ShowcasesDataModelRoute,
   ShowcasesDataToolsRoute: ShowcasesDataToolsRoute,
   ShowcasesDatabaseRoute: ShowcasesDatabaseRoute,
   ShowcasesFormattingRoute: ShowcasesFormattingRoute,
