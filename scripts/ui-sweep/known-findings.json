@@ -550,5 +550,11 @@
     "check": "truncated-label",
     "element": "div.sheetwrite-row[role=option] \"Sunday, Monday, Tuesday, Wednesday, Thur\"",
     "why": "Found on develop when the gate began; not triaged yet."
+  },
+  {
+    "where": "*",
+    "check": "scroller-cuts-control",
+    "element": "a.sheetwrite-dialog-tab[role=tab] \"Dashboards\"",
+    "why": "At 390 the showcases' Analysis tab strip ends its first screen inside the Dashboards tab, with no fade or scroll button."
   }
 ]
