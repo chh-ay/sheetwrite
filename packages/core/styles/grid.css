@@ -1026,6 +1026,31 @@
     line-height: var(--sheetwrite-leading-tight);
   }
 
+  /* Where round() exists each line is whole pixels tall, rounded up, so
+     every row and the field a selected row opens start on whole pixels: a
+     fractional edge snaps up or down with the raster's timing. */
+  @supports (width: round(1lh, 1px)) {
+    .sheetwrite-rules-table {
+      --sheetwrite-rules-lines: calc(
+        round(
+            up,
+            var(--sheetwrite-leading-tight) * var(--sheetwrite-text-body),
+            var(--sheetwrite-hairline)
+          ) +
+          round(
+            up,
+            var(--sheetwrite-leading-tight) * var(--sheetwrite-text-label),
+            var(--sheetwrite-hairline)
+          )
+      );
+    }
+
+    .sheetwrite-rules-row,
+    .sheetwrite-rules-range {
+      line-height: round(up, var(--sheetwrite-leading-tight) * 100%, var(--sheetwrite-hairline));
+    }
+  }
+
   .sheetwrite-rules-format {
     grid-area: 1 / 1 / 3;
     display: grid;
