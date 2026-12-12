@@ -178,7 +178,7 @@ describe("CI and release workflow contracts", () => {
     GIT_REPOSITORY_TEST_TIMEOUT_MS,
   );
 
-  it("fails Required CI when required docs or browser checks do not pass", () => {
+  it("fails Required CI when required docs, browser or UI sweep checks do not pass", () => {
     const required = job("ci", "required");
     const gate = required.steps?.find((step) => step.name === "Require every CI branch");
     if (!gate?.run) throw new Error("Missing Required CI gate command");
@@ -196,6 +196,7 @@ describe("CI and release workflow contracts", () => {
       SIZE: "success",
       DOCS: "success",
       BROWSER: "success",
+      SWEEP: "success",
       DOCS_REQUIRED: "true",
     };
     const exit_code = (overrides: Readonly<Record<string, string>>): number =>
@@ -208,8 +209,11 @@ describe("CI and release workflow contracts", () => {
     for (const result of ["failure", "skipped", "cancelled"]) {
       expect(exit_code({ DOCS: result })).not.toBe(0);
       expect(exit_code({ BROWSER: result })).not.toBe(0);
+      expect(exit_code({ SWEEP: result })).not.toBe(0);
     }
-    expect(exit_code({ DOCS_REQUIRED: "false", DOCS: "skipped", BROWSER: "skipped" })).toBe(0);
+    expect(
+      exit_code({ DOCS_REQUIRED: "false", DOCS: "skipped", BROWSER: "skipped", SWEEP: "skipped" }),
+    ).toBe(0);
     expect(exit_code({ DOCS_REQUIRED: "false" })).not.toBe(0);
   });
   it("rejects every missing Vercel credential before invoking the deployment CLI", () => {
