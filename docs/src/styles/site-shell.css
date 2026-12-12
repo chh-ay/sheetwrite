@@ -523,6 +523,31 @@ details[open] > summary > .sw-disclosure-icon {
     transparent
   );
 }
+/* The same for a row of tabs that scrolls sideways on a phone:
+   lib/sideways-rail.ts marks the end that hides tabs. */
+:is(.sw-docs-tabs, .sw-reel__tabs)[data-more="end"] {
+  mask-image: linear-gradient(
+    to right,
+    var(--sw-mask-opaque) calc(100% - var(--sw-space-10)),
+    transparent
+  );
+}
+:is(.sw-docs-tabs, .sw-reel__tabs)[data-more="start"] {
+  mask-image: linear-gradient(
+    to left,
+    var(--sw-mask-opaque) calc(100% - var(--sw-space-10)),
+    transparent
+  );
+}
+:is(.sw-docs-tabs, .sw-reel__tabs)[data-more="start end"] {
+  mask-image: linear-gradient(
+    to right,
+    transparent,
+    var(--sw-mask-opaque) var(--sw-space-10),
+    var(--sw-mask-opaque) calc(100% - var(--sw-space-10)),
+    transparent
+  );
+}
 .sw-toc li[data-depth="1"],
 .sw-toc-inline li[data-depth="1"] {
   padding-left: var(--sw-space-3);
@@ -817,6 +842,12 @@ html:has(.sw-nav-dialog[open]) {
   }
   .sw-docs-tabs__short {
     display: inline;
+  }
+}
+/* The narrowest phones: closer labels, so the fifth tab is whole. */
+@media (max-width: 22.5rem) {
+  .sw-docs-tabs a {
+    --sw-px: 0.3em;
   }
 }
 /* The search control as its icon; its label stays as the accessible name.
