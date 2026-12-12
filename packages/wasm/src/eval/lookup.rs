@@ -732,7 +732,7 @@ impl CellStore {
                 continue;
             }
 
-            for index in column..column + rows {
+            for index in column_start..column_start + rows {
                 if kinds[index] != KIND_STRING {
                     continue;
                 }
