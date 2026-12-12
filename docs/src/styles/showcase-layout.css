@@ -790,6 +790,7 @@ a.sw-showcase__call-name::after {
 
   .sw-showcase__try-extra > .sw-feature-button {
     flex: 1 0 auto;
+    width: auto;
   }
 }
 
