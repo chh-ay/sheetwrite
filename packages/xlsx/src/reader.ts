@@ -2,6 +2,7 @@ import type {
   DataModel,
   SheetSnapshot,
   SnapshotCell,
+  StoredTable,
   WorkbookFont,
   WorkbookSnapshot,
   XlsxFormulaEngine,
@@ -188,14 +189,14 @@ function drop_refused_formulas(
           kept === undefined
             ? null
             : literalFromCell(
-                kept.cell,
-                saved.sharedStrings,
-                kept.style,
-                context,
-                sheet.name,
-                address,
-                saved.date1904,
-              );
+              kept.cell,
+              saved.sharedStrings,
+              kept.style,
+              context,
+              sheet.name,
+              address,
+              saved.date1904,
+            );
         cell.value = value ?? { kind: "literal", value: null };
       }
     }
@@ -256,6 +257,7 @@ async function workbook_data_model(
   metadata: WorkbookSnapshot | null,
   sheets: readonly SheetSnapshot[],
   context: XlsxCodecContext,
+  readStored: boolean,
 ): Promise<{ model: DataModel | undefined; tables?: ExcelModelTables }> {
   const {
     packageFile: package_file,
@@ -280,12 +282,40 @@ async function workbook_data_model(
   // The worksheet tables a model fills are named by connections to the model.
   const filled = connections
     ? await import("./model/model-keep.js").then(({ modelFilledTables: filled_tables }) =>
-        filled_tables(loaded, connections, context),
-      )
+      filled_tables(loaded, connections, context),
+    )
     : undefined;
   const tables = readExcelModelTables(workbook_root, connections, sheets, filled);
-  const model = readExcelDataModel(workbook_root, tables, saved, context, excel_part);
+  const stored = readStored ? await stored_tables(excel_part?.bytes, tables, context) : [];
+  const model = readExcelDataModel(workbook_root, tables, saved, context, excel_part?.part, stored);
   return tables ? { model, tables } : { model };
+}
+
+/**
+ * The read-only tables of the model tables only Excel's model holds, from
+ * the column store of the model part `bytes`: none, and reported, when it
+ * cannot be read; the model part is then kept as written all the same.
+ */
+async function stored_tables(
+  bytes: Uint8Array | undefined,
+  tables: ExcelModelTables | undefined,
+  context: XlsxCodecContext,
+): Promise<StoredTable[]> {
+  if (bytes === undefined || tables === undefined || tables.modelOnly.length === 0) return [];
+  const { isUnreadableStore: is_unreadable, readStoredTables: read_stored } = await import(
+    "./model/stored-table-read.js"
+  );
+  const listed = tables.modelOnly.map((name) => ({ id: tables.modelOnlyIds.get(name) ?? name, name }));
+  try {
+    return read_stored(bytes, listed, context.limits.maxEntryUncompressedBytes);
+  } catch (error) {
+    if (!is_unreadable(error)) throw error;
+    emitWarning(context, {
+      code: "unsupported-feature",
+      message: `The tables only the Excel data model holds were not imported as read-only tables because its column store could not be read (${error.message}); the model is kept as written`,
+    });
+    return [];
+  }
 }
 
 /**
@@ -296,7 +326,7 @@ async function workbook_data_model(
 async function model_part(
   loaded: LoadedWorkbookPackage,
   context: XlsxCodecContext,
-): Promise<ExcelModelPart | undefined> {
+): Promise<{ part: ExcelModelPart; bytes: Uint8Array } | undefined> {
   const { packageFile: package_file, workbookRelationships: workbook_relationships } = loaded;
   const part = workbook_relationships.find(
     (relationship) =>
@@ -330,12 +360,15 @@ async function model_part(
     });
   }
   return {
-    measures,
-    formula: measure_formula,
-    inactiveRelationships: definitions?.inactiveRelationships ?? [],
-    dateTables: definitions?.dateTables ?? [],
-    calculatedColumns: definitions?.calculatedColumns ?? [],
-    hierarchies: definitions?.hierarchies ?? [],
+    part: {
+      measures,
+      formula: measure_formula,
+      inactiveRelationships: definitions?.inactiveRelationships ?? [],
+      dateTables: definitions?.dateTables ?? [],
+      calculatedColumns: definitions?.calculatedColumns ?? [],
+      hierarchies: definitions?.hierarchies ?? [],
+    },
+    bytes,
   };
 }
 
@@ -444,6 +477,7 @@ export async function readWorkbook(
     metadata,
     sheets,
     context,
+    readOptions.preserveOpaqueParts !== false,
   );
   const snapshot: WorkbookSnapshot = {
     schemaVersion: 1,
