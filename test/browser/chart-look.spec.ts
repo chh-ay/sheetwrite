@@ -1,4 +1,4 @@
-import type { Browser, Page } from "@playwright/test";
+import type { Browser, Locator, Page } from "@playwright/test";
 
 import type { Grid } from "../../packages/core/src/types.js";
 import type { ChartDefinition } from "../../packages/core/src/types/chart.js";
@@ -199,6 +199,21 @@ async function seed_data(page: Page): Promise<void> {
 }
 
 /**
+ * Moves `chart` by the fraction of a pixel that the page around it puts it
+ * off the pixel grid, so its picture does not depend on where it sits: a
+ * change above the grid that moves it by part of a pixel changes the
+ * antialiasing of every edge. The CSS `translate` property composes with
+ * the `transform` the object layer places the chart with.
+ */
+async function snap_to_pixels(chart: Locator): Promise<void> {
+  await chart.evaluate((element: HTMLElement) => {
+    element.style.translate = "";
+    const { left, top } = element.getBoundingClientRect();
+    element.style.translate = `${Math.round(left) - left}px ${Math.round(top) - top}px`;
+  });
+}
+
+/**
  * Each chart alone at the top of the sheet, plotting the block of `rows`
  * categories from column `left`, shot and removed.
  */
@@ -244,6 +259,8 @@ async function shoot_charts(
     );
     const chart = page.locator(`.sheetwrite-object[data-chart-id="${id}"]`);
     await expect(chart.locator("svg")).toBeVisible();
+    await nextFrames(page);
+    await snap_to_pixels(chart);
     await nextFrames(page);
     await expect(chart).toHaveScreenshot(`${id}-${tag}.png`, {
       animations: "disabled",
