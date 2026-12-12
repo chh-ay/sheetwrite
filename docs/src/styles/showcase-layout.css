@@ -600,11 +600,10 @@ a.sw-showcase__call-name::after {
 
 /* The step number: a circle with room around its digits, as the docs' steps
    number theirs. Its box is exactly one line of the step's text tall, so a
-   step of text alone is as tall as its text; the circle (::after) is drawn
-   past the box, equally above and below. */
+   step of text alone is as tall as its text; the circle (::before) is drawn
+   past the box, equally above and below, under the digits (::after). */
 .sw-showcase__try-number {
   position: relative;
-  isolation: isolate;
   display: grid;
   flex: none;
   width: var(--sw-try-number);
@@ -617,19 +616,19 @@ a.sw-showcase__call-name::after {
 }
 
 .sw-showcase__try-number::before {
-  content: counter(showcase-try);
-}
-
-.sw-showcase__try-number::after {
   content: "";
   position: absolute;
   inset-inline: 0;
   top: 50%;
-  z-index: -1;
   height: var(--sw-try-number);
   border-radius: var(--sw-radius-round);
   background: var(--sw-accent-soft);
   translate: 0 -50%;
+}
+
+.sw-showcase__try-number::after {
+  content: counter(showcase-try);
+  position: relative;
 }
 
 .sw-showcase__try-label {
