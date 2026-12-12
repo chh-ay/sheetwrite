@@ -4,6 +4,7 @@ import type {
   ChartRange,
   ChartSeries,
   ChartSeriesView,
+  ChartSource,
   ChartText,
   ChartView,
   SheetSnapshot,
@@ -21,6 +22,7 @@ import {
   chartPlots,
   chartSeriesKind,
   colToA1,
+  isChartLiteral,
   numberFormatDateKind,
 } from "@sheetwrite/core/codec";
 
@@ -167,8 +169,9 @@ function category_type(reference: ChartRange, scatter: boolean): ReferenceType {
   return multi_level ? "multiLvlStrRef" : "strRef";
 }
 
-function point_count(reference: ChartRange): number {
+function point_count(reference: ChartSource): number {
   if (reference === "#REF!") return 0;
+  if (isChartLiteral(reference)) return reference.length;
   return (
     (reference.end.row - reference.start.row + 1) * (reference.end.col - reference.start.col + 1)
   );
@@ -357,7 +360,12 @@ function series_xml(
       xml.append(`<c:tx><c:v>${chart_text(series.name)}</c:v></c:tx>`);
     xml.append(seriesFormatXml(own, series, index, point_count(series.values)));
 
-    if (series.categories !== undefined) {
+    if (series.categories !== undefined && isChartLiteral(series.categories)) {
+      // Excel saves number categories as `c:numLit` and text as `c:strLit`; X values are numbers.
+      const numeric =
+        scatter || series.categories.every((point) => point === null || typeof point === "number");
+      xml.append(literal_xml(scatter ? "xVal" : "cat", series.categories, numeric));
+    } else if (series.categories !== undefined) {
       const tag = scatter ? "xVal" : "cat";
       const type = category_type(series.categories, scatter);
       const categories = cache((points) => {
@@ -370,8 +378,13 @@ function series_xml(
     } else if (scatter) {
       xml.append(position_literal(point_count(series.values)));
     }
-    const values = cache((points) => num_cache(points.values, points.numberFormats));
-    xml.append(reference_xml(scatter ? "yVal" : "val", series.values, snapshot, "numRef", values));
+    const values_tag = scatter ? "yVal" : "val";
+    if (isChartLiteral(series.values)) {
+      xml.append(literal_xml(values_tag, series.values, true));
+    } else {
+      const values = cache((points) => num_cache(points.values, points.numberFormats));
+      xml.append(reference_xml(values_tag, series.values, snapshot, "numRef", values));
+    }
     xml.append(`${smooth_xml(own, series)}</c:ser>`);
   }
 }

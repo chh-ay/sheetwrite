@@ -11,7 +11,7 @@ import { initSheetwrite } from "../src/grid.js";
 import { rebaseDocumentOperations } from "../src/rebase.js";
 import { SheetwriteStore } from "../src/store.js";
 import type { DocumentOp, Workbook, WorkbookSnapshot } from "../src/types.js";
-import type { ChartDefinition, ChartRange } from "../src/types/chart.js";
+import type { ChartDefinition, ChartSource } from "../src/types/chart.js";
 import { range, sheet } from "./fixtures.js";
 
 beforeAll(async () => {
@@ -113,7 +113,7 @@ function commit(controller: DocumentController, patches: DocumentOp[]): void {
   expect(controller.commit(patches, "api").status).toBe("applied");
 }
 
-function sources(definition: ChartDefinition | undefined): ChartRange[] {
+function sources(definition: ChartDefinition | undefined): ChartSource[] {
   return (definition?.series ?? []).flatMap((series) => [
     series.values,
     ...(series.categories === undefined ? [] : [series.categories]),
