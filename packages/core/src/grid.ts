@@ -1,3 +1,15 @@
+// The Grid: `createGrid` and `GridImpl`, the object a host mounts in a DOM
+// element. It owns the element's DOM (scroller, sizer, canvas renderer or its
+// worker, overlays, sheet tabs, find bar, dialogs) and builds the controllers
+// that do the work: `DocumentController` (undo and redo), `InteractionSessions`
+// (pointer and keys), `ClipboardController`, `OverlayPainter`,
+// `ReadWindowController` (what each frame reads and paints) and the datasource
+// and geometry controllers. Edits go through the `SheetwriteStore` it was given,
+// or one it creates and then disposes with itself. Its states: booting (the
+// skeleton shows until the first frame is drawn), live, and destroyed
+// (`destroy` disposes everything its lifetime scope holds). Callers: hosts
+// through `createGrid`, the framework adapters and the shell.
+
 import { cellA1, colToA1 } from "./a1.js";
 import { type ActionFeedback, attachActionFeedback, errorDetail } from "./action-feedback.js";
 import type { AddonRegistry } from "./addons.js";

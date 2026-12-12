@@ -12,6 +12,8 @@ use super::{
     SingleBlock, BITS_PER_WORD, FREE_ENTRY,
 };
 use super::{CleanPage, PagedStorage};
+#[cfg(any(target_arch = "wasm32", test))]
+use crate::slab_id::SlabId;
 use crate::transfer::Writer;
 #[cfg(any(target_arch = "wasm32", test))]
 use crate::transfer::{Reader, TransferResult};
@@ -27,9 +29,9 @@ impl PagedStorage {
             for value in [
                 record.column,
                 record.page,
-                record.clean,
-                record.previous,
-                record.next,
+                record.clean.raw(),
+                record.previous.raw(),
+                record.next.raw(),
                 record.state as u32,
                 u32::from(record.pins),
             ] {
@@ -37,7 +39,7 @@ impl PagedStorage {
             }
             out.u64(record.last_access.get());
         }
-        out.ints(&self.free_records);
+        out.ids(&self.free_records);
     }
 
     /// Writes the clean pages. A free page is reset before reuse, so a
@@ -46,7 +48,7 @@ impl PagedStorage {
     fn write_clean_transfer(&self, out: &mut Writer) {
         let mut free = vec![false; self.clean.len()];
         for &id in &self.free_clean {
-            free[id as usize] = true;
+            free[id.index()] = true;
         }
         out.usize(self.clean.len());
         for (page, is_free) in self.clean.iter().zip(free) {
@@ -57,7 +59,7 @@ impl PagedStorage {
             out.ints(&clean.style);
             out.words(&clean.loaded);
         }
-        out.ints(&self.free_clean);
+        out.ids(&self.free_clean);
     }
 
     pub(in crate::cells) fn write_transfer(&self, out: &mut Writer) {
@@ -77,15 +79,15 @@ impl PagedStorage {
             out.u32(block.block);
             let offsets: Vec<u32> = block.offsets.iter().map(|&offset| offset.into()).collect();
             out.ints(&offsets);
-            out.ints(&block.slots);
+            out.ids(&block.slots);
         }
-        out.ints(&self.free_dirty_blocks);
+        out.ids(&self.free_dirty_blocks);
         out.usize(self.single_blocks.len());
         for single in &self.single_blocks {
             out.u32(single.column);
             out.u32(single.block);
         }
-        out.ints(&self.free_single_blocks);
+        out.ids(&self.free_single_blocks);
 
         out.usize(self.slots.len());
         for slot in &self.slots {
@@ -101,12 +103,12 @@ impl PagedStorage {
                 out.u32(value);
             }
         }
-        out.ints(&self.free_slots);
+        out.ids(&self.free_slots);
 
         out.usize(self.revisions.len());
         for list in &self.revisions {
             out.u64(list.revision);
-            out.ints(&list.slots);
+            out.ids(&list.slots);
         }
 
         self.calculated.write_transfer(out);
@@ -117,12 +119,12 @@ impl PagedStorage {
             out.u32(block.cells);
             out.words(&block.values);
         }
-        out.ints(&self.free_calculated_blocks);
+        out.ids(&self.free_calculated_blocks);
 
-        out.ints(&self.read_pins);
-        out.ints(&self.viewport_pins);
-        out.u32(self.lru_head);
-        out.u32(self.lru_tail);
+        out.ids(&self.read_pins);
+        out.ids(&self.viewport_pins);
+        out.u32(self.lru_head.raw());
+        out.u32(self.lru_tail.raw());
         out.u64(self.clock.get());
         out.u64(self.eviction_candidate_checks);
         out.u64(self.evictions);
@@ -138,10 +140,10 @@ impl PagedStorage {
         paged.read_dirty_overlay(input)?;
         paged.read_calculated_blocks(input)?;
 
-        paged.read_pins = input.ints()?;
-        paged.viewport_pins = input.ints()?;
-        paged.lru_head = input.u32()?;
-        paged.lru_tail = input.u32()?;
+        paged.read_pins = input.ids()?;
+        paged.viewport_pins = input.ids()?;
+        paged.lru_head = SlabId::from_raw(input.u32()?);
+        paged.lru_tail = SlabId::from_raw(input.u32()?);
         paged.clock.set(input.u64()?);
         paged.eviction_candidate_checks = input.u64()?;
         paged.evictions = input.u64()?;
@@ -166,9 +168,9 @@ impl PagedStorage {
             self.records.push(PageRecord {
                 column,
                 page,
-                clean,
-                previous,
-                next,
+                clean: SlabId::from_raw(clean),
+                previous: SlabId::from_raw(previous),
+                next: SlabId::from_raw(next),
                 last_access: Cell::new(input.u64()?),
                 state: PageState::from_transfer(state).ok_or("invalid transferred page state")?,
                 pins: u8::try_from(pins)
@@ -176,7 +178,7 @@ impl PagedStorage {
                     .ok_or("invalid transferred page pins")?,
             });
         }
-        self.free_records = input.ints()?;
+        self.free_records = input.ids()?;
         Ok(())
     }
 
@@ -208,11 +210,11 @@ impl PagedStorage {
             }
             self.clean.push(clean);
         }
-        self.free_clean = input.ints()?;
+        self.free_clean = input.ids()?;
         let mut free = vec![false; self.clean.len()];
         for &id in &self.free_clean {
             *free
-                .get_mut(id as usize)
+                .get_mut(id.index())
                 .ok_or("invalid transferred free page")? = true;
         }
         // Only a free page may arrive without its rows.
@@ -239,7 +241,7 @@ impl PagedStorage {
                 .into_iter()
                 .map(|offset| u16::try_from(offset).ok().ok_or(INVALID_DIRTY_ROW))
                 .collect::<Result<_, _>>()?;
-            block.slots = input.ints()?;
+            block.slots = input.ids()?;
 
             if block.offsets.len() != block.slots.len() {
                 return Err("invalid transferred dirty block".into());
@@ -248,14 +250,14 @@ impl PagedStorage {
             block.rebuild_bands();
             self.dirty_blocks.push(block);
         }
-        self.free_dirty_blocks = input.ints()?;
+        self.free_dirty_blocks = input.ids()?;
         for _ in 0..input.count()? {
             self.single_blocks.push(SingleBlock {
                 column: input.u32()?,
                 block: input.u32()?,
             });
         }
-        self.free_single_blocks = input.ints()?;
+        self.free_single_blocks = input.ids()?;
 
         for _ in 0..input.count()? {
             let payload = input.u64()?;
@@ -275,12 +277,12 @@ impl PagedStorage {
                 kind: source_kind(kind).ok_or(INVALID_SOURCE_KIND)?,
             });
         }
-        self.free_slots = input.ints()?;
+        self.free_slots = input.ids()?;
 
         for _ in 0..input.count()? {
             self.revisions.push(RevisionSlots {
                 revision: input.u64()?,
-                slots: input.ints()?,
+                slots: input.ids()?,
             });
         }
         Ok(())
@@ -304,7 +306,7 @@ impl PagedStorage {
             }
             self.calculated_blocks.push(block);
         }
-        self.free_calculated_blocks = input.ints()?;
+        self.free_calculated_blocks = input.ids()?;
         Ok(())
     }
 }

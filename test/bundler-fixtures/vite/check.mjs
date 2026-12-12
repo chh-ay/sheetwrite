@@ -41,6 +41,22 @@ const families = await engineFamilyAssets(
   (file) => resolve(root, file),
 );
 
+// The XLSX add-on reads the rows of Excel's data model tables in a Worker of
+// its own, which its lazy chunk starts: XLSX code, apart from core's worker.
+// Minifiers keep the table store's file suffix it looks for.
+const STORED_TABLE_WORKER_MARKER = ".tbl.xml";
+const stored_table_workers = new Set();
+for (const path of await walk(root)) {
+  const file = relative(root, path).replaceAll("\\", "/");
+  if (!/(?:^|\/)recipe-worker-[^/]*\.js$/.test(file)) continue;
+  if ((await readFile(path, "utf8")).includes(STORED_TABLE_WORKER_MARKER)) {
+    stored_table_workers.add(file);
+  }
+}
+if (stored_table_workers.size !== 1) {
+  throw new Error(`Expected one XLSX stored table Worker chunk, got ${stored_table_workers.size}`);
+}
+
 function add_file(file, role) {
   const kind = file.endsWith(".js")
     ? "javascript"
@@ -91,7 +107,7 @@ function add_chunk(key, role) {
     if (file.endsWith(".js") && !/(?:^|\/)(?:recipe-)?worker-[^/]*\.js$/.test(file)) {
       throw new Error(`Unclassified Vite JavaScript URL asset: ${file}`);
     }
-    add_file(file, file.endsWith(".js") ? "worker-async" : role);
+    add_file(file, file.endsWith(".js") && !stored_table_workers.has(file) ? "worker-async" : role);
   }
 }
 
@@ -316,7 +332,9 @@ const public_files = emitted
   .map((path) => relative(root, path).replaceAll("\\", "/"))
   .filter((path) => /\.(?:css|js|wasm)$/.test(path))
   .sort();
-const worker_files = public_files.filter((path) => /(?:^|\/)recipe-worker-[^/]*\.js$/.test(path));
+const worker_files = public_files.filter(
+  (path) => /(?:^|\/)recipe-worker-[^/]*\.js$/.test(path) && !stored_table_workers.has(path),
+);
 if (worker_files.length !== 1)
   throw new Error(`Expected one Vite Worker chunk, got ${worker_files.length}`);
 add_file(worker_files[0], "worker-async");
@@ -331,7 +349,7 @@ const default_workers = [
     Object.entries(manifest)
       .filter(([key]) => key !== find_entry("worker.html"))
       .flatMap(([, chunk]) => chunk.assets ?? [])
-      .filter((file) => file.endsWith(".js")),
+      .filter((file) => file.endsWith(".js") && !stored_table_workers.has(file)),
   ),
 ];
 if (default_workers.length !== 1) {

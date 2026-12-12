@@ -29,6 +29,7 @@ import { externalLinkDigest, modelDigest, queriesDigest, queryWarning } from "./
 import { keptQueryTable, type QueryTableBinding, queryTableLinks } from "./query-table.js";
 import { checkAbort, emitWarning, isAbort, type XlsxCodecContext } from "./resources.js";
 import { captureSlicers, keepSlicers, type SlicerWrite } from "./slicers.js";
+import { sourcePartBytes } from "./source-part.js";
 import type { WorkbookWriteHook } from "./writer.js";
 import {
   decodeXstring,
@@ -785,11 +786,15 @@ interface PreservedSelection {
  * `tracked` is true only when core built the snapshot from a live Store for this
  * call: the Store already dropped graphs on each commit, so no cell is read.
  * Other snapshots are compared with the import fingerprints, O(cells).
+ * `loading` is true when a store loads the snapshot rather than a save
+ * writing it: a changed Excel data model part that holds the rows of tables
+ * only Excel's model has stays then, as the store reads those rows from it.
  */
 function select_preserved(
   snapshot: WorkbookSnapshot,
   context: XlsxCodecContext,
   tracked: boolean,
+  loading = false,
 ): PreservedSelection | undefined {
   const source: XlsxSourceSnapshot | undefined = snapshot.workbook.xlsxSource;
   if (!source) return undefined;
@@ -822,7 +827,11 @@ function select_preserved(
       continue;
     }
     // Excel's data model changed since import, so the export writes Sheetwrite's.
-    if (graph.dataModel !== undefined && !kept_model_fresh(graph.dataModel, snapshot, sheets)) {
+    if (
+      graph.dataModel !== undefined &&
+      !kept_model_fresh(graph.dataModel, snapshot, sheets) &&
+      !(loading && graph.dataModel.tables.some((table) => table.modelOnly))
+    ) {
       model_loss(context, graph);
       continue;
     }
@@ -1069,7 +1078,7 @@ export function admitPreserved(
 ): XlsxSourceSnapshot | undefined {
   const source = snapshot.workbook.xlsxSource;
   if (!source) return undefined;
-  const kept = new Set(select_preserved(snapshot, context, tracked)?.graphs);
+  const kept = new Set(select_preserved(snapshot, context, tracked, true)?.graphs);
   const graphs = source.graphs.filter((graph) => kept.has(graph));
   const members = new Set(graphs.flatMap((graph) => graph.parts));
   const dropped = new Set(source.dropped);
@@ -1087,9 +1096,5 @@ export function retainedPartBytes(
   name: string,
 ): Uint8Array | undefined {
   const part = source.parts.find((candidate) => candidate.name === name);
-  if (!part) return undefined;
-  const compressed = Uint8Array.from(atob(part.data), (character) => character.charCodeAt(0));
-  return part.method === 0
-    ? compressed
-    : inflateSync(compressed, { out: new Uint8Array(part.uncompressedSize) });
+  return part === undefined ? undefined : sourcePartBytes(part);
 }

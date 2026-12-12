@@ -1,3 +1,8 @@
+// `PagedDirtyPreflight`: before a transaction touches a paged sheet, a dry run
+// of how many dirty cells and references it would add, so one over its limits
+// is refused before anything changes. No state beyond the engine it reads.
+// Only the store's data engine creates it, for a store with paged storage.
+
 import type { CellStore } from "@sheetwrite/wasm";
 
 import { movedCellBounds, patchSheetId } from "../operation-facts.js";

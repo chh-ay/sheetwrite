@@ -1,3 +1,9 @@
+// Copy, cut and paste between the grid and the system clipboard: the payloads
+// it writes (text, an HTML table and a private versioned envelope) and how it
+// reads them back, Paste Special included. Its state is the pending cut, until
+// a paste moves it or something ends it. `GridImpl` creates it; replacing the
+// document cancels the pending cut.
+
 import { cellA1, shiftA1Refs } from "./a1.js";
 import { cellErrorCode } from "./cell-error.js";
 import { parseCellEntry } from "./cell-input.js";
