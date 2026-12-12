@@ -279,27 +279,21 @@ async function merge_conflict(): Promise<void> {
         </div>
       </div>
 
-      <button
-        type="button"
-        class="sw-svw-toggle sw-workbench-primary"
-        data-state={journey.state}
-        data-testid="connection-toggle"
-        role="switch"
-        aria-checked={online}
-        disabled={!ready || action_state.pending}
-        aria-busy={action_state.pending || undefined}
-        onclick={toggle_connection}
-      >
-        {#if action_state.pending}
-          Changing connection…
-        {:else if online}
-          <SheetwriteIcon name="cloud" />
-          {sync_state?.activity === "sending" ? "Draining" : "Connected · Go offline"}
-        {:else}
-          <SheetwriteIcon name="cloud-off" />
-          Reconnect · {queue.length} queued
-        {/if}
-      </button>
+      <label class="sheetwrite-scope sheetwrite-choice">
+        <input
+          type="checkbox"
+          class="sheetwrite-switch"
+          data-state={journey.state}
+          data-testid="connection-toggle"
+          role="switch"
+          checked={online}
+          aria-checked={online}
+          disabled={!ready || action_state.pending}
+          aria-busy={action_state.pending || undefined}
+          onclick={toggle_connection}
+        />
+        Online
+      </label>
       <output class="sw-workbench-readout" aria-live="polite"><strong>{queue.length}</strong><span>durable edits waiting for HQ</span></output>
 
       <div class="sw-svw-shellbar" bind:this={chrome_host}></div>
@@ -361,7 +355,7 @@ async function merge_conflict(): Promise<void> {
           <p>{journey.detail}</p>
           <button
             type="button"
-            data-variant="secondary"
+            class="sheetwrite-button"
             data-testid="log-button"
             disabled={!ready}
             onclick={() => session?.logNextEntry()}
@@ -413,7 +407,7 @@ async function merge_conflict(): Promise<void> {
                 ? "Conservative rebase: no overlap with your queued edits."
                 : "Overlapping edits — your queued values win on resync."}
             </span>
-            <button type="button" data-testid="merge-button" disabled={merging} aria-busy={merging || undefined} onclick={() => void merge_conflict()}>
+            <button type="button" class="sheetwrite-button" data-variant="primary" data-testid="merge-button" disabled={merging} aria-busy={merging || undefined} onclick={() => void merge_conflict()}>
               <SheetwriteIcon name="merge" /> {merging ? "Merging…" : "Merge & resync"}
             </button>
           </section>
@@ -439,10 +433,10 @@ async function merge_conflict(): Promise<void> {
           <summary>Recovery scenarios</summary>
           <p>Prove concurrent HQ work or remount the Svelte island while its outbox is offline.</p>
           <div class="sw-svw-actions" role="group" aria-label="Recovery scenario actions">
-            <button type="button" data-testid="colleague-button" disabled={!session} onclick={() => void session?.colleagueCommit()}>
+            <button type="button" class="sheetwrite-button" data-testid="colleague-button" disabled={!session} onclick={() => void session?.colleagueCommit()}>
               <SheetwriteIcon name="users" /> HQ commits work
             </button>
-            <button type="button" data-variant="quiet" data-testid="remount-button" disabled={!ready} onclick={() => session?.remountIsland()}>
+            <button type="button" class="sheetwrite-button" data-variant="ghost" data-testid="remount-button" disabled={!ready} onclick={() => session?.remountIsland()}>
               <SheetwriteIcon name="refresh" /> Remount island
             </button>
           </div>

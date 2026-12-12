@@ -1,3 +1,9 @@
+// `DocumentController`: the local document policy around a transaction, the
+// inverse operations it captures, and the undo and redo stacks those make. No
+// DOM: the grid repaints after the store announces the change. Its state is
+// the history and whether an undo or redo is being applied. `GridImpl` creates
+// one per grid; `SheetwriteStore` creates one for a rollback.
+
 import {
   atomicBatchLimits,
   isAtomicBatch,

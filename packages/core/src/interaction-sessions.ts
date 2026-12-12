@@ -1,3 +1,9 @@
+// The grid's pointer and keyboard input: selection, the cell editor and its
+// formula point mode, fill drag, moving cells by their border, Excel's End mode,
+// the context menu and touch gestures. One input session is active at a time;
+// its state (an open editor, a drag, a point-mode range) lives here, and every
+// change it makes goes back through the grid. Only `GridImpl` creates it.
+
 import { rangeA1, shiftA1Refs } from "./a1.js";
 import {
   cellAlign,

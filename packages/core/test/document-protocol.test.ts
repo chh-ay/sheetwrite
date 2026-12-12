@@ -3,7 +3,6 @@ import { beforeAll, describe, expect, it } from "bun:test";
 import { deflateSync } from "fflate";
 
 import {
-  CheckedSnapshot,
   DEFAULT_SNAPSHOT_RESOURCE_LIMITS,
   DEFAULT_TRANSACTION_RESOURCE_LIMITS,
   type DocumentValidationError,
@@ -24,6 +23,7 @@ import {
   encodeRestoreBlock,
   MAX_RESTORE_BLOCK_DECODED_BYTES,
 } from "../src/restore-block.js";
+import { CheckedSnapshot } from "../src/snapshot-check.js";
 import { SheetwriteStore } from "../src/store.js";
 import type { DataValidationCondition, DocumentOp, WorkbookSnapshot } from "../src/types.js";
 import { makeWorkbook } from "./fixtures.js";
@@ -511,6 +511,37 @@ describe("workbook document protocol", () => {
     expect(new Set(result.errors.map((error) => error.code))).toEqual(
       new Set(["duplicate-id", "overlapping-merge", "out-of-bounds"]),
     );
+  });
+
+  it("accepts a kept XLSX part of many megabytes and checks its base64 to the last character", () => {
+    const with_part = (data: string): WorkbookSnapshot => {
+      const snapshot = rich_snapshot();
+      snapshot.workbook.xlsxSource = {
+        parts: [
+          {
+            name: "xl/model/item.data",
+            contentType: "application/vnd.openxmlformats-officedocument.model+data",
+            method: 0,
+            crc32: 0,
+            uncompressedSize: (data.length / 4) * 3,
+            data,
+          },
+        ],
+        graphs: [],
+      };
+      return snapshot;
+    };
+    // An Excel data model part is often tens of megabytes; ten megabytes of base64 here.
+    const large = "QUJD".repeat(2_500_000);
+    for (const data of [large, `${large}QQ==`, `${large}QUI=`, "", "AB+/"]) {
+      expect(validateWorkbookSnapshot(with_part(data)).ok).toBe(true);
+    }
+    for (const data of [`${large}Q===`, `${large}====`, `${large}QU=I`, `${large}QU-_`, "AB=C"]) {
+      expect_invalid(with_part(data), {
+        path: "workbook.xlsxSource.parts[0].data",
+        code: "invalid-value",
+      });
+    }
   });
 
   it("validates large disjoint merge sets in bounded work and keeps every merge", () => {

@@ -1,8 +1,6 @@
 /** @jsxImportSource react */
 import { Select } from "@base-ui/react/select";
 
-import { Icon } from "./Icon.js";
-
 export interface DemoSelectOption {
   label: string;
   value: string;
@@ -36,11 +34,10 @@ export function DemoSelect({
         }}
       >
         <Select.Label className="sw-demo-select__label">{label}</Select.Label>
-        <Select.Trigger className="sw-demo-select__trigger">
+        <Select.Trigger className="sheetwrite-select">
           <Select.Value />
-          <Select.Icon className="sw-demo-select__icon">
-            <Icon name="chevron-down" />
-          </Select.Icon>
+          {/* Core's chevron is drawn by its class; Base UI's icon would add a glyph of its own. */}
+          <span aria-hidden="true" className="sheetwrite-chevron" />
         </Select.Trigger>
         <Select.Portal>
           {/* Open below the field like a menu; Base UI's default lays the list
@@ -50,17 +47,10 @@ export function DemoSelect({
             className="sw-demo-select__positioner"
             sideOffset={4}
           >
-            <Select.Popup className="sw-demo-select__popup">
-              <Select.List className="sw-demo-select__list">
+            <Select.Popup className="sheetwrite-scope sheetwrite-dropdown sheetwrite-menu">
+              <Select.List>
                 {options.map((option) => (
-                  <Select.Item
-                    className="sw-demo-select__item"
-                    key={option.value}
-                    value={option.value}
-                  >
-                    <Select.ItemIndicator className="sw-demo-select__indicator">
-                      <Icon name="check" />
-                    </Select.ItemIndicator>
+                  <Select.Item className="sheetwrite-row" key={option.value} value={option.value}>
                     <Select.ItemText>{option.label}</Select.ItemText>
                   </Select.Item>
                 ))}

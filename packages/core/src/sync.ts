@@ -1,3 +1,13 @@
+// `SyncCoordinator`: one grid's document kept in step with a server through a
+// host's `PersistenceAdapter`. It queues local edits as pending commits (stored
+// through `PendingCommitStorage` when given), sends them when the host asks,
+// applies the server's operations in version order, rebases pending work over
+// them (rebase.ts) and reports conflicts for recovery. Its connection states:
+// offline, connecting, online, error and destroyed; its activity: hydrating,
+// idle, persisting, pending, sending, conflict, error and destroyed
+// (`SyncStateSnapshot`). Hosts create it through
+// `@sheetwrite/core/sync`; IndexedDB storage and the version history use it.
+
 import {
   markAtomicBatch,
   measureOperationBytes,
