@@ -189,7 +189,7 @@ describe("chart persistence", () => {
       ],
       [
         "unknown kind",
-        snapshot_with([{ ...chart("radar"), kind: "radar" }]),
+        snapshot_with([{ ...chart("surface"), kind: "surface" }]),
         "sheets[0].charts[0]",
         "invalid-value",
       ],

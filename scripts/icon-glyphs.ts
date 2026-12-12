@@ -50,6 +50,12 @@ const TAB_EDGE = "M2.5 5h19";
 const AXES = "M4 4v16h16";
 /** Three rising columns; Insert › Chart uses them as the chart family's face. */
 const COLUMNS = "M7 20v-8h2.5v8M11.5 20V7H14v13M16 20V10h2.5v10";
+/**
+ * A radar chart's outer gridline, a hexagon, and a series's shape inside it:
+ * a point on each of the six spokes, each at its own distance from the centre.
+ */
+const RADAR_WEB = "M12 3l7.8 4.5v9L12 21l-7.8-4.5v-9Z";
+const RADAR_SHAPE = "M12 5l5.2 4 1.3 6.75-6.5.75-5.63-1.25.87-6Z";
 const COLUMNS_FILL = "M7 12h2.5v8H7ZM11.5 7H14v13h-2.5ZM16 10h2.5v10H16Z";
 const PIE = "M20 12a8 8 0 1 1-16 0 8 8 0 0 1 16 0Z";
 /**
@@ -1316,13 +1322,26 @@ export const ICON_ROWS: readonly (readonly Glyph[])[] = [
   ],
   // Find and Replace: the bar's buttons. Previous and Next are the arrows the
   // matches step by; Find All lists them; Replace carries the top line of
-  // text down to the bottom one; Close is Delete's cross, drawn large.
+  // text down to the bottom one; Close is Delete's cross, drawn large. Then
+  // chart types, continued here as the chart rows are full: Insert › Radar's
+  // types draw a series's shape in the dotted hexagon web of Excel's radar
+  // gridlines; with markers at its points, or the shape filled.
   [
     ["findPrevious", ["M12 19.5v-15m-3 3 3-3 3 3"]],
     ["findNext", ["M12 4.5v15m-3-3 3 3 3-3"]],
     ["findAll", [bold("M5 7h.01M5 12h.01M5 17h.01"), "M9 7h10.5M9 12h10.5M9 17h10.5"]],
     ["replace", ["M3 6h9.5", "M3 18h9.5", "M14.5 6h1.5a2.5 2.5 0 0 1 2.5 2.5V18m-3-3 3 3 3-3"]],
     ["close", ["m6 6 12 12M18 6 6 18"]],
+    ["chartRadar", [guide(RADAR_WEB), RADAR_SHAPE]],
+    [
+      "chartRadarMarkers",
+      [
+        guide(RADAR_WEB),
+        RADAR_SHAPE,
+        bold("M12 5h.01M17.2 9h.01M18.5 15.75h.01M12 16.5h.01M6.37 15.25h.01M7.24 9.25h.01"),
+      ],
+    ],
+    ["chartRadarFilled", [guide(RADAR_WEB), tint(RADAR_SHAPE), RADAR_SHAPE]],
   ],
   // Cells and panes, continued (the rows and columns row is full). This is
   // the sheet's last row: later glyphs take free cells in their family's row.

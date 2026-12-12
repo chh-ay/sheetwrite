@@ -58,6 +58,7 @@ interface ChartDefinition
     grouping?: "stacked"
       | "percentStacked";
     holeSize?: number;
+    radarFilled?: boolean;
     dataTable?: ChartDataTable;
     anchor: ChartAnchor;
     series: ChartSeries[];
@@ -72,7 +73,8 @@ type ChartKind
     | "area"
     | "pie"
     | "doughnut"
-    | "scatter";
+    | "scatter"
+    | "radar";
 
 type ChartLiteral
   export type ChartLiteral = readonly (number | string | null)[];

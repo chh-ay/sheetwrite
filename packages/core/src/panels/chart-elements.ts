@@ -5,6 +5,7 @@
 
 import {
   type ChartElement,
+  chartHasAxisTitles,
   chartHasDataTable,
   hasChartElement,
   setChartElement,
@@ -55,6 +56,7 @@ export function openChartElements(
   const round = chart.kind === "pie" || chart.kind === "doughnut";
   for (const [element, label] of ELEMENTS) {
     if (round && AXIS_ELEMENTS.has(element)) continue;
+    if (element === "axisTitles" && !chartHasAxisTitles(chart.kind)) continue;
     // Excel offers a data table only on the kinds that draw one.
     if (element === "dataTable" && !chartHasDataTable(chart.kind)) continue;
     const { element: row, box } = panelCheckbox(label, hasChartElement(chart, element));
