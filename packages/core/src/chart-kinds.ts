@@ -20,7 +20,7 @@ export interface ChartKindEntry {
  * Insert › Combo Chart: Clustered Column - Line, Clustered Column - Line on
  * Secondary Axis, Stacked Area - Clustered Column, or Custom Combination.
  */
-export type ComboPreset = "columnLine" | "columnLineSecondary" | "stackedAreaColumn" | "custom";
+type ComboPreset = "columnLine" | "columnLineSecondary" | "stackedAreaColumn" | "custom";
 
 /** A chart type to insert or switch to: its kind, its Stacked or 100% Stacked type, or Combo. */
 export type ChartType = Pick<ChartKindEntry, "kind" | "grouping" | "combo">;

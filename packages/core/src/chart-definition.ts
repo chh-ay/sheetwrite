@@ -118,7 +118,8 @@ export function chartPlots(
   if (plots.length === 0) {
     return [{ kind: chart.kind, grouping: chart.grouping, secondary: false, members: [] }];
   }
-  return plots.toSorted(
+  // Sorts the local array in place: core's docs build has no ES2023 `toSorted`.
+  return plots.sort(
     (left, right) =>
       (PLOT_ORDER[left.kind] ?? 0) - (PLOT_ORDER[right.kind] ?? 0) ||
       Number(left.secondary) - Number(right.secondary),
@@ -149,7 +150,7 @@ export function chartLegendOrder(
     const bottom_up = stacked
       ? side && kind !== "bar"
       : kind === "bar" && chart.axes?.y?.reverse !== true;
-    return bottom_up ? members.toReversed() : members;
+    return bottom_up ? [...members].reverse() : members;
   });
 }
 

@@ -1041,6 +1041,17 @@ describe("combo charts", () => {
     // Each legend key follows its series's kind: a square, then a line.
     const keys = [...svg.querySelectorAll(".sheetwrite-chart-legend-key")];
     expect(keys.map((key) => key.tagName.toLowerCase())).toEqual(["rect", "path"]);
+
+    // Excel 16.0.20625 plots the secondary series on the primary axis once the secondary
+    // vertical axis is deleted, and the primary axis then spans their values.
+    const deleted = render(
+      chartView("column", [NORTH, SOUTH], {
+        series: [{ values }, { values, kind: "line", secondaryAxis: true }],
+        axes: { y2: { hidden: true } },
+      }),
+    );
+    expect(deleted.querySelectorAll(".sheetwrite-chart-value-axis")).toHaveLength(1);
+    expect(texts(deleted, ".sheetwrite-chart-value-axis text").at(-1)).toBe("80");
   });
 
   it("draws a combo on one axis with its columns in the band and its line on their centers", () => {
@@ -1120,19 +1131,6 @@ describe("combo charts", () => {
       }),
     );
     expect(texts(stacked, ".sheetwrite-chart-legend text")).toEqual(["North", "Share", "South"]);
-  });
-
-  // Excel 16.0.20625 plots the secondary series on the primary axis once the secondary
-  // vertical axis is deleted, and the primary axis then spans their values.
-  it("plots on the primary axis without the secondary one", () => {
-    const deleted = render(
-      chartView("column", [NORTH, SOUTH], {
-        series: [{ values }, { values, kind: "line", secondaryAxis: true }],
-        axes: { y2: { hidden: true } },
-      }),
-    );
-    expect(deleted.querySelectorAll(".sheetwrite-chart-value-axis")).toHaveLength(1);
-    expect(texts(deleted, ".sheetwrite-chart-value-axis text").at(-1)).toBe("80");
   });
 
   // Excel's Stacked Area - Clustered Column: the areas stack, the columns do not.

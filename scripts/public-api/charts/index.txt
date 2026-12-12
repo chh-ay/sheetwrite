@@ -31,6 +31,10 @@ interface ChartDefinition
       multiLevelLabels?: boolean;
       x?: ChartAxis;
       y?: ChartAxis;
+      y2?: ChartAxis;
+      x2?: ChartAxis;
+      y2Title?: string;
+      x2Title?: string;
     };
     dataLabels?: ChartDataLabels;
     colors?: ChartColors;
@@ -101,6 +105,8 @@ interface ChartSeries
     kind?: "column"
       | "line"
       | "area";
+    grouping?: "stacked"
+      | "percentStacked";
     secondaryAxis?: boolean;
     fill?: ChartColor
       | "none";

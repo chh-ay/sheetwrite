@@ -46,6 +46,14 @@ interface ChartPaletteColor
     readonly mix: number;
   }
 
+interface ChartPlot
+  export interface ChartPlot {
+    readonly kind: ChartKind;
+    readonly grouping: ChartDefinition["grouping"];
+    readonly secondary: boolean;
+    readonly members: readonly number[];
+  }
+
 variable DEFAULT_MAX_CHANGE
   0.001
 
@@ -205,6 +213,11 @@ function cellA1
 function chartCssColor
   (color: string): string
 
+function chartLegendOrder
+  (chart: Pick<ChartDefinition, "kind" | "grouping" | "legend" | "axes"> & {
+    readonly series: readonly Pick<ChartSeries, "kind" | "grouping" | "secondaryAxis">[];
+  }, count: number): number[]
+
 function chartPaletteColor
   (palette: ChartColors, index: number): ChartPaletteColor
 
@@ -217,15 +230,15 @@ function chartPaletteStyle
     colors: string[];
   }
 
+function chartPlots
+  (chart: Pick<ChartDefinition, "kind" | "grouping"> & {
+    readonly series: readonly Pick<ChartSeries, "kind" | "grouping" | "secondaryAxis">[];
+  }): ChartPlot[]
+
 function chartSeriesKind
   (chart: Pick<ChartDefinition, "kind"> & {
     readonly series: readonly Pick<ChartSeries, "kind">[];
   }, index: number): ChartKind
-
-function chartSeriesOnSecondaryAxis
-  (chart: Pick<ChartDefinition, "kind"> & {
-    readonly series: readonly Pick<ChartSeries, "secondaryAxis">[];
-  }, index: number): boolean
 
 function colToA1
   (col: number): string
@@ -255,6 +268,9 @@ function isCellIndent
 
 function isCellPatternStyle
   (value: unknown): value is CellPatternStyle
+
+function isComboChart
+  (chart: Parameters<typeof chartPlots>[0]): boolean
 
 function isDynamicDateFilter
   (name: string): name is DynamicDateFilter
