@@ -558,7 +558,6 @@ function layout_checks({ touch, theme, scope, min_contrast, body_contrast, touch
           const extension = getComputedStyle(element, pseudo);
           if (extension.content === "none" || extension.position !== "absolute") continue;
           const holder = style.position === "static" ? element.offsetParent : element;
-          if (!holder) continue;
           const frame = holder === element ? box : holder.getBoundingClientRect();
           const frame_style = holder === element ? style : getComputedStyle(holder);
           left = Math.min(
