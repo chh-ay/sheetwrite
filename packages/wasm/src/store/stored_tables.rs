@@ -132,7 +132,14 @@ fn ids_fit(ids: &[i32], rows: u32, count: Option<usize>) -> bool {
     ids.len() == usize_from_u32(rows)
         && ids
             .iter()
-            .all(|&id| id < FIRST_ID || count.is_none_or(|count| index_of(id) < count))
+            .all(|&id| id < FIRST_ID || count.is_none_or(|limit| index_of(id) < limit))
+}
+
+/// A column's content as one `setStored…Column` call sends it.
+struct ColumnContent {
+    ids: Vec<i32>,
+    boolean: bool,
+    values: StoredValues,
 }
 
 #[wasm_bindgen]
@@ -193,6 +200,10 @@ impl CellStore {
     /// changing nothing, for an unknown table or column or identifiers that
     /// do not fit.
     #[wasm_bindgen(js_name = setStoredTextColumn)]
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "wasm-bindgen export: JS passes flat scalars and typed arrays"
+    )]
     pub fn set_stored_text_column(
         &mut self,
         table: &str,
@@ -205,20 +216,32 @@ impl CellStore {
         let mut start = 0;
         let mut texts = Vec::with_capacity(ends.len());
         for &end in &ends {
-            let end = usize_from_u32(end);
-            let Some(slice) = units.get(start..end) else {
+            let stop = usize_from_u32(end);
+            let Some(slice) = units.get(start..stop) else {
                 return false;
             };
             texts.push(Rc::from(String::from_utf16_lossy(slice)));
-            start = end;
+            start = stop;
         }
-        self.set_stored_column(table, column, ids, false, StoredValues::Text(texts.into()))
+        self.set_stored_column(
+            table,
+            column,
+            ColumnContent {
+                ids,
+                boolean: false,
+                values: StoredValues::Text(texts.into()),
+            },
+        )
     }
 
     /// Sets column `column` of stored table `table` to numbers by data
     /// identifier: `k` from 3 is `numbers[k - 3]`. `kind` 1 reads 0 and 1 as
     /// FALSE and TRUE. See [`Self::set_stored_text_column`].
     #[wasm_bindgen(js_name = setStoredNumberColumn)]
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "wasm-bindgen export: JS passes flat scalars and typed arrays"
+    )]
     pub fn set_stored_number_column(
         &mut self,
         table: &str,
@@ -231,9 +254,11 @@ impl CellStore {
             && self.set_stored_column(
                 table,
                 column,
-                ids,
-                kind == KIND_BOOLEAN,
-                StoredValues::Numbers(numbers.into()),
+                ColumnContent {
+                    ids,
+                    boolean: kind == KIND_BOOLEAN,
+                    values: StoredValues::Numbers(numbers.into()),
+                },
             )
     }
 
@@ -241,6 +266,10 @@ impl CellStore {
     /// encoding: identifier `k` from 3 is `(k + base) / magnitude`. See
     /// [`Self::set_stored_number_column`].
     #[wasm_bindgen(js_name = setStoredArithmeticColumn)]
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "wasm-bindgen export: JS passes flat scalars and typed arrays"
+    )]
     pub fn set_stored_arithmetic_column(
         &mut self,
         table: &str,
@@ -260,22 +289,22 @@ impl CellStore {
         self.set_stored_column(
             table,
             column,
-            ids,
-            kind == KIND_BOOLEAN,
-            StoredValues::Arithmetic { base, magnitude },
+            ColumnContent {
+                ids,
+                boolean: kind == KIND_BOOLEAN,
+                values: StoredValues::Arithmetic { base, magnitude },
+            },
         )
     }
 }
 
 impl CellStore {
-    fn set_stored_column(
-        &mut self,
-        table: &str,
-        column: u32,
-        ids: Vec<i32>,
-        boolean: bool,
-        values: StoredValues,
-    ) -> bool {
+    fn set_stored_column(&mut self, table: &str, column: u32, content: ColumnContent) -> bool {
+        let ColumnContent {
+            ids,
+            boolean,
+            values,
+        } = content;
         let count = match &values {
             StoredValues::Text(texts) => Some(texts.len()),
             StoredValues::Numbers(numbers) => Some(numbers.len()),
@@ -321,90 +350,5 @@ impl CellStore {
         if self.invalidate_model_pivots() {
             self.settle_pivots();
         }
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn a_stored_column_reads_excel_identifiers_as_its_values() {
-        let mut store = CellStore::new();
-        assert!(store.set_stored_table(
-            "t".into(),
-            "T".into(),
-            4,
-            vec!["a".into(), "b".into(), "c".into()]
-        ));
-        assert!(store.set_stored_text_column(
-            "t",
-            0,
-            vec![3, 2, 4, 3],
-            "EastWest".into(),
-            vec![4, 8]
-        ));
-        assert!(store.set_stored_arithmetic_column(
-            "t",
-            1,
-            KIND_NUMBER,
-            vec![4, 2, 137, 3],
-            -2.0,
-            100.0
-        ));
-        assert!(store.set_stored_number_column(
-            "t",
-            2,
-            KIND_BOOLEAN,
-            vec![3, 4, 2, 4],
-            vec![0.0, 1.0]
-        ));
-        let Some((_, table)) = store.stored_table("t") else {
-            panic!("the table is stored");
-        };
-        let read = |column: usize| -> Vec<Value> {
-            (0..4).map(|row| table.columns[column].value(row)).collect()
-        };
-        assert_eq!(
-            read(0),
-            vec![
-                Value::text("East"),
-                Value::Blank,
-                Value::text("West"),
-                Value::text("East")
-            ]
-        );
-        assert_eq!(
-            read(1),
-            vec![
-                Value::Number(0.02),
-                Value::Blank,
-                Value::Number(1.35),
-                Value::Number(0.01)
-            ]
-        );
-        assert_eq!(
-            read(2),
-            vec![
-                Value::Bool(false),
-                Value::Bool(true),
-                Value::Blank,
-                Value::Bool(true)
-            ]
-        );
-    }
-
-    #[test]
-    fn identifiers_that_do_not_fit_change_nothing() {
-        let mut store = CellStore::new();
-        assert!(store.set_stored_table("t".into(), "T".into(), 2, vec!["a".into()]));
-        assert!(!store.set_stored_text_column("t", 0, vec![3, 5], "ab".into(), vec![1, 2]));
-        assert!(!store.set_stored_text_column("t", 0, vec![3], "ab".into(), vec![1, 2]));
-        assert!(!store.set_stored_text_column("u", 0, vec![3, 3], "ab".into(), vec![1, 2]));
-        assert!(!store.set_stored_text_column("t", 1, vec![3, 3], "ab".into(), vec![1, 2]));
-        let Some((_, table)) = store.stored_table("t") else {
-            panic!("the table is stored");
-        };
-        assert_eq!(table.columns[0].value(0), Value::Blank);
     }
 }

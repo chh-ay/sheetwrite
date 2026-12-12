@@ -366,7 +366,10 @@ impl<'s> Model<'s> {
             } => self
                 .sheet_cells(column.table, sheet, first_row, sheet_column)
                 .value(row),
-            ColumnSource::Stored { table, column } => self.stored_value(table, column, row),
+            ColumnSource::Stored {
+                table,
+                column: position,
+            } => self.stored_value(table, position, row),
             ColumnSource::Calculated(index) => self.calculated_value(index, row),
         }
     }
@@ -403,9 +406,10 @@ impl<'s> Model<'s> {
                 first_row,
                 column: sheet_column,
             } => ColumnRead::Sheet(self.sheet_cells(column.table, sheet, first_row, sheet_column)),
-            ColumnSource::Stored { table, column } => {
-                ColumnRead::Stored(self.stored_column(table, column))
-            }
+            ColumnSource::Stored {
+                table,
+                column: position,
+            } => ColumnRead::Stored(self.stored_column(table, position)),
             ColumnSource::Calculated(index) => {
                 ColumnRead::Calculated(self.calculated_column_values(index))
             }

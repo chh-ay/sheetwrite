@@ -327,19 +327,23 @@ impl CellStore {
             KeyColumn::Cells {
                 sheet,
                 first_row,
-                column,
+                column: sheet_column,
                 ..
             } => settled_cell_value(
                 &self.sheets[sheet],
                 &self.strings,
                 (first_row + row) as usize,
-                column as usize,
+                sheet_column as usize,
                 &self.formula_slots,
             ),
-            KeyColumn::Stored { table, column, .. } => self
+            KeyColumn::Stored {
+                table,
+                column: position,
+                ..
+            } => self
                 .stored_table_list()
                 .get(table)
-                .and_then(|found| found.columns.get(column as usize))
+                .and_then(|found| found.columns.get(position as usize))
                 .map_or(crate::types::Value::Blank, |found| found.value(row)),
         }
     }
@@ -351,14 +355,14 @@ impl CellStore {
         let KeyColumn::Cells {
             sheet,
             first_row,
-            column,
+            column: sheet_column,
             ..
         } = key_column
         else {
             return KeyCell::Value(self.key_value(key_column, row));
         };
         let cells = &self.sheets[sheet].cells;
-        let (sheet_row, column) = ((first_row + row) as usize, column as usize);
+        let (sheet_row, column) = ((first_row + row) as usize, sheet_column as usize);
         if cells.contains_cell(sheet_row, column) && cells.is_loaded(sheet_row, column) {
             let index = cells.index(sheet_row, column);
             if cells.source_kind_at(index) == KIND_STRING {
