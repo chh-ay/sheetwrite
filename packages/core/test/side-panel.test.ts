@@ -499,6 +499,9 @@ it("inserts a radar with its legend at the top and switches between the radar ty
   press(radio("filled"));
   expect(chart()).toMatchObject({ kind: "radar", radarFilled: true });
   expect(radio("filled").getAttribute("aria-checked")).toBe("true");
+  // Each type is an icon named as in Excel, and the checked type's name shows under them.
+  expect(radio("filled").getAttribute("aria-label")).toBe("Filled Radar");
+  expect(host.querySelector(".sheetwrite-panel-kind-name")?.textContent).toBe("Filled Radar");
   press(radio(null));
   expect(chart()).not.toHaveProperty("radarFilled");
   for (const series of chart()?.series ?? []) expect(series).not.toHaveProperty("marker");
