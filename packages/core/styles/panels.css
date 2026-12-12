@@ -201,22 +201,13 @@ button.sheetwrite-panel-card:hover,
   font-size: var(--sheetwrite-text-label);
 }
 
-/* A row of buttons, and a row of fields side by side; both wrap. */
-.sheetwrite-panel-actions,
-.sheetwrite-panel-row {
+/* A row of buttons; it wraps. */
+.sheetwrite-panel-actions {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: var(--sheetwrite-space-sm);
   min-width: 0;
-}
-
-.sheetwrite-panel-row {
-  align-items: flex-end;
-}
-
-.sheetwrite-panel-row > .sheetwrite-panel-field {
-  flex: 1 1 calc(var(--sheetwrite-width-sm) / 2);
 }
 
 .sheetwrite-panel-note,
