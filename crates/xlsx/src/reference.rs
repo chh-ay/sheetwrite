@@ -76,14 +76,16 @@ pub(crate) fn parse_range(text: &[u8]) -> Option<CellRange> {
 
 /// Appends the A1 text of `address`.
 pub(crate) fn push_cell(target: &mut Vec<u8>, address: CellAddress) {
+    // Seven letters spell any `u32` column; a sheet's last column, `XFD`, takes three.
     let mut letters = [0_u8; 7];
     let mut start = letters.len();
-    let mut rest = address.column + 1;
+    let letter_count = u64::from(LETTER_COUNT);
+    let mut rest = u64::from(address.column) + 1;
     while rest > 0 {
         rest -= 1;
         start -= 1;
-        letters[start] = b'A' + u8::try_from(rest.rem_euclid(LETTER_COUNT)).unwrap_or(0);
-        rest = rest.div_euclid(LETTER_COUNT);
+        letters[start] = b'A' + u8::try_from(rest.rem_euclid(letter_count)).unwrap_or(0);
+        rest = rest.div_euclid(letter_count);
     }
     target.extend_from_slice(&letters[start..]);
     push_whole(target, u64::from(address.row) + 1);

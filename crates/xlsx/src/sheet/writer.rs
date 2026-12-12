@@ -97,7 +97,7 @@ impl<'a, O: Output> SheetWriter<'a, O> {
             self.xml.clear();
         }
         self.open_row = Some(row.index);
-        self.next_row = row.index + 1;
+        self.next_row = row.index.saturating_add(1);
         self.next_column = 0;
         push_row_tag(&mut self.xml, row)
     }
@@ -124,7 +124,7 @@ impl<O: Output> SheetWriter<'_, O> {
         if cell.address.column < self.next_column {
             return Err(FormatFault::Order.into());
         }
-        self.next_column = cell.address.column + 1;
+        self.next_column = cell.address.column.saturating_add(1);
         push_cell_element(&mut self.xml, cell)
     }
 }
@@ -136,7 +136,9 @@ fn push_attribute(xml: &mut Vec<u8>, name: &[u8], value: u32) {
 }
 
 fn push_row_tag(xml: &mut Vec<u8>, row: &Row) -> Result<()> {
-    push_attribute(xml, b"<row r=\"", row.index + 1);
+    xml.extend_from_slice(b"<row r=\"");
+    push_whole(xml, u64::from(row.index) + 1);
+    xml.push(b'"');
     if let Some(style) = row.style {
         push_attribute(xml, b" s=\"", style);
     }
