@@ -49,7 +49,7 @@ mod inactive_relationship_tests;
 #[cfg(all(test, feature = "analysis"))]
 mod measure_tests;
 #[cfg(feature = "analysis")]
-mod measures;
+pub(crate) mod measures;
 #[cfg(all(test, feature = "analysis"))]
 mod model_axis_tests;
 #[cfg(feature = "analysis")]

@@ -360,9 +360,9 @@ impl<'s> Model<'s> {
         }
     }
 
-    /// The cells of worksheet column `sheet_column` of `table`'s range.
-    fn sheet_cells(&self, table: TableIndex, sheet_column: u32) -> ColumnCells<'s> {
-        let table = self.table(table);
+    /// The cells of worksheet column `sheet_column` of `table_index`'s range.
+    fn sheet_cells(&self, table_index: TableIndex, sheet_column: u32) -> ColumnCells<'s> {
+        let table = self.table(table_index);
         ColumnCells {
             sheet: &self.store.sheets[table.sheet],
             strings: &self.store.strings,
