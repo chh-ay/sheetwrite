@@ -28,7 +28,7 @@ export function CollaborationFaults(props: Readonly<{ actors: Actors }>) {
                 <h3 id={`clb-${key}-faults-title`}>{actor.displayName} · transport faults</h3>
                 <div
                   aria-label={`${actor.displayName}'s advanced network controls`}
-                  class="sheetwrite-scope sw-clb__controls"
+                  class="sw-clb__controls"
                   role="toolbar"
                 >
                   <Button onClick={() => engine()?.loseNextAck(key)} variant="quiet">

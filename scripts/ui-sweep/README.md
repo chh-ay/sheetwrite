@@ -125,10 +125,13 @@ out of line:
     text with the text.
   - A menu or list row is measured by its frame, which it fills on hover and
     selection.
-  - A decoration (a rail, a divider that runs past a title) paints, so it is
-    a frame and is never held against text.
+  - A decoration is a box that paints only one side's border, such as a rail
+    or a divider that runs past a title. As an item it is a frame, so it is
+    never compared with text. Inside an item it is measured by what it holds.
   - A list entry set in by its own margin or padding is a nested entry (a
     contents list's subsection), so its indent is deliberate.
+  - A list set in under the text before it is indented on purpose. A heading
+    set in from its list is still reported.
 - `unequal-heights-in-group`: buttons, selects and one-line fields of one
   group (`role=group`, `toolbar`, `radiogroup` or `tablist`, a segmented
   control, a dialog's or panel's actions) on one line whose heights differ
