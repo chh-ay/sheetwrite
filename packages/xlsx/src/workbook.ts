@@ -1,7 +1,7 @@
 import type { WorkbookSnapshot, XlsxWorkbookBackend } from "@sheetwrite/core";
 
 import { admitPreserved, preparePreserved } from "./preservation.js";
-import { readWorkbook } from "./reader.js";
+import { readCheckedWorkbook, readWorkbook } from "./reader.js";
 import { createCodecContext, type XlsxCodecContext, xlsxFailure } from "./resources.js";
 import { streamWorkbook, type WorkbookWriteHookResolver, writeWorkbook } from "./writer.js";
 
@@ -47,7 +47,9 @@ async function write_hook(
 
 /** Deterministic optional OOXML workbook backend implemented by Sheetwrite. */
 export const sheetwriteWorkbookBackend: XlsxWorkbookBackend &
-  Required<Pick<XlsxWorkbookBackend, "toXlsxWorkbookStream" | "fromXlsxWorkbookFile">> = {
+  Required<
+    Pick<XlsxWorkbookBackend, "toXlsxWorkbookStream" | "fromXlsxWorkbookFile" | "readCheckedFile">
+  > = {
   name: "sheetwrite-ooxml",
   verifySource(snapshot) {
     return admitPreserved(snapshot, createCodecContext("import"));
@@ -80,6 +82,20 @@ export const sheetwriteWorkbookBackend: XlsxWorkbookBackend &
   async fromXlsxWorkbook(data, options) {
     try {
       return await readWorkbook(data, createCodecContext("import", options));
+    } catch (error) {
+      throw xlsxFailure(error, "import", "sheetwrite-ooxml", options?.signal);
+    }
+  },
+  async readCheckedFile(file, options) {
+    try {
+      const check = await readCheckedWorkbook(file, createCodecContext("import", options));
+      return () => {
+        try {
+          return check();
+        } catch (error) {
+          throw xlsxFailure(error, "import", "sheetwrite-ooxml", options?.signal);
+        }
+      };
     } catch (error) {
       throw xlsxFailure(error, "import", "sheetwrite-ooxml", options?.signal);
     }

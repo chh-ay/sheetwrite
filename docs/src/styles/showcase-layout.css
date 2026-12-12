@@ -714,6 +714,14 @@ a.sw-showcase__call-name::after {
   font-weight: var(--sw-weight-regular);
 }
 
+/* On a phone the field takes the row under the select, so its hint shows whole. */
+@media (max-width: 42rem) {
+  .sw-showcase__try-form input {
+    flex-basis: 100%;
+    max-width: none;
+  }
+}
+
 .sw-showcase__try-form input:hover:not(:disabled) {
   border-color: var(--sw-accent);
 }

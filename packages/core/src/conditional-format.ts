@@ -1,3 +1,8 @@
+// Conditional formatting rules as data: their limits, the areas a rule covers,
+// how a rule follows an edit or a move, and whether it is valid. Painting and
+// formula evaluation load on demand (conditional-paint-loader.ts). No state.
+// Callers: the store, codec, rebase, sheet copy, paste and the rules dialog.
+
 import { shiftA1Refs } from "./a1.js";
 import { conditionalFormulas, conditionalPaint } from "./conditional-paint-loader.js";
 import type {

@@ -4,7 +4,7 @@
 // Nothing here runs for a store until a caller resolves or subscribes, so
 // workbooks without charts pay nothing.
 
-import { MAX_CHART_POINTS } from "./chart-definition.js";
+import { isChartLiteral, MAX_CHART_POINTS } from "./chart-definition.js";
 import { isDevelopmentBuild } from "./development-build.js";
 import type { StoreDataEngine } from "./store/data-engine.js";
 import { storeEngine } from "./store/engine-registry.js";
@@ -15,10 +15,10 @@ import type {
   ChartChangeListener,
   ChartDefinition,
   ChartKind,
-  ChartRange,
   ChartRef,
   ChartSeries,
   ChartSeriesView,
+  ChartSource,
   ChartView,
 } from "./types/chart.js";
 import type { Range, SheetId } from "./types/coordinates.js";
@@ -65,13 +65,21 @@ type CategoryLevelLayout = "columns" | "rows";
  */
 function category_level_layout(kind: ChartKind, series: ChartSeries): CategoryLevelLayout | null {
   const { categories, values } = series;
-  if (kind === "scatter" || categories === undefined || categories === "#REF!") return null;
+  if (
+    kind === "scatter" ||
+    categories === undefined ||
+    categories === "#REF!" ||
+    isChartLiteral(categories)
+  ) {
+    return null;
+  }
   if (categories.start.row === categories.end.row || categories.start.col === categories.end.col) {
     return null;
   }
 
   const along_row =
     values !== "#REF!" &&
+    !isChartLiteral(values) &&
     values.start.row === values.end.row &&
     values.start.col !== values.end.col;
   return along_row ? "rows" : "columns";
@@ -82,8 +90,8 @@ function category_level_layout(kind: ChartKind, series: ChartSeries): CategoryLe
  * `MAX_CHART_POINTS` cells. With `all_rows`, the columns are clipped first so
  * that every row fits, because each row is one category level.
  */
-function read_rect(sheets: SheetLookup, range: ChartRange, all_rows = false): ReadRect | null {
-  if (range === "#REF!") return null;
+function read_rect(sheets: SheetLookup, range: ChartSource, all_rows = false): ReadRect | null {
+  if (range === "#REF!" || isChartLiteral(range)) return null;
 
   const sheet = sheets(range.sheet);
   if (!sheet) return null;
@@ -129,9 +137,15 @@ function sheet_lookup(store: Store): SheetLookup {
 function read_range(
   store: Store,
   sheets: SheetLookup,
-  range: ChartRange,
+  range: ChartSource,
   all_rows = false,
 ): RangeRead {
+  if (isChartLiteral(range)) {
+    // Literal points have no cells, so no number formats: Excel draws them as General.
+    const values = range.slice(0, MAX_CHART_POINTS);
+    const formats = new Array<string | null>(values.length).fill(null);
+    return { values, formats, locale: null, truncated: range.length > values.length, width: 1 };
+  }
   const rect = read_rect(sheets, range, all_rows);
   if (!rect) return EMPTY_READ;
 
@@ -226,6 +240,7 @@ function read_categories(
 function category_key(kind: ChartKind, source: ChartSeries): string {
   const { categories } = source;
   if (categories === undefined || categories === "#REF!") return String(categories);
+  if (isChartLiteral(categories)) return `literal ${JSON.stringify(categories)}`;
 
   const layout = category_level_layout(kind, source);
   return JSON.stringify([layout, categories.sheet, categories.start, categories.end]);

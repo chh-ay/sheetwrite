@@ -66,6 +66,10 @@ function lazy_backends(context: SheetwriteAddonContext): {
         const loaded = await codec();
         return loaded.sheetwriteWorkbookBackend.fromXlsxWorkbookFile(file, options);
       },
+      async readCheckedFile(file, options) {
+        const loaded = await codec();
+        return loaded.sheetwriteWorkbookBackend.readCheckedFile(file, options);
+      },
     },
     tableImport: {
       name: "sheetwrite-ooxml-table",

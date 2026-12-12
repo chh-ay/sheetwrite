@@ -4,8 +4,10 @@ import type {
   ChartDefinition,
   ChartKind,
   ChartLine,
+  ChartLiteral,
   ChartRange,
   ChartSeries,
+  ChartSource,
   DocumentValidationResult,
   SheetSnapshot,
   WorkbookSnapshot,
@@ -19,7 +21,9 @@ import {
   CHART_AUTOMATIC_STACKED_OVERLAP,
   CHART_AUTOMATIC_TEXT_POINTS,
   CHART_AUTOMATIC_TITLE_POINTS,
+  isChartLiteral,
   labelToCol,
+  MAX_CHART_POINTS,
   sheetNameKey,
 } from "@sheetwrite/core/codec";
 
@@ -195,8 +199,8 @@ function parse_range(formula: string, snapshot: WorkbookSnapshot): ChartRange | 
 
 /**
  * A cell-range source of `c:tx`, `c:cat`, `c:val`, `c:xVal` or `c:yVal`.
- * `null` means the source exists but is not one range (literal data, unions,
- * names), which the model cannot hold.
+ * `null` means the source exists but is not one range (literal points, unions,
+ * names).
  */
 function source_range(
   element: XmlElement | undefined,
@@ -207,6 +211,43 @@ function source_range(
   const formula = descendants(element, "f")[0]?.text;
   if (formula === undefined) return null;
   return parse_range(formula, snapshot) ?? null;
+}
+
+/**
+ * The points of a `c:numLit` or `c:strLit`, as Excel saves a series whose
+ * values or categories are an array constant such as `={1,2,3}`. Indices
+ * without a `c:pt` are gaps. `null` when the list holds more points than a
+ * series can, or when it is not a literal.
+ */
+function literal_points(element: XmlElement | undefined): ChartLiteral | null {
+  const numeric = element && xmlChild(element, "numLit");
+  const literal = numeric ?? (element && xmlChild(element, "strLit"));
+  if (!literal) return null;
+
+  const count = Number(value_of(literal, "ptCount") ?? 0);
+  if (!Number.isSafeInteger(count) || count < 0 || count > MAX_CHART_POINTS) return null;
+  const points = new Array<number | string | null>(count).fill(null);
+  for (const point of xmlChildren(literal, "pt")) {
+    const index = Number(xmlAttribute(point, "idx"));
+    const text = xmlChild(point, "v")?.text;
+    if (!Number.isSafeInteger(index) || index < 0 || index >= count || text === undefined) continue;
+    const value = numeric ? Number(text) : text;
+    // A number literal that does not parse is a gap, as a text cell is in a value range.
+    points[index] = typeof value === "number" && !Number.isFinite(value) ? null : value;
+  }
+  return points;
+}
+
+/**
+ * A source of `c:cat`, `c:val`, `c:xVal` or `c:yVal`: a cell range, or the
+ * literal points of a series that has no cells behind them. `null` means a
+ * source the model cannot hold (unions, names).
+ */
+function series_source(
+  element: XmlElement | undefined,
+  snapshot: WorkbookSnapshot,
+): ChartSource | null | undefined {
+  return literal_points(element) ?? source_range(element, snapshot);
 }
 
 /** Sheetwrite writes a missing scatter X source as the literal positions 1..n. */
@@ -228,12 +269,12 @@ function read_series(
   snapshot: WorkbookSnapshot,
 ): ChartSeries | undefined {
   const scatter = chart.kind === "scatter";
-  const values = source_range(xmlChild(entry, scatter ? "yVal" : "val"), snapshot);
+  const values = series_source(xmlChild(entry, scatter ? "yVal" : "val"), snapshot);
   const categories_node = xmlChild(entry, scatter ? "xVal" : "cat");
   const categories =
     scatter && is_position_literal(categories_node)
       ? undefined
-      : source_range(categories_node, snapshot);
+      : series_source(categories_node, snapshot);
   const tx = xmlChild(entry, "tx");
   const name_range = tx && xmlChild(tx, "strRef") ? source_range(tx, snapshot) : undefined;
   const name = name_range === undefined ? chart_text(tx) : undefined;
@@ -620,7 +661,7 @@ function admit_chart(
   extend_sheet(sheet, anchor.row, anchor.col);
   for (const entry of series) {
     for (const reference of [entry.values, entry.categories, entry.nameRange]) {
-      if (!reference || reference === "#REF!") continue;
+      if (!reference || reference === "#REF!" || isChartLiteral(reference)) continue;
       const owner = snapshot.sheets.find((target) => target.id === reference.sheet);
       if (owner) extend_sheet(owner, reference.end.row, reference.end.col);
     }

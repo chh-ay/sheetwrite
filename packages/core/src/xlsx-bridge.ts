@@ -1,11 +1,11 @@
 import { resolveChartView } from "./charts-live.js";
 import { isDashboard } from "./dashboard.js";
-import { markStoreBuiltSnapshot } from "./document-protocol.js";
 import { loadEngineFamilies } from "./engine.js";
 import { errorMessage } from "./error-text.js";
 import { normalizeSheetwriteError, SheetwriteError } from "./errors.js";
 import { readableBytes } from "./export-stream.js";
 import { withSheetViews } from "./saved-sheet-views.js";
+import { admitOpenedSnapshot, markStoreBuiltSnapshot } from "./snapshot-check.js";
 import { SheetwriteStore } from "./store.js";
 import { autoFilterBody, filterScopes } from "./store/autofilter.js";
 import type { StoreDataEngine } from "./store/data-engine.js";
@@ -576,6 +576,36 @@ export async function fromXlsxWorkbookFile(
     const bytes = await file.arrayBuffer();
     options?.signal?.throwIfAborted();
     return await backend.fromXlsxWorkbook(bytes, options);
+  } catch (error) {
+    throw xlsx_call_failure(error, options?.signal, {
+      operation: "xlsx-import",
+      backend: backend.name,
+      functionName: "fromXlsxWorkbookFile",
+    });
+  }
+}
+
+/**
+ * `fromXlsxWorkbookFile` for the grid's own File > Open, and for nothing
+ * else: the snapshot goes from the backend to the store with no other code
+ * between them. A backend with `readCheckedFile` reads the file and returns
+ * its last step. That step validates the snapshot and wraps it as a check,
+ * and the check is admitted for the one store that loads the snapshot next,
+ * all in one synchronous run, so nothing else runs between the validation
+ * and the admission. Whatever else comes back is validated by that store as
+ * a snapshot from outside.
+ */
+export async function openXlsxWorkbookFile(
+  file: Blob,
+  options?: XlsxWorkbookOptions,
+): Promise<WorkbookSnapshot> {
+  const backend = xlsxWorkbookBackend();
+  if (!backend?.readCheckedFile) return fromXlsxWorkbookFile(file, options);
+  try {
+    options?.signal?.throwIfAborted();
+    const check = await backend.readCheckedFile(file, options);
+    options?.signal?.throwIfAborted();
+    return admitOpenedSnapshot(check());
   } catch (error) {
     throw xlsx_call_failure(error, options?.signal, {
       operation: "xlsx-import",

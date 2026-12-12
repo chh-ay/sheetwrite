@@ -1,3 +1,14 @@
+type BuiltSnapshotCheck
+  export type BuiltSnapshotCheck =
+    | {
+    ok: true;
+    checked: CheckedSnapshot
+  }
+    | {
+    ok: false;
+    errors: DocumentValidationError[]
+  };
+
 variable CHART_AUTOMATIC_AXIS_TITLE_POINTS
   10
 
@@ -54,6 +65,13 @@ interface ChartPlot
     readonly members: readonly number[];
   }
 
+class CheckedSnapshot
+  class CheckedSnapshot {
+    constructor(snapshot: WorkbookSnapshot, serializedBytes: number);
+    serializedBytes: number;
+    snapshot: WorkbookSnapshot
+  }
+
 variable DEFAULT_MAX_CHANGE
   0.001
 
@@ -65,6 +83,9 @@ variable DEFAULT_WORKBOOK_TABLE_RESOURCE_LIMITS
 
 variable DEFAULT_XLSX_RESOURCE_LIMITS
   Readonly<XlsxResourceLimits>
+
+variable MAX_CHART_POINTS
+  10000
 
 variable MAX_CONDITIONAL_FORMAT_AREAS
   1024
@@ -240,6 +261,9 @@ function chartSeriesKind
     readonly series: readonly Pick<ChartSeries, "kind">[];
   }, index: number): ChartKind
 
+function checkBuiltWorkbookSnapshot
+  (input: unknown, options?: SnapshotValidationOptions): BuiltSnapshotCheck
+
 function claimStoreBuiltSnapshot
   (snapshot: unknown): boolean
 
@@ -271,6 +295,9 @@ function isCellIndent
 
 function isCellPatternStyle
   (value: unknown): value is CellPatternStyle
+
+function isChartLiteral
+  (source: ChartSource | undefined): source is ChartLiteral
 
 function isComboChart
   (chart: Parameters<typeof chartPlots>[0]): boolean

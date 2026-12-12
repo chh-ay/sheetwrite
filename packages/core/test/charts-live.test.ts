@@ -381,6 +381,26 @@ describe("resolveChartView", () => {
     expect(series?.[2]?.name).toBe("#REF!");
   });
 
+  it("plots a series's own points and keeps them through a row insert above", () => {
+    const { store } = setup();
+    apply(store, [
+      {
+        op: "setChart",
+        sheet: "data",
+        chart: {
+          ...chart("literal", range("data", 0, 1, 1, 1)),
+          series: [{ values: [-2, null, 7], categories: ["Speed", "Power", "Range"] }],
+        },
+      },
+      { op: "addRows", sheet: "data", at: 0, count: 1 },
+    ]);
+
+    const [series] = resolveChartView(store, "data", "literal")?.series ?? [];
+    expect(series?.values).toEqual([-2, null, 7]);
+    expect(series?.categories).toEqual(["Speed", "Power", "Range"]);
+    expect(series?.referenceError).toBe(false);
+  });
+
   it("drops points past the limit in row-major order", () => {
     const rows = MAX_CHART_POINTS / 2 + 1;
     const store = new SheetwriteStore(workbook(rows));

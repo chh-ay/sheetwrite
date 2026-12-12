@@ -1,7 +1,4 @@
-/* DemoSelect styles. Showcases and documentation pages (the formula reference
-   engine filter) both use the control, so every route loads this file. The
-   popup renders in a portal outside the page frame, so it reads only the
-   global site tokens. */
+/* DemoSelect's label and popup layer; the trigger and list are core's select and menu. */
 @layer components {
   .sw-demo-select {
     min-width: 0;
@@ -14,111 +11,8 @@
     font-weight: var(--sw-weight-semibold);
   }
 
-  /* The control box (components.css), drawn here because this sheet sits in
-     a cascade layer; the chevron is the trailing edge child. */
-  .sw-demo-select__trigger {
-    display: flex;
-    min-width: var(--sw-select-min-width);
-    min-height: var(--sw-control-height);
-    box-sizing: border-box;
-    gap: var(--sw-gap);
-    align-items: center;
-    justify-content: space-between;
-    padding: calc(var(--sw-py) - var(--sw-hairline))
-      calc(var(--sw-px) + var(--sw-edge-label) - var(--sw-hairline));
-    border: var(--sw-hairline) solid var(--sw-border);
-    border-radius: var(--sw-radius);
-    outline: 0;
-    background: var(--sw-surface-1);
-    color: var(--sw-fg);
-    font: var(--sw-weight-medium) var(--sw-text-small) / var(--sw-leading-control) var(--font-sans);
-    cursor: pointer;
-  }
-
-  .sw-demo-select__trigger:hover,
-  .sw-demo-select__trigger[data-popup-open],
-  .sw-demo-select__trigger:focus-visible {
-    border-color: var(--demo-accent, var(--sw-accent));
-  }
-
-  .sw-demo-select__trigger:focus-visible {
-    outline-offset: calc(-1 * var(--sw-focus-width));
-  }
-
-  .sw-demo-select__icon {
-    display: flex;
-    margin-inline-end: calc(var(--sw-edge-icon) - var(--sw-edge-label));
-    color: var(--sw-fg-muted);
-    transition: transform var(--sw-motion-fast) var(--sw-motion-standard);
-  }
-
-  .sw-demo-select__trigger[data-popup-open] .sw-demo-select__icon {
-    transform: rotate(180deg);
-  }
-
   .sw-demo-select__positioner {
     z-index: var(--sw-z-popover);
     outline: 0;
-  }
-
-  /* A menu: rows one inset in, its radius the rows' plus that inset. */
-  .sw-demo-select__popup {
-    min-width: var(--anchor-width);
-    overflow: hidden;
-    border: var(--sw-hairline) solid var(--sw-border-strong);
-    border-radius: var(--sw-radius-surface);
-    outline: 0;
-    background: var(--sw-surface-2);
-    color: var(--sw-fg);
-    box-shadow: var(--sw-shadow-lg);
-    transform-origin: var(--transform-origin);
-    transition:
-      opacity var(--sw-motion-fast) var(--sw-motion-standard),
-      transform var(--sw-motion-fast) var(--sw-motion-standard);
-  }
-
-  .sw-demo-select__popup[data-starting-style],
-  .sw-demo-select__popup[data-ending-style] {
-    opacity: 0;
-    transform: scale(0.98);
-  }
-
-  .sw-demo-select__list {
-    max-height: min(var(--sw-list-max-height), var(--available-height));
-    padding: var(--sw-inset);
-    overflow-y: auto;
-  }
-
-  .sw-demo-select__item {
-    display: grid;
-    min-height: var(--sw-control-height);
-    grid-template-columns: var(--sw-icon-size) minmax(0, 1fr);
-    gap: var(--sw-gap);
-    align-items: center;
-    padding: var(--sw-py) calc(var(--sw-px) + var(--sw-edge-icon));
-    border-radius: var(--sw-radius);
-    outline: 0;
-    color: var(--sw-fg);
-    font: var(--sw-weight-medium) var(--sw-text-small) / var(--sw-leading-control) var(--font-sans);
-    /* "Mid-market" and "Self-serve" stay whole; the popup grows instead. */
-    white-space: nowrap;
-    cursor: default;
-  }
-
-  /* Pointer and keyboard focus: a quiet wash, no ring. */
-  .sw-demo-select__item[data-highlighted] {
-    background: color-mix(in srgb, var(--sw-fg) 8%, var(--sw-surface-2));
-    color: var(--sw-fg-strong);
-  }
-
-  /* The current value: the check mark and a heavier weight carry it. */
-  .sw-demo-select__item[data-selected] {
-    color: var(--sw-fg-strong);
-    font-weight: var(--sw-weight-semibold);
-  }
-
-  .sw-demo-select__indicator {
-    display: flex;
-    color: var(--sw-accent);
   }
 }
