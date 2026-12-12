@@ -9,7 +9,7 @@ use super::eval::count_value;
 use super::filter::{RowSet, ScanRows, ValueKey};
 use super::model::ColumnCells;
 use super::scalar::order;
-use crate::convert::f64_from_usize;
+use crate::convert::{f64_from_usize, usize_from_u32};
 use crate::types::{FormulaError, Value};
 
 /// What an aggregate or iterator computes over its values.
@@ -154,12 +154,19 @@ pub(super) fn fold_rows(cells: &ColumnCells<'_>, rows: &RowSet, kind: FoldKind) 
 
 /// Folds the value of each of `rows` in `cells`. A sum reads a literal
 /// number from its payload, without building a value; the first error
-/// stops the fold.
+/// stops the fold. A calculated column's values are read from its slice.
 fn fold_column(
     cells: &ColumnCells<'_>,
     rows: impl Iterator<Item = u32>,
     fold: &mut Fold,
 ) -> Result<(), FormulaError> {
+    if let Some(values) = cells.computed() {
+        for row in rows {
+            let value = values.get(usize_from_u32(row)).cloned();
+            fold.add(value.unwrap_or(Value::Blank))?;
+        }
+        return Ok(());
+    }
     let sums = matches!(fold.kind, FoldKind::Sum | FoldKind::Average);
     for row in rows {
         if let Some(number) = cells.literal_number(row).filter(|_| sums) {

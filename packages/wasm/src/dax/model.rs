@@ -616,19 +616,21 @@ pub(crate) fn repeated(value: Value, rows: u32) -> Rc<[Value]> {
 }
 
 impl ColumnCells<'_> {
-    /// The number data row `row` holds as a literal, read from its payload
-    /// without building a value; `None` for every other cell, which
-    /// [`ColumnCells::value`] reads.
+    /// A calculated column's values, one per data row; `None` for a
+    /// worksheet column, whose rows [`ColumnCells::literal_number`] and
+    /// [`ColumnCells::value`] read.
+    pub(crate) fn computed(&self) -> Option<&[Value]> {
+        self.computed.as_deref()
+    }
+
+    /// The number data row `row` of a worksheet column holds as a literal,
+    /// read from its payload without building a value; `None` for every
+    /// other cell, which [`ColumnCells::value`] reads. A scan checks
+    /// [`ColumnCells::computed`] once, before its rows.
     #[inline]
     pub(crate) fn literal_number(&self, row: u32) -> Option<f64> {
         if row >= self.rows {
             return None;
-        }
-        if let Some(values) = &self.computed {
-            return match values.get(usize_from_u32(row)) {
-                Some(Value::Number(number)) if number.is_finite() => Some(*number),
-                _ => None,
-            };
         }
         let line = self.first_row + usize_from_u32(row);
         if !self.sheet.cells.contains_cell(line, self.column) {
