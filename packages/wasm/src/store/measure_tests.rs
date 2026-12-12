@@ -607,14 +607,8 @@ fn calculate_removes_axis_field_filters() {
                     .sum::<f64>()
             };
             let expected = match cell.slot {
-                1 => {
-                    let own = select_without(&fixture.data, paths, &[]);
-                    if own.is_empty() {
-                        Value::Blank
-                    } else {
-                        Value::Number(qty(&own) / qty(&context))
-                    }
-                }
+                1 if select_without(&fixture.data, paths, &[]).is_empty() => Value::Blank,
+                1 => Value::Number(qty(&select_without(&fixture.data, paths, &[])) / qty(&context)),
                 3 => count_value(
                     context
                         .iter()

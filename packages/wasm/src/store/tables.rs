@@ -16,6 +16,28 @@ const MAX_TABLE_ID_UNITS: usize = 128;
 type TableRebind<'a> =
     dyn Fn(&mut FormulaEntry, AbsCellKey, NameScope<'_>) -> Option<FormulaEntry> + 'a;
 
+/// `reference`, made when the table in `slot` was `previous`, as a reference
+/// to the same column of the table `names` holds now, found by its stable
+/// id. `None` when the table or that column is gone.
+fn refreshed_reference(
+    names: NameScope<'_>,
+    slot: u16,
+    previous: &Table,
+    reference: &StructuredRef,
+) -> Option<StructuredRef> {
+    let table = names.tables().get(slot)?;
+    let column_id = &previous.column_at(reference.column)?.id;
+    let column = table
+        .columns
+        .iter()
+        .find(|column| column.id == *column_id)?;
+    let refreshed = table.reference(slot, column, reference.section, reference.row_start)?;
+    Some(StructuredRef {
+        qualified: reference.qualified,
+        ..refreshed
+    })
+}
+
 /// Whether an edit of a table from `previous` to `table` only added rows
 /// around its data, keeping its sheet, columns, names, header and totals:
 /// the rows a `[@Column]` reads are still in the table, so only the
@@ -198,29 +220,7 @@ impl CellStore {
     /// of such names are bound again too.
     fn after_table_edit(&mut self, slot: u16, replaced: Option<&Table>) {
         if let Some(previous) = replaced {
-            let own_rows = !self
-                .bindings
-                .tables
-                .get(slot)
-                .is_some_and(|table| rows_only_grew(previous, table));
-            let users = self.formula_slots.table_users(slot, own_rows);
-            self.rebind_table_users(users, &|entry, _, names| {
-                let refresh = |reference: &StructuredRef| {
-                    let table = names.tables().get(slot)?;
-                    let column_id = &previous.column_at(reference.column)?.id;
-                    let column = table
-                        .columns
-                        .iter()
-                        .find(|column| column.id == *column_id)?;
-                    let refreshed =
-                        table.reference(slot, column, reference.section, reference.row_start)?;
-                    Some(StructuredRef {
-                        qualified: reference.qualified,
-                        ..refreshed
-                    })
-                };
-                entry.refresh_table(slot, names, &refresh)
-            });
+            self.refresh_table_users(slot, previous);
         }
         // The formulas holding a table reference that no table bound may
         // bind now. Their text stays as typed.
@@ -233,6 +233,22 @@ impl CellStore {
         self.rebind_name_users(changed);
     }
 
+    /// Refreshes the cells of the formulas that use the table in `slot`,
+    /// which was `previous`, by stable column id.
+    fn refresh_table_users(&mut self, slot: u16, previous: &Table) {
+        let own_rows = !self
+            .bindings
+            .tables
+            .get(slot)
+            .is_some_and(|table| rows_only_grew(previous, table));
+        let users = self.formula_slots.table_users(slot, own_rows);
+        self.rebind_table_users(users, &|entry, _, names| {
+            let refresh =
+                |reference: &StructuredRef| refreshed_reference(names, slot, previous, reference);
+            entry.refresh_table(slot, names, &refresh)
+        });
+    }
+
     /// Give each of `formulas` the entry `rebind` makes of it, if any, through
     /// [`Self::replace_bound_formula`].
     /// Out of line, so the two table passes share one copy of the loop.
@@ -243,11 +259,11 @@ impl CellStore {
                 continue;
             };
             let names = NameScope::new(&self.bindings, location.sheet);
-            if let Some(entry) = self.formula_slots.get_mut(formula).and_then(|entry| {
-                crate::eval::with_formula_origin((location.row, location.column), || {
-                    rebind(entry, location, names)
-                })
-            }) {
+            let origin = (location.row, location.column);
+            let rebound = self.formula_slots.get_mut(formula).and_then(|entry| {
+                crate::eval::with_formula_origin(origin, || rebind(entry, location, names))
+            });
+            if let Some(entry) = rebound {
                 self.replace_bound_formula(location, entry);
             }
         }
