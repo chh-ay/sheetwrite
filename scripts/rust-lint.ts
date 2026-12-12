@@ -80,7 +80,7 @@ async function check_lint_tables_match(): Promise<void> {
   if (differing.length > 0) {
     throw new Error(
       `The [lints] tables of ${differing.join(", ")} differ from ${CRATES.wasm}; ` +
-        "every Cargo.toml must end with the same, non-empty lint set.",
+      "every Cargo.toml must end with the same, non-empty lint set.",
     );
   }
 }
@@ -93,7 +93,7 @@ async function check_lint_tables_match(): Promise<void> {
  * like the Clippy lints. A lint leaves this list when it reaches zero and is
  * set to "deny" in the tables.
  */
-const COUNTED_RUSTC_LINTS = ["unused_qualifications"] as const;
+const COUNTED_RUSTC_LINTS: readonly string[] = [];
 
 async function run_clippy(crate: CrateName, args: readonly string[]): Promise<Finding[]> {
   const manifest = resolve(root, CRATES[crate], "Cargo.toml");
@@ -239,7 +239,7 @@ async function run_supply_checks(): Promise<void> {
     await runInherited(command, { cwd: root }).catch((error: unknown) => {
       throw new Error(
         `${error instanceof Error ? error.message : String(error)}; ` +
-          "install the reviewed tools with `bun scripts/install-tools.ts rust-checks`.",
+        "install the reviewed tools with `bun scripts/install-tools.ts rust-checks`.",
       );
     });
   }
@@ -419,7 +419,7 @@ async function check_shape(update: boolean): Promise<void> {
     // grows it is still open; `--update` records the lower ceiling later.
     process.stderr.write(
       `${relative(root, shape_exceptions_path)} allows more than the code needs; ` +
-        `\`--update\` lowers it:\n  ${stale.join("\n  ")}\n`,
+      `\`--update\` lowers it:\n  ${stale.join("\n  ")}\n`,
     );
     return;
   }
@@ -465,7 +465,7 @@ async function main(): Promise<void> {
     }
     throw new Error(
       `Rust lint counts above ${relative(root, baseline_path)}:\n${list(raised)}\n` +
-        "Fix the new warnings shown above.",
+      "Fix the new warnings shown above.",
     );
   }
   if (lowered.length > 0) {
@@ -474,7 +474,7 @@ async function main(): Promise<void> {
     // lower counts.
     process.stderr.write(
       `${relative(root, baseline_path)} allows more than the code has; ` +
-        `\`--update\` lowers it:\n${list(lowered)}\n`,
+      `\`--update\` lowers it:\n${list(lowered)}\n`,
     );
   }
 }

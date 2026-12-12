@@ -156,7 +156,7 @@ thread_local! {
 thread_local! {
     /// Formula evaluations on this thread. Tests read it to count how often a
     /// formula ran, which no value can show.
-    pub(crate) static FORMULA_EVALUATIONS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+    pub(crate) static FORMULA_EVALUATIONS: Cell<usize> = const { Cell::new(0) };
 }
 
 /// Sets the formula origin for one evaluation or binding and restores the
