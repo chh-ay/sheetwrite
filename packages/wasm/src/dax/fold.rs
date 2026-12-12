@@ -9,7 +9,7 @@ use super::eval::count_value;
 use super::filter::{RowSet, ScanRows, ValueKey};
 use super::model::ColumnCells;
 use super::scalar::order;
-use crate::convert::f64_from_usize;
+use crate::convert::{f64_from_usize, usize_from_u32};
 use crate::types::{FormulaError, Value};
 
 /// What an aggregate or iterator computes over its values.
@@ -170,4 +170,28 @@ fn fold_column(
         fold.add(cells.value(row))?;
     }
     Ok(())
+}
+
+/// The aggregate `kind` of a calculated column's `values` at `rows`. Out of
+/// line, so the fold of worksheet columns stays as small as before.
+#[inline(never)]
+pub(super) fn fold_calculated_rows(values: &[Value], rows: &RowSet, kind: FoldKind) -> Value {
+    let mut fold = Fold::new(kind);
+    let mut add_row = |row: u32| {
+        let value = values.get(usize_from_u32(row)).cloned();
+        fold.add(value.unwrap_or(Value::Blank))
+    };
+    let scanned = match rows.scan_rows() {
+        ScanRows::Below(count) => (0..count).try_for_each(&mut add_row),
+        ScanRows::Listed(listed) => listed.iter().copied().try_for_each(&mut add_row),
+    };
+    let blank = if rows.has_blank_row() {
+        fold.add(Value::Blank)
+    } else {
+        Ok(())
+    };
+    match scanned.and(blank) {
+        Ok(()) => fold.finish(),
+        Err(error) => Value::Error(error),
+    }
 }

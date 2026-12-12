@@ -81,6 +81,14 @@ type BoundaryTransferKind
 variable CELL_ERROR_CODES
   readonly CellErrorCode[]
 
+interface CalculatedColumn
+  export interface CalculatedColumn {
+    id: string;
+    name: string;
+    table: WorkbookTableId;
+    formula: string;
+  }
+
 interface CalculationSettings
   export interface CalculationSettings {
     iterate: boolean;
@@ -411,6 +419,9 @@ interface ChartAxis
     onTickMarks?: boolean;
     type?: "text"
       | "date";
+    labelPosition?: "low"
+      | "high"
+      | "none";
     text?: ChartText;
   }
 
@@ -1209,7 +1220,9 @@ interface DataModel
   export interface DataModel {
     relationships: TableRelationship[];
     measures?: Measure[];
+    calculatedColumns?: CalculatedColumn[];
     dateTables?: TableColumnRef[];
+    hierarchies?: ModelHierarchy[];
   }
 
 interface DataSource
@@ -1629,6 +1642,22 @@ type DocumentOp
     | {
     op: "removeDateTable";
     table: string
+  }
+    | {
+    op: "setCalculatedColumn";
+    column: CalculatedColumn
+  }
+    | {
+    op: "removeCalculatedColumn";
+    id: string
+  }
+    | {
+    op: "setHierarchy";
+    hierarchy: ModelHierarchy
+  }
+    | {
+    op: "removeHierarchy";
+    id: string
   }
     | {
     op: "setQuery";
@@ -2387,6 +2416,7 @@ variable ICON_NAMES
     "pivotCollapse",
     "pivotExpandField",
     "pivotCollapseField",
+    "hierarchy",
     "chart",
     "chartColumn",
     "chartBar",
@@ -2418,6 +2448,7 @@ variable ICON_NAMES
     "manageRules",
     "pivotCalculatedField",
     "pivotGroupField",
+    "calculatedColumn",
     "getData",
     "refreshAll",
     "queries",
@@ -2468,6 +2499,8 @@ variable ICON_NAMES
     "hideSheet",
     "unhideSheet",
     "deleteSheet",
+    "moveUp",
+    "moveDown",
     "pasteVisibleRows",
     "pivotTableOptions",
     "clearPivot",
@@ -2673,6 +2706,14 @@ interface MergeRange
     c0: number;
     r1: number;
     c1: number;
+  }
+
+interface ModelHierarchy
+  export interface ModelHierarchy {
+    id: string;
+    name: string;
+    table: WorkbookTableId;
+    levels: string[];
   }
 
 interface MountedChart
@@ -3655,6 +3696,8 @@ interface RowBridgeMetadataDelta
       | "relationship"
       | "measure"
       | "date-table"
+      | "calculated-column"
+      | "hierarchy"
       | "query"
       | "chart"
       | "pivot"
@@ -4391,6 +4434,7 @@ class SheetwriteStore
     ensureColumns: (sheet: SheetId, columns: readonly Column[]) => void;
     exportSnapshot: () => WorkbookSnapshot;
     filterBy: (sheet: SheetId, col: number, needle: string) => ApplyTransactionResult;
+    getCalculatedColumns: () => CalculatedColumn[];
     getCell: (addr: CellAddress) => ResolvedCell;
     getCellLoadState: (addr: CellAddress) => CellLoadState;
     getClipboardWindow: (sheet: SheetId, viewRows: {
@@ -4406,6 +4450,7 @@ class SheetwriteStore
     }, cols: readonly number[]) => VisibleWindowView;
     getFormula: (addr: CellAddress) => string | null;
     getFormulaMatrixResourcePeak: () => TransientResourcePeak;
+    getHierarchies: () => ModelHierarchy[];
     getMeasureStatus: (id: string) => MeasureStatus;
     getMeasures: () => Measure[];
     getPagedStats: (sheet: SheetId) => PagedStoreStats;
@@ -4433,8 +4478,10 @@ class SheetwriteStore
     on: (_evt: "change", fn: ChangeListener) => () => void;
     queryCapability: (sheet: SheetId) => QueryCapability;
     recalculateVolatile: (now?: Date) => void;
+    removeCalculatedColumn: (id: string) => ApplyTransactionResult;
     removeDashboardItem: (sheet: SheetId, id: string) => ApplyTransactionResult;
     removeDateTable: (table: string) => ApplyTransactionResult;
+    removeHierarchy: (id: string) => ApplyTransactionResult;
     removeMeasure: (id: string) => ApplyTransactionResult;
     removePivot: (id: string, sheet?: SheetId) => ApplyTransactionResult;
     removeRelationship: (id: string) => ApplyTransactionResult;
@@ -4459,11 +4506,13 @@ class SheetwriteStore
       lookIn?: "formulas"
         | "values";
     }) => Uint32Array;
+    setCalculatedColumn: (column: CalculatedColumn) => ApplyTransactionResult;
     setColumnFilter: (sheet: SheetId, col: number, filter: ColumnFilter | null) => ApplyTransactionResult;
     setDashboardItem: (sheet: SheetId, item: DashboardItem) => ApplyTransactionResult;
     setDateTable: (dateTable: TableColumnRef) => ApplyTransactionResult;
     setDetailedChangeCapture: (enabled: boolean) => void;
     setGroupCollapsed: (sheet: SheetId, start: number, collapsed: boolean) => ApplyTransactionResult;
+    setHierarchy: (hierarchy: ModelHierarchy) => ApplyTransactionResult;
     setMeasure: (measure: Measure) => ApplyTransactionResult;
     setPivot: (pivot: PivotDefinition, sheet?: SheetId) => ApplyTransactionResult;
     setProtectionResolver: (resolver: ProtectionResolver | undefined, mode?: MutationPolicyMode) => void;
@@ -5179,6 +5228,7 @@ interface XlsxWorkbookExportContext
     readonly filteredRows?: ReadonlyMap<SheetId, readonly number[]>;
     readonly spills?: ReadonlyMap<SheetId, readonly XlsxSpillExport[]>;
     readonly formulaValues?: ReadonlyMap<SheetId, readonly XlsxFormulaValueExport[]>;
+    readonly calculatedColumns?: ReadonlyMap<string, readonly CellScalar[]>;
   }
 
 interface XlsxWorkbookOptions

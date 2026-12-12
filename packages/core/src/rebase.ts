@@ -714,6 +714,10 @@ function transform_direct_target(
     case "removeMeasure":
     case "setDateTable":
     case "removeDateTable":
+    case "setCalculatedColumn":
+    case "removeCalculatedColumn":
+    case "setHierarchy":
+    case "removeHierarchy":
     case "setQuery":
     case "removeQuery":
     case "removeChart":
@@ -1063,8 +1067,8 @@ function lifecycle_conflict(
   // the measures present when it applies, so a concurrent measure write
   // would keep the old names on one side.
   if (
-    (local.op === "setMeasure" && renames_table(remote)) ||
-    (remote.op === "setMeasure" && renames_table(local))
+    ((local.op === "setMeasure" || local.op === "setCalculatedColumn") && renames_table(remote)) ||
+    ((remote.op === "setMeasure" || remote.op === "setCalculatedColumn") && renames_table(local))
   ) {
     return {
       code: "overlapping-edit",
@@ -1331,6 +1335,10 @@ function operation_identity(operation: DocumentOp): string {
     case "removeMeasure":
     case "setDateTable":
     case "removeDateTable":
+    case "setCalculatedColumn":
+    case "removeCalculatedColumn":
+    case "setHierarchy":
+    case "removeHierarchy":
       return "data-model";
 
     // Joins and output tables are checked across all queries, so any two

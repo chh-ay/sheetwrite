@@ -4,6 +4,7 @@ import {
   type CellStyle,
   fromXlsxWorkbook,
   initSheetwrite,
+  SheetwriteStore,
   type PivotDefinition,
   type SnapshotCell,
   type TableRelationship,
@@ -787,5 +788,146 @@ it("writes a date table as Excel's model keeps one, and reads the mark back from
   await toXlsxWorkbook(authored(data_model), { onWarning: on_warning });
   expect(warnings.map((warning) => warning.message).join("\n")).toContain(
     "the date column of date table Customers does not hold dates",
+  );
+});
+
+it("writes a calculated column as Excel's model keeps one, and reads it back from it", async () => {
+  // Excel 16.0.20625 keeps a calculated column as an attribute whose key binds to its DAX
+  // expression, with its values stored as any column's, and a table column flagged 3073.
+  const data_model = {
+    relationships: [orders_to_customers],
+    calculatedColumns: [{ id: "double", table: "orders", name: "Double", formula: "=[Amount]*2" }],
+  };
+  const by_double: PivotDefinition = {
+    ...by_region,
+    id: "by-double",
+    source: {
+      model: {
+        table: "orders",
+        fields: [
+          { table: "orders", column: "double" },
+          { table: "orders", column: "amount" },
+        ],
+      },
+    },
+  };
+  const values = new Map([["double", [20, 10]]]);
+  const { warnings, onWarning: on_warning } = collectWarnings();
+  const saved = await sheetwriteWorkbookBackend.toXlsxWorkbook(
+    authored(data_model, [by_double]),
+    { onWarning: on_warning },
+    { calculatedColumns: values },
+  );
+
+  expect(warnings).toEqual([]);
+  expect(packageProblems(saved)).toEqual([]);
+  const item_data = unzipSync(saved)["xl/model/item.data"];
+  if (!item_data) throw new Error("the export wrote no data model");
+  const orders = new TextDecoder().decode(
+    readBackupFile(item_data, (path) => /\\Orders\.\d+\.dim\.xml$/u.test(path), 1 << 24),
+  );
+  expect(orders).toMatch(
+    /<Attribute><Name>Double<\/Name>[\s\S]*?<DataType>Empty<\/DataType>[\s\S]*?<Source xsi:type="ddl200_200:ExpressionBinding"><Expression>\[Amount\]\*2<\/Expression><\/Source><\/KeyColumn>/u,
+  );
+  const table_store = new TextDecoder().decode(
+    readBackupFile(item_data, (path) => path.endsWith("\\Orders.0.tbl.xml"), 1 << 24),
+  );
+  expect(table_store).toContain(
+    '<XMObject class="XMRawColumn" name="Double" ProviderVersion="1"><Properties><Settings xsi:type="xsd:long">3073</Settings>',
+  );
+  // A pivot grouped by the calculated column is Excel's own.
+  expect(partText(saved, "xl/pivotCache/pivotCacheDefinition1.xml")).toContain("[Orders].[Double]");
+
+  const from_excel = await sheetwriteWorkbookBackend.fromXlsxWorkbook(withoutSidecar(saved));
+  const orders_table = sheetAt(from_excel).tables?.find((entry) => entry.name === "Orders");
+  expect(from_excel.workbook.dataModel?.calculatedColumns).toEqual([
+    { id: "excel-column-1", table: orders_table?.id ?? "", name: "Double", formula: "=[Amount]*2" },
+  ]);
+  expect((await fromXlsxWorkbook(saved)).workbook.dataModel).toEqual(data_model);
+
+  // Exported from a store, the engine computes the values.
+  const store = SheetwriteStore.fromSnapshot(authored(data_model));
+  const from_store = unzipSync(await toXlsxWorkbook(store))["xl/model/item.data"];
+  if (!from_store) throw new Error("the store's export wrote no data model");
+  const dictionary = readBackupFile(
+    from_store,
+    (path) => path.endsWith("\\0.Orders.Double.dictionary"),
+    1 << 24,
+  );
+  expect(dictionary?.length).toBeGreaterThan(0);
+  store.dispose();
+
+  // Without its values, the export keeps the model in metadata.
+  await sheetwriteWorkbookBackend.toXlsxWorkbook(authored(data_model), { onWarning: on_warning });
+  expect(warnings.map((warning) => warning.message).join("\n")).toContain(
+    "calculated column Orders[Double] has no values",
+  );
+});
+
+it("writes a hierarchy as Excel's model keeps one, and reads it back from it", async () => {
+  // Excel keeps a hierarchy in its dimension and cube dimension, and its members, level by level,
+  // in a `U$<table>$<hierarchy>` table store of four columns (Microsoft's Human Resources sample).
+  const geography = {
+    id: "geography",
+    table: "customers",
+    name: "Geography",
+    levels: ["region", "id"],
+  };
+  const data_model = { relationships: [orders_to_customers], hierarchies: [geography] };
+  const { warnings, onWarning: on_warning } = collectWarnings();
+  const saved = await toXlsxWorkbook(authored(data_model), { onWarning: on_warning });
+
+  expect(warnings).toEqual([]);
+  expect(packageProblems(saved)).toEqual([]);
+  const item_data = unzipSync(saved)["xl/model/item.data"];
+  if (!item_data) throw new Error("the export wrote no data model");
+  const text = (pattern: RegExp) =>
+    new TextDecoder().decode(readBackupFile(item_data, (path) => pattern.test(path), 1 << 24));
+  expect(text(/\\Customers\.\d+\.dim\.xml$/u)).toMatch(
+    /<Hierarchies><Hierarchy><Name>Geography<\/Name>[\s\S]*?<Levels><Level><Name>Region<\/Name>[\s\S]*?<SourceAttributeID>Region<\/SourceAttributeID>[\s\S]*?<SourceAttributeID>ID<\/SourceAttributeID>/u,
+  );
+  expect(text(/\\Model\.\d+\.cub\.xml$/u)).toContain(
+    "<Hierarchies><Hierarchy><HierarchyID>Geography</HierarchyID>",
+  );
+  expect(text(/\\Customers\.0\.tbl\.xml$/u)).toContain(
+    "<TableStore>$Region$0$ID$2$</TableStore><TableName>U$Customers$Geography</TableName>",
+  );
+  // East and West, then customer 1 under East and customer 2 under West: each stored over its Min.
+  const column = (name: string): number[] => {
+    const file = readBackupFile(
+      item_data,
+      (path) => path.endsWith(`\\0.U$Customers$Geography.${name}.0.idf`),
+      1 << 24,
+    );
+    if (file === undefined) throw new Error(`no ${name} file`);
+    return [...new Int32Array(file.slice(8).buffer).subarray(0, 4)];
+  };
+  expect(column("MULTI_LEVEL_ID")).toEqual([3, 4, 3, 4]);
+  expect(column("PARENT_POS")).toEqual([0, 0, 1, 2]);
+  expect(column("FIRST_CHILD_POS")).toEqual([3, 4, 0, 0]);
+  expect(column("CHILD_COUNT")).toEqual([2, 2, 0, 0]);
+
+  // Without Sheetwrite's metadata, the levels name the worksheet table's columns.
+  const from_excel = await fromXlsxWorkbook(withoutSidecar(saved));
+  const customers = sheetAt(from_excel).tables?.find((entry) => entry.name === "Customers");
+  expect(
+    from_excel.workbook.dataModel?.hierarchies?.map(({ id, table, name, levels }) => ({
+      id,
+      table: table === customers?.id ? "Customers" : table,
+      name,
+      levels: levels.map(
+        (level) => customers?.columns.find((entry) => entry.id === level)?.name ?? level,
+      ),
+    })),
+  ).toEqual([
+    { id: "excel-hierarchy-1", table: "Customers", name: "Geography", levels: ["Region", "ID"] },
+  ]);
+  expect((await fromXlsxWorkbook(saved)).workbook.dataModel).toEqual(data_model);
+
+  // A name the store's level list cannot hold keeps the model in metadata.
+  const dollar = { ...data_model, hierarchies: [{ ...geography, name: "Geo$" }] };
+  await toXlsxWorkbook(authored(dollar), { onWarning: on_warning });
+  expect(warnings.map((warning) => warning.message).join("\n")).toContain(
+    "hierarchy Customers[Geo$] has a name the model cannot store",
   );
 });

@@ -9,9 +9,9 @@ use rustc_hash::FxHashMap;
 
 use super::bind::{comparison, Arguments, Expr, ExprId, Function, Program};
 use super::filter::{visible_rows, CellFilter, CellIdentity, Context, Filter, RowSet, ValueKey};
-use super::fold::{fold_rows, Fold, FoldKind};
+use super::fold::{fold_calculated_rows, fold_rows, Fold, FoldKind};
 use super::lexer::Operator;
-use super::model::{Activation, ColumnId, Model, TableIndex};
+use super::model::{Activation, ColumnId, ColumnRead, Model, TableIndex};
 use super::parser::{BinaryOperator, UnaryOperator};
 use super::scalar::{arithmetic, compare, concatenate, extreme_pair, same_key, truth};
 use crate::convert::{f64_from_usize, usize_from_u32};
@@ -552,7 +552,10 @@ impl<'e, 'm, C: CellFilter> Evaluator<'e, 'm, C> {
             return value.clone();
         }
         let value = match self.visible(column.table, context) {
-            Ok(rows) => fold_rows(&self.model.column_cells(column), &rows, kind),
+            Ok(rows) => match self.model.column_cells(column) {
+                ColumnRead::Sheet(cells) => fold_rows(&cells, &rows, kind),
+                ColumnRead::Calculated(values) => fold_calculated_rows(&values, &rows, kind),
+            },
             Err(error) => Value::Error(error),
         };
         if let Some(found) = key {

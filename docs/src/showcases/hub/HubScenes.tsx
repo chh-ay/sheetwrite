@@ -515,89 +515,6 @@ function QueriesScene() {
   );
 }
 
-/* ── Sort: a column sorted, with its header's indicator and menu ──────── */
-
-/** Orders sorted by region A to Z, then by revenue, largest first. */
-const SORTED_ORDERS = [
-  ["ORD-1186", "Americas", "$4,920"],
-  ["ORD-1042", "Americas", "$3,310"],
-  ["ORD-1219", "Americas", "$1,775"],
-  ["ORD-1107", "APAC", "$5,240"],
-  ["ORD-1133", "APAC", "$2,080"],
-] as const;
-
-function SortScene() {
-  return (
-    <Scene caption="sort the cells in place, or only the view" id="sort">
-      <span class="sw-hub-sort">
-        <Sheet
-          columns="auto 1fr auto"
-          narrow_columns="1fr auto"
-          head
-          rows={[
-            [
-              { text: "Order", wide: true },
-              { text: "Region", tone: "sort-up" },
-              { text: "Revenue", num: true, tone: "sort-down" },
-            ],
-            ...SORTED_ORDERS.map(([order, region, revenue]) => [
-              { text: order, wide: true },
-              region,
-              { text: revenue, num: true, tone: "sorted" },
-            ]),
-          ]}
-        />
-        <span class="sw-hub-sort__menu">
-          <i>Sort A to Z</i>
-          <i data-on="true">Sort Z to A</i>
-          <i>Custom sort…</i>
-        </span>
-      </span>
-    </Scene>
-  );
-}
-
-/* ── Functions: a function's signature and its spilled result ─────────── */
-
-const FUNCTION_CATEGORIES = ["Engineering", "Financial", "Statistics", "Regex"] as const;
-
-function FunctionsScene() {
-  return (
-    <Scene caption="engineering to regex, calculated live" id="functions">
-      <span class="sw-hub-functions">
-        <span class="sw-hub-functions__categories">
-          <For each={FUNCTION_CATEGORIES}>
-            {(category) => <i data-on={category === "Engineering" || undefined}>{category}</i>}
-          </For>
-        </span>
-        <FormulaBar cell="E5">
-          <Formula src={'=CONVERT(B3,"km","mi")'} />
-        </FormulaBar>
-        <span class="sw-hub-functions__body">
-          <Sheet
-            class="sw-hub-functions__spill"
-            columns="auto auto"
-            head
-            rows={[
-              [
-                { text: "Distance (km)", num: true },
-                { text: "mi", num: true },
-              ],
-              [
-                { text: "42.195", num: true },
-                { text: "26.219", num: true, tone: "selected" },
-              ],
-            ]}
-          />
-          <span class="sw-hub-functions__chip">
-            <b>CONVERT</b>(number, from_unit, to_unit)
-          </span>
-        </span>
-      </span>
-    </Scene>
-  );
-}
-
 /* ── Recalculation: one changed price flowing into what reads it ─────── */
 
 function RecalculationScene() {
@@ -1117,8 +1034,6 @@ const CAPABILITY_SCENES: Readonly<Partial<Record<CapabilityOwnerId, () => JSX.El
   "data-model": DataModelScene,
   dashboards: DashboardsScene,
   queries: QueriesScene,
-  sort: SortScene,
-  functions: FunctionsScene,
   recalculation: RecalculationScene,
   "version-history": VersionHistoryScene,
   performance: PerformanceScene,

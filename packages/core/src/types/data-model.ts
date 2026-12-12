@@ -47,6 +47,43 @@ export interface Measure {
 }
 
 /**
+ * A column of the data model computed by a DAX formula once for each row of
+ * its table, in that row's context and with no filter, as Excel's Power
+ * Pivot computes a calculated column. Measures, other calculated columns and
+ * model pivots read it as a column of its table, `Table[Name]`.
+ */
+export interface CalculatedColumn {
+  /** Stable identity, unique in the workbook. */
+  id: string;
+  /** Column name, unique among its table's columns and the measures, ignoring case. */
+  name: string;
+  /** The table it is a column of. */
+  table: WorkbookTableId;
+  /** DAX formula with its leading `=`, as Excel's Power Pivot writes it. */
+  formula: string;
+}
+
+/**
+ * A hierarchy of a model table, as Excel's Power Pivot creates one in
+ * Diagram View: some of its columns in order, outermost first. The
+ * PivotTable Fields list shows it under its table, and adding it puts its
+ * levels on an axis in that order.
+ */
+export interface ModelHierarchy {
+  /** Stable identity, unique in the workbook. */
+  id: string;
+  /** Name, unique among its table's hierarchies and columns, ignoring case. */
+  name: string;
+  /** The table whose columns it orders. */
+  table: WorkbookTableId;
+  /**
+   * Its levels, outermost first: IDs of its table's columns, worksheet or
+   * calculated, each once. A level whose column is gone is skipped.
+   */
+  levels: string[];
+}
+
+/**
  * Status of a saved measure, checked from the saved model. It is `missingTable`
  * when its home table is gone, `syntax` when the formula is not DAX syntax
  * (checked once the engine's pivot family has loaded), and
@@ -64,6 +101,8 @@ export interface DataModel {
   relationships: TableRelationship[];
   /** Saved model formulas; absent means none. */
   measures?: Measure[];
+  /** Calculated columns, in their tables' column order; absent means none. */
+  calculatedColumns?: CalculatedColumn[];
   /**
    * The tables marked as date tables, each with its date column, as Excel's
    * Mark as Date Table: a filter on that column, such as the dates a
@@ -72,6 +111,8 @@ export interface DataModel {
    * without a mark, as in Excel.
    */
   dateTables?: TableColumnRef[];
+  /** Hierarchies of model tables; absent means none. */
+  hierarchies?: ModelHierarchy[];
 }
 
 /**

@@ -24,12 +24,10 @@ export type CapabilityOwnerId =
   | "host-rows"
   | "spreadsheet"
   | "analysis"
-  | "sort"
   | "formula-assist"
   | "queries"
   | "data-model"
   | "version-history"
-  | "functions"
   | "recalculation"
   | "dashboards";
 
@@ -55,6 +53,11 @@ export interface CapabilityOwner {
   /** One-line bounded responsibility; owners must not duplicate each other. */
   responsibility: string;
   kind: "framework" | "capability";
+  /**
+   * The page's tabs, when it holds several showcases: each `id` is the
+   * address fragment that opens the tab (`/showcases/data-tools/#sort`).
+   */
+  tabs?: readonly { id: string; label: string }[];
 }
 
 export interface CapabilitySecondary {
@@ -150,12 +153,16 @@ export const CAPABILITY_OWNERS: readonly CapabilityOwner[] = [
   },
   {
     id: "formulas",
-    label: "Formula analysis",
+    label: "Formulas",
     href: "/showcases/formulas/",
     routeFile: "docs/src/routes/showcases.formulas.tsx",
     responsibility:
-      "Full formula engine: GROUPBY and PIVOTBY grouping, dynamic arrays, statistics, regression, LAMBDA helpers, regex, and spill references over a live ledger.",
+      "Full formula engine: GROUPBY and PIVOTBY grouping, dynamic arrays, statistics, regression, LAMBDA helpers, regex, and spill references over a live ledger. Excel function families: engineering, financial, statistics, information, math and text, LOOKUP and TRIMRANGE, GETPIVOTDATA, regex, and references to other workbooks, with Edit Links and PivotTable Fields.",
     kind: "capability",
+    tabs: [
+      { id: "analysis", label: "Analysis formulas" },
+      { id: "functions", label: "Function families" },
+    ],
   },
   {
     id: "performance",
@@ -190,8 +197,12 @@ export const CAPABILITY_OWNERS: readonly CapabilityOwner[] = [
     href: "/showcases/data-tools/",
     routeFile: "docs/src/routes/showcases.data-tools.tsx",
     responsibility:
-      "Dispatch operations: multi-key sort, composed column filters, validation, protected ranges, row groups and visibility with live Grid receipts.",
+      "Dispatch operations: multi-key sort, composed column filters, validation, protected ranges, row groups and visibility with live Grid receipts. Excel's in-place sort of a range by several keys, the Sort dialog, and the view-only sort, with formulas that read the sorted cells.",
     kind: "capability",
+    tabs: [
+      { id: "filter", label: "Filter and guard" },
+      { id: "sort", label: "Sort" },
+    ],
   },
   {
     id: "spreadsheet",
@@ -221,15 +232,6 @@ export const CAPABILITY_OWNERS: readonly CapabilityOwner[] = [
     kind: "capability",
   },
   {
-    id: "sort",
-    label: "Sort in place",
-    href: "/showcases/sort/",
-    routeFile: "docs/src/routes/showcases.sort.tsx",
-    responsibility:
-      "Excel's in-place sort of a range by several keys, the Sort dialog, and the view-only sort, with formulas that read the sorted cells.",
-    kind: "capability",
-  },
-  {
     id: "queries",
     label: "Saved queries",
     href: "/showcases/queries/",
@@ -254,15 +256,6 @@ export const CAPABILITY_OWNERS: readonly CapabilityOwner[] = [
     routeFile: "docs/src/routes/showcases.version-history.tsx",
     responsibility:
       "History archives journaled by the document authority: named versions, authors, compare with the current document, restore of a range or a sheet, and the Version History panel.",
-    kind: "capability",
-  },
-  {
-    id: "functions",
-    label: "Excel functions",
-    href: "/showcases/functions/",
-    routeFile: "docs/src/routes/showcases.functions.tsx",
-    responsibility:
-      "Excel function families: engineering, financial, statistics, information, math and text, LOOKUP and TRIMRANGE, GETPIVOTDATA, regex, and references to other workbooks, with Edit Links and PivotTable Fields.",
     kind: "capability",
   },
   {
@@ -629,7 +622,7 @@ export const CAPABILITY_INVENTORY: readonly Capability[] = [
     id: "data.sort-in-place",
     title: "Sort in place",
     area: "modeling",
-    primary: "sort",
+    primary: "data-tools",
     interaction:
       "Sort 40 orders in place by one or two keys, then sort the view only; formulas that read row 1 follow the in-place sort and keep their value under the view sort.",
     scope: "browser",
@@ -712,13 +705,7 @@ export const CAPABILITY_INVENTORY: readonly Capability[] = [
     id: "formulas.excel-function-families",
     title: "Excel function families",
     area: "modeling",
-    primary: "functions",
-    secondary: [
-      {
-        owner: "formulas",
-        reason: "Formula analysis keeps grouping, dynamic arrays and LAMBDA over a ledger.",
-      },
-    ],
+    primary: "formulas",
     interaction:
       "Pick a function family, change its first input, and read each live result; on the Links sheet, change a value in the linked workbook and update the links.",
     scope: "browser",

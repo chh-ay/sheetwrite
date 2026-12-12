@@ -224,14 +224,30 @@
 /* In this multi-select list aria-selected is the check, which the check box
    shows, so a checked row looks like any other: hovered or active, or bare.
    The active row shows only while the list has the focus. */
-.sheetwrite-autofilter-list > .sheetwrite-row[aria-selected="true"],
-.sheetwrite-autofilter-list:not(:focus) > .sheetwrite-row[data-active]:not(:hover) {
+.sheetwrite-autofilter-list > .sheetwrite-row[aria-selected="true"] {
   background-color: transparent;
 }
 
-.sheetwrite-autofilter-list > .sheetwrite-row[aria-selected="true"]:hover,
+@media (hover: hover) {
+  .sheetwrite-autofilter-list:not(:focus) > .sheetwrite-row[data-active]:not(:hover) {
+    background-color: transparent;
+  }
+}
+
+@media (hover: none) {
+  .sheetwrite-autofilter-list:not(:focus) > .sheetwrite-row[data-active] {
+    background-color: transparent;
+  }
+}
+
 .sheetwrite-autofilter-list:focus > .sheetwrite-row[aria-selected="true"][data-active] {
   background-color: var(--sheetwrite-color-fill-hover);
+}
+
+@media (hover: hover) {
+  .sheetwrite-autofilter-list > .sheetwrite-row[aria-selected="true"]:hover {
+    background-color: var(--sheetwrite-color-fill-hover);
+  }
 }
 
 @media (forced-colors: active) {

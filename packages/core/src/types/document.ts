@@ -14,7 +14,14 @@ import type {
 import type { ChartDefinition } from "./chart.js";
 import type { CellAddress, MergeRange, Range, SheetId } from "./coordinates.js";
 import type { Dashboard, DashboardItem, SheetKind } from "./dashboard.js";
-import type { DataModel, Measure, TableColumnRef, TableRelationship } from "./data-model.js";
+import type {
+  CalculatedColumn,
+  ModelHierarchy,
+  DataModel,
+  Measure,
+  TableColumnRef,
+  TableRelationship,
+} from "./data-model.js";
 import type { ExternalLink } from "./external-link.js";
 import type { PivotDefinition } from "./pivot.js";
 import type { SavedQuery } from "./query.js";
@@ -962,6 +969,14 @@ export type DocumentOp =
   | { op: "setDateTable"; dateTable: TableColumnRef }
   /** Remove the date table mark of `table`. */
   | { op: "removeDateTable"; table: string }
+  /** Insert or replace a calculated column of the data model by its stable identity. */
+  | { op: "setCalculatedColumn"; column: CalculatedColumn }
+  /** Remove a calculated column of the data model. */
+  | { op: "removeCalculatedColumn"; id: string }
+  /** Insert or replace a hierarchy of a model table by its stable identity. */
+  | { op: "setHierarchy"; hierarchy: ModelHierarchy }
+  /** Remove a hierarchy of a model table. */
+  | { op: "removeHierarchy"; id: string }
   /** Insert or replace the saved query with `query.id`. */
   | { op: "setQuery"; query: SavedQuery }
   /** Remove a saved query; its output table and values stay. */
