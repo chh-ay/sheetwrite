@@ -191,7 +191,7 @@ fn scan_attribute(
     let name = &unread[start..name_end];
     let repeated = spans
         .iter()
-        .any(|span| &unread[span.name_start..span.name_end] == name);
+        .any(|span| same_name(&unread[span.name_start..span.name_end], name));
     if repeated {
         return Err(XmlFault::Syntax.into());
     }
@@ -215,6 +215,13 @@ fn scan_attribute(
         has_reference: marked,
     });
     Ok(Some(value_end + 1))
+}
+
+/// Whether two names are the same, compared byte by byte: a name is a few
+/// bytes, fewer than a call to compare memory costs.
+#[inline]
+pub(super) fn same_name(one: &[u8], other: &[u8]) -> bool {
+    one.len() == other.len() && one.iter().zip(other).all(|(left, right)| left == right)
 }
 
 /// A byte that fits nowhere in a tag: a fault, unless it may be the first

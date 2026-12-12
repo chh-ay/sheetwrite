@@ -15,7 +15,8 @@ use crate::error::{Error, ErrorKind, Limit, Result, XmlFault};
 use crate::io::Input;
 use crate::limits::Limits;
 use crate::xml::tag::{
-    holds_declaration, is_space, scan_tag, space_length, AttributeSpan, Attributes, TagLimits,
+    holds_declaration, is_space, same_name, scan_tag, space_length, AttributeSpan, Attributes,
+    TagLimits,
 };
 use crate::xml::text::{resolved_length, REFERENCE_BYTES_MAX};
 
@@ -418,7 +419,7 @@ impl<I: Input> XmlReader<I> {
         let written = &unread[2..tag_end];
         let name = written[space_length(written)..].trim_ascii_end();
         let open_start = self.open_name_start().ok_or(XmlFault::Mismatch)?;
-        if name != &self.open_names[open_start..] {
+        if !same_name(name, &self.open_names[open_start..]) {
             return Err(XmlFault::Mismatch.into());
         }
         self.close_element();

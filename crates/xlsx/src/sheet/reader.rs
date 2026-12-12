@@ -605,13 +605,20 @@ fn xml_true(value: &[u8]) -> bool {
 
 /// An attribute's value with its references resolved; most values hold none
 /// and are returned as they are. The tokenizer already checked the references.
-#[inline]
+#[inline(always)]
 fn resolved<'a>(attribute: Attribute<'a>, scratch: &'a mut String) -> Result<&'a [u8]> {
-    if !attribute.has_reference {
-        return Ok(attribute.value);
+    if attribute.has_reference {
+        resolved_references(attribute.value, scratch)
+    } else {
+        Ok(attribute.value)
     }
+}
+
+#[cold]
+#[inline(never)]
+fn resolved_references<'a>(value: &[u8], scratch: &'a mut String) -> Result<&'a [u8]> {
     scratch.clear();
-    decode_text(attribute.value, scratch)?;
+    decode_text(value, scratch)?;
     Ok(scratch.as_bytes())
 }
 
