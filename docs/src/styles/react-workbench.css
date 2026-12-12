@@ -411,16 +411,6 @@
   }
 }
 
-/* The native sheet tabs need a clear selected state, not a low-contrast pill. */
-.sw-rwb .sheetwrite-tab {
-  color: var(--sw-fg);
-}
-
-.sw-rwb .sheetwrite-tab-active {
-  background: color-mix(in srgb, var(--sw-accent) 13%, var(--sw-surface-1));
-  color: var(--sw-accent-strong);
-}
-
 /* Secondary tools stay in document flow, without covering the editable grid. */
 .sw-rwb-tools {
   position: relative;

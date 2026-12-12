@@ -81,6 +81,11 @@
     "requires": ["pivot", "lambda"],
     "bit": 13
   },
+  "forecast": {
+    "paths": ["eval::analysis::forecast_ets::"],
+    "requires": ["stats"],
+    "bit": 14
+  },
   "xlsx": {
     "paths": ["formula_xlsx::"],
     "entries": ["^convertXlsxFormulas", "^exportXlsxFormulas", "^xlsxArrayFormulas"],
