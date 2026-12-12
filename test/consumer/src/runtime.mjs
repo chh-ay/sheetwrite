@@ -72,12 +72,25 @@ await Core.initSheetwrite({
   addons: [Xlsx.xlsxAddon(), Charts.chartsAddon(), FormulaAssist.formulaAssistAddon()],
 });
 
-// styles.css imports the parts; each must be an export of the packed package.
+// styles.css is one flat file (a shadow root adopts it as a CSS module) that holds every
+// part's rules; each part is also packed on its own.
 const cssUrl = import.meta.resolve("@sheetwrite/core/styles.css");
 const css = await readFile(fileURLToPath(cssUrl), "utf8");
-const parts = [...css.matchAll(/@import "\.\/styles\/([a-z-]+)\.css";/g)].map((match) => match[1]);
+if (css.includes("@import")) {
+  throw new Error("The packed core stylesheet must hold its parts, not @import them");
+}
+const parts = [
+  ...new Set([...css.matchAll(/--sheetwrite-([a-z-]+)-ready:/g)].map((match) => match[1])),
+];
 if (!parts.includes("grid")) {
-  throw new Error("The packed core stylesheet does not import styles/grid.css");
+  throw new Error("The packed core stylesheet is missing the grid's rules");
+}
+for (const [, path] of css.matchAll(/url\("(\.[^"]+)"\)/g)) {
+  await readFile(new URL(path, cssUrl)).catch((error) => {
+    throw new Error(`The packed core stylesheet links ${path}, which is not packed`, {
+      cause: error,
+    });
+  });
 }
 for (const part of parts) {
   const partUrl = import.meta.resolve(`@sheetwrite/core/styles/${part}.css`);
