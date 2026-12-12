@@ -288,10 +288,22 @@ async function resolve_entries(
 /**
  * Compiler options the manifest has always been rendered with. TypeScript 7
  * only analyzes configured projects, so each entry point is served through a
- * single-root project file carrying exactly these options.
+ * single-root project file carrying exactly these options. `lib` is the
+ * target's own library plus the one that declares `Symbol.dispose` and
+ * `Symbol.asyncDispose`: without them a member with such a key has no name
+ * the checker can resolve, and the manifest would leave it out.
  */
 const ENTRY_COMPILER_OPTIONS = {
   allowJs: false,
+  lib: [
+    "es2022",
+    "dom",
+    "dom.iterable",
+    "dom.asynciterable",
+    "webworker.importscripts",
+    "scripthost",
+    "esnext.disposable",
+  ],
   module: "esnext",
   moduleResolution: "bundler",
   noEmit: true,

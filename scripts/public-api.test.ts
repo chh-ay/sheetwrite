@@ -142,6 +142,8 @@ describe("re-export documentation", () => {
       "   * @see https://example.com/run",
       "   */",
       "  run(): void;",
+      "  /** Stop the service. */",
+      "  [Symbol.dispose](): void;",
       "}",
     ].join("\n");
     const { manifest } = await analyzePublicApi(
@@ -163,6 +165,12 @@ describe("re-export documentation", () => {
     expect(service?.memberDocs).toContainEqual({
       name: "constructor",
       documentation: "Make a service for `name`.",
+    });
+    // A symbol-keyed member keeps the name its declaration writes.
+    expect(service?.signature).toContain("[Symbol.dispose]: () => void");
+    expect(service?.memberDocs).toContainEqual({
+      name: "[Symbol.dispose]",
+      documentation: "Stop the service.",
     });
   });
 
