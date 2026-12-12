@@ -284,13 +284,26 @@ impl<'a> Parser<'a, '_> {
     }
 
     /// A range and the ranges it intersects with. Intersection binds
-    /// tighter than every operator except `:`.
+    /// tighter than every operator except `:`. Almost every operand is one
+    /// primary, which one look at the token after it tells.
     fn reference_at(&mut self, depth: usize) -> Result<Ast, String> {
-        let value = self.range_at(depth)?;
-        if matches!(self.peek(), Some(Tok::Intersect)) {
-            return self.intersection_at(value, depth);
+        let value = self.primary_at(depth)?;
+        match self.peek() {
+            Some(Tok::Colon) => self.chained_reference_at(value, depth),
+            Some(Tok::Intersect) => self.intersection_at(value, depth),
+            _ => Ok(value),
         }
-        Ok(value)
+    }
+
+    /// The range operator after `first`, and the ranges the result
+    /// intersects with.
+    #[cold]
+    fn chained_reference_at(&mut self, first: Ast, depth: usize) -> Result<Ast, String> {
+        let range = self.range_chain_at(first, depth)?;
+        if matches!(self.peek(), Some(Tok::Intersect)) {
+            return self.intersection_at(range, depth);
+        }
+        Ok(range)
     }
 
     /// A primary and the references that `:` joins to it, as in `A1:A2:A3`
@@ -353,26 +366,26 @@ impl<'a> Parser<'a, '_> {
 
     /// A number, or the first row of a whole-row range such as `1:3`.
     fn number_or_rows_at(&mut self, number: f64) -> Result<Ast, String> {
-        let range = self.written_range_at(|| AreaEnd::of(&Tok::Num(number)))?;
-        Ok(range.unwrap_or(Ast::Num(number)))
+        if matches!(self.peek(), Some(Tok::Colon | Tok::TrimColon(_))) {
+            let rows = self.written_range_at(AreaEnd::of(&Tok::Num(number)))?;
+            return Ok(rows.unwrap_or(Ast::Num(number)));
+        }
+        Ok(Ast::Num(number))
     }
 
-    /// The written range that starts with the end `first_end` gives, when the
+    /// The written range that starts with the end `first_end`, when the
     /// operator after it ends one: `:` before a cell, column or row that
     /// forms a range with it and that no `(`, `!` or `[` makes a call, a
     /// sheet or a table, as in `A1:B2`, `A:C` and `1:3`; or a trim operator,
     /// whose end must be one (`A1.:.B9`). `None` leaves `:` to the range
-    /// operator. `first_end` is read only when an operator follows.
-    fn written_range_at(
-        &mut self,
-        first_end: impl FnOnce() -> Option<AreaEnd>,
-    ) -> Result<Option<Ast>, String> {
+    /// operator.
+    fn written_range_at(&mut self, first_end: Option<AreaEnd>) -> Result<Option<Ast>, String> {
         let edges = match self.peek() {
             Some(Tok::Colon) => None,
             Some(Tok::TrimColon(edges)) => Some(*edges),
             _ => return Ok(None),
         };
-        let Some(start) = first_end() else {
+        let Some(start) = first_end else {
             return Ok(None);
         };
         let written = if edges.is_some() {
@@ -620,8 +633,10 @@ impl<'a> Parser<'a, '_> {
             return Ok(Ast::Bool(false));
         }
 
-        if let Some(range) = self.written_range_at(|| AreaEnd::of_name(name.as_ref()))? {
-            return Ok(range);
+        if matches!(self.peek(), Some(Tok::Colon | Tok::TrimColon(_))) {
+            if let Some(range) = self.written_range_at(AreaEnd::of_name(name.as_ref()))? {
+                return Ok(range);
+            }
         }
         if let Some(CellRef { row, column, flags }) = parse_a1(name.as_ref()) {
             Ok(self.spill_suffix(Ast::Cell(row, column, flags)))

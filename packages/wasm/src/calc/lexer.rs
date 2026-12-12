@@ -137,11 +137,12 @@ fn number_token(source: &str, index: &mut usize) -> Result<f64, String> {
     let start = *index;
     let mut saw_decimal = false;
     while let Some(&byte) = bytes.get(*index) {
-        if byte == b'.' && bytes.get(*index + 1) == Some(&b':') {
-            // `1.:3`: the dot starts the trim operator of a row range.
-            break;
-        }
-        if byte == b'.' && !saw_decimal {
+        if byte == b'.' {
+            // A second dot ends the number, and so does the dot that starts
+            // the trim operator of a row range (`1.:3`).
+            if saw_decimal || bytes.get(*index + 1) == Some(&b':') {
+                break;
+            }
             saw_decimal = true;
         } else if !byte.is_ascii_digit() {
             break;
