@@ -172,11 +172,7 @@ impl PagedStorage {
         let existing = self.clean_index(column, page);
         if !loaded {
             if existing.is_some() {
-                let id = self.page_id(column, page);
-                if self.records[id as usize].is_evictable() {
-                    self.lru_unlink(id);
-                }
-                self.drop_clean(id);
+                self.drop_moved_page(column, page);
             }
             return;
         }
@@ -193,6 +189,15 @@ impl PagedStorage {
             allocated as usize
         });
         self.clean[clean].copy_rows(source, 0, 0, self.chunk_rows);
+    }
+
+    /// Drops the clean page of (`column`, `page`), which a move left empty.
+    fn drop_moved_page(&mut self, column: usize, page: usize) {
+        let id = self.page_id(column, page);
+        if self.records[id as usize].is_evictable() {
+            self.lru_unlink(id);
+        }
+        self.drop_clean(id);
     }
 
     /// Keep slot ids and their revision-list positions; only the block index
@@ -259,22 +264,31 @@ impl PagedStorage {
             let clean = self
                 .clean_index(column, page)
                 .map(|index| &self.clean[index]);
-            for done in (0..length).step_by(BITS_PER_WORD) {
+            let page_loaded = (0..length).step_by(BITS_PER_WORD).all(|done| {
                 let take = (length - done).min(BITS_PER_WORD);
                 let loaded =
                     clean.map_or(0, |source| read_bits(&source.loaded, offset + done, take));
-                let mut missing = !loaded & mask(take);
-                while missing != 0 {
-                    if !self.is_dirty(row + done + missing.trailing_zeros() as usize, column) {
-                        return false;
-                    }
-                    missing &= missing - 1;
-                }
+                self.rows_dirty(column, row + done, !loaded & mask(take))
+            });
+            if !page_loaded {
+                return false;
             }
             let Some(next) = row.checked_add(length) else {
                 break;
             };
             row = next;
+        }
+        true
+    }
+
+    /// Whether every row of `column` that bit `i` of `missing` marks, row
+    /// `first_row + i`, holds a dirty edit.
+    fn rows_dirty(&self, column: usize, first_row: usize, mut missing: u64) -> bool {
+        while missing != 0 {
+            if !self.is_dirty(first_row + missing.trailing_zeros() as usize, column) {
+                return false;
+            }
+            missing &= missing - 1;
         }
         true
     }

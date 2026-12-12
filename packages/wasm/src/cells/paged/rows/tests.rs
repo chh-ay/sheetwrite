@@ -119,43 +119,49 @@ fn row_and_column_edits_keep_loaded_cells_styles_and_revision_ownership() {
     let mut seed = 0x9E37_79B9;
     for chunk in [1, 4, 64, 128, 4096] {
         for _ in 0..80 {
-            let rows = 129 + next(&mut seed, 200);
-            let mut columns = vec![vec![None; rows]; 3];
-            let mut storage = PagedStorage::new(chunk, 0, rows * columns.len()).unwrap();
-            for (column, cells) in columns.iter_mut().enumerate() {
-                for (row, expected) in cells.iter_mut().enumerate() {
-                    if next(&mut seed, 3) == 0 {
-                        continue;
-                    }
-                    let revision = (next(&mut seed, 3) == 0).then(|| 1 + next(&mut seed, 3) as u64);
-                    let cell = ModelCell {
-                        payload: next(&mut seed, 1000) as u64,
-                        style: next(&mut seed, 4) as u32,
-                        revision,
-                    };
-                    let source = SourceCell::new(KIND_NUMBER, cell.payload, cell.style);
-                    assert!(storage.write(row, column, source, revision));
-                    *expected = Some(cell);
-                }
+            edit_random_sheet(&mut seed, chunk);
+        }
+    }
+}
+
+/// Random cells, row and column edits and acknowledgements on one sheet of
+/// `chunk`-row pages, checked against the model after each step.
+fn edit_random_sheet(seed: &mut u32, chunk: usize) {
+    let rows = 129 + next(seed, 200);
+    let mut columns = vec![vec![None; rows]; 3];
+    let mut storage = PagedStorage::new(chunk, 0, rows * columns.len()).unwrap();
+    for (column, cells) in columns.iter_mut().enumerate() {
+        for (row, expected) in cells.iter_mut().enumerate() {
+            if next(seed, 3) == 0 {
+                continue;
             }
-            for _ in 0..8 {
-                if next(&mut seed, 3) == 0 {
-                    edit_columns(&mut storage, &mut columns, &mut seed);
-                } else {
-                    edit_rows(&mut storage, &mut columns, &mut seed, chunk);
-                }
-                check(&storage, &columns);
-            }
-            for revision in 1..=3 {
-                storage.acknowledge_revision(revision);
-                for cell in columns.iter_mut().flatten().flatten() {
-                    if cell.revision == Some(revision) {
-                        cell.revision = None;
-                    }
-                }
-                check(&storage, &columns);
+            let revision = (next(seed, 3) == 0).then(|| 1 + next(seed, 3) as u64);
+            let cell = ModelCell {
+                payload: next(seed, 1000) as u64,
+                style: next(seed, 4) as u32,
+                revision,
+            };
+            let source = SourceCell::new(KIND_NUMBER, cell.payload, cell.style);
+            assert!(storage.write(row, column, source, revision));
+            *expected = Some(cell);
+        }
+    }
+    for _ in 0..8 {
+        if next(seed, 3) == 0 {
+            edit_columns(&mut storage, &mut columns, seed);
+        } else {
+            edit_rows(&mut storage, &mut columns, seed, chunk);
+        }
+        check(&storage, &columns);
+    }
+    for revision in 1..=3 {
+        storage.acknowledge_revision(revision);
+        for cell in columns.iter_mut().flatten().flatten() {
+            if cell.revision == Some(revision) {
+                cell.revision = None;
             }
         }
+        check(&storage, &columns);
     }
 }
 
