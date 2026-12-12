@@ -62,6 +62,29 @@
   color: var(--sw-fg-strong);
 }
 
+/* Phones: four labels do not fit one row at one line each, so each tab keeps
+   its label's width and the row scrolls sideways. StoryReel.tsx brings the
+   selected tab into view; site-shell.css fades an edge that hides tabs. The
+   sliding indicator is a share of the row's width, so it stays with the grid. */
+@media (max-width: 40rem) {
+  .sw-reel__tabs {
+    display: flex;
+    overflow-x: auto;
+    scroll-behavior: smooth;
+    scrollbar-width: none;
+  }
+
+  .sw-reel__tabs::-webkit-scrollbar,
+  .sw-reel__tabs::before {
+    display: none;
+  }
+
+  .sw-reel__tabs button {
+    flex: 1 0 auto;
+    white-space: nowrap;
+  }
+}
+
 /* The progress bar is the reel's timer: its end selects the next story. */
 .sw-reel__timer {
   position: absolute;
