@@ -92,6 +92,10 @@ pub enum FormatFault {
 }
 
 /// The limit a file or a write exceeded; each names a field of [`crate::Limits`].
+///
+/// A streaming reader stops at the first unit past a limit. The count a host
+/// reports with one of these is therefore "at least the limit plus one",
+/// never the file's total, which the reader did not read.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Limit {
     /// `archive_entries_max`.

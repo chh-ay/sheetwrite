@@ -228,6 +228,49 @@ fn rows_and_the_dimension_are_reported() {
     assert_eq!(rows, [styled, Row::plain(8)]);
 }
 
+/// The declared range is only a hint: a sheet without one, and a sheet whose
+/// range is smaller than its cells, both report every cell, so a store that
+/// sized itself from the hint must grow instead of dropping cells.
+#[test]
+fn a_missing_or_too_small_dimension_loses_no_cell() {
+    let rows_xml = concat!(
+        r#"<row r="1"><c r="A1"><v>1</v></c></row>"#,
+        r#"<row r="40"><c r="Z40"><v>2</v></c></row>"#,
+    );
+    let last = CellAddress {
+        row: 39,
+        column: 25,
+    };
+    for (declared, expected) in [
+        ("", None),
+        (
+            r#"<dimension ref="A1"/>"#,
+            Some(CellRange {
+                first: CellAddress { row: 0, column: 0 },
+                last: CellAddress { row: 0, column: 0 },
+            }),
+        ),
+    ] {
+        let xml = format!(
+            "<worksheet xmlns=\"{MAIN}\">{declared}<sheetData>{rows_xml}</sheetData></worksheet>"
+        );
+        let mut hint = None;
+        let mut addresses = Vec::new();
+        read(&xml, usize::MAX, |event| match event {
+            SheetEvent::Dimension(range) => hint = Some(range),
+            SheetEvent::Row(_) => {}
+            SheetEvent::Cell(cell) => addresses.push(cell.address),
+        })
+        .unwrap();
+        assert_eq!(hint, expected, "{xml}");
+        assert_eq!(
+            addresses,
+            [CellAddress { row: 0, column: 0 }, last],
+            "{xml}"
+        );
+    }
+}
+
 /// Rich text and phonetic guides are read as plain text and reported as
 /// problems at their cell; a plain sheet reports none.
 #[test]

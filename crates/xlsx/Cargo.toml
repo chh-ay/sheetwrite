@@ -17,8 +17,10 @@ name = "sheetwrite_xlsx"
 # crate, which this crate's own container code replaces.
 miniz_oxide = { version = "0.8", default-features = false, features = ["with-alloc"] }
 
-# Speed first, as in the engine: at `"s"` the worksheet scanner loses more
-# time than the module saves in bytes.
+# The profile of the crate's own tests, example and benchmarks; a module that
+# links the crate sets its own. Measured as a WebAssembly module on a
+# million-cell workbook: `"s"` saves 5 KB Brotli of 80, reads at the same
+# speed and writes 4 % slower.
 [profile.release]
 opt-level = 3
 lto = "fat"
