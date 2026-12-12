@@ -6,7 +6,8 @@ import { expect, test } from "./fixtures.js";
 // Every control of a dialog or side panel stays inside its parent's box, at a
 // phone's width with a touch screen's larger targets and at a desktop's width.
 // A parent sized for the fine pointer's target lets a coarse-pointer control
-// spill out of it, as the Sort dialog's selected level once did.
+// spill out of it, as the Sort dialog's selected level once did. A panel's
+// section heading starts where what it heads starts.
 
 declare global {
   interface Window {
@@ -191,7 +192,37 @@ async function spreadsheet_problems(page: Page): Promise<string[]> {
   for (const problem of await overflowing_controls(page, OPEN_PANEL)) {
     problems.push(`Name Manager: ${problem}`);
   }
+  for (const problem of await indented_headings(page, OPEN_PANEL)) {
+    problems.push(`Name Manager: ${problem}`);
+  }
   return problems;
+}
+
+/**
+ * The section headings under `surface` whose text does not start at the left
+ * edge of what follows them, as a panel's fields and lists do.
+ */
+async function indented_headings(page: Page, surface: string): Promise<string[]> {
+  return page.evaluate(
+    ({ selector, slack }) => {
+      const found: string[] = [];
+      for (const heading of document.querySelectorAll(`${selector} .sheetwrite-panel-heading`)) {
+        const next = heading.nextElementSibling;
+        if (next === null || heading.getBoundingClientRect().width === 0) continue;
+        const text = document.createRange();
+        text.selectNodeContents(heading);
+        const start = text.getBoundingClientRect().left;
+        const edge = next.getBoundingClientRect().left;
+        if (Math.abs(start - edge) > slack) {
+          found.push(
+            `heading "${heading.textContent?.trim()}" starts ${(start - edge).toFixed(1)} px from what it heads`,
+          );
+        }
+      }
+      return found;
+    },
+    { selector: surface, slack: 1 },
+  );
 }
 
 async function pivot_problems(page: Page): Promise<string[]> {
@@ -210,9 +241,10 @@ async function pivot_problems(page: Page): Promise<string[]> {
   });
   const panel = page.locator(OPEN_PANEL);
   await expect(panel).toBeVisible();
-  const problems = (await overflowing_controls(page, OPEN_PANEL)).map(
-    (problem) => `PivotTable Fields: ${problem}`,
-  );
+  const problems = [
+    ...(await overflowing_controls(page, OPEN_PANEL)),
+    ...(await indented_headings(page, OPEN_PANEL)),
+  ].map((problem) => `PivotTable Fields: ${problem}`);
   const open_entry = async (area: string, settings: string): Promise<void> => {
     await panel
       .getByRole("button", { name: new RegExp(` in ${area} actions$`) })
