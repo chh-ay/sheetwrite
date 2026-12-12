@@ -311,9 +311,10 @@ describe("XLSX pivot tables", () => {
       await toXlsxWorkbook(authored([pivot_on({ columns: [1], ...totals })])),
       TABLE_ONE,
     );
-    expect(written.match(/\w+GrandTotals="0"/gu) ?? []).toEqual(
-      attributes.split(" ").filter(Boolean),
+    const written_attributes = [...written.matchAll(/\w+GrandTotals="0"/gu)].map(
+      (match) => match[0],
     );
+    expect(written_attributes).toEqual(attributes.split(" ").filter(Boolean));
   });
 
   it("keeps pivots that OOXML cannot express in Sheetwrite metadata, with a warning", async () => {
