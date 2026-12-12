@@ -321,10 +321,12 @@ const field_list: RibbonButtonSpec = {
   ...pivot_button(
     "pivotFieldList",
     "Field List",
-    (grid) => {
-      const shown = !field_list_shown(grid);
-      requestPanel(grid, (controller) => controller.setPivotFieldListShown(grid, shown));
-    },
+    (grid) =>
+      // The panel chunk knows whether the list shows; before it loads, the
+      // pressed state's default would turn a phone's first press into Hide.
+      requestPanel(grid, (controller) =>
+        controller.setPivotFieldListShown(grid, !controller.pivotFieldListShown(grid)),
+      ),
     { large: true, availability: "view" },
   ),
   pressed: field_list_shown,

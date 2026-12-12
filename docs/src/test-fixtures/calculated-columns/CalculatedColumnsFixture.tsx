@@ -1,4 +1,5 @@
 import { errorText } from "@docs/lib/errors.js";
+import { siteGridTheme } from "@docs/showcases/site-grid-theme.js";
 import {
   type ColumnarData,
   createGrid,
@@ -6,11 +7,12 @@ import {
   initSheetwrite,
   type Workbook,
 } from "@sheetwrite/core";
+import { pivotsAddon } from "@sheetwrite/core/pivots";
 import { createSignal, onCleanup, onMount } from "solid-js";
 
 import "@sheetwrite/core/styles.css";
 
-const GRID_STYLE = { width: "600px", height: "320px" } as const;
+const GRID_STYLE = { width: "100%", height: "720px" } as const;
 /** A model cell shows this while the DAX family loads. */
 const LOADING_VALUE = "#GETTING_DATA";
 
@@ -167,10 +169,17 @@ export function CalculatedColumnsFixture() {
       grid?.destroy();
     });
 
-    void initSheetwrite().then(
+    void initSheetwrite({ addons: [pivotsAddon()] }).then(
       () => {
         if (is_disposed) return;
-        const mounted = createGrid(element, { workbook, data: data_columns() });
+        // The ribbon opens PivotTable Fields, which lists the calculated columns.
+        const mounted = createGrid(element, {
+          workbook,
+          data: data_columns(),
+          // The site's theme, light or dark, as the showcases mount a grid.
+          theme: siteGridTheme(),
+          config: { ribbon: true },
+        });
         grid = mounted;
         const report_cells = () => {
           const texts = [0, 1, 2, 3].map((row) =>
