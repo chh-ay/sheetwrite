@@ -139,12 +139,23 @@ fn use_relationship_matches_excel_data_model() {
     let status = store.pivot_status(output);
     assert_eq!(status[0], 0, "the pivot shows output");
     let (rows, header_rows) = (usize_from_u32(status[3]), usize_from_u32(status[5]));
+    // Excel's PivotTable lists weeks 1 and 2, the "(blank)" week of the
+    // order whose ship day the days table lacks, and the grand total.
     assert_eq!(
         rows - header_rows,
-        3,
-        "weeks 1 and 2 and the grand total, grouped by the active relationship"
+        4,
+        "weeks 1 and 2, the blank week and the grand total"
     );
-    for (offset, row) in (header_rows..rows).enumerate() {
+    assert_eq!(
+        settled(&store, output, header_rows + 2, 0),
+        Value::text("(blank)")
+    );
+    // The values for week 1, week 2 and the grand total; the blank week's
+    // were not queried from Excel.
+    for (offset, row) in [header_rows, header_rows + 1, header_rows + 3]
+        .into_iter()
+        .enumerate()
+    {
         let label = settled(&store, output, row, 0);
         if offset < 2 {
             assert_eq!(label, Value::Number(f64_from_usize(offset + 1)));

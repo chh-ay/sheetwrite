@@ -256,7 +256,7 @@ impl<'p, 'm> PivotCells<'p, 'm> {
             return false;
         }
         current.groups = cell.groups;
-        current.rows = cell.rows.into();
+        current.rows = base_rows(cell.rows, self.model.table(self.base).rows).into();
         current.constraining = self.constraining(self.depths_of(cell.groups));
         true
     }
@@ -350,9 +350,11 @@ impl<'p, 'm> PivotCells<'p, 'm> {
                 ancestors.push(self.cache.ancestor_rows(depths));
                 ancestors.len() - 1
             });
-        ancestors[entry]
-            .run(self.cache, groups)
-            .map_or_else(|| Rc::from([]), |run| ancestors[entry].rows(run).into())
+        let count = self.model.table(self.base).rows;
+        ancestors[entry].run(self.cache, groups).map_or_else(
+            || Rc::from([]),
+            |run| base_rows(ancestors[entry].rows(run), count).into(),
+        )
     }
 
     /// The rows of `table` that pass the report filters among `levels`,
@@ -429,6 +431,13 @@ impl<'p, 'm> PivotCells<'p, 'm> {
             })
             .collect()
     }
+}
+
+/// The rows of a cell that are base rows: the cache's rows after the base
+/// table's `count` data rows are item combinations (see `model_items`),
+/// which no table holds. `rows` ascend.
+fn base_rows(rows: &[u32], count: u32) -> &[u32] {
+    &rows[..rows.partition_point(|&row| row < count)]
 }
 
 impl CellFilter for PivotCells<'_, '_> {
@@ -554,24 +563,40 @@ impl CellFilter for PivotCells<'_, '_> {
     }
 }
 
+/// One measure value of a model pivot's output.
+#[derive(Debug)]
+pub(super) struct MeasureValue {
+    /// The row and column groups of its cell.
+    pub(super) groups: (u32, u32),
+    /// The value field it fills.
+    pub(super) slot: usize,
+    /// Its row-major offset in the layout it was evaluated for.
+    pub(super) offset: usize,
+    pub(super) value: Value,
+}
+
 impl CellStore {
-    /// Measure values of one model pivot's output as `(offset, value)`
-    /// cells. `fields` are the pivot's model fields. The cells show
-    /// `#GETTING_DATA` until the DAX family is resident; its arrival
-    /// recalculates the model pivots.
+    /// The measure values of one model pivot's output. `fields` are the
+    /// pivot's model fields. The cells show `#GETTING_DATA` until the DAX
+    /// family is resident; its arrival recalculates the model pivots.
     pub(super) fn pivot_measure_cells(
         &self,
         cache: &PivotCache,
         layout: &PivotLayout,
         base: &str,
         fields: &[ColumnRef],
-    ) -> Vec<(usize, Value)> {
+    ) -> Vec<MeasureValue> {
         if crate::families::is_resident(crate::families::Module::Dax) {
             return dax_measure_cells_family(self, cache, layout, base, fields);
         }
         let mut output = Vec::new();
         cache.visit_measure_cells(layout, &mut |cell: &MeasureCell<'_>| {
-            output.push((cell.offset, Value::Error(FormulaError::Loading)));
+            output.push(MeasureValue {
+                groups: cell.groups,
+                slot: cell.slot,
+                offset: cell.offset,
+                value: Value::Error(FormulaError::Loading),
+            });
         });
         output
     }
@@ -588,7 +613,7 @@ fn dax_measure_cells_family(
     layout: &PivotLayout,
     base: &str,
     fields: &[ColumnRef],
-) -> Vec<(usize, Value)> {
+) -> Vec<MeasureValue> {
     let relationships = store
         .relationships
         .as_deref()
@@ -611,7 +636,12 @@ fn dax_measure_cells_family(
             (Ok(filter), Some(active), Ok(measure)) => measure_cell(filter, active, cell, *measure),
             (Ok(_), None, Ok(_)) => Value::Error(FormulaError::Ref),
         };
-        output.push((cell.offset, value));
+        output.push(MeasureValue {
+            groups: cell.groups,
+            slot: cell.slot,
+            offset: cell.offset,
+            value,
+        });
     });
     output
 }

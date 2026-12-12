@@ -482,12 +482,20 @@ impl AxisWalk<'_> {
 }
 
 impl Axis {
-    /// Every group with rows in sibling order, by key in each level's
-    /// direction or by value (`order`), and the span of each group's
-    /// children. Excel lists the "(blank)" item last in either direction.
+    /// Every group with rows and not left out (`order.left_out`) in sibling
+    /// order, by key in each level's direction or by value (`order`), and
+    /// the span of each group's children. Excel lists the "(blank)" item
+    /// last in either direction.
     fn sorted_children(&self, order: &AxisOrder<'_>) -> (Vec<u32>, ChildSpans) {
         let mut children: Vec<u32> = (1..u32_from_usize(self.groups.len()))
             .filter(|&group| self.groups[usize_from_u32(group)].rows > 0)
+            .filter(|&group| {
+                !order
+                    .left_out
+                    .get(usize_from_u32(group))
+                    .copied()
+                    .unwrap_or(false)
+            })
             .collect();
         let is_blank = |label: &Value| match label {
             Value::Blank => true,
@@ -834,6 +842,18 @@ impl PivotCache {
     /// The output shape and order. Fails with `#NUM!` past
     /// [`MAX_PIVOT_OUTPUT_CELLS`].
     pub(crate) fn layout(&self) -> Result<PivotLayout, FormulaError> {
+        self.layout_leaving_out(&[], &[])
+    }
+
+    /// [`Self::layout`] without the groups flagged in `rows` and `columns`,
+    /// indexed by group id: a model pivot's items whose every measure is
+    /// BLANK, which Excel's pivot table does not list. Empty flags leave out
+    /// nothing. The flags are not kept, so a pivot costs no memory for them.
+    pub(crate) fn layout_leaving_out(
+        &self,
+        rows: &[bool],
+        columns: &[bool],
+    ) -> Result<PivotLayout, FormulaError> {
         let definition = &self.definition;
         let options = &definition.options;
         let Ok(values) = u16::try_from(self.outputs.len()) else {
@@ -847,8 +867,8 @@ impl PivotCache {
         let row_levels = axis_levels(definition.rows.len(), row_values, options.values_position);
         let (row_sort, col_sort) = (self.value_order(true), self.value_order(false));
         let orders = [
-            self.axis_order(true, &row_sort),
-            self.axis_order(false, &col_sort),
+            self.axis_order(true, &row_sort, rows),
+            self.axis_order(false, &col_sort, columns),
         ];
         let row_lines = self.walk_axis(true, &row_levels, row_values, &orders[0]);
 
@@ -914,9 +934,33 @@ impl PivotCache {
         })
     }
 
+    /// The number of groups on the row axis (`on_rows`) or the column axis,
+    /// the grand total included: group ids are below it.
+    pub(crate) const fn axis_groups(&self, on_rows: bool) -> usize {
+        self.axis(on_rows).groups.len()
+    }
+
+    /// The number of fields on the row axis (`on_rows`) or the column axis:
+    /// a leaf group is this deep.
+    pub(crate) const fn axis_width(&self, on_rows: bool) -> usize {
+        self.axis(on_rows).width
+    }
+
+    /// The parent of a group on the row axis (`on_rows`) or the column axis;
+    /// the grand total is its own parent.
+    pub(crate) fn group_parent(&self, on_rows: bool, group: u32) -> u32 {
+        self.axis(on_rows).groups[usize_from_u32(group)].parent
+    }
+
     /// The item order of the row axis (`on_rows`) or the column axis, with
-    /// `sort`, its levels sorted by value.
-    fn axis_order<'a>(&'a self, on_rows: bool, sort: &'a ValueOrder) -> AxisOrder<'a> {
+    /// `sort`, its levels sorted by value, leaving out the groups flagged in
+    /// `left_out`.
+    fn axis_order<'a>(
+        &'a self,
+        on_rows: bool,
+        sort: &'a ValueOrder,
+        left_out: &'a [bool],
+    ) -> AxisOrder<'a> {
         let definition = &self.definition;
         AxisOrder {
             descending: if on_rows {
@@ -931,6 +975,7 @@ impl PivotCache {
             },
             manual: &definition.options.item_orders,
             sort,
+            left_out,
         }
     }
 

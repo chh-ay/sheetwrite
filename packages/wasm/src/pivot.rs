@@ -1542,7 +1542,8 @@ impl Partial {
 }
 
 /// How an axis orders the items of each level: by key in each level's
-/// direction, or by value on the levels `sort` names.
+/// direction, or by value on the levels `sort` names; and which items it
+/// leaves out.
 struct AxisOrder<'a> {
     descending: &'a [bool],
     /// The axis's fields, outermost first, which `manual` names.
@@ -1550,6 +1551,9 @@ struct AxisOrder<'a> {
     /// Manual item orders; a level sorted by value ignores its own.
     manual: &'a [ItemOrder],
     sort: &'a ValueOrder,
+    /// Groups left out, flagged by group id: a model pivot's items whose
+    /// every measure is BLANK. Empty leaves out none.
+    left_out: &'a [bool],
 }
 
 impl AxisOrder<'_> {

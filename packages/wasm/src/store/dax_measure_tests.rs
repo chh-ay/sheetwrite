@@ -49,12 +49,14 @@ const CUSTOMERS: [(&str, &str); 4] = [
     ("c4", "West"),
 ];
 
-/// The pivot's rows: the orders of unmatched customers under a blank
-/// region, North, South and the grand total.
-const ROW_LABELS: usize = 4;
+/// The pivot's rows, as Excel's pivot table over its own model lists them:
+/// the orders of unmatched customers under a blank region, North, South,
+/// West, whose customer has no orders but where some measures are not
+/// blank, and the grand total.
+const ROW_LABELS: usize = 5;
 
 /// A measure and Excel's value in each pivot row: a blank region, North,
-/// South, then the grand total (`None` for BLANK).
+/// South, West, then the grand total (`None` for BLANK).
 struct ExcelMeasure {
     name: &'static str,
     formula: &'static str,
@@ -80,57 +82,63 @@ const MEASURES: [ExcelMeasure; 21] = [
     measure(
         "Units",
         "=SUM(Orders[Qty])",
-        [Some(5.0), Some(9.0), Some(1.0), Some(15.0)],
+        [Some(5.0), Some(9.0), Some(1.0), NONE, Some(15.0)],
     ),
     measure(
         "Revenue",
         "=SUMX(Orders, Orders[Qty]*Orders[Price])",
-        [Some(5.0), Some(63.0), Some(20.0), Some(88.0)],
+        [Some(5.0), Some(63.0), Some(20.0), NONE, Some(88.0)],
     ),
     measure(
         "Share",
         "=DIVIDE([Units], CALCULATE([Units], ALL(Customers[Region])))",
-        [Some(1.0 / 3.0), Some(0.6), Some(1.0 / 15.0), Some(1.0)],
+        [
+            Some(1.0 / 3.0),
+            Some(0.6),
+            Some(1.0 / 15.0),
+            NONE,
+            Some(1.0),
+        ],
     ),
     measure(
         "Mean Price",
         "=AVERAGEX(Orders, Orders[Price])",
-        [Some(1.0), Some(22.0 / 3.0), Some(20.0), Some(8.6)],
+        [Some(1.0), Some(22.0 / 3.0), Some(20.0), NONE, Some(8.6)],
     ),
     measure(
         "Least",
         "=MINX(Orders, Orders[Qty])",
-        [Some(5.0), Some(2.0), Some(1.0), Some(1.0)],
+        [Some(5.0), Some(2.0), Some(1.0), NONE, Some(1.0)],
     ),
     measure(
         "Most",
         "=MAXX(Orders, Orders[Qty])",
-        [Some(5.0), Some(4.0), Some(1.0), Some(5.0)],
+        [Some(5.0), Some(4.0), Some(1.0), NONE, Some(5.0)],
     ),
     measure(
         "Notes",
         "=COUNTX(Orders, Orders[Note])",
-        [NONE, Some(3.0), NONE, Some(3.0)],
+        [NONE, Some(3.0), NONE, NONE, Some(3.0)],
     ),
     measure(
         "Big",
         "=CALCULATE([Units], FILTER(Orders, Orders[Qty] > 2))",
-        [Some(5.0), Some(7.0), NONE, Some(12.0)],
+        [Some(5.0), Some(7.0), NONE, NONE, Some(12.0)],
     ),
     measure(
         "Customer Count",
         "=COUNTROWS(Customers)",
-        [NONE, Some(2.0), Some(1.0), Some(4.0)],
+        [NONE, Some(2.0), Some(1.0), Some(1.0), Some(4.0)],
     ),
     measure(
         "Buyers",
         "=DISTINCTCOUNT(Orders[Customer])",
-        [Some(1.0), Some(2.0), Some(1.0), Some(4.0)],
+        [Some(1.0), Some(2.0), Some(1.0), NONE, Some(4.0)],
     ),
     measure(
         "Weighted",
         "=SUMX(Orders, Orders[Qty] * IF(RELATED(Customers[Region]) = \"North\", 2, 1))",
-        [Some(5.0), Some(18.0), Some(1.0), Some(24.0)],
+        [Some(5.0), Some(18.0), Some(1.0), NONE, Some(24.0)],
     ),
     measure(
         "All But Note",
@@ -140,17 +148,17 @@ const MEASURES: [ExcelMeasure; 21] = [
     measure(
         "Regions",
         "=COUNTROWS(VALUES(Customers[Region]))",
-        [Some(1.0), Some(1.0), Some(1.0), Some(4.0)],
+        [Some(1.0), Some(1.0), Some(1.0), Some(1.0), Some(4.0)],
     ),
     measure(
         "Per Region",
         "=SUMX(VALUES(Customers[Region]), [Units])",
-        [Some(5.0), Some(9.0), Some(1.0), Some(15.0)],
+        [Some(5.0), Some(9.0), Some(1.0), NONE, Some(15.0)],
     ),
     measure(
         "Tiered",
         "=VAR q = [Units] RETURN IF(q > 4, q * 10, q)",
-        [Some(50.0), Some(90.0), Some(1.0), Some(150.0)],
+        [Some(50.0), Some(90.0), Some(1.0), NONE, Some(150.0)],
     ),
     measure(
         "Not North",
@@ -165,22 +173,28 @@ const MEASURES: [ExcelMeasure; 21] = [
     measure(
         "Capped",
         "=MIN([Units], 3)",
-        [Some(3.0), Some(3.0), Some(1.0), Some(3.0)],
+        [Some(3.0), Some(3.0), Some(1.0), NONE, Some(3.0)],
     ),
     measure(
         "Counted",
         "=COUNT(Orders[Note]) + COUNTA(Orders[Customer]) * 100 + COUNTBLANK(Orders[Note]) * 10000",
-        [Some(10100.0), Some(303.0), Some(10100.0), Some(20503.0)],
+        [
+            Some(10100.0),
+            Some(303.0),
+            Some(10100.0),
+            NONE,
+            Some(20503.0),
+        ],
     ),
     measure(
         "Spread",
         "=MAX(Orders[Qty]) - MIN(Orders[Qty]) + AVERAGE(Orders[Price])",
-        [Some(1.0), Some(28.0 / 3.0), Some(20.0), Some(12.6)],
+        [Some(1.0), Some(28.0 / 3.0), Some(20.0), NONE, Some(12.6)],
     ),
     measure(
         "Customers Buying",
         "=CALCULATE(COUNTROWS(Customers), Orders)",
-        [NONE, Some(2.0), Some(1.0), Some(3.0)],
+        [NONE, Some(2.0), Some(1.0), NONE, Some(3.0)],
     ),
 ];
 
@@ -351,7 +365,7 @@ fn measures_match_excel_data_model() {
     assert_eq!(
         rows.len(),
         ROW_LABELS,
-        "a blank region, North, South and the grand total"
+        "a blank region, North, South, West and the grand total"
     );
     for (index, entry) in MEASURES.iter().enumerate() {
         for PivotRow { label, values } in &rows {
@@ -370,12 +384,32 @@ fn measures_match_excel_data_model() {
     }
 }
 
+/// Excel's pivot table over its model lists every item of a row field whose
+/// measures are not all BLANK: items of the field's table that no order
+/// reaches, such as West, and the blank region of unmatched keys; an item
+/// whose every measure is BLANK is left out. Method: one-measure pivots of
+/// the fixture, their row labels against those Excel 16.0.20625 listed for
+/// the same model and measure through COM.
+#[test]
+fn pivot_rows_are_the_items_whose_measure_is_not_blank() {
+    let units = ["North", "South", "(blank)", "Grand Total"];
+    let notes = ["North", "Grand Total"];
+    let customers = ["North", "South", "West", "Grand Total"];
+    for (measure, labels) in [(0, &units[..]), (6, &notes[..]), (8, &customers[..])] {
+        let fixture = Fixture::new(std::slice::from_ref(&MEASURES[measure]));
+        let shown: Vec<Value> = fixture.rows(1).into_iter().map(|row| row.label).collect();
+        let expected: Vec<Value> = labels.iter().map(|label| Value::text(*label)).collect();
+        assert_eq!(shown, expected, "{}", MEASURES[measure].name);
+    }
+}
+
 /// The index of a pivot row label in [`ExcelMeasure::values`].
 fn row_of(label: &Value) -> usize {
     match label {
         Value::Text(text) if &**text == "North" => 1,
         Value::Text(text) if &**text == "South" => 2,
-        Value::Text(text) if &**text == "Grand Total" => 3,
+        Value::Text(text) if &**text == "West" => 3,
+        Value::Text(text) if &**text == "Grand Total" => 4,
         Value::Text(_) | Value::Number(_) | Value::Bool(_) | Value::Blank | Value::Error(_) => 0,
     }
 }

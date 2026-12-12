@@ -5,12 +5,15 @@
 //! through it. The index is freed once its map is built, and the maps live
 //! only as long as the source; nothing is kept between recomputes.
 
+use super::model_items::{model_items, ItemField, ItemSource, MappedRelationship, ModelItems};
 use super::pivots::SourceRect;
 use super::relationships::{
     ColumnRef, KeyColumn, Relationship, RelationshipError, RelationshipRows,
 };
 use super::CellStore;
+use crate::convert::usize_from_u32;
 use crate::data_model::{BLANK_KEY, KEY_ERROR, NO_MATCH};
+use crate::pivot::PivotDefinition;
 use crate::types::{FormulaError, Value};
 
 /// One many-to-one step from the table of route `parent`: for each of its
@@ -29,20 +32,31 @@ struct Field<'a> {
     route: usize,
 }
 
-/// Settled values of a model pivot's fields, one row per base row. An
-/// unmatched or blank key gives a blank field; a many-side key error gives
-/// that error, as a lookup-flattened column would.
+/// Settled values of a model pivot's fields, one row per base row, then
+/// one row per item combination of [`ModelItems`]. An unmatched or blank
+/// key gives a blank field; a many-side key error gives that error, as a
+/// lookup-flattened column would.
 pub(super) struct ModelSource<'a> {
     store: &'a CellStore,
+    base: &'a str,
+    routes: Vec<Route<'a>>,
     fields: Vec<Field<'a>>,
     /// The hop into each route's table; `None` for the base table and for
     /// tables that no field reads.
     hops: Vec<Option<Hop>>,
     /// Every table rectangle the source reads, base table first.
     pub(super) dependencies: Box<[SourceRect]>,
+    /// The base table's data rows; rows from here on are item combinations.
+    base_rows: usize,
+    /// The number of item combinations after the base rows.
+    item_rows: usize,
+    /// The item combinations, once listed (see [`Self::list_items`]).
+    items: Option<ModelItems>,
 }
 
 impl<'a> ModelSource<'a> {
+    /// The source over `base` with `columns` as its fields, without item
+    /// combinations until [`Self::list_items`] or [`Self::keep_item_rows`].
     pub(super) fn build(
         store: &'a CellStore,
         base: &'a str,
@@ -88,12 +102,96 @@ impl<'a> ModelSource<'a> {
             }
         }
 
+        let first_row = base_table.row_start + u32::from(base_table.header_row);
+        let end = base_table.row_end + 1 - u32::from(base_table.totals_row);
         Ok(Self {
             store,
+            base,
+            routes,
             fields,
             hops,
             dependencies: dependencies.into(),
+            base_rows: usize_from_u32(end.saturating_sub(first_row)),
+            item_rows: 0,
+            items: None,
         })
+    }
+
+    /// Lists the item combinations Excel lists for `definition`, which the
+    /// base rows may not reach (see `model_items`).
+    pub(super) fn list_items(&mut self, definition: &PivotDefinition) {
+        let item_fields: Vec<ItemField<'_>> = self
+            .fields
+            .iter()
+            .map(|field| ItemField {
+                column: field.column,
+                table: self.routes[field.route].0,
+            })
+            .collect();
+        let mapped: Vec<MappedRelationship<'_>> = self
+            .routes
+            .iter()
+            .zip(&self.hops)
+            .filter_map(|(route, hop)| {
+                Some(MappedRelationship {
+                    relationship: route.2?,
+                    rows: &hop.as_ref()?.rows,
+                })
+            })
+            .collect();
+        let source = ItemSource {
+            store: self.store,
+            base: self.base,
+            fields: &item_fields,
+            mapped: &mapped,
+        };
+        let items = model_items(&source, definition);
+        self.item_rows = items.as_ref().map_or(0, ModelItems::rows);
+        self.items = items;
+    }
+
+    /// Takes the `rows` item combinations a cache already holds, without
+    /// their values: the cache reads none of them while they stay.
+    pub(super) const fn keep_item_rows(&mut self, rows: usize) {
+        self.item_rows = rows;
+    }
+
+    /// Whether an edit of base rows can change the item combinations only
+    /// by moving a row to other items. A key of a relationship into a
+    /// field's table that this source does not follow, such as an inactive
+    /// one, decides that table's blank item without moving any row.
+    pub(super) fn items_follow_rows(&self) -> bool {
+        let relationships = self
+            .store
+            .relationships
+            .as_deref()
+            .map_or(&[][..], Vec::as_slice);
+        let field_table = |table: &str| {
+            self.fields
+                .iter()
+                .any(|field| self.routes[field.route].0 == table)
+        };
+        let followed = |relationship: &Relationship| {
+            self.routes.iter().zip(&self.hops).any(|(route, hop)| {
+                hop.is_some()
+                    && route
+                        .2
+                        .is_some_and(|mapped| std::ptr::eq(mapped, relationship))
+            })
+        };
+        relationships
+            .iter()
+            .filter(|relationship| {
+                !relationship.is_measure()
+                    && relationship.from.table == self.base
+                    && field_table(&relationship.to.table)
+            })
+            .all(followed)
+    }
+
+    /// The source rows after the base rows: one per item combination.
+    pub(super) const fn item_rows(&self) -> usize {
+        self.item_rows
     }
 
     pub(super) const fn width(&self) -> usize {
@@ -107,10 +205,15 @@ impl<'a> ModelSource<'a> {
     }
 
     pub(super) fn value(&self, row: usize, field: usize) -> Value {
+        if let Some(item) = row.checked_sub(self.base_rows) {
+            return self
+                .items
+                .as_ref()
+                .map_or(Value::Blank, |items| items.value(item, field));
+        }
         let Some(field_info) = self.fields.get(field) else {
             return Value::Error(FormulaError::Ref);
         };
-
         match self.row_in(field_info.route, row as u32) {
             Ok(matched) => self.store.key_value(field_info.column, matched),
             Err(value) => value,

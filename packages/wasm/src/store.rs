@@ -48,6 +48,12 @@ mod inactive_relationship_tests;
 mod measure_tests;
 #[cfg(feature = "analysis")]
 mod measures;
+#[cfg(all(test, feature = "analysis"))]
+mod model_axis_tests;
+#[cfg(feature = "analysis")]
+mod model_items;
+#[cfg(feature = "analysis")]
+mod model_layout;
 #[cfg(feature = "analysis")]
 mod model_source;
 #[cfg(all(test, feature = "analysis"))]
