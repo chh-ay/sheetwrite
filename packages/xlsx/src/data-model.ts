@@ -7,9 +7,6 @@ import type {
   TableColumnRef,
   TableRelationship,
   WorkbookTable,
-  XlsxSourceDataModel,
-  XlsxSourceDefinedName,
-  XlsxSourceModelTable,
 } from "@sheetwrite/core";
 import { workbookTableNameKey } from "@sheetwrite/core/codec";
 
@@ -42,7 +39,7 @@ import { decodeXstring, type XmlElement, xmlAttribute, xmlChild, xmlChildren } f
 export const DATA_MODEL_EXTENSION = "{FCE2AD5D-F65C-4FA6-A056-5C36A1767C68}";
 
 /** The `x15:dataModel` element of a workbook root, if it has one. */
-function data_model_element(workbook_root: XmlElement): XmlElement | undefined {
+export function dataModelElement(workbook_root: XmlElement): XmlElement | undefined {
   const extensions = xmlChild(workbook_root, "extLst");
   if (extensions === undefined) return undefined;
   for (const extension of xmlChildren(extensions, "ext")) {
@@ -54,7 +51,7 @@ function data_model_element(workbook_root: XmlElement): XmlElement | undefined {
 }
 
 export function hasExcelDataModel(workbookRoot: XmlElement): boolean {
-  return data_model_element(workbookRoot) !== undefined;
+  return dataModelElement(workbookRoot) !== undefined;
 }
 
 /**
@@ -176,7 +173,7 @@ export function readExcelModelTables(
   sheets: readonly SheetSnapshot[],
   filled?: ReadonlyMap<string, string>,
 ): ExcelModelTables | undefined {
-  const model = data_model_element(workbookRoot);
+  const model = dataModelElement(workbookRoot);
   if (model === undefined) return undefined;
   const sources = connection_sources(connections, workbookRoot);
   const worksheet_tables = new Map<string, WorkbookTable>();
@@ -206,50 +203,6 @@ export function readExcelModelTables(
 }
 
 /**
- * What the workbook part says of the data model in `workbookRoot`, which a
- * save that keeps Excel's model part writes again: its tables, those of
- * `tables.modelOnly` marked, its active relationships, and the hidden
- * `_xlcn.` names of the worksheet tables it loads.
- */
-export function keptExcelModel(
-  workbookRoot: XmlElement,
-  tables: ExcelModelTables,
-): Omit<XlsxSourceDataModel, "digest" | "sheets"> {
-  const model = data_model_element(workbookRoot);
-  const model_only = new Set(tables.modelOnly);
-  const listed =
-    model === undefined ? [] : xmlChildren(xmlChild(model, "modelTables") ?? model, "modelTable");
-  const kept_tables = listed.flatMap((element): XlsxSourceModelTable[] => {
-    const field = (key: string) => decodeXstring(xmlAttribute(element, key) ?? "");
-    const name = field("name");
-    if (name === "") return [];
-    return [
-      {
-        id: field("id") || name,
-        name,
-        connection: field("connection"),
-        ...(model_only.has(name) ? { modelOnly: true } : {}),
-      },
-    ];
-  });
-  const names = xmlChildren(
-    xmlChild(workbookRoot, "definedNames") ?? workbookRoot,
-    "definedName",
-  ).flatMap((definition): XlsxSourceDefinedName[] => {
-    const name = decodeXstring(xmlAttribute(definition, "name") ?? "");
-    const formula = decodeXstring(definition.text).trim();
-    return name.startsWith("_xlcn.") && formula !== "" ? [{ name, formula }] : [];
-  });
-  return {
-    tables: kept_tables,
-    relationships: listed_relationships(model && xmlChild(model, "modelRelationships")).filter(
-      (relationship) => Object.values(relationship).every((name) => name !== ""),
-    ),
-    names,
-  };
-}
-
-/**
  * The workbook's data model after Excel edited it: `saved`, Sheetwrite's own
  * model from its metadata, with the relationships of Excel's data model
  * between the worksheet tables of `tables` merged in by stable table and column
@@ -270,12 +223,12 @@ export function readExcelDataModel(
   context: XlsxCodecContext,
   excelPart?: ExcelModelPart,
 ): DataModel | undefined {
-  const model = data_model_element(workbookRoot);
+  const model = dataModelElement(workbookRoot);
   if (model === undefined || tables === undefined) return saved;
   const listed = xmlChild(model, "modelRelationships");
   const model_tables = tables.worksheet;
 
-  const excel = excel_relationships(listed_relationships(listed), model_tables, context);
+  const excel = excel_relationships(listedRelationships(listed), model_tables, context);
   const inactive = excel_relationships(
     excelPart?.inactiveRelationships ?? [],
     model_tables,
@@ -574,7 +527,7 @@ function merged_measures(
 }
 
 /** The relationships `x15:modelRelationships` lists, the active ones, by Excel's names. */
-function listed_relationships(listed: XmlElement | undefined): ExcelRelationshipNames[] {
+export function listedRelationships(listed: XmlElement | undefined): ExcelRelationshipNames[] {
   return (listed === undefined ? [] : xmlChildren(listed, "modelRelationship")).map((element) => {
     const name = (key: string) => decodeXstring(xmlAttribute(element, key) ?? "");
     return {

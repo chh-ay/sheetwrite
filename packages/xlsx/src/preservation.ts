@@ -2,8 +2,8 @@ import type {
   SheetId,
   SheetSnapshot,
   WorkbookSnapshot,
-  WorkbookTable,
   XlsxSourceDataModel,
+  XlsxSourceDefinedName,
   XlsxSourceDependency,
   XlsxSourceGraph,
   XlsxSourceLinks,
@@ -132,7 +132,7 @@ function relationship_kind(type: string): string {
   return type.slice(type.lastIndexOf("/") + 1);
 }
 
-function encode_base64(bytes: Uint8Array): string {
+export function encodeBase64(bytes: Uint8Array): string {
   const chunks: string[] = [];
   for (let offset = 0; offset < bytes.length; offset += BASE64_CHUNK_BYTES) {
     chunks.push(btoa(String.fromCharCode(...bytes.subarray(offset, offset + BASE64_CHUNK_BYTES))));
@@ -158,7 +158,7 @@ const number_words = new Uint32Array(number_scratch.buffer);
  * against stale charts in snapshots edited outside a Store, not against
  * deliberate collisions: whoever can craft a collision can also edit the parts.
  */
-function sheet_digest(sheet: SheetSnapshot, scope: "layout" | "values" = "values"): string {
+export function sheetDigest(sheet: SheetSnapshot, scope: "layout" | "values" = "values"): string {
   let low = Math.imul(FNV_OFFSET ^ sheet.rowCount, FNV_PRIME) >>> 0;
   let high = Math.imul(SECOND_LANE_SEED ^ sheet.columns.length, FNV_PRIME) >>> 0;
   const shape = JSON.stringify([
@@ -228,63 +228,6 @@ function sheet_digest(sheet: SheetSnapshot, scope: "layout" | "values" = "values
 const X15_NS = "http://schemas.microsoft.com/office/spreadsheetml/2010/11/main";
 
 /**
- * Keep the workbook's Excel data model part, which Sheetwrite's data model
- * cannot express (`model` holds what the workbook part says of it): the
- * model's worksheet tables, `tables`, fix the sheets it depends on. Runs
- * after the queries are imported, as the digest covers them.
- */
-export async function keepExcelModel(
-  packageFile: OpcPackage,
-  snapshot: WorkbookSnapshot,
-  model: Omit<XlsxSourceDataModel, "digest" | "sheets">,
-  tables: Iterable<WorkbookTable>,
-  context: XlsxCodecContext,
-): Promise<void> {
-  const relationship = packageFile
-    .relationships(packageFile.officeDocumentPart())
-    .find(
-      (candidate) => !candidate.external && relationship_kind(candidate.type) === "powerPivotData",
-    );
-  const target = relationship?.target;
-  const content_type = target === undefined ? undefined : packageFile.contentType(target);
-  if (!relationship || target === undefined || content_type === undefined) return;
-  const table_ids = new Set([...tables].map((table) => table.id));
-  const sheets = snapshot.sheets
-    .filter((sheet) => sheet.tables?.some((table) => table_ids.has(table.id)))
-    .map((sheet): XlsxSourceDependency => ({
-      sheetId: sheet.id,
-      name: sheet.name,
-      scope: "values",
-      digest: sheet_digest(sheet),
-    }));
-  const entry = await packageFile.archive.stored(target);
-  const source = snapshot.workbook.xlsxSource;
-  const part: XlsxSourcePart = Object.freeze({
-    name: target,
-    contentType: content_type,
-    method: entry.method,
-    crc32: entry.crc32,
-    uncompressedSize: entry.uncompressedSize,
-    data: encode_base64(entry.data),
-  });
-  snapshot.workbook.xlsxSource = {
-    parts: [...(source?.parts ?? []), part],
-    graphs: [
-      ...(source?.graphs ?? []),
-      {
-        owner: "workbook",
-        type: relationship.type,
-        target,
-        dataModel: { digest: modelDigest(snapshot), sheets, ...model },
-        parts: [target],
-        dependencies: [],
-      },
-    ],
-  };
-  snapshot.workbook.xlsxSource = admitPreserved(snapshot, context, true);
-}
-
-/**
  * Whether the kept data model `model` still fits `snapshot`: its data model,
  * queries and the sheets of the model's worksheet tables are as imported.
  */
@@ -300,7 +243,7 @@ function kept_model_fresh(
       return (
         sheet !== undefined &&
         sheet.name === dependency.name &&
-        sheet_digest(sheet) === dependency.digest
+        sheetDigest(sheet) === dependency.digest
       );
     })
   );
@@ -489,7 +432,7 @@ export async function capturePreserved(
   const graphs: XlsxSourceGraph[] = [];
   let digests: Map<string, string> | undefined;
   const all_sheet_dependencies = (): XlsxSourceDependency[] => {
-    digests ??= new Map(snapshot.sheets.map((sheet) => [sheet.id, sheet_digest(sheet)]));
+    digests ??= new Map(snapshot.sheets.map((sheet) => [sheet.id, sheetDigest(sheet)]));
     const known = digests;
     return snapshot.sheets.map((sheet) => ({
       sheetId: sheet.id,
@@ -540,7 +483,7 @@ export async function capturePreserved(
           sheetId: owner.id,
           name: owner.name,
           scope: "layout",
-          digest: sheet_digest(owner, "layout"),
+          digest: sheetDigest(owner, "layout"),
         },
       ];
     }
@@ -600,7 +543,7 @@ export async function capturePreserved(
           method: entry.method,
           crc32: entry.crc32,
           uncompressedSize: entry.uncompressedSize,
-          data: encode_base64(entry.data),
+          data: encodeBase64(entry.data),
         }),
       );
     }
@@ -830,6 +773,11 @@ interface PreservedSelection {
   readonly slicers?: SlicerWrite;
   /** Kept query table parts, by the ID of the table they fill. */
   readonly queryTables: ReadonlyMap<string, QueryTableBinding>;
+  /**
+   * The hidden names of the worksheet tables a kept Excel data model loads,
+   * which the kept connections name, whether or not its part is written.
+   */
+  readonly modelNames: readonly XlsxSourceDefinedName[];
 }
 
 /**
@@ -891,7 +839,7 @@ function select_preserved(
         const key = `${sheet.id}:${dependency.scope}`;
         let digest = digests.get(key);
         if (digest === undefined) {
-          digest = sheet_digest(sheet, dependency.scope);
+          digest = sheetDigest(sheet, dependency.scope);
           digests.set(key, digest);
         }
         if (digest !== dependency.digest) reason = "an edit changed data it depends on";
@@ -970,6 +918,7 @@ function select_preserved(
     linkBooks: link_books,
     ...(slicers ? { slicers } : {}),
     queryTables: query_tables,
+    modelNames: source.graphs.flatMap((graph) => graph.dataModel?.names ?? []),
   };
 }
 
@@ -988,6 +937,7 @@ export function preparePreserved(
     linkBooks: link_books,
     slicers,
     queryTables: query_tables,
+    modelNames: model_names,
   } = selection;
   // The writer writes kept query table parts with their tables, under its own names.
   const query_parts = new Set(
@@ -1001,10 +951,12 @@ export function preparePreserved(
   const kept_model = workbook_graphs.find((graph) => graph.dataModel !== undefined)?.dataModel;
   return {
     ...(kept_model
+      ? { keptDataModel: true, workbookExtensions: [model_extension(kept_model)] }
+      : {}),
+    // The kept connections name the model's worksheet tables by these names, model or not.
+    ...(model_names.length > 0
       ? {
-          keptDataModel: true,
-          workbookExtensions: [model_extension(kept_model)],
-          definedNames: kept_model.names.map(
+          definedNames: model_names.map(
             (name) =>
               `<definedName name="${escapeXml(encodeXstring(name.name))}" hidden="1">${escapeXml(encodeXstring(name.formula))}</definedName>`,
           ),

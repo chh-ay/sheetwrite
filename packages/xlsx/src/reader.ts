@@ -13,7 +13,6 @@ import {
   type ExcelModelPart,
   type ExcelModelTables,
   hasExcelDataModel,
-  keptExcelModel,
   readExcelDataModel,
   readExcelModelTables,
 } from "./data-model.js";
@@ -22,7 +21,7 @@ import { convertFormulaSources, ruleFormulaSpelling, workbookFormulaSources } fr
 import { OpcPackage, relationshipTypeMatches } from "./opc.js";
 import { readPivotSlicers } from "./pivot-slicers.js";
 import { readPivots } from "./pivot.js";
-import { capturePreserved, keepExcelModel } from "./preservation.js";
+import { capturePreserved } from "./preservation.js";
 import { buildWorkbookSheets } from "./reader-assembly.js";
 import {
   loadWorkbookPackage,
@@ -46,15 +45,7 @@ import {
   type XlsxCodecContext,
 } from "./resources.js";
 import { expandSharedFormulas, type SharedFormulaGroup } from "./shared-formula.js";
-import {
-  decodeXstring,
-  parseXml,
-  type XmlElement,
-  xmlAttribute,
-  xmlChild,
-  xmlChildren,
-  xmlDescendants,
-} from "./xml.js";
+import { xmlAttribute, xmlChild, xmlDescendants } from "./xml.js";
 
 /** Excel links customXml items from the workbook part; other writers may link them from the root. */
 function has_custom_xml(package_file: OpcPackage): boolean {
@@ -286,66 +277,15 @@ async function workbook_data_model(
   const connections = readable ? package_file.readXml(connections_part) : undefined;
   if (readable) package_file.release([connections_part]);
   const excel_part = await model_part(loaded, context);
-  const filled = connections ? await model_filled_tables(loaded, connections, context) : undefined;
+  // The worksheet tables a model fills are named by connections to the model.
+  const filled = connections
+    ? await import("./model/model-keep.js").then(({ modelFilledTables: filled_tables }) =>
+        filled_tables(loaded, connections, context),
+      )
+    : undefined;
   const tables = readExcelModelTables(workbook_root, connections, sheets, filled);
   const model = readExcelDataModel(workbook_root, tables, saved, context, excel_part);
   return tables ? { model, tables } : { model };
-}
-
-/**
- * The worksheet table each model table fills, by model table name, as Excel
- * writes a query loaded to a table and to the data model: a connection to the
- * model table (`model="1"`, command type 3, the command its name) is the
- * connection of the worksheet table's queryTable part.
- */
-async function model_filled_tables(
-  loaded: LoadedWorkbookPackage,
-  connections: XmlElement,
-  context: XlsxCodecContext,
-): Promise<Map<string, string> | undefined> {
-  const model_tables = new Map<string, string>();
-  for (const connection of xmlChildren(connections, "connection")) {
-    const database = xmlChild(connection, "dbPr");
-    const id = xmlAttribute(connection, "id");
-    const command = database && xmlAttribute(database, "command");
-    const fills_table =
-      database !== undefined &&
-      xmlAttribute(database, "commandType") === "3" &&
-      [...xmlDescendants(connection, "connection")].some(
-        (extension) => xmlAttribute(extension, "model") === "1",
-      );
-    if (fills_table && id !== undefined && command !== undefined) {
-      model_tables.set(id, decodeXstring(command));
-    }
-  }
-  if (model_tables.size === 0) return undefined;
-  const { packageFile: package_file, workbookRelationships: workbook_relationships } = loaded;
-  const filled = new Map<string, string>();
-  for (const sheet of workbook_relationships) {
-    if (sheet.external || !relationshipTypeMatches(sheet.type, "worksheet")) continue;
-    for (const table of package_file.relationships(sheet.target)) {
-      if (table.external || !relationshipTypeMatches(table.type, "table")) continue;
-      for (const query of package_file.relationships(table.target)) {
-        if (query.external || !relationshipTypeMatches(query.type, "queryTable")) continue;
-        if (package_file.contentType(query.target) === undefined) continue;
-        const query_root = parseXml(
-          await package_file.readBytes(query.target),
-          query.target,
-          context,
-        );
-        const model_table = model_tables.get(xmlAttribute(query_root, "connectionId") ?? "");
-        if (model_table === undefined) continue;
-        const table_root = parseXml(
-          await package_file.readBytes(table.target),
-          table.target,
-          context,
-        );
-        const name = xmlAttribute(table_root, "displayName") ?? xmlAttribute(table_root, "name");
-        if (name !== undefined) filled.set(model_table, decodeXstring(name));
-      }
-    }
-  }
-  return filled;
 }
 
 /**
@@ -545,13 +485,8 @@ export async function readWorkbook(
     readOptions.preserveOpaqueParts !== false &&
     !snapshot.sheets.some((sheet) => sheet.pivots?.some((pivot) => "model" in pivot.source))
   ) {
-    await keepExcelModel(
-      loaded.packageFile,
-      snapshot,
-      keptExcelModel(workbook_root, model_tables),
-      model_tables.worksheet.values(),
-      context,
-    );
+    const { keepExcelModel: keep_excel_model } = await import("./model/model-keep.js");
+    await keep_excel_model(loaded, snapshot, model_tables, context);
   }
 
   const checked = validateReadSnapshot(snapshot, context);
