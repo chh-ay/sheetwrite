@@ -145,8 +145,8 @@ export function pivotLabelPlace(
 /** The form of row field `index`: its own, else the pivot's, else compact. */
 export function pivotRowForm(pivot: PivotDefinition, index: number): PivotLayout {
   return (
-    pivot.fields?.find((entry) => entry.ield === pivot.rows[index])?.layout ??
-    pivot.ayout ??
+    pivot.fields?.find((entry) => entry.field === pivot.rows[index])?.layout ??
+    pivot.layout ??
     "compact"
   );
 }
