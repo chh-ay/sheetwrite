@@ -582,8 +582,8 @@ impl CellStore {
         let mut moments = PairedMoments::default();
         let mut moment_error = None;
         let read = left.literal_pairs(&right, |left_cell, right_cell| {
-            if let (Some(x), Some(y), None) = (left_cell, right_cell, moment_error) {
-                if let Err(error) = moments.push(x, y) {
+            if let (Some(x_value), Some(y_value), None) = (left_cell, right_cell, moment_error) {
+                if let Err(error) = moments.push(x_value, y_value) {
                     moment_error = Some(error);
                 }
             }

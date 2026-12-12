@@ -359,24 +359,24 @@ impl CellStore {
         rows: usize,
         columns: usize,
     ) -> Option<SourceSnapshot> {
-        let s = self.sheets.get(sheet)?;
+        let data = self.sheets.get(sheet)?;
         let cell_count = rows.checked_mul(columns)?;
         if rows == 0
             || columns == 0
             || cell_count > u32::MAX as usize
             || r0
                 .checked_add(rows)
-                .is_none_or(|end| end > s.cells.row_count())
+                .is_none_or(|end| end > data.cells.row_count())
             || c0
                 .checked_add(columns)
-                .is_none_or(|end| end > s.cells.n_cols())
+                .is_none_or(|end| end > data.cells.n_cols())
         {
             return None;
         }
 
         let mut formulas = Vec::new();
         let mut references = Vec::new();
-        for ((row, column), entry) in s.formulas.iter(&self.formula_slots) {
+        for ((row, column), entry) in data.formulas.iter(&self.formula_slots) {
             let sheet_row = row as usize;
             let sheet_col = column as usize;
             if sheet_row < r0
@@ -534,23 +534,23 @@ impl CellStore {
     /// cells and source bytes, never the logical sheet rectangle.
     #[wasm_bindgen(js_name = persistedCellData)]
     pub fn persisted_cell_data(&self, sheet: usize) -> Vec<f64> {
-        let Some(s) = self.sheets.get(sheet) else {
+        let Some(data) = self.sheets.get(sheet) else {
             return Vec::new();
         };
-        let persisted = s.persisted_coordinates();
+        let persisted = data.persisted_coordinates();
         let mut cells = Vec::with_capacity(persisted.len().saturating_mul(8));
         for &(row, column) in &persisted {
             let key = (row, column);
-            let index = s.cells.index(row as usize, column as usize);
-            let kind = s.cells.source_kind_at(index);
-            let source_payload = s.cells.source_payload_at(index);
+            let index = data.cells.index(row as usize, column as usize);
+            let kind = data.cells.source_kind_at(index);
+            let source_payload = data.cells.source_payload_at(index);
             let source_string = payload_str_id(source_payload);
             let string_id = if source_string == NO_STRING {
                 -1.0
             } else {
                 f64::from(source_string)
             };
-            let source = s.formulas.get(key, &self.formula_slots);
+            let source = data.formulas.get(key, &self.formula_slots);
             let text = source
                 .filter(|entry| entry.is_formula())
                 .map(|entry| entry.source(&self.written_names()));
@@ -580,7 +580,7 @@ impl CellStore {
                 } else {
                     payload_num(source_payload)
                 },
-                f64::from(s.cells.style_at(index)),
+                f64::from(data.cells.style_at(index)),
                 string_id,
                 f64::from(source_kind),
                 source_length as f64,
@@ -620,15 +620,15 @@ impl CellStore {
         rows: usize,
         columns: usize,
     ) -> Option<RangeSnapshot> {
-        let s = self.sheets.get(sheet)?;
+        let data = self.sheets.get(sheet)?;
         if rows == 0
             || columns == 0
             || r0
                 .checked_add(rows)
-                .is_none_or(|end| end > s.cells.row_count())
+                .is_none_or(|end| end > data.cells.row_count())
             || c0
                 .checked_add(columns)
-                .is_none_or(|end| end > s.cells.n_cols())
+                .is_none_or(|end| end > data.cells.n_cols())
         {
             return None;
         }
@@ -641,19 +641,19 @@ impl CellStore {
             let column = c0 + col_offset;
             for row_offset in 0..rows {
                 let row = r0 + row_offset;
-                let index = s.cells.index(row, column);
-                kind.push(s.cells.source_kind_at(index));
-                let source_payload = s.cells.source_payload_at(index);
+                let index = data.cells.index(row, column);
+                kind.push(data.cells.source_kind_at(index));
+                let source_payload = data.cells.source_payload_at(index);
                 let source_string = payload_str_id(source_payload);
                 payload.push(if source_string == NO_STRING {
                     source_payload
                 } else {
                     encode_str_id(strings.intern(self.strings.get(source_string)?))
                 });
-                style.push(s.cells.style_at(index));
+                style.push(data.cells.style_at(index));
             }
         }
-        let formulas = s
+        let formulas = data
             .formulas
             .iter(&self.formula_slots)
             .filter_map(|((row, column), entry)| {

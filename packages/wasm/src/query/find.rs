@@ -39,7 +39,7 @@ impl CellStore {
             return Vec::new();
         };
 
-        let Some(s) = self.sheets.get(sheet) else {
+        let Some(data) = self.sheets.get(sheet) else {
             return Vec::new();
         };
         let mut pairs: Vec<(u32, u32)> = Vec::new();
@@ -47,14 +47,14 @@ impl CellStore {
 
         for &col_u in columns {
             let column = col_u as usize;
-            if column >= s.cells.n_cols() {
+            if column >= data.cells.n_cols() {
                 continue;
             }
 
-            let base = column * s.cells.row_count();
-            for row in 0..s.cells.row_count() {
+            let base = column * data.cells.row_count();
+            for row in 0..data.cells.row_count() {
                 let cell = FilterCell {
-                    data: s,
+                    data,
                     store: self,
                     index: base + row,
                 };

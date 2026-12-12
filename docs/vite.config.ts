@@ -46,8 +46,6 @@ const SHOWCASE_PAGES = [
     "collaboration",
     "interoperability",
     "recalculation",
-    "data-model",
-    "dashboards",
     "queries",
     "version-history",
   ].map((id) => `/showcases/${id}/`),

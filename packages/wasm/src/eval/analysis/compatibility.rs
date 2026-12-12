@@ -152,16 +152,16 @@ pub(crate) fn evaluate(function: Function, values: &FuncAccumulator) -> EvalResu
 /// `BETADIST(x, alpha, beta, [A], [B])`: always the cumulative probability.
 fn beta_cumulative(values: &FuncAccumulator) -> FormulaResult<f64> {
     require_arity(values, 3, 5)?;
-    let x = number_arg(values, 0, None)?;
+    let point = number_arg(values, 0, None)?;
     let alpha = number_arg(values, 1, None)?;
     let beta = number_arg(values, 2, None)?;
     let lower = number_arg(values, 3, Some(0.0))?;
     let upper = number_arg(values, 4, Some(1.0))?;
 
     ensure(alpha > 0.0 && beta > 0.0 && upper > lower)?;
-    ensure(x >= lower && x <= upper)?;
+    ensure(point >= lower && point <= upper)?;
 
-    beta_probability((x - lower) / (upper - lower), alpha, beta)
+    beta_probability((point - lower) / (upper - lower), alpha, beta)
 }
 
 /// `CRITBINOM(trials, probability_s, alpha)`. Microsoft's page returns
@@ -182,25 +182,25 @@ fn critical_binomial(values: &FuncAccumulator) -> FormulaResult<f64> {
 /// `LOGNORMDIST(x, mean, standard_dev)`: always the cumulative probability.
 fn lognormal_cumulative(values: &FuncAccumulator) -> FormulaResult<f64> {
     require_arity(values, 3, 3)?;
-    let x = number_arg(values, 0, None)?;
+    let point = number_arg(values, 0, None)?;
     let mean = number_arg(values, 1, None)?;
     let deviation = number_arg(values, 2, None)?;
 
-    ensure(x > 0.0 && deviation > 0.0)?;
+    ensure(point > 0.0 && deviation > 0.0)?;
 
-    normal_cdf((x.ln() - mean) / deviation)
+    normal_cdf((point.ln() - mean) / deviation)
 }
 
 /// `TDIST(x, deg_freedom, tails)`: the right tail, or both tails, of a
 /// non-negative `x`.
 fn student_tails(values: &FuncAccumulator) -> FormulaResult<f64> {
     require_arity(values, 3, 3)?;
-    let x = number_arg(values, 0, None)?;
+    let point = number_arg(values, 0, None)?;
     let degrees = degrees_arg(values, 1)?;
     let tails = number_arg(values, 2, None)?.trunc();
 
-    ensure(x >= 0.0)?;
+    ensure(point >= 0.0)?;
     ensure(tails == ONE_TAIL || tails == TWO_TAILS)?;
 
-    Ok(tails * student_tail(x, degrees)?)
+    Ok(tails * student_tail(point, degrees)?)
 }

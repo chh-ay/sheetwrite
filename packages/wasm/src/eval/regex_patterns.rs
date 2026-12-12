@@ -189,17 +189,18 @@ fn needs_unicode_case(pattern: &str, insensitive: bool) -> bool {
     let folds = insensitive
         || pattern.split("(?").skip(1).any(|group| {
             group
-                .split(|c: char| !c.is_ascii_alphabetic())
+                .split(|character: char| !character.is_ascii_alphabetic())
                 .next()
                 .is_some_and(|flags| flags.contains('i'))
         });
     folds
-        && (pattern
-            .chars()
-            .any(|c| !c.is_ascii() && (c.to_lowercase().ne([c]) || c.to_uppercase().ne([c])))
-            || ["\\x", "\\u", "\\U"]
-                .iter()
-                .any(|escape| pattern.contains(escape)))
+        && (pattern.chars().any(|character| {
+            !character.is_ascii()
+                && (character.to_lowercase().ne([character])
+                    || character.to_uppercase().ne([character]))
+        }) || ["\\x", "\\u", "\\U"]
+            .iter()
+            .any(|escape| pattern.contains(escape)))
 }
 
 /// Compiles `pattern`, or fails with `#VALUE!` for a pattern `regex-lite`
