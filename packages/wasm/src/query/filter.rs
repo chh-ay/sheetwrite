@@ -186,11 +186,7 @@ impl<'a> FilterInput<'a> {
                         .unwrap_or_default();
                     let case_insensitive = flag == 0;
                     FilterRule::Contains {
-                        needle: if case_insensitive {
-                            Cow::Owned(needle.to_lowercase())
-                        } else {
-                            Cow::Borrowed(needle)
-                        },
+                        needle: contains_needle(needle, case_insensitive),
                         case_insensitive,
                         cache: Box::new(MatchCache::new()),
                     }
@@ -370,6 +366,15 @@ impl FilterRule<'_> {
             | FilterRule::Months(_)
             | FilterRule::Never => None,
         }
+    }
+}
+
+/// A Contains filter's needle: lower-cased once when the match ignores case.
+fn contains_needle(needle: &str, case_insensitive: bool) -> Cow<'_, str> {
+    if case_insensitive {
+        Cow::Owned(needle.to_lowercase())
+    } else {
+        Cow::Borrowed(needle)
     }
 }
 

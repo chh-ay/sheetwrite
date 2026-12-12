@@ -1,5 +1,6 @@
 //! Formula syntax that Excel accepts: exponent numbers, whole columns and
-//! rows, and the sheet limits of cell references.
+//! rows, the sheet limits of cell references, and the range operator and
+//! trim references.
 
 use crate::calc::{parse, serialize, shift_cols, shift_rows, translate_relative_refs, Ast};
 
@@ -83,6 +84,70 @@ fn an_at_sign_takes_the_operand_after_it() {
         assert_eq!(round_trip(source), written, "{source}");
     }
     for source in ["=@", "=@-A1", "=A1@", "=@@A1"] {
+        assert!(parse(source).is_err(), "{source}");
+    }
+}
+
+/// `:` between references that are not the two ends of one written range,
+/// and the trim references `:.`, `.:` and `.:.`, as Excel 16.0.20625 reads
+/// and writes them. A written range's two ends are one operand, ordered
+/// top-left first, so `A5:A4:A3:A2` is `A4:A5:A2:A3`.
+#[test]
+fn ranges_chain_and_trim_their_blank_edges() {
+    for (source, written) in [
+        ("=SUM(A1:A2:A3)", "=SUM(A1:A2:A3)"),
+        ("=SUM(A3:A1:A2)", "=SUM(A1:A3:A2)"),
+        ("=SUM(A5:A4:A3:A2)", "=SUM(A4:A5:A2:A3)"),
+        ("=COLUMNS(A:A:C:C)", "=COLUMNS(A:A:C:C)"),
+        ("=ROWS(1:2:5:5)", "=ROWS(1:2:5:5)"),
+        ("=ROWS(A1:A2:B:B)", "=ROWS(A1:A2:B:B)"),
+        ("=SUM(A1:INDEX(A1:A5,3))", "=SUM(A1:INDEX(A1:A5,3))"),
+        ("=SUM(INDEX(A1:A5,2):A4)", "=SUM(INDEX(A1:A5,2):A4)"),
+        ("=SUM((A1:A2):A3)", "=SUM(A1:A2:A3)"),
+        ("=SUM(A1:(A2:A3))", "=SUM(A1:(A2:A3))"),
+        ("=SUM(A1:(A3))", "=SUM(A1:(A3))"),
+        ("=SUM(A1:pC)", "=SUM(A1:pC)"),
+        ("=SUM(pC:A5)", "=SUM(pC:A5)"),
+        ("=SUM((A1,B1):A4)", "=SUM((A1,B1):A4)"),
+        ("=SUM(A1:A3 A2:B2:B4)", "=SUM(A1:A3 A2:B2:B4)"),
+        ("=SUM((A1:A3 A2:B2):B3)", "=SUM((A1:A3 A2:B2):B3)"),
+        ("=SUM(#REF!:A3)", "=SUM(#REF!:A3)"),
+        ("=SUM(A1:@A3)", "=SUM(A1:@A3)"),
+        ("=SUM(Data!A1:A2:A3)", "=SUM(Data!A1:A2:A3)"),
+        ("=SUM(A1:Data!A3)", "=SUM(A1:Data!A3)"),
+        ("=-A1:A2:A3%", "=(-(A1:A2:A3))%"),
+        ("=C1:.C8", "=C1:.C8"),
+        ("=C1.:C8", "=C1.:C8"),
+        ("=C1.:.C8", "=C1.:.C8"),
+        ("=ROWS(C:.C)", "=ROWS(C:.C)"),
+        ("=ROWS(1.:.8)", "=ROWS(1.:.8)"),
+        ("=ROWS($C$1:.$C$8)", "=ROWS($C$1:.$C$8)"),
+        ("=ROWS(C8:.C1)", "=ROWS(C1:.C8)"),
+        ("=ROWS(C1 :. C8)", "=ROWS(C1:.C8)"),
+        ("=ROWS(C1 .:. C8)", "=ROWS(C1.:.C8)"),
+        ("=ROWS(Data!C1.:.C8)", "=ROWS(Data!C1.:.C8)"),
+        ("=ROWS(C1:.C4:C8)", "=ROWS(C1:.C4:C8)"),
+        ("=ROWS(C1.:.C8 C4:D4)", "=ROWS(C1.:.C8 C4:D4)"),
+    ] {
+        assert_eq!(round_trip(source), written, "{source}");
+    }
+    for source in [
+        "=SUM(A1:5)",
+        "=SUM(A1:(1+2))",
+        "=SUM(A1:\"A3\")",
+        "=SUM(A1:{1})",
+        "=SUM(A1:#N/A)",
+        "=SUM(A1:-A3)",
+        "=SUM(A1:SUM(A2))",
+        "=SUM(A1:SEQUENCE(2))",
+        "=ROWS(C1:.INDEX(C:C,8))",
+        "=ROWS(C1:.5)",
+        "=ROWS(C1:C4:.C8)",
+        "=ROWS(C1: .C8)",
+        "=ROWS((C1):.C8)",
+        "=ROWS(Data!C1.:.Data!C8)",
+        "=ROWS(First:Last!C1:.C8)",
+    ] {
         assert!(parse(source).is_err(), "{source}");
     }
 }

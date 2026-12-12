@@ -434,7 +434,8 @@ fn for_each_reference(
         | Ast::SheetSpan(_)
         | Ast::UnresolvedStructured(_)
         | Ast::Structured(_)
-        | Ast::InvalidRef => visit(ast),
+        | Ast::InvalidRef
+        | Ast::Func(Func::TrimRef(_), ..) => visit(ast),
         Ast::Name(name) if names && name.contains('!') => visit(ast),
         Ast::DefinedName(id, _)
             if names && table.is_some_and(|names_table| names_table.is_written_qualified(*id)) =>
@@ -457,7 +458,9 @@ fn for_each_reference(
 fn is_deleted(reference: &Ast) -> bool {
     match reference {
         Ast::InvalidRef => true,
-        Ast::Func(Func::AnchorArray, anchor, _) => matches!(anchor.as_ref(), [Ast::InvalidRef]),
+        Ast::Func(Func::AnchorArray | Func::TrimRef(_), inner, _) => {
+            matches!(inner.as_ref(), [Ast::InvalidRef])
+        }
         _ => false,
     }
 }
@@ -580,15 +583,18 @@ fn reference_lead(lexemes: &[Lexeme<'_>], index: usize) -> Lead {
         (Some(Tok::Ident(..)), Some(Tok::Bang)) => {
             coordinates_lead(lexemes, index, index + 2, true)
         }
-        (Some(Tok::Ident(..)), Some(Tok::Colon))
-            if matches!(
-                (tok(index + 2), tok(index + 3)),
-                (Some(Tok::Ident(..)), Some(Tok::Bang))
-            ) =>
+        // `Jan:Mar!A1`; a cell such as `A1` names no sheet, so `A1:Mar!A1`
+        // is the range operator between two references.
+        (Some(Tok::Ident(first, quoted)), Some(Tok::Colon))
+            if (*quoted || parse_a1(first).is_none())
+                && matches!(
+                    (tok(index + 2), tok(index + 3)),
+                    (Some(Tok::Ident(..)), Some(Tok::Bang))
+                ) =>
         {
             coordinates_lead(lexemes, index, index + 4, true)
         }
-        (Some(Tok::Ident(..)), _) | (Some(Tok::Num(_)), Some(Tok::Colon)) => {
+        (Some(Tok::Ident(..)), _) | (Some(Tok::Num(_)), Some(Tok::Colon | Tok::TrimColon(_))) => {
             coordinates_lead(lexemes, index, index, false)
         }
         _ => Lead::skip(index + 1),
@@ -605,7 +611,7 @@ fn coordinates_lead(
     coordinates: usize,
     qualified: bool,
 ) -> Lead {
-    match reference_at(lexemes, coordinates) {
+    match reference_at(lexemes, coordinates, qualified) {
         Some((ast, next)) => Lead::found(
             Reference {
                 ast: Some(ast),
@@ -621,30 +627,15 @@ fn coordinates_lead(
     }
 }
 
-/// The cell, spill or range reference that starts at lexeme `index`, and the
-/// index of the lexeme after it.
-fn reference_at(lexemes: &[Lexeme<'_>], index: usize) -> Option<(Ast, usize)> {
+/// The cell, spill, range or trim reference that starts at lexeme `index`,
+/// after a sheet qualifier when `qualified`, and the index of the lexeme
+/// after it.
+fn reference_at(lexemes: &[Lexeme<'_>], index: usize, qualified: bool) -> Option<(Ast, usize)> {
     let tok = |index: usize| lexemes.get(index).map(|lexeme| &lexeme.tok);
     let start = AreaEnd::of(tok(index)?)?;
 
-    if tok(index + 1) == Some(&Tok::Colon) {
-        // `Sheet1!A1:Sheet1!B2` names its sheet again before the end.
-        let mut end_index = index + 2;
-        if matches!(
-            (tok(end_index), tok(end_index + 1)),
-            (Some(Tok::Ident(..)), Some(Tok::Bang))
-        ) {
-            end_index += 2;
-        }
-        let end = AreaEnd::of(tok(end_index)?)?;
-        let AreaRef {
-            first_row: r0,
-            first_column: c0,
-            last_row: r1,
-            last_column: c1,
-            flags,
-        } = area(start, end)?;
-        return Some((Ast::Range(r0, c0, r1, c1, flags), end_index + 1));
+    if let Some(range) = written_range_at(lexemes, index, start, qualified) {
+        return Some(range);
     }
 
     let AreaEnd::Cell(CellRef { row, column, flags }) = start else {
@@ -655,6 +646,54 @@ fn reference_at(lexemes: &[Lexeme<'_>], index: usize) -> Option<(Ast, usize)> {
         return Some((Ast::call(Func::AnchorArray, (vec![cell]).into()), index + 2));
     }
     Some((cell, index + 1))
+}
+
+/// The written range whose first end `start` is lexeme `index`, as the
+/// parser reads one: `:` and an end that forms a range with it and that no
+/// `(`, `!` or `[` follows, or after a `qualified` start the sheet named
+/// again before the end (`Sheet1!A1:Sheet1!B2`); or a trim operator and an
+/// end (`A1:.B9`). `None` when `:` is the range operator after a cell.
+fn written_range_at(
+    lexemes: &[Lexeme<'_>],
+    index: usize,
+    start: AreaEnd,
+    qualified: bool,
+) -> Option<(Ast, usize)> {
+    let tok = |index: usize| lexemes.get(index).map(|lexeme| &lexeme.tok);
+    let edges = match tok(index + 1) {
+        Some(Tok::Colon) => None,
+        Some(Tok::TrimColon(edges)) => Some(*edges),
+        _ => return None,
+    };
+    let mut end_index = index + 2;
+    let names_sheet = matches!(
+        (tok(end_index), tok(end_index + 1)),
+        (Some(Tok::Ident(..)), Some(Tok::Bang))
+    );
+    if qualified && names_sheet && edges.is_none() {
+        end_index += 2;
+    } else if matches!(
+        tok(end_index + 1),
+        Some(Tok::LParen | Tok::Bang | Tok::Structured(_))
+    ) {
+        return None;
+    } else {
+        // A cell, column or row ends the range.
+    }
+    let end = AreaEnd::of(tok(end_index)?)?;
+    let AreaRef {
+        first_row: r0,
+        first_column: c0,
+        last_row: r1,
+        last_column: c1,
+        flags,
+    } = area(start, end)?;
+    let range = Ast::Range(r0, c0, r1, c1, flags);
+    let reference = match edges {
+        Some(trim) => Ast::call(Func::TrimRef(trim), Box::new([range])),
+        None => range,
+    };
+    Some((reference, end_index + 1))
 }
 
 /// Whether lexeme `at` is a name after a `!`, as the parser reads it: no

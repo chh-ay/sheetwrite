@@ -84,12 +84,16 @@ small text, a large light surface in the dark theme, touch targets under
 links and code are exempt), controls off the screen, covered by another
 element or overlapping one. A control under an open popup, menu or dialog (a
 collapsed ribbon group's popup included) is covered by design and not reported.
-The site's own sticky bars (its header, a sidebar's brand) cover what
-scrolls under them by design. A control's position on screen, text at the
-window's edge and what covers a control count only the part its clipping
-ancestors leave: a chart's control half out of the grid is cut by the grid,
-not by the window, and a field half scrolled out of a panel is not covered
-by what lies past the panel's edge.
+The site's own sticky bars (its header, a sidebar's brand) and the
+spreadsheet's sticky bands as wide as their scroller (a panel's OK and
+Cancel) cover what scrolls under them by design; inside one popup, panel or
+dialog only such a band does. A control's position on screen, text at the
+window's edge, what covers a control and what it overlaps count only the
+part its clipping ancestors leave: a chart's control half out of the grid is
+cut by the grid, not by the window, and a field half scrolled out of a panel
+or a dialog's body is not covered by, and does not overlap, what lies past
+its edge. A modal dialog or an open popover is in the top layer, which no
+ancestor clips.
 It also reports what a list or a control does when it runs out of room:
 
 - `shorter-than-content`: a row or control shorter than the text and

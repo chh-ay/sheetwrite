@@ -30,6 +30,21 @@ pub(super) struct CriteriaRead<'a, 'c, 'r> {
 }
 
 impl CriteriaRead<'_, '_, '_> {
+    /// The result from whole literal columns, when every range of this
+    /// single-column read is one and the literal kernel takes it.
+    fn literal_columns_result(&self, store: &CellStore) -> Option<EvalResult> {
+        let criteria: Vec<_> = self
+            .criteria
+            .iter()
+            .map(|(range, criterion)| Some((range.literal_columns()?, *criterion)))
+            .collect::<Option<_>>()?;
+        let values = match &self.values {
+            Some(range) => Some(range.literal_columns()?),
+            None => None,
+        };
+        store.criteria_literals_family(self.fold, values.as_ref(), &criteria)
+    }
+
     /// Folds in row-major order. Single-column ranges of dense literals are
     /// matched as whole columns; any other shape reads through each view's
     /// page cursor.
@@ -40,17 +55,8 @@ impl CriteriaRead<'_, '_, '_> {
         let (rows, columns) = first.shape();
 
         if columns == 1 {
-            let criteria_columns: Option<Vec<_>> = self
-                .criteria
-                .iter()
-                .map(|(range, criterion)| Some((range.literal_columns()?, *criterion)))
-                .collect();
-            let value_columns = self.values.as_ref().map(|range| range.literal_columns());
-            if let (Some(criteria), None | Some(Some(_))) = (criteria_columns, &value_columns) {
-                let values = value_columns.as_ref().and_then(Option::as_ref);
-                if let Some(result) = store.criteria_literals_family(self.fold, values, &criteria) {
-                    return result;
-                }
+            if let Some(result) = self.literal_columns_result(store) {
+                return result;
             }
         }
 
@@ -232,44 +238,44 @@ impl<'c> CellTest<'c> {
         mask: &mut [u64],
         first: bool,
     ) {
-        let (operand, [below, equal, above]) = self.number_answers();
-        let mut texts: [Option<TextAnswer>; 2] = [None; 2];
-        let mut next_text = 0;
+        let answers = self.number_answers();
+        let mut texts = TextAnswers::default();
         let chunks = kinds.chunks(MASK_ROWS).zip(payloads.chunks(MASK_ROWS));
         for (word, (kinds, payloads)) in mask.iter_mut().zip(chunks) {
             if !first && *word == 0 {
                 continue;
             }
-
-            let mut bits = 0;
-            for (bit, (&kind, &payload)) in kinds.iter().zip(payloads).enumerate() {
-                let number = payload_num(payload);
-                let matched = if kind == KIND_NUMBER && number.is_finite() {
-                    (number < operand && below)
-                        || (number == operand && equal)
-                        || (number > operand && above)
-                } else if kind == KIND_STRING {
-                    let id = payload_str_id(payload);
-                    let known = texts.iter().flatten().find(|known| known.id == id);
-                    if let Some(&TextAnswer { matched, .. }) = known {
-                        matched
-                    } else {
-                        let answer = self.matches(strings, kind, payload);
-                        texts[next_text] = Some(TextAnswer {
-                            id,
-                            matched: answer,
-                        });
-                        next_text ^= 1;
-                        answer
-                    }
-                } else {
-                    self.matches(strings, kind, payload)
-                };
-                bits |= u64::from(matched) << bit;
-            }
-
+            let cells = LiteralColumn { kinds, payloads };
+            let bits = self.mask_word(strings, cells, answers, &mut texts);
             *word = if first { bits } else { *word & bits };
         }
+    }
+
+    /// The match bits of up to [`MASK_ROWS`] cells, for [`Self::mask_column`].
+    #[inline]
+    fn mask_word(
+        &self,
+        strings: &StringStorage,
+        LiteralColumn { kinds, payloads }: LiteralColumn<'_>,
+        (operand, [below, equal, above]): (f64, [bool; 3]),
+        texts: &mut TextAnswers,
+    ) -> u64 {
+        let mut bits = 0;
+        for (bit, (&kind, &payload)) in kinds.iter().zip(payloads).enumerate() {
+            let number = payload_num(payload);
+            let matched = if kind == KIND_NUMBER && number.is_finite() {
+                (number < operand && below)
+                    || (number == operand && equal)
+                    || (number > operand && above)
+            } else if kind == KIND_STRING {
+                let id = payload_str_id(payload);
+                texts.answer(id, || self.matches(strings, kind, payload))
+            } else {
+                self.matches(strings, kind, payload)
+            };
+            bits |= u64::from(matched) << bit;
+        }
+        bits
     }
 }
 
@@ -281,6 +287,29 @@ const MASK_ROWS: usize = u64::BITS as usize;
 struct TextAnswer {
     id: u32,
     matched: bool,
+}
+
+/// The answers for the last two text ids a column scan met.
+#[derive(Default)]
+struct TextAnswers {
+    known: [Option<TextAnswer>; 2],
+    next: usize,
+}
+
+impl TextAnswers {
+    /// The kept answer for `id`, or `compute`'s, which replaces the older
+    /// of the two kept.
+    #[inline]
+    fn answer(&mut self, id: u32, compute: impl FnOnce() -> bool) -> bool {
+        let known = self.known.iter().flatten().find(|known| known.id == id);
+        if let Some(&TextAnswer { matched, .. }) = known {
+            return matched;
+        }
+        let matched = compute();
+        self.known[self.next] = Some(TextAnswer { id, matched });
+        self.next ^= 1;
+        matched
+    }
 }
 
 /// The value the sum and extreme folds see for a literal cell. They skip
@@ -363,41 +392,46 @@ impl CellStore {
             return Value::number(count as f64);
         }
 
-        let mut sums = IfSum::new();
-        let mut extremes = IfExtreme::new(matches!(fold, CriteriaFold::Extreme { maximum: true }));
-        for (word, &word_bits) in mask.iter().enumerate() {
-            let mut bits = word_bits;
-            while bits != 0 {
-                let row = word * MASK_ROWS + bits.trailing_zeros() as usize;
-                bits &= bits - 1;
+        fold_masked_values(fold, strings, &mask, values).unwrap_or_else(Value::Error)
+    }
+}
 
-                let Some(LiteralColumn { kinds, payloads }) = values else {
-                    return Value::Error(FormulaError::Value);
-                };
-                let (kind, payload) = (kinds[row], payloads[row]);
-                let number = payload_num(payload);
-                let folded = match fold {
-                    CriteriaFold::Sum { .. } if kind == KIND_NUMBER && number.is_finite() => {
-                        sums.add_number(number);
-                        Ok(())
-                    }
-                    CriteriaFold::Sum { .. } => sums.add(&folded_value(strings, kind, payload)),
-                    CriteriaFold::Count | CriteriaFold::Extreme { .. } => {
-                        extremes.add(&folded_value(strings, kind, payload))
-                    }
-                };
+/// `fold` over the cells of `values` in the rows `mask` keeps. `#VALUE!`
+/// when a row is kept but there are no values.
+fn fold_masked_values(
+    fold: CriteriaFold,
+    strings: &StringStorage,
+    mask: &[u64],
+    values: Option<LiteralColumn<'_>>,
+) -> Result<EvalResult, FormulaError> {
+    let mut sums = IfSum::new();
+    let mut extremes = IfExtreme::new(matches!(fold, CriteriaFold::Extreme { maximum: true }));
+    for (word, &word_bits) in mask.iter().enumerate() {
+        let mut bits = word_bits;
+        while bits != 0 {
+            let row = word * MASK_ROWS + bits.trailing_zeros() as usize;
+            bits &= bits - 1;
 
-                if let Err(error) = folded {
-                    return Value::Error(error);
+            let Some(LiteralColumn { kinds, payloads }) = values else {
+                return Err(FormulaError::Value);
+            };
+            let (kind, payload) = (kinds[row], payloads[row]);
+            let number = payload_num(payload);
+            match fold {
+                CriteriaFold::Sum { .. } if kind == KIND_NUMBER && number.is_finite() => {
+                    sums.add_number(number);
+                }
+                CriteriaFold::Sum { .. } => sums.add(&folded_value(strings, kind, payload))?,
+                CriteriaFold::Count | CriteriaFold::Extreme { .. } => {
+                    extremes.add(&folded_value(strings, kind, payload))?;
                 }
             }
         }
-
-        match fold {
-            CriteriaFold::Sum { average } => sums.finish(average),
-            CriteriaFold::Count | CriteriaFold::Extreme { .. } => extremes.finish(),
-        }
     }
+    Ok(match fold {
+        CriteriaFold::Sum { average } => sums.finish(average),
+        CriteriaFold::Count | CriteriaFold::Extreme { .. } => extremes.finish(),
+    })
 }
 
 /// The first column of `columns` cut to `rows` rows, when it has them.
@@ -454,17 +488,16 @@ mod tests {
             "abc", "ABC", "a*", "Abd", "b", "", "10", "xbx", "#REF!", "*", "B",
         ];
 
-        for row in 0..ROWS {
-            for column in 0..5 {
-                let text = texts[(row + column) % texts.len()];
-                match (row * 7 + column * 3) % 6 {
-                    0 => store.set_number(sheet, row, column, row as f64 - 4.5 + column as f64, 0),
-                    1 => store.set_string(sheet, row, column, text, 0),
-                    2 => store.set_bool(sheet, row, column, (row + column) % 2 == 0, 0),
-                    3 => store.set_number(sheet, row, column, ((row * 3 + column) % 12) as f64, 0),
-                    4 => {}
-                    _ => store.set_number(sheet, row, column, 10.0, 0),
-                }
+        let cells = (0..ROWS).flat_map(|row| (0..5).map(move |column| (row, column)));
+        for (row, column) in cells {
+            let text = texts[(row + column) % texts.len()];
+            match (row * 7 + column * 3) % 6 {
+                0 => store.set_number(sheet, row, column, row as f64 - 4.5 + column as f64, 0),
+                1 => store.set_string(sheet, row, column, text, 0),
+                2 => store.set_bool(sheet, row, column, (row + column) % 2 == 0, 0),
+                3 => store.set_number(sheet, row, column, ((row * 3 + column) % 12) as f64, 0),
+                4 => {}
+                _ => store.set_number(sheet, row, column, 10.0, 0),
             }
         }
 
@@ -533,6 +566,27 @@ mod tests {
         }
     }
 
+    /// A sheet of `rows` rows: row numbers in A, text, logical values,
+    /// blanks and ones in B, and tenths with gaps in C.
+    fn long_store(rows: usize) -> (CellStore, usize) {
+        let mut store = CellStore::new();
+        let sheet = store.add_sheet(4, rows);
+        for row in 0..rows {
+            store.set_number(sheet, row, 0, row as f64, 0);
+            match row % 5 {
+                0 => store.set_string(sheet, row, 1, "abc", 0),
+                1 => store.set_string(sheet, row, 1, "b", 0),
+                2 => store.set_bool(sheet, row, 1, row % 2 == 0, 0),
+                3 => {}
+                _ => store.set_number(sheet, row, 1, 1.0, 0),
+            }
+            if row % 7 != 0 {
+                store.set_number(sheet, row, 2, (row % 13) as f64 * 0.1, 0);
+            }
+        }
+        (store, sheet)
+    }
+
     /// Columns longer than one mask word, where later criteria skip words
     /// the first one emptied, give the cell-by-cell walk's results.
     #[test]
@@ -549,21 +603,7 @@ mod tests {
         ];
         let results = |literal_columns: bool| {
             LITERAL_COLUMNS_OFF.with(|off| off.set(!literal_columns));
-            let mut store = CellStore::new();
-            let sheet = store.add_sheet(4, LONG);
-            for row in 0..LONG {
-                store.set_number(sheet, row, 0, row as f64, 0);
-                match row % 5 {
-                    0 => store.set_string(sheet, row, 1, "abc", 0),
-                    1 => store.set_string(sheet, row, 1, "b", 0),
-                    2 => store.set_bool(sheet, row, 1, row % 2 == 0, 0),
-                    3 => {}
-                    _ => store.set_number(sheet, row, 1, 1.0, 0),
-                }
-                if row % 7 != 0 {
-                    store.set_number(sheet, row, 2, (row % 13) as f64 * 0.1, 0);
-                }
-            }
+            let (mut store, sheet) = long_store(LONG);
             for (index, source) in sources.iter().enumerate() {
                 store.set_formula(sheet, index, 3, source, 0);
             }

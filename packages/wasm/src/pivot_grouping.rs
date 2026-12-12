@@ -147,6 +147,23 @@ pub(crate) struct ItemGroup {
 /// Selected items by key bucket, each with the index of its item group.
 type ItemBuckets = FxHashMap<KeyPart, Vec<(Value, u32)>>;
 
+/// Each item of `groups` under its key, with the index of its group. An
+/// error item has no key and joins no group.
+fn item_buckets(groups: &[ItemGroup]) -> ItemBuckets {
+    let mut members = ItemBuckets::default();
+    for (group, items) in groups.iter().enumerate() {
+        for item in &items.items {
+            if let Ok(part) = key_part(item) {
+                members
+                    .entry(part)
+                    .or_default()
+                    .push((item.clone(), group as u32));
+            }
+        }
+    }
+    members
+}
+
 /// One grouped field: the source field it groups, how, and its caption.
 #[derive(Clone, Debug)]
 pub(crate) struct FieldGroup {
@@ -176,19 +193,11 @@ impl FieldGroup {
     /// "Months (Date)" for a date part, the base name for number ranges and
     /// "Region2" for a Group Selection, as Excel names them.
     pub(crate) fn new(base: usize, name: Option<String>, rule: GroupRule) -> Self {
-        let mut members = ItemBuckets::default();
-        if let GroupRule::Items(groups) = &rule {
-            for (group, items) in groups.iter().enumerate() {
-                for item in &items.items {
-                    if let Ok(part) = key_part(item) {
-                        members
-                            .entry(part)
-                            .or_default()
-                            .push((item.clone(), group as u32));
-                    }
-                }
-            }
-        }
+        let members = if let GroupRule::Items(groups) = &rule {
+            item_buckets(groups)
+        } else {
+            ItemBuckets::default()
+        };
         Self {
             base,
             name,
@@ -228,13 +237,17 @@ impl FieldGroup {
         let (mut smallest, mut largest) = (f64::INFINITY, f64::NEG_INFINITY);
         let mut whole_values = true;
         let numbers = matches!(self.rule, GroupRule::Numbers { .. });
-        if numbers || bounds.start.is_none() || bounds.end.is_none() {
-            for row in 0..source.rows() {
-                if let Value::Number(number) = source.value(row, self.base) {
-                    smallest = smallest.min(number);
-                    largest = largest.max(number);
-                    whole_values &= number.fract() == 0.0;
-                }
+        // Number ranges and auto bounds read every number of the base field.
+        let scanned_rows = if numbers || bounds.start.is_none() || bounds.end.is_none() {
+            source.rows()
+        } else {
+            0
+        };
+        for row in 0..scanned_rows {
+            if let Value::Number(number) = source.value(row, self.base) {
+                smallest = smallest.min(number);
+                largest = largest.max(number);
+                whole_values &= number.fract() == 0.0;
             }
         }
         self.whole_values = whole_values;

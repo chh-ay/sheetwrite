@@ -85,29 +85,18 @@ impl CellStore {
             case_insensitive: FILTER_CASE_INSENSITIVE,
             whole_cell: FILTER_WHOLE_CELL,
         };
+
+        // Dense columns read their slices directly; see `aggregate`.
+        if let Some(rows) = self.filter_dense_rows(data, column, needle) {
+            return rows;
+        }
+
         let cell = |index| FilterCell {
             data,
             store: self,
             index,
         };
-
         let mut cache = MatchCache::new();
-
-        // Dense columns read their slices directly; see `aggregate`.
-        if let Some(dense) = data.cells.dense_column(column) {
-            let RawCells { kinds, payloads } = dense.raw_slices();
-            return keep_all_rows(kinds.len(), |row| {
-                let (Some(&raw), Some(&payload)) = (kinds.get(row), payloads.get(row)) else {
-                    return false;
-                };
-                // Only formula and calculated slots need the general cell match.
-                match literal_matches_text(&self.strings, raw, payload, needle, &mut cache) {
-                    Some(matched) => matched,
-                    None => cell_matches_text(cell(base + row), needle, &mut cache),
-                }
-            });
-        }
-
         let mut out: Vec<u32> = Vec::with_capacity(data.cells.row_count().min(1024));
 
         let mut start = base;
@@ -116,20 +105,47 @@ impl CellStore {
             let run = data.cells.run(start, end);
             for index in run.start..run.end {
                 let (kind, payload) = run.source(index);
-                let matched = if kind == KIND_STRING {
-                    cache.matches(&self.strings, payload_str_id(payload), needle)
-                } else if kind == KIND_EMPTY && run.resolved(index).0 == KIND_EMPTY {
-                    false
-                } else {
-                    cell_matches_text(cell(index), needle, &mut cache)
+                let matched = match kind {
+                    KIND_STRING => cache.matches(&self.strings, payload_str_id(payload), needle),
+                    KIND_EMPTY if run.resolved(index).0 == KIND_EMPTY => false,
+                    _ => cell_matches_text(cell(index), needle, &mut cache),
                 };
-                if matched {
-                    out.push((index - base) as u32);
-                }
+                out.extend(matched.then_some((index - base) as u32));
             }
             start = run.end;
         }
         out
+    }
+}
+
+impl CellStore {
+    /// [`Self::filter_rows`] of a dense column, from its slices; `None` for
+    /// a column that is not dense.
+    fn filter_dense_rows(
+        &self,
+        data: &SheetData,
+        column: usize,
+        needle: TextNeedle<'_>,
+    ) -> Option<Vec<u32>> {
+        let dense = data.cells.dense_column(column)?;
+        let base = column * data.cells.row_count();
+        let cell = |index| FilterCell {
+            data,
+            store: self,
+            index,
+        };
+        let mut cache = MatchCache::new();
+        let RawCells { kinds, payloads } = dense.raw_slices();
+        Some(keep_all_rows(kinds.len(), |row| {
+            let (Some(&raw), Some(&payload)) = (kinds.get(row), payloads.get(row)) else {
+                return false;
+            };
+            // Only formula and calculated slots need the general cell match.
+            match literal_matches_text(&self.strings, raw, payload, needle, &mut cache) {
+                Some(matched) => matched,
+                None => cell_matches_text(cell(base + row), needle, &mut cache),
+            }
+        }))
     }
 }
 
@@ -207,11 +223,7 @@ impl CellStore {
             let mut cached_run: Option<CellRun<'_>> = None;
             for &row in rows {
                 let index = base + row as usize;
-                let run = cached_run
-                    .get_or_insert_with(|| data.cells.run(index, base + data.cells.row_count()));
-                if index < run.start || index >= run.end {
-                    *run = data.cells.run(index, base + data.cells.row_count());
-                }
+                let run = run_covering(&mut cached_run, data, index, base + data.cells.row_count());
                 let cell =
                     ComparableCell::from_run(data, &self.strings, run, index, &self.formula_slots);
                 match list.as_deref_mut() {
@@ -368,17 +380,41 @@ fn sort_runs_by_key<K: PackedSortKey>(
         let Some(next_runs) = ties.as_deref_mut() else {
             continue;
         };
-        // Runs of equal keys: the packed keys differ only in the slot.
-        let mut run_start = 0;
-        for slot in 1..=packed.len() {
-            if slot == packed.len() || packed[slot].order() != packed[run_start].order() {
-                if slot - run_start > 1 {
-                    next_runs.push((start + run_start, start + slot));
-                }
-                run_start = slot;
+        push_tie_runs(&packed, start, next_runs);
+    }
+}
+
+/// Appends to `next_runs` each run of two or more equal keys of `packed`,
+/// sorted keys of the positions from `start`: they differ only in the slot.
+fn push_tie_runs<K: PackedSortKey>(
+    packed: &[K],
+    start: usize,
+    next_runs: &mut Vec<(usize, usize)>,
+) {
+    let mut run_start = 0;
+    for slot in 1..=packed.len() {
+        if slot == packed.len() || packed[slot].order() != packed[run_start].order() {
+            if slot - run_start > 1 {
+                next_runs.push((start + run_start, start + slot));
             }
+            run_start = slot;
         }
     }
+}
+
+/// `cached`, or the run from `index` to `end` in its place when it does not
+/// cover `index`.
+fn run_covering<'cache, 'data>(
+    cached: &'cache mut Option<CellRun<'data>>,
+    data: &'data SheetData,
+    index: usize,
+    end: usize,
+) -> &'cache mut CellRun<'data> {
+    let run = cached.get_or_insert_with(|| data.cells.run(index, end));
+    if index < run.start || index >= run.end {
+        *run = data.cells.run(index, end);
+    }
+    run
 }
 
 #[wasm_bindgen]
@@ -763,21 +799,20 @@ mod packed_order_tests {
     fn mixed_store(random: &mut Random) -> (CellStore, usize) {
         let mut store = CellStore::new();
         let sheet = store.add_sheet(COLUMNS, ROWS);
-        for column in 0..COLUMNS {
-            for row in 0..ROWS {
-                match random.below(KINDS) {
-                    0 | 1 => {
-                        let number = NUMBERS[random.below(NUMBERS.len())];
-                        store.set_number(sheet, row, column, number, 0);
-                    }
-                    2 => store.set_string(sheet, row, column, TEXTS[random.below(TEXTS.len())], 0),
-                    3 => store.set_bool(sheet, row, column, random.below(2) == 0, 0),
-                    4 => {
-                        let formula = FORMULAS[random.below(FORMULAS.len())];
-                        store.set_formula(sheet, row, column, formula, 0);
-                    }
-                    _ => {}
+        let cells = (0..COLUMNS).flat_map(|column| (0..ROWS).map(move |row| (row, column)));
+        for (row, column) in cells {
+            match random.below(KINDS) {
+                0 | 1 => {
+                    let number = NUMBERS[random.below(NUMBERS.len())];
+                    store.set_number(sheet, row, column, number, 0);
                 }
+                2 => store.set_string(sheet, row, column, TEXTS[random.below(TEXTS.len())], 0),
+                3 => store.set_bool(sheet, row, column, random.below(2) == 0, 0),
+                4 => {
+                    let formula = FORMULAS[random.below(FORMULAS.len())];
+                    store.set_formula(sheet, row, column, formula, 0);
+                }
+                _ => {}
             }
         }
         store.recompute(sheet);

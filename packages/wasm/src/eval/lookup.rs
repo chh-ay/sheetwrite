@@ -8,6 +8,7 @@
 
 use std::cell::OnceCell;
 use std::cmp::Ordering;
+use std::ops::Range;
 
 use crate::cells::{payload_num, CellStorage, RawCells};
 use crate::types::{
@@ -443,11 +444,7 @@ impl CellStore {
                     },
                     pass,
                 )
-                .map(|found| {
-                    found.map_or(Value::Error(FormulaError::Na), |index| {
-                        Value::number((index + 1) as f64)
-                    })
-                })
+                .map(position_value)
             }
             Func::XMatch => {
                 if !(2..=4).contains(&arguments.len()) {
@@ -472,11 +469,7 @@ impl CellStore {
                     LookupQuery { key: &key, modes },
                     pass,
                 )
-                .map(|found| {
-                    found.map_or(Value::Error(FormulaError::Na), |index| {
-                        Value::number((index + 1) as f64)
-                    })
-                })
+                .map(position_value)
             }
             Func::VLookup | Func::HLookup => {
                 if !(3..=4).contains(&arguments.len()) {
@@ -509,18 +502,15 @@ impl CellStore {
                         search_mode,
                     },
                 };
-                self.search_lookup_arg(&table, part, query, pass)
-                    .map(|outcome| {
-                        let Some(found) = outcome else {
-                            return Value::Error(FormulaError::Na);
-                        };
-                        let cell = if func == Func::VLookup {
-                            table.cell(self, found, result_index)
-                        } else {
-                            table.cell(self, result_index, found)
-                        };
-                        cell.unwrap_or(Value::Error(FormulaError::Ref))
-                    })
+                let Some(found) = self.search_lookup_arg(&table, part, query, pass)? else {
+                    return Ok(Value::Error(FormulaError::Na));
+                };
+                let cell = if func == Func::VLookup {
+                    table.cell(self, found, result_index)
+                } else {
+                    table.cell(self, result_index, found)
+                };
+                Ok(cell.unwrap_or(Value::Error(FormulaError::Ref)))
             }
             Func::XLookup => {
                 if !(3..=6).contains(&arguments.len()) {
@@ -732,17 +722,15 @@ impl CellStore {
                 continue;
             }
 
-            for index in column..column + rows {
-                if kinds[index] != KIND_STRING {
-                    continue;
-                }
-                let id = crate::cells::payload_str_id(payloads[index]);
-                if let Some(text) = string_from_pool_ref(&self.strings, id) {
-                    payload_bytes = payload_bytes
-                        .checked_add(text.len())
-                        .ok_or(FormulaError::Num)?;
-                }
-            }
+            let column_text = text_bytes(
+                &self.strings,
+                kinds,
+                payloads,
+                column_start..column_start + rows,
+            )?;
+            payload_bytes = payload_bytes
+                .checked_add(column_text)
+                .ok_or(FormulaError::Num)?;
         }
         if payload_bytes > SPILL_MAX_BYTES {
             return Err(FormulaError::Num);
@@ -790,25 +778,10 @@ impl CellStore {
             .checked_mul(size_of::<Value>())
             .ok_or(FormulaError::Num)?;
         for column in col_start..col_start + columns {
-            let end = cells.index(row_start + rows - 1, column) + 1;
-            let mut start = cells.index(row_start, column);
-            while start < end {
-                let run = cells.run(start, end);
-                for index in run.start..run.end {
-                    let (kind, payload) = run.source(index);
-                    if kind & !LITERAL_KIND_BITS != 0 || run.resolved(index) != (kind, payload) {
-                        return Ok(None);
-                    }
-                    if kind == KIND_STRING {
-                        let id = crate::cells::payload_str_id(payload);
-                        if let Some(text) = string_from_pool_ref(&self.strings, id) {
-                            payload_bytes = payload_bytes
-                                .checked_add(text.len())
-                                .ok_or(FormulaError::Num)?;
-                        }
-                    }
-                }
-                start = run.end;
+            let span =
+                cells.index(row_start, column)..cells.index(row_start + rows - 1, column) + 1;
+            if !add_literal_text(&self.strings, cells, span, &mut payload_bytes)? {
+                return Ok(None);
             }
         }
         if payload_bytes > SPILL_MAX_BYTES {
@@ -829,6 +802,64 @@ impl CellStore {
             row_count: cells.row_count(),
         }))
     }
+}
+
+/// A found 0-based index as `MATCH` and `XMATCH` show it, 1-based, or
+/// `#N/A` when nothing matched.
+fn position_value(found: Option<usize>) -> Value {
+    found.map_or(Value::Error(FormulaError::Na), |index| {
+        Value::number((index + 1) as f64)
+    })
+}
+
+/// The bytes of the text in the dense cells at `indices`, whose kind bytes
+/// and payloads are `kinds` and `payloads`.
+fn text_bytes(
+    strings: &StringStorage,
+    kinds: &[u8],
+    payloads: &[u64],
+    indices: Range<usize>,
+) -> Result<usize, FormulaError> {
+    let mut bytes = 0usize;
+    for index in indices {
+        if kinds[index] != KIND_STRING {
+            continue;
+        }
+        let id = crate::cells::payload_str_id(payloads[index]);
+        if let Some(text) = string_from_pool_ref(strings, id) {
+            bytes = bytes.checked_add(text.len()).ok_or(FormulaError::Num)?;
+        }
+    }
+    Ok(bytes)
+}
+
+/// Adds the bytes of the text in the paged cells at `span` to `bytes`.
+/// Whether every cell there is a literal source with no calculated value
+/// over it; the walk stops at the first that is not.
+fn add_literal_text(
+    strings: &StringStorage,
+    cells: &CellStorage,
+    span: Range<usize>,
+    bytes: &mut usize,
+) -> Result<bool, FormulaError> {
+    let mut start = span.start;
+    while start < span.end {
+        let run = cells.run(start, span.end);
+        for index in run.start..run.end {
+            let (kind, payload) = run.source(index);
+            if kind & !LITERAL_KIND_BITS != 0 || run.resolved(index) != (kind, payload) {
+                return Ok(false);
+            }
+            let stored = (kind == KIND_STRING)
+                .then(|| string_from_pool_ref(strings, crate::cells::payload_str_id(payload)))
+                .flatten();
+            if let Some(text) = stored {
+                *bytes = bytes.checked_add(text.len()).ok_or(FormulaError::Num)?;
+            }
+        }
+        start = run.end;
+    }
+    Ok(true)
 }
 
 /// Next smaller match by binary search over an ascending list, as
