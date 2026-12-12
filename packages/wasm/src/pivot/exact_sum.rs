@@ -204,13 +204,13 @@ fn take_carry_units(number: &mut f64) -> i64 {
     units
 }
 
-/// `a + b` rounded, and its exact rounding error (Knuth's two-sum, which
-/// needs no magnitude order).
-fn two_sum(a: f64, b: f64) -> (f64, f64) {
-    let sum = a + b;
-    let b_rounded = sum - a;
-    let a_rounded = sum - b_rounded;
-    (sum, (a - a_rounded) + (b - b_rounded))
+/// `left + right` rounded, and its exact rounding error (Knuth's two-sum,
+/// which needs no magnitude order).
+fn two_sum(left: f64, right: f64) -> (f64, f64) {
+    let sum = left + right;
+    let right_rounded = sum - left;
+    let left_rounded = sum - right_rounded;
+    (sum, (left - left_rounded) + (right - right_rounded))
 }
 
 /// Adds `addend` to the first `count` partials with error-free two-sums.

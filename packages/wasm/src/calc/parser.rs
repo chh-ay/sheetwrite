@@ -338,7 +338,7 @@ impl<'a> Parser<'a, '_> {
         Self::guard_depth(depth)?;
 
         match self.next() {
-            Some(Tok::Num(n)) => self.number_or_rows_at(n),
+            Some(Tok::Num(number)) => self.number_or_rows_at(number),
             Some(Tok::Str(value)) => Ok(Ast::Str(value.into())),
             Some(Tok::LParen) => {
                 let first = self.expr_at(depth + 1)?;

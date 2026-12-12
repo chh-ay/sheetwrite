@@ -65,6 +65,7 @@ import type {
   RemoteOperationOptions,
   TransactionResourceLimits,
 } from "./transaction.js";
+import type { XlsxWorkbookWarning } from "./xlsx.js";
 
 /** One side panel that `Grid.openPanel` shows on the grid's right edge. */
 export interface GridPanel {
@@ -1756,6 +1757,27 @@ export interface Grid {
    * @see toXlsxWorkbook
    */
   exportXlsx(filename: string): Promise<void>;
+  /**
+   * Ask the user whether to write a workbook file whose export loses data
+   * the opened file held, as Excel's compatibility checker asks before a
+   * save: `warnings` are those {@link toXlsxWorkbook} reported, and each one
+   * with `lost` is listed. Resolves `true` for Export, or at once when none
+   * loses data, and `false` for Cancel. A host that skips it writes the file
+   * anyway; the loss is then reported only through `onWarning`.
+   *
+   * @example
+   * ```ts
+   * import { downloadBytes, type Grid, toXlsxWorkbook, type XlsxWorkbookWarning } from "@sheetwrite/core";
+   *
+   * async function saveWorkbook(grid: Grid) {
+   *   const warnings: XlsxWorkbookWarning[] = [];
+   *   const bytes = await toXlsxWorkbook(grid, { onWarning: (warning) => warnings.push(warning) });
+   *   if (!(await grid.confirmXlsxExport(warnings))) return;
+   *   downloadBytes(bytes, "book.xlsx", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
+   * }
+   * ```
+   */
+  confirmXlsxExport(warnings: readonly XlsxWorkbookWarning[]): Promise<boolean>;
   /**
    * Replace the document without recreating the grid or chrome. A new import
    * aborts the previous loader. Failure keeps the document and history; success

@@ -1231,13 +1231,13 @@ impl Hasher for IdentityHasher {
         unreachable!("IdentityHasher is only used with u64 keys");
     }
 
-    fn write_u64(&mut self, n: u64) {
-        self.0 = n;
+    fn write_u64(&mut self, key: u64) {
+        self.0 = key;
     }
 }
-fn string_hash(s: &str) -> u64 {
+fn string_hash(text: &str) -> u64 {
     let mut hasher = DefaultHasher::new();
-    s.hash(&mut hasher);
+    text.hash(&mut hasher);
     hasher.finish()
 }
 use std::collections::hash_map::DefaultHasher;

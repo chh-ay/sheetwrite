@@ -3085,6 +3085,15 @@ const MAX_XLSX_PART_NAME_LENGTH = 1024;
 /** A section holds few members; these caps keep a hostile list small. */
 const MAX_UNSUPPORTED_QUERIES = 256;
 const DEPENDENCY_FIELDS = fieldRules({ sheetId: "id", name: "id" });
+/** The lists of a kept Excel data model, and the fields of their entries. */
+const KEPT_MODEL_LISTS = [
+  ["tables", fieldRules({ id: "id", name: "id", connection: "id", modelOnly: "boolean?" })],
+  [
+    "relationships",
+    fieldRules({ fromTable: "id", fromColumn: "id", toTable: "id", toColumn: "id" }),
+  ],
+  ["names", fieldRules({ name: "id", formula: "id" })],
+] as const;
 /** The longest member name and reason of an unsupported query. */
 const QUERY_MEMBER_LIMITS = [
   ["member", 1024],
@@ -3266,6 +3275,9 @@ function validate_xlsx_source(value: unknown, errors: DocumentValidationError[])
       }
     }
 
+    const model = ownValue(graph, "dataModel");
+    if (model !== undefined) check_kept_data_model(model, `${graph_path}.dataModel`, errors);
+
     const members = arrayAt(ownValue(graph, "parts"), `${graph_path}.parts`, errors);
     if (
       !members ||
@@ -3277,32 +3289,69 @@ function validate_xlsx_source(value: unknown, errors: DocumentValidationError[])
       invalid(errors, `${graph_path}.parts`, "Graph parts must be retained and include target");
     }
 
-    const dependencies = arrayAt(
-      ownValue(graph, "dependencies"),
-      `${graph_path}.dependencies`,
-      errors,
-    );
-    if (!dependencies) continue;
-    if (dependencies.length > MAX_XLSX_SOURCE_ENTRIES) {
-      invalid(errors, `${graph_path}.dependencies`, "Too many graph dependencies");
+    check_dependencies(ownValue(graph, "dependencies"), `${graph_path}.dependencies`, errors);
+  }
+}
+
+/** Check the sheets a kept graph depends on. */
+function check_dependencies(value: unknown, path: string, errors: DocumentValidationError[]): void {
+  const dependencies = arrayAt(value, path, errors);
+  if (!dependencies) return;
+  if (dependencies.length > MAX_XLSX_SOURCE_ENTRIES) {
+    invalid(errors, path, "Too many graph dependencies");
+    return;
+  }
+
+  for (let dependency_index = 0; dependency_index < dependencies.length; dependency_index++) {
+    const dependency_path = `${path}[${dependency_index}]`;
+    const dependency = recordAt(dependencies[dependency_index], dependency_path, errors);
+    if (!dependency) continue;
+    checkFields(dependency, dependency_path, errors, DEPENDENCY_FIELDS);
+    const scope = ownValue(dependency, "scope");
+    if (scope !== "layout" && scope !== "values") {
+      invalid(errors, `${dependency_path}.scope`, "scope must be layout or values");
+    }
+
+    const digest = ownValue(dependency, "digest");
+    if (typeof digest !== "string" || !/^[\da-f]{16}$/.test(digest)) {
+      invalid(errors, `${dependency_path}.digest`, "digest must be 16 lowercase hex digits");
+    }
+  }
+}
+
+/** Check a kept Excel data model: its digest, sheets, and the names the writer writes again. */
+function check_kept_data_model(
+  value: unknown,
+  path: string,
+  errors: DocumentValidationError[],
+): void {
+  const model = recordAt(value, path, errors);
+  if (!model) return;
+  const digest = ownValue(model, "digest");
+  if (typeof digest !== "string" || !/^[\da-f]{16}$/.test(digest)) {
+    invalid(errors, `${path}.digest`, "digest must be 16 lowercase hex digits");
+  }
+  check_dependencies(ownValue(model, "sheets"), `${path}.sheets`, errors);
+  for (const [key, fields] of KEPT_MODEL_LISTS) {
+    const list_path = `${path}.${key}`;
+    const entries = arrayAt(ownValue(model, key), list_path, errors);
+    if (!entries) continue;
+    if (entries.length > MAX_XLSX_SOURCE_ENTRIES) {
+      invalid(errors, list_path, `${key} must list at most 10000 entries`);
       continue;
     }
-
-    for (let dependency_index = 0; dependency_index < dependencies.length; dependency_index++) {
-      const dependency_path = `${graph_path}.dependencies[${dependency_index}]`;
-      const dependency = recordAt(dependencies[dependency_index], dependency_path, errors);
-      if (!dependency) continue;
-      checkFields(dependency, dependency_path, errors, DEPENDENCY_FIELDS);
-      const scope = ownValue(dependency, "scope");
-      if (scope !== "layout" && scope !== "values") {
-        invalid(errors, `${dependency_path}.scope`, "scope must be layout or values");
+    entries.forEach((entry: unknown, index) => {
+      const entry_path = `${list_path}[${index}]`;
+      const record = recordAt(entry, entry_path, errors);
+      if (!record) return;
+      checkFields(record, entry_path, errors, fields);
+      for (const [field] of fields) {
+        const text = ownValue(record, field);
+        if (typeof text === "string" && text.length > MAX_XLSX_PART_NAME_LENGTH) {
+          invalid(errors, `${entry_path}.${field}`, `${field} is too long`);
+        }
       }
-
-      const digest = ownValue(dependency, "digest");
-      if (typeof digest !== "string" || !/^[\da-f]{16}$/.test(digest)) {
-        invalid(errors, `${dependency_path}.digest`, "digest must be 16 lowercase hex digits");
-      }
-    }
+    });
   }
 }
 

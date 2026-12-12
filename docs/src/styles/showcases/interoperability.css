@@ -1902,20 +1902,16 @@
   }
 }
 
-/* Phones: tiles scroll sideways; tables become cards; the check opens as a sheet. */
+/* Phones: every lab's tile shows at once, two compact tiles to a row; tables
+   become cards; the check opens as a sheet. */
 @media (max-width: 39.99rem) {
   .sw-labs__tiles {
-    display: flex;
-    margin-inline: calc(-1 * var(--sw-space-4));
-    padding-inline: var(--sw-space-4);
-    overflow-x: auto;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: var(--sw-space-2);
-    scrollbar-width: none;
   }
 
   .sw-labs__tile {
-    flex: none;
-    width: 10.5rem;
+    min-width: 0;
     min-height: 0;
     padding: var(--sw-space-2) var(--sw-space-3);
   }
@@ -2024,8 +2020,14 @@
     max-width: none;
   }
 
-  /* The kind tiles above filter the table on a phone. */
-  .sw-vault-segments,
+  /* The kind tiles above filter the table on a phone (a pressed tile again
+     shows every kind), so the segmented control leaves the page: kept as a
+     1 px box it squeezed its segments to their words and still took Tab.
+     Qualified by the primitive's class, whose display it overrides. */
+  .sheetwrite-segmented.sw-vault-segments {
+    display: none;
+  }
+
   .sw-vault-outcome .sw-select__label {
     position: absolute;
     width: 1px;

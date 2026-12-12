@@ -5,6 +5,7 @@
 // change is ONE `grid.setChart`, so one undo step.
 
 import { CHART_AUTOMATIC_MARKER_POINTS } from "../chart-automatic.js";
+import { chartSeriesKind, isComboChart } from "../chart-definition.js";
 import { resolveChartView } from "../charts-live.js";
 import { h } from "../dom.js";
 import { dropdown, type DropdownOption } from "../dropdown.js";
@@ -37,6 +38,8 @@ export type ChartFormatElement =
   | "plotArea"
   | "x"
   | "y"
+  | "x2"
+  | "y2"
   | "dataLabels"
   | "legend"
   | `series-${number}`;
@@ -110,6 +113,12 @@ const LINE_STYLE_FIELDS: ReadonlyArray<
   ],
 ];
 
+/** Series Options › Plot Series On. */
+const PLOT_ON_OPTIONS: readonly DropdownOption[] = [
+  ["primary", "Primary Axis"],
+  ["secondary", "Secondary Axis"],
+];
+
 /** Marker Options › Built-in › Type. */
 const MARKER_OPTIONS: readonly DropdownOption[] = [
   ["square", "Square"],
@@ -155,6 +164,8 @@ function positions_of(chart: ChartDefinition): ChartLabelPosition[] {
 function element_options(chart: ChartDefinition, names: readonly string[]): DropdownOption[] {
   const round = chart.kind === "pie" || chart.kind === "doughnut";
   const bar = chart.kind === "bar";
+  // A combo chart's secondary axes, once a series reads them; the horizontal one once it is drawn.
+  const secondary = isComboChart(chart) && chart.series.some((series) => series.secondaryAxis);
   return [
     ["chartArea", "Chart Area"],
     ...(chart.title === undefined ? [] : ([["title", "Chart Title"]] as DropdownOption[])),
@@ -165,6 +176,10 @@ function element_options(chart: ChartDefinition, names: readonly string[]): Drop
           ["x", bar ? "Horizontal (Value) Axis" : "Horizontal (Category) Axis"],
           ["y", bar ? "Vertical (Category) Axis" : "Vertical (Value) Axis"],
         ] as DropdownOption[])),
+    ...(secondary && chart.axes?.x2?.hidden === false
+      ? ([["x2", "Secondary Horizontal (Category) Axis"]] as DropdownOption[])
+      : []),
+    ...(secondary ? ([["y2", "Secondary Vertical (Value) Axis"]] as DropdownOption[]) : []),
     ["dataLabels", "Data Labels"],
     ...(chart.legend === "none" ? [] : ([["legend", "Legend"]] as DropdownOption[])),
     ...chart.series.map((series, index): DropdownOption => [
@@ -181,7 +196,9 @@ function pane_title(element: ChartFormatElement): string {
   if (element === "plotArea") return "Format Plot Area";
   if (element === "dataLabels") return "Format Data Labels";
   if (element === "legend") return "Format Legend";
-  if (element === "x" || element === "y") return "Format Axis";
+  if (element === "x" || element === "y" || element === "x2" || element === "y2") {
+    return "Format Axis";
+  }
   return "Format Data Series";
 }
 
@@ -270,7 +287,7 @@ function element_sections(
     }
     return [options, ...sections];
   }
-  if (element === "x" || element === "y") {
+  if (element === "x" || element === "y" || element === "x2" || element === "y2") {
     const font = font_section(chart.axes?.[element]?.text, (text) =>
       commit((target) =>
         with_key(
@@ -314,27 +331,47 @@ function element_sections(
       ...target,
       series: target.series.map((entry, position) => (position === index ? edit(entry) : entry)),
     }));
-  const line_kind = chart.kind === "line" || chart.kind === "scatter";
-  // Series Options › Series Overlap and Gap Width, which all series of a column or bar chart share.
+  // A combo chart's series takes the options of its own kind.
+  const series_kind = chartSeriesKind(chart, index);
+  const line_kind = series_kind === "line" || series_kind === "scatter";
   const series_options: HTMLElement[] = [];
-  if (chart.kind === "column" || chart.kind === "bar") {
-    const bars = panelSection("Series Options");
-    const percent = (
-      label: string,
-      key: "overlap" | "gapWidth",
-      low: number,
-      high: number,
-    ): HTMLElement =>
-      number_field(label, `series-${key}`, chart[key], (value) =>
-        value !== undefined && (value < low || value > high || !Number.isInteger(value))
-          ? `Enter a whole number from ${low} to ${high}.`
-          : commit((target) => with_key(target, key, value)),
+  // Series Options › Plot Series On, in a column, line or area chart, then
+  // Series Overlap and Gap Width, which all series of a column or bar chart share.
+  const plots_on = chart.kind === "column" || chart.kind === "line" || chart.kind === "area";
+  const bars = series_kind === "column" || series_kind === "bar";
+  if (plots_on || bars) {
+    const options_section = panelSection("Series Options");
+    if (plots_on) {
+      const plot_on = panelField(
+        "Plot Series On",
+        dropdown(PLOT_ON_OPTIONS, series.secondaryAxis === true ? "secondary" : "primary"),
+        "series-axis",
       );
-    bars.append(
-      percent("Series Overlap (%)", "overlap", -100, 100),
-      percent("Gap Width (%)", "gapWidth", 0, 500),
-    );
-    series_options.push(bars);
+      plot_on.control.addEventListener("change", () =>
+        edit_series((entry) =>
+          with_key(entry, "secondaryAxis", plot_on.control.value === "secondary" || undefined),
+        ),
+      );
+      options_section.append(plot_on.element);
+    }
+    if (bars) {
+      const percent = (
+        label: string,
+        key: "overlap" | "gapWidth",
+        low: number,
+        high: number,
+      ): HTMLElement =>
+        number_field(label, `series-${key}`, chart[key], (value) =>
+          value !== undefined && (value < low || value > high || !Number.isInteger(value))
+            ? `Enter a whole number from ${low} to ${high}.`
+            : commit((target) => with_key(target, key, value)),
+        );
+      options_section.append(
+        percent("Series Overlap (%)", "overlap", -100, 100),
+        percent("Gap Width (%)", "gapWidth", 0, 500),
+      );
+    }
+    series_options.push(options_section);
   }
   // Series Options › Doughnut Hole Size, which all rings of a doughnut share.
   if (chart.kind === "doughnut") {
@@ -364,13 +401,13 @@ function element_sections(
     );
     sections.at(-1)?.append(smooth.element);
     sections.push(
-      ...marker_sections(series.marker, chart.kind === "line", (marker) =>
+      ...marker_sections(series.marker, series_kind === "line", (marker) =>
         edit_series((entry) => with_key(entry, "marker", marker)),
       ),
     );
   }
   sections.push(
-    ...label_sections(chart, series.dataLabels, (labels) =>
+    ...label_sections({ ...chart, kind: series_kind }, series.dataLabels, (labels) =>
       edit_series((entry) => with_key(entry, "dataLabels", labels)),
     ),
   );
@@ -816,7 +853,11 @@ function format_section(
 }
 
 /** Axis Options: Bounds and Units on a value axis, the gridlines, and Number. */
-function axis_sections(chart: ChartDefinition, key: "x" | "y", commit: Commit): HTMLElement[] {
+function axis_sections(
+  chart: ChartDefinition,
+  key: "x" | "y" | "x2" | "y2",
+  commit: Commit,
+): HTMLElement[] {
   const axis = chart.axes?.[key];
   const apply = (next: ChartAxis | undefined): string | null => {
     if (next?.min !== undefined && next.max !== undefined && next.min >= next.max)
@@ -829,7 +870,9 @@ function axis_sections(chart: ChartDefinition, key: "x" | "y", commit: Commit): 
   const set = <K extends keyof ChartAxis>(name: K, value: ChartAxis[K] | undefined) =>
     apply(compact(with_key({ ...axis }, name, value)));
   const sections: HTMLElement[] = [];
-  const value_axis = chart.kind === "scatter" || (chart.kind === "bar") === (key === "x");
+  const value_axis =
+    key === "y2" ||
+    (key !== "x2" && (chart.kind === "scatter" || (chart.kind === "bar") === (key === "x")));
   if (value_axis) {
     const bounds = panelSection("Axis Options");
     bounds.append(
@@ -849,7 +892,7 @@ function axis_sections(chart: ChartDefinition, key: "x" | "y", commit: Commit): 
     );
     reverse.box.addEventListener("change", () => set("reverse", reverse.box.checked || undefined));
     options.append(reverse.element);
-    if (chart.kind === "line" || chart.kind === "area") {
+    if (key === "x" && (chart.kind === "line" || chart.kind === "area")) {
       // Axis position › On tick marks; Excel's area charts have it by default.
       const automatic = chart.kind === "area";
       const ticks = panelCheckbox(
@@ -865,7 +908,8 @@ function axis_sections(chart: ChartDefinition, key: "x" | "y", commit: Commit): 
     sections.push(options);
   }
   const gridlines = panelSection("Gridlines");
-  const value_role = chart.kind !== "scatter" && value_axis;
+  // The value axis draws major gridlines by default, but Excel's secondary one does not.
+  const value_role = chart.kind !== "scatter" && value_axis && key !== "y2";
   const major = panelCheckbox(
     "Major Gridlines",
     axis?.majorGridlines ?? value_role,
@@ -881,9 +925,13 @@ function axis_sections(chart: ChartDefinition, key: "x" | "y", commit: Commit): 
   // Labels › Label Position; a scatter chart's X axis keeps its labels next to the axis.
   if (chart.kind !== "scatter" || key === "y") {
     const labels = panelSection("Labels");
+    const secondary = key === "x2" || key === "y2";
     const position = panelField(
       "Label Position",
-      dropdown(AXIS_LABEL_POSITION_OPTIONS, axis?.labelPosition ?? NEXT_TO_AXIS),
+      dropdown(
+        secondary ? SECONDARY_LABEL_POSITION_OPTIONS : AXIS_LABEL_POSITION_OPTIONS,
+        axis?.labelPosition ?? NEXT_TO_AXIS,
+      ),
       "axis-label-position",
     );
     position.control.addEventListener("change", () => {
@@ -908,5 +956,10 @@ const AXIS_LABEL_POSITION_OPTIONS: readonly DropdownOption[] = [
   [NEXT_TO_AXIS, "Next to Axis"],
   ["high", "High"],
   ["low", "Low"],
+  ["none", "None"],
+];
+/** A secondary axis's labels sit next to it or are hidden. */
+const SECONDARY_LABEL_POSITION_OPTIONS: readonly DropdownOption[] = [
+  [NEXT_TO_AXIS, "Next to Axis"],
   ["none", "None"],
 ];

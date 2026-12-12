@@ -33,7 +33,7 @@ saveButton.onclick = () => void sync.sendNext();
 
 This preview assumes `/documents/products` returns a valid snapshot at version `7` containing those cells and styles. It is not a built-in endpoint or a save acknowledgement: mounting a snapshot does not prove that a later edit has been persisted.
 
-**Try it live:** [Database showcase](/showcases/database/) — edit cells, hold commits, and reload to inspect recovery. The showcase uses IndexedDB in your browser, not your server.
+**Try it live:** [Database showcase](/showcases/collaboration/#database) — edit cells, hold commits, and reload to inspect recovery. The showcase uses IndexedDB in your browser, not your server.
 
 **Full setup:** use the host and initialization from [Your first grid](/docs/start/first-grid/), then the [complete HTTP adapter and load/mount flow](/docs/features/collaboration/#load-mount-queue-and-acknowledge). You supply `adapter`, the document endpoint, and `saveButton`; `serverVersion` must come from the loaded snapshot.
 
@@ -320,4 +320,4 @@ Undo of a large clear can be larger than one transaction allows. Sheetwrite send
 - [Document operations reference](/docs/reference/document-operations/)
 - [`PersistenceAdapter` and sync API](/docs/api/core/persistence-adapter/)
 - [`@sheetwrite/core/browser`](/docs/api/core-browser/)
-- [Database showcase](/showcases/database/): IndexedDB persistence, reload recovery, and compaction, live.
+- [Database showcase](/showcases/collaboration/#database): IndexedDB persistence, reload recovery, and compaction, live.

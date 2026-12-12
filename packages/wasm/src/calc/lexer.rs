@@ -216,9 +216,9 @@ fn lex_token_after<'a>(
     edge: ReferenceEdge,
 ) -> Result<Option<Tok<'a>>, String> {
     let bytes = source.as_bytes();
-    let c = bytes[*index];
+    let byte = bytes[*index];
 
-    let tok = if c.is_ascii_whitespace() {
+    let tok = if byte.is_ascii_whitespace() {
         while bytes.get(*index).is_some_and(u8::is_ascii_whitespace) {
             *index += 1;
         }
@@ -226,18 +226,18 @@ fn lex_token_after<'a>(
             return Ok(None);
         }
         Tok::Intersect
-    } else if c == b'"' {
+    } else if byte == b'"' {
         Tok::Str(quoted_token(
             source,
             index,
             b'"',
             "Add \" to close the text.",
         )?)
-    } else if c.is_ascii_digit()
-        || (c == b'.' && bytes.get(*index + 1).is_some_and(u8::is_ascii_digit))
+    } else if byte.is_ascii_digit()
+        || (byte == b'.' && bytes.get(*index + 1).is_some_and(u8::is_ascii_digit))
     {
         Tok::Num(number_token(source, index)?)
-    } else if c == b'\'' {
+    } else if byte == b'\'' {
         Tok::Ident(
             Cow::Owned(quoted_token(
                 source,
@@ -247,7 +247,7 @@ fn lex_token_after<'a>(
             )?),
             true,
         )
-    } else if let Some((literal, error)) = (c == b'#')
+    } else if let Some((literal, error)) = (byte == b'#')
         .then(|| {
             ERROR_LITERALS.iter().find(|(literal, _)| {
                 bytes[*index..]
@@ -259,25 +259,25 @@ fn lex_token_after<'a>(
     {
         *index += literal.len();
         Tok::Error(*error)
-    } else if c == b'[' {
+    } else if byte == b'[' {
         Tok::Structured(structured_token(source, index)?)
-    } else if c == b'$'
-        || c == b'_'
-        || c == b'\\'
-        || c.is_ascii_alphabetic()
-        || (!c.is_ascii()
+    } else if byte == b'$'
+        || byte == b'_'
+        || byte == b'\\'
+        || byte.is_ascii_alphabetic()
+        || (!byte.is_ascii()
             && source[*index..]
                 .chars()
                 .next()
                 .is_some_and(char::is_alphabetic))
     {
         ident_token(source, index)
-    } else if c == b'<' || c == b'>' || c == b'=' {
+    } else if byte == b'<' || byte == b'>' || byte == b'=' {
         comparison_token(bytes, index)
-    } else if let Some(tok) = punctuation_token(c) {
+    } else if let Some(tok) = punctuation_token(byte) {
         *index += 1;
         tok
-    } else if !c.is_ascii() {
+    } else if !byte.is_ascii() {
         // A non-ASCII byte at `index` starts a character, so there is one.
         let Some(ch) = source[*index..].chars().next() else {
             return Err("This is not expected here.".into());
@@ -288,7 +288,7 @@ fn lex_token_after<'a>(
         *index += ch.len_utf8();
         return Ok(None);
     } else {
-        return Err(format!("{} is not allowed in a formula.", c as char));
+        return Err(format!("{} is not allowed in a formula.", byte as char));
     };
 
     Ok(Some(tok))

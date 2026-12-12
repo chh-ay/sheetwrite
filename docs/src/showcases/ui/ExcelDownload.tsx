@@ -43,7 +43,8 @@ export function ExcelDownload(props: ExcelDownloadProps) {
         if (live === null) throw new Error("The workbook is still loading");
         const { downloadWorkbookXlsx: download_workbook_xlsx } =
           await import("../lib/xlsx-download.js");
-        set_download(await download_workbook_xlsx(live, props.filename, props.powerQuery === true));
+        const done = await download_workbook_xlsx(live, props.filename, props.powerQuery === true);
+        if (done !== undefined) set_download(done);
       },
       (cause) => `The export failed: ${cause instanceof Error ? cause.message : String(cause)}`,
     );

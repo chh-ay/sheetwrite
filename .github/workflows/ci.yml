@@ -856,7 +856,69 @@ jobs:
           path: ~/.bun/install/cache
           key: ${{ steps.bun-downloads.outputs.cache-primary-key }}
 
-
+  ui-sweep:
+    # The geometry gate for the chrome (scripts/ui-sweep/README.md): the
+    # sweep's states and the checks of the showcases and workbench pages, in
+    # Chromium at 390 and 1440, light and dark. A finding that
+    # scripts/ui-sweep/known-findings.json does not list fails the job.
+    name: UI Sweep (${{ matrix.part }})
+    needs: [artifact-build, docs-build]
+    runs-on: ubuntu-latest
+    container:
+      image: mcr.microsoft.com/playwright:v1.64.1-noble@sha256:2f05f8a734509a7b3f26a912639488ee08f58a7b292d14d62271bcff9038768f
+      options: --user 1001
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - part: states 390
+            phase: states
+            widths: "390"
+          - part: states 1440
+            phase: states
+            widths: "1440"
+          - part: page checks
+            phase: checks
+            widths: "390,1440"
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Setup Bun
+        run: |
+          npm install --prefix "$HOME/.bun-npm" --no-save "bun@$BUN_VERSION"
+          echo "$HOME/.bun-npm/node_modules/.bin" >> "$GITHUB_PATH"
+          test "$("$HOME/.bun-npm/node_modules/.bin/bun" --version)" = "$BUN_VERSION"
+      - name: Cache Bun downloads
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.bun/install/cache
+          key: bun-${{ runner.os }}-${{ runner.arch }}-${{ env.BUN_VERSION }}-${{ hashFiles('bun.lock') }}
+      - name: Install dependencies
+        run: bun install --frozen-lockfile
+      - name: Download production docs
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: production-docs
+          path: .vercel/output
+      - name: Sweep
+        env:
+          DOCS_OUTPUT_DIR: .vercel/output/static
+          SWEEP_CHECKS_ONLY: "1"
+        run: >-
+          node scripts/ui-sweep/run.mjs ${{ matrix.phase }} --engines chromium
+          --widths ${{ matrix.widths }} --workers 2 --pages scripts/ui-sweep/ci-pages.txt
+      - name: Gate on known findings
+        run: node scripts/ui-sweep/gate.mjs ${{ matrix.phase }}
+      # The logs list every finding by place, check and element, as
+      # known-findings.json names them.
+      - name: Upload the sweep's logs
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ui-sweep-${{ matrix.phase }}-${{ strategy.job-index }}
+          path: test-results/ui-sweep/
+          if-no-files-found: warn
 
   required:
     name: Required CI
@@ -874,6 +936,7 @@ jobs:
       - delivery-size
       - docs-build
       - browser-smoke
+      - ui-sweep
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
@@ -891,6 +954,7 @@ jobs:
           SIZE: ${{ needs.delivery-size.result }}
           DOCS: ${{ needs.docs-build.result }}
           BROWSER: ${{ needs.browser-smoke.result }}
+          SWEEP: ${{ needs.ui-sweep.result }}
           DOCS_REQUIRED: ${{ needs.preflight.outputs.docs_required }}
         run: |
           test "$PREFLIGHT" = success
@@ -906,8 +970,10 @@ jobs:
           if [ "$DOCS_REQUIRED" = "true" ]; then
             test "$DOCS" = success
             test "$BROWSER" = success
+            test "$SWEEP" = success
           else
             test "$DOCS_REQUIRED" = "false"
             test "$DOCS" = skipped
             test "$BROWSER" = skipped
+            test "$SWEEP" = skipped
           fi
