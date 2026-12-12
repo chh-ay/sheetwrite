@@ -142,8 +142,9 @@ export class ValidationEditor {
       role: "listbox",
       "aria-label": options.rule.inputTitle || "Choices",
     });
-    // A press on an item keeps the focus in the box, so its click commits.
-    listbox.addEventListener("pointerdown", (event) => event.preventDefault());
+    // A press on an item keeps the focus in the box, so its click commits
+    // (mousedown: WebKit drops a tap's click when its pointerdown is prevented).
+    listbox.addEventListener("mousedown", (event) => event.preventDefault());
 
     root.addEventListener("pointerdown", (event) => event.stopPropagation());
     root.append(input, listbox);

@@ -10,6 +10,7 @@ import { findDashboardItem } from "./dashboard.js";
 import {
   cloneColumnRef,
   cloneMeasure,
+  findCalculatedColumn,
   cloneRelationship,
   findDateTable,
   findMeasure,
@@ -1134,6 +1135,17 @@ export class DocumentController {
           previous,
           (date_table) => ({ op: "setDateTable", dateTable: cloneColumnRef(date_table) }),
           patch.op === "setDateTable" ? { op: "removeDateTable", table } : null,
+        );
+      }
+
+      case "setCalculatedColumn":
+      case "removeCalculatedColumn": {
+        const id = patch.op === "setCalculatedColumn" ? patch.column.id : patch.id;
+        const previous = findCalculatedColumn(this.options.store.getWorkbook().dataModel, id);
+        return entry_inverse(
+          previous,
+          (column) => ({ op: "setCalculatedColumn", column: cloneMeasure(column) }),
+          patch.op === "setCalculatedColumn" ? { op: "removeCalculatedColumn", id } : null,
         );
       }
 

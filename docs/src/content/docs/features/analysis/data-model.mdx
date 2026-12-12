@@ -227,15 +227,35 @@ grid.setPivot({
 
 **Data › Data Tools › Measures** opens the Measures panel once the workbook has a table. It lists the measures under their home tables, with a note when a formula does not parse or its table is gone. The form below names a measure, picks its home table and takes its formula; **Edit** loads a measure into the form, and **Remove** deletes it. Each save and removal is one undo step. In the PivotTable field list, a pivot over a table or the data model lists its measures under **Measures: Table**, marked fx, each with a checkbox that is ticked while the pivot shows it, as Excel's Field List lists measures under their home table. Ticking a measure, or **Add to Values** in its menu, adds it to Values; unticking removes it. Adding a measure to a pivot over one table makes its source a model source with the same fields.
 
+## Calculated columns
+
+A calculated column adds a column to a model table whose value is a DAX formula, computed once for each row, as Power Pivot's calculated columns are ([Calculated columns](https://learn.microsoft.com/en-us/analysis-services/tabular-models/ssas-calculated-columns)). The row is the formula's context, with no filter: `=Orders[Qty] * [Price]` multiplies the row's own cells, a bare `[Column]` names a column of the same table, and `=RELATED(Customers[Region])` reads the related row. `CALCULATE` turns the row into filters, so on Customers `=CALCULATE(SUM(Orders[Qty]))` is each customer's quantity, while `=SUM(Orders[Qty])` is the total of every order in each row. A formula that names a measure, such as `=[Units]`, also turns the row into filters.
+
+- **Where they show.** A calculated column is a column of its table in measures and in model pivots: `=SUM(Orders[Revenue])` sums it, and a model pivot groups by it as by a worksheet column. The PivotTable Fields pane lists the base table's calculated columns under **Calculated columns: Orders**, and a related table's with its other columns. The worksheet table doesn't change; the column lives in the model, as in Excel.
+- **Names.** A calculated column's name is unique ignoring case among its table's columns and the model's measures.
+- **Recalculation.** The values follow every edit, of any table, since a formula may read any of them. A model pivot grouped by a calculated column builds anew on each edit.
+- **Errors.** Columns that read each other in a cycle show `#VALUE!` in every row, as Excel's model refuses a circular dependency, and a formula that names a missing column shows `#REF!`; neither stops the pivot.
+- **Renames.** Renaming a table or a column rewrites the calculated column formulas that name it, including a bare `[Column]` of the column's own table.
+
+| Store method | Result |
+| --- | --- |
+| `getCalculatedColumns()` | Copies of the saved calculated columns |
+| `setCalculatedColumn(column)` | Inserts `{ id, table, name, formula }`, or replaces the one with its ID |
+| `removeCalculatedColumn(id)` | Removes it |
+
+Both are document operations: each change is one undo step, and it is saved, synchronized and restored from version history. **Calculated Columns** in the menu of **Data › Data Tools › Measures** opens a panel like the Measures panel: it lists the calculated columns under their tables, and its form names a column, picks its table and takes its formula.
+
 ## XLSX files
 
 Relationships, measures and pivots over related tables are saved in Sheetwrite metadata, so a Sheetwrite file opens with them again.
 
 Export also writes the model as Excel's own data model: the `xl/model/item.data` part ([MS-XLDM](https://learn.microsoft.com/en-us/openspecs/office_file_formats/ms-xldm/)), a connection for each model table and the `x15:dataModel` declaration ([MS-XLSX](https://learn.microsoft.com/en-us/openspecs/office_standards/ms-xlsx/) sections 2.6.128–2.6.132). The model tables are the tables that relationships, measures, date table marks and model pivots use. Each column takes the type Excel gives it: Text, Whole Number, Decimal Number, Date (a number column whose cells have a date format) or TRUE/FALSE. A measure is written as its DAX text, so Excel lists it in its measures and calculates it. An inactive relationship is written as Excel writes one: in the model part only, outside the `x15:modelRelationships` list of active ones, so Excel shows it as inactive and a measure's `USERELATIONSHIP` turns it on there too. A date table is written as Excel marks one, so Excel opens it marked by the same column. The writer is TypeScript, so it runs the same in every browser and under Node or Bun.
 
+Export also writes calculated columns into the model as Excel writes them: each is a column of its table whose key binds to its DAX formula, with the values Sheetwrite computed, so Excel shows them, groups pivots by them, and calculates the same values when it refreshes the model. Saving the file in Excel keeps them, and import reads them back.
+
 Export keeps the model in Sheetwrite metadata only, and reports why, when Excel could not load it:
 
-- a measure calls a function DAX lacks, names something other than a model table, column or measure, or has the name of a model column;
+- a measure or calculated column calls a function DAX lacks, names something other than a model table, column or measure, or a measure has the name of a model column;
 - the key column of a relationship has blanks or repeated values, or its type differs from the other key column's;
 - a table has no header row or no data rows, or a cell of a model table holds an error;
 - a table or column name has a character a file name cannot hold, or a `.`;
