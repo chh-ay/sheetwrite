@@ -1,3 +1,8 @@
+// `rebaseDocumentOperations`: pending local operations moved past the
+// operations the server accepted first, or a conflict where the move would
+// guess. Pure: no state, and the caller's operations are never modified.
+// Callers: `SyncCoordinator` and the sync entry point.
+
 import { remapFormulaA1Refs } from "./a1.js";
 import { chartTouchesSheet } from "./chart-definition.js";
 import { mapPredicateFormulas, ruleAreas, ruleWithAreas } from "./conditional-format.js";

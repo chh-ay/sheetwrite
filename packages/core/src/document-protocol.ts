@@ -1,3 +1,11 @@
+// The document's limits and shapes, checked before anything is applied: the
+// workbook schema version and calculation settings, the resource limits of one
+// transaction (`validateTransactionResources`, `admitTransactionResources`),
+// the limits of a snapshot (`validateWorkbookSnapshot`), and the shape of each
+// document operation (`validateDocumentOperationShape`). Pure functions with no
+// state. Callers: the store and its data engine, the document controller, the
+// codec, persistence and the history archive.
+
 import { cellErrorCode } from "./cell-error.js";
 import {
   isCellAlign,

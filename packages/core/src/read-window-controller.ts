@@ -1,3 +1,10 @@
+// `ReadWindowController`: what each frame reads and paints. It plans the
+// window of rows and columns in view, asks the store and the datasource for
+// the cells it lacks, and schedules the frame that paints them. Its state is
+// the last window read and painted, so a frame that changes nothing is
+// skipped. Created by `GridImpl`; Format Cells and the format previews map
+// cells to the painted window with its `PaintedWindowTransform`.
+
 import type { AriaMirror } from "./aria-mirror.js";
 import { intersectingMerges, LOADING_VALUE, prepareMergeIndex } from "./canvas-paint.js";
 import type { DatasourceController } from "./datasource-controller.js";
