@@ -541,7 +541,8 @@
     gap: var(--sw-space-1);
   }
 
-  .sw-rwb-commandbar .sw-demo-select__trigger {
+  /* The two selects share the row as equal columns, each inside its column. */
+  .sw-rwb-commandbar .sw-demo-select > .sheetwrite-select {
     width: 100%;
     min-width: 0;
   }
