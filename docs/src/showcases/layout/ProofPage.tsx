@@ -2,7 +2,7 @@ import { For, type JSX } from "solid-js";
 
 import { BoundarySeam } from "../../art/diagrams.js";
 import { ShowcaseSection } from "./ShowcaseLayout.js";
-import { type ShowcaseCode, ShowcasePage } from "./ShowcasePage.js";
+import type { ShowcaseCode, ShowcaseTab } from "./ShowcasePage.js";
 
 export interface ProofFact {
   label: string;
@@ -28,16 +28,17 @@ export interface ProofPageContent {
   boundaryInterfaces: readonly (readonly [name: string, methods: readonly string[]])[];
   boundaryLede: string;
   description: string;
-  eyebrow: string;
   facts: readonly ProofFact[];
   guideHref: string;
   guideLabel: string;
   slug: "database" | "collaboration";
+  /** The tab's name on the sync and storage page. */
+  tabLabel: string;
   title: string;
   verification: readonly VerificationPoint[];
 }
 
-interface ProofPageProps {
+interface ProofTabProps {
   content: ProofPageContent;
   code: ShowcaseCode;
   /** The page's island: the demo and its side panel. */
@@ -46,64 +47,62 @@ interface ProofPageProps {
   explain?: JSX.Element;
   /** A picture for each verification point, by its title. */
   proofArt?: Readonly<Record<string, () => JSX.Element>>;
-  /** Sections after the code, before the proof points and the ownership map. */
-  children?: JSX.Element;
 }
 
 /**
- * The layout of the protocol showcases (database, collaboration): the shared
+ * A tab of the protocol showcases (database, collaboration): the shared
  * showcase layout, then what the scenario proves and an explicit map of what
  * Sheetwrite ships and what the host owns. Renders on the server only.
  */
-export function ProofPage(props: Readonly<ProofPageProps>) {
+export function proofTab(props: Readonly<ProofTabProps>): ShowcaseTab {
   const content = props.content;
-  return (
-    <ShowcasePage
-      code={props.code}
-      eyebrow={content.eyebrow}
-      explain={props.explain}
-      facts={content.facts}
-      guide={{ href: content.guideHref, label: content.guideLabel }}
-      id={content.slug}
-      stage={props.stage}
-      task={content.description}
-      title={content.title}
-    >
-      {props.children}
-      <ShowcaseSection id={`${content.slug}-proof-points`} title="What the scenario proves">
-        <ProofCards art={props.proofArt} points={content.verification} />
-      </ShowcaseSection>
-      <section
-        aria-labelledby={`${content.slug}-boundary`}
-        class="sw-showcase__section sw-prose sw-proofs-boundary"
-        data-testid="proof-boundary"
-      >
-        <h2 class="sw-showcase__section-title" id={`${content.slug}-boundary`}>
-          What Sheetwrite provides, and what your host owns
-        </h2>
-        <p>{content.boundaryLede}</p>
-        <div class="sw-proofs-boundary__map">
-          <BoundaryLane
-            label="Sheetwrite-owned responsibilities"
-            lane="sheetwrite"
-            note="ships in the library"
-            owner="Sheetwrite"
-            rows={content.boundary.filter((row) => row.owner === "sheetwrite")}
-          />
-          <div class="sw-proofs-boundary__seam">
-            <BoundarySeam interfaces={content.boundaryInterfaces} />
+  return {
+    id: content.slug,
+    label: content.tabLabel,
+    code: props.code,
+    explain: props.explain,
+    facts: content.facts,
+    guide: { href: content.guideHref, label: content.guideLabel },
+    stage: props.stage,
+    task: content.description,
+    title: content.title,
+    children: (
+      <>
+        <ShowcaseSection id={`${content.slug}-proof-points`} title="What the scenario proves">
+          <ProofCards art={props.proofArt} points={content.verification} />
+        </ShowcaseSection>
+        <section
+          aria-labelledby={`${content.slug}-boundary`}
+          class="sw-showcase__section sw-prose sw-proofs-boundary"
+          data-testid="proof-boundary"
+        >
+          <h2 class="sw-showcase__section-title" id={`${content.slug}-boundary`}>
+            What Sheetwrite provides, and what your host owns
+          </h2>
+          <p>{content.boundaryLede}</p>
+          <div class="sw-proofs-boundary__map">
+            <BoundaryLane
+              label="Sheetwrite-owned responsibilities"
+              lane="sheetwrite"
+              note="ships in the library"
+              owner="Sheetwrite"
+              rows={content.boundary.filter((row) => row.owner === "sheetwrite")}
+            />
+            <div class="sw-proofs-boundary__seam">
+              <BoundarySeam interfaces={content.boundaryInterfaces} />
+            </div>
+            <BoundaryLane
+              label="Host-owned responsibilities"
+              lane="host"
+              note="you implement and deploy"
+              owner="Your host"
+              rows={content.boundary.filter((row) => row.owner === "host")}
+            />
           </div>
-          <BoundaryLane
-            label="Host-owned responsibilities"
-            lane="host"
-            note="you implement and deploy"
-            owner="Your host"
-            rows={content.boundary.filter((row) => row.owner === "host")}
-          />
-        </div>
-      </section>
-    </ShowcasePage>
-  );
+        </section>
+      </>
+    ),
+  };
 }
 
 /**

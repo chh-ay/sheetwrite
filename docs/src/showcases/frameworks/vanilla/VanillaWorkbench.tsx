@@ -38,7 +38,7 @@ const DATA_PATHS: readonly { value: WorkbenchDataMode; label: string }[] = [
 const PROOF_LINKS = [
   { href: "/showcases/performance/#million-rows", label: "Paging proof" },
   { href: "/showcases/interoperability/#xlsx", label: "XLSX fidelity" },
-  { href: "/showcases/database/", label: "Persistence" },
+  { href: "/showcases/collaboration/#database", label: "Persistence" },
   { href: "/showcases/collaboration/", label: "Collaboration" },
 ];
 
