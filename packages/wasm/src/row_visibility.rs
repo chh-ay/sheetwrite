@@ -141,56 +141,12 @@ impl RowVisibility {
     /// Shifts the runs at or below `at` down by `count`. A run that `at`
     /// splits stays hidden on both sides; the new rows are visible.
     pub(crate) fn insert_rows(&mut self, at: u32, count: u32) {
-        self.rebuild(|runs| {
-            let mut out = Vec::with_capacity(runs.len() + 1);
-            for run in runs {
-                if run.end < at {
-                    push_merged(&mut out, run);
-                    continue;
-                }
-
-                if run.start < at {
-                    push_merged(&mut out, RowRun { end: at - 1, ..run });
-                }
-                push_merged(
-                    &mut out,
-                    RowRun {
-                        start: run.start.max(at).saturating_add(count),
-                        end: run.end.saturating_add(count),
-                    },
-                );
-            }
-            out
-        });
+        self.rebuild(|runs| runs_after_insert(runs, at, count));
     }
 
     /// Drops rows `at..at + count` and moves later runs up.
     pub(crate) fn delete_rows(&mut self, at: u32, count: u32) {
-        let end = at.saturating_add(count);
-        self.rebuild(|runs| {
-            let mut out = Vec::with_capacity(runs.len());
-            for run in runs {
-                if run.start < at {
-                    push_merged(
-                        &mut out,
-                        RowRun {
-                            end: run.end.min(at - 1),
-                            ..run
-                        },
-                    );
-                }
-                if run.end >= end {
-                    push_merged(
-                        &mut out,
-                        RowRun {
-                            start: run.start.max(end) - count,
-                            end: run.end - count,
-                        },
-                    );
-                }
-            }
-            out
-        });
+        self.rebuild(|runs| runs_after_delete(runs, at, count));
     }
 
     fn rebuild(&mut self, mut shift: impl FnMut(Vec<RowRun>) -> Vec<RowRun>) {
@@ -298,6 +254,58 @@ fn missing_runs(kept: &[u32], row_count: u32) -> Option<Vec<RowRun>> {
         });
     }
     Some(runs)
+}
+
+/// `runs` after `count` rows are inserted at `at`, for
+/// [`RowVisibility::insert_rows`].
+fn runs_after_insert(runs: Vec<RowRun>, at: u32, count: u32) -> Vec<RowRun> {
+    let mut out = Vec::with_capacity(runs.len() + 1);
+    for run in runs {
+        if run.end < at {
+            push_merged(&mut out, run);
+            continue;
+        }
+
+        if run.start < at {
+            push_merged(&mut out, RowRun { end: at - 1, ..run });
+        }
+        push_merged(
+            &mut out,
+            RowRun {
+                start: run.start.max(at).saturating_add(count),
+                end: run.end.saturating_add(count),
+            },
+        );
+    }
+    out
+}
+
+/// `runs` after rows `at..at + count` are deleted, for
+/// [`RowVisibility::delete_rows`].
+fn runs_after_delete(runs: Vec<RowRun>, at: u32, count: u32) -> Vec<RowRun> {
+    let end = at.saturating_add(count);
+    let mut out = Vec::with_capacity(runs.len());
+    for run in runs {
+        if run.start < at {
+            push_merged(
+                &mut out,
+                RowRun {
+                    end: run.end.min(at - 1),
+                    ..run
+                },
+            );
+        }
+        if run.end >= end {
+            push_merged(
+                &mut out,
+                RowRun {
+                    start: run.start.max(end) - count,
+                    end: run.end - count,
+                },
+            );
+        }
+    }
+    out
 }
 
 /// Appends `run`, which starts after every run in `runs`, and joins it to the
