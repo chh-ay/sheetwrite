@@ -1,4 +1,4 @@
-import { createFamilyLoader, FAMILY_URLS } from "./families.mjs";
+import { createFamilyLoader, engineModulesOf, FAMILY_URLS } from "./families.mjs";
 import { createLoader } from "./loader-state.mjs";
 import init from "./pkg/sheetwrite_wasm.js";
 import {
@@ -35,12 +35,24 @@ async function compile_family(name) {
 export const families = createFamilyLoader({ compile: compile_family });
 setFamilyHook(families.attach);
 
+/**
+ * The primary's source for wasm-bindgen's `init`; a compiled engine also hands its families to
+ * the family loader, which then fetches none.
+ * @param {Parameters<typeof createEngine>[0]} source
+ */
+function primary_source(source) {
+  const modules = engineModulesOf(source);
+  if (modules === undefined) return source;
+  families.provide(modules.families);
+  return modules.engine;
+}
+
 const loader = createLoader(async (source) => {
   if (source === undefined) {
     await init();
     return;
   }
-  await init({ module_or_path: source });
+  await init({ module_or_path: primary_source(source) });
 });
 
 export const { load, isLoaded } = loader;
@@ -48,7 +60,7 @@ export const { load, isLoaded } = loader;
 /** Create an independently collectible engine, optionally reusing compiled code. */
 export async function createEngine(source) {
   const engine = createInstance();
-  await engine.init(source === undefined ? undefined : { module_or_path: source });
+  await engine.init(source === undefined ? undefined : { module_or_path: primary_source(source) });
   await loader.adopt(source, () => adoptPublishedModule(engine.getModule()));
   return engine;
 }

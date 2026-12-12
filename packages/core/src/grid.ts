@@ -71,6 +71,7 @@ import {
   loadEngine,
   onEngineFailure,
   type EngineOptions,
+  type EngineSource,
   stopEngine,
 } from "./engine.js";
 import { errorMessage } from "./error-text.js";
@@ -529,8 +530,8 @@ export function adaptiveRowHeaderWidth(theme: Theme, data_row_count: number): nu
 export interface InitSheetwriteOptions {
   /** Which engine families load with the engine; see {@link EngineOptions}. */
   engine?: EngineOptions;
-  /** Explicit WASM bytes or location, for bundlers that cannot resolve the engine asset. */
-  source?: BufferSource | URL | string | Request | WebAssembly.Module;
+  /** WASM location or bytes for bundlers that miss the asset, or the whole engine compiled. */
+  source?: EngineSource;
   /**
    * Add-ons to install, in this order, after the engine loads. A name listed
    * twice rejects; a name installed by an earlier call is kept.

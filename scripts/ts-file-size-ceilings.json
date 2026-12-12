@@ -56,6 +56,7 @@
       "file": "packages/core/src/store/data-engine.ts",
       "lines": 6500,
       "reason": "module header (#1363)"
-    }
+    },
+    { "file": "packages/core/src/grid.ts", "lines": 6918, "reason": "EngineSource import" }
   ]
 }

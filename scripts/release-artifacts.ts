@@ -497,7 +497,7 @@ function validate_packed_manifest(
       throw new Error(`${artifact.name} is missing required file ${required}`);
   }
   for (const target of packageTargets(manifest)) {
-    if (!files.has(target) && !artifact.files.some((file) => file.startsWith(`${target}/`))) {
+    if (!manifest_entry_exists(target, artifact.files)) {
       throw new Error(`${artifact.name} package target does not exist with exact case: ${target}`);
     }
   }

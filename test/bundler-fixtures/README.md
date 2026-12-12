@@ -24,6 +24,6 @@ Verified contracts:
 - Each build writes normalized, exact-once asset ownership to `test-results/bundlers/`; the size report derives initial, Worker, XLSX, CSS, and WASM transfer metrics from those manifests rather than chunk names.
 - Node/Bun lifecycle tests verify zero-argument Node initialization and explicit-source retry behavior.
 
-The package export boundary selects `loader-browser.mjs` for browser-aware bundlers and `loader-node.mjs` for Node. `@sheetwrite/wasm/wasm` remains available for explicit asset-control fixtures, but it is not the ordinary startup path.
+The package export boundary selects `loader-browser.mjs` for browser-aware bundlers and `loader-node.mjs` for Node. `@sheetwrite/wasm/engine.wasm` remains available for explicit asset-control fixtures, but it is not the ordinary startup path.
 
 Fixture installs are deliberately fresh. The local tarball file names never change, so reusing `node_modules` can make npm retain stale package contents and produce a false browser-graph failure.

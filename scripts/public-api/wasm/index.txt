@@ -208,6 +208,19 @@ type EngineInstance
     retire(): void;
   };
 
+interface EngineModules
+  export interface EngineModules {
+    readonly engine: WebAssembly.Module;
+    readonly families: Readonly<Record<EngineFamily, WebAssembly.Module>>;
+  }
+
+type EngineSource
+  export type EngineSource = BufferSource
+    | URL
+    | string
+    | Request
+    | EngineModules;
+
 variable FAMILY_BITS
   Readonly<Record<EngineFamily, number>>
 
@@ -617,7 +630,7 @@ function convertXlsxFormulas
   (joined: string, ends: Uint32Array | number[], exporting: boolean, legacy: boolean, changed_indices: Uint32Array): string[]
 
 function createEngine
-  (source?: Parameters<typeof load>[0]): Promise<EngineInstance>
+  (source?: EngineSource | WebAssembly.Module): Promise<EngineInstance>
 
 function exportXlsxFormulas
   (joined: string, ends: Uint32Array | number[], changed_indices: Uint32Array, dynamic_arrays: Uint8Array): string[]
@@ -657,7 +670,7 @@ function isLoaded
   (): boolean
 
 function load
-  (source?: BufferSource | URL | string | Request | WebAssembly.Module): Promise<void>
+  (source?: EngineSource): Promise<void>
 
 function moveFormulaAxis
   (source: string, columns: boolean, from: number, count: number, to: number): string

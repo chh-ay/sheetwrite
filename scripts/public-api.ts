@@ -244,6 +244,8 @@ function classify_entry(
   if (package_name === "@sheetwrite/wasm" && subpath === ".") return "internal";
   // `@sheetwrite/core/history` loads the diff kernel; hosts only point at its WASM asset.
   if (package_name === "@sheetwrite/wasm" && subpath === "./history") return "internal";
+  // Applications hand `engineModules` to `initSheetwrite({ source })`.
+  if (package_name === "@sheetwrite/wasm" && subpath === "./modules") return "supported";
   // Sheetwrite's own codecs reach core's codec plumbing here; applications do not.
   if (package_name === "@sheetwrite/core" && subpath === "./codec") return "internal";
   if (SUPPORTED_PACKAGES[package_name] === true) return "supported";

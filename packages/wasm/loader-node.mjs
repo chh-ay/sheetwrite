@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 
-import { createFamilyLoader, FAMILY_BITS, FAMILY_NAMES } from "./families.mjs";
+import { createFamilyLoader, engineModulesOf, FAMILY_BITS, FAMILY_NAMES } from "./families.mjs";
 import { createLoader } from "./loader-state.mjs";
 import init, { initSync } from "./pkg/sheetwrite_wasm.js";
 import {
@@ -51,7 +51,13 @@ const preloaded_families =
   preload === undefined ? FAMILY_NAMES : preload.split(",").filter((name) => name in FAMILY_BITS);
 
 const loader = createLoader(async (source) => {
+  const modules = engineModulesOf(source);
+  if (modules !== undefined) families.provide(modules.families);
   families.preloadSync(preloaded_families);
+  if (modules !== undefined) {
+    initSync({ module: modules.engine });
+    return;
+  }
   if (source !== undefined) {
     await init({ module_or_path: source });
     return;
@@ -64,10 +70,14 @@ export const { load, isLoaded } = loader;
 
 /** Create an independently collectible engine, optionally reusing compiled code. */
 export async function createEngine(source) {
+  const modules = engineModulesOf(source);
+  if (modules !== undefined) families.provide(modules.families);
   families.preloadSync(preloaded_families);
   const engine = createInstance();
 
-  if (source === undefined) {
+  if (modules !== undefined) {
+    engine.initSync({ module: modules.engine });
+  } else if (source === undefined) {
     engine.initSync({ module: read_bundled_engine() });
   } else {
     await engine.init({ module_or_path: source });

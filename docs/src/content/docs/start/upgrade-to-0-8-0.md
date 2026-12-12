@@ -62,10 +62,33 @@ import { initSheetwrite } from "@sheetwrite/core";
 await initSheetwrite();
 ```
 
-An explicit `source` is now always the primary module, `@sheetwrite/wasm/wasm`;
-drop a copy of `@sheetwrite/formulas/wasm` from your public folder. The family
-modules load from the package's own asset URLs; see
-[Runtime initialization](/docs/start/installation/#runtime-initialization).
+An explicit `source` location is now always the primary module,
+`@sheetwrite/wasm/engine.wasm`; drop a copy of `@sheetwrite/formulas/wasm` from
+your public folder. The family modules load from the package's own asset URLs;
+see [Runtime initialization](/docs/start/installation/#runtime-initialization).
+
+### The engine's WASM subpaths are renamed
+
+| 0.7 | 0.8.0 |
+| --- | --- |
+| `@sheetwrite/wasm/wasm` | `@sheetwrite/wasm/engine.wasm` |
+| `@sheetwrite/wasm/history/wasm` | `@sheetwrite/wasm/history.wasm` |
+| Nothing | `@sheetwrite/wasm/families/<family>.wasm`, one per family |
+
+`initSheetwrite({ source })` and the adapters' `wasmSource` no longer take a
+compiled `WebAssembly.Module` alone: it held only the primary module, and the
+families were still fetched and compiled from bytes. Pass the whole engine
+compiled instead, `{ engine, families }`, or `engineModules` from
+`@sheetwrite/wasm/modules`; see
+[The whole engine compiled](/docs/start/installation/#the-whole-engine-compiled).
+
+```ts compile title="A compiled engine in 0.8.0"
+import { initSheetwrite } from "@sheetwrite/core";
+import { engineModules } from "@sheetwrite/wasm/modules";
+
+// 0.7: await initSheetwrite({ source: compiledPrimaryModule });
+await initSheetwrite({ source: engineModules });
+```
 
 ### What goes away with the package
 

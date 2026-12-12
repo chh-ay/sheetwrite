@@ -13,7 +13,7 @@ import {
 export default defineComponent({
   name: "FrameworkLifecycleVueFixture",
   setup() {
-    const wasm_source = shallowRef<Uint8Array | undefined>(INVALID_WASM_SOURCE);
+    const wasm_source = shallowRef<Uint8Array<ArrayBuffer> | undefined>(INVALID_WASM_SOURCE);
     const data = shallowRef(LIFECYCLE_DATA);
     const mounted = ref(true);
     const status = ref<"loading" | "error" | "ready">("loading");

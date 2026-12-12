@@ -1815,10 +1815,16 @@ interface EngineMemoryReleaseReport
     readonly pauseMs: number;
   }
 
+type EngineModules
+  export type EngineModules = defaultEngine.EngineModules;
+
 interface EngineOptions
   export interface EngineOptions {
     preload?: "all" | readonly EngineFamily[];
   }
+
+type EngineSource
+  export type EngineSource = defaultEngine.EngineSource;
 
 interface ExternalLink
   export interface ExternalLink {
@@ -2604,7 +2610,7 @@ class IncompleteDataError
 interface InitSheetwriteOptions
   export interface InitSheetwriteOptions {
     engine?: EngineOptions;
-    source?: BufferSource | URL | string | Request | WebAssembly.Module;
+    source?: EngineSource;
     addons?: readonly SheetwriteAddon[];
   }
 

@@ -124,7 +124,8 @@ const HOVER_PRELUDES: ReadonlyMap<string, string> = new Map([
     "wasm",
     [
       CORE_PRELUDE,
-      "declare const source: BufferSource | URL | string | Request | WebAssembly.Module;",
+      'import type { EngineSource } from "@sheetwrite/core";',
+      "declare const source: EngineSource;",
     ].join("\n"),
   ],
 ]);

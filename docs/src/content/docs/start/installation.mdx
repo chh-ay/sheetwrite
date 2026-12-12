@@ -109,21 +109,45 @@ Pass a source only for unsupported bundlers, public-asset policies, or controlle
 await initSheetwrite({ source });
 ```
 
-Accepted sources are `BufferSource | URL | string | Request | WebAssembly.Module`. The source is the engine's primary module, `@sheetwrite/wasm/wasm`.
+A source is the engine's primary module, `@sheetwrite/wasm/engine.wasm`, as a `BufferSource`, `URL`, `string` or `Request`, or the [whole engine compiled](#the-whole-engine-compiled).
 
 ```ts prelude="wasm" partial="requires surrounding host state" title="Explicit asset examples"
 // Vite-family URL
-import wasmUrl from "@sheetwrite/wasm/wasm?url";
+import wasmUrl from "@sheetwrite/wasm/engine.wasm?url";
 await initSheetwrite({ source: wasmUrl });
 
 // webpack asset URL
-await initSheetwrite({ source: new URL("@sheetwrite/wasm/wasm", import.meta.url) });
+await initSheetwrite({ source: new URL("@sheetwrite/wasm/engine.wasm", import.meta.url) });
 
 // Public-copy fallback
 await initSheetwrite({ source: "/sheetwrite_wasm_bg.wasm" });
 ```
 
-`source` sets only the primary module. The [engine families](/docs/start/engine-families/) load from `families/<name>.wasm` beside the package's `pkg/sheetwrite_families.js`, which names each file with `new URL("./families/<name>.wasm", import.meta.url)`; Vite, webpack and other bundlers that follow that pattern emit them as assets.
+A location or bytes set only the primary module. The [engine families](/docs/start/engine-families/) load from `families/<name>.wasm` beside the package's `pkg/sheetwrite_families.js`, which names each file with `new URL("./families/<name>.wasm", import.meta.url)`; Vite, webpack and other bundlers that follow that pattern emit them as assets.
+
+### The whole engine compiled
+
+`@sheetwrite/wasm/modules` exports `engineModules`: the primary module and all 15 families, compiled when the module graph loads. With it, the engine reads and fetches no `.wasm` file. That is what Cloudflare Workers need, where WebAssembly cannot be compiled from bytes at run time, so a family loaded from a URL fails with `Fetch API cannot load`. Every worker can take the same compiled set.
+
+```ts compile title="Start the engine from compiled modules"
+import { initSheetwrite } from "@sheetwrite/core";
+import { engineModules } from "@sheetwrite/wasm/modules";
+
+await initSheetwrite({ source: engineModules });
+```
+
+| Runtime | How `@sheetwrite/wasm/modules` compiles the engine |
+| --- | --- |
+| Node 24 and later, Deno 2 | `import source` of each `.wasm` file |
+| Cloudflare Workers (workerd, wrangler) | `.wasm` module imports, wrangler's default rule |
+| Bun | It compiles the same files, since Bun cannot parse `import source` yet |
+| Browsers, bundlers | Not exported: use the default start, which loads each family when a formula needs it |
+
+In Node, this start takes as long as the default one: compiling all 16 modules takes a few milliseconds either way.
+
+`engineModules` is an `EngineModules`, `{ engine, families }`, with a `WebAssembly.Module` for the primary and for every family. To compile them yourself, import each file with `import source`, from `@sheetwrite/wasm/engine.wasm` and `@sheetwrite/wasm/families/<family>.wasm`. A missing family is a type error, and at run time `initSheetwrite()` rejects with `initialization-failed`, naming the families that are not compiled modules. In TypeScript, `import source` needs TypeScript 7.1 and `"esnext"` in `lib`, which declares `AbstractModuleSource`, the type an `import source` gets. It is assignable to `WebAssembly.Module`.
+
+`historyModule`, from the same entry, is the version history's diff kernel compiled; pass it as the `kernel` option.
 
 webpack and Next.js need no `IgnorePlugin`; package export conditions keep Node filesystem code out of browser graphs.
 

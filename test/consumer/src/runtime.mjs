@@ -100,14 +100,26 @@ if (!shellCss.includes(".sheetwrite-shell")) {
   throw new Error("The packed shell stylesheet is missing shell rules");
 }
 
-const wasmUrl = import.meta.resolve("@sheetwrite/wasm/wasm");
+const wasmUrl = import.meta.resolve("@sheetwrite/wasm/engine.wasm");
 const wasm = await readFile(fileURLToPath(wasmUrl));
 if (wasm.length < 8 || wasm.subarray(0, 4).toString("hex") !== "0061736d") {
   throw new Error("The packed WASM export is not a WebAssembly binary");
 }
 
+// The whole engine compiled, for runtimes that cannot compile WASM from bytes.
+const { engineModules, historyModule } = await import("@sheetwrite/wasm/modules");
+for (const [name, module] of Object.entries({
+  engine: engineModules.engine,
+  history: historyModule,
+  ...engineModules.families,
+})) {
+  if (!(module instanceof WebAssembly.Module)) {
+    throw new Error(`@sheetwrite/wasm/modules gives no compiled module for ${name}`);
+  }
+}
+
 const historyWasm = await readFile(
-  fileURLToPath(import.meta.resolve("@sheetwrite/wasm/history/wasm")),
+  fileURLToPath(import.meta.resolve("@sheetwrite/wasm/history.wasm")),
 );
 if (historyWasm.subarray(0, 4).toString("hex") !== "0061736d") {
   throw new Error("The packed history kernel export is not a WebAssembly binary");
