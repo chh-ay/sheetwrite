@@ -860,8 +860,11 @@ export function withDataModel(
   });
   const workbook_xml = preserved?.workbookXml;
   const own_count = preserved?.workbookRelationships?.length ?? 0;
-  // Replacing the retained connections part keeps its relationship and content type.
-  const own = retained !== undefined;
+  // Replacing a kept connections part keeps its relationship and content type; a retained one
+  // the save drops (its queries changed) needs both again.
+  const own = (preserved?.workbookRelationships ?? []).some((relationship) =>
+    relationship.type.endsWith("/connections"),
+  );
   return {
     ...preserved,
     workbookRelationships: [

@@ -2,6 +2,7 @@ import { beforeAll, expect, it } from "bun:test";
 
 import {
   type CellStyle,
+  type DecodedStoredColumn,
   fromXlsxWorkbook,
   initSheetwrite,
   SheetwriteStore,
@@ -20,6 +21,7 @@ import { sheetwriteWorkbookBackend, xlsxAddon } from "../src/index.js";
 import { readBackupFile } from "../src/model/backup-read.js";
 import { writeModelBackup } from "../src/model/container.js";
 import { cryptKeyBytes, decryptDataSourceText } from "../src/model/data-source-cipher.js";
+import { decodeStoredTables, readStoredTables } from "../src/model/stored-table-read.js";
 import { packageProblems } from "./raw-opc.js";
 import {
   book,
@@ -1079,3 +1081,94 @@ it("writes back Excel's model of the tables queries load while the workbook is a
     ),
   ).toEqual([["model-loss", true]]);
 });
+
+it("writes a table only the model holds back as its query loads it after a model change, with the rows the model stored", async () => {
+  // Orders becomes a table only the model holds: its query loads it into the model alone.
+  const snapshot = authored({ relationships: [orders_to_customers] });
+  const saved = await sheetwriteWorkbookBackend.toXlsxWorkbook(
+    { ...snapshot, workbook: { ...snapshot.workbook, queries: [orders_query] } },
+    { powerQuery: orders_codec },
+  );
+  const model_only = editParts(
+    saved,
+    Object.fromEntries(
+      Object.keys(unzipSync(saved))
+        .filter((name) => name.startsWith("xl/queryTables/") || name.startsWith("xl/tables/_rels/"))
+        .map((name) => [name, null]),
+    ),
+  );
+  const reopened = await sheetwriteWorkbookBackend.fromXlsxWorkbook(model_only, {
+    powerQuery: orders_codec,
+  });
+  const model = reopened.workbook.dataModel;
+  const stored = model?.storedTables?.find((table) => table.name === "Orders");
+  if (!model || !stored) throw new Error("Orders was not read as a stored table");
+  // The worksheet's Orders table goes, so only the model holds Orders, and the query loads
+  // the model alone; a new measure over it changes the model, so Excel's part no longer fits.
+  const measure = {
+    id: "orders-total",
+    name: "Orders Total",
+    table: stored.id,
+    formula: "=SUM(Orders[Amount])",
+  };
+  const { output: _output, ...connection_only } = orders_query;
+  const { warnings, onWarning: on_warning } = collectWarnings();
+  const edited = await sheetwriteWorkbookBackend.toXlsxWorkbook(
+    {
+      ...reopened,
+      sheets: reopened.sheets.map((entry) => ({
+        ...entry,
+        tables: entry.tables?.filter((table) => table.name !== "Orders"),
+      })),
+      workbook: {
+        ...reopened.workbook,
+        queries: [connection_only],
+        dataModel: { ...model, relationships: [], measures: [measure] },
+      },
+    },
+    { onWarning: on_warning, powerQuery: orders_codec },
+  );
+
+  expect(warnings.filter((warning) => warning.lost !== undefined)).toEqual([]);
+  expect(packageProblems(edited)).toEqual([]);
+  const connections = partText(edited, "xl/connections.xml");
+  expect(connections).toContain('name="Query - Orders"');
+  // No worksheet table is filled from it.
+  expect(connections).not.toContain("ModelConnection_Orders");
+  expect(partText(edited, "xl/workbook.xml")).toContain(
+    '<x15:modelTable id="Orders" name="Orders" connection="Query - Orders"/>',
+  );
+  // Opened again, the table holds the rows it held, in the same order.
+  const rows_of = (bytes: Uint8Array) => {
+    const part = unzipSync(bytes)["xl/model/item.data"];
+    if (!part) throw new Error("no data model part");
+    const [table] = readStoredTables(part, [{ id: "Orders", name: "Orders" }], 1 << 24);
+    if (!table) throw new Error("no Orders table store");
+    const [decoded] = decodeStoredTables(part, [table], 1 << 24);
+    return table.columns.map((column, index) => {
+      const read = decoded?.columns[index];
+      return [
+        column.name,
+        column.type,
+        Array.from(read?.ids ?? [], (id) => stored_value(read, id)),
+      ];
+    });
+  };
+  expect(rows_of(edited)).toEqual(rows_of(model_only));
+  const again = await sheetwriteWorkbookBackend.fromXlsxWorkbook(edited, {
+    powerQuery: orders_codec,
+  });
+  expect(again.workbook.dataModel?.storedTables?.map((table) => [table.name, table.rows])).toEqual([
+    ["Orders", 2],
+  ]);
+  expect(again.workbook.dataModel?.measures?.map((entry) => entry.name)).toEqual(["Orders Total"]);
+});
+
+/** The value of data identifier `id` of a stored column; `null` for the blank. */
+function stored_value(column: DecodedStoredColumn | undefined, id: number): string | number | null {
+  const values = column?.values;
+  if (values === undefined || id < 3) return null;
+  if (values.encoding === "arithmetic") return (id + values.base) / values.magnitude;
+  if (values.encoding === "numbers") return values.numbers[id - 3] ?? null;
+  return values.text.slice(values.ends[id - 4] ?? 0, values.ends[id - 3]);
+}
