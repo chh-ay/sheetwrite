@@ -5,6 +5,8 @@ import { createRequire } from "node:module";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
+import { alignment_checks } from "./alignment.mjs";
+
 /** The checkout whose built docs the sweep reads; its `node_modules` supply Playwright. */
 export const CHECKOUT =
   process.env.SWEEP_CHECKOUT ?? fileURLToPath(new URL("../../", import.meta.url));
@@ -22,6 +24,12 @@ const TOUCH_TARGET_PX = 44;
 const MIN_CONTRAST = 3;
 /** Contrast below this fails WCAG AA for body text. */
 const BODY_CONTRAST = 4.5;
+/** Centres or edges this close are aligned: sub-pixel layout rounds both ways. */
+const ALIGN_SLACK_PX = 1;
+/** A wider left offset in a column is a deliberate indent, not a stray one. */
+const MAX_STRAY_INDENT_PX = 16;
+/** A painted item up to this tall is a badge, icon or control a row centres; a taller one is a card. */
+const MAX_INLINE_ITEM_PX = 64;
 
 /** The narrowest phone: the `checks` phase checks it, and no phase captures it. */
 export const NARROW_PHONE = "320";
@@ -606,8 +614,8 @@ function layout_checks({ touch, theme, scope, min_contrast, body_contrast, touch
   return findings;
 }
 
-export function run_checks(page, { touch, theme, scope }) {
-  return page.evaluate(layout_checks, {
+export async function run_checks(page, { touch, theme, scope }) {
+  const layout = await page.evaluate(layout_checks, {
     touch,
     theme,
     scope: scope ?? null,
@@ -615,6 +623,13 @@ export function run_checks(page, { touch, theme, scope }) {
     body_contrast: BODY_CONTRAST,
     touch_target: TOUCH_TARGET_PX,
   });
+  const alignment = await page.evaluate(alignment_checks, {
+    scope: scope ?? null,
+    slack_px: ALIGN_SLACK_PX,
+    max_stray_indent_px: MAX_STRAY_INDENT_PX,
+    max_inline_item_px: MAX_INLINE_ITEM_PX,
+  });
+  return [...layout, ...alignment];
 }
 
 /** Appends one capture's record to the phase's JSONL log. */
