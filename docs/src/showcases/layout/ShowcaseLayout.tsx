@@ -1,4 +1,4 @@
-import { For, type JSX, Show } from "solid-js";
+import { children, createSignal, For, type JSX, Show } from "solid-js";
 
 import { Icon, type IconName } from "../../components/Icon.js";
 import { Button } from "../ui/Button.js";
@@ -141,19 +141,72 @@ export function ShowcaseReadout(props: { readonly items: readonly ShowcaseReadou
 
 /**
  * The "Try it" bar above the grid: two to four numbered {@link ShowcaseAction}s,
- * then `extra`, an unnumbered control such as Undo. On phones it stays in view
- * under the site header while the demo scrolls past.
+ * then `extra`, an unnumbered control such as Undo. A phone shows one whole
+ * step at a time: the list scrolls sideways and snaps step by step, and the
+ * pager under it says which step shows and moves to the one before or after.
+ * The steps stay one ordered list at every width.
  */
 export function ShowcaseActions(props: {
   readonly children: JSX.Element;
   readonly extra?: JSX.Element;
 }) {
+  const steps = children(() => props.children);
+  const step_count = () => steps.toArray().length;
+  const [shown_step, set_shown_step] = createSignal(0);
+  let step_list: HTMLOListElement | undefined;
+
+  /** The step whose left edge the list has snapped to. */
+  const read_shown_step = (list: HTMLOListElement) => {
+    set_shown_step(Math.round(list.scrollLeft / list.clientWidth));
+  };
+  const show_step = (index: number) => {
+    step_list?.scrollTo({
+      left: index * step_list.clientWidth,
+      behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth",
+    });
+  };
+
   return (
     <div aria-labelledby="sw-showcase-try-title" class="sw-showcase__try" role="group">
       <span class="sw-showcase__try-title" id="sw-showcase-try-title">
         Try it
       </span>
-      <ol class="sw-showcase__try-steps">{props.children}</ol>
+      <ol
+        class="sw-showcase__try-steps"
+        onScroll={(event) => read_shown_step(event.currentTarget)}
+        ref={(list) => {
+          step_list = list;
+        }}
+      >
+        {steps()}
+      </ol>
+      <Show when={step_count() > 1}>
+        <div class="sw-showcase__try-pager">
+          <button
+            aria-label="Previous step"
+            class="sheetwrite-icon-button"
+            data-variant="ghost"
+            disabled={shown_step() === 0}
+            onClick={() => show_step(shown_step() - 1)}
+            type="button"
+          >
+            <Icon name="arrow-left" />
+          </button>
+          <span aria-live="polite">
+            {shown_step() + 1} of {step_count()}
+          </span>
+          <button
+            aria-label="Next step"
+            class="sheetwrite-icon-button"
+            data-variant="ghost"
+            disabled={shown_step() === step_count() - 1}
+            onClick={() => show_step(shown_step() + 1)}
+            type="button"
+          >
+            <Icon name="arrow-right" />
+          </button>
+        </div>
+      </Show>
       <Show when={"extra" in props}>
         <div class="sw-showcase__try-extra">{props.extra}</div>
       </Show>
@@ -184,9 +237,10 @@ export function ShowcaseAction(props: ShowcaseActionProps) {
   const has_button = "onClick" in props;
   return (
     <li class="sw-showcase__try-step">
-      {/* The number is the item's ::before; the body wraps beside it, so the
-          number stays on the first line however the body wraps. */}
       <div class="sw-showcase__try-body">
+        {/* The number is the first item of the body's first line, so it stays
+            on that line however the body wraps; the stylesheet writes it. */}
+        <span aria-hidden="true" class="sw-showcase__try-number" />
         <Show
           fallback={<span class="sw-showcase__try-label">{props.label}</span>}
           when={has_button}

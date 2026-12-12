@@ -12,6 +12,8 @@ declare global {
 
 /** A touch screen's target, the default of --sheetwrite-target-coarse. */
 const TOUCH_TARGET = 44;
+/** How far apart, in CSS pixels, two edges or centres may be and still line up. */
+const ALIGNMENT_TOLERANCE = 1;
 
 interface Target {
   readonly name: string;
@@ -690,6 +692,75 @@ test.describe("on a touch screen", () => {
     expect(covered).toBeLessThanOrEqual(0);
   });
 
+  test("a showcase's try bar shows one whole step at a time, with a pager of 44 px buttons", async ({
+    page,
+  }) => {
+    await page.goto("/showcases/collaboration/");
+    const bar = page.locator(".sw-showcase__try").first();
+    const steps = bar.getByRole("listitem");
+    const previous = bar.getByRole("button", { name: "Previous step" });
+    const next = bar.getByRole("button", { name: "Next step" });
+    await expect(next).toBeEnabled({ timeout: 30_000 });
+    await bar.scrollIntoViewIfNeeded();
+
+    // The steps the screen shows any part of: one, and all of it.
+    const shown_steps = () =>
+      bar.evaluate((element) => {
+        const list = element.querySelector("ol")?.getBoundingClientRect();
+        if (list === undefined) throw new Error("The try bar has no step list");
+        return [...element.querySelectorAll("li")].flatMap((step, index) => {
+          const box = step.getBoundingClientRect();
+          if (box.right <= list.left + 1 || box.left >= list.right - 1) return [];
+          return [
+            { step: index + 1, whole: box.left >= list.left - 1 && box.right <= list.right + 1 },
+          ];
+        });
+      });
+    // In the shown step, how far the number's centre is from its button's
+    // (or label's), and the pager's first arrow from the step's text column.
+    const misalignment = (step: number) =>
+      bar.evaluate((element, index) => {
+        const shown = element.querySelectorAll("li")[index];
+        const number = shown?.querySelector(".sw-showcase__try-number");
+        const action = shown?.querySelector(".sw-showcase__try-button, .sw-showcase__try-label");
+        const arrow = element.querySelector(".sw-showcase__try-pager svg");
+        if (!number || !action || !arrow) throw new Error("A step without its number or action");
+        const number_box = number.getBoundingClientRect();
+        const action_box = action.getBoundingClientRect();
+        return {
+          number: Math.abs(
+            number_box.top + number_box.height / 2 - (action_box.top + action_box.height / 2),
+          ),
+          arrow: Math.abs(arrow.getBoundingClientRect().left - action_box.left),
+        };
+      }, step - 1);
+    const count = await steps.count();
+    expect(count).toBeGreaterThan(1);
+    expect(await shown_steps()).toEqual([{ step: 1, whole: true }]);
+    await expect(bar.getByText(`1 of ${count}`)).toBeVisible();
+    await expect(previous).toBeDisabled();
+    for (const offset of Object.values(await misalignment(1))) {
+      expect(offset).toBeLessThanOrEqual(ALIGNMENT_TOLERANCE);
+    }
+
+    await next.tap();
+    await expect(bar.getByText(`2 of ${count}`)).toBeVisible();
+    await expect.poll(shown_steps).toEqual([{ step: 2, whole: true }]);
+    await expect(previous).toBeEnabled();
+    for (const offset of Object.values(await misalignment(2))) {
+      expect(offset).toBeLessThanOrEqual(ALIGNMENT_TOLERANCE);
+    }
+    for (const button of [previous, next]) {
+      const box = await button.boundingBox();
+      expect(Math.min(box?.width ?? 0, box?.height ?? 0)).toBeGreaterThanOrEqual(TOUCH_TARGET);
+    }
+
+    // A swipe moves the same way, and the pager follows it.
+    await bar.locator("ol").evaluate((list) => list.scrollTo({ left: list.scrollWidth }));
+    await expect(bar.getByText(`${count} of ${count}`)).toBeVisible();
+    await expect(next).toBeDisabled();
+  });
+
   test("New Note opens beside its cell, inside the screen, named for the cell", async ({
     page,
   }) => {
@@ -827,6 +898,8 @@ test.describe("on a touch screen", () => {
   }) => {
     await page.goto("/showcases/formatting/");
     const row = page.locator(".sw-showcase__formula-row");
+    // On a phone the demo starts below the try bar; it boots when it nears the screen.
+    await row.scrollIntoViewIfNeeded();
     await expect(row.getByRole("textbox", { name: "Formula bar" })).toBeVisible({
       timeout: 30_000,
     });

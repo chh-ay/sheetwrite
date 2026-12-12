@@ -106,8 +106,9 @@ export function FormulasStage(props: FormulasStageProps) {
         <ShowcaseActions>
           <ShowcaseAction
             disabled={!ready()}
+            hint="+20% units on every APAC order."
             icon="bolt"
-            label="Run an APAC promotion: +20% units"
+            label="Run APAC promotion"
             onClick={toggle_promotion}
             pressed={promoted()}
             result={
