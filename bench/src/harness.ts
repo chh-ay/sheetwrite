@@ -17,6 +17,12 @@ export function finite(value: unknown, path: string, minimum = Number.NEGATIVE_I
   return value;
 }
 
+/** `value` as a boolean; anything else throws, naming `path`. */
+export function bool(value: unknown, path: string): boolean {
+  if (typeof value !== "boolean") throw new TypeError(`${path} must be a boolean`);
+  return value;
+}
+
 /** `value` as a non-empty string; anything else throws, naming `path`. */
 export function text(value: unknown, path: string): string {
   if (typeof value !== "string" || value.length === 0) {

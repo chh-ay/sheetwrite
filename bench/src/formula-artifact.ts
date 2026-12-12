@@ -1,4 +1,3 @@
-import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { cpus, release } from "node:os";
 
@@ -23,6 +22,7 @@ import {
   validateExactMatrix,
   validateRawStat,
 } from "./gate-protocol.js";
+import { sha256 } from "./harness.js";
 import type { Stat } from "./stats.js";
 
 export const FORMULA_SUPPORT_SOURCE_FILES = [
@@ -259,10 +259,6 @@ export function exactInteger(value: number, path: string): void {
   }
 }
 
-export function sha256(value: string | Uint8Array): string {
-  return createHash("sha256").update(value).digest("hex");
-}
-
 export function formulaSourceDigest(
   commit: string,
   files: Readonly<Record<string, string>>,
@@ -356,9 +352,7 @@ export function formulaRegressionBaselineIdentity(baseline: FormulaBenchmarkResu
 } {
   return {
     commit: baseline.meta.commit,
-    sourceDigest:
-      baseline.source?.digest ??
-      createHash("sha256").update(JSON.stringify(baseline)).digest("hex"),
+    sourceDigest: baseline.source?.digest ?? sha256(JSON.stringify(baseline)),
   };
 }
 
