@@ -1,7 +1,8 @@
-import { mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
+import { readdir, readFile } from "node:fs/promises";
 import { dirname, join, relative, resolve } from "node:path";
 
-import { API, type Diagnostic, type Project } from "typescript/async";
+import type { Diagnostic, Project } from "typescript/async";
+import { createFileSystemLayer } from "typescript/fs";
 
 import { MOVED_PAGES, type MovedPage } from "../docs/src/lib/moved-pages.js";
 import { DOCS_NAVIGATION, navigationPages } from "../docs/src/lib/navigation.js";
@@ -21,6 +22,7 @@ import {
 import { headingAnchors } from "./markdown-anchors.js";
 import { fenceBlocks, maskFences } from "./markdown-fences.js";
 import type { PublicApiManifest } from "./public-api.js";
+import { withTypeScriptApi } from "./typescript-api.js";
 
 interface SiteLink {
   readonly source: string;
@@ -465,26 +467,30 @@ async function validate_compiled_snippets(
   snippets: Array<{ document: MarkdownDocument; fence: Fence }>,
 ): Promise<string[]> {
   if (snippets.length === 0) return [];
-  const directory = await mkdtemp(join(repositoryRoot, ".docs-snippets-"));
-  const api = new API({ cwd: repositoryRoot });
-  try {
-    const files: string[] = [];
-    for (const [index, snippet] of snippets.entries()) {
-      const extension = snippet.fence.language === "tsx" ? "tsx" : "ts";
-      const path = join(directory, `snippet-${index}.${extension}`);
-      const compile_source = snippet.fence.code.replace(
-        /^\s*import\s+["'][^"']+\.css["'];?\s*$/gm,
-        "",
-      );
-      await writeFile(path, `${compile_source}\nexport {};\n`);
-      files.push(path);
-    }
-    const config_path = join(directory, "tsconfig.json");
-    await writeFile(
-      config_path,
-      `${JSON.stringify({ compilerOptions: SNIPPET_COMPILER_OPTIONS, files }, null, 2)}\n`,
+
+  // The snippet project exists only for TypeScript, as files of the snapshot. Its
+  // directory is in the repository, where the `paths` targets and packages resolve.
+  const directory = join(repositoryRoot, ".docs-snippets");
+  const files: string[] = [];
+  const sources: [string, string][] = [];
+  for (const [index, snippet] of snippets.entries()) {
+    const extension = snippet.fence.language === "tsx" ? "tsx" : "ts";
+    const path = join(directory, `snippet-${index}.${extension}`);
+    const compile_source = snippet.fence.code.replace(
+      /^\s*import\s+["'][^"']+\.css["'];?\s*$/gm,
+      "",
     );
-    const snapshot = await api.createSnapshot({ openProjects: [config_path] });
+    files.push(path);
+    sources.push([path, `${compile_source}\nexport {};\n`]);
+  }
+  const config_path = join(directory, "tsconfig.json");
+  const config = JSON.stringify({ compilerOptions: SNIPPET_COMPILER_OPTIONS, files });
+
+  return withTypeScriptApi("docs compiled snippets", repositoryRoot, async (api) => {
+    const snapshot = await api.createSnapshot({
+      fileSystem: createFileSystemLayer([[config_path, config], ...sources]),
+      openProjects: [config_path],
+    });
     try {
       const project = snapshot.getConfiguredProject(config_path);
       if (project === undefined) {
@@ -512,10 +518,7 @@ async function validate_compiled_snippets(
     } finally {
       await snapshot.dispose();
     }
-  } finally {
-    await api.close();
-    await rm(directory, { force: true, recursive: true });
-  }
+  });
 }
 
 function validate_verified_shell(

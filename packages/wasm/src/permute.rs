@@ -175,19 +175,28 @@ impl CellStore {
         for (target, &source) in order.iter().enumerate() {
             let source_offset = source as usize;
             let row_delta = target as i32 - source_offset as i32;
-            for col_offset in 0..columns {
-                let row = start_row + source_offset;
-                let column = start_col + col_offset;
-                let Some(text) = self.formula_source(sheet, row, column) else {
-                    continue;
-                };
-                let moved = sort_formula(&text, row_delta);
-                if sort_formula(&moved, -row_delta) != text {
-                    losses.push((source_offset * columns + col_offset) as u32);
-                }
-            }
+            let row = start_row + source_offset;
+            let lost = (0..columns).filter(|&col_offset| {
+                self.loses_text_on_sort(sheet, (row, start_col + col_offset), row_delta)
+            });
+            losses.extend(lost.map(|col_offset| (source_offset * columns + col_offset) as u32));
         }
         losses
+    }
+
+    /// Whether the formula at (`row`, `column`) of `sheet`, moved by
+    /// `row_delta` rows and back, has other text than before.
+    fn loses_text_on_sort(
+        &self,
+        sheet: usize,
+        (row, column): (usize, usize),
+        row_delta: i32,
+    ) -> bool {
+        let Some(text) = self.formula_source(sheet, row, column) else {
+            return false;
+        };
+        let moved = sort_formula(&text, row_delta);
+        sort_formula(&moved, -row_delta) != text
     }
 
     /// Where each row of `order` goes: entry `i` is the new row offset of
@@ -236,6 +245,16 @@ impl CellStore {
         [region.top, region.left, region.bottom, region.right]
             .map(|edge| edge as u32)
             .to_vec()
+    }
+}
+
+/// How far a sort moves the row from source offset `source` to target
+/// offset `target`, when its formulas are adjusted for the move.
+const fn sorted_row_delta(adjust: bool, target: usize, source: u32) -> i32 {
+    if adjust {
+        target as i32 - source as i32
+    } else {
+        0
     }
 }
 
@@ -308,11 +327,7 @@ impl CellStore {
         for column in block.start_col..block.start_col + block.columns {
             moved.slots.clear();
             for (target, &source) in order.iter().enumerate() {
-                let row_delta = if adjust {
-                    target as i32 - source as i32
-                } else {
-                    0
-                };
+                let row_delta = sorted_row_delta(adjust, target, source);
                 self.read_moved_cell(
                     block.sheet,
                     [
