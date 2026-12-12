@@ -2024,8 +2024,13 @@
     max-width: none;
   }
 
-  /* The kind tiles above filter the table on a phone. */
-  .sw-vault-segments,
+  /* The kind tiles above filter the table on a phone (a pressed tile again
+     shows every kind), so the segmented control leaves the page: kept as a
+     1 px box it squeezed its segments to their words and still took Tab. */
+  .sw-vault-segments {
+    display: none;
+  }
+
   .sw-vault-outcome .sw-select__label {
     position: absolute;
     width: 1px;
