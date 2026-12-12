@@ -45,11 +45,6 @@
     pointer-events: none;
   }
 
-  .sw-si-actions {
-    display: grid;
-    gap: var(--sw-space-2);
-  }
-
   /* The workbook and readiness in the demo window bar. */
   .sw-si-source {
     display: inline-flex;
