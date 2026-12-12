@@ -19,6 +19,7 @@ import type {
   DecodedStoredColumn,
   DecodedStoredTable,
   StoredTable,
+  StoredTableColumn,
   WorkbookSnapshot,
 } from "@sheetwrite/core";
 
@@ -330,9 +331,9 @@ export async function readStoredWrites(
     setTimeout(resolve, 0);
     await next_task;
     try {
-      const [decoded] = decodeStoredTables(part, [table], max_bytes);
-      if (decoded === undefined) throw new Error("no rows");
-      writes.set(table.id, { columns: storedModelColumns(table, decoded), binding });
+      for (const decoded of decodeStoredTables(part, [table], max_bytes)) {
+        writes.set(table.id, { columns: storedModelColumns(table, decoded), binding });
+      }
     } catch (error) {
       if (!isUnreadableStore(error)) throw error;
       writes.set(table.id, `its rows cannot be read (${error.message})`);
@@ -341,25 +342,24 @@ export async function readStoredWrites(
   return writes;
 }
 
-/** The columns of a stored table, from its decoded rows, each with its stored identifiers. */
+/**
+ * The columns of a stored table, from its decoded rows (which list the
+ * table's columns in order), each with its stored identifiers.
+ */
 export function storedModelColumns(table: StoredTable, decoded: DecodedStoredTable): ModelColumn[] {
-  const by_id = new Map(decoded.columns.map((column) => [column.id, column]));
-  return table.columns.flatMap((column): ModelColumn[] => {
-    const rows = by_id.get(column.id);
-    if (rows === undefined) return [];
+  return decoded.columns.map((rows, index) => {
+    const column = table.columns[index] as StoredTableColumn;
     const type = MODEL_TYPES[column.type];
     const { values } = rows;
     const encoded =
       values.encoding === "arithmetic"
         ? value_encoded(rows, values.base, values.magnitude, type)
         : { rowIds: rows.ids, values: dictionary(rows, type) };
-    return [
-      {
-        name: column.name,
-        id: column.id,
-        type,
-        encoded: idEncoded(encoded.rowIds, encoded.values),
-      },
-    ];
+    return {
+      name: column.name,
+      id: column.id,
+      type,
+      encoded: idEncoded(encoded.rowIds, encoded.values),
+    };
   });
 }
