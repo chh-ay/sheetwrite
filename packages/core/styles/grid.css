@@ -1144,6 +1144,52 @@
     clip-path: inset(50%);
     white-space: nowrap;
   }
+
+  /* Where round() exists each line and the header's padding are rounded
+     up to whole pixels, and the centred sample and check down, so every
+     row, and the field a selected row opens, starts on a whole pixel: a
+     fractional edge snaps up or down with the raster's timing. */
+  @supports (width: round(1lh, 1px)) {
+    .sheetwrite-rules-table {
+      --sheetwrite-rules-lines: calc(
+        round(
+            up,
+            var(--sheetwrite-leading-tight) * var(--sheetwrite-text-body),
+            var(--sheetwrite-hairline)
+          ) +
+          round(
+            up,
+            var(--sheetwrite-leading-tight) * var(--sheetwrite-text-label),
+            var(--sheetwrite-hairline)
+          )
+      );
+    }
+
+    .sheetwrite-rules-row,
+    .sheetwrite-rules-range {
+      line-height: round(up, var(--sheetwrite-leading-tight) * 100%, var(--sheetwrite-hairline));
+    }
+
+    .sheetwrite-rules-head {
+      padding-block: round(up, var(--sheetwrite-space-xs), var(--sheetwrite-hairline));
+    }
+
+    .sheetwrite-rules-format {
+      margin-block-start: round(
+        down,
+        (var(--sheetwrite-rules-lines) - var(--sheetwrite-unit-length) * 5) / 2,
+        var(--sheetwrite-hairline)
+      );
+    }
+
+    .sheetwrite-rules-stop {
+      margin-block-start: round(
+        down,
+        (var(--sheetwrite-rules-lines) - var(--sheetwrite-size-check)) / 2,
+        var(--sheetwrite-hairline)
+      );
+    }
+  }
 }
 
 /* Two columns side by side, the first narrower; one column on a phone (a
