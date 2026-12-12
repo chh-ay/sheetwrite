@@ -766,6 +766,9 @@
     min-width: 0;
     gap: var(--sw-space-1);
     align-items: center;
+    /* Room for the controls' focus rings in the scroller, taken back at the
+       start so the first control lines up with the product mark above. */
+    margin-inline-start: calc(var(--sw-space-1) / -2);
     padding: calc(var(--sw-space-1) / 2);
     overflow-x: auto;
     overscroll-behavior-inline: contain;

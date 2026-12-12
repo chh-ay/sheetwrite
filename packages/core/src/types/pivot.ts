@@ -375,13 +375,15 @@ export interface PivotDefinition {
   /** PivotTable style and Style Options. Default: `PivotStyleLight16` with Excel's default options. */
   style?: PivotStyle;
   /**
-   * Grand-total row at the bottom (PIVOTBY `row_total_depth`; OOXML
-   * `colGrandTotals`). Default `true`.
+   * Grand-total row at the bottom (PIVOTBY `row_total_depth`; Excel's
+   * grand totals "for columns", which it writes as OOXML `rowGrandTotals`).
+   * Default `true`.
    */
   rowTotals?: boolean;
   /**
-   * Grand-total column at the right (PIVOTBY `col_total_depth`; OOXML
-   * `rowGrandTotals`). Default `true`.
+   * Grand-total column at the right (PIVOTBY `col_total_depth`; Excel's
+   * grand totals "for rows", which it writes as OOXML `colGrandTotals`).
+   * Default `true`.
    */
   columnTotals?: boolean;
   /**

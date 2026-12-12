@@ -512,22 +512,27 @@ impl CellStore {
         round_trip: &RoundTrip<'_>,
     ) -> Vec<u32> {
         let mut losses = Vec::new();
-        for (formula_sheet, data) in self.sheets.iter().enumerate() {
-            if !self.sheet_alive[formula_sheet] {
+        let live_sheets = self
+            .sheets
+            .iter()
+            .enumerate()
+            .filter(|&(sheet, _)| self.sheet_alive[sheet]);
+        let formulas = live_sheets.flat_map(|(index, data)| {
+            let sheet = index as u32;
+            data.formulas
+                .iter(&self.formula_slots)
+                .map(move |((row, column), entry)| (sheet, row, column, entry))
+        });
+        for (sheet, row, column, entry) in formulas {
+            let Some(ast) = entry.ast.as_ref().filter(|_| entry.is_formula()) else {
+                continue;
+            };
+            if skip(sheet, row, column) {
                 continue;
             }
-            let sheet = formula_sheet as u32;
-            for ((row, column), entry) in data.formulas.iter(&self.formula_slots) {
-                let Some(ast) = entry.ast.as_ref().filter(|_| entry.is_formula()) else {
-                    continue;
-                };
-                if skip(sheet, row, column) {
-                    continue;
-                }
-                let mut moved = ast.clone();
-                if round_trip(&mut moved, sheet) && moved != *ast {
-                    losses.extend_from_slice(&[sheet, row, column]);
-                }
+            let mut moved = ast.clone();
+            if round_trip(&mut moved, sheet) && moved != *ast {
+                losses.extend_from_slice(&[sheet, row, column]);
             }
         }
         losses

@@ -366,54 +366,6 @@
     "why": "Found on develop when the gate began; not triaged yet."
   },
   {
-    "where": "*",
-    "check": "misaligned-in-column",
-    "element": "div.sheetwrite-shell-row.sheetwrite-shell-toolbar-row \"FileHomeInsertPage LayoutFormulasDataRev\" / div*",
-    "why": "At 390 px the shell's toolbar row starts 10 px left of the rows under it."
-  },
-  {
-    "where": "/react/",
-    "check": "misaligned-in-column",
-    "element": "fieldset.sw-rwb-cluster \"Filters\" / fieldset.sw-rwb-cluster.sw-rwb-cluster--view \"View\"",
-    "why": "On a phone the View buttons' text starts 9 px right of the filter selects above them."
-  },
-  {
-    "where": "/showcases/collaboration/",
-    "check": "misaligned-in-column",
-    "element": "h3 \"Ana · transport faults\" / div.sw-clb__controls[role=toolbar] \"Ana's advanced network controls\"",
-    "why": "A transport-fault panel's heading starts 11.7 px left of its painted controls."
-  },
-  {
-    "where": "/showcases/collaboration/",
-    "check": "misaligned-in-column",
-    "element": "h3 \"Bram · transport faults\" / div.sw-clb__controls[role=toolbar] \"Bram's advanced network controls\"",
-    "why": "A transport-fault panel's heading starts 11.7 px left of its painted controls."
-  },
-  {
-    "where": "*",
-    "check": "misaligned-in-column",
-    "element": "input.sheetwrite-input.sheetwrite-autofilter-search \"Search values of Region\" / button.sheetwrite-row \"*",
-    "why": "The filter menu's rows start their text after an icon column, 14 px right of the search field above them."
-  },
-  {
-    "where": "pivots/row-label-filter",
-    "check": "misaligned-in-column",
-    "element": "input.sheetwrite-input.sheetwrite-autofilter-search \"Search values of Region\" / label.sheetwrite-autofilter-field \"Select field:Region\"",
-    "why": "The Select field caption starts at the rows' icon column, as the rows do, not at the search field's frame."
-  },
-  {
-    "where": "/showcases/interoperability/",
-    "check": "off-centre-in-row",
-    "element": "label.sw-vault-search \"Search the checks\" / fieldset.sheetwrite-scope.sheetwrite-segmented \"Kind of checkAllFormulasEditsWorkbooks\"",
-    "why": "The vault's search field is 5 px off the centre of the kind-of-check segments."
-  },
-  {
-    "where": "*",
-    "check": "off-centre-in-row",
-    "element": "textarea.sheetwrite-textarea.sheetwrite-shell-formula \"Formula bar\" / input.sheetwrite-input.sheetwrite-shell-namebox \"Cell reference\"",
-    "why": "The showcase formula bar is 2 px off the name box's centre: the two fields differ in height."
-  },
-  {
     "where": "slicers/timeline-tab",
     "check": "scroller-cuts-control",
     "element": "button.sheetwrite-timeline-period[role=option] \"Q2\"",
