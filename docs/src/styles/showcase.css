@@ -626,11 +626,15 @@
    chrome's surface, ink, line and accent), so every control, tab and field
    derives its states from the UI system as a host's would, with no rule of
    its own. Core declares its own defaults on the grid root, so the palette
-   is also declared on that root at a more specific selector. A showcase
-   page declares it too, for the product's controls beside its grid. The
-   type is the system's: regular body text, medium labels from the type
-   tokens. */
-:is(.sw-demo-app, .sw-vanilla-app, .sw-showcase, .sw-showcase-page),
+   is also declared on that root at a more specific selector. On a showcase
+   page each of the product's controls beside the grid declares it on its
+   own scope, never the page: the page is the grid's ancestor, and a palette
+   there would reach the charts, cards and menus of a grid whose host set
+   its own theme. The type is the system's: regular body text, medium labels
+   from the type tokens. */
+:is(.sw-demo-app, .sw-vanilla-app),
+:is(.sw-showcase, .sw-showcase-page)
+  .sheetwrite-scope:is(.sheetwrite-segmented, .sheetwrite-choice),
 .sw-showcase-stage__viewport :is(.sw-demo-app, .sw-vanilla-app) .sheetwrite {
   --demo-accent: var(--sw-accent);
   --sheetwrite-font: 400 13px / 1.4 var(--sw-font-body);
