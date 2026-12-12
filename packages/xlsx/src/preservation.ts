@@ -282,7 +282,8 @@ function model_loss(
       part: graph.target,
     });
   }
-  if (model_only.length === 0) {
+  // With stored tables, the model writer writes the part again, or reports what it loses.
+  if (model_only.length === 0 && stored.size === 0) {
     drop_warning(context, graph.target, "the data model, its queries or a table it loads changed");
   }
 }
