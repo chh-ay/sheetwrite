@@ -23,6 +23,7 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import { type Node, ScriptKind } from "typescript/ast";
 import {
   isIdentifier,
+  isImportAttribute,
   isJsxAttribute,
   isObjectLiteralExpression,
   isPropertyAssignment,
@@ -1004,7 +1005,10 @@ export class NativeTypeEngine {
       const identifiers: NativeIdentifier[] = [];
       const property_names = new Set<Node>();
       const jsx_attribute_names = new Set<Node>();
+      // An import attribute's key (`type` in `with { type: "css" }`) names nothing a hover can show.
+      const attribute_keys = new Set<Node>();
       const visit = (node: Node, parent?: Node): void => {
+        if (isImportAttribute(node)) attribute_keys.add(node.name);
         if (
           (isPropertyAssignment(node) || isShorthandPropertyAssignment(node)) &&
           parent !== undefined &&
@@ -1013,7 +1017,11 @@ export class NativeTypeEngine {
           property_names.add(node.name);
         }
         if (isJsxAttribute(node)) jsx_attribute_names.add(node.name);
-        if (isIdentifier(node) && !this.options.internalIdentifier.test(node.text)) {
+        if (
+          isIdentifier(node) &&
+          !attribute_keys.has(node) &&
+          !this.options.internalIdentifier.test(node.text)
+        ) {
           const start = offset + node.getStart(source_file);
           identifiers.push({
             text: node.text,

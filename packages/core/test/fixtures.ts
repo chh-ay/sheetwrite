@@ -20,9 +20,9 @@ import {
   xlsxWorkbookBackend,
 } from "../src/xlsx-slots.js";
 
-/** styles.css with its parts, and the files they import, inlined, as served by a bundler. */
+/** Every part, and the files they import, inlined: what `@sheetwrite/core/styles.css` holds. */
 export function coreStyles(): string {
-  return inlineCssImports(new URL("../styles.css", import.meta.url));
+  return inlineCssImports(new URL("../styles/index.css", import.meta.url));
 }
 
 /** A stylesheet with its relative `@import`s inlined, as a bundler serves it. */

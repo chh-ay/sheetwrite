@@ -136,6 +136,7 @@
     "dist/**/*.d.ts",
     "styles.css",
     "styles/*.css",
+    "!styles/index.css",
     "styles/icons.svg",
     "shell.css",
     "dist/icons.json"

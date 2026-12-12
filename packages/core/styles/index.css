@@ -1,0 +1,13 @@
+/* Every part of the Sheetwrite stylesheet. To ship less CSS, import only the
+   parts your grid uses from @sheetwrite/core/styles/, in this order. */
+@import "./grid.css";
+@import "./formula-help.css";
+@import "./find.css";
+@import "./ribbon.css";
+@import "./panels.css";
+@import "./context-menu.css";
+@import "./tabs.css";
+@import "./charts.css";
+@import "./icons.css";
+@import "./dashboard.css";
+@import "./pivot-dialogs.css";
