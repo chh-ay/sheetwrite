@@ -36,7 +36,9 @@ export {
   type ChartPlot,
   chartPlots,
   chartSeriesKind,
+  isChartLiteral,
   isComboChart,
+  MAX_CHART_POINTS,
 } from "./chart-definition.js";
 export {
   chartCssColor,
