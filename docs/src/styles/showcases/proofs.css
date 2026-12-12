@@ -234,6 +234,14 @@
   justify-self: start;
 }
 
+/* Two buttons side by side do not fit "Close and reopen session" on one line
+   on the narrowest phones: there each takes the row. */
+@media (max-width: 22.5rem) {
+  .sw-dbx__controls {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
 /* ---------- collaboration demo: two client panels ---------- */
 
 .sw-clb {
@@ -414,10 +422,12 @@
   outline-offset: 2px;
 }
 
+/* A column is as wide as the longest control label ("Lose next
+   acknowledgement"), so the groups wrap before a label spills its button. */
 .sw-dbx__diagnostics-body,
 .sw-clb__advanced-body {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 13rem), 1fr));
   gap: var(--sw-space-4);
   padding: var(--sw-space-3);
   border-top: 1px solid var(--sw-border);
@@ -632,13 +642,6 @@
 }
 
 /* ---------- narrower widths ---------- */
-
-@media (max-width: 60rem) {
-  .sw-dbx__diagnostics-body,
-  .sw-clb__advanced-body {
-    grid-template-columns: minmax(0, 1fr);
-  }
-}
 
 @media (max-width: 44rem) {
   .sw-clb__workbench {

@@ -29,13 +29,17 @@
 }
 
 /* Fields recolour their own frame on focus (primitives.css); the bare input
-   inside a field shows it on the field. */
+   inside a field shows it on the field. A list row's pick button and a menu
+   row ring inside themselves (primitives.css), so the list's frame and the
+   next row never cover the ring: this rule, more specific, would push it out. */
 .sheetwrite-panel
   :focus-visible:not(
     .sheetwrite-input,
     .sheetwrite-textarea,
     .sheetwrite-select,
-    .sheetwrite-field-input
+    .sheetwrite-field-input,
+    .sheetwrite-list-pick,
+    .sheetwrite-row
   ) {
   outline: var(--sheetwrite-focus-width) solid var(--sheetwrite-focus-color);
   outline-offset: var(--sheetwrite-focus-offset);
@@ -143,8 +147,12 @@
   border-top: var(--sheetwrite-hairline) solid var(--sheetwrite-color-border-subtle);
 }
 
+/* A panel's fields start at its edge, so its section headings do too; the
+   heading primitive's inline padding lines a menu's heading up with its
+   rows' text, which a panel does not have. */
 .sheetwrite-panel-heading {
   margin: 0;
+  padding-inline: 0;
   font-size: var(--sheetwrite-text-body);
   font-weight: var(--sheetwrite-weight-strong);
 }
@@ -729,6 +737,9 @@ button.sheetwrite-panel-card {
   --sheetwrite-radius-control: var(--sheetwrite-pill);
   --sheetwrite-radius-mark: 50%;
   --sheetwrite-edge-label: calc(var(--sheetwrite-pill) * 0.2146);
+  /* The keys button's and the remove icon's target: the control height, and
+     at least the pointer's target (44 px on a touch screen). */
+  --sheetwrite-keys-hit: max(var(--sheetwrite-size-control), var(--sheetwrite-target, 0px));
   position: relative;
   margin: var(--sheetwrite-space-xs) var(--sheetwrite-space-sm) var(--sheetwrite-space-xs) 0;
 }
@@ -746,7 +757,10 @@ button.sheetwrite-panel-card {
   content: "";
   position: absolute;
   inset-inline: calc(-1 * var(--sheetwrite-hairline));
-  inset-block: calc(var(--sheetwrite-pill) - var(--sheetwrite-size-control) / 2);
+  /* Placed against the chip's padding box, inside its hairline border. */
+  inset-block: calc(
+    var(--sheetwrite-pill) - var(--sheetwrite-hairline) - var(--sheetwrite-keys-hit) / 2
+  );
   border-radius: var(--sheetwrite-pill);
 }
 
@@ -767,14 +781,37 @@ button.sheetwrite-panel-card {
 .sheetwrite-keys-remove {
   position: relative;
   z-index: var(--sheetwrite-z-overlay);
-  color: var(--sheetwrite-color-text-tertiary);
+  /* Secondary, as a list row's lead glyph: tertiary misses 4.5:1 on the
+     chip's subtle surface. */
+  color: var(--sheetwrite-color-text-secondary);
   cursor: pointer;
 }
 
 .sheetwrite-keys-remove::before {
   content: "";
   position: absolute;
-  inset: calc((var(--sheetwrite-icon-size) - var(--sheetwrite-size-control)) / 2);
+  inset: calc((var(--sheetwrite-icon-size) - var(--sheetwrite-keys-hit)) / 2);
+}
+
+/* On a touch screen the keys and the remove icon are each a whole 44 px
+   target side by side: the keys button is at least a target wide, and the
+   icon's target reaches past the chip's end into a gap that wide, so neither
+   covers the other or the next chip. */
+@media (pointer: coarse) {
+  /* The cell holds the whole target, so its edge does not cut the target's
+     top or bottom off: the chip's block margins make up the rest of it. */
+  .sheetwrite-keys-chip {
+    margin-block: calc(var(--sheetwrite-keys-hit) / 2 - var(--sheetwrite-pill));
+    margin-inline-end: calc(var(--sheetwrite-keys-hit) - var(--sheetwrite-icon-size));
+  }
+
+  .sheetwrite-keys-change {
+    min-width: var(--sheetwrite-keys-hit);
+  }
+
+  .sheetwrite-keys-remove::before {
+    inset-inline: 0 calc(var(--sheetwrite-icon-size) - var(--sheetwrite-keys-hit));
+  }
 }
 
 /* With a pointer that hovers, a row's Add keys and remove buttons show while
