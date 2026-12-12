@@ -234,6 +234,14 @@
   justify-self: start;
 }
 
+/* Two buttons side by side do not fit "Close and reopen session" on one line
+   on the narrowest phones: there each takes the row. */
+@media (max-width: 22.5rem) {
+  .sw-dbx__controls {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
 /* ---------- collaboration demo: two client panels ---------- */
 
 .sw-clb {
