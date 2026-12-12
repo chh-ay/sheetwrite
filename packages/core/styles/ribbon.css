@@ -1250,6 +1250,47 @@
   justify-content: flex-start;
 }
 
+/* On a phone, More lists each folded group as its label over one wrapping
+   row of its controls, rather than a column of the group's rows, so a tab's
+   folded groups take a screen or less. Font name and size share the first
+   row: the size box is two targets wide and the name takes the rest. Any
+   other box (Number Format) takes a row. Groups with fields keep their form. */
+@media (max-width: 37.5em) {
+  .sheetwrite-ribbon-more-section:not(:has(.sheetwrite-ribbon-field)) {
+    --sheetwrite-more-size-box: calc(2 * var(--sheetwrite-size-touch));
+  }
+
+  .sheetwrite-ribbon-more-section:not(:has(.sheetwrite-ribbon-field))
+    > .sheetwrite-ribbon-group-body {
+    display: flex;
+    flex-flow: row wrap;
+    align-items: center;
+    align-content: flex-start;
+    justify-content: flex-start;
+    gap: var(--sheetwrite-space-xs) 0;
+    min-height: 0;
+  }
+
+  .sheetwrite-ribbon-more-section:not(:has(.sheetwrite-ribbon-field)) .sheetwrite-ribbon-row {
+    display: contents;
+  }
+
+  .sheetwrite-ribbon-more-section [data-command="fontFamily"] {
+    flex: 1 1 calc(100% - var(--sheetwrite-more-size-box) - var(--sheetwrite-space-md));
+    min-width: 0;
+    margin-inline-end: var(--sheetwrite-space-md);
+  }
+
+  .sheetwrite-ribbon-more-section [data-command="fontSize"] {
+    flex: none;
+    width: var(--sheetwrite-more-size-box);
+  }
+
+  .sheetwrite-ribbon-more-section .sheetwrite-ribbon-combo:not([data-command^="font"]) {
+    flex: 1 1 100%;
+  }
+}
+
 /* Compact changes only the panel layout. A borrowed group keeps its full
    layout in a popup, so no controls or their keyboard state are recreated. */
 .sheetwrite-ribbon[data-mode="compact"] .sheetwrite-ribbon-panel {

@@ -162,15 +162,15 @@ pub(super) fn used_names<'a>(ast: &'a Ast, uses: &mut NameUses<'a>) {
             if arguments.len() >= 3 && arguments.len() % 2 == 1 =>
         {
             let outer = uses.locals.len();
-            if let Some((body, bindings)) = arguments.split_last() {
-                for [binding, value] in bindings.as_chunks::<2>().0 {
-                    used_names(value, uses);
-                    if let Ast::Name(local) = binding {
-                        uses.locals.push(local);
-                    }
+            // The guard leaves at least one binding pair before the body.
+            let (bindings, body) = arguments.split_at(arguments.len() - 1);
+            for [binding, value] in bindings.as_chunks::<2>().0 {
+                used_names(value, uses);
+                if let Ast::Name(local) = binding {
+                    uses.locals.push(local);
                 }
-                used_names(body, uses);
             }
+            used_names(&body[0], uses);
             uses.locals.truncate(outer);
         }
         Ast::Func(_, arguments, _) => {

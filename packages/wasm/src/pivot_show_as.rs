@@ -654,6 +654,15 @@ mod tests {
     type CellAt = (Path, Path);
     /// A leaf cell and its aggregate.
     type Leaf = (Path, Path, f64);
+
+    /// Each pair of a prefix of `row` and a prefix of `column`, the empty
+    /// prefixes included.
+    fn prefix_pairs(row: Path, column: Path) -> impl Iterator<Item = (Path, Path)> {
+        (0..=row.len()).flat_map(move |row_depth| {
+            (0..=column.len()).map(move |col_depth| (&row[..row_depth], &column[..col_depth]))
+        })
+    }
+
     /// Group ids by path.
     type Ids = FxHashMap<Vec<&'static str>, u32>;
     /// Aggregates by row and column group.
@@ -701,17 +710,17 @@ mod tests {
             let (rows, row_ids) = axis(row_paths);
             let (columns, col_ids) = axis(col_paths);
             let mut values = Aggregates::default();
-            for &(row, column, number) in cells {
-                for row_depth in 0..=row.len() {
-                    for col_depth in 0..=column.len() {
-                        let pair = (row_ids[&row[..row_depth]], col_ids[&column[..col_depth]]);
-                        let sum = match values.get(&pair) {
-                            Some(Value::Number(sum)) => sum + number,
-                            _ => number,
-                        };
-                        values.insert(pair, Value::Number(sum));
-                    }
-                }
+            // Each leaf adds to every total above it on both axes.
+            let contributions = cells.iter().flat_map(|&(row, column, number)| {
+                prefix_pairs(row, column).map(move |paths| (paths, number))
+            });
+            for ((row_path, col_path), number) in contributions {
+                let pair = (row_ids[row_path], col_ids[col_path]);
+                let sum = match values.get(&pair) {
+                    Some(Value::Number(sum)) => sum + number,
+                    _ => number,
+                };
+                values.insert(pair, Value::Number(sum));
             }
             Self {
                 rows,

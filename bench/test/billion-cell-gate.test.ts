@@ -1,5 +1,7 @@
 import { expect, it } from "bun:test";
 
+import ts from "typescript";
+
 import {
   assertCapturedOnRunningMachine,
   type BillionCellBenchmarkArtifact,
@@ -114,6 +116,7 @@ it("rejects a new capture that does not record the running machine", () => {
   const running = {
     ...RECORDED.toolchain,
     bunVersion: Bun.version,
+    typescriptVersion: ts.version,
     platform: process.platform,
     architecture: process.arch,
   };
