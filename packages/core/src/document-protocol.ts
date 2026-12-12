@@ -1,3 +1,4 @@
+import { isBase64Text } from "./base64-text.js";
 import { cellErrorCode } from "./cell-error.js";
 import {
   isCellAlign,
@@ -3104,7 +3105,6 @@ const QUERY_MEMBER_LIMITS = [
 ] as const;
 const MAX_XLSX_CONTENT_TYPE_LENGTH = 256;
 const TAB_COLOR = /^#[\dA-Fa-f]{6}$/u;
-const BASE64_PATTERN = /^(?:[A-Za-z\d+/]{4})*(?:[A-Za-z\d+/]{2}==|[A-Za-z\d+/]{3}=)?$/;
 
 /** A sheet's tab color, when present, is `#RRGGBB`. */
 function validate_tab_color(value: unknown, path: string, errors: DocumentValidationError[]): void {
@@ -3204,7 +3204,7 @@ function validate_xlsx_source(value: unknown, errors: DocumentValidationError[])
       return;
     }
 
-    if (!BASE64_PATTERN.test(data)) invalid(errors, `${part_path}.data`, "data must be base64");
+    if (!isBase64Text(data)) invalid(errors, `${part_path}.data`, "data must be base64");
   }
 
   for (let index = 0; index < graphs.length; index++) {

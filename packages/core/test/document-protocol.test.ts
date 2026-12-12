@@ -513,6 +513,37 @@ describe("workbook document protocol", () => {
     );
   });
 
+  it("accepts a kept XLSX part of many megabytes and checks its base64 to the last character", () => {
+    const with_part = (data: string): WorkbookSnapshot => {
+      const snapshot = rich_snapshot();
+      snapshot.workbook.xlsxSource = {
+        parts: [
+          {
+            name: "xl/model/item.data",
+            contentType: "application/vnd.openxmlformats-officedocument.model+data",
+            method: 0,
+            crc32: 0,
+            uncompressedSize: (data.length / 4) * 3,
+            data,
+          },
+        ],
+        graphs: [],
+      };
+      return snapshot;
+    };
+    // An Excel data model part is often tens of megabytes; ten megabytes of base64 here.
+    const large = "QUJD".repeat(2_500_000);
+    for (const data of [large, `${large}QQ==`, `${large}QUI=`, "", "AB+/"]) {
+      expect(validateWorkbookSnapshot(with_part(data)).ok).toBe(true);
+    }
+    for (const data of [`${large}Q===`, `${large}====`, `${large}QU=I`, `${large}QU-_`, "AB=C"]) {
+      expect_invalid(with_part(data), {
+        path: "workbook.xlsxSource.parts[0].data",
+        code: "invalid-value",
+      });
+    }
+  });
+
   it("validates large disjoint merge sets in bounded work and keeps every merge", () => {
     for (const count of [1_000, 4_000, 16_000]) {
       const columns = 128;
