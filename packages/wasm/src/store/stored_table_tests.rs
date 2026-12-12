@@ -8,6 +8,8 @@ use super::CellStore;
 use crate::convert::usize_from_u32;
 use crate::types::Value;
 
+/// `pivotQuery`'s question for a calculated column's values.
+const CALCULATED_COLUMN_QUERY: u32 = 3;
 /// `kind` of a number column and of a true/false column.
 const NUMBER: u8 = 0;
 const BOOLEAN: u8 = 1;
@@ -189,7 +191,8 @@ fn a_model_pivot_groups_stored_rows_by_a_related_workbook_column() {
 }
 
 /// A calculated column computes on the stored rows as on a workbook
-/// table's, and a measure reads it.
+/// table's, a measure reads it, and the export reads its values, one per
+/// stored row.
 #[test]
 fn a_calculated_column_computes_over_stored_rows() {
     let (mut store, output) = install("=SUM(Sales[Double])");
@@ -219,6 +222,8 @@ fn a_calculated_column_computes_over_stored_rows() {
         output_grid(&store, output).last().cloned(),
         Some(vec![Value::text("Grand Total"), Value::Number(40.0)])
     );
+    let mut exported = store.pivot_query(output, 0, CALCULATED_COLUMN_QUERY, &[0, 0]);
+    assert_eq!(exported.take_numbers(), [4.0, 6.0, 8.0, 10.0, 12.0]);
 }
 
 /// Replacing a stored column rebuilds the pivots that read it.

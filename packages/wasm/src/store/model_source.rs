@@ -376,14 +376,14 @@ impl CellStore {
         else {
             return output;
         };
-        let Some(table) = self.table_by_id(&record.from.table) else {
+        let Some(rows) = model_table_rows(self, &record.from.table) else {
             return output;
         };
         let column = ColumnRef {
             table: record.from.table.clone(),
             column: record.id.clone(),
         };
-        for value in calculated_values(self, &column, data_rows(table)).iter() {
+        for value in calculated_values(self, &column, rows).iter() {
             output.push(value);
         }
         output
