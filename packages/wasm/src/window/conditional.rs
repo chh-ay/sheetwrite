@@ -154,11 +154,13 @@ impl<'a> WindowRules<'a> {
                             i64::from(column) - i64::from(anchor.1),
                         ),
                     };
-                    if rule.same_across_row {
-                        *known.get_or_insert_with(|| formula.holds(store, *sheet, cell, results))
-                    } else {
-                        formula.holds(store, *sheet, cell, results)
-                    }
+                    // A rule that holds alike across a row is evaluated once
+                    // per row.
+                    let holds = known
+                        .filter(|_| rule.same_across_row)
+                        .unwrap_or_else(|| formula.holds(store, *sheet, cell, results));
+                    *known = known.or(rule.same_across_row.then_some(holds));
+                    holds
                 }
                 CondPred::Top { .. } | CondPred::Average { .. } => {
                     kind == KIND_NUMBER
@@ -170,11 +172,7 @@ impl<'a> WindowRules<'a> {
                     let count = stats
                         .as_deref()
                         .map_or(0, |read| read.count_at(cells, slot, &store.strings));
-                    if *unique {
-                        count == 1
-                    } else {
-                        count > 1
-                    }
+                    (*unique && count == 1) || (!*unique && count > 1)
                 }
                 CondPred::Scale(_) => kind == KIND_NUMBER,
                 predicate @ (CondPred::GtNum(_)

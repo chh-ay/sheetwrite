@@ -1,8 +1,8 @@
 import { existsSync, readFileSync } from "node:fs";
-import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, normalize } from "node:path";
 
+import type { Node, SourceFile } from "typescript/ast";
 import {
   isCallSignatureDeclaration,
   isClassDeclaration,
@@ -13,10 +13,9 @@ import {
   isTypeAliasDeclaration,
   isTypeLiteralNode,
   isUnionTypeNode,
-  type Node,
-  type SourceFile,
-} from "typescript/unstable/ast";
-import { API, type Project } from "typescript/unstable/async";
+} from "typescript/ast/is";
+import type { API, Project } from "typescript/async";
+import { createFileSystemLayer } from "typescript/fs";
 
 import { apiAnchor as anchor, apiPageSlugs } from "../docs/src/lib/api-page-slugs.js";
 import { MOVED_PAGES, type MovedPage } from "../docs/src/lib/moved-pages.js";
@@ -36,6 +35,7 @@ import {
 import { html, readableId } from "./evidence-format.js";
 import { headingAnchors } from "./markdown-anchors.js";
 import type { ApiEntryPoint, ApiExport, ApiPackage, PublicApiManifest } from "./public-api.js";
+import { withTypeScriptApi } from "./typescript-api.js";
 
 function package_source_path(package_name: string, source: string): string {
   const separator = source.indexOf("#");
@@ -478,24 +478,27 @@ export function parseableDeclaration(item: Pick<ApiExport, "name" | "signature">
 const declaration_shapes = new Map<string, DeclarationShape>();
 
 /**
- * Parse declarations with the TypeScript 7 API: each signature becomes a file in a scratch
- * inferred project, printed by its emitter and read back as `typescript/unstable/ast` nodes.
+ * Parse declarations with the TypeScript 7 API: each signature becomes a file of the
+ * snapshot in a scratch inferred project, printed by the API's printer and read back as
+ * `typescript/ast` nodes.
  */
 export async function prepareDeclarationShapes(signatures: Iterable<string>): Promise<void> {
   const pending = [...new Set(signatures)].filter(
     (signature) => !declaration_shapes.has(signature),
   );
   if (pending.length === 0) return;
-  const directory = await mkdtemp(join(tmpdir(), "sheetwrite-declarations-"));
-  const api = new API({ cwd: directory });
-  try {
-    const declarations: Array<{ signature: string; path: string }> = [];
-    for (const [index, signature] of pending.entries()) {
-      const path = join(directory, `declaration-${index}.d.ts`);
-      await writeFile(path, signature);
-      declarations.push({ signature, path });
-    }
-    const snapshot = await api.updateSnapshot({
+
+  // Outside the repository, so no tsconfig claims the files.
+  const directory = join(tmpdir(), "sheetwrite-declarations");
+  const declarations = pending.map((signature, index) => ({
+    signature,
+    path: join(directory, `declaration-${index}.d.ts`),
+  }));
+  await withTypeScriptApi("docs declaration shapes", tmpdir(), async (api) => {
+    const snapshot = await api.createSnapshot({
+      fileSystem: createFileSystemLayer(
+        declarations.map((declaration) => [declaration.path, declaration.signature]),
+      ),
       openFiles: declarations.map((declaration) => declaration.path),
     });
     try {
@@ -507,19 +510,17 @@ export async function prepareDeclarationShapes(signatures: Iterable<string>): Pr
         }
         declaration_shapes.set(
           declaration.signature,
-          await read_declaration_shape(project, declaration.path, declaration.signature),
+          await read_declaration_shape(api, project, declaration.path, declaration.signature),
         );
       }
     } finally {
       await snapshot.dispose();
     }
-  } finally {
-    await api.close();
-    await rm(directory, { force: true, recursive: true });
-  }
+  });
 }
 
 async function read_declaration_shape(
+  api: API,
   project: Project,
   path: string,
   signature: string,
@@ -539,7 +540,7 @@ async function read_declaration_shape(
         : [];
 
   return {
-    formatted: await project.emitter.printNode(declaration),
+    formatted: await api.printer.printNode(declaration),
     members: member_nodes.map((member, index) => ({
       name: declaration_member_name(member, index, source_file),
       signature: member.getText(source_file).replace(/\s+/g, " ").trim(),
