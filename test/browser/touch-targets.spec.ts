@@ -425,6 +425,69 @@ test.describe("on a touch screen", () => {
     }
   });
 
+  test("the ribbon's More popup lays each group's controls in rows that leave no room unused, with font name and size on one row", async ({
+    page,
+  }) => {
+    await page.goto("/showcases/spreadsheet/");
+    await expect(page.getByRole("button", { name: "Narrow" })).toBeEnabled({ timeout: 30_000 });
+    const ribbon = page.getByRole("region", { name: "Ribbon" });
+    const more = page.getByRole("group", { name: "More groups" });
+    for (const tab_name of ["Home", "Insert", "Data"]) {
+      const tab = ribbon.getByRole("tab", { name: tab_name, exact: true });
+      if (await tab.isVisible()) await tab.tap();
+      else {
+        await ribbon.getByRole("button", { name: "More tabs" }).tap();
+        await page.getByRole("menuitem", { name: tab_name, exact: true }).tap();
+      }
+      await ribbon.getByRole("button", { name: "More groups" }).tap();
+      await expect(more).toBeVisible();
+      const layout = await more.evaluate((popup, target) => {
+        const loose: string[] = [];
+        const small: string[] = [];
+        for (const section of popup.querySelectorAll(".sheetwrite-ribbon-more-section")) {
+          const body = section.querySelector(".sheetwrite-ribbon-group-body");
+          if (!body) throw new Error("a More section without its group's controls");
+          const body_right = body.getBoundingClientRect().right;
+          // A split button or a box counts once, as its whole.
+          const items = [
+            ...body.querySelectorAll(".sheetwrite-split, .sheetwrite-ribbon-combo, button"),
+          ].filter(
+            (control) =>
+              control.getBoundingClientRect().width > 0 &&
+              !control.parentElement?.closest(".sheetwrite-split, .sheetwrite-ribbon-combo"),
+          );
+          const rows: DOMRect[][] = [];
+          for (const control of items) {
+            const box = control.getBoundingClientRect();
+            const name = control.getAttribute("aria-label") ?? control.textContent?.trim();
+            if (box.width < target || box.height < target)
+              small.push(`${name} ${box.width}x${box.height}`);
+            const last = rows.at(-1);
+            if (last !== undefined && Math.abs((last[0]?.top ?? 0) - box.top) < 1) last.push(box);
+            else rows.push([box]);
+          }
+          // A row ends early only when the next row's first control would not fit after it.
+          for (const [index, row] of rows.entries()) {
+            const next = rows[index + 1]?.[0];
+            const row_right = Math.max(...row.map((box) => box.right));
+            if (next !== undefined && row_right + next.width <= body_right)
+              loose.push(`${section.getAttribute("aria-label")} row ${index + 1}`);
+          }
+        }
+        const font = popup.querySelector('[data-command="fontFamily"]')?.getBoundingClientRect();
+        const size = popup.querySelector('[data-command="fontSize"]')?.getBoundingClientRect();
+        return {
+          loose,
+          small,
+          font_and_size_share_a_row: font === undefined || font.top === size?.top,
+        };
+      }, TOUCH_TARGET);
+      expect(layout, tab_name).toEqual({ loose: [], small: [], font_and_size_share_a_row: true });
+      await page.keyboard.press("Escape");
+      await expect(more).toBeHidden();
+    }
+  });
+
   test("the find bar stacks its full-width field over one row of buttons, and dialog tabs, selects, fields and the cell editor reach 44 px", async ({
     page,
   }) => {
