@@ -8,12 +8,6 @@
   {
     "where": "*",
     "check": "clipped-text-vertical",
-    "element": "span.sheetwrite-label \"Measures\"",
-    "why": "Found on develop when the gate began; not triaged yet."
-  },
-  {
-    "where": "*",
-    "check": "clipped-text-vertical",
     "element": "span.sheetwrite-label \"Paste\"",
     "why": "Found on develop when the gate began; not triaged yet."
   },
@@ -26,19 +20,31 @@
   {
     "where": "lists/shortcuts",
     "check": "contrast<4.5",
-    "element": "button.sheetwrite-icon-slot.sheetwrite-keys-remove \"Remove *",
+    "element": "button.sheetwrite-icon-slot.sheetwrite-keys-remove \"Remove Ctrl+Alt+V from Paste Special\"",
     "why": "The Keyboard shortcuts list draws its key controls and note under 4.5:1."
   },
   {
     "where": "lists/shortcuts",
     "check": "contrast<4.5",
-    "element": "button.sheetwrite-label.sheetwrite-keys-change \"Change *",
+    "element": "button.sheetwrite-icon-slot.sheetwrite-keys-remove \"Remove Ctrl+Shift+V from Paste Values\"",
     "why": "The Keyboard shortcuts list draws its key controls and note under 4.5:1."
   },
   {
     "where": "lists/shortcuts",
     "check": "contrast<4.5",
-    "element": "p.sheetwrite-keys-warning \"macOS uses *",
+    "element": "button.sheetwrite-icon-slot.sheetwrite-keys-remove \"Remove Ctrl+V from Paste\"",
+    "why": "The Keyboard shortcuts list draws its key controls and note under 4.5:1."
+  },
+  {
+    "where": "lists/shortcuts",
+    "check": "contrast<4.5",
+    "element": "button.sheetwrite-icon-slot.sheetwrite-keys-remove \"Remove Ctrl+X from Cut\"",
+    "why": "The Keyboard shortcuts list draws its key controls and note under 4.5:1."
+  },
+  {
+    "where": "lists/shortcuts",
+    "check": "contrast<4.5",
+    "element": "button.sheetwrite-icon-slot.sheetwrite-keys-remove \"Remove Ctrl+Z from Undo\"",
     "why": "The Keyboard shortcuts list draws its key controls and note under 4.5:1."
   },
   {
@@ -74,7 +80,7 @@
   {
     "where": "context-menu/cell",
     "check": "contrast<4.5",
-    "element": "span.sheetwrite-row-hint.sheetwrite-context-menu-shortcut \"*",
+    "element": "span.sheetwrite-row-hint.sheetwrite-context-menu-shortcut \"Ctrl+X\"",
     "why": "Found on develop when the gate began; not triaged yet."
   },
   {
@@ -150,12 +156,6 @@
     "why": "The sheet tab strip lays its add, scroll and options buttons over the ends of the tabs."
   },
   {
-    "where": "lists/shortcuts",
-    "check": "control-covered",
-    "element": "button.sheetwrite-label.sheetwrite-keys-change \"Change *",
-    "why": "Found on develop when the gate began; not triaged yet."
-  },
-  {
     "where": "lists/name-manager-selected",
     "check": "control-covered",
     "element": "button.sheetwrite-list-pick \"Edit Name_2 (Workbook)\"",
@@ -177,6 +177,12 @@
     "where": "slicers/slicer-and-timeline",
     "check": "control-covered",
     "element": "button.sheetwrite-slicer-tool \"Multi-Select (Alt+S)\"",
+    "why": "Found on develop when the gate began; not triaged yet."
+  },
+  {
+    "where": "lists/formula-help",
+    "check": "control-covered",
+    "element": "div.sheetwrite-row[role=option] \"SUMPRODUCT\"",
     "why": "Found on develop when the gate began; not triaged yet."
   },
   {
@@ -296,6 +302,12 @@
   {
     "where": "*",
     "check": "controls-overlap",
+    "element": "button.sheetwrite-button.sheetwrite-tab[role=tab] \"Sales sheet\" / button.sheetwrite-icon-button.sheetwrite-tab-add \"Add sheet\"",
+    "why": "The sheet tab strip lays its add, scroll and options buttons over the ends of the tabs."
+  },
+  {
+    "where": "*",
+    "check": "controls-overlap",
     "element": "button.sheetwrite-button.sheetwrite-tab[role=tab] \"Sales sheet\" / button.sheetwrite-icon-button.sheetwrite-tab-options-button \"Options for Sales sheet\"",
     "why": "The sheet tab strip lays its add, scroll and options buttons over the ends of the tabs."
   },
@@ -327,6 +339,12 @@
     "where": "*",
     "check": "controls-overlap",
     "element": "button.sheetwrite-button.sheetwrite-tab[role=tab] \"Targets sheet\" / button.sheetwrite-icon-button.sheetwrite-tab-add \"Add sheet\"",
+    "why": "The sheet tab strip lays its add, scroll and options buttons over the ends of the tabs."
+  },
+  {
+    "where": "*",
+    "check": "controls-overlap",
+    "element": "button.sheetwrite-icon-button.sheetwrite-tab-options-button \"Options for Sales sheet\" / button.sheetwrite-icon-button.sheetwrite-tab-add \"Add sheet\"",
     "why": "The sheet tab strip lays its add, scroll and options buttons over the ends of the tabs."
   },
   {
@@ -480,57 +498,39 @@
     "why": "Found on develop when the gate began; not triaged yet."
   },
   {
-    "where": "/showcases/interoperability/",
-    "check": "text-spills",
-    "element": "button.sheetwrite-segment \"Edits\"",
-    "why": "Found on develop when the gate began; not triaged yet."
-  },
-  {
-    "where": "/showcases/interoperability/",
-    "check": "text-spills",
-    "element": "button.sheetwrite-segment \"Formulas\"",
-    "why": "Found on develop when the gate began; not triaged yet."
-  },
-  {
-    "where": "/showcases/interoperability/",
-    "check": "text-spills",
-    "element": "button.sheetwrite-segment \"Workbooks\"",
-    "why": "Found on develop when the gate began; not triaged yet."
+    "where": "lists/shortcuts",
+    "check": "touch-target<44",
+    "element": "button.sheetwrite-label.sheetwrite-keys-change \"Change Ctrl+Alt+V for Paste Special\"",
+    "why": "The Keyboard shortcuts list's key buttons are smaller than a finger on a phone."
   },
   {
     "where": "lists/shortcuts",
     "check": "touch-target<44",
-    "element": "button.sheetwrite-label.sheetwrite-keys-change \"Change *",
+    "element": "button.sheetwrite-label.sheetwrite-keys-change \"Change Ctrl+Shift+V for Paste Values\"",
+    "why": "The Keyboard shortcuts list's key buttons are smaller than a finger on a phone."
+  },
+  {
+    "where": "lists/shortcuts",
+    "check": "touch-target<44",
+    "element": "button.sheetwrite-label.sheetwrite-keys-change \"Change Ctrl+V for Paste\"",
+    "why": "The Keyboard shortcuts list's key buttons are smaller than a finger on a phone."
+  },
+  {
+    "where": "lists/shortcuts",
+    "check": "touch-target<44",
+    "element": "button.sheetwrite-label.sheetwrite-keys-change \"Change Ctrl+X for Cut\"",
+    "why": "The Keyboard shortcuts list's key buttons are smaller than a finger on a phone."
+  },
+  {
+    "where": "lists/shortcuts",
+    "check": "touch-target<44",
+    "element": "button.sheetwrite-label.sheetwrite-keys-change \"Change Ctrl+Z for Undo\"",
     "why": "The Keyboard shortcuts list's key buttons are smaller than a finger on a phone."
   },
   {
     "where": "slicers/insert-timeline-panel",
     "check": "touch-target<44",
     "element": "button.sheetwrite-panel-control.sheetwrite-button \"OK\"",
-    "why": "Found on develop when the gate began; not triaged yet."
-  },
-  {
-    "where": "/showcases/interoperability/",
-    "check": "touch-target<44",
-    "element": "button.sheetwrite-segment \"All\"",
-    "why": "Found on develop when the gate began; not triaged yet."
-  },
-  {
-    "where": "/showcases/interoperability/",
-    "check": "touch-target<44",
-    "element": "button.sheetwrite-segment \"Edits\"",
-    "why": "Found on develop when the gate began; not triaged yet."
-  },
-  {
-    "where": "/showcases/interoperability/",
-    "check": "touch-target<44",
-    "element": "button.sheetwrite-segment \"Formulas\"",
-    "why": "Found on develop when the gate began; not triaged yet."
-  },
-  {
-    "where": "/showcases/interoperability/",
-    "check": "touch-target<44",
-    "element": "button.sheetwrite-segment \"Workbooks\"",
     "why": "Found on develop when the gate began; not triaged yet."
   },
   {

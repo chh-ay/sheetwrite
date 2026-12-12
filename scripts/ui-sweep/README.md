@@ -61,8 +61,10 @@ node scripts/ui-sweep/gate.mjs
 Each entry of `known-findings.json` is a fault the sweep finds on `develop`
 today: `where` (a page's address or `flow/state`, or `*` for every one),
 `check`, `element` as the log names it, and `why`, one line on why it is
-known. Remove an entry with the fix that clears it; `gate.mjs` names the
-entries no longer found. A new entry needs a reason a reviewer accepts, never
+known. The entries are what CI's Chromium on Linux finds; another system's
+fonts move a few labels, so a run there lists some findings of its own. The
+job uploads its logs as `ui-sweep-*` artifacts. Remove an entry with the fix
+that clears it; `gate.mjs` names the entries no longer found. A new entry needs a reason a reviewer accepts, never
 a way to pass a regression.
 
 ## Checks
