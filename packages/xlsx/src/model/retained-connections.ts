@@ -38,10 +38,28 @@ function x15_connection(connection: XmlElement): XmlElement | undefined {
   return undefined;
 }
 
+/** The connection string of a workbook query's connection starts with its provider. */
+const MASHUP_CONNECTION = /^Provider=Microsoft\.Mashup\.OleDb\.1;/u;
+
 /**
- * The retained connections when each of them belongs to the data model;
- * `other` when one does not (Power Query, an external source), and
- * undefined when the workbook keeps no connections part.
+ * Whether `connection` belongs to a workbook query: the connection that
+ * names a model table's data source (type 100 with the data source's ID),
+ * or the OLE DB connection that fills an output table. The export writes
+ * both again from the saved queries.
+ */
+function is_query_connection(connection: XmlElement, extension: XmlElement | undefined): boolean {
+  if (xmlAttribute(connection, "type") === "100") {
+    return (extension && xmlAttribute(extension, "id")) !== undefined;
+  }
+  const database = xmlChild(connection, "dbPr");
+  return MASHUP_CONNECTION.test(database ? (xmlAttribute(database, "connection") ?? "") : "");
+}
+
+/**
+ * The retained connections when each of them belongs to the data model or
+ * to a workbook query, which the export writes again; `other` when one
+ * does not (an external source), and undefined when the workbook keeps no
+ * connections part.
  */
 export function retainedModelConnections(
   snapshot: WorkbookSnapshot,
@@ -58,9 +76,15 @@ export function retainedModelConnections(
   for (const connection of xmlChildren(root, "connection")) {
     const extension = x15_connection(connection);
     if (extension && xmlAttribute(extension, "model") === "1") {
-      model_connection = Number(xmlAttribute(connection, "id"));
+      // The model connection queries the whole model (command type 1); the
+      // others fill a worksheet table from one model table.
+      const database = xmlChild(connection, "dbPr");
+      if (database && xmlAttribute(database, "commandType") === "1") {
+        model_connection = Number(xmlAttribute(connection, "id"));
+      }
       continue;
     }
+    if (is_query_connection(connection, extension)) continue;
     // Excel names each model table's connection extension after the worksheet table.
     const table = extension && xmlChild(extension, "rangePr") && xmlAttribute(extension, "id");
     if (xmlAttribute(connection, "type") !== "102" || !table) return "other";
