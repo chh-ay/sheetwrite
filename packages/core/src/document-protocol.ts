@@ -50,12 +50,8 @@ import {
 import { boundedJsonByteLength, JsonByteLengthError, measureJson } from "./json-bytes.js";
 import { formulaNameKey } from "./name-key.js";
 import { patchSheetId } from "./operation-facts.js";
-import {
-  clonePivot,
-  MAX_PIVOTS_PER_WORKBOOK,
-  validatePivotReferences,
-  validatePivotShape,
-} from "./pivot.js";
+import { validateSnapshotPivots } from "./pivot-references.js";
+import { clonePivot, validatePivotShape } from "./pivot.js";
 import { compareCodeUnits, isPlainRecord, ownValue, type PlainRecord } from "./plain-data.js";
 import { ROW_ORDER_ENCODING } from "./row-order.js";
 import { validateSavedQueriesShape, validateSavedQueryShape } from "./saved-query.js";
@@ -65,7 +61,6 @@ import { MAX_VALIDATION_RULES, normalizeMerge, rangeInSheet } from "./store/rang
 import { preparedRestore } from "./transaction-preparation.js";
 import type { CellFormat } from "./types/cell.js";
 import type { MergeRange, Range } from "./types/coordinates.js";
-import type { StoredTable } from "./types/data-model.js";
 import type {
   CalculationSettings,
   DocumentOp,
@@ -3472,57 +3467,6 @@ function has_duplicate_cell_address(sheet: SheetSnapshot): boolean {
   return false;
 }
 
-/**
- * Pivot references may point at any sheet or table, including ones listed
- * later, so they are checked after every sheet and table is known.
- */
-function validate_snapshot_pivots(
-  sheets: readonly SheetSnapshot[],
-  tables: readonly WorkbookTable[],
-  stored: readonly StoredTable[],
-  errors: DocumentValidationError[],
-): void {
-  const sheet_sizes = new Map(
-    sheets.map((sheet) => [sheet.id, { rows: sheet.rowCount, cols: sheet.columns.length }]),
-  );
-  const table_widths = new Map(tables.map((table) => [table.id, table.columns.length]));
-  const stored_widths = new Map(stored.map((table) => [table.id, table.columns.length]));
-  const scope = {
-    sheetSize: (id: string) => sheet_sizes.get(id),
-    tableWidth: (id: string) => table_widths.get(id),
-    storedTableWidth: (id: string) => stored_widths.get(id),
-  };
-  const ids = new Set<string>();
-
-  for (let sheet_index = 0; sheet_index < sheets.length; sheet_index++) {
-    const sheet = sheets[sheet_index];
-    if (!sheet?.pivots) continue;
-    const owner_size = { rows: sheet.rowCount, cols: sheet.columns.length };
-    for (let index = 0; index < sheet.pivots.length; index++) {
-      const pivot = sheet.pivots[index];
-      if (!pivot) continue;
-      const path = `sheets[${sheet_index}].pivots[${index}]`;
-      if (ids.has(pivot.id)) {
-        errors.push({
-          path: `${path}.id`,
-          code: "duplicate-id",
-          message: "Pivot IDs must be unique in the workbook",
-        });
-      }
-      ids.add(pivot.id);
-      if (ids.size > MAX_PIVOTS_PER_WORKBOOK) {
-        errors.push({
-          path,
-          code: "resource-limit",
-          message: `Workbook pivot limit ${MAX_PIVOTS_PER_WORKBOOK} exceeded`,
-        });
-        return;
-      }
-      validatePivotReferences(pivot, owner_size, scope, path, errors);
-    }
-  }
-}
-
 function validate_json_safe_snapshot(
   input: unknown,
   built_by_caller: boolean,
@@ -3965,7 +3909,7 @@ function validate_json_safe_snapshot(
     }
   }
 
-  validate_snapshot_pivots(
+  validateSnapshotPivots(
     validated.sheets,
     accepted_tables,
     validated.workbook.dataModel?.storedTables ?? [],

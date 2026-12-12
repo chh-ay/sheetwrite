@@ -110,6 +110,7 @@ import {
 } from "../pivot-buttons.js";
 import { automaticDateGroups } from "../pivot-calculations.js";
 import type { PivotAxisFormats, PivotLabelLayout } from "../pivot-labels.js";
+import { sheetPivotScope, validatePivotReferences } from "../pivot-references.js";
 import {
   applyPivotRewrites,
   clonePivot,
@@ -120,9 +121,7 @@ import {
   pivotOwner,
   pivotRewrites,
   planPivotEdit,
-  sheetPivotScope,
   uncomputedPivotResult,
-  validatePivotReferences,
 } from "../pivot.js";
 import { cloneColumnFilter, cloneJsonValue } from "../plain-data.js";
 import {
@@ -239,6 +238,7 @@ import {
 } from "../workbook-table.js";
 import { dropInactiveTableFilters, tableHidesRows } from "./autofilter.js";
 import { decodePreview, type FormulaPreview, PREVIEW_FIELDS } from "./formula-preview-result.js";
+import { dateKeyLines, modelRecords, relationshipStatusOf } from "./model-records.js";
 import {
   cellBlockMove,
   type CellBlockMove,
@@ -352,35 +352,6 @@ function write_error_wire(
   numbers[offset] = ERROR_SENTINELS.indexOf(error);
 }
 
-/** Values in a `relationshipStatus` record: code, firstRow, secondRow, unmatched. */
-const RELATIONSHIP_STATUS_STRIDE = 4;
-/** Codes of `relationshipStatus`; twins of the `STATUS_*` codes in `store/relationships.rs`. */
-const RELATIONSHIP_STATUS = {
-  ok: 0,
-  missingTable: 1,
-  missingColumn: 2,
-  oneSideType: 3,
-  manySideType: 4,
-  duplicateKey: 5,
-} as const;
-
-/**
- * The one-side table of a date column's record in `setRelationships`; twin
- * of `DATE_COLUMN` in `store/relationships.rs`.
- */
-const DATE_COLUMN_RECORD = "\u0001";
-
-/**
- * The one-side table of a calculated column's record in `setRelationships`;
- * twin of `CALCULATED_COLUMN` in `store/relationships.rs`.
- */
-const CALCULATED_COLUMN_RECORD = "\u0000";
-
-/** `columns` as one `table\u0000column` line each, to compare two lists. */
-function date_key_lines(columns: readonly TableColumnRef[]): string {
-  return columns.map((column) => `${column.table}\u0000${column.column}`).join("\n");
-}
-
 /**
  * Whether a table column can be a date table's date column, as Excel's Mark
  * as Date Table checks: `ok`; `notDates` when a value is not a number shown
@@ -389,26 +360,6 @@ function date_key_lines(columns: readonly TableColumnRef[]): string {
  * sheet has loaded.
  */
 export type DateColumnStatus = "ok" | "notDates" | "blanks" | "repeats" | "unavailable";
-
-function relationship_status_of(record: Uint32Array): RelationshipStatus {
-  const [code, first = 0, second = 0, unmatched = 0] = record;
-  switch (code) {
-    case RELATIONSHIP_STATUS.ok:
-      return { status: "ok", unmatched };
-    case RELATIONSHIP_STATUS.missingTable:
-      return { status: "missingTable" };
-    case RELATIONSHIP_STATUS.missingColumn:
-      return { status: "missingColumn" };
-    case RELATIONSHIP_STATUS.oneSideType:
-      return { status: "typeMismatch", side: "to", row: first };
-    case RELATIONSHIP_STATUS.manySideType:
-      return { status: "typeMismatch", side: "from", row: first };
-    case RELATIONSHIP_STATUS.duplicateKey:
-      return { status: "duplicateKey", rows: [first, second] };
-    default:
-      throw new Error(`Sheetwrite: unknown relationship status code ${code}`);
-  }
-}
 
 /** Rows per allocation-lazy chunk; this matches the store engine's native default. */
 const DEFAULT_PAGED_CHUNK_ROWS = 4_096;
@@ -1364,12 +1315,8 @@ export class StoreDataEngine {
 
   /**
    * Sends every relationship, measure, calculated column and date column of
-   * `model` to the engine. A measure travels as a relationship record with
-   * an empty one-side table: `[id, homeTable, formula, "", name]`, and a
-   * calculated column as `[id, table, formula, "\u0000", name]`. A date
-   * column, of a marked date table or a relationship key of dates (see
-   * `date_key_columns`), travels as `[table, table, column, "\u0001", ""]`.
-   * The indices of the inactive relationships travel beside the records.
+   * `model` to the engine, as `modelRecords` lays them out; the relationship
+   * keys of dates are found by `date_key_columns`.
    * Returns false when the engine refuses them. Until the pivot family
    * loads, the model waits in the workbook and its arrival sends it
    * (`send_waiting_pivots`). Measures and calculated columns also need the
@@ -1382,29 +1329,10 @@ export class StoreDataEngine {
       if (dataModelHasMembers(model)) requestEngineFamily("pivot");
       return true;
     }
-    const relationships = model?.relationships ?? [];
-    const strings = relationships.flatMap((relationship) => [
-      relationship.id,
-      relationship.from.table,
-      relationship.from.column,
-      relationship.to.table,
-      relationship.to.column,
-    ]);
-    const inactive = relationships.flatMap((relationship, index) =>
-      relationship.active === false ? [index] : [],
-    );
-    for (const measure of model?.measures ?? []) {
-      strings.push(measure.id, measure.table, measure.formula, "", measure.name);
-    }
-    for (const column of model?.calculatedColumns ?? []) {
-      strings.push(column.id, column.table, column.formula, CALCULATED_COLUMN_RECORD, column.name);
-    }
-    const date_keys = this.date_key_columns(relationships);
-    for (const column of [...(model?.dateTables ?? []), ...date_keys]) {
-      strings.push(column.table, column.table, column.column, DATE_COLUMN_RECORD, "");
-    }
-    if (!wasm.setRelationships(strings, new Uint32Array(inactive))) return false;
-    this.sent_date_keys = date_key_lines(date_keys);
+    const date_keys = this.date_key_columns(model?.relationships ?? []);
+    const records = modelRecords(model, date_keys);
+    if (!wasm.setRelationships(records.strings, records.inactive)) return false;
+    this.sent_date_keys = dateKeyLines(date_keys);
     return true;
   }
 
@@ -1505,7 +1433,7 @@ export class StoreDataEngine {
       return table !== undefined && rangesIntersect(table.range, range);
     });
     if (!touched) return;
-    if (date_key_lines(this.date_key_columns(relationships)) === this.sent_date_keys) return;
+    if (dateKeyLines(this.date_key_columns(relationships)) === this.sent_date_keys) return;
     this.sync_relationships(this.workbook.dataModel);
   }
 
@@ -2270,7 +2198,8 @@ export class StoreDataEngine {
   }
 
   private relationship_status(record: Uint32Array): RelationshipStatus {
-    if (record.length >= RELATIONSHIP_STATUS_STRIDE) return relationship_status_of(record);
+    const status = relationshipStatusOf(record);
+    if (status) return status;
     // A panel asks before any commit would; its arrival sends a change event.
     if (!isEngineFamilyLoaded("pivot")) requestEngineFamily("pivot");
     return { status: "unavailable" };

@@ -515,46 +515,46 @@ it("imports Excel's active relationships between worksheet tables and reports th
     deleted?: boolean;
     expected: WorkbookSnapshot["workbook"]["dataModel"];
   }[] = [
-      // The connection names the worksheet table, also in another case and Unicode form.
-      {
-        table_name: "Customers",
-        source_name: "Customers",
-        expected: { relationships: [from_excel] },
-      },
-      {
-        table_name: "\u00C4rzte",
-        source_name: "A\u0308RZTE",
-        expected: { relationships: [from_excel] },
-      },
-      // Excel names a table it added to the model by a hidden defined name.
-      {
-        table_name: "Customers",
-        source_name: "_xlcn.WorksheetConnection_main.xlsxCustomers1",
-        defined_name: "_xlcn.WorksheetConnection_main.xlsxCustomers1",
-        expected: { relationships: [from_excel] },
-      },
-      // A relationship made in Excel joins the saved model; one Excel kept keeps its ID.
-      {
-        table_name: "Customers",
-        source_name: "Customers",
-        saved: { relationships: [], measures: [measure] },
-        expected: { relationships: [from_excel], measures: [measure] },
-      },
-      {
-        table_name: "Customers",
-        source_name: "Customers",
-        saved: { relationships: [orders_to_customers] },
-        expected: { relationships: [orders_to_customers] },
-      },
-      // A relationship deleted in Excel, between two model tables, is gone.
-      {
-        table_name: "Customers",
-        source_name: "Customers",
-        saved: { relationships: [orders_to_customers], measures: [measure] },
-        deleted: true,
-        expected: { relationships: [], measures: [measure] },
-      },
-    ];
+    // The connection names the worksheet table, also in another case and Unicode form.
+    {
+      table_name: "Customers",
+      source_name: "Customers",
+      expected: { relationships: [from_excel] },
+    },
+    {
+      table_name: "\u00C4rzte",
+      source_name: "A\u0308RZTE",
+      expected: { relationships: [from_excel] },
+    },
+    // Excel names a table it added to the model by a hidden defined name.
+    {
+      table_name: "Customers",
+      source_name: "_xlcn.WorksheetConnection_main.xlsxCustomers1",
+      defined_name: "_xlcn.WorksheetConnection_main.xlsxCustomers1",
+      expected: { relationships: [from_excel] },
+    },
+    // A relationship made in Excel joins the saved model; one Excel kept keeps its ID.
+    {
+      table_name: "Customers",
+      source_name: "Customers",
+      saved: { relationships: [], measures: [measure] },
+      expected: { relationships: [from_excel], measures: [measure] },
+    },
+    {
+      table_name: "Customers",
+      source_name: "Customers",
+      saved: { relationships: [orders_to_customers] },
+      expected: { relationships: [orders_to_customers] },
+    },
+    // A relationship deleted in Excel, between two model tables, is gone.
+    {
+      table_name: "Customers",
+      source_name: "Customers",
+      saved: { relationships: [orders_to_customers], measures: [measure] },
+      deleted: true,
+      expected: { relationships: [], measures: [measure] },
+    },
+  ];
   for (const entry of cases) {
     const extension = entry.deleted
       ? DATA_MODEL_EXTENSION.replace(/<x15:modelRelationships>.*<\/x15:modelRelationships>/, "")
@@ -1161,27 +1161,27 @@ it("reads a table only Excel's model holds as a read-only table that model pivot
     sheets: reopened.sheets.map((entry, index) =>
       index === 0
         ? {
-          ...entry,
-          pivots: [
-            {
-              id: "orders-by-region",
-              name: "Orders by region",
-              source: {
-                model: {
-                  table: orders.id,
-                  fields: [
-                    { table: customers.id, column: region },
-                    { table: orders.id, column: "Amount" },
-                  ],
+            ...entry,
+            pivots: [
+              {
+                id: "orders-by-region",
+                name: "Orders by region",
+                source: {
+                  model: {
+                    table: orders.id,
+                    fields: [
+                      { table: customers.id, column: region },
+                      { table: orders.id, column: "Amount" },
+                    ],
+                  },
                 },
+                anchor: { row: 4, col: 0 },
+                rows: [0],
+                columns: [],
+                values: [{ field: 1, aggregation: "SUM" }, { measure: "total" }],
               },
-              anchor: { row: 4, col: 0 },
-              rows: [0],
-              columns: [],
-              values: [{ field: 1, aggregation: "SUM" }, { measure: "total" }],
-            },
-          ],
-        }
+            ],
+          }
         : entry,
     ),
   };

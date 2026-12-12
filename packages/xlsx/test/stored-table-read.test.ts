@@ -1,7 +1,7 @@
+import { describe, expect, it } from "bun:test";
 import { readFileSync } from "node:fs";
 
 import type { DecodedStoredColumn, DecodedStoredTable } from "@sheetwrite/core";
-import { describe, expect, it } from "bun:test";
 import { unzipSync } from "fflate";
 
 import { writeModelBackup } from "../src/model/container.js";
@@ -19,7 +19,9 @@ import { decodeStoredTables, readStoredTables } from "../src/model/stored-table-
  * dictionaries of longs and reals, a plain text page (Region), Huffman pages
  * of one character set (Note) and of several (Greek), and RLE runs.
  */
-const STORE = unzipSync(new Uint8Array(readFileSync(new URL("fixtures/excel-stored-table.zip", import.meta.url))));
+const STORE = unzipSync(
+  new Uint8Array(readFileSync(new URL("fixtures/excel-stored-table.zip", import.meta.url))),
+);
 const TABLE = Object.keys(STORE)
   .find((name) => name.endsWith(".0.tbl.xml"))
   ?.slice(0, -".0.tbl.xml".length);
@@ -95,6 +97,29 @@ describe("stored tables", () => {
     });
   });
 
+  it("reads a table store whose version Excel counted up after a change of the table", () => {
+    if (TABLE === undefined) throw new Error("the fixture has no table store");
+    const name = `${TABLE}.0.tbl.xml`;
+    const { [name]: store, ...rest } = STORE;
+    if (store === undefined) throw new Error("no table store");
+    const part = model_part({ ...rest, [`${TABLE}.1.tbl.xml`]: store });
+    const [table] = readStoredTables(part, [{ id: TABLE, name: "Sales" }], MAX_BYTES);
+    expect(table?.rows).toBe(1500);
+    expect(table?.columns.map((column) => column.id)).toEqual([
+      "Id",
+      "Region",
+      "Note",
+      "Greek",
+      "Amount",
+      "Ratio",
+      "Big",
+      "Day",
+      "Flag",
+      "Sparse",
+      "Run",
+    ]);
+  });
+
   it("decodes every row of every column as Excel stored it", () => {
     const table = decoded();
     const column = (id: string) => {
@@ -122,8 +147,10 @@ describe("stored tables", () => {
       };
       for (const [id, want] of Object.entries(expected)) {
         const got = value(column(id), row);
-        const close = typeof want === "number" && typeof got === "number" && Math.abs(got - want) < 1e-9;
-        if (!close && got !== want) wrong.push(`row ${row} (Id ${n}) ${id}: ${String(got)} ≠ ${String(want)}`);
+        const close =
+          typeof want === "number" && typeof got === "number" && Math.abs(got - want) < 1e-9;
+        if (!close && got !== want)
+          wrong.push(`row ${row} (Id ${n}) ${id}: ${String(got)} ≠ ${String(want)}`);
       }
     }
     expect(wrong.slice(0, 5)).toEqual([]);

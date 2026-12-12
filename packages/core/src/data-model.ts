@@ -9,7 +9,6 @@ import type {
   Measure,
   ModelHierarchy,
   StoredColumnType,
-  StoredTable,
   TableColumnRef,
   TableRelationship,
 } from "./types/data-model.js";
@@ -45,7 +44,7 @@ const MAX_STORED_COLUMNS = 16_384;
 /** Most rows of one stored table: Excel's data model counts rows in 32 bits. */
 const MAX_STORED_ROWS = 2 ** 31 - 1;
 /** The start of every stored table's ID, which keeps it apart from workbook table IDs. */
-export const STORED_TABLE_ID_PREFIX = "excel-model:";
+const STORED_TABLE_ID_PREFIX = "excel-model:";
 const STORED_COLUMN_TYPES: Readonly<Record<StoredColumnType, true>> = {
   text: true,
   whole: true,
@@ -330,11 +329,6 @@ export function findModelTable(
   id: string,
 ): ModelTableColumns | undefined {
   return findTable(sheets, id) ?? model?.storedTables?.find((table) => table.id === id);
-}
-
-/** The stored table with `id`, if the model has one. */
-export function findStoredTable(model: DataModel | undefined, id: string): StoredTable | undefined {
-  return model?.storedTables?.find((table) => table.id === id);
 }
 
 /** Whether `ref` names an existing table, workbook or stored, and one of its columns. */

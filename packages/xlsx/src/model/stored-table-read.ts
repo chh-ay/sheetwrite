@@ -2,7 +2,7 @@
  * The rows of the model tables that only Excel's data model holds, read
  * from the column store in `xl/model/item.data` ([MS-XLDM] 2.3, 2.7).
  *
- * Each model table has a table store (`<table>.0.tbl.xml`): per column, its
+ * Each model table has a table store (`<table>.<version>.tbl.xml`): per column, its
  * dictionary (a hash dictionary file, or a value encoding with `BaseId` and
  * `Magnitude`), its column data file and, per segment, the bit width, `Min`
  * and the used size of the XMHybridRLE primary segment. Excel cuts a segment
@@ -27,7 +27,7 @@ import type {
 import { readBackupFiles } from "./backup-read.js";
 
 /** Prefix of a stored table's ID before Excel's ID of the model table. */
-export const STORED_TABLE_PREFIX = "excel-model:";
+const STORED_TABLE_PREFIX = "excel-model:";
 
 const TEXT = new TextDecoder("utf-8");
 const UTF16 = new TextDecoder("utf-16le");
