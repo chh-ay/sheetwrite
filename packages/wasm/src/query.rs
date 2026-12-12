@@ -71,14 +71,14 @@ impl CellStore {
     /// Data-row indices whose column text contains `needle` (case-insensitive).
     #[wasm_bindgen(js_name = filterRows)]
     pub fn filter_rows(&self, sheet: usize, column: usize, needle: &str) -> Vec<u32> {
-        let Some(s) = self.sheets.get(sheet) else {
+        let Some(data) = self.sheets.get(sheet) else {
             return Vec::new();
         };
-        if column >= s.cells.n_cols() {
+        if column >= data.cells.n_cols() {
             return Vec::new();
         }
 
-        let base = column * s.cells.row_count();
+        let base = column * data.cells.row_count();
         let lower_needle = needle.to_lowercase();
         let needle = TextNeedle {
             text: &lower_needle,
@@ -86,7 +86,7 @@ impl CellStore {
             whole_cell: FILTER_WHOLE_CELL,
         };
         let cell = |index| FilterCell {
-            data: s,
+            data,
             store: self,
             index,
         };
@@ -94,7 +94,7 @@ impl CellStore {
         let mut cache = MatchCache::new();
 
         // Dense columns read their slices directly; see `aggregate`.
-        if let Some(dense) = s.cells.dense_column(column) {
+        if let Some(dense) = data.cells.dense_column(column) {
             let RawCells { kinds, payloads } = dense.raw_slices();
             return keep_all_rows(kinds.len(), |row| {
                 let (Some(&raw), Some(&payload)) = (kinds.get(row), payloads.get(row)) else {
@@ -108,12 +108,12 @@ impl CellStore {
             });
         }
 
-        let mut out: Vec<u32> = Vec::with_capacity(s.cells.row_count().min(1024));
+        let mut out: Vec<u32> = Vec::with_capacity(data.cells.row_count().min(1024));
 
         let mut start = base;
-        let end = base + s.cells.row_count();
+        let end = base + data.cells.row_count();
         while start < end {
-            let run = s.cells.run(start, end);
+            let run = data.cells.run(start, end);
             for index in run.start..run.end {
                 let (kind, payload) = run.source(index);
                 let matched = if kind == KIND_STRING {
@@ -138,19 +138,19 @@ impl CellStore {
 impl CellStore {
     /// Stable row order sorted by a column. Returns a data-row permutation.
     pub(crate) fn sort_rows(&self, sheet: usize, column: usize, ascending: bool) -> Vec<u32> {
-        let Some(s) = self.sheets.get(sheet) else {
+        let Some(data) = self.sheets.get(sheet) else {
             return Vec::new();
         };
-        if column >= s.cells.n_cols() {
+        if column >= data.cells.n_cols() {
             return Vec::new();
         }
 
-        let base = column * s.cells.row_count();
+        let base = column * data.cells.row_count();
 
-        if let Some(order) = if s.cells.row_count() >= MIN_RADIX_SORT_ROWS {
-            sort_finite_number_column_radix(s, column, ascending)
+        if let Some(order) = if data.cells.row_count() >= MIN_RADIX_SORT_ROWS {
+            sort_finite_number_column_radix(data, column, ascending)
         } else {
-            sort_finite_number_column_comparison(s, base, ascending)
+            sort_finite_number_column_comparison(data, base, ascending)
         } {
             return order;
         }
@@ -159,14 +159,14 @@ impl CellStore {
         // read per row), rank the keys, then radix-sort the packed ranks. A
         // comparator that built both operands would rebuild keys about
         // 2·n·log2(n) times, each a scattered heap read for text cells.
-        let mut keys = SortKeyBuilder::with_capacity(s.cells.row_count());
+        let mut keys = SortKeyBuilder::with_capacity(data.cells.row_count());
         let mut start = base;
-        let end = base + s.cells.row_count();
+        let end = base + data.cells.row_count();
         while start < end {
-            let run = s.cells.run(start, end);
+            let run = data.cells.run(start, end);
             for index in run.start..run.end {
                 keys.push(ComparableCell::from_run(
-                    s,
+                    data,
                     &self.strings,
                     &run,
                     index,
@@ -178,7 +178,7 @@ impl CellStore {
         let ranked = keys.rank();
 
         // The row in the low bits breaks ties, so equal rows keep their order.
-        let mut packed: Vec<u128> = (0..s.cells.row_count())
+        let mut packed: Vec<u128> = (0..data.cells.row_count())
             .map(|row| ranked.packed(row, ascending) | row as u128)
             .collect();
         sort_u128(&mut packed);
@@ -684,8 +684,8 @@ fn number_order_bits(value: f64) -> u64 {
 fn radix_sort_numeric_pairs(pairs: &mut [NumericSortPair]) {
     const BUCKETS: usize = 256;
     const PASSES: usize = 8;
-    let n = pairs.len();
-    if n <= 1 {
+    let pair_count = pairs.len();
+    if pair_count <= 1 {
         return;
     }
 
@@ -698,13 +698,13 @@ fn radix_sort_numeric_pairs(pairs: &mut [NumericSortPair]) {
         }
     }
 
-    let mut scratch = vec![(0, 0); n];
+    let mut scratch = vec![(0, 0); pair_count];
     let mut source_is_pairs = true;
 
     for (pass, histogram) in counts.iter().enumerate() {
         // Every key shares this byte (sheet data is rarely full-range f64:
         // money/ids/dates leave most high bytes constant) — nothing to move.
-        if histogram.contains(&n) {
+        if histogram.contains(&pair_count) {
             continue;
         }
 

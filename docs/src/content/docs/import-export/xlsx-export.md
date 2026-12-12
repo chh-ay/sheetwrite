@@ -38,18 +38,29 @@ npm install @sheetwrite/xlsx
 Use the workbook API to save every sheet of a grid without adding a header row:
 
 ```ts prelude="core" partial="requires an initialized grid" title="Save all sheets and observe warnings"
-import { downloadBytes, toXlsxWorkbook, initSheetwrite } from "@sheetwrite/core";
+import {
+  downloadBytes, toXlsxWorkbook, initSheetwrite, type XlsxWorkbookWarning,
+} from "@sheetwrite/core";
 import { xlsxAddon } from "@sheetwrite/xlsx";
 
 await initSheetwrite({ addons: [xlsxAddon()] });
 
+const warnings: XlsxWorkbookWarning[] = [];
 const bytes = await toXlsxWorkbook(grid.exportSnapshot(), {
   maxCells: 250_000,
-  onWarning: (warning) => console.warn(warning.code, warning.message),
+  onWarning: (warning) => {
+    warnings.push(warning);
+    console.warn(warning.code, warning.message);
+  },
 });
-downloadBytes(bytes, "workbook.xlsx",
-  "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
+// Lists what the file would lose, such as Data Model tables from Excel, and asks first
+if (await grid.confirmXlsxExport(warnings)) {
+  downloadBytes(bytes, "workbook.xlsx",
+    "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
+}
 ```
+
+`grid.confirmXlsxExport(warnings)` asks the user, as Excel's compatibility checker does, before a save that loses what the opened file held: each warning with `lost` (such as `model-loss`, a Data Model table only Excel's model had) is listed, and Cancel writes nothing. Without it, the loss arrives only through `onWarning`.
 
 </details>
 

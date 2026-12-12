@@ -42,7 +42,7 @@ import { createGrid, initSheetwrite } from "@sheetwrite/core";
 import "@sheetwrite/core/styles.css";
 import {
   fromXlsxTable, toXlsxWorkbook, downloadBytes, isSheetwriteError,
-  type ColumnarData, type Workbook, type Grid, type XlsxWorkbookOptions,
+  type ColumnarData, type Workbook, type Grid, type XlsxWorkbookOptions, type XlsxWorkbookWarning,
 } from "@sheetwrite/core";
 import { xlsxAddon } from "@sheetwrite/xlsx";
 
@@ -102,8 +102,14 @@ export async function mountExcel(host: HTMLElement) {
     });
   };
   save.onclick = () => void run(async () => {
-    const bytes = await toXlsxWorkbook(grid, options());
-    if (!controller.signal.aborted) downloadBytes(bytes, "sales.xlsx", mime);
+    const warnings: XlsxWorkbookWarning[] = [];
+    const base = options();
+    const bytes = await toXlsxWorkbook(grid, {
+      ...base, onWarning: (warning) => { warnings.push(warning); base.onWarning?.(warning); },
+    });
+    // A save that loses what the opened file held asks first, as Excel does
+    if (!(await grid.confirmXlsxExport(warnings)) || controller.signal.aborted) return;
+    downloadBytes(bytes, "sales.xlsx", mime);
   });
   return () => {
     controller.abort(); picker.onchange = null; save.onclick = null;

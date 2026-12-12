@@ -75,7 +75,7 @@ test.describe("on a phone", () => {
   }
 
   test("a tap on the database sheet's options button opens its menu", async ({ page }) => {
-    await page.goto("/showcases/database/");
+    await page.goto("/showcases/collaboration/#database");
     await scroll_through(page);
     const grid = page.getByTestId("dbx-grid");
     const options = grid.getByRole("button", { name: /^Options for .* sheet$/ });

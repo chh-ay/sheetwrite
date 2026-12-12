@@ -251,6 +251,7 @@ import type {
   RemoteOperationOptions,
   TransactionResourceLimits,
 } from "./types/transaction.js";
+import type { XlsxWorkbookWarning } from "./types/xlsx.js";
 import { hasInputMessage } from "./validation-rule.js";
 import { registerVisibleCells, type VisibleCells } from "./visible-cells.js";
 import { seedWidgetTheme } from "./widget-theme.js";
@@ -6587,6 +6588,21 @@ export class GridImpl implements Grid {
       filename,
       "text/csv;charset=utf-8",
     );
+  }
+
+  confirmXlsxExport(warnings: readonly XlsxWorkbookWarning[]): Promise<boolean> {
+    const lost = [...new Set(warnings.flatMap((warning) => warning.lost ?? []))];
+    if (lost.length === 0) return Promise.resolve(true);
+    return this.open_dialog(
+      import("./dialog.js"),
+      (dialogs, host) =>
+        dialogs.confirmDialog(host, {
+          title: "Export XLSX",
+          message: "These won't be saved in the file. Export anyway?",
+          details: lost,
+          ok: "Export",
+        }).result,
+    ).then((ok) => ok === true);
   }
 
   async exportXlsx(filename: string): Promise<void> {

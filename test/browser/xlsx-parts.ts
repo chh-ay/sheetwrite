@@ -69,14 +69,19 @@ export async function downloadShowcaseXlsx(
   page: Page,
   filename: string,
 ): Promise<Map<string, string>> {
-  const button = page.getByTestId("excel-download");
+  // A page of tabs has a download section in each; only the open tab's shows.
+  const button = page.getByTestId("excel-download").filter({ visible: true });
   // The section hydrates when it comes into view, as a reader scrolls to it.
   await button.scrollIntoViewIfNeeded();
   await expect(button).toBeEnabled({ timeout: 30_000 });
-  await expect(page.getByTestId("excel-download-opens")).toContainText("is pending");
+  await expect(page.getByTestId("excel-download-opens").filter({ visible: true })).toContainText(
+    "is pending",
+  );
 
   const [download] = await Promise.all([page.waitForEvent("download"), button.click()]);
   expect(download.suggestedFilename()).toBe(filename);
-  await expect(page.getByTestId("excel-download-result")).toContainText("bytes");
+  await expect(page.getByTestId("excel-download-result").filter({ visible: true })).toContainText(
+    "bytes",
+  );
   return xlsx_parts(await readFile(await download.path()));
 }

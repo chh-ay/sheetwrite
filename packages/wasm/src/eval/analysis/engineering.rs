@@ -346,18 +346,18 @@ fn error_function_between(values: &FuncAccumulator) -> FormulaResult<f64> {
 
 /// erf(x) = sign(x) P(1/2, x^2), with the regularized lower incomplete gamma
 /// function P.
-fn error_function(x: f64) -> f64 {
-    let magnitude = gamma_probability(HALF, x * x, false).unwrap_or(1.0);
+fn error_function(argument: f64) -> f64 {
+    let magnitude = gamma_probability(HALF, argument * argument, false).unwrap_or(1.0);
 
-    magnitude.copysign(x)
+    magnitude.copysign(argument)
 }
 
 /// erfc(x) = Q(1/2, x^2) for x >= 0 and 2 - Q(1/2, x^2) below. Q is
 /// calculated directly, so small right tails keep their precision.
-fn complementary_error_function(x: f64) -> f64 {
-    let tail = gamma_probability(HALF, x * x, true).unwrap_or_default();
+fn complementary_error_function(argument: f64) -> f64 {
+    let tail = gamma_probability(HALF, argument * argument, true).unwrap_or_default();
 
-    if x < 0.0 {
+    if argument < 0.0 {
         2.0 - tail
     } else {
         tail

@@ -1,4 +1,5 @@
 import type {
+  DataModel,
   SheetSnapshot,
   SnapshotCell,
   WorkbookFont,
@@ -8,7 +9,13 @@ import type {
 import { cellA1, mapPredicateFormulas, withXlsxFormulaEngine } from "@sheetwrite/core/codec";
 
 import { readCharts } from "./chart-read.js";
-import { type ExcelModelPart, hasExcelDataModel, readExcelDataModel } from "./data-model.js";
+import {
+  type ExcelModelPart,
+  type ExcelModelTables,
+  hasExcelDataModel,
+  readExcelDataModel,
+  readExcelModelTables,
+} from "./data-model.js";
 import { FALLBACK_DEFAULT_FONT } from "./format.js";
 import { convertFormulaSources, ruleFormulaSpelling, workbookFormulaSources } from "./formula.js";
 import { OpcPackage, relationshipTypeMatches } from "./opc.js";
@@ -240,12 +247,16 @@ async function import_workbook_formulas(
   else delete snapshot.workbook.namedRanges;
 }
 
+/**
+ * The workbook's data model, merged from Sheetwrite's metadata and Excel's
+ * model, and the tables of Excel's model when the file has one.
+ */
 async function workbook_data_model(
   loaded: LoadedWorkbookPackage,
   metadata: WorkbookSnapshot | null,
   sheets: readonly SheetSnapshot[],
   context: XlsxCodecContext,
-) {
+): Promise<{ model: DataModel | undefined; tables?: ExcelModelTables }> {
   const {
     packageFile: package_file,
     workbookRoot: workbook_root,
@@ -254,7 +265,7 @@ async function workbook_data_model(
   // Sheetwrite's own metadata holds the model by stable IDs; Excel's data
   // model holds the relationships and measures Excel added or kept, merged in by name.
   const saved = metadata?.workbook.dataModel;
-  if (!hasExcelDataModel(workbook_root)) return saved;
+  if (!hasExcelDataModel(workbook_root)) return { model: saved };
   const connections_part = workbook_relationships.find(
     (relationship) =>
       relationshipTypeMatches(relationship.type, "connections") && !relationship.external,
@@ -266,7 +277,15 @@ async function workbook_data_model(
   const connections = readable ? package_file.readXml(connections_part) : undefined;
   if (readable) package_file.release([connections_part]);
   const excel_part = await model_part(loaded, context);
-  return readExcelDataModel(workbook_root, connections, sheets, saved, context, excel_part);
+  // The worksheet tables a model fills are named by connections to the model.
+  const filled = connections
+    ? await import("./model/model-keep.js").then(({ modelFilledTables: filled_tables }) =>
+        filled_tables(loaded, connections, context),
+      )
+    : undefined;
+  const tables = readExcelModelTables(workbook_root, connections, sheets, filled);
+  const model = readExcelDataModel(workbook_root, tables, saved, context, excel_part);
+  return tables ? { model, tables } : { model };
 }
 
 /**
@@ -420,7 +439,12 @@ export async function readWorkbook(
 
   const calculation = workbookCalculation(workbook_root);
   const default_font = workbook_default_font(loaded.styles.defaultFont, metadata);
-  const data_model = await workbook_data_model(loaded, metadata, sheets, context);
+  const { model: data_model, tables: model_tables } = await workbook_data_model(
+    loaded,
+    metadata,
+    sheets,
+    context,
+  );
   const snapshot: WorkbookSnapshot = {
     schemaVersion: 1,
     ...(metadata?.documentId ? { documentId: metadata.documentId } : {}),
@@ -454,6 +478,16 @@ export async function readWorkbook(
   restoreSidecarFields(snapshot, resolved_metadata);
 
   await load_workbook_objects(loaded, snapshot, source_references, metadata, context, readOptions);
+  // A model with tables that queries or other sources load is kept as Excel wrote it, unless
+  // Sheetwrite's model pivots need the model Sheetwrite writes.
+  if (
+    model_tables?.loaded.length &&
+    readOptions.preserveOpaqueParts !== false &&
+    !snapshot.sheets.some((sheet) => sheet.pivots?.some((pivot) => "model" in pivot.source))
+  ) {
+    const { keepExcelModel: keep_excel_model } = await import("./model/model-keep.js");
+    await keep_excel_model(loaded, snapshot, model_tables, context);
+  }
 
   const checked = validateReadSnapshot(snapshot, context);
   if (!checked.ok) {

@@ -435,7 +435,7 @@ test.describe("docs workbenches look", () => {
         page.getByRole("tablist", { name: "Vanilla Grid scenarios" }),
         `vanilla-scenarios-${tag}.png`,
       );
-      await page.goto("/showcases/database/");
+      await page.goto("/showcases/collaboration/#database");
       const autosave = page.getByRole("switch", { name: "Autosave" });
       await expect(autosave).toBeEnabled({ timeout: BOOT_TIMEOUT_MS });
       await shoot(page, page.locator("label", { has: autosave }), `database-autosave-${tag}.png`);
