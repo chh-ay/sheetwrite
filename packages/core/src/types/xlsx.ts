@@ -228,6 +228,12 @@ export interface XlsxWorkbookExportContext {
    * don't calculate show the values.
    */
   readonly formulaValues?: ReadonlyMap<SheetId, readonly XlsxFormulaValueExport[]>;
+  /**
+   * The values of each calculated column of the data model, by its ID, one
+   * per data row of its table. Excel's model stores a calculated column's
+   * values beside its formula.
+   */
+  readonly calculatedColumns?: ReadonlyMap<string, readonly CellScalar[]>;
 }
 
 /** Optional backend contract for complete workbook XLSX interchange. */

@@ -36,6 +36,7 @@ import { Route as ShowcasesRecalculationRouteImport } from './routes/showcases.r
 import { Route as ShowcasesSortRouteImport } from './routes/showcases.sort'
 import { Route as ShowcasesSpreadsheetRouteImport } from './routes/showcases.spreadsheet'
 import { Route as ShowcasesVersionHistoryRouteImport } from './routes/showcases.version-history'
+import { Route as TestCalculatedColumnsRouteImport } from './routes/test.calculated-columns'
 import { Route as TestCollaborationRouteImport } from './routes/test.collaboration'
 import { Route as TestDataModelRouteImport } from './routes/test.data-model'
 import { Route as TestFormulaControlsRouteImport } from './routes/test.formula-controls'
@@ -184,6 +185,11 @@ const ShowcasesVersionHistoryRoute = ShowcasesVersionHistoryRouteImport.update({
   path: '/showcases/version-history',
   getParentRoute: () => rootRouteImport,
 } as any)
+const TestCalculatedColumnsRoute = TestCalculatedColumnsRouteImport.update({
+  id: '/test/calculated-columns',
+  path: '/test/calculated-columns',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const TestCollaborationRoute = TestCollaborationRouteImport.update({
   id: '/test/collaboration',
   path: '/test/collaboration',
@@ -267,6 +273,7 @@ export interface FileRoutesByFullPath {
   '/showcases/sort': typeof ShowcasesSortRoute
   '/showcases/spreadsheet': typeof ShowcasesSpreadsheetRoute
   '/showcases/version-history': typeof ShowcasesVersionHistoryRoute
+  '/test/calculated-columns': typeof TestCalculatedColumnsRoute
   '/test/collaboration': typeof TestCollaborationRoute
   '/test/data-model': typeof TestDataModelRoute
   '/test/formula-controls': typeof TestFormulaControlsRoute
@@ -307,6 +314,7 @@ export interface FileRoutesByTo {
   '/showcases/sort': typeof ShowcasesSortRoute
   '/showcases/spreadsheet': typeof ShowcasesSpreadsheetRoute
   '/showcases/version-history': typeof ShowcasesVersionHistoryRoute
+  '/test/calculated-columns': typeof TestCalculatedColumnsRoute
   '/test/collaboration': typeof TestCollaborationRoute
   '/test/data-model': typeof TestDataModelRoute
   '/test/formula-controls': typeof TestFormulaControlsRoute
@@ -348,6 +356,7 @@ export interface FileRoutesById {
   '/showcases/sort': typeof ShowcasesSortRoute
   '/showcases/spreadsheet': typeof ShowcasesSpreadsheetRoute
   '/showcases/version-history': typeof ShowcasesVersionHistoryRoute
+  '/test/calculated-columns': typeof TestCalculatedColumnsRoute
   '/test/collaboration': typeof TestCollaborationRoute
   '/test/data-model': typeof TestDataModelRoute
   '/test/formula-controls': typeof TestFormulaControlsRoute
@@ -390,6 +399,7 @@ export interface FileRouteTypes {
     | '/showcases/sort'
     | '/showcases/spreadsheet'
     | '/showcases/version-history'
+    | '/test/calculated-columns'
     | '/test/collaboration'
     | '/test/data-model'
     | '/test/formula-controls'
@@ -430,6 +440,7 @@ export interface FileRouteTypes {
     | '/showcases/sort'
     | '/showcases/spreadsheet'
     | '/showcases/version-history'
+    | '/test/calculated-columns'
     | '/test/collaboration'
     | '/test/data-model'
     | '/test/formula-controls'
@@ -470,6 +481,7 @@ export interface FileRouteTypes {
     | '/showcases/sort'
     | '/showcases/spreadsheet'
     | '/showcases/version-history'
+    | '/test/calculated-columns'
     | '/test/collaboration'
     | '/test/data-model'
     | '/test/formula-controls'
@@ -511,6 +523,7 @@ export interface RootRouteChildren {
   ShowcasesSortRoute: typeof ShowcasesSortRoute
   ShowcasesSpreadsheetRoute: typeof ShowcasesSpreadsheetRoute
   ShowcasesVersionHistoryRoute: typeof ShowcasesVersionHistoryRoute
+  TestCalculatedColumnsRoute: typeof TestCalculatedColumnsRoute
   TestCollaborationRoute: typeof TestCollaborationRoute
   TestDataModelRoute: typeof TestDataModelRoute
   TestFormulaControlsRoute: typeof TestFormulaControlsRoute
@@ -717,6 +730,13 @@ declare module '@tanstack/solid-router' {
       preLoaderRoute: typeof ShowcasesVersionHistoryRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/test/calculated-columns': {
+      id: '/test/calculated-columns'
+      path: '/test/calculated-columns'
+      fullPath: '/test/calculated-columns'
+      preLoaderRoute: typeof TestCalculatedColumnsRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/test/collaboration': {
       id: '/test/collaboration'
       path: '/test/collaboration'
@@ -823,6 +843,7 @@ const rootRouteChildren: RootRouteChildren = {
   ShowcasesSortRoute: ShowcasesSortRoute,
   ShowcasesSpreadsheetRoute: ShowcasesSpreadsheetRoute,
   ShowcasesVersionHistoryRoute: ShowcasesVersionHistoryRoute,
+  TestCalculatedColumnsRoute: TestCalculatedColumnsRoute,
   TestCollaborationRoute: TestCollaborationRoute,
   TestDataModelRoute: TestDataModelRoute,
   TestFormulaControlsRoute: TestFormulaControlsRoute,

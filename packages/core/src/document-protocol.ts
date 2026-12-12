@@ -2503,6 +2503,8 @@ const OPERATION_SCHEMAS: Readonly<Record<DocumentOp["op"], OperationSchema>> = {
   removeMeasure: ITEM_ID,
   setDateTable: { payload: ["dateTable", validateColumnRefShape] },
   removeDateTable: { fields: fieldRules({ table: "id" }) },
+  setCalculatedColumn: { payload: ["column", validateMeasureShape] },
+  removeCalculatedColumn: ITEM_ID,
   setRelationship: { payload: ["relationship", validateRelationshipShape] },
   removeRelationship: ITEM_ID,
   setQuery: { payload: ["query", validateSavedQueryShape] },
@@ -4056,6 +4058,12 @@ export function documentOpTarget(operation: DocumentOp): string {
 
     case "removeDateTable":
       return `date-table:${operation.table}`;
+
+    case "setCalculatedColumn":
+      return `calculated-column:${operation.column.id}`;
+
+    case "removeCalculatedColumn":
+      return `calculated-column:${operation.id}`;
 
     case "setRelationship":
       return `relationship:${operation.relationship.id}`;

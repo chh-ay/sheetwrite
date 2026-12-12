@@ -810,6 +810,12 @@ export const ICON_ROWS: readonly (readonly Glyph[])[] = [
         "M8.5 10.5H6v8h2.5M6 14.5H3.5",
       ],
     ],
+    // Data › Measures › Calculated Columns: a table whose tinted last column holds a
+    // formula's `=`, as a calculated column is the formula of each row.
+    [
+      "calculatedColumn",
+      [tint("M14 9h6v11h-6Z"), "M4 4h16v16H4ZM4 9h16M14 4v16", "M15.5 13h3M15.5 16h3"],
+    ],
   ],
   // Data sources, links and the data model.
   [

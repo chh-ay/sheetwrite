@@ -757,13 +757,3 @@ a {
     text-transform: uppercase;
   }
 }
-
-@media (max-width: 48rem) {
-  .sw-architecture__step > div {
-    grid-template-columns: var(--sw-space-8) 1fr;
-  }
-
-  .sw-architecture__step p {
-    grid-column: 2;
-  }
-}
