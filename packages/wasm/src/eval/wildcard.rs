@@ -47,9 +47,8 @@ impl Wildcard {
                 '*' => {
                     has_wildcards = true;
                     // A run of stars matches what one star matches.
-                    if tokens.last() != Some(&Token::AnyMany) {
-                        tokens.push(Token::AnyMany);
-                    }
+                    let starts_run = tokens.last() != Some(&Token::AnyMany);
+                    tokens.extend(starts_run.then_some(Token::AnyMany));
                 }
                 '?' => {
                     has_wildcards = true;

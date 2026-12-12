@@ -22,7 +22,7 @@ use super::matrix::{
     intersection_range, optional_ast, range_from_ast, EvalMatrix, SPILL_MAX_RECOMPUTE_CELLS,
     UNKNOWN_SIZE_PRECHARGE,
 };
-use super::range_view::ValueRows;
+use super::range_view::{RowReader, ValueRows};
 use super::reference::{RewriteAt, RewriteScope};
 use super::shape::ArrayShape;
 use super::value::{bool_from_value, compare_values, number_from_value};
@@ -132,6 +132,71 @@ impl Representative {
     }
 }
 
+/// UNIQUE's representatives and the hash chains that find them.
+struct UniqueItems {
+    /// Collision chains in insertion order, without an allocation per hash.
+    buckets: FxHashMap<u64, Chain>,
+    representatives: Vec<Representative>,
+    /// Item comparisons so far, bounded by `SPILL_MAX_RECOMPUTE_CELLS`.
+    comparisons: usize,
+}
+
+impl UniqueItems {
+    fn with_capacity(items: usize) -> Self {
+        Self {
+            buckets: FxHashMap::default(),
+            representatives: Vec::with_capacity(items),
+            comparisons: 0,
+        }
+    }
+
+    /// Counts `item` of `reader` on the representative with its values, or
+    /// makes it a new one at the end of its hash chain. `#NUM!` once the
+    /// comparisons pass the recompute limit.
+    #[inline]
+    fn meet(
+        &mut self,
+        reader: RowReader<'_>,
+        item: usize,
+        by_col: bool,
+    ) -> Result<(), FormulaError> {
+        let hash = item_hash(reader, item, by_col);
+        let mut position = self.buckets.get(&hash).map(|chain| chain.first);
+        while let Some(index) = position {
+            let candidate = self.representatives[index];
+            self.comparisons = self.comparisons.checked_add(1).ok_or(FormulaError::Num)?;
+            if self.comparisons > SPILL_MAX_RECOMPUTE_CELLS {
+                return Err(FormulaError::Num);
+            }
+            if items_equal(reader, candidate.item, item, by_col)? {
+                self.representatives[index].count += 1;
+                return Ok(());
+            }
+            position = candidate.next;
+        }
+        let next = self.representatives.len();
+        if let Some(chain) = self.buckets.get_mut(&hash) {
+            self.representatives[chain.last].next = Some(next);
+            chain.last = next;
+        } else {
+            self.buckets.insert(hash, Chain::of(next));
+        }
+        self.representatives.push(Representative::first(item));
+        Ok(())
+    }
+}
+
+/// A shape error of an operator: `#VALUE!` comes from a runtime reference
+/// or a size read from a cell, whose shape is known only after evaluation,
+/// which charges it.
+fn charge_after_evaluation(error: FormulaError) -> Result<usize, FormulaError> {
+    if error == FormulaError::Value {
+        Ok(UNKNOWN_SIZE_PRECHARGE)
+    } else {
+        Err(error)
+    }
+}
+
 impl CellStore {
     /// The range that the anchor of `A1#` spills into now, or `#REF!` when
     /// the anchor holds no spill.
@@ -182,16 +247,7 @@ impl CellStore {
                 Some(
                     self.matrix_shape(ast, formula_sheet, pass)
                         .map(|shape| shape.cells)
-                        .or_else(|error| {
-                            // An operator over a runtime reference or a size
-                            // read from a cell gets its shape only after
-                            // evaluation, which charges it.
-                            if error == FormulaError::Value {
-                                Ok(UNKNOWN_SIZE_PRECHARGE)
-                            } else {
-                                Err(error)
-                            }
-                        }),
+                        .or_else(charge_after_evaluation),
                 )
             }
             Ast::Func(Func::AnchorArray, arguments, _) => {
@@ -256,16 +312,15 @@ impl CellStore {
             Ast::DefinedName(id, _) => {
                 let read = self.name_scope(formula_sheet).read(*id);
                 if read.range().is_some() {
-                    Some(
+                    return Some(
                         self.matrix_shape(ast, formula_sheet, pass)
                             .map(|shape| shape.cells),
-                    )
-                } else {
-                    read.with_formula(|expression| {
-                        self.dynamic_array_bound(expression, formula_sheet, pass)
-                    })
-                    .flatten()
+                    );
                 }
+                read.with_formula(|expression| {
+                    self.dynamic_array_bound(expression, formula_sheet, pass)
+                })
+                .flatten()
             }
             // The selection is at most the whole area; an area that has no
             // shape before evaluation is charged after it.
@@ -334,17 +389,13 @@ impl CellStore {
                 if arguments.len() < 2 {
                     return Some(Err(FormulaError::Value));
                 }
-                if let Some(index) = static_integer(arguments.first()) {
-                    if index <= 0 || index as usize >= arguments.len() {
-                        return Some(Err(FormulaError::Value));
-                    }
-                    return self.dynamic_array_bound(
-                        &arguments[index as usize],
-                        formula_sheet,
-                        pass,
-                    );
+                let Some(index) = static_integer(arguments.first()) else {
+                    return Some(Ok(self.branches_bound(arguments, formula_sheet, pass)));
+                };
+                if index <= 0 || index as usize >= arguments.len() {
+                    return Some(Err(FormulaError::Value));
                 }
-                Some(Ok(self.branches_bound(arguments, formula_sheet, pass)))
+                self.dynamic_array_bound(&arguments[index as usize], formula_sheet, pass)
             }
             Ast::Func(
                 Func::If | Func::IfError | Func::IfNa | Func::Ifs | Func::Switch,
@@ -1154,41 +1205,13 @@ impl CellStore {
         let item_count = if by_col { array_cols } else { array_rows };
         let reader = array.reader();
 
-        // Store collision chains in insertion order, without an allocation per hash.
-        let mut buckets: FxHashMap<u64, Chain> = FxHashMap::default();
-        let mut representatives: Vec<Representative> = Vec::with_capacity(item_count);
-        let mut comparisons = 0usize;
+        let mut unique = UniqueItems::with_capacity(item_count);
         for item in 0..item_count {
-            let hash = item_hash(reader, item, by_col);
-            let mut position = buckets.get(&hash).map(|chain| chain.first);
-            let mut found = None;
-            while let Some(index) = position {
-                let candidate = representatives[index];
-                comparisons = comparisons.checked_add(1).ok_or(FormulaError::Num)?;
-                if comparisons > SPILL_MAX_RECOMPUTE_CELLS {
-                    return Err(FormulaError::Num);
-                }
-                if items_equal(reader, candidate.item, item, by_col)? {
-                    found = Some(index);
-                    break;
-                }
-                position = candidate.next;
-            }
-            if let Some(position) = found {
-                representatives[position].count += 1;
-            } else {
-                let next = representatives.len();
-                if let Some(chain) = buckets.get_mut(&hash) {
-                    representatives[chain.last].next = Some(next);
-                    chain.last = next;
-                } else {
-                    buckets.insert(hash, Chain::of(next));
-                }
-                representatives.push(Representative::first(item));
-            }
+            unique.meet(reader, item, by_col)?;
         }
 
-        let retained: Vec<usize> = representatives
+        let retained: Vec<usize> = unique
+            .representatives
             .into_iter()
             .filter_map(|kept| (!exactly_once || kept.count == 1).then_some(kept.item))
             .collect();
@@ -1623,12 +1646,12 @@ mod tests {
             Value::text("a"),
             Value::text("A"),
         ];
-        for left in &values {
-            for right in &values {
-                if item_values_equal(left, right).unwrap() {
-                    assert_eq!(hash(left), hash(right), "{left:?} and {right:?}");
-                }
-            }
+        let pairs = values
+            .iter()
+            .flat_map(|left| values.iter().map(move |right| (left, right)));
+        for (left, right) in pairs.filter(|&(left, right)| item_values_equal(left, right).unwrap())
+        {
+            assert_eq!(hash(left), hash(right), "{left:?} and {right:?}");
         }
     }
 

@@ -304,6 +304,30 @@ impl CellStore {
         })
     }
 
+    /// [`Self::area_ranges`] of each part of a union, in order, up to and
+    /// including the first error.
+    fn union_area_ranges(
+        &self,
+        func: Func,
+        areas: &[Ast],
+        sheet: usize,
+        depth: usize,
+    ) -> Vec<AreaRange> {
+        let mut ranges = Vec::new();
+        for area in areas {
+            if let Some(range) = range_from_ast(area, self.name_scope(sheet)) {
+                ranges.push(Ok((range, depth + 1)));
+                continue;
+            }
+
+            ranges.extend(self.area_ranges(func, area, sheet, depth + 1));
+            if ranges.last().is_some_and(Result::is_err) {
+                break;
+            }
+        }
+        ranges
+    }
+
     /// The ranges of a union or 3-D reference that `func` reads, in order,
     /// each with the depth to read it at. A part that `func` can't read ends
     /// the list with its error, so the ranges before it are still read first.
@@ -320,19 +344,7 @@ impl CellStore {
 
         match reference {
             Ast::Func(Func::Union, areas, _) if accepts_union(func) => {
-                let mut ranges = Vec::new();
-                for area in areas {
-                    if let Some(range) = range_from_ast(area, self.name_scope(sheet)) {
-                        ranges.push(Ok((range, depth + 1)));
-                        continue;
-                    }
-
-                    ranges.extend(self.area_ranges(func, area, sheet, depth + 1));
-                    if ranges.last().is_some_and(Result::is_err) {
-                        break;
-                    }
-                }
-                ranges
+                self.union_area_ranges(func, areas, sheet, depth)
             }
             Ast::SheetSpan(span) if accepts_sheet_span(func) => self.sheet_span_ranges(span, depth),
             Ast::DefinedName(id, _) => self.name_area_ranges(func, *id, sheet, depth),

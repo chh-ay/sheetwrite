@@ -19,7 +19,7 @@ use crate::types::{FormulaError, FormulaResult, Value};
 
 use super::array::{ast_produces_array, Shapes};
 use super::lookup::positive_index;
-use super::matrix::{EvalMatrix, SPILL_MAX_BYTES, UNKNOWN_SIZE_PRECHARGE};
+use super::matrix::{add_text_bytes, EvalMatrix, UNKNOWN_SIZE_PRECHARGE};
 use super::operators::Operand;
 use super::shape::ArrayShape;
 use super::value::{bool_from_value, compare_values};
@@ -387,25 +387,21 @@ impl CellStore {
         let cells = EvalMatrix::validate_shape(rows, columns, 1, operand_bytes)?;
         let mut bytes = operand_bytes + cells * size_of::<Value>();
         let mut values = Vec::with_capacity(cells);
+        // Argument `index` at (`row`, `column`); `#N/A` outside a smaller one.
+        let element = |row: usize, column: usize, index: usize| {
+            operands
+                .get(index)
+                .and_then(|operand| operand.at(row, column))
+                .cloned()
+                .unwrap_or(Value::Error(FormulaError::Na))
+        };
         for row in 0..rows {
             for column in 0..columns {
-                let element = |index: usize| {
-                    operands
-                        .get(index)
-                        .and_then(|operand| operand.at(row, column))
-                        .cloned()
-                        .unwrap_or(Value::Error(FormulaError::Na))
-                };
-                let value = match kind.pick(arguments, element) {
-                    Pick::Argument(index) => element(index),
+                let value = match kind.pick(arguments, |index| element(row, column, index)) {
+                    Pick::Argument(index) => element(row, column, index),
                     Pick::Value(value) => value,
                 };
-                if let Value::Text(text) = &value {
-                    bytes = bytes.checked_add(text.len()).ok_or(FormulaError::Num)?;
-                    if bytes > SPILL_MAX_BYTES {
-                        return Err(FormulaError::Num);
-                    }
-                }
+                add_text_bytes(&mut bytes, &value)?;
                 values.push(value);
             }
         }
