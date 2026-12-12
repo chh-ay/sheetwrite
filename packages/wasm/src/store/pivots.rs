@@ -42,6 +42,9 @@ use crate::tables::{Table, TableColumn};
 use crate::types::{AbsCellKey, CellKey, FormulaError, StringStorage, Value, KIND_EMPTY};
 
 mod payload;
+pub(super) mod source;
+
+use source::{SourceRect, StoreSource};
 
 /// Value field whose field slot names a measure ID in the string payload.
 const MEASURE_VALUE_CODE: u32 = 7;
@@ -199,170 +202,6 @@ fn decode_definitions(numbers: &[f64], strings: &[String]) -> Option<Vec<SheetPi
         .iter()
         .all(|definition| ids.insert(definition.id.as_str()))
         .then_some(definitions)
-}
-
-/// The `sheet` of a stored table's [`SourceRect`], which is on no sheet.
-const NO_SHEET: usize = usize::MAX;
-
-/// The source cells a cache was built from: an optional header row, then
-/// `rows` data rows from `first`, over `columns` columns from `col_start`.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub(super) struct SourceRect {
-    sheet: usize,
-    header: Option<u32>,
-    first: u32,
-    rows: u32,
-    col_start: u32,
-    columns: u32,
-}
-
-impl SourceRect {
-    pub(super) fn table(table: &Table) -> Self {
-        let first = table.row_start + u32::from(table.header_row);
-        let end = table.row_end + 1 - u32::from(table.totals_row);
-        Self {
-            sheet: table.sheet as usize,
-            header: table.header_row.then_some(table.row_start),
-            first,
-            rows: end.saturating_sub(first),
-            col_start: table.col_start,
-            columns: table.col_end - table.col_start + 1,
-        }
-    }
-
-    /// The rows of a stored table, which are on no sheet: no pass changes
-    /// them, so a pivot over one rebuilds only when the store replaces it.
-    pub(super) const fn stored(rows: u32, columns: u32) -> Self {
-        Self {
-            sheet: NO_SHEET,
-            header: None,
-            first: 0,
-            rows,
-            col_start: 0,
-            columns,
-        }
-    }
-
-    fn bounds(self) -> Option<DirtyRect> {
-        let top = self.header.unwrap_or(self.first);
-        let bottom = (self.first + self.rows).checked_sub(1)?.max(top);
-        DirtyRect::new(
-            top as usize,
-            self.col_start as usize,
-            bottom as usize,
-            (self.col_start + self.columns - 1) as usize,
-        )
-    }
-
-    fn meets(self, range: SpillRange) -> bool {
-        self.bounds().is_some_and(|bounds| {
-            bounds.intersects(DirtyRect {
-                row_start: range.anchor.0,
-                col_start: range.anchor.1,
-                row_end: range.row_end,
-                col_end: range.col_end,
-            })
-        })
-    }
-
-    const fn holds_col(self, column: u32) -> bool {
-        column >= self.col_start && column - self.col_start < self.columns
-    }
-
-    /// Records that the cell at `(row, column)` changed.
-    fn touch(self, (row, column): CellKey, pending: &mut Pending) {
-        if !self.holds_col(column) {
-            return;
-        }
-        if self.header == Some(row) {
-            pending.headers = true;
-        } else if row >= self.first && row - self.first < self.rows {
-            pending.rows.push(row - self.first);
-        }
-    }
-
-    /// Records that every cell of `rect` changed.
-    fn touch_rect(self, rect: DirtyRect, pending: &mut Pending) {
-        let cols_end = self.col_start + self.columns - 1;
-        if rect.col_end < self.col_start || rect.col_start > cols_end {
-            return;
-        }
-        if self
-            .header
-            .is_some_and(|header| rect.row_start <= header && header <= rect.row_end)
-        {
-            pending.headers = true;
-        }
-        let Some(last) = (self.first + self.rows).checked_sub(1) else {
-            return;
-        };
-        let start = rect.row_start.max(self.first);
-        let end = rect.row_end.min(last);
-        if start <= end {
-            pending.rows.extend(start - self.first..=end - self.first);
-        }
-    }
-}
-
-/// One source as the cache reads it: settled cell values below the header.
-struct StoreSource<'a> {
-    /// `None` for a stored table, which only a model source reads.
-    sheet: Option<&'a SheetData>,
-    strings: &'a StringStorage,
-    slots: &'a FormulaStore,
-    rect: SourceRect,
-    /// A table's column names, which are its field names.
-    names: Option<&'a [TableColumn]>,
-    model: Option<ModelSource<'a>>,
-}
-
-impl PivotSource for StoreSource<'_> {
-    fn rows(&self) -> usize {
-        self.rect.rows as usize + self.model.as_ref().map_or(0, ModelSource::item_rows)
-    }
-
-    fn width(&self) -> usize {
-        self.model
-            .as_ref()
-            .map_or(self.rect.columns as usize, ModelSource::width)
-    }
-
-    fn header(&self, field: usize) -> Value {
-        if let Some(model) = &self.model {
-            return model.header(field);
-        }
-        if let Some(names) = self.names {
-            return names
-                .get(field)
-                .map_or(Value::Blank, |column| Value::text(column.name.as_str()));
-        }
-        let (Some(sheet), Some(row)) = (self.sheet, self.rect.header) else {
-            return Value::Blank;
-        };
-        settled_cell_value(
-            sheet,
-            self.strings,
-            row as usize,
-            self.rect.col_start as usize + field,
-            self.slots,
-        )
-    }
-
-    fn value(&self, row: usize, field: usize) -> Value {
-        if let Some(model) = &self.model {
-            return model.value(row, field);
-        }
-        let Some(sheet) = self.sheet else {
-            return Value::Blank;
-        };
-        settled_cell_value(
-            sheet,
-            self.strings,
-            self.rect.first as usize + row,
-            self.rect.col_start as usize + field,
-            self.slots,
-        )
-    }
 }
 
 /// Work a pivot owes since its last update.
@@ -710,10 +549,7 @@ impl CellStore {
                     next.push(pivot);
                 }
                 replaced => {
-                    if let Some(old) = replaced.filter(|old| old.saved.anchor != definition.anchor)
-                    {
-                        self.remove_pivot_output(sheet, old.saved.anchor);
-                    }
+                    self.remove_moved_pivot_output(sheet, replaced, definition.anchor);
                     let data = &mut self.sheets[sheet];
                     data.formulas.mark_cell_dirty(definition.anchor);
                     next.push(Pivot::new(definition));
@@ -930,13 +766,15 @@ impl CellStore {
             .collect();
         // Measure slots are blank in the cache; their values are computed
         // here, as `update_pivot` computes them for placed output.
-        if let SourceRef::Model { table, fields } = &pivot.saved.source {
-            for MeasureValue { offset, value, .. } in
+        let measures = match &pivot.saved.source {
+            SourceRef::Model { table, fields } => {
                 self.pivot_measure_cells(cache, layout, table, fields)
-            {
-                if let Some(cell) = cells.get_mut(offset) {
-                    *cell = value;
-                }
+            }
+            SourceRef::Range { .. } | SourceRef::Table(_) | SourceRef::Invalid => Vec::new(),
+        };
+        for MeasureValue { offset, value, .. } in measures {
+            if let Some(cell) = cells.get_mut(offset) {
+                *cell = value;
             }
         }
         for cell in &cells {
@@ -1299,30 +1137,7 @@ impl CellStore {
 
         for (&owner, pivots) in &mut registry.sheets {
             for pivot in pivots {
-                // The cache tracks its own source row by row. A model's other
-                // tables (after the base, which equals `source`) only rebuild.
-                let skip = usize::from(pivot.source.is_some());
-                let related = pivot
-                    .related
-                    .iter()
-                    .flat_map(|rects| rects.iter().skip(skip));
-                let mut dependency_changes = Pending::default();
-                for (index, &rect) in pivot.source.iter().chain(related).enumerate() {
-                    let pending = if index < skip {
-                        &mut pivot.pending
-                    } else {
-                        &mut dependency_changes
-                    };
-                    capture_source(changes, rect, finished(rect.sheet), pending);
-                }
-                if !dependency_changes.is_empty() {
-                    pivot.pending.rebuild = true;
-                }
-
-                if let Some(attempt) = pivot.attempt.filter(|_| finished(owner)) {
-                    let installed = pivot.error.is_none();
-                    pivot.pending.readmit |= attempt_cut(&self.sheets[owner], attempt, installed);
-                }
+                capture_pivot_change(pivot, owner, changes, &finished);
             }
         }
     }
@@ -1349,45 +1164,72 @@ impl CellStore {
                 return;
             }
             self.mark_pivot_data_readers_dirty(&mut changed);
-            // A volatile formula can reach changed output through OFFSET or
-            // INDIRECT, so it recalculates too.
-            for (sheet, data) in self.sheets.iter().enumerate() {
-                if data.formulas.has_volatile() && !changed.contains(&sheet) {
-                    changed.push(sheet);
-                }
-            }
+            self.add_volatile_sheets(&mut changed);
             self.recompute_formulas(&changed);
         }
 
         // The output keeps changing its own sources: a cycle.
-        let mut changed = Vec::new();
-        if let Some(mut registry) = self.pivots.take() {
-            for (&owner, pivots) in &mut registry.sheets {
-                for pivot in pivots {
-                    if !pivot.pending.is_empty() {
-                        pivot.pending.clear();
-                        pivot.cache = None;
-                        if self.show_pivot_error(owner, pivot, FormulaError::Cycle, None)
-                            && !changed.contains(&owner)
-                        {
-                            changed.push(owner);
-                        }
-                    }
-                }
-            }
-            self.pivots = Some(registry);
-        }
+        let changed = self.show_pending_pivots_as_cycles();
         self.recompute_formulas(&changed);
 
-        if let Some(registry) = self.pivots.as_deref_mut() {
-            for pivot in registry.pivots_mut() {
-                // A stale cache rebuilds at the pivot's next source change.
-                if !pivot.pending.is_empty() {
-                    pivot.pending.clear();
-                    pivot.cache = None;
-                }
+        let pivots = self.pivots.as_deref_mut().into_iter();
+        for pivot in pivots.flat_map(PivotRegistry::pivots_mut) {
+            // A stale cache rebuilds at the pivot's next source change.
+            if !pivot.pending.is_empty() {
+                pivot.pending.clear();
+                pivot.cache = None;
             }
         }
+    }
+
+    /// Removes the output of `replaced` when its new definition moves it to
+    /// `anchor`; otherwise the old cells stay behind.
+    fn remove_moved_pivot_output(
+        &mut self,
+        sheet: usize,
+        replaced: Option<Pivot>,
+        anchor: CellKey,
+    ) {
+        if let Some(old) = replaced.filter(|old| old.saved.anchor != anchor) {
+            self.remove_pivot_output(sheet, old.saved.anchor);
+        }
+    }
+
+    /// Adds to `changed` every sheet with a volatile formula: one can reach
+    /// changed output through OFFSET or INDIRECT, so it recalculates too.
+    fn add_volatile_sheets(&self, changed: &mut Vec<usize>) {
+        for (sheet, data) in self.sheets.iter().enumerate() {
+            if data.formulas.has_volatile() && !changed.contains(&sheet) {
+                changed.push(sheet);
+            }
+        }
+    }
+
+    /// Shows #CYCLE! in each pivot whose output still changes its own
+    /// sources after the last settle round. Returns the sheets that changed.
+    fn show_pending_pivots_as_cycles(&mut self) -> Vec<usize> {
+        let mut changed = Vec::new();
+        let Some(mut registry) = self.pivots.take() else {
+            return changed;
+        };
+        let owned = registry
+            .sheets
+            .iter_mut()
+            .flat_map(|(&owner, pivots)| pivots.iter_mut().map(move |pivot| (owner, pivot)));
+        for (owner, pivot) in owned {
+            if pivot.pending.is_empty() {
+                continue;
+            }
+            pivot.pending.clear();
+            pivot.cache = None;
+            if self.show_pivot_error(owner, pivot, FormulaError::Cycle, None)
+                && !changed.contains(&owner)
+            {
+                changed.push(owner);
+            }
+        }
+        self.pivots = Some(registry);
+        changed
     }
 
     /// Marks dirty the GETPIVOTDATA formulas that read a sheet in `changed`,
@@ -1447,27 +1289,40 @@ impl CellStore {
 
             // Dashboard pivots place no output, so their anchors never collide.
             let detached = self.sheets[owner].cells.n_cols() == 0;
+            let mut owner_changed = false;
             for pivot in pivots {
-                let output_changed = if !detached && anchor_counts[&pivot.saved.anchor] > 1 {
-                    // Structural deletion can clamp distinct anchors together.
-                    // Keep both definitions, but let neither install output.
-                    pivot.pending.clear();
-                    pivot.cache = None;
-                    registry.footprints[index].attempt = SpillRange::new(pivot.saved.anchor, 1, 1);
-                    self.show_pivot_error(owner, pivot, FormulaError::Spill, None)
-                } else {
-                    !pivot.pending.is_empty()
-                        && self.update_pivot(owner, pivot, &mut registry.footprints, index)
-                };
-                if output_changed && !changed.contains(&owner) {
-                    changed.push(owner);
-                }
+                let collided = !detached && anchor_counts[&pivot.saved.anchor] > 1;
+                // A collided pivot shows #SPILL!; any other updates when pending.
+                owner_changed |= (collided
+                    && self.show_anchor_collision(owner, pivot, &mut registry.footprints[index]))
+                    || (!collided
+                        && !pivot.pending.is_empty()
+                        && self.update_pivot(owner, pivot, &mut registry.footprints, index));
                 index += 1;
+            }
+            // Each owner comes up once, so it is pushed at most once.
+            if owner_changed {
+                changed.push(owner);
             }
         }
 
         self.pivots = Some(registry);
         changed
+    }
+
+    /// Structural deletion can clamp distinct anchors together: keep both
+    /// definitions, but let neither install output. Returns whether the
+    /// pivot's cells changed.
+    fn show_anchor_collision(
+        &mut self,
+        owner: usize,
+        pivot: &mut Pivot,
+        footprint: &mut Footprint,
+    ) -> bool {
+        pivot.pending.clear();
+        pivot.cache = None;
+        footprint.attempt = SpillRange::new(pivot.saved.anchor, 1, 1);
+        self.show_pivot_error(owner, pivot, FormulaError::Spill, None)
     }
 
     fn update_pivot(
@@ -1611,10 +1466,9 @@ impl CellStore {
     /// work for the caller to clear.
     fn refresh_pivot_cache(&self, pivot: &mut Pivot) -> Result<(), FormulaError> {
         for value in &pivot.saved.definition.values {
-            if let Some(id) = &value.measure {
-                if self.measure_by_id(id).is_none() {
-                    return Err(FormulaError::Ref);
-                }
+            let missing = value.measure.as_ref();
+            if missing.is_some_and(|id| self.measure_by_id(id).is_none()) {
+                return Err(FormulaError::Ref);
             }
         }
         let mut source = match self.read_pivot_source(&pivot.saved.source) {
@@ -1757,41 +1611,16 @@ impl CellStore {
         let Some(registry) = self.pivots.as_deref_mut() else {
             return;
         };
+        let shift = PivotShift {
+            sheet,
+            axis,
+            at,
+            delta,
+            extent_after,
+        };
         for (&owner, pivots) in &mut registry.sheets {
             for pivot in pivots {
-                let definition = &mut pivot.saved;
-                let mut moved = owner == sheet;
-                if let SourceRef::Range {
-                    sheet: source_sheet,
-                    rows,
-                    columns,
-                } = &mut definition.source
-                {
-                    if *source_sheet == sheet {
-                        moved = true;
-                        let span = match axis {
-                            ShiftAxis::Rows => rows,
-                            ShiftAxis::Cols => columns,
-                        };
-                        match shift_range(span.0, span.1, at, delta) {
-                            Some(shifted) => *span = shifted,
-                            None => definition.source = SourceRef::Invalid,
-                        }
-                    }
-                }
-                if owner == sheet {
-                    let coordinate = match axis {
-                        ShiftAxis::Rows => &mut definition.anchor.0,
-                        ShiftAxis::Cols => &mut definition.anchor.1,
-                    };
-                    *coordinate = shift_anchor(*coordinate, at, delta, extent_after);
-                    pivot.layout = None;
-                    pivot.attempt = None;
-                }
-                if moved {
-                    pivot.pending.rebuild = true;
-                    pivot.pending.readmit = true;
-                }
+                shift.apply(owner, pivot);
             }
         }
     }
@@ -1942,6 +1771,91 @@ fn update_kept_cache(
     rows.extend((base_rows..base_rows + item_rows).map(u32_from_usize));
     cache.update_rows(rows, source);
     true
+}
+
+/// One row or column insert or delete on `sheet`, as pivots move with it.
+#[derive(Clone, Copy)]
+struct PivotShift {
+    sheet: usize,
+    axis: ShiftAxis,
+    at: u32,
+    delta: i64,
+    /// The sheet's row or column count after the edit.
+    extent_after: usize,
+}
+
+impl PivotShift {
+    /// Moves the range source and the anchor of `pivot`, owned by sheet
+    /// `owner`, and marks it pending when either moved.
+    fn apply(self, owner: usize, pivot: &mut Pivot) {
+        let definition = &mut pivot.saved;
+        let mut moved = owner == self.sheet;
+        if let SourceRef::Range {
+            sheet: source_sheet,
+            rows,
+            columns,
+        } = &mut definition.source
+        {
+            if *source_sheet == self.sheet {
+                moved = true;
+                let span = match self.axis {
+                    ShiftAxis::Rows => rows,
+                    ShiftAxis::Cols => columns,
+                };
+                match shift_range(span.0, span.1, self.at, self.delta) {
+                    Some(shifted) => *span = shifted,
+                    None => definition.source = SourceRef::Invalid,
+                }
+            }
+        }
+        if owner == self.sheet {
+            let coordinate = match self.axis {
+                ShiftAxis::Rows => &mut definition.anchor.0,
+                ShiftAxis::Cols => &mut definition.anchor.1,
+            };
+            *coordinate = shift_anchor(*coordinate, self.at, self.delta, self.extent_after);
+            pivot.layout = None;
+            pivot.attempt = None;
+        }
+        if moved {
+            pivot.pending.rebuild = true;
+            pivot.pending.readmit = true;
+        }
+    }
+}
+
+/// Records the pass's changes to `pivot`, owned by sheet `owner`, whose
+/// sheets `finished` tells apart once the pass recalculated them. The cache
+/// tracks its own source row by row; a model's other tables (after the base,
+/// which equals `source`) only rebuild.
+fn capture_pivot_change(
+    pivot: &mut Pivot,
+    owner: usize,
+    changes: PassChanges<'_>,
+    finished: &dyn Fn(usize) -> bool,
+) {
+    let skip = usize::from(pivot.source.is_some());
+    let related = pivot
+        .related
+        .iter()
+        .flat_map(|rects| rects.iter().skip(skip));
+    let mut dependency_changes = Pending::default();
+    for (index, &rect) in pivot.source.iter().chain(related).enumerate() {
+        let pending = if index < skip {
+            &mut pivot.pending
+        } else {
+            &mut dependency_changes
+        };
+        capture_source(changes, rect, finished(rect.sheet), pending);
+    }
+    if !dependency_changes.is_empty() {
+        pivot.pending.rebuild = true;
+    }
+
+    if let Some(attempt) = pivot.attempt.filter(|_| finished(owner)) {
+        let installed = pivot.error.is_none();
+        pivot.pending.readmit |= attempt_cut(&changes.sheets[owner], attempt, installed);
+    }
 }
 
 /// What a pass changed, as pivots read it before the pass clears it: the

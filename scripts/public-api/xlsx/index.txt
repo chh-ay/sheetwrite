@@ -26,7 +26,7 @@ variable sheetwriteTableImportBackend
   XlsxTableImportBackend
 
 variable sheetwriteWorkbookBackend
-  XlsxWorkbookBackend & Required<Pick<XlsxWorkbookBackend, "fromXlsxWorkbookFile" | "toXlsxWorkbookStream">>
+  XlsxWorkbookBackend & Required<Pick<XlsxWorkbookBackend, "fromXlsxWorkbookFile" | "readCheckedFile" | "toXlsxWorkbookStream">>
 
 function xlsxAddon
   (): SheetwriteAddon

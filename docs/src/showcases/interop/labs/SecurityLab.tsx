@@ -314,7 +314,7 @@ export function SecurityLab() {
           {ran() ? "Ran in your browser just now" : "Runs in your browser, on this page's import"}
         </span>
         <button
-          class="sw-button"
+          class="sheetwrite-button"
           data-testid="interop-hostile-run"
           data-variant="primary"
           disabled={!gridReady() || actionPending()}

@@ -300,6 +300,11 @@ the palette, and the import reads them back.
 - Text, booleans, errors and empty cells are gaps, not zeros.
 - Axis labels use the number format of the source cells.
 - A deleted source range becomes `#REF!`, and the chart shows a note.
+- A series's `values` or `categories` can be its own points instead of a
+  range, as Excel's Select Data takes an array constant such as `={1,2,3}`:
+  `values: [1, null, 3]` (`null` is a gap), `categories: ["Mon", "Tue", "Wed"]`.
+  They stay as they are when rows or columns move, and the chart panel shows
+  them as an array constant.
 - Dense line, area and scatter series are thinned to the lowest and highest
   value in each horizontal pixel, so a 10,000-point series stays fast.
 - A column or bar chart with more categories than pixels along its category
@@ -505,14 +510,14 @@ and LibreOffice open these files with the charts shown.
 | `scatter` | Scatter chart |
 | `radar` | Radar chart, `c:radarChart`: `c:radarStyle val="marker"` for Radar and Radar with Markers, which each series's `c:marker` tells apart, and `filled` with `radarFilled` |
 | `title`, `axes`, `legend` | Chart title, axis titles, legend position |
-| `series` | Series name, categories (x values in a scatter chart) and values, each one cell range or a name |
+| `series` | Series name, categories (x values in a scatter chart) and values, each one cell range or a name; categories and values can also be literal points (`c:numLit`, `c:strLit`), as Excel saves an array constant |
 | `anchor` | The top-left cell, its offset and the chart size |
 
 Imported charts read the same cells as the Excel chart, so a cell edit updates
 them. Import keeps an Excel chart that this table cannot hold as an opaque part
 and emits an `unsupported-feature` warning. Examples are 3-D charts, combo
 charts with a bar, scatter, pie or doughnut plot, Excel PivotCharts, and
-series that read literal values or several ranges. See
+series that read several ranges. See
 [Kept parts and round trips](/docs/import-export/kept-parts-and-round-trips/).
 
 Export writes a chart over a pivot with references to the cells that hold the

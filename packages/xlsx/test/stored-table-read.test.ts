@@ -1,11 +1,12 @@
 import { describe, expect, it } from "bun:test";
 import { readFileSync } from "node:fs";
 
-import type { DecodedStoredColumn, DecodedStoredTable } from "@sheetwrite/core";
+import type { DecodedStoredColumn, DecodedStoredTable, XlsxSourcePart } from "@sheetwrite/core";
 import { unzipSync } from "fflate";
 
 import { writeModelBackup } from "../src/model/container.js";
 import { decodeStoredTables, readStoredTables } from "../src/model/stored-table-read.js";
+import { answerStoredTableRequest } from "../src/model/stored-table-worker.js";
 
 /*
  * excel-stored-table.zip holds the table store, dictionaries and column data
@@ -165,5 +166,40 @@ describe("stored tables", () => {
     const part = model_part(cut);
     const tables = readStoredTables(part, [{ id: TABLE, name: "Sales" }], MAX_BYTES);
     expect(() => decodeStoredTables(part, tables, MAX_BYTES)).toThrow();
+  });
+
+  it("answers a worker request with the rows and transfers every buffer behind them", () => {
+    if (TABLE === undefined) throw new Error("the fixture has no table store");
+    const bytes = model_part(STORE);
+    const tables = readStoredTables(bytes, [{ id: TABLE, name: "Sales" }], MAX_BYTES);
+    const part: XlsxSourcePart = {
+      name: "xl/model/item.data",
+      contentType: "application/vnd.openxmlformats-officedocument.model+data",
+      method: 0,
+      crc32: 0,
+      uncompressedSize: bytes.length,
+      data: btoa(Array.from(bytes, (byte) => String.fromCharCode(byte)).join("")),
+    };
+    const { reply, transfer } = answerStoredTableRequest({ part, tables, maxBytes: MAX_BYTES });
+    if (!("decoded" in reply)) throw new Error(reply.error);
+    expect(reply.decoded).toEqual([decoded()]);
+    const behind = reply.decoded
+      .flatMap((rows) => rows.columns)
+      .flatMap((column): ArrayBufferLike[] => [
+        column.ids.buffer,
+        ...(column.values.encoding === "text" ? [column.values.ends.buffer] : []),
+        ...(column.values.encoding === "numbers" ? [column.values.numbers.buffer] : []),
+      ]);
+    const transferred: ArrayBufferLike[] = transfer;
+    for (const buffer of behind) expect(transferred).toContain(buffer);
+
+    // A part that cannot be read answers why, and transfers nothing.
+    const broken = answerStoredTableRequest({
+      part: { ...part, data: btoa("not a model") },
+      tables,
+      maxBytes: MAX_BYTES,
+    });
+    expect("error" in broken.reply).toBe(true);
+    expect(broken.transfer).toEqual([]);
   });
 });

@@ -1,3 +1,11 @@
+// The store's data engine: the workbook object and the WASM `CellStore` behind
+// `SheetwriteStore`. It applies document operations to both, recalculates,
+// reads cells and windows, loads datasource pages, and keeps pivots, range
+// history and chart recalculation state; each call returns typed effects for
+// the facade to publish. Its states: live, and disposed (its WASM memory
+// released). Only `SheetwriteStore` (store.ts) creates it; modules
+// that need the engine of a store reach it through store/engine-registry.ts.
+
 import {
   type CellSnapshot,
   type CellStore,

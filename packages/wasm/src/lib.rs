@@ -94,6 +94,8 @@ mod row_visibility;
 #[cfg(feature = "formula-engine")]
 mod sheet;
 #[cfg(feature = "formula-engine")]
+mod slab_id;
+#[cfg(feature = "formula-engine")]
 mod sort_text;
 #[cfg(feature = "formula-engine")]
 mod sorting;

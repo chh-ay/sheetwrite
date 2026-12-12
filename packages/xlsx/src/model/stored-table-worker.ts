@@ -33,13 +33,24 @@ function buffers(decoded: readonly DecodedStoredTable[]): ArrayBuffer[] {
   return [...found].filter((buffer): buffer is ArrayBuffer => buffer instanceof ArrayBuffer);
 }
 
-addEventListener("message", (event: MessageEvent<StoredTableRequest>) => {
-  const { part, tables, maxBytes: max_bytes } = event.data;
-  let reply: StoredTableReply;
+/** The worker's answer to `request`, and the buffers it transfers. */
+export function answerStoredTableRequest(request: StoredTableRequest): {
+  reply: StoredTableReply;
+  transfer: ArrayBuffer[];
+} {
+  const { part, tables, maxBytes: max_bytes } = request;
   try {
-    reply = { decoded: decodeStoredTables(sourcePartBytes(part), tables, max_bytes) };
+    const decoded = decodeStoredTables(sourcePartBytes(part), tables, max_bytes);
+    return { reply: { decoded }, transfer: buffers(decoded) };
   } catch (error) {
-    reply = { error: error instanceof Error ? error.message : String(error) };
+    return {
+      reply: { error: error instanceof Error ? error.message : String(error) },
+      transfer: [],
+    };
   }
-  postMessage(reply, { transfer: "decoded" in reply ? buffers(reply.decoded) : [] });
+}
+
+addEventListener("message", (event: MessageEvent<StoredTableRequest>) => {
+  const { reply, transfer } = answerStoredTableRequest(event.data);
+  postMessage(reply, { transfer });
 });
