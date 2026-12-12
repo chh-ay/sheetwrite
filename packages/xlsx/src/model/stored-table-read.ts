@@ -63,7 +63,7 @@ const COLUMN_TYPES: Readonly<Record<number, StoredColumnType>> = {
   130: "text",
 };
 
-class UnreadableStore extends Error { }
+class UnreadableStore extends Error {}
 
 function check(condition: boolean, what: string): asserts condition {
   if (!condition) throw new UnreadableStore(what);
@@ -505,7 +505,7 @@ export function decodeStoredTables(
   maxBytes: number,
 ): DecodedStoredTable[] {
   const steps = decodeStoredTableSteps(part, tables, maxBytes);
-  for (; ;) {
+  for (;;) {
     const step = steps.next();
     if (step.done === true) return step.value;
   }
