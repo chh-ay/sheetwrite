@@ -299,8 +299,9 @@ export const MOVED_SHOWCASES: Readonly<Record<string, string>> = {
   "/showcases/dashboards/": "/showcases/analysis/#dashboards",
   "/showcases/data-model/": "/showcases/analysis/#data-model",
   "/showcases/database/": "/showcases/collaboration/#database",
-  "/showcases/engine/": "/showcases/recalculation/",
+  "/showcases/engine/": "/showcases/performance/#recalculation",
   "/showcases/functions/": "/showcases/formulas/#functions",
+  "/showcases/recalculation/": "/showcases/performance/#recalculation",
   "/showcases/sort/": "/showcases/data-tools/#sort",
 };
 

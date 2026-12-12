@@ -28,7 +28,6 @@ import { Route as ShowcasesHostRowsRouteImport } from './routes/showcases.host-r
 import { Route as ShowcasesInteroperabilityRouteImport } from './routes/showcases.interoperability'
 import { Route as ShowcasesPerformanceRouteImport } from './routes/showcases.performance'
 import { Route as ShowcasesQueriesRouteImport } from './routes/showcases.queries'
-import { Route as ShowcasesRecalculationRouteImport } from './routes/showcases.recalculation'
 import { Route as ShowcasesSpreadsheetRouteImport } from './routes/showcases.spreadsheet'
 import { Route as ShowcasesVersionHistoryRouteImport } from './routes/showcases.version-history'
 import { Route as TestCalculatedColumnsRouteImport } from './routes/test.calculated-columns'
@@ -141,11 +140,6 @@ const ShowcasesQueriesRoute = ShowcasesQueriesRouteImport.update({
   path: '/showcases/queries',
   getParentRoute: () => rootRouteImport,
 } as any)
-const ShowcasesRecalculationRoute = ShowcasesRecalculationRouteImport.update({
-  id: '/showcases/recalculation',
-  path: '/showcases/recalculation',
-  getParentRoute: () => rootRouteImport,
-} as any)
 const ShowcasesSpreadsheetRoute = ShowcasesSpreadsheetRouteImport.update({
   id: '/showcases/spreadsheet',
   path: '/showcases/spreadsheet',
@@ -241,7 +235,6 @@ export interface FileRoutesByFullPath {
   '/showcases/interoperability': typeof ShowcasesInteroperabilityRoute
   '/showcases/performance': typeof ShowcasesPerformanceRoute
   '/showcases/queries': typeof ShowcasesQueriesRoute
-  '/showcases/recalculation': typeof ShowcasesRecalculationRoute
   '/showcases/spreadsheet': typeof ShowcasesSpreadsheetRoute
   '/showcases/version-history': typeof ShowcasesVersionHistoryRoute
   '/test/calculated-columns': typeof TestCalculatedColumnsRoute
@@ -278,7 +271,6 @@ export interface FileRoutesByTo {
   '/showcases/interoperability': typeof ShowcasesInteroperabilityRoute
   '/showcases/performance': typeof ShowcasesPerformanceRoute
   '/showcases/queries': typeof ShowcasesQueriesRoute
-  '/showcases/recalculation': typeof ShowcasesRecalculationRoute
   '/showcases/spreadsheet': typeof ShowcasesSpreadsheetRoute
   '/showcases/version-history': typeof ShowcasesVersionHistoryRoute
   '/test/calculated-columns': typeof TestCalculatedColumnsRoute
@@ -316,7 +308,6 @@ export interface FileRoutesById {
   '/showcases/interoperability': typeof ShowcasesInteroperabilityRoute
   '/showcases/performance': typeof ShowcasesPerformanceRoute
   '/showcases/queries': typeof ShowcasesQueriesRoute
-  '/showcases/recalculation': typeof ShowcasesRecalculationRoute
   '/showcases/spreadsheet': typeof ShowcasesSpreadsheetRoute
   '/showcases/version-history': typeof ShowcasesVersionHistoryRoute
   '/test/calculated-columns': typeof TestCalculatedColumnsRoute
@@ -355,7 +346,6 @@ export interface FileRouteTypes {
     | '/showcases/interoperability'
     | '/showcases/performance'
     | '/showcases/queries'
-    | '/showcases/recalculation'
     | '/showcases/spreadsheet'
     | '/showcases/version-history'
     | '/test/calculated-columns'
@@ -392,7 +382,6 @@ export interface FileRouteTypes {
     | '/showcases/interoperability'
     | '/showcases/performance'
     | '/showcases/queries'
-    | '/showcases/recalculation'
     | '/showcases/spreadsheet'
     | '/showcases/version-history'
     | '/test/calculated-columns'
@@ -429,7 +418,6 @@ export interface FileRouteTypes {
     | '/showcases/interoperability'
     | '/showcases/performance'
     | '/showcases/queries'
-    | '/showcases/recalculation'
     | '/showcases/spreadsheet'
     | '/showcases/version-history'
     | '/test/calculated-columns'
@@ -467,7 +455,6 @@ export interface RootRouteChildren {
   ShowcasesInteroperabilityRoute: typeof ShowcasesInteroperabilityRoute
   ShowcasesPerformanceRoute: typeof ShowcasesPerformanceRoute
   ShowcasesQueriesRoute: typeof ShowcasesQueriesRoute
-  ShowcasesRecalculationRoute: typeof ShowcasesRecalculationRoute
   ShowcasesSpreadsheetRoute: typeof ShowcasesSpreadsheetRoute
   ShowcasesVersionHistoryRoute: typeof ShowcasesVersionHistoryRoute
   TestCalculatedColumnsRoute: typeof TestCalculatedColumnsRoute
@@ -622,13 +609,6 @@ declare module '@tanstack/solid-router' {
       preLoaderRoute: typeof ShowcasesQueriesRouteImport
       parentRoute: typeof rootRouteImport
     }
-    '/showcases/recalculation': {
-      id: '/showcases/recalculation'
-      path: '/showcases/recalculation'
-      fullPath: '/showcases/recalculation'
-      preLoaderRoute: typeof ShowcasesRecalculationRouteImport
-      parentRoute: typeof rootRouteImport
-    }
     '/showcases/spreadsheet': {
       id: '/showcases/spreadsheet'
       path: '/showcases/spreadsheet'
@@ -755,7 +735,6 @@ const rootRouteChildren: RootRouteChildren = {
   ShowcasesInteroperabilityRoute: ShowcasesInteroperabilityRoute,
   ShowcasesPerformanceRoute: ShowcasesPerformanceRoute,
   ShowcasesQueriesRoute: ShowcasesQueriesRoute,
-  ShowcasesRecalculationRoute: ShowcasesRecalculationRoute,
   ShowcasesSpreadsheetRoute: ShowcasesSpreadsheetRoute,
   ShowcasesVersionHistoryRoute: ShowcasesVersionHistoryRoute,
   TestCalculatedColumnsRoute: TestCalculatedColumnsRoute,
