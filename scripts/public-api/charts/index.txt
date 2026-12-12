@@ -76,6 +76,9 @@ type ChartKind
     | "scatter"
     | "radar";
 
+type ChartLiteral
+  export type ChartLiteral = readonly (number | string | null)[];
+
 type ChartRange
   export type ChartRange = Range
     | "#REF!";
@@ -99,8 +102,8 @@ interface ChartSeries
   export interface ChartSeries {
     name?: string;
     nameRange?: ChartRange;
-    values: ChartRange;
-    categories?: ChartRange;
+    values: ChartSource;
+    categories?: ChartSource;
     marker?: ChartMarker;
     smooth?: boolean;
     dataLabels?: ChartDataLabels;
@@ -127,6 +130,10 @@ interface ChartSeriesView
     truncated: boolean;
     referenceError: boolean;
   }
+
+type ChartSource
+  export type ChartSource = ChartRange
+    | ChartLiteral;
 
 interface ChartView
   export interface ChartView {

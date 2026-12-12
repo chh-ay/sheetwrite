@@ -1,12 +1,14 @@
 // XLSX backend contracts shared by core's XLSX bridge and the XLSX add-on.
 // No runtime values live here.
 
+import type { CheckedSnapshot } from "../snapshot-check.js";
 import type { CellScalar } from "./cell.js";
 import type { ChartView } from "./chart.js";
 import type { SheetId } from "./coordinates.js";
 import type { DashboardExport } from "./dashboard.js";
+import type { DecodedStoredTable, StoredTable } from "./data-model.js";
 import type { ColumnarData } from "./data.js";
-import type { Workbook, WorkbookSnapshot } from "./document.js";
+import type { Workbook, WorkbookSnapshot, XlsxSourcePart } from "./document.js";
 import type { PowerQueryCodec } from "./query.js";
 import type { Store } from "./store.js";
 
@@ -276,4 +278,34 @@ export interface XlsxWorkbookBackend {
    * @internal
    */
   verifySource?(snapshot: WorkbookSnapshot): WorkbookSnapshot["workbook"]["xlsxSource"];
+  /**
+   * `fromXlsxWorkbookFile` for the grid's own File > Open, up to its last
+   * step. It resolves once the file is read; calling the result validates
+   * the snapshot the reader built (`checkBuiltWorkbookSnapshot`) and returns
+   * the check, so the store that loads the snapshot next does not validate
+   * every cell a second time. File > Open calls it and admits the check in
+   * one synchronous step. Sheetwrite calls this method; implementing it in
+   * your own backend is not supported.
+   *
+   * @internal
+   */
+  readCheckedFile?(file: Blob, options?: XlsxWorkbookOptions): Promise<() => CheckedSnapshot>;
+}
+
+/**
+ * Reads the rows of stored tables, the tables only Excel's data model holds,
+ * from the workbook's kept data model part. A store calls it each time it
+ * loads such a workbook.
+ */
+export interface XlsxModelStoreReader {
+  /**
+   * Reads the rows of `tables` from `part`, the kept `xl/model/item.data`:
+   * one entry per table, in the order of `tables`. Rejects with an error
+   * that says what could not be read.
+   */
+  decodeStoredTables(
+    part: XlsxSourcePart,
+    tables: readonly StoredTable[],
+    signal?: AbortSignal,
+  ): Promise<DecodedStoredTable[]>;
 }

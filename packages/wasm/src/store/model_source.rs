@@ -8,7 +8,8 @@
 use std::rc::Rc;
 
 use super::model_items::{model_items, ItemField, ItemSource, MappedRelationship, ModelItems};
-use super::pivots::{PivotOutput, SourceRect};
+use super::pivots::source::SourceRect;
+use super::pivots::PivotOutput;
 use super::relationships::{
     ColumnRef, KeyColumn, Relationship, RelationshipError, RelationshipRows,
 };
@@ -95,8 +96,13 @@ impl<'a> ModelSource<'a> {
     ) -> Result<Self, FormulaError> {
         let routes = model_routes(store, base);
 
-        let base_table = store.table_by_id(base).ok_or(FormulaError::Ref)?;
-        let mut dependencies = vec![SourceRect::table(base_table)];
+        let base_rows = model_table_rows(store, base).ok_or(FormulaError::Ref)?;
+        // Stored tables never change, so only workbook tables are dependencies.
+        let mut dependencies: Vec<SourceRect> = store
+            .table_by_id(base)
+            .map(SourceRect::table)
+            .into_iter()
+            .collect();
         let mut hops: Vec<Option<Hop>> = routes.iter().map(|_| None).collect();
         let mut fields = Vec::with_capacity(columns.len());
         for column in columns {
@@ -108,10 +114,9 @@ impl<'a> ModelSource<'a> {
 
             let mut step = route;
             while let (Some(relationship), None) = (routes[step].2, &hops[step]) {
-                let one = store
-                    .table_by_id(&relationship.to.table)
-                    .ok_or(FormulaError::Ref)?;
-                dependencies.push(SourceRect::table(one));
+                if let Some(one) = store.table_by_id(&relationship.to.table) {
+                    dependencies.push(SourceRect::table(one));
+                }
                 let RelationshipRows { rows, from } =
                     store.relationship_rows(relationship).map_err(model_error)?;
                 hops[step] = Some(Hop {
@@ -142,7 +147,7 @@ impl<'a> ModelSource<'a> {
             fields,
             hops,
             dependencies: dependencies.into(),
-            base_rows: usize_from_u32(data_rows(base_table)),
+            base_rows: usize_from_u32(base_rows),
             item_rows: 0,
             items: None,
             reads_calculated,
@@ -274,22 +279,41 @@ fn data_rows(table: &Table) -> u32 {
     (table.row_end + 1 - u32::from(table.totals_row)).saturating_sub(first_row)
 }
 
+/// The data rows of the workbook table or stored table with ID `id`.
+fn model_table_rows(store: &CellStore, id: &str) -> Option<u32> {
+    store
+        .table_by_id(id)
+        .map(data_rows)
+        .or_else(|| store.stored_table(id).map(|(_, table)| table.rows))
+}
+
 /// The field `column` names, reached by route `route`: a column of its
-/// table, or else a calculated column of the model on that table.
+/// table, workbook or stored, or else a calculated column of the model on
+/// that table.
 fn model_field<'a>(
     store: &'a CellStore,
     column: &ColumnRef,
     route: usize,
 ) -> Result<Field<'a>, FormulaError> {
-    let table = store.table_by_id(&column.table).ok_or(FormulaError::Ref)?;
-    let rows = data_rows(table);
-    if let Some(definition) = table.columns.iter().find(|field| field.id == column.column) {
-        return Ok(Field {
-            column: FieldColumn::Cells(KeyColumn::at(table, definition)),
-            name: &definition.name,
-            route,
-            rows,
-        });
+    let rows = model_table_rows(store, &column.table).ok_or(FormulaError::Ref)?;
+    if let Some(table) = store.table_by_id(&column.table) {
+        if let Some(definition) = table.columns.iter().find(|field| field.id == column.column) {
+            return Ok(Field {
+                column: FieldColumn::Cells(KeyColumn::at(table, definition)),
+                name: &definition.name,
+                route,
+                rows,
+            });
+        }
+    } else if let Some((_, stored)) = store.stored_table(&column.table) {
+        if let Some((_, definition)) = stored.column_by_id(&column.column) {
+            return Ok(Field {
+                column: FieldColumn::Cells(store.key_column(column).map_err(model_error)?),
+                name: &definition.id,
+                route,
+                rows,
+            });
+        }
     }
     let record = store
         .relationships
@@ -353,14 +377,14 @@ impl CellStore {
         else {
             return output;
         };
-        let Some(table) = self.table_by_id(&record.from.table) else {
+        let Some(rows) = model_table_rows(self, &record.from.table) else {
             return output;
         };
         let column = ColumnRef {
             table: record.from.table.clone(),
             column: record.id.clone(),
         };
-        for value in calculated_values(self, &column, data_rows(table)).iter() {
+        for value in calculated_values(self, &column, rows).iter() {
             output.push(value);
         }
         output
