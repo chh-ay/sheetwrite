@@ -56,7 +56,7 @@ export const COLD_FAMILY_CASES: Readonly<Record<string, ColdFamilyCase>> = {
     formula:
       "=ROUND(FORECAST.ETS(14,{3,7,4,8,6,9,5,11,7,12,8,13,9},{1,2,3,4,5,6,7,8,9,10,11,12,13}),9)",
     expected: 13.799388542,
-    families: ["forecast"],
+    families: ["stats", "forecast"],
   },
   finance: {
     kind: "formula",
