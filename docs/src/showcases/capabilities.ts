@@ -26,10 +26,8 @@ export type CapabilityOwnerId =
   | "analysis"
   | "formula-assist"
   | "queries"
-  | "data-model"
   | "version-history"
-  | "recalculation"
-  | "dashboards";
+  | "recalculation";
 
 export type CapabilityArea =
   | "editing"
@@ -219,8 +217,13 @@ export const CAPABILITY_OWNERS: readonly CapabilityOwner[] = [
     href: "/showcases/analysis/",
     routeFile: "docs/src/routes/showcases.analysis.tsx",
     responsibility:
-      "Pivot tables and live charts over two years of orders: a pivot by month and region, a chart over its output, and the side panel that edits both.",
+      "Pivot tables and live charts over two years of orders: a pivot by month and region, a chart over its output, and the side panel that edits both. Relationships between workbook tables, key checks, pivots over fields of related tables, measures, GETPIVOTDATA over a model pivot, and the Relationships panel. Dashboard sheets of KPI cards, slicers, PivotCharts and pivots on a twelve-column grid: slicers filter them together; move, resize and add items, each one undo step.",
     kind: "capability",
+    tabs: [
+      { id: "pivots", label: "Pivots and charts" },
+      { id: "data-model", label: "Data model" },
+      { id: "dashboards", label: "Dashboards" },
+    ],
   },
   {
     id: "formula-assist",
@@ -241,15 +244,6 @@ export const CAPABILITY_OWNERS: readonly CapabilityOwner[] = [
     kind: "capability",
   },
   {
-    id: "data-model",
-    label: "Data model",
-    href: "/showcases/data-model/",
-    routeFile: "docs/src/routes/showcases.data-model.tsx",
-    responsibility:
-      "Relationships between workbook tables, key checks, pivots over fields of related tables, measures, GETPIVOTDATA over a model pivot, and the Relationships panel.",
-    kind: "capability",
-  },
-  {
     id: "version-history",
     label: "Version history",
     href: "/showcases/version-history/",
@@ -265,15 +259,6 @@ export const CAPABILITY_OWNERS: readonly CapabilityOwner[] = [
     routeFile: "docs/src/routes/showcases.recalculation.tsx",
     responsibility:
       "Recalculation timed in the browser: one edit under 100,000 formulas, 1,000 lookups over 100,000 rows, and the order of edit, results and paint.",
-    kind: "capability",
-  },
-  {
-    id: "dashboards",
-    label: "Dashboards",
-    href: "/showcases/dashboards/",
-    routeFile: "docs/src/routes/showcases.dashboards.tsx",
-    responsibility:
-      "Dashboard sheets of KPI cards, slicers, PivotCharts and pivots on a twelve-column grid: slicers filter them together; move, resize and add items, each one undo step.",
     kind: "capability",
   },
 ];
@@ -652,7 +637,7 @@ export const CAPABILITY_INVENTORY: readonly Capability[] = [
     id: "modeling.dashboards",
     title: "Dashboards",
     area: "modeling",
-    primary: "dashboards",
+    primary: "analysis",
     interaction:
       "Keep one region in the Region slicer and read the filtered pivot total, swap the chart and the pivot, add a pivot item and undo; drag or use the item's actions menu with the arrow keys to move and resize items.",
     scope: "browser",
@@ -666,10 +651,7 @@ export const CAPABILITY_INVENTORY: readonly Capability[] = [
     id: "modeling.data-model",
     title: "Data model and measures",
     area: "modeling",
-    primary: "data-model",
-    secondary: [
-      { owner: "analysis", reason: "Single-table pivots and their charts stay on Analysis." },
-    ],
+    primary: "analysis",
     interaction:
       "Switch the model pivot's rows between fields of two related tables, repeat a lookup key and orphan an order, and read the key status and the GETPIVOTDATA totals.",
     scope: "browser",

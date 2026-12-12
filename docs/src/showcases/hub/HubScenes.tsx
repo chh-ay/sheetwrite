@@ -384,92 +384,6 @@ function AnalysisScene() {
   );
 }
 
-/* ── Data model: two related tables and a measure ───────────────────────── */
-
-function ModelTable(props: Readonly<{ name: string; key_end: string; fields: readonly string[] }>) {
-  return (
-    <span class="sw-hub-model__table">
-      <span class="sw-hub-model__name">{props.name}</span>
-      <span class="sw-hub-model__field" data-key="true">
-        {props.fields[0]}
-        <b>{props.key_end}</b>
-      </span>
-      <For each={props.fields.slice(1)}>
-        {(field) => <span class="sw-hub-model__field">{field}</span>}
-      </For>
-    </span>
-  );
-}
-
-function DataModelScene() {
-  return (
-    <Scene caption="relationships · measures · pivots by related columns" id="data-model">
-      <span class="sw-hub-model">
-        <span class="sw-hub-model__tables">
-          <ModelTable fields={["Product", "Order", "Amount"]} key_end="∗" name="Orders" />
-          <i class="sw-hub-model__link" />
-          <ModelTable fields={["Product", "Name", "Category"]} key_end="1" name="Products" />
-        </span>
-        <span class="sw-hub-model__measure">
-          <code>
-            Revenue := <Formula src="SUM(Orders[Amount])" />
-          </code>
-          <strong>$184,250</strong>
-        </span>
-      </span>
-    </Scene>
-  );
-}
-
-/* ── Dashboards: KPI cards, a chart and the slicer that filters both ────── */
-
-/** Revenue by channel for the region the slicer picked; `share` is each bar's height of the tallest. */
-const DASHBOARD_CHANNELS = [
-  { channel: "Online", revenue: 214, share: 1 },
-  { channel: "Retail", revenue: 121, share: 0.57 },
-  { channel: "Partner", revenue: 78, share: 0.36 },
-] as const;
-const DASHBOARD_REGIONS = ["Americas", "APAC", "EMEA", "LATAM"] as const;
-
-function DashboardsScene() {
-  return (
-    <Scene caption="KPI cards · PivotChart · one slicer filters both" id="dashboards">
-      <span class="sw-hub-dash">
-        <span class="sw-hub-dash__kpi">
-          <small>Revenue</small>
-          <strong>$413K</strong>
-          <em>▲ 8.2%</em>
-        </span>
-        <span class="sw-hub-dash__kpi">
-          <small>Orders</small>
-          <strong>1,138</strong>
-          <em>▲ 3.1%</em>
-        </span>
-        <span class="sw-hub-dash__chart">
-          <small>Revenue by channel</small>
-          <span class="sw-hub-dash__bars">
-            <For each={DASHBOARD_CHANNELS}>
-              {(bar) => (
-                <span style={{ "--hub-bar": bar.share }}>
-                  <b>${bar.revenue}K</b>
-                  <i />
-                  <small>{bar.channel}</small>
-                </span>
-              )}
-            </For>
-          </span>
-        </span>
-        <span class="sw-hub-dash__slicer">
-          <small>Region</small>
-          <For each={DASHBOARD_REGIONS}>
-            {(region) => <i data-on={region === "Americas" || undefined}>{region}</i>}
-          </For>
-        </span>
-      </span>
-    </Scene>
-  );
-}
-
 /* ── Saved queries: applied steps refreshing into a table ──────────────── */
 
 const QUERY_STEPS = ["Source", "Filtered rows", "Grouped rows", "Sorted rows"] as const;
@@ -1031,8 +945,6 @@ function FrameworkScene(props: Readonly<{ id: string }>) {
 const CAPABILITY_SCENES: Readonly<Partial<Record<CapabilityOwnerId, () => JSX.Element>>> = {
   spreadsheet: SpreadsheetScene,
   analysis: AnalysisScene,
-  "data-model": DataModelScene,
-  dashboards: DashboardsScene,
   queries: QueriesScene,
   recalculation: RecalculationScene,
   "version-history": VersionHistoryScene,
