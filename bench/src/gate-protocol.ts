@@ -1,10 +1,10 @@
-import { createHash } from "node:crypto";
 import { existsSync, readFileSync } from "node:fs";
 import { cpus, release } from "node:os";
 import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { DEFAULT_SEED } from "./dataset.js";
+import { sha256 } from "./harness.js";
 import { RENDER_PROTOCOL_VERSION } from "./render-protocol.js";
 import type { Stat } from "./stats.js";
 import { summarize } from "./stats.js";
@@ -198,10 +198,6 @@ export const HARNESS_SOURCE_FILES = [
   "bench/src/stats.ts",
   "bun.lock",
 ] as const;
-
-function sha256(value: string | Uint8Array): string {
-  return createHash("sha256").update(value).digest("hex");
-}
 
 function dependency_fingerprint(value: unknown, field: string): Record<string, string> {
   if (value === null || typeof value !== "object" || Array.isArray(value)) {
