@@ -36,6 +36,13 @@ export const TEST_FIXTURE_ISLANDS = {
         with_props(TimeIntelligenceFixture),
       ),
   },
+  "test-model-axis": {
+    source: "src/test-fixtures/model-axis/ModelAxisFixture.tsx",
+    load: () =>
+      import("./model-axis/ModelAxisFixture.js").then(({ ModelAxisFixture }) =>
+        with_props(ModelAxisFixture),
+      ),
+  },
   "test-data-model": {
     source: "src/test-fixtures/data-model/DataModelFixture.tsx",
     load: () =>
