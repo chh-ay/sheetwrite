@@ -1293,10 +1293,17 @@ export interface PivotReadResult {
  */
 export async function readPivots(
   packageFile: OpcPackage,
-  input: PivotReadInput,
+  {
+    snapshot,
+    sheetParts,
+    metadata,
+    extendSheet,
+    numberFormat,
+    sheetIds,
+    modelTables,
+  }: PivotReadInput,
   context: XlsxCodecContext,
 ): Promise<PivotReadResult> {
-  const { snapshot, sheetParts, metadata, extendSheet, numberFormat } = input;
   // Only workbooks with pivots over the data model load the module that reads them.
   let model_reader: Promise<ModelPivotReader> | undefined;
   const read_model_pivot = (
@@ -1307,10 +1314,7 @@ export async function readPivots(
     matched: ReadonlySet<PivotDefinition>,
   ): Promise<ReadPivot | string> => {
     model_reader ??= import("./model/model-pivot-read.js").then(({ modelPivotReader: reader }) =>
-      reader(
-        { packageFile, snapshot, modelTables: input.modelTables, sheetIds: input.sheetIds },
-        context,
-      ),
+      reader({ packageFile, snapshot, modelTables, sheetIds }, context),
     );
     return model_reader.then((reader) => reader.read(table, cache, sheet, saved, matched));
   };
