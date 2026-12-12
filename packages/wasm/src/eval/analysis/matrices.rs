@@ -183,6 +183,15 @@ pub(crate) fn bound(
     shape(store, function, arguments, sheet, pass).map(|shape| shape.cells)
 }
 
+/// Adds `factor` times each number of `right_row` to the same column of
+/// `product_row`: one inner-index term of each cell of an `MMULT` row.
+#[inline]
+fn add_scaled_row(product_row: &mut [f64], factor: f64, right_row: &[f64]) {
+    for (result, &number) in product_row.iter_mut().zip(right_row) {
+        *result += factor * number;
+    }
+}
+
 pub(crate) fn evaluate_matrix(
     store: &CellStore,
     function: Function,
@@ -243,9 +252,7 @@ pub(crate) fn evaluate_matrix(
                 .zip(product.chunks_exact_mut(columns))
             {
                 for (&factor, right_row) in left_row.iter().zip(right.chunks_exact(columns)) {
-                    for (result, &number) in product_row.iter_mut().zip(right_row) {
-                        *result += factor * number;
-                    }
+                    add_scaled_row(product_row, factor, right_row);
                 }
             }
             (rows, columns, product)

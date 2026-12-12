@@ -100,6 +100,7 @@ impl AreaEnd {
             | Tok::LBrace
             | Tok::RBrace
             | Tok::Colon
+            | Tok::TrimColon(_)
             | Tok::Bang
             | Tok::Cmp(_)
             | Tok::Error(_)

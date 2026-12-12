@@ -7,5 +7,7 @@
     "module": "ESNext",
     "moduleResolution": "Bundler"
   },
+  // TypeScript reads each `.svelte` file as the TypeScript this mapper returns.
+  "contentMappers": [{ "package": "@sveltejs/ts-content-mapper", "include": ["src/**/*"] }],
   "include": ["src/**/*.ts", "src/**/*.svelte"]
 }

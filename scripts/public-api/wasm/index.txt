@@ -16,6 +16,7 @@ interface CellBlock
 
 class CellOut
   class CellOut {
+    [Symbol.dispose]: () => void;
     free: () => void;
     kind: number;
     num: number;
@@ -25,6 +26,7 @@ class CellOut
 
 class CellSnapshot
   class CellSnapshot {
+    [Symbol.dispose]: () => void;
     free: () => void;
     kinds: Uint8Array<ArrayBufferLike>;
     numbers: Float64Array<ArrayBufferLike>;
@@ -35,6 +37,7 @@ class CellSnapshot
 
 class CellStore
   class CellStore {
+    [Symbol.dispose]: () => void;
     acknowledgeRevision: (revision: bigint) => void;
     addExternalSheet: (book: string, sheet: string, n_cols: number, row_count: number) => number;
     addPagedSheet: (n_cols: number, row_count: number, chunk_rows: number, byte_budget: number, max_dirty_cells: number) => number;
@@ -173,6 +176,7 @@ class CellStore
 
 class DistinctColumn
   class DistinctColumn {
+    [Symbol.dispose]: () => void;
     free: () => void;
     takeCounts: () => Uint32Array;
     takeKinds: () => Uint8Array;
@@ -216,6 +220,7 @@ variable FAMILY_NAMES
 
 class FormulaSyntaxError
   class FormulaSyntaxError {
+    [Symbol.dispose]: () => void;
     free: () => void;
     from: number;
     incomplete: boolean;
@@ -542,6 +547,7 @@ interface InitOutput
 
 class PivotFields
   class PivotFields {
+    [Symbol.dispose]: () => void;
     free: () => void;
     takeDateGroups: () => Uint8Array;
     takeNames: () => string[];
@@ -550,6 +556,7 @@ class PivotFields
 
 class PivotOutput
   class PivotOutput {
+    [Symbol.dispose]: () => void;
     free: () => void;
     layout: () => Uint32Array;
     takeKinds: () => Uint8Array;
@@ -559,6 +566,7 @@ class PivotOutput
 
 class RangeSnapshot
   class RangeSnapshot {
+    [Symbol.dispose]: () => void;
     byteLength: () => number;
     exportMemoryState: (sheet: number) => Uint8Array;
     formulaOffsets: () => Uint32Array;
@@ -572,6 +580,7 @@ class RangeSnapshot
 
 class SourceSnapshot
   class SourceSnapshot {
+    [Symbol.dispose]: () => void;
     formulaOffsets: () => Uint32Array;
     formulaSources: () => string[];
     free: () => void;
@@ -593,6 +602,7 @@ type SyncInitInput
 
 class WindowView
   class WindowView {
+    [Symbol.dispose]: () => void;
     free: () => void;
     nCols: number;
     nRows: number;

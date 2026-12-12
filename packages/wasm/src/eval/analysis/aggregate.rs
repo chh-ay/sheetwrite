@@ -180,7 +180,10 @@ fn push_data(
         .or_else(|| super::lambda::parameter_reference(context.pass.results.call_frame(), ast));
     let is_runtime_reference = matches!(
         ast,
-        Ast::Func(Func::Offset | Func::Indirect | Func::AnchorArray, ..)
+        Ast::Func(
+            Func::Offset | Func::Indirect | Func::RangeOp | Func::TrimRef(_) | Func::AnchorArray,
+            ..
+        )
     );
     if range.is_none() && data.requires_reference && !is_runtime_reference {
         return Err(FormulaError::Value);

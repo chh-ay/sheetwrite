@@ -334,10 +334,15 @@ let svelte_queue: {
   reject(error: Error): void;
 }[] = [];
 
+/** Longest one codegen process may run; a batch takes well under a second. */
+const SVELTE_CODEGEN_TIMEOUT_MS = 60_000;
+
 /**
  * TypeScript for a Svelte sample, from svelte2tsx in a short-lived child process
  * (`docs/svelte-codegen/svelte-codegen.mjs`). Samples requested in the same turn of the event loop share one
- * process, so a cold `docs:check` starts it once.
+ * process, so a cold `docs:check` starts it once. The process is Node whatever runs this
+ * module: svelte2tsx parses through TypeScript's synchronous API client, which reads
+ * Node's stream handles and waits forever under Bun.
  */
 function svelte_code(source: string): Promise<SvelteCode> {
   return new Promise((resolve, reject) => {
@@ -349,7 +354,10 @@ function svelte_code(source: string): Promise<SvelteCode> {
       const script = fileURLToPath(
         new URL("../../svelte-codegen/svelte-codegen.mjs", import.meta.url),
       );
-      const child = spawn(process.execPath, [script], { stdio: ["pipe", "pipe", "inherit"] });
+      const child = spawn("node", [script], {
+        stdio: ["pipe", "pipe", "inherit"],
+        timeout: SVELTE_CODEGEN_TIMEOUT_MS,
+      });
       let output = "";
       child.stdout.setEncoding("utf8");
       child.stdout.on("data", (chunk: string) => {
@@ -360,7 +368,11 @@ function svelte_code(source: string): Promise<SvelteCode> {
       });
       child.on("close", (code) => {
         if (code !== 0) {
-          const failure = new Error(`Svelte codegen exited with code ${code}`);
+          const failure = new Error(
+            code === null
+              ? `Svelte codegen did not finish in ${SVELTE_CODEGEN_TIMEOUT_MS / 1000} s`
+              : `Svelte codegen exited with code ${code}`,
+          );
           for (const item of batch) item.reject(failure);
           return;
         }
