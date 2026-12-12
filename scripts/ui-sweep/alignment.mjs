@@ -217,7 +217,7 @@ export function alignment_checks({ scope, slack_px, max_stray_indent_px, max_inl
         members.some(
           (member) =>
             Math.min(member.layout.bottom, item.layout.bottom) -
-            Math.max(member.layout.top, item.layout.top) >
+              Math.max(member.layout.top, item.layout.top) >
             0,
         ),
       );
@@ -400,7 +400,7 @@ export function alignment_checks({ scope, slack_px, max_stray_indent_px, max_inl
           const own_inset = (item) =>
             item.element instanceof Element && item.element.matches("ul > li, ol > li")
               ? parseFloat(item.style.marginLeft) +
-              (kind === texts ? parseFloat(item.style.paddingLeft) : 0)
+                (kind === texts ? parseFloat(item.style.paddingLeft) : 0)
               : 0;
           // A list set in under the text before it indents its entries by
           // design, as a list does; a heading set in from its list does not.
