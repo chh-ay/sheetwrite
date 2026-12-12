@@ -35,6 +35,19 @@ const grid = createGrid(host, { workbook, data });
 grid.destroy();
 ```
 
+A grid whose lifetime is one block, as in a test, a print or export job, or a script, can be declared with `using`: it is destroyed when the block ends, also when a line in it throws. `SheetwriteStore`, `SpreadsheetShell`, `SyncCoordinator`, `PresenceCoordinator`, `CommentCoordinator`, `IndexedDbPendingCommitStorage` and `HistoryArchive` work the same way: `using` calls their `dispose()`, `destroy()`, `close()` or `releaseMemory()`. In TypeScript, `using` needs `"ESNext.Disposable"` (or `"ESNext"`) in `lib`, or `@types/node`.
+
+```ts prelude="framework" partial="requires host, workbook and data declarations" title="A grid for one block"
+import { createGrid, initSheetwrite } from "@sheetwrite/core";
+
+await initSheetwrite();
+{
+  using grid = createGrid(host, { workbook, data });
+  grid.setSelection({ kind: "range", range: { sheet: "sales", start: { row: 0, col: 0 }, end: { row: 9, col: 1 } } });
+  console.log(grid.aggregate(1, "sum"));
+} // grid.destroy() runs here
+```
+
   </Tab>
   <Tab title="React">
 

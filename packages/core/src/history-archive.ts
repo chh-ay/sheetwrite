@@ -1357,6 +1357,11 @@ export class HistoryArchive {
     this.rebuilt.release();
   }
 
+  /** Calls `releaseMemory()`, so a `using` declaration frees the rebuilt version when its scope ends. */
+  [Symbol.dispose](): void {
+    this.releaseMemory();
+  }
+
   /**
    * Run `action` on the rebuilt document of a leased version: the kept one
    * when it matches, else a new rebuild. With `keep`, a new rebuild replaces

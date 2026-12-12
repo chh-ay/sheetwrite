@@ -1071,6 +1071,11 @@ export class SyncCoordinator {
     }
   }
 
+  /** Calls `destroy()`, so a `using` declaration stops syncing when its scope ends. */
+  [Symbol.dispose](): void {
+    this.destroy();
+  }
+
   /** Stops syncing: aborts requests in flight, stops the remote source and drops the in-memory queue. */
   destroy(): void {
     if (this.destroyed) return;

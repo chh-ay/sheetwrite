@@ -6706,6 +6706,10 @@ export class GridImpl implements Grid {
     this.lifetime.add(() => dashboard.dispose());
   }
 
+  [Symbol.dispose](): void {
+    this.destroy();
+  }
+
   /**
    * Closing the root scope first aborts every running operation and frees the
    * chrome, panels and timers it owns. The grid's own parts follow in a fixed

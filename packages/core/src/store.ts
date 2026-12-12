@@ -1336,6 +1336,11 @@ export class SheetwriteStore implements Store {
     }
   }
 
+  /** Calls `dispose()`, so `using store = new SheetwriteStore(…)` frees the engine memory when its scope ends, also on a throw. */
+  [Symbol.dispose](): void {
+    this.dispose();
+  }
+
   /** Frees the engine memory this store holds; do not use the store afterwards. */
   dispose(): void {
     forget_engine_families(this.family_watcher);

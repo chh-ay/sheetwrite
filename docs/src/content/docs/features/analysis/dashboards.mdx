@@ -117,7 +117,7 @@ const snapshot: WorkbookSnapshot = {
   ],
 };
 
-const store = SheetwriteStore.fromSnapshot(snapshot);
+using store = SheetwriteStore.fromSnapshot(snapshot); // freed at the end of the scope
 
 store.setDashboardItem("dash", {
   id: "sales",
@@ -133,8 +133,6 @@ store.setDashboardItem("dash", {
   field: { table: "orders", column: "region" },
   selected: ["East"],
 });
-
-store.dispose();
 ```
 
 | Field | Meaning |

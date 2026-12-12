@@ -207,6 +207,11 @@ export class PresenceCoordinator {
     if (changed) this.paint_presence();
   }
 
+  /** Calls `destroy()`, so a `using` declaration stops sharing when its scope ends. */
+  [Symbol.dispose](): void {
+    this.destroy();
+  }
+
   /** Stops sharing, removes other collaborators' selections from the grid, and drops listeners. */
   destroy(): void {
     if (this.destroyed) return;
@@ -581,6 +586,11 @@ export class CommentCoordinator {
       if (!this.destroyed) this.emit({ type: "error", error: failure });
       throw failure;
     }
+  }
+
+  /** Calls `destroy()`, so a `using` declaration stops the comments when its scope ends. */
+  [Symbol.dispose](): void {
+    this.destroy();
   }
 
   /** Cancels pending calls, stops the subscription and drops threads and listeners. */
