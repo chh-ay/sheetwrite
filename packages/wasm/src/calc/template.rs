@@ -296,14 +296,10 @@ fn scan_sites(body: &str, sites: &mut Vec<RefSite>, sheet_names: &mut Vec<String
         if matches!(cursor.peek_at(0), Some(Tok::TrimColon(_))) {
             return false;
         }
+        // A number is a site only when it starts a row range such as `1:3`.
         if let Tok::Num(_) = tok {
-            if followed_by_colon {
-                let _ = cursor.next();
-                let _ = cursor.next();
-                if matches!(cursor.peek_at(0), Some(Tok::Colon)) {
-                    return false;
-                }
-                sites.push(RefSite::Fixed);
+            if followed_by_colon && !push_row_range(&mut cursor, sites) {
+                return false;
             }
             continue;
         }
@@ -334,6 +330,19 @@ fn scan_sites(body: &str, sites: &mut Vec<RefSite>, sheet_names: &mut Vec<String
             return false;
         }
     }
+    true
+}
+
+/// Reads the `:` and the end of a row range such as `1:3`, whose start the
+/// scan just met, and pushes its fixed site; `false` for the range operator
+/// after it, which the template scan doesn't read.
+fn push_row_range(cursor: &mut Cursor<'_>, sites: &mut Vec<RefSite>) -> bool {
+    let _ = cursor.next();
+    let _ = cursor.next();
+    if matches!(cursor.peek_at(0), Some(Tok::Colon)) {
+        return false;
+    }
+    sites.push(RefSite::Fixed);
     true
 }
 
