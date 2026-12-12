@@ -200,6 +200,57 @@ fn try_dense_buffers(n_cols: usize, row_count: usize) -> Result<DenseBuffers, St
     Ok((kind, payload, style))
 }
 
+/// Copies the calculated values of the `live` rows of one dense column,
+/// whose kind bytes and payloads are `cells`, into `column` of `paged`.
+fn copy_calculated_column(
+    RawCells { kinds, payloads }: RawCells<'_>,
+    live: &[usize],
+    column: usize,
+    paged: &mut PagedStorage,
+) -> Result<(), String> {
+    for &row in live {
+        if kinds[row] & CALCULATED == 0 {
+            continue;
+        }
+        let (kind, payload) = decode_cell(payloads[row]);
+        if !paged.set_calculated(row, column, kind, payload) {
+            return Err("local sheet allocation failed for calculated values".to_owned());
+        }
+    }
+    Ok(())
+}
+
+/// [`CellStorage::write_literal_block`] on paged storage: false for a
+/// revisioned write to a datasource sheet.
+fn write_paged_block(
+    paged: &mut PagedStorage,
+    start: (usize, usize),
+    (rows, columns): (usize, usize),
+    revision: Option<u64>,
+    cell: &impl Fn(usize, usize) -> StyledCell,
+) -> bool {
+    if revision.is_some() && !paged.local {
+        return false;
+    }
+    for col_offset in 0..columns {
+        let column_cell = |row_offset| {
+            let StyledCell {
+                kind,
+                payload,
+                style,
+            } = cell(row_offset, col_offset);
+            (start.0 + row_offset, kind, payload, style)
+        };
+        paged.write_column(
+            start.1 + col_offset,
+            rows,
+            &column_cell,
+            DirtyRowWrite::Update,
+        );
+    }
+    true
+}
+
 /// `cell_count` copies of `fill`, or the message naming the cell buffer that could not be allocated.
 #[expect(clippy::map_err_ignore, reason = "the buffer name is the useful part")]
 fn dense_buffer<T: Copy>(cell_count: usize, fill: T, buffer: &str) -> Result<Vec<T>, String> {
@@ -434,16 +485,9 @@ impl CellStorage {
                 (row, kind, payload, self.style[base + row])
             };
             paged.write_column(column, live.len(), &cell, DirtyRowWrite::Update);
-            for &row in &live {
-                let raw = self.kind[base + row];
-                if raw & CALCULATED == 0 {
-                    continue;
-                }
-                let (kind, payload) = decode_cell(self.payload[base + row]);
-                if !paged.set_calculated(row, column, kind, payload) {
-                    return Err("local sheet allocation failed for calculated values".to_owned());
-                }
-            }
+            let kinds = &self.kind[base..base + rows];
+            let payloads = &self.payload[base..base + rows];
+            copy_calculated_column(RawCells { kinds, payloads }, &live, column, &mut paged)?;
         }
 
         self.kind = Vec::new();
@@ -663,11 +707,10 @@ impl CellStorage {
     pub(crate) fn invalidate_derived(&mut self) {
         self.changed();
         if self.dense_calculated_cells != 0 {
-            for (kind, payload) in self.kind.iter_mut().zip(&mut self.payload) {
-                if *kind & CALCULATED != 0 {
-                    *kind &= !CALCULATED;
-                    *payload = 0;
-                }
+            let cells = self.kind.iter_mut().zip(&mut self.payload);
+            for (kind, payload) in cells.filter(|(kind, _)| **kind & CALCULATED != 0) {
+                *kind &= !CALCULATED;
+                *payload = 0;
             }
             self.dense_calculated_cells = 0;
         }
@@ -724,11 +767,10 @@ impl CellStorage {
 
         let (mut additional, mut written) = (0usize, 0usize);
         for column in start.1..=end.1 {
-            for row in start.0..=end.0 {
-                if writes(self, row, column) {
-                    written += 1;
-                    additional += usize::from(!paged.is_dirty(row, column));
-                }
+            let written_rows = (start.0..=end.0).filter(|&row| writes(self, row, column));
+            for row in written_rows {
+                written += 1;
+                additional += usize::from(!paged.is_dirty(row, column));
             }
         }
 
@@ -844,11 +886,12 @@ impl CellStorage {
         end_col: usize,
     ) {
         self.changed();
-        if let Some(paged) = &mut self.paged {
-            for column in start_col..end_col {
-                for row in start_row..end_row {
-                    paged.mark_clean(row, column);
-                }
+        let Some(paged) = &mut self.paged else {
+            return;
+        };
+        for column in start_col..end_col {
+            for row in start_row..end_row {
+                paged.mark_clean(row, column);
             }
         }
     }
@@ -1135,26 +1178,7 @@ impl CellStorage {
         self.changed();
         let (rows, columns) = dimensions;
         if let Some(paged) = &mut self.paged {
-            if revision.is_some() && !paged.local {
-                return false;
-            }
-            for col_offset in 0..columns {
-                let column_cell = |row_offset| {
-                    let StyledCell {
-                        kind,
-                        payload,
-                        style,
-                    } = cell(row_offset, col_offset);
-                    (start.0 + row_offset, kind, payload, style)
-                };
-                paged.write_column(
-                    start.1 + col_offset,
-                    rows,
-                    &column_cell,
-                    DirtyRowWrite::Update,
-                );
-            }
-            return true;
+            return write_paged_block(paged, start, dimensions, revision, &cell);
         }
 
         let has_calculated = self.dense_calculated_cells != 0;
@@ -1164,9 +1188,8 @@ impl CellStorage {
             let payloads = &mut self.payload[base..base + rows];
             let styles = &mut self.style[base..base + rows];
             for row_offset in 0..rows {
-                if has_calculated && kinds[row_offset] & CALCULATED != 0 {
-                    self.dense_calculated_cells -= 1;
-                }
+                let calculated = has_calculated && kinds[row_offset] & CALCULATED != 0;
+                self.dense_calculated_cells -= usize::from(calculated);
 
                 let StyledCell {
                     kind,
@@ -1439,9 +1462,10 @@ mod calculated_slot_tests {
                 assert_eq!(cells.source_payload_at(index), 0);
                 let run = cells.run(index, index + 1);
                 assert_eq!(run.source(index), (kind, 0));
-                if let Some(sources) = cells.dense_sources() {
-                    assert_eq!(sources.literal(index), None);
-                }
+                let literal = cells
+                    .dense_sources()
+                    .and_then(|sources| sources.literal(index));
+                assert_eq!(literal, None);
             }
             let mut visited = Vec::new();
             cells.visit_string_ids(|id| visited.push(id));
@@ -1542,22 +1566,22 @@ mod local_paged_tests {
             (local.row_count(), local.n_cols()),
             "{context}"
         );
-        for column in 0..dense.n_cols() {
-            for row in 0..dense.row_count() {
-                let index = dense.index(row, column);
-                let at = |cells: &CellStorage| {
-                    (
-                        cells.is_loaded(row, column),
-                        cells.kind_at(index),
-                        cells.source_kind_at(index),
-                        cells.source_payload_at(index),
-                        cells.resolved_payload_at(index),
-                        cells.style_at(index),
-                        cells.calculated_cell_at(index),
-                    )
-                };
-                assert_eq!(at(dense), at(local), "{context}: row {row}, col {column}");
-            }
+        let positions = (0..dense.n_cols())
+            .flat_map(|column| (0..dense.row_count()).map(move |row| (row, column)));
+        for (row, column) in positions {
+            let index = dense.index(row, column);
+            let at = |cells: &CellStorage| {
+                (
+                    cells.is_loaded(row, column),
+                    cells.kind_at(index),
+                    cells.source_kind_at(index),
+                    cells.source_payload_at(index),
+                    cells.resolved_payload_at(index),
+                    cells.style_at(index),
+                    cells.calculated_cell_at(index),
+                )
+            };
+            assert_eq!(at(dense), at(local), "{context}: row {row}, col {column}");
         }
         let sorted = |cells: &CellStorage| {
             let mut keys: Vec<CellKey> = cells.persisted_coordinates();
@@ -1676,12 +1700,13 @@ mod local_paged_tests {
             let mut local = CellStorage::try_new(columns, rows).unwrap();
             let convert_at = next(&mut seed, STEPS);
 
-            for step in 0..STEPS {
-                if step == convert_at {
-                    local.convert_to_local_paged().unwrap();
-                    assert!(local.is_local_paged() && !local.is_datasource_paged());
-                    assert_same(&dense, &local, &format!("sheet {sheet} after conversion"));
-                }
+            for _ in 0..convert_at {
+                random_edit(&mut seed, &mut dense, &mut local);
+            }
+            local.convert_to_local_paged().unwrap();
+            assert!(local.is_local_paged() && !local.is_datasource_paged());
+            assert_same(&dense, &local, &format!("sheet {sheet} after conversion"));
+            for _ in convert_at..STEPS {
                 random_edit(&mut seed, &mut dense, &mut local);
             }
             assert_same(&dense, &local, &format!("sheet {sheet}"));

@@ -23,6 +23,26 @@ pub(crate) struct Recalculation {
     overflow: bool,
 }
 
+/// Merges `rect` into `last` when both are on one sheet and share a column
+/// span with touching or overlapping rows, or a row span with touching or
+/// overlapping columns. Whether it did.
+fn merge_rect(last: &mut [u32; RECT_WIDTH], rect: &[u32; RECT_WIDTH]) -> bool {
+    if last[0] != rect[0] {
+        return false;
+    }
+    if last[3..] == rect[3..] && last[1] <= rect[2] && rect[1] <= last[2] {
+        last[1] = last[1].min(rect[1]);
+        last[2] = last[2].max(rect[2]);
+        return true;
+    }
+    if last[1..3] == rect[1..3] && last[3] <= rect[4] && rect[3] <= last[4] {
+        last[3] = last[3].min(rect[3]);
+        last[4] = last[4].max(rect[4]);
+        return true;
+    }
+    false
+}
+
 impl Recalculation {
     /// Add one recomputed formula or changed spill/pivot cell.
     pub(crate) fn cell(&mut self, sheet: u32, row: u32, column: u32) {
@@ -38,19 +58,9 @@ impl Recalculation {
         if self.overflow {
             return;
         }
-        if let Some(last) = self.rects.last_chunk_mut::<RECT_WIDTH>() {
-            if last[0] == rect[0] {
-                if last[3..] == rect[3..] && last[1] <= rect[2] && rect[1] <= last[2] {
-                    last[1] = last[1].min(rect[1]);
-                    last[2] = last[2].max(rect[2]);
-                    return;
-                }
-                if last[1..3] == rect[1..3] && last[3] <= rect[4] && rect[3] <= last[4] {
-                    last[3] = last[3].min(rect[3]);
-                    last[4] = last[4].max(rect[4]);
-                    return;
-                }
-            }
+        let previous = self.rects.last_chunk_mut::<RECT_WIDTH>();
+        if previous.is_some_and(|last| merge_rect(last, &rect)) {
+            return;
         }
         if self.rects.len() == MAX_RECTS * RECT_WIDTH {
             self.rects.clear();
@@ -76,31 +86,31 @@ impl Recalculation {
                 u32_from_usize(data.cells.n_cols()),
             ]),
             DirtySeeds::Cells(cells) => {
-                for &(row, column) in cells {
-                    if may_be_vacated(
-                        &data.cells,
-                        DirtyRect {
-                            row_start: row,
-                            col_start: column,
-                            row_end: row,
-                            col_end: column,
-                        },
-                    ) {
-                        self.cell(sheet_id, row, column);
-                    }
+                let vacated = cells.filter(|&&(row, column)| {
+                    let cell = DirtyRect {
+                        row_start: row,
+                        col_start: column,
+                        row_end: row,
+                        col_end: column,
+                    };
+                    may_be_vacated(&data.cells, cell)
+                });
+                for &(row, column) in vacated {
+                    self.cell(sheet_id, row, column);
                 }
             }
             DirtySeeds::Ranges(rects) => {
-                for &rect in rects {
-                    if may_be_vacated(&data.cells, rect) {
-                        self.rect([
-                            sheet_id,
-                            rect.row_start,
-                            rect.row_end.saturating_add(1),
-                            rect.col_start,
-                            rect.col_end.saturating_add(1),
-                        ]);
-                    }
+                let vacated = rects
+                    .iter()
+                    .filter(|&&rect| may_be_vacated(&data.cells, rect));
+                for &rect in vacated {
+                    self.rect([
+                        sheet_id,
+                        rect.row_start,
+                        rect.row_end.saturating_add(1),
+                        rect.col_start,
+                        rect.col_end.saturating_add(1),
+                    ]);
                 }
             }
         }
