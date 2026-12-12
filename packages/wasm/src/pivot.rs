@@ -919,14 +919,7 @@ impl Axis {
             let part = key_part(value).unwrap_or(KeyPart::Blank);
             let hash = key_hash(parent, &part);
             let group = if let Some(group) = self.find(parent, hash, value) {
-                let entry = &mut self.groups[group as usize];
-                if row <= entry.donor && entry.label != *value {
-                    // Equal keys keep one hash, so relabeling keeps the
-                    // group in its chain.
-                    entry.label = value.clone();
-                    changed = true;
-                }
-                entry.donor = entry.donor.min(row);
+                changed |= self.offer_label(group, value, row);
                 group
             } else {
                 changed = true;
@@ -944,6 +937,21 @@ impl Axis {
             parent = group;
         }
         (parent, changed)
+    }
+
+    /// Lets source `row`, a member of `group` with key `value`, name the
+    /// group when it comes first. Whether the label changed.
+    #[inline]
+    fn offer_label(&mut self, group: u32, value: &Value, row: u32) -> bool {
+        let entry = &mut self.groups[group as usize];
+        let relabel = row <= entry.donor && entry.label != *value;
+        if relabel {
+            // Equal keys keep one hash, so relabeling keeps the group in
+            // its chain.
+            entry.label = value.clone();
+        }
+        entry.donor = entry.donor.min(row);
+        relabel
     }
 
     fn find(&self, parent: u32, hash: u64, value: &Value) -> Option<u32> {
@@ -1028,22 +1036,8 @@ impl Axis {
             }
             let depth = entry.depth;
             let start = old_donor as usize + 1;
-            let next = if depth as usize == self.width {
-                // A leaf group's members are the rows whose leaf it is: one
-                // comparison per row, where walking each row's ancestors
-                // costs a parent chain. Leaf groups have the most rows
-                // between members, so this is the longest scan.
-                leaves
-                    .get(start..)
-                    .and_then(|rest| rest.iter().position(|&leaf| leaf == group))
-                    .map(|offset| start + offset)
-            } else {
-                (start..leaves.len()).find(|&row| {
-                    leaves[row] != NO_GROUP && self.ancestor(leaves[row], depth) == group
-                })
-            };
             // A surviving group has a member after its old label row.
-            let Some(donor) = next else {
+            let Some(donor) = self.first_member_from(leaves, start, group, depth) else {
                 continue;
             };
 
@@ -1058,6 +1052,28 @@ impl Axis {
             }
         }
         relabeled
+    }
+
+    /// The first row from `start` that `group`, at `depth`, holds.
+    fn first_member_from(
+        &self,
+        leaves: &[u32],
+        start: usize,
+        group: u32,
+        depth: u32,
+    ) -> Option<usize> {
+        if depth as usize == self.width {
+            // A leaf group's members are the rows whose leaf it is: one
+            // comparison per row, where walking each row's ancestors costs
+            // a parent chain. Leaf groups have the most rows between
+            // members, so this is the longest scan.
+            return leaves
+                .get(start..)
+                .and_then(|rest| rest.iter().position(|&leaf| leaf == group))
+                .map(|offset| start + offset);
+        }
+        (start..leaves.len())
+            .find(|&row| leaves[row] != NO_GROUP && self.ancestor(leaves[row], depth) == group)
     }
 
     fn remove(&mut self, group: u32) {
@@ -1348,8 +1364,9 @@ impl Partial {
         let multiset_key = match kind {
             CONTRIBUTION_NUMBER => {
                 let number = f64::from_bits(payload);
+                let signed = if adding { number } else { -number };
                 if aggregation.keeps_sum() {
-                    self.sum.add(if adding { number } else { -number });
+                    self.sum.add(signed);
                 }
                 if adding {
                     self.numbers += 1;
@@ -1398,14 +1415,18 @@ impl Partial {
         let multiset = self.multiset.get_or_insert_default();
         if adding {
             *multiset.entry(key).or_insert(0) += 1;
-        } else if let Some(count) = multiset.get_mut(&key) {
-            *count -= 1;
-            if *count == 0 {
-                multiset.remove(&key);
-                if multiset.is_empty() {
-                    self.multiset = None;
-                }
-            }
+            return;
+        }
+        let Some(count) = multiset.get_mut(&key) else {
+            return;
+        };
+        *count -= 1;
+        if *count != 0 {
+            return;
+        }
+        multiset.remove(&key);
+        if multiset.is_empty() {
+            self.multiset = None;
         }
     }
 
@@ -2231,34 +2252,46 @@ impl PivotCache {
                 layout.shows_group(true, group)
             });
             for col_depth in 0..=self.col_axis.width as u32 {
-                let columns = ShownAncestors::new(&self.col_axis, col_depth, |group| {
-                    layout.shows_group(false, group)
-                });
-                // A depth pair the output shows no cell of has nothing to visit.
-                // Otherwise both id lists hold groups the output shows, so the
-                // cell index stays under the output cell bound and fits in `u32`.
-                let width = columns.groups.len();
-                if rows.groups.is_empty() || width == 0 {
-                    continue;
-                }
-                let mut scratch = CellScratch::new(rows.groups.len() * width, self.row_leaf.len());
-                for (row, cell) in scratch.cell_of_row.iter_mut().enumerate() {
-                    let (row_leaf, col_leaf) = (self.row_leaf[row], self.col_leaf[row]);
-                    if row_leaf == NO_GROUP || col_leaf == NO_GROUP {
-                        continue;
-                    }
-                    let (row_id, col_id) = (
-                        rows.leaf_ids[row_leaf as usize],
-                        columns.leaf_ids[col_leaf as usize],
-                    );
-                    if row_id != NO_GROUP && col_id != NO_GROUP {
-                        *cell = row_id * width as u32 + col_id;
-                        scratch.starts[*cell as usize + 1] += 1;
-                    }
-                }
-                self.visit_cells(layout, &mut scratch, [&rows, &columns], evaluate);
+                self.visit_depth_pair(layout, &rows, col_depth, evaluate);
             }
         }
+    }
+
+    /// [`Self::visit_measure_cells`] for the row groups `rows` shows and the
+    /// column groups at `col_depth`.
+    fn visit_depth_pair(
+        &self,
+        layout: &PivotLayout,
+        rows: &ShownAncestors,
+        col_depth: u32,
+        evaluate: &mut MeasureVisit<'_>,
+    ) {
+        let columns = ShownAncestors::new(&self.col_axis, col_depth, |group| {
+            layout.shows_group(false, group)
+        });
+        // A depth pair the output shows no cell of has nothing to visit.
+        // Otherwise both id lists hold groups the output shows, so the cell
+        // index stays under the output cell bound and fits in `u32`.
+        let width = columns.groups.len();
+        if rows.groups.is_empty() || width == 0 {
+            return;
+        }
+        let mut scratch = CellScratch::new(rows.groups.len() * width, self.row_leaf.len());
+        for (row, cell) in scratch.cell_of_row.iter_mut().enumerate() {
+            let (row_leaf, col_leaf) = (self.row_leaf[row], self.col_leaf[row]);
+            if row_leaf == NO_GROUP || col_leaf == NO_GROUP {
+                continue;
+            }
+            let (row_id, col_id) = (
+                rows.leaf_ids[row_leaf as usize],
+                columns.leaf_ids[col_leaf as usize],
+            );
+            if row_id != NO_GROUP && col_id != NO_GROUP {
+                *cell = row_id * width as u32 + col_id;
+                scratch.starts[*cell as usize + 1] += 1;
+            }
+        }
+        self.visit_cells(layout, &mut scratch, [rows, &columns], evaluate);
     }
 
     /// Places each row under its cell (counts in `starts[cell + 1]`, rows
@@ -2296,18 +2329,17 @@ impl PivotCache {
                 axes[0].groups[cell.div_euclid(width)],
                 axes[1].groups[cell % width],
             );
-            for (slot, value) in self.outputs.iter().enumerate() {
-                if value.measure.is_none() {
-                    continue;
-                }
-                if let Some(offset) = layout.value_offset(pair.0, pair.1, slot) {
-                    evaluate(&MeasureCell {
-                        offset,
-                        slot,
-                        rows,
-                        groups: pair,
-                    });
-                }
+            let measures = self.outputs.iter().enumerate();
+            let shown = measures
+                .filter(|(_, value)| value.measure.is_some())
+                .filter_map(|(slot, _)| Some((slot, layout.value_offset(pair.0, pair.1, slot)?)));
+            for (slot, offset) in shown {
+                evaluate(&MeasureCell {
+                    offset,
+                    slot,
+                    rows,
+                    groups: pair,
+                });
             }
         }
     }
@@ -2542,11 +2574,10 @@ impl PivotCache {
             let Some(Some(parsed)) = self.formulas.get(calculated) else {
                 return Value::Error(FormulaError::Name);
             };
-            return parsed.formula.evaluate(&|operand| {
-                parsed.sums.get(operand).map_or(Value::Blank, |&sum| {
-                    self.partials[base + sum as usize].result(Aggregation::Sum)
-                })
-            });
+            let sum_of = |&sum: &u32| self.partials[base + sum as usize].result(Aggregation::Sum);
+            return parsed
+                .formula
+                .evaluate(&|operand| parsed.sums.get(operand).map_or(Value::Blank, &sum_of));
         }
         match self.aggregated.get(slot) {
             Some(&Some(aggregated)) => {
@@ -2661,18 +2692,27 @@ impl PivotCache {
             };
             *level = Some(sort.descending);
             order.values.resize(axis.groups.len(), Value::Blank);
-            for (group, entry) in (0u32..).zip(&axis.groups) {
-                if entry.depth as usize == sort.level + 1 && entry.rows > 0 {
-                    let pair = if on_rows {
-                        (group, other)
-                    } else {
-                        (other, group)
-                    };
-                    order.values[group as usize] = self.slot_value(sort.slot, pair);
-                }
-            }
+            self.fill_sort_values(on_rows, sort, other, &mut order.values);
         }
         order
+    }
+
+    /// Sets the sort value of each group with rows that `sort` orders, on
+    /// the row (`on_rows`) or column axis, in `values`: its aggregate paired
+    /// with the other axis's group `other`.
+    fn fill_sort_values(&self, on_rows: bool, sort: &ValueSort, other: u32, values: &mut [Value]) {
+        let pair_of = |group| {
+            if on_rows {
+                (group, other)
+            } else {
+                (other, group)
+            }
+        };
+        for (group, entry) in (0u32..).zip(&self.axis(on_rows).groups) {
+            if entry.depth as usize == sort.level + 1 && entry.rows > 0 {
+                values[group as usize] = self.slot_value(sort.slot, pair_of(group));
+            }
+        }
     }
 
     /// The group of the row (`on_rows`) or column axis whose items, as the
@@ -2729,11 +2769,10 @@ impl PivotCache {
                     self.slot_value(slot, (row, column))
                 });
                 let mut cells = Vec::with_capacity(rows.len() * columns.len());
-                for &row in rows {
-                    for &column in columns {
-                        cells.push(grid.cell(show, row, column));
-                    }
-                }
+                let positions = rows
+                    .iter()
+                    .flat_map(|&row| columns.iter().map(move |&column| (row, column)));
+                cells.extend(positions.map(|(row, column)| grid.cell(show, row, column)));
                 cells
             })
             .collect()
@@ -2960,13 +2999,8 @@ mod tests {
             Value::number(match field {
                 0 => row as f64,
                 1 => (row % 10) as f64,
-                _ => {
-                    if self.changed && row == 0 {
-                        99.0
-                    } else {
-                        1.0
-                    }
-                }
+                _ if self.changed && row == 0 => 99.0,
+                _ => 1.0,
             })
         }
     }

@@ -20,6 +20,17 @@ use crate::types::Value;
 /// Receives one +/- button: its level, its field's depth and whether the item is collapsed.
 type PushButton<'a> = dyn FnMut(u16, u32, bool) + 'a;
 
+/// One expand button as [`PivotCache::expand_buttons`] lists it: the
+/// cell's row and column, whether the item is collapsed, and its depth.
+fn button((row, column): (usize, usize), collapsed: bool, depth: u32) -> [u32; 4] {
+    [
+        u32_from_usize(row),
+        u32_from_usize(column),
+        u32::from(collapsed),
+        depth,
+    ]
+}
+
 /// The part of a pivot's report a cell shows.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum CellArea {
@@ -409,17 +420,15 @@ impl PivotCache {
         let lines = rows.start.saturating_sub(body)..rows.end.saturating_sub(body);
         let row_lines = layout.row_lines.get(lines.clone()).unwrap_or_default();
         for (offset, &line) in row_lines.iter().enumerate() {
+            let row = body + lines.start + offset;
             self.push_line_buttons(layout, true, line, &mut |level, depth, collapsed| {
-                let Some(&column) = layout.level_columns.get(usize::from(level)) else {
-                    return;
-                };
-                let row = body + lines.start + offset;
-                buttons.extend([
-                    u32_from_usize(row),
-                    u32::from(column),
-                    u32::from(collapsed),
-                    depth,
-                ]);
+                let level_column = layout.level_columns.get(usize::from(level));
+                let found = level_column.map(|&column| (row, usize::from(column)));
+                buttons.extend(
+                    found
+                        .into_iter()
+                        .flat_map(|at| button(at, collapsed, depth)),
+                );
             });
         }
         let header_rows = layout.page_rows + 1..layout.header_rows;
@@ -427,24 +436,21 @@ impl PivotCache {
             return buttons;
         }
         for (index, &line) in layout.col_lines.iter().enumerate() {
+            let column = layout.label_cols + index;
             self.push_line_buttons(layout, false, line, &mut |level, depth, collapsed| {
-                let Some(header) = layout
+                let header = layout
                     .col_header_levels
                     .iter()
-                    .position(|&shown| shown == level)
-                else {
-                    return;
-                };
-                let row = layout.page_rows + 1 + header;
-                if rows.contains(&row) {
-                    let column = layout.label_cols + index;
-                    buttons.extend([
-                        u32_from_usize(row),
-                        u32_from_usize(column),
-                        u32::from(collapsed),
-                        depth,
-                    ]);
-                }
+                    .position(|&shown| shown == level);
+                let header_row = header.map(|index| layout.page_rows + 1 + index);
+                let found = header_row
+                    .filter(|row| rows.contains(row))
+                    .map(|row| (row, column));
+                buttons.extend(
+                    found
+                        .into_iter()
+                        .flat_map(|at| button(at, collapsed, depth)),
+                );
             });
         }
         buttons
