@@ -38,7 +38,7 @@ const DATA_PATHS: readonly { value: WorkbenchDataMode; label: string }[] = [
 const PROOF_LINKS = [
   { href: "/showcases/performance/#million-rows", label: "Paging proof" },
   { href: "/showcases/interoperability/#xlsx", label: "XLSX fidelity" },
-  { href: "/showcases/database/", label: "Persistence" },
+  { href: "/showcases/collaboration/#database", label: "Persistence" },
   { href: "/showcases/collaboration/", label: "Collaboration" },
 ];
 
@@ -287,7 +287,11 @@ export function VanillaWorkbench(props: VanillaWorkbenchProps) {
       async () => {
         const engine = await import("./boot.js");
         const bytes = await engine.exportWorkbookXlsx(current.grid, "sheetwrite-workbench.xlsx");
-        set_activity(`Exported workbook — ${kilobytes.format(bytes / 1024)} KB of XLSX`);
+        set_activity(
+          bytes === undefined
+            ? "Export cancelled"
+            : `Exported workbook — ${kilobytes.format(bytes / 1024)} KB of XLSX`,
+        );
       },
       (error) =>
         `Export failed: ${String(error instanceof Error ? error.message : error)} Try again.`,

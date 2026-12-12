@@ -1951,6 +1951,7 @@ interface Grid
     redo(): void;
     exportCsv(filename: string): void;
     exportXlsx(filename: string): Promise<void>;
+    confirmXlsxExport(warnings: readonly XlsxWorkbookWarning[]): Promise<boolean>;
     importWorkbook( source: WorkbookSnapshot | ((signal: AbortSignal) => Promise<WorkbookSnapshot>), options?: {
       signal?: AbortSignal
     }, ): Promise<void>;
@@ -5153,6 +5154,21 @@ interface XlsxResourceLimits
     maxXmlTextBytes: number;
   }
 
+interface XlsxSourceDataModel
+  export interface XlsxSourceDataModel {
+    readonly digest: string;
+    readonly sheets: readonly XlsxSourceDependency[];
+    readonly tables: readonly XlsxSourceModelTable[];
+    readonly relationships: readonly XlsxSourceModelRelationship[];
+    readonly names: readonly XlsxSourceDefinedName[];
+  }
+
+interface XlsxSourceDefinedName
+  export interface XlsxSourceDefinedName {
+    readonly name: string;
+    readonly formula: string;
+  }
+
 interface XlsxSourceDependency
   export interface XlsxSourceDependency {
     readonly sheetId: SheetId;
@@ -5175,6 +5191,7 @@ interface XlsxSourceGraph
     readonly externalLink?: string;
     readonly unsupportedQueries?: readonly XlsxUnsupportedQuery[];
     readonly links?: XlsxSourceLinks;
+    readonly dataModel?: XlsxSourceDataModel;
     readonly parts: readonly string[];
     readonly dependencies: readonly XlsxSourceDependency[];
   }
@@ -5184,6 +5201,22 @@ interface XlsxSourceLinks
     readonly table?: string;
     readonly columns?: readonly string[];
     readonly sheets?: readonly SheetId[];
+  }
+
+interface XlsxSourceModelRelationship
+  export interface XlsxSourceModelRelationship {
+    readonly fromTable: string;
+    readonly fromColumn: string;
+    readonly toTable: string;
+    readonly toColumn: string;
+  }
+
+interface XlsxSourceModelTable
+  export interface XlsxSourceModelTable {
+    readonly id: string;
+    readonly name: string;
+    readonly connection: string;
+    readonly modelOnly?: boolean;
   }
 
 interface XlsxSourcePart
@@ -5270,11 +5303,13 @@ interface XlsxWorkbookWarning
       | "formula-loss"
       | "validation-loss"
       | "invalid-metadata"
-      | "query-loss";
+      | "query-loss"
+      | "model-loss";
     message: string;
     sheet?: string;
     cell?: string;
     name?: string;
+    lost?: string;
     part?: string;
   }
 

@@ -9,8 +9,8 @@ import { makeDatabaseSeedSnapshot } from "../../docs/src/showcases/database-seed
 import type { WorkbookSnapshot } from "../../packages/core/src/types.js";
 import { expect, screenshotPixels, test } from "./fixtures.js";
 
-// The two capability proof routes: /showcases/database/ (IndexedDB
-// persistence lifecycle) and /showcases/collaboration/ (two-client
+// The two capability proof tabs: /showcases/collaboration/#database
+// (IndexedDB persistence lifecycle) and /showcases/collaboration/ (two-client
 // sequencing). Every test starts from an empty IndexedDB in a fresh context.
 
 const READY_TIMEOUT = 30_000;
@@ -68,7 +68,7 @@ function delete_database(page: Page, name: string): Promise<DeletionOutcome> {
 }
 
 async function open_database(page: Page): Promise<void> {
-  await page.goto("/showcases/database/");
+  await page.goto("/showcases/collaboration/#database");
   await expect(page.getByTestId("dbx-status")).toHaveAttribute("data-status", "ready", {
     timeout: READY_TIMEOUT,
   });
@@ -240,7 +240,7 @@ test.describe("database proof", () => {
         },
         { name: QUEUE_DATABASE, version: FUTURE_QUEUE_VERSION },
       );
-      await page.goto("/showcases/database/");
+      await page.goto("/showcases/collaboration/#database");
       await expect(page.getByTestId("dbx-status")).toHaveAttribute("data-status", "error", {
         timeout: READY_TIMEOUT,
       });
