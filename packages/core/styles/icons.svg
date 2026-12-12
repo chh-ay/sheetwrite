@@ -213,6 +213,9 @@
   <g id="findAll" transform="translate(72 504)"><path d="M5 7h.01M5 12h.01M5 17h.01" stroke-width="2.6"/><path d="M9 7h10.5M9 12h10.5M9 17h10.5"/></g>
   <g id="replace" transform="translate(108 504)"><path d="M3 6h9.5"/><path d="M3 18h9.5"/><path d="M14.5 6h1.5a2.5 2.5 0 0 1 2.5 2.5V18m-3-3 3 3 3-3"/></g>
   <g id="close" transform="translate(144 504)"><path d="m6 6 12 12M18 6 6 18"/></g>
+  <g id="chartRadar" transform="translate(180 504)"><path d="M12 3l7.8 4.5v9L12 21l-7.8-4.5v-9Z" stroke-dasharray="1.6 2.4" stroke-opacity="0.5"/><path d="M12 6l6.9 2-3.4 6-3.5 5-4.3-4.5-.9-5.5Z"/></g>
+  <g id="chartRadarMarkers" transform="translate(216 504)"><path d="M12 3l7.8 4.5v9L12 21l-7.8-4.5v-9Z" stroke-dasharray="1.6 2.4" stroke-opacity="0.5"/><path d="M12 6l6.9 2-3.4 6-3.5 5-4.3-4.5-.9-5.5Z"/><path d="M12 6h.01M18.9 8h.01M15.5 14h.01M12 19h.01M7.7 14.5h.01M6.8 9h.01" stroke-width="2.6"/></g>
+  <g id="chartRadarFilled" transform="translate(252 504)"><path d="M12 3l7.8 4.5v9L12 21l-7.8-4.5v-9Z" stroke-dasharray="1.6 2.4" stroke-opacity="0.5"/><path d="M12 6l6.9 2-3.4 6-3.5 5-4.3-4.5-.9-5.5Z" fill="#000" fill-opacity="0.24" stroke="none"/><path d="M12 6l6.9 2-3.4 6-3.5 5-4.3-4.5-.9-5.5Z"/></g>
   <g id="autoFitRowHeight" transform="translate(0 540)"><path d="M4 5.5h16M4 18.5h16"/><path d="M8.5 16 12 8l3.5 8M9.6 13.5h4.8"/></g>
   <g id="autoFitColumnWidth" transform="translate(36 540)"><path d="M6 4v16M18 4v16"/><path d="M8.5 16 12 8l3.5 8M9.6 13.5h4.8"/></g>
   <g id="freezeTopRow" transform="translate(72 540)"><path d="M3 3h18v18H3Z" stroke-dasharray="1.6 2.4" stroke-opacity="0.5"/><path d="M3 3h18v5.5H3Z" fill="#000" fill-opacity="0.24" stroke="none"/><path d="M3 8.5h18" stroke-width="2.6"/></g>

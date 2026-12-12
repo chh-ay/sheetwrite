@@ -145,6 +145,13 @@ const QUICK_LAYOUTS: Readonly<Record<ChartKind, readonly QuickLayout[]>> = {
     [true, "right", "none", { percent: true, position: "center" }, false, false],
     [false, "right", "none", "none", false, false],
   ],
+  // Excel 16.0.20625's four radar layouts; Layouts 2 and 3 read back the same.
+  radar: [
+    [true, "right", "none", "none", true, false],
+    [true, "top", "none", { value: true, position: "outsideEnd" }, true, false],
+    [true, "top", "none", { value: true, position: "outsideEnd" }, true, false],
+    [false, "right", "none", "none", true, false],
+  ],
 };
 
 /** Whether `kind` draws slices, not axes. */
@@ -461,6 +468,29 @@ const CHART_STYLES: Readonly<Record<ChartKind, readonly ChartStyle[]>> = {
     [{ category: true, position: "center" }, "none", false, false, null],
     [{ category: true, percent: true, position: "center" }, "none", false, false, ACCENT_1],
   ],
+  // Styles 317 to 336, read back from Excel 16.0.20625's radar charts.
+  radar: [
+    ["none", "top", true, false, null],
+    ["none", "top", true, false, null],
+    ["none", "top", true, false, "#F2F2F2"],
+    ["none", "top", true, true, "#404040"],
+    ["none", "top", true, false, "#595959"],
+    ["none", "bottom", true, false, null],
+    ["none", "bottom", true, false, null],
+    ["none", "bottom", true, false, null],
+    ["none", "bottom", true, false, null],
+    ["none", "bottom", true, false, null],
+    ["none", "bottom", true, true, null],
+    ["none", "bottom", true, false, "#595959"],
+    ["none", "bottom", true, false, null],
+    ["none", "bottom", false, false, ACCENT_1],
+    ["none", "top", true, false, null],
+    ["none", "bottom", true, false, null],
+    ["none", "bottom", true, false, null],
+    ["none", "right", true, false, null],
+    ["none", "bottom", true, false, null],
+    ["none", "bottom", true, false, null],
+  ],
 };
 
 /**
@@ -476,6 +506,7 @@ const STYLE_IDS: Readonly<Record<ChartKind, readonly [first: number, count: numb
   pie: [251, 12],
   doughnut: [251, 10],
   scatter: [240, 13],
+  radar: [317, 20],
 };
 
 /** The number of Chart Styles of a chart of `kind`. */
