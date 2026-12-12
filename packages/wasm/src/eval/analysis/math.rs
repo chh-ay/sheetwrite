@@ -247,8 +247,8 @@ pub(in crate::eval) fn streamed_paired_squares(
             } else {
                 None
             };
-            if let (Some(x), Some(y)) = (left_number, right_number) {
-                sum += paired_term(function, x, y);
+            if let (Some(left_value), Some(right_value)) = (left_number, right_number) {
+                sum += paired_term(function, left_value, right_value);
             }
         }
         if let Some(error) = right_error {
@@ -383,13 +383,13 @@ fn paired_sum(function: Function, values: &FuncAccumulator) -> FormulaResult<f64
     let mut sum = 0.0;
     for (left, right) in left.iter().zip(right) {
         // Pairs with text, logical values, or empty cells are skipped.
-        let (Some(x), Some(y)) = (
+        let (Some(left_value), Some(right_value)) = (
             aggregate_number(&left.value, true)?,
             aggregate_number(&right.value, true)?,
         ) else {
             continue;
         };
-        sum += paired_term(function, x, y);
+        sum += paired_term(function, left_value, right_value);
     }
     Ok(sum)
 }
@@ -397,7 +397,7 @@ fn paired_sum(function: Function, values: &FuncAccumulator) -> FormulaResult<f64
 /// SERIESSUM(x, n, m, coefficients): Σ coefficient × x^(n + index × m).
 fn series_sum(values: &FuncAccumulator) -> FormulaResult<f64> {
     require_arity(values, 4, 4)?;
-    let x = number_arg(values, 0, None)?;
+    let base = number_arg(values, 0, None)?;
     let first_power = number_arg(values, 1, None)?;
     let power_step = number_arg(values, 2, None)?;
     let coefficients = values.arg(3).ok_or(FormulaError::Value)?;
@@ -411,10 +411,10 @@ fn series_sum(values: &FuncAccumulator) -> FormulaResult<f64> {
         let power = first_power + index as f64 * power_step;
         // Each term is x^power as POWER gives it: 0^0 is #NUM!
         // (verified in Excel 16.0.20625).
-        if x == 0.0 && power == 0.0 {
+        if base == 0.0 && power == 0.0 {
             return Err(FormulaError::Num);
         }
-        sum += coefficient * x.powf(power);
+        sum += coefficient * base.powf(power);
     }
     Ok(sum)
 }
@@ -436,13 +436,13 @@ fn choice_counts(values: &FuncAccumulator) -> Result<Choice, FormulaError> {
 }
 
 /// One pair's term of SUMX2MY2, SUMX2PY2 or SUMXMY2.
-fn paired_term(function: Function, x: f64, y: f64) -> f64 {
+fn paired_term(function: Function, left: f64, right: f64) -> f64 {
     if function == Function::SUMX2MY2 {
-        x * x - y * y
+        left * left - right * right
     } else if function == Function::SUMX2PY2 {
-        x * x + y * y
+        left * left + right * right
     } else {
-        (x - y) * (x - y)
+        (left - right) * (left - right)
     }
 }
 

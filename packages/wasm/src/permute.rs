@@ -213,8 +213,9 @@ impl CellStore {
             return Vec::new();
         }
 
-        let occupied =
-            |r: usize, c: usize| data.cells.kind_at(data.cells.index(r, c)) != KIND_EMPTY;
+        let occupied = |cell_row: usize, cell_column: usize| {
+            data.cells.kind_at(data.cells.index(cell_row, cell_column)) != KIND_EMPTY
+        };
         let mut region = Region {
             top: row,
             left: column,
@@ -551,11 +552,13 @@ fn grow_rows(
     let left = region.left.saturating_sub(1);
     let right = (region.right + 1).min(columns - 1);
 
-    while region.top > 0 && (left..=right).any(|c| occupied(region.top - 1, c)) {
+    while region.top > 0 && (left..=right).any(|column| occupied(region.top - 1, column)) {
         region.top -= 1;
         grew = true;
     }
-    while region.bottom + 1 < rows && (left..=right).any(|c| occupied(region.bottom + 1, c)) {
+    while region.bottom + 1 < rows
+        && (left..=right).any(|column| occupied(region.bottom + 1, column))
+    {
         region.bottom += 1;
         grew = true;
     }
@@ -573,11 +576,11 @@ fn grow_columns(
     let top = region.top.saturating_sub(1);
     let bottom = (region.bottom + 1).min(rows - 1);
 
-    while region.left > 0 && (top..=bottom).any(|r| occupied(r, region.left - 1)) {
+    while region.left > 0 && (top..=bottom).any(|row| occupied(row, region.left - 1)) {
         region.left -= 1;
         grew = true;
     }
-    while region.right + 1 < columns && (top..=bottom).any(|r| occupied(r, region.right + 1)) {
+    while region.right + 1 < columns && (top..=bottom).any(|row| occupied(row, region.right + 1)) {
         region.right += 1;
         grew = true;
     }

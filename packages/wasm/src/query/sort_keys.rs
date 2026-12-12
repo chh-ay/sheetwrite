@@ -244,7 +244,9 @@ impl SortKeyBuilder {
     /// the row sort makes no byte comparison. The arena is dropped here.
     pub(crate) fn rank(mut self) -> SortKeys {
         let mut order: Vec<u32> = (0..self.texts.len() as u32).collect();
-        sort_indices_by(&mut order, &mut |a, b| self.collation_cmp(a, b));
+        sort_indices_by(&mut order, &mut |left, right| {
+            self.collation_cmp(left, right)
+        });
 
         let mut ranks = vec![0u32; self.texts.len()];
         let mut rank = 0u32;
@@ -267,14 +269,14 @@ impl SortKeyBuilder {
         }
     }
 
-    fn collation_cmp(&self, a: u32, b: u32) -> Ordering {
-        let a_text = self.texts[a as usize];
-        let b_text = self.texts[b as usize];
-        let a_key = &self.arena[a_text.start as usize..a_text.end as usize];
-        let b_key = &self.arena[b_text.start as usize..b_text.end as usize];
-        a_key
-            .cmp(b_key)
-            .then(a_text.has_hyphen.cmp(&b_text.has_hyphen))
+    fn collation_cmp(&self, left: u32, right: u32) -> Ordering {
+        let left_text = self.texts[left as usize];
+        let right_text = self.texts[right as usize];
+        let left_key = &self.arena[left_text.start as usize..left_text.end as usize];
+        let right_key = &self.arena[right_text.start as usize..right_text.end as usize];
+        left_key
+            .cmp(right_key)
+            .then(left_text.has_hyphen.cmp(&right_text.has_hyphen))
     }
 }
 
@@ -355,9 +357,11 @@ impl SortKeys {
         let order = if class_left != class_right {
             class_left.cmp(&class_right)
         } else if class_left == CLASS_NUMBER {
-            let a = f64::from_bits(self.values[left]);
-            let b = f64::from_bits(self.values[right]);
-            a.partial_cmp(&b).unwrap_or(Ordering::Equal)
+            let left_number = f64::from_bits(self.values[left]);
+            let right_number = f64::from_bits(self.values[right]);
+            left_number
+                .partial_cmp(&right_number)
+                .unwrap_or(Ordering::Equal)
         } else {
             self.values[left].cmp(&self.values[right])
         };
