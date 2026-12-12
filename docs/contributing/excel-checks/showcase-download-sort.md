@@ -11,8 +11,8 @@ The [Sort showcase](https://www.sheetwrite.dev/showcases/data-tools/#sort) has a
 
 The orders have no header row in the cells: the page shows the column names as the grid's headers, and the file has none.
 
-1. On the Sort showcase, press **Sort the view: Revenue, largest first**. Press **Download .xlsx** and save the file as `sort-view.xlsx`.
-2. Reload the page. Press **Sort the cells: Region A–Z, then revenue**. Press **Download .xlsx** and save the file as `sort-cells.xlsx`.
+1. On the Sort showcase, press **Sort the view** (by revenue, largest first). Press **Download .xlsx** and save the file as `sort-view.xlsx`.
+2. Reload the page. Press **Sort the cells** (by region A–Z, then revenue). Press **Download .xlsx** and save the file as `sort-cells.xlsx`.
 3. Open `sort-view.xlsx`. Write down A1:F3 of sheet `Orders`. Select A1 and open **Data › Sort**. Write down the levels the Sort dialog shows.
 4. Open `sort-cells.xlsx`. Write down A1:F3 of sheet `Orders`, and B1:B3 of sheet `Watch`.
 

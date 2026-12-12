@@ -43,8 +43,9 @@ export function SortStage(props: SortStageProps) {
         <ShowcaseActions>
           <ShowcaseAction
             disabled={action.disabled()}
+            hint={`By ${props.viewSort.label}.`}
             icon="eye"
-            label={`Sort the view: ${props.viewSort.label}`}
+            label="Sort the view"
             onClick={() =>
               void action.run("View sort", (current) =>
                 view_sorted() ? current.clearViewSort() : current.sortView(props.viewSort.id),
@@ -61,8 +62,9 @@ export function SortStage(props: SortStageProps) {
           />
           <ShowcaseAction
             disabled={action.disabled()}
+            hint={`By ${props.cellSort.label}.`}
             icon="sort-desc"
-            label={`Sort the cells: ${props.cellSort.label}`}
+            label="Sort the cells"
             onClick={() =>
               void action.run("Sort", (current) => current.sortInPlace(props.cellSort.id))
             }

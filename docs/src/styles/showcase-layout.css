@@ -781,6 +781,17 @@ a.sw-showcase__call-name::after {
   .sw-showcase__try-hint {
     flex-basis: 100%;
   }
+
+  /* The extra controls take the row under the pager and wrap, never past the
+     screen's edge; full-width buttons share a row instead of taking one each. */
+  .sw-showcase__try-extra {
+    flex: 1 1 100%;
+    flex-wrap: wrap;
+  }
+
+  .sw-showcase__try-extra > .sw-feature-button {
+    flex: 1 0 auto;
+  }
 }
 
 .sw-showcase__readout {

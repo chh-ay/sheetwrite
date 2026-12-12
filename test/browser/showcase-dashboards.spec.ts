@@ -17,7 +17,7 @@ test("a slicer filters the dashboard and each change is one undo step", async ({
   const all_regions = (await revenue_card.textContent()) ?? "";
 
   // The slicer narrows the KPI card it filters; undo brings every region back.
-  await controls.getByRole("button", { name: /in the Region slicer/ }).click();
+  await controls.getByRole("button", { name: /^Keep only / }).click();
   await expect(page.getByTestId("dashboard-region-selection")).toHaveText("Americas");
   await expect(revenue_card).not.toHaveText(all_regions);
   await controls.getByRole("button", { name: "Undo" }).click();

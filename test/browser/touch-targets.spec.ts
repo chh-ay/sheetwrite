@@ -858,6 +858,8 @@ test.describe("on a touch screen", () => {
   }) => {
     await page.goto("/showcases/formatting/");
     const row = page.locator(".sw-showcase__formula-row");
+    // On a phone the demo starts below the try bar; it boots when it nears the screen.
+    await row.scrollIntoViewIfNeeded();
     await expect(row.getByRole("textbox", { name: "Formula bar" })).toBeVisible({
       timeout: 30_000,
     });

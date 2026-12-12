@@ -51,8 +51,9 @@ export function DashboardsStage(props: DashboardsStageProps) {
         >
           <ShowcaseAction
             disabled={action.disabled()}
+            hint="in the Region slicer"
             icon="filter"
-            label={`Keep ${props.firstRegion} in the Region slicer`}
+            label={`Keep only ${props.firstRegion}`}
             onClick={() => void action.run("The slicer", (current) => current.keepFirstRegion())}
             result={
               <>
