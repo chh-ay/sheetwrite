@@ -137,6 +137,8 @@ const TABS_SCRIPT = `(() => {
  * Several showcases on one page, one per tab. The tabs are the product's
  * dialog tab strip (`.sheetwrite-dialog-tabs`, which every showcase page
  * already loads with its demo's styles), so a phone scrolls them sideways.
+ * They are the page's navigation, so the strip takes the touch density (a
+ * 44 px row) and the page's body text size, through the product's settings.
  * Every panel is in the page, with its own task, facts, demo and code.
  */
 export function ShowcaseTabsPage(props: ShowcaseTabsPageProps) {
@@ -152,6 +154,7 @@ export function ShowcaseTabsPage(props: ShowcaseTabsPageProps) {
           <div
             aria-label={props.label}
             class="sheetwrite-scope sheetwrite-dialog-tabs"
+            data-density="touch"
             role="tablist"
           >
             <For each={tabs}>

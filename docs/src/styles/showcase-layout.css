@@ -36,6 +36,7 @@
 }
 
 .sw-showcase__tabs .sheetwrite-scope {
+  font-size: var(--sw-text-body);
   --sheetwrite-surface: var(--sw-surface-0);
   --sheetwrite-ink: var(--sw-fg);
   --sheetwrite-line: var(--sw-border);
