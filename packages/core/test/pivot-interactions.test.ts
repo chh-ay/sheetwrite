@@ -20,6 +20,7 @@ import { showPivotDetails } from "../src/panels/pivot-drill.js";
 import { pivotsAddon } from "../src/pivots.js";
 import { storeEngine } from "../src/store/engine-registry.js";
 import { installCanvasTestStubs } from "../src/testing.js";
+import { snapshotLiteral } from "./fixtures.js";
 
 beforeAll(async () => {
   await initSheetwrite({ addons: [pivotsAddon()] });
@@ -67,12 +68,6 @@ function sales_pivot(changes: Partial<PivotDefinition> = {}): PivotDefinition {
   };
 }
 
-const literal = (row: number, col: number, value: string | number) => ({
-  rowOffset: row,
-  colOffset: col,
-  value: { kind: "literal" as const, value },
-});
-
 function mount(pivot: PivotDefinition = sales_pivot(), options: SnapshotGridOptions = {}): Grid {
   const columns = (count: number) =>
     Array.from({ length: count }, (_, index) => ({
@@ -112,9 +107,9 @@ function mount(pivot: PivotDefinition = sales_pivot(), options: SnapshotGridOpti
             rowCount: ORDERS.length + 1,
             colCount: 4,
             cells: [
-              ...HEADERS.map((header, col) => literal(0, col, header)),
+              ...HEADERS.map((header, col) => snapshotLiteral(0, col, header)),
               ...ORDERS.flatMap((order, row) =>
-                order.map((value, col) => literal(row + 1, col, value)),
+                order.map((value, col) => snapshotLiteral(row + 1, col, value)),
               ),
             ],
           },

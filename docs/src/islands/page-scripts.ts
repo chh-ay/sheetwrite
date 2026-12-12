@@ -1,7 +1,8 @@
 /**
  * Build step after the islands build. Every prerendered page:
  * - drops the router app's scripts and links the islands client instead, with
- *   module preloads for its entry and for the content islands that page holds;
+ *   module preloads for its entry and for the content islands that page holds
+ *   (on a page of tabs, only the opened tab's);
  * - links the stylesheets of the islands it holds (their markup is in the page);
  * - keeps a feature stylesheet (`data-feature`, routes/__root.tsx) only if one
  *   of its selectors names only classes the page's markup uses;
@@ -72,8 +73,12 @@ const ROUTER_TAGS = [
 
 /** An island's opening tag (islands/Island.tsx), its name, and when it hydrates. */
 const ISLAND_MARKER = /<div\b[^>]*\bdata-island="([^"]+)"[^>]*>/g;
-/** Islands whose code the page fetches itself: on interaction, or when their tab opens. */
-const LISTS_CODE = /\bdata-island-hydrate="(?:interaction|open)"/;
+const ON_INTERACTION = /\bdata-island-hydrate="interaction"/;
+/** Islands that hydrate when their tab opens (showcases/layout/ShowcasePage.tsx). */
+const ON_TAB_OPEN = /\bdata-island-hydrate="open"/;
+/** A tab of a page of showcases: its panel's id and its fragment. */
+const TAB = /<a\b[^>]*\baria-controls="([^"]+)"[^>]*\bhref="(#[^"]+)"[^>]*\brole="tab"/g;
+const TAB_PANEL = /<section\b[^>]*\bid="([^"]+)"[^>]*\brole="tabpanel"/g;
 /** Islands that hydrate after load (on interaction or when visible). */
 const DEFERRED = /\bdata-island-hydrate="/;
 
@@ -139,16 +144,55 @@ function page_scripts(manifest: Manifest, html: string): string {
 }
 
 /**
+ * On a page of tabs, a script that preloads the code of the opened tab's
+ * islands (the tab the address names, else the first); the other tabs' code
+ * loads only when one opens. It leads the head: a script after a stylesheet
+ * waits for the stylesheet, and the preloads would start late.
+ */
+function tab_preloads(manifest: Manifest, html: string): string {
+  const preloaded = new Set(chunk_files(manifest, ISLANDS_ENTRY));
+  const tabs = Array.from(html.matchAll(TAB), ([, panel = "", hash = ""]) => ({ panel, hash }));
+  const opening = tabs[0];
+  if (opening === undefined) return "";
+  const panels = Array.from(html.matchAll(TAB_PANEL), (match) => ({
+    id: match[1],
+    start: match.index,
+  }));
+  const code_by_hash = new Map(tabs.map((tab) => [tab.hash, new Set<string>()]));
+  for (const { 0: tag, 1: name = "", index } of html.matchAll(ISLAND_MARKER)) {
+    if (!ON_TAB_OPEN.test(tag) || !is_on_demand_island(name)) continue;
+    // Panels follow one another, so an island is in the last one opened before it.
+    const panel = panels.filter((candidate) => candidate.start < index).pop();
+    const tab = tabs.find((candidate) => candidate.panel === panel?.id);
+    const code = code_by_hash.get(tab?.hash ?? "");
+    if (code === undefined) throw new Error(`The tab island ${name} is outside a tab panel`);
+    for (const file of chunk_files(manifest, ON_DEMAND_ISLANDS[name])) {
+      if (!preloaded.has(file)) code.add(`/${file}`);
+    }
+  }
+  const code_json = JSON.stringify(
+    Object.fromEntries(Array.from(code_by_hash, ([hash, files]) => [hash, [...files]])),
+  );
+  return `<script>(() => {
+  const code = ${code_json};
+  for (const file of code[location.hash] ?? code[${JSON.stringify(opening.hash)}]) {
+    const link = document.createElement("link");
+    link.rel = "modulepreload";
+    link.href = file;
+    document.head.append(link);
+  }
+})()</script>`;
+}
+
+/**
  * Each interaction island's tag lists its code's files (`data-island-code`),
  * minus what the entry already loads, so the client can fetch them at low
- * priority once the island is on screen and the page is idle. A tab island's
- * tag lists them too, so the page of tabs preloads the opened tab's code
- * (showcases/layout/ShowcasePage.tsx).
+ * priority once the island is on screen and the page is idle.
  */
 function with_island_code(manifest: Manifest, html: string): string {
   const entry_files = new Set(chunk_files(manifest, ISLANDS_ENTRY));
   return html.replace(ISLAND_MARKER, (tag: string, name: string) => {
-    if (!LISTS_CODE.test(tag) || !is_on_demand_island(name)) return tag;
+    if (!ON_INTERACTION.test(tag) || !is_on_demand_island(name)) return tag;
     const code = chunk_files(manifest, ON_DEMAND_ISLANDS[name])
       .filter((file) => !entry_files.has(file))
       .map((file) => `/${file}`)
@@ -252,7 +296,9 @@ for await (const page of new Bun.Glob("**/*.html").scan(CLIENT_OUTPUT)) {
   // Pages without content islands still load the client: it runs the page-wide
   // enhancements (code copy and popovers) and marks the page hydrated.
   const without_router = ROUTER_TAGS.reduce((markup, tag) => markup.replace(tag, ""), html);
-  const with_scripts = without_router.replace("</head>", `${page_scripts(manifest, html)}</head>`);
+  const with_scripts = without_router
+    .replace("<head>", `<head>${tab_preloads(manifest, html)}`)
+    .replace("</head>", `${page_scripts(manifest, html)}</head>`);
   const styled = await with_used_feature_stylesheets(with_island_code(manifest, with_scripts));
   await writeFile(
     path,

@@ -18,6 +18,7 @@ import { loadPanels } from "../src/panels/panel-loader.js";
 import { pivotsAddon } from "../src/pivots.js";
 import { installCanvasTestStubs } from "../src/testing.js";
 import { setXlsxWorkbookBackend } from "../src/xlsx-slots.js";
+import { snapshotLiteral } from "./fixtures.js";
 
 const RIBBON_MODULE = "../src/ribbon/ribbon.js";
 
@@ -77,12 +78,6 @@ const CHART: ChartDefinition = {
   pivot: "sales",
 };
 
-const literal = (row: number, col: number, value: string | number) => ({
-  rowOffset: row,
-  colOffset: col,
-  value: { kind: "literal" as const, value },
-});
-
 /** Orders on Data, and Report with `pivot` and a column chart over it. */
 function snapshot(pivot: PivotDefinition): WorkbookSnapshot {
   const columns = (count: number) =>
@@ -124,9 +119,9 @@ function snapshot(pivot: PivotDefinition): WorkbookSnapshot {
             rowCount: ORDERS.length + 1,
             colCount: 4,
             cells: [
-              ...headers.map((header, col) => literal(0, col, header)),
+              ...headers.map((header, col) => snapshotLiteral(0, col, header)),
               ...ORDERS.flatMap((order, row) =>
-                order.map((value, col) => literal(row + 1, col, value)),
+                order.map((value, col) => snapshotLiteral(row + 1, col, value)),
               ),
             ],
           },
