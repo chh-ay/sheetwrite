@@ -6,18 +6,21 @@
  * share a left edge, and the controls of one group share a height. Each item
  * is measured by what it paints, never by a transparent hit area: a box that
  * draws a fill, a visible border, a mask or an image by its border box, an
- * svg, image or field by its box, anything else by the union of its glyphs
- * and of what its children paint. A painted `::before` or `::after` that lays
- * out as an item (a step's number badge) is measured by a stand-in with its
- * computed style, put in its place for the measurement only.
+ * svg, image or field by its box, anything else by the union of its glyphs,
+ * its `::before` and `::after`, and what its children paint; a child
+ * collapsed to a pixel (a visually hidden label) paints nothing. A
+ * pseudo-element is measured by a stand-in with its computed style, put in
+ * its place for the measurement only. Lines are found from the boxes as laid
+ * out, and a centred row holds a text by its box.
  */
 export function alignment_checks({ scope, slack_px, max_stray_indent_px, max_inline_item_px }) {
   const findings = [];
   const root = scope ? document.querySelector(scope) : document.body;
   if (!root) return findings;
+  /** Illustrations: their drawing's edges are their own, not a column's. */
+  const ART = '[class*="sw-art"], [class*="__art"]';
   /** Layouts these checks leave alone: the ribbon's stacked groups, drawings, the grid, code and tables. */
-  const SKIPPED =
-    '[class*="sheetwrite-ribbon"], [class*="sw-art"], svg, canvas, .sheetwrite-scroller, pre, code, table';
+  const SKIPPED = `[class*="sheetwrite-ribbon"], ${ART}, svg, canvas, .sheetwrite-scroller, pre, code, table`;
   const GROUPS =
     "[role=group], [role=toolbar], [role=radiogroup], [role=tablist], .sheetwrite-segmented, .sheetwrite-dialog-actions, .sheetwrite-panel-actions";
   /** Controls whose height one group shares: buttons, selects and one-line fields. */
@@ -72,22 +75,36 @@ export function alignment_checks({ scope, slack_px, max_stray_indent_px, max_inl
     });
   };
   const measured = new Map();
-  /** The union of the glyphs and of what the children of `element` paint. */
+  /** Elements measured by their contents whose glyphs are part of the measure. */
+  const holds_text = new Set();
+  /**
+   * The union of the glyphs and of what the children of `element` paint,
+   * with its `::before` and `::after` (a delta's arrow, a status dot). A
+   * child collapsed to a pixel (a visually hidden label) paints nothing and
+   * is left out.
+   */
   const contents_box = (element) => {
-    let box = null;
+    let box = union(null, pseudo_contents(element, "before"));
     for (const node of element.childNodes) {
       if (node.nodeType === Node.TEXT_NODE && node.textContent?.trim()) {
         const range = document.createRange();
         range.selectNodeContents(node);
         const glyphs = range.getBoundingClientRect();
-        if (glyphs.width > 0 && glyphs.height > 0) box = union(box, glyphs);
+        if (glyphs.width > 0 && glyphs.height > 0) {
+          box = union(box, glyphs);
+          holds_text.add(element);
+        }
       } else if (node instanceof Element) {
         const child_style = getComputedStyle(node);
         if (child_style.display === "none" || child_style.visibility === "hidden") continue;
+        const laid_out = node.getBoundingClientRect();
+        if (child_style.display !== "contents" && (laid_out.width <= 1 || laid_out.height <= 1))
+          continue;
         box = union(box, visible_box(node, child_style));
+        if (holds_text.has(node)) holds_text.add(element);
       }
     }
-    return box;
+    return union(box, pseudo_contents(element, "after"));
   };
   const visible_box = (element, style) => {
     if (measured.has(element)) return measured.get(element);
@@ -105,16 +122,21 @@ export function alignment_checks({ scope, slack_px, max_stray_indent_px, max_inl
   hide_pseudo.textContent = `[${PROBE}="before"]::before, [${PROBE}="after"]::after { display: none !important; }`;
   document.head.append(hide_pseudo);
 
-  /** The painted box of `container`'s `::before` or `::after` where it lays out as an item. */
-  const pseudo_item = (container, which) => {
+  /**
+   * The box of `container`'s `::before` or `::after` where it lays out in
+   * the flow and paints a fill or text, with its computed style; null
+   * where it does not.
+   */
+  const pseudo_box = (container, which) => {
     const style = getComputedStyle(container, `::${which}`);
     if (/^(none|normal)$/.test(style.content) || /^(none|contents)$/.test(style.display))
       return null;
-    if (/absolute|fixed/.test(style.position) || !paints(style)) return null;
+    if (/absolute|fixed/.test(style.position)) return null;
+    const quoted = style.content.match(/^"(.*)"$/);
+    if (!paints(style) && !quoted?.[1].trim()) return null;
     const stand_in = document.createElement("span");
     for (const property of style)
       stand_in.style.setProperty(property, style.getPropertyValue(property));
-    const quoted = style.content.match(/^"(.*)"$/);
     // A counter's number is one digit wide in the badge's own font.
     stand_in.textContent = quoted ? quoted[1] : "0";
     container.setAttribute(PROBE, which);
@@ -123,7 +145,16 @@ export function alignment_checks({ scope, slack_px, max_stray_indent_px, max_inl
     const box = stand_in.getBoundingClientRect();
     stand_in.remove();
     container.removeAttribute(PROBE);
-    return { element: { label: `${describe(container)}::${which}` }, box, painted: true, style };
+    return { box, style };
+  };
+  const pseudo_contents = (container, which) => pseudo_box(container, which)?.box ?? null;
+  /** The painted box of `container`'s `::before` or `::after` where it lays out as an item. */
+  const pseudo_item = (container, which) => {
+    const pseudo = pseudo_box(container, which);
+    if (!pseudo || !paints(pseudo.style)) return null;
+    const { box, style } = pseudo;
+    const element = { label: `${describe(container)}::${which}` };
+    return { element, box, layout: box, painted: true, style };
   };
 
   /**
@@ -138,10 +169,11 @@ export function alignment_checks({ scope, slack_px, max_stray_indent_px, max_inl
     for (const child of container.children) {
       const style = getComputedStyle(child);
       if (/absolute|fixed/.test(style.position) || style.display === "none") continue;
-      if (!is_shown(child, child.getBoundingClientRect())) continue;
+      const layout = child.getBoundingClientRect();
+      if (!is_shown(child, layout)) continue;
       const box = visible_box(child, style);
-      if (box)
-        items.push({ element: child, box, painted: is_drawing(child) || paints(style), style });
+      const painted = is_drawing(child) || paints(style);
+      if (box) items.push({ element: child, box, layout, painted, style });
     }
     const after = pseudo_item(container, "after");
     if (after) items.push(after);
@@ -157,14 +189,19 @@ export function alignment_checks({ scope, slack_px, max_stray_indent_px, max_inl
     return items;
   };
 
-  /** Items grouped into lines: a line's items overlap vertically. */
+  /**
+   * Items grouped into lines: a line's items overlap vertically as laid
+   * out. Glyphs reach past a line box shorter than the font, so what they
+   * paint can overlap the next line's.
+   */
   const lines_of = (items) => {
     const lines = [];
-    for (const item of [...items].sort((a, b) => a.box.top - b.box.top)) {
+    for (const item of [...items].sort((a, b) => a.layout.top - b.layout.top)) {
       const line = lines.find((members) =>
         members.some(
           (member) =>
-            Math.min(member.box.bottom, item.box.bottom) - Math.max(member.box.top, item.box.top) >
+            Math.min(member.layout.bottom, item.layout.bottom) -
+            Math.max(member.layout.top, item.layout.top) >
             0,
         ),
       );
@@ -251,6 +288,13 @@ export function alignment_checks({ scope, slack_px, max_stray_indent_px, max_inl
         // A centred row centres its items' boxes; any other row lines up
         // what its wrappers lead with.
         const row = centred ? items_of(container) : row_items(container);
+        // The row centres a text's box, and the font's ascent and descent
+        // and the leading of mixed sizes put its glyphs up to a few pixels
+        // off that box's centre: text is held by its box.
+        const held_centre = (item) =>
+          !item.painted && holds_text.has(item.element)
+            ? (item.layout.top + item.layout.bottom) / 2
+            : centre(item);
         for (const line of lines_of(row)) {
           const held = line.filter(
             (item) =>
@@ -258,7 +302,7 @@ export function alignment_checks({ scope, slack_px, max_stray_indent_px, max_inl
               (centred ? /auto|center|normal/.test(item.style.alignSelf) : item.painted),
           );
           if (held.length < 2) continue;
-          const { low, high, gap } = spread(held, centre);
+          const { low, high, gap } = spread(held, centred ? held_centre : centre);
           if (gap > slack_px)
             findings.push({
               check: "off-centre-in-row",
@@ -275,6 +319,9 @@ export function alignment_checks({ scope, slack_px, max_stray_indent_px, max_inl
       const block_column =
         block &&
         !own_text(container) &&
+        // A page's main lays out its sections, and a disclosure its summary
+        // after the marker over its body: neither is one column.
+        !container.matches("main, [role=main], details") &&
         container.querySelector(":scope > :is(header, main, footer, nav)") === null &&
         [...container.children].every((child) =>
           /^(block|flex|grid|flow-root|table|list-item)$/.test(getComputedStyle(child).display),
@@ -291,9 +338,18 @@ export function alignment_checks({ scope, slack_px, max_stray_indent_px, max_inl
           style.flexDirection.startsWith("row") &&
           starts_lines);
       if (is_column && style.direction !== "rtl") {
+        // A table's frame hangs out by its cells' padding, so their text
+        // lines up with the prose: tables are left out, as art is.
         const starts = lines_of(items_of(container))
           .map((line) => spread(line, left).low)
-          .filter((item) => !placed_off_start(item, box));
+          .filter(
+            (item) =>
+              !placed_off_start(item, box) &&
+              !(
+                item.element instanceof Element &&
+                item.element.matches(`table, :has(> table), ${ART}`)
+              ),
+          );
         if (starts.length >= 2) {
           const edge = Math.min(...starts.map(left));
           const first = starts.find((item) => left(item) === edge);

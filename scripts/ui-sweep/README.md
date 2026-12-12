@@ -71,19 +71,24 @@ out of line:
 
 - `off-centre-in-row`: items of one line of a row whose vertical centres
   differ by more than 1 px. A row is a flex container laid out in a row or a
-  grid with more than one column track; its lines are the items whose boxes
-  overlap vertically. A row that centres its items (`align-items: center`)
-  holds each item without an `align-self` of its own; any other row holds
-  only its painted items up to 64 px tall (badges, icons, controls), since
-  text there aligns by its baseline. A wrapper that paints nothing and lays
-  out a row of its own stands for its first item: a step's body for its
-  button.
+  grid with more than one column track; its lines are the items whose boxes,
+  as laid out, overlap vertically. A row that centres its items
+  (`align-items: center`) holds each item without an `align-self` of its
+  own, and holds a text by its box: the font's ascent and descent and mixed
+  line heights put glyphs a pixel or two off the box the row centres. Any
+  other row holds only its painted items up to 64 px tall (badges, icons,
+  controls), since text there aligns by its baseline. A wrapper that paints
+  nothing and lays out a row of its own stands for its first item: a step's
+  body for its button.
 - `misaligned-in-column`: the first items of a column's lines whose left
   edges differ by more than 1 px and at most 16 px; a wider offset is a
   deliberate indent. A column is a flex column, a one-track grid, a block
-  whose children are all blocks, or a wrapping flex row. Items centred or set
-  at the end (by `text-align`, `align-self`, `justify-self` or equal side
-  gaps) are left out, and right-to-left containers are skipped.
+  whose children are all blocks, or a wrapping flex row; a page's `main`,
+  which lays out its sections, and a `<details>`, whose summary text follows
+  its marker, are not. Items centred or set at the end (by `text-align`,
+  `align-self`, `justify-self` or equal side gaps), art (`sw-art`, `__art`)
+  and tables (a table's frame hangs out by its cells' padding) are left out,
+  and right-to-left containers are skipped.
 - `unequal-heights-in-group`: buttons, selects and one-line fields of one
   group (`role=group`, `toolbar`, `radiogroup` or `tablist`, a segmented
   control, a dialog's or panel's actions) on one line whose heights differ
@@ -92,11 +97,14 @@ out of line:
 Each item is measured by what it paints, not its hit area: a box with a
 fill, a visible border, a mask or an image by its border box; an svg, image
 or field by its box; anything else by the union of its glyphs (a Range over
-each text node) and of what its children paint, so a transparent icon
-button counts as its icon. A painted `::before` or `::after` that is a flex
-or grid item, such as a step's number badge, is measured by a stand-in span
-with its computed style, put in its place only while it is measured. The
-ribbon, svg drawings, the grid, code and tables are skipped. A finding names
+each text node), its `::before` and `::after` (a delta's arrow, a status
+dot) and what its children paint, so a transparent icon button counts as
+its icon. A child collapsed to a pixel, such as a visually hidden label,
+paints nothing and is left out. A painted `::before` or `::after` that is a
+flex or grid item, such as a step's number badge, is an item of its own.
+Each pseudo-element is measured by a stand-in span with its computed style,
+put in its place only while it is measured. The ribbon, art, svg drawings,
+the grid, code and tables are skipped. A finding names
 both elements, by tag, class and accessible name, and the container.
 
 Elements hidden by `[hidden]`, `inert`, a closed
