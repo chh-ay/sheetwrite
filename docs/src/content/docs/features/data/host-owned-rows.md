@@ -85,7 +85,7 @@ function applyProjection(projection: RowBridgeProjection<string>) {
 
 In a framework adapter, the `Sheetwrite` component makes the same bridge from `getRowId` and `createRowId`. Pass the same callback:
 
-```tsx prelude="react" partial="requires surrounding component state" title="React adapter"
+```tsx compile title="React adapter"
 import { Sheetwrite, type RowBridgeProjection, type SimpleColumn } from "@sheetwrite/react";
 
 type InvoiceRow = {
