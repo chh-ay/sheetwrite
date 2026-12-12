@@ -198,6 +198,43 @@ fn trim_spare<T>(items: &mut Vec<T>) {
     }
 }
 
+/// The row and the column interval list of each sheet.
+fn interval_lists(sheets: &mut [RangeSheetIndex]) -> impl Iterator<Item = &mut Vec<RangeInterval>> {
+    sheets
+        .iter_mut()
+        .flat_map(|sheet| [&mut sheet.row_intervals, &mut sheet.col_intervals])
+}
+
+/// Applies a run's edge changes to `band` in place; the removals of a run
+/// sort before its additions.
+fn apply_edge_changes(band: &mut ExactBand, run: &[EdgeChange]) {
+    for &EdgeChange {
+        source: cell,
+        reader,
+        added,
+    } in run
+    {
+        if added {
+            band.add_edge(cell.row, reader);
+        } else {
+            band.remove_edge(cell.row, reader);
+        }
+    }
+}
+
+/// Each exact source cell of `column`, on sheet `sheet`, with its readers.
+fn exact_column_sources(
+    sheet: u32,
+    column: &ExactColumn,
+) -> impl Iterator<Item = (AbsCellKey, &[FormulaId])> + '_ {
+    let column_index = column.column;
+    column.bands.iter().flat_map(move |band| {
+        band.edges().map(move |(row, readers)| {
+            (AbsCellKey::new(sheet as usize, row, column_index), readers)
+        })
+    })
+}
+
 /// Removes every `reader` in `readers[start..end]` and returns how many.
 fn remove_reader(readers: &mut Vec<FormulaId>, start: u32, end: u32, reader: FormulaId) -> u32 {
     let (from, to) = (start as usize, end as usize);
@@ -344,13 +381,7 @@ impl DepIndex {
         self.exact[first..]
             .iter()
             .take_while(move |column| column.sheet == sheet)
-            .flat_map(move |column| {
-                column.bands.iter().flat_map(move |band| {
-                    band.edges().map(move |(row, readers)| {
-                        (AbsCellKey::new(sheet as usize, row, column.column), readers)
-                    })
-                })
-            })
+            .flat_map(move |column| exact_column_sources(sheet, column))
     }
 
     fn group_readers(&self, group: usize) -> &[FormulaId] {
@@ -521,99 +552,92 @@ impl DepIndex {
                 right.source.row.div_euclid(FORMULA_INDEX_PAGE_ROWS),
             )
         }) {
-            let first = run[0].source;
-            let band = first.row.div_euclid(FORMULA_INDEX_PAGE_ROWS);
-            let column = match self
-                .exact
-                .binary_search_by_key(&(first.sheet, first.column), |column| {
-                    (column.sheet, column.column)
-                }) {
-                Ok(column) => column,
-                Err(column) => {
-                    self.exact.insert(
-                        column,
-                        ExactColumn {
-                            sheet: first.sheet,
-                            column: first.column,
-                            bands: Vec::new(),
-                        },
-                    );
-                    column
-                }
-            };
-            let bands = &mut self.exact[column].bands;
-            let search = bands.binary_search_by_key(&band, |stored| stored.band);
-            if let (Ok(position), true) = (search, run.len() <= IN_PLACE_EDGES) {
-                let stored = &mut bands[position];
-                self.exact_sources -= stored.sources.len();
+            self.patch_exact_band(run, &mut edges);
+        }
+    }
 
-                // The removals of a run sort before its additions.
-                for &EdgeChange {
-                    source: cell,
-                    reader,
-                    added,
-                } in run
-                {
-                    if added {
-                        stored.add_edge(cell.row, reader);
-                    } else {
-                        stored.remove_edge(cell.row, reader);
-                    }
-                }
-                self.exact_sources += stored.sources.len();
-                if stored.readers.is_empty() {
-                    bands.remove(position);
-                }
-                if bands.is_empty() {
-                    self.exact.remove(column);
-                }
-                continue;
+    /// Rewrites the band of one run of `changes`, all in one sheet column and
+    /// band, through `edges`, the caller's scratch buffer.
+    fn patch_exact_band(&mut self, run: &[EdgeChange], edges: &mut Vec<(u32, FormulaId)>) {
+        let first = run[0].source;
+        let band = first.row.div_euclid(FORMULA_INDEX_PAGE_ROWS);
+        let column = match self
+            .exact
+            .binary_search_by_key(&(first.sheet, first.column), |column| {
+                (column.sheet, column.column)
+            }) {
+            Ok(column) => column,
+            Err(column) => {
+                self.exact.insert(
+                    column,
+                    ExactColumn {
+                        sheet: first.sheet,
+                        column: first.column,
+                        bands: Vec::new(),
+                    },
+                );
+                column
             }
-
-            // The run is sorted by row, then removals before additions, then
-            // reader: search in that order.
-            let removed = |row: u32, reader: FormulaId| {
-                run.binary_search_by(|change| {
-                    (change.source.row, change.added, change.reader).cmp(&(row, false, reader))
-                })
-                .is_ok()
-            };
-            edges.clear();
-            if let Ok(position) = search {
-                for (row, readers) in bands[position].edges() {
-                    edges.extend(
-                        readers
-                            .iter()
-                            .filter(|&&reader| !removed(row, reader))
-                            .map(|&reader| (row, reader)),
-                    );
-                }
-                self.exact_sources -= bands[position].sources.len();
-            }
-            edges.extend(
-                run.iter()
-                    .filter(|change| change.added)
-                    .map(|change| (change.source.row, change.reader)),
-            );
-            edges.sort_unstable();
-
-            match (search, edges.is_empty()) {
-                (Ok(position), true) => {
-                    bands.remove(position);
-                }
-                (Ok(position), false) => bands[position] = ExactBand::from_edges(band, &edges),
-                (Err(_), true) => {}
-                (Err(position), false) => {
-                    bands.insert(position, ExactBand::from_edges(band, &edges));
-                }
-            }
-            let (Ok(position) | Err(position)) = search;
-            if let Some(stored) = bands.get(position).filter(|stored| stored.band == band) {
-                self.exact_sources += stored.sources.len();
+        };
+        let bands = &mut self.exact[column].bands;
+        let search = bands.binary_search_by_key(&band, |stored| stored.band);
+        if let (Ok(position), true) = (search, run.len() <= IN_PLACE_EDGES) {
+            let stored = &mut bands[position];
+            self.exact_sources -= stored.sources.len();
+            apply_edge_changes(stored, run);
+            self.exact_sources += stored.sources.len();
+            if stored.readers.is_empty() {
+                bands.remove(position);
             }
             if bands.is_empty() {
                 self.exact.remove(column);
             }
+            return;
+        }
+
+        // The run is sorted by row, then removals before additions, then
+        // reader: search in that order.
+        let removed = |row: u32, reader: FormulaId| {
+            run.binary_search_by(|change| {
+                (change.source.row, change.added, change.reader).cmp(&(row, false, reader))
+            })
+            .is_ok()
+        };
+        edges.clear();
+        if let Ok(position) = search {
+            for (row, readers) in bands[position].edges() {
+                edges.extend(
+                    readers
+                        .iter()
+                        .filter(|&&reader| !removed(row, reader))
+                        .map(|&reader| (row, reader)),
+                );
+            }
+            self.exact_sources -= bands[position].sources.len();
+        }
+        edges.extend(
+            run.iter()
+                .filter(|change| change.added)
+                .map(|change| (change.source.row, change.reader)),
+        );
+        edges.sort_unstable();
+
+        match (search, edges.is_empty()) {
+            (Ok(position), true) => {
+                bands.remove(position);
+            }
+            (Ok(position), false) => bands[position] = ExactBand::from_edges(band, edges),
+            (Err(_), true) => {}
+            (Err(position), false) => {
+                bands.insert(position, ExactBand::from_edges(band, edges));
+            }
+        }
+        let (Ok(position) | Err(position)) = search;
+        if let Some(stored) = bands.get(position).filter(|stored| stored.band == band) {
+            self.exact_sources += stored.sources.len();
+        }
+        if bands.is_empty() {
+            self.exact.remove(column);
         }
     }
 
@@ -745,16 +769,14 @@ impl DepIndex {
     /// Moves each interval to its group's new id, dropping those of removed
     /// groups. Remapping is monotonic, so retained intervals stay sorted.
     fn renumber_intervals(&mut self, remap: &[Option<usize>]) {
-        for sheet in &mut self.range_sheets {
-            for intervals in [&mut sheet.row_intervals, &mut sheet.col_intervals] {
-                intervals.retain_mut(|interval| match remap[interval.group] {
-                    Some(group) => {
-                        interval.group = group;
-                        true
-                    }
-                    None => false,
-                });
-            }
+        for intervals in interval_lists(&mut self.range_sheets) {
+            intervals.retain_mut(|interval| match remap[interval.group] {
+                Some(group) => {
+                    interval.group = group;
+                    true
+                }
+                None => false,
+            });
         }
     }
 
@@ -816,18 +838,12 @@ impl DepIndex {
         // Group ids are positions: drop this group's intervals and renumber
         // the later ones, which keeps every interval list sorted.
         self.range_groups.remove(group);
-        for sheet in &mut self.range_sheets {
-            for intervals in [&mut sheet.row_intervals, &mut sheet.col_intervals] {
-                intervals.retain_mut(|interval| {
-                    if interval.group == group {
-                        return false;
-                    }
-                    if interval.group > group {
-                        interval.group -= 1;
-                    }
-                    true
-                });
-            }
+        for intervals in interval_lists(&mut self.range_sheets) {
+            intervals.retain_mut(|interval| {
+                let kept = interval.group != group;
+                interval.group -= usize::from(interval.group > group);
+                kept
+            });
         }
         true
     }
@@ -865,15 +881,11 @@ impl DepIndex {
             later.end += 1;
         }
 
-        for sheet in &mut self.range_sheets {
-            for intervals in [&mut sheet.row_intervals, &mut sheet.col_intervals] {
-                for interval in intervals
-                    .iter_mut()
-                    .filter(|interval| interval.group >= group)
-                {
-                    interval.group += 1;
-                }
-            }
+        let later = interval_lists(&mut self.range_sheets)
+            .flat_map(|intervals| intervals.iter_mut())
+            .filter(|interval| interval.group >= group);
+        for interval in later {
+            interval.group += 1;
         }
         if let Some(sheet) = self.range_sheets.get_mut(range.sheet as usize) {
             reserve_one(&mut sheet.row_intervals);
@@ -1316,11 +1328,12 @@ fn seed_depth_errors(
         // the formulas it reads, which is the order the pass evaluates.
         for node in 0..walk.formulas.len() {
             let id = walk.formulas[node].1;
-            if let Err(error) = walk.depth(node) {
-                found_cycle |= error == FormulaError::Cycle;
-                if !preserve_results || !results.has(id) {
-                    results.seeded.push((id, error));
-                }
+            let Err(error) = walk.depth(node) else {
+                continue;
+            };
+            found_cycle |= error == FormulaError::Cycle;
+            if !preserve_results || !results.has(id) {
+                results.seeded.push((id, error));
             }
         }
         results.order = std::mem::take(&mut walk.order);
@@ -1439,21 +1452,7 @@ impl<'a> EdgeCursor<'a> {
         formulas: &WalkFormulas,
     ) -> Option<DependencyNode> {
         let Some(range) = self.range else {
-            // Only walked formulas can extend a path; other direct reads are
-            // values.
-            while let Some(&cell) = self.cells.get(self.next) {
-                self.next += 1;
-                if let Some(node) = formulas.node(cell) {
-                    return Some(DependencyNode::Formula(node));
-                }
-            }
-            while let Some(&range) = self.ranges.get(self.next - self.cells.len()) {
-                self.next += 1;
-                if let Ok(group) = index.find_range_group(range) {
-                    return Some(DependencyNode::Range(group));
-                }
-            }
-            return None;
+            return self.next_direct_read(index, formulas);
         };
 
         // Members are contiguous per column, so rows outside the range and the
@@ -1465,9 +1464,9 @@ impl<'a> EdgeCursor<'a> {
                 return None;
             }
             if key.row < range.row_start {
-                self.next += members[self.next..].partition_point(|&(cell, _)| {
-                    column_major(cell) < (key.sheet, key.column, range.row_start)
-                });
+                let range_start = (key.sheet, key.column, range.row_start);
+                self.next += members[self.next..]
+                    .partition_point(|&(cell, _)| column_major(cell) < range_start);
             } else if key.row > range.row_end {
                 let key_column = (key.sheet, key.column);
                 self.next += members[self.next..]
@@ -1476,6 +1475,28 @@ impl<'a> EdgeCursor<'a> {
                 let node = self.next;
                 self.next += 1;
                 return Some(DependencyNode::Formula(node));
+            }
+        }
+        None
+    }
+
+    /// The next direct read of a formula that leads on in the walked graph.
+    /// Only walked formulas can extend a path; other direct reads are values.
+    fn next_direct_read(
+        &mut self,
+        index: &DepIndex,
+        formulas: &WalkFormulas,
+    ) -> Option<DependencyNode> {
+        while let Some(&cell) = self.cells.get(self.next) {
+            self.next += 1;
+            if let Some(node) = formulas.node(cell) {
+                return Some(DependencyNode::Formula(node));
+            }
+        }
+        while let Some(&range) = self.ranges.get(self.next - self.cells.len()) {
+            self.next += 1;
+            if let Ok(group) = index.find_range_group(range) {
+                return Some(DependencyNode::Range(group));
             }
         }
         None
@@ -1600,6 +1621,25 @@ impl<'a> DependencyDepthWalk<'a> {
         }
     }
 
+    /// Takes `dependency` of the top frame: a finished one adds its depth,
+    /// one still on the stack is a cycle, and any other is walked next.
+    #[inline]
+    fn visit(&mut self, dependency: DependencyNode) {
+        match self.state(dependency) {
+            Some(NodeDepth::Done(result)) => {
+                if let Some(frame) = self.stack.last_mut() {
+                    frame.include(result);
+                }
+            }
+            Some(NodeDepth::Visiting) => {
+                if let Some(frame) = self.stack.last_mut() {
+                    frame.deepest = Err(FormulaError::Cycle);
+                }
+            }
+            Some(NodeDepth::Pending) | None => self.enter(dependency),
+        }
+    }
+
     /// Depth of formula `node` counted in formulas, or the first error a
     /// dependency reports: `Cycle` when a path returns to a node still on the
     /// stack, `Num` past [`FORMULA_RECURSION_LIMIT`]. A path is not cut at the
@@ -1621,19 +1661,7 @@ impl<'a> DependencyDepthWalk<'a> {
                 None
             };
             if let Some(dependency) = pending {
-                match self.state(dependency) {
-                    Some(NodeDepth::Done(result)) => {
-                        if let Some(frame) = self.stack.last_mut() {
-                            frame.include(result);
-                        }
-                    }
-                    Some(NodeDepth::Visiting) => {
-                        if let Some(frame) = self.stack.last_mut() {
-                            frame.deepest = Err(FormulaError::Cycle);
-                        }
-                    }
-                    Some(NodeDepth::Pending) | None => self.enter(dependency),
-                }
+                self.visit(dependency);
                 continue;
             }
 
@@ -1807,19 +1835,18 @@ mod tests {
         let index = build_dep_index(&store.sheets, &store.formula_slots);
 
         let (mut matches, mut scratch) = (Vec::new(), Vec::new());
-        for row in 0..40 {
-            for column in 0..9 {
-                let cell = AbsCellKey::new(sheet, row, column);
-                index.collect_matching_range_groups(cell, &mut matches, &mut scratch);
-                let mut expected: Vec<usize> = (0..index.range_groups.len())
-                    .filter(|&group| index.range_groups[group].range.contains(cell))
-                    .collect();
-                expected.sort_unstable_by_key(|&group| {
-                    let range = index.range_groups[group].range;
-                    Reverse(((range.col_start, range.col_end), group))
-                });
-                assert_eq!(matches, expected, "cell {row}:{column}");
-            }
+        let cells = (0..40).flat_map(|row| (0..9).map(move |column| (row, column)));
+        for (row, column) in cells {
+            let cell = AbsCellKey::new(sheet, row, column);
+            index.collect_matching_range_groups(cell, &mut matches, &mut scratch);
+            let mut expected: Vec<usize> = (0..index.range_groups.len())
+                .filter(|&group| index.range_groups[group].range.contains(cell))
+                .collect();
+            expected.sort_unstable_by_key(|&group| {
+                let range = index.range_groups[group].range;
+                Reverse(((range.col_start, range.col_end), group))
+            });
+            assert_eq!(matches, expected, "cell {row}:{column}");
         }
     }
 
@@ -1903,13 +1930,7 @@ mod tests {
         for range_reads in [false, true] {
             let mut store = CellStore::new();
             let sheet = store.add_sheet(3, MOVING_READERS);
-            let source = |row: usize| {
-                if range_reads {
-                    format!("=SUM(A{row}:A{row})")
-                } else {
-                    format!("=A{row}")
-                }
-            };
+            let source = |row: usize| read_of_row(range_reads, row);
             for row in 0..TARGETS {
                 store.set_formula(sheet, row, 1, &source(row + 1), 0);
             }
@@ -1919,10 +1940,7 @@ mod tests {
             store.recompute(sheet);
 
             for target in 1..TARGETS {
-                let formula = source(target + 1);
-                for row in 0..MOVING_READERS {
-                    store.set_formula(sheet, row, 2, &formula, 0);
-                }
+                set_readers(&mut store, sheet, MOVING_READERS, &source(target + 1));
                 store.recompute(sheet);
             }
             let (_, edges) = store.graph.index().expect("built index").memory_stats();
@@ -1946,67 +1964,83 @@ mod tests {
             .stack_size(NATIVE_STACK_BYTES)
             .spawn(|| {
                 for reads_range in [false, true] {
-                    let mut store = CellStore::new();
-                    let sheet = store.add_sheet(1, CHAIN_ROWS);
-                    let mut affected = FormulaWork::default();
-                    store.set_formula(sheet, 0, 0, "=1", 0);
-                    for row in 0..CHAIN_ROWS {
-                        if row > 0 {
-                            let source = if reads_range {
-                                format!("=SUM(A{row}:A{row})")
-                            } else {
-                                format!("=A{row}")
-                            };
-                            store.set_formula(sheet, row, 0, &source, 0);
-                        }
-                        affected.select(&store.sheets, AbsCellKey::new(sheet, row as u32, 0));
-                    }
-
-                    let index = build_dep_index(&store.sheets, &store.formula_slots);
-                    let mut memo = FormulaResults::default();
-                    seed_dependency_depth_errors(
-                        &store.sheets,
-                        &store.formula_slots,
-                        &affected,
-                        &index,
-                        &mut memo,
-                    );
-                    assert_eq!(memo.seeded.len(), CHAIN_ROWS - FORMULA_RECURSION_LIMIT);
-                    for row in 0..CHAIN_ROWS {
-                        let key = AbsCellKey::new(sheet, row as u32, 0);
-                        if row < FORMULA_RECURSION_LIMIT {
-                            assert!(memo
-                                .seeded_result(store.formula_id(key).expect("formula"))
-                                .is_none());
-                        } else {
-                            assert!(matches!(
-                                memo.seeded_result(store.formula_id(key).expect("formula"))
-                                    .as_ref(),
-                                Some(Value::Error(FormulaError::Num))
-                            ));
-                        }
-                    }
-
-                    store.set_formula(sheet, 0, 0, &format!("=A{CHAIN_ROWS}"), 0);
-                    let index = build_dep_index(&store.sheets, &store.formula_slots);
-                    memo.clear();
-                    seed_dependency_depth_errors(
-                        &store.sheets,
-                        &store.formula_slots,
-                        &affected,
-                        &index,
-                        &mut memo,
-                    );
-                    assert_eq!(memo.seeded.len(), CHAIN_ROWS);
-                    assert!(affected.keys(&store.formula_slots).all(|key| matches!(
-                        memo.seeded_result(store.formula_id(key).expect("formula"))
-                            .as_ref(),
-                        Some(Value::Error(FormulaError::Cycle))
-                    )));
+                    check_long_chain::<CHAIN_ROWS>(reads_range);
                 }
             })
             .expect("create bounded-stack dependency test thread")
             .join()
             .expect("bounded-stack dependency walk must finish");
+    }
+
+    /// Sets `formula` in the first `rows` rows of column C.
+    fn set_readers(store: &mut CellStore, sheet: usize, rows: usize, formula: &str) {
+        for row in 0..rows {
+            store.set_formula(sheet, row, 2, formula, 0);
+        }
+    }
+
+    /// The formula that reads row `row` of column A: a one-cell range or a
+    /// direct reference.
+    fn read_of_row(range_read: bool, row: usize) -> String {
+        if range_read {
+            format!("=SUM(A{row}:A{row})")
+        } else {
+            format!("=A{row}")
+        }
+    }
+
+    /// A chain of `ROWS` formulas, each reading the one above, past the
+    /// recursion limit, and then closed into a cycle.
+    fn check_long_chain<const ROWS: usize>(reads_range: bool) {
+        let mut store = CellStore::new();
+        let sheet = store.add_sheet(1, ROWS);
+        let mut affected = FormulaWork::default();
+        store.set_formula(sheet, 0, 0, "=1", 0);
+        for row in 0..ROWS {
+            if row > 0 {
+                store.set_formula(sheet, row, 0, &read_of_row(reads_range, row), 0);
+            }
+            affected.select(&store.sheets, AbsCellKey::new(sheet, row as u32, 0));
+        }
+
+        let index = build_dep_index(&store.sheets, &store.formula_slots);
+        let mut memo = FormulaResults::default();
+        seed_dependency_depth_errors(
+            &store.sheets,
+            &store.formula_slots,
+            &affected,
+            &index,
+            &mut memo,
+        );
+        assert_eq!(memo.seeded.len(), ROWS - FORMULA_RECURSION_LIMIT);
+        for row in 0..ROWS {
+            let key = AbsCellKey::new(sheet, row as u32, 0);
+            let seeded = memo.seeded_result(store.formula_id(key).expect("formula"));
+            if row < FORMULA_RECURSION_LIMIT {
+                assert!(seeded.is_none());
+            } else {
+                assert!(matches!(
+                    seeded.as_ref(),
+                    Some(Value::Error(FormulaError::Num))
+                ));
+            }
+        }
+
+        store.set_formula(sheet, 0, 0, &format!("=A{ROWS}"), 0);
+        let index = build_dep_index(&store.sheets, &store.formula_slots);
+        memo.clear();
+        seed_dependency_depth_errors(
+            &store.sheets,
+            &store.formula_slots,
+            &affected,
+            &index,
+            &mut memo,
+        );
+        assert_eq!(memo.seeded.len(), ROWS);
+        assert!(affected.keys(&store.formula_slots).all(|key| matches!(
+            memo.seeded_result(store.formula_id(key).expect("formula"))
+                .as_ref(),
+            Some(Value::Error(FormulaError::Cycle))
+        )));
     }
 }
