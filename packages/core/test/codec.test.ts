@@ -1,7 +1,8 @@
 import { expect, it } from "bun:test";
 
-import { validateBuiltWorkbookSnapshot } from "../src/codec.js";
+import { claimStoreBuiltSnapshot, validateBuiltWorkbookSnapshot } from "../src/codec.js";
 import {
+  markStoreBuiltSnapshot,
   type SnapshotValidationOptions,
   validateWorkbookSnapshot,
 } from "../src/document-protocol.js";
@@ -90,6 +91,16 @@ it.each(SNAPSHOTS)(
     }
   },
 );
+
+it("lets one backend claim a snapshot core built from a store, once, and no copy of it", () => {
+  const built = book(valid);
+  markStoreBuiltSnapshot(built);
+
+  expect(claimStoreBuiltSnapshot({ ...built })).toBe(false);
+  expect(claimStoreBuiltSnapshot(book(valid))).toBe(false);
+  expect(claimStoreBuiltSnapshot(built)).toBe(true);
+  expect(claimStoreBuiltSnapshot(built)).toBe(false);
+});
 
 it("refuses a cell field behind a getter in the exact check", () => {
   const cell = { rowOffset: 0, colOffset: 0 };
