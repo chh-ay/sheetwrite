@@ -4462,6 +4462,7 @@ interface SheetwriteErrorOptions
 class SheetwriteStore
   class SheetwriteStore implements Store {
     constructor(workbook: Workbook, data?: ColumnarData, options?: SheetwriteStoreOptions);
+    [Symbol.dispose]: () => void;
     acknowledgeOperations: (operations: readonly DocumentOp[], storageRevision?: bigint) => void;
     aggregate: (sheet: SheetId, col: number, op: AggregateOp) => number;
     applyTransaction: (tx: Transaction, reasonOrOptions?: CommitReason | TransactionApplicationOptions) => ApplyTransactionResult;
