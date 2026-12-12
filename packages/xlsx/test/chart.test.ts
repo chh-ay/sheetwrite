@@ -436,6 +436,69 @@ describe("native XLSX charts", () => {
     expect(read("line")?.deletedLegendEntries).toEqual([0]);
   });
 
+  // Excel 16.0.20625 saves each radar type as `c:radarChart`: Radar and Radar with Markers
+  // with `c:radarStyle val="marker"` and each series's marker, none or its automatic circle,
+  // Filled Radar with `filled` and no markers. A radar series has no `c:smooth`, the chart no
+  // data table, and its value axis stays at the left with Categories in reverse order.
+  it("round trips Radar, Radar with Markers and Filled Radar as Excel saves them", async () => {
+    const snapshot = authored();
+    const radar = (id: string, fields: Partial<ChartDefinition>): ChartDefinition => ({
+      id,
+      kind: "radar",
+      legend: "top",
+      anchor: { row: 0, col: 4, offsetX: 0, offsetY: 0, width: 640, height: 384 },
+      series: [
+        {
+          nameRange: range("data", 0, 0),
+          values: range("data", 1, 1, 2, 1),
+          categories: range("data", 1, 0, 2, 0),
+        },
+        { name: "Other", values: range("data", 1, 2, 2, 2) },
+      ],
+      ...fields,
+    });
+    const markers = radar("markers", {});
+    markers.series = markers.series.map((series) => ({ ...series, marker: {} }));
+    const [data] = snapshot.sheets;
+    if (!data) throw new Error("authored workbook has no sheet");
+    data.charts = [
+      radar("plain", { axes: { x: { reverse: true } }, dataTable: { legendKeys: true } }),
+      markers,
+      radar("filled", { radarFilled: true }),
+    ];
+
+    const bytes = await toXlsxWorkbook(snapshot);
+    expect(packageProblems(bytes)).toEqual([]);
+    const [plain_xml, markers_xml, filled_xml] = [1, 2, 3].map((index) =>
+      partText(bytes, `xl/charts/sheetwrite-chart1-${index}.xml`),
+    );
+    const series = (xml = "") => xml.split("<c:ser>").slice(1);
+    expect(plain_xml).toContain(
+      '<c:radarChart><c:radarStyle val="marker"/><c:varyColors val="0"/>',
+    );
+    for (const entry of series(plain_xml)) {
+      expect(entry).toContain('<c:marker><c:symbol val="none"/></c:marker>');
+    }
+    expect(plain_xml).not.toContain("<c:smooth");
+    expect(plain_xml).not.toContain("<c:dTable>");
+    expect(plain_xml).toMatch(/<c:valAx>.*?<c:axPos val="l"\/>/);
+    expect(markers_xml).toContain('<c:radarStyle val="marker"/>');
+    for (const entry of series(markers_xml)) {
+      expect(entry).toContain('<c:marker><c:symbol val="circle"/><c:size val="5"/>');
+    }
+    expect(filled_xml).toContain('<c:radarChart><c:radarStyle val="filled"/>');
+    expect(filled_xml).not.toContain("<c:marker>");
+
+    const [plain, read_markers, filled] =
+      sheetAt(await fromXlsxWorkbook(withoutSidecar(bytes))).charts ?? [];
+    expect(plain?.kind).toBe("radar");
+    expect(plain).not.toHaveProperty("radarFilled");
+    expect(plain?.axes?.x?.reverse).toBe(true);
+    expect(plain?.series.map((entry) => entry.marker?.symbol)).toEqual(["none", "none"]);
+    expect(read_markers?.series.map((entry) => entry.marker?.symbol)).toEqual(["circle", "circle"]);
+    expect(filled).toMatchObject({ kind: "radar", radarFilled: true });
+  });
+
   // Excel colors automatic series with the theme part's accents; a workbook without a kept
   // theme part gets one, so Excel draws its charts in the workbook's colors.
   it("imports the workbook theme's colors and writes them where no theme part is kept", async () => {

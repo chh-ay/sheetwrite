@@ -19,8 +19,12 @@ node scripts/ui-sweep/run.mjs pages --workers 8 --engines chromium
 node scripts/ui-sweep/report.mjs              # summary of the logs
 ```
 
-`run.mjs` starts `scripts/serve-docs.ts` on port 4790 (`SWEEP_PORT`), runs the
-phases and stops that server. Output goes to `test-results/ui-sweep/`
+`run.mjs` starts this checkout's `scripts/serve-docs.ts` on a free port, runs
+the phases against it and stops it. `SWEEP_PORT` asks for one port instead;
+when something already listens there, `run.mjs` stops and names what holds it,
+since the sweep would measure that server rather than this checkout's build.
+`--reuse-server <port>` measures a server already running on that port on
+purpose. Output goes to `test-results/ui-sweep/`
 (`SWEEP_OUT`): one JSONL record per capture (`pages.jsonl`, `states.jsonl`,
 `checks.jsonl`) and the images under `pages/` and `states/`. Run it on a
 machine that may take a long browser job: the full matrix is about 14,000
@@ -75,8 +79,9 @@ spills out of a control, contrast under 3:1 (`low-contrast`) or under 4.5:1 for
 small text, a large light surface in the dark theme, touch targets under
 44 px on a coarse pointer (a positioned `::before` or `::after` and the label around a check count as hit area; inline
 links and code are exempt), controls off the screen, covered by another
-element or overlapping one. It also reports what a list or a control does
-when it runs out of room:
+element or overlapping one. A control under an open popup, menu or dialog (a
+collapsed ribbon group's popup included) is covered by design and not reported.
+It also reports what a list or a control does when it runs out of room:
 
 - `shorter-than-content`: a row or control shorter than the text and
   children it holds. A list that squeezes its rows instead of scrolling

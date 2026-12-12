@@ -107,6 +107,12 @@ describe("Chart Design", () => {
       { style: 209, legend: "bottom", chartArea: { fill: "#595959", line: { color: "none" } } },
     ],
     [
+      "Layout 2 of a radar chart has value labels and the legend at the top",
+      applyQuickLayout(chart("radar"), 2),
+      { title: "Chart Title", legend: "top", dataLabels: { value: true, position: "outsideEnd" } },
+    ],
+    ["Style 1 of a radar chart", applyChartStyle(chart("radar"), 1), { style: 317, legend: "top" }],
+    [
       "Change Colors back to Colorful Palette 1",
       applyChartColors(chart("bar", { colors: "colorful3" }), undefined),
       {},

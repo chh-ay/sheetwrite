@@ -268,6 +268,8 @@ test("no ribbon label overlaps another or leaves its button, full and compact, 1
       for (const width of [1_920, 1_440, 1_280]) {
         await page.setViewportSize({ width, height: 900 });
         await nextFrames(page);
+        // The window's foot is not a label's edge: measure the ribbon in view.
+        await page.locator(".sheetwrite-ribbon").scrollIntoViewIfNeeded();
         for (const problem of await label_problems_on_every_tab(page)) {
           problems.add(`${showcase}, ${compact ? "compact" : "full"} at ${width} px, ${problem}`);
         }

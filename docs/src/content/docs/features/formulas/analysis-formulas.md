@@ -288,13 +288,18 @@ and errors and read by row or by column.
 Database functions take a table with a header row, a field, and a criteria table
 with the same headers. Criteria columns use AND, and criteria rows use OR.
 
+The example sheet has no header row, so these examples use a small table of the
+first three orders in `K1:L4` (`Region`, `Units` above North 4, South 10, North 6)
+and the criteria `Region` above `North` in `N1:N2`.
+
 | Formula | Result |
 | --- | --- |
-| `=DSUM({"Region","Units";"North",4;"South",10;"North",6}, "Units", {"Region";"North"})` | 10 |
-| `=DAVERAGE({"Region","Units";"North",4;"South",10;"North",6}, "Units", {"Region";"North"})` | 5 |
+| `=DSUM(K1:L4, "Units", N1:N2)` | 10 |
+| `=DAVERAGE(K1:L4, "Units", N1:N2)` | 5 |
 
-In a workbook, the table and the criteria are usually ranges, such as
-`=DSUM(A1:E200, "Revenue", H1:H2)`.
+The table must be a reference, as in Excel: a formula that gives it an array
+constant, an operator such as `K1:L4+0`, or a function such as `VSTACK` or
+`SEQUENCE` is refused when it is entered.
 
 ## Matrices
 

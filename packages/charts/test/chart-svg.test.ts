@@ -1,6 +1,6 @@
 import { describe, expect, it } from "bun:test";
 
-import type { ChartKind, ChartView } from "@sheetwrite/core";
+import type { ChartDefinition, ChartKind, ChartView } from "@sheetwrite/core";
 
 import { renderChartSvg } from "../src/svg.js";
 import { thinToPixels } from "../src/thin.js";
@@ -1155,6 +1155,110 @@ describe("combo charts", () => {
     for (const bar of bars) {
       expect(number_attribute(bar, "y") + number_attribute(bar, "height")).toBeCloseTo(zero);
     }
+  });
+});
+
+// Excel 16.0.20625's Radar, Radar with Markers and Filled Radar, from its pictures.
+describe("radar charts", () => {
+  const CATEGORIES = ["Speed", "Power", "Range", "Cost", "Comfort", "Safety"];
+  const NORTH = seriesView("North", [4, 6, 5, 8, 3, 7], { categories: CATEGORIES });
+  const SOUTH = seriesView("South", [3, 5, 7, 6, 4, 5], { categories: CATEGORIES });
+  // Insert › Chart's radar: a title, the legend at the top, 480×288 pt.
+  const INSERTED = { width: 640, height: 384 };
+  const radar = (fields: Partial<ChartDefinition> = {}, size = INSERTED) =>
+    renderChartSvg(
+      chartView("radar", [NORTH, SOUTH], { title: "Chart Title", legend: "top", ...fields }),
+      size,
+    );
+  const label = (svg: Element, text: string) =>
+    [...svg.querySelectorAll(".sheetwrite-chart-category-axis text")].find(
+      (node) => node.textContent === text,
+    );
+  const rings = (svg: Element) =>
+    (svg.querySelector(".sheetwrite-chart-radar-grid path")?.getAttribute("d") ?? "").split("Z")
+      .length - 1;
+
+  it("draws a polygon per tick, the categories clockwise from the top and the axis to the data", () => {
+    const svg = radar();
+    // The axis ends at the data's maximum of 8, without the headroom of other kinds.
+    expect(texts(svg, ".sheetwrite-chart-value-axis text")).toEqual([
+      "0",
+      "1",
+      "2",
+      "3",
+      "4",
+      "5",
+      "6",
+      "7",
+      "8",
+    ]);
+    expect(rings(svg)).toBe(8);
+    const [speed, power, safety] = ["Speed", "Power", "Safety"].map((name) => label(svg, name));
+    const center = number_attribute(speed, "x");
+    expect(number_attribute(power, "x")).toBeGreaterThan(center);
+    expect(number_attribute(safety, "x")).toBeLessThan(center);
+    expect(number_attribute(speed, "y")).toBeLessThan(number_attribute(power, "y"));
+    // Each series is a closed line through its six points; a plain radar draws no markers.
+    const line = path_points(svg.querySelector(".sheetwrite-chart-series path")?.getAttribute("d"));
+    expect(line).toHaveLength(7);
+    expect(line[6]).toEqual(line[0] as [number, number]);
+    expect(svg.querySelectorAll(".sheetwrite-chart-marker")).toHaveLength(0);
+    // Its legend keys are lines.
+    const keys = [...svg.querySelectorAll(".sheetwrite-chart-legend-key")];
+    expect(keys.map((key) => key.tagName.toLowerCase())).toEqual(["path", "path"]);
+  });
+
+  it("fills a Filled Radar's shapes in order, keyed by squares, under the value labels", () => {
+    const svg = radar({ radarFilled: true });
+    const shapes = [...svg.querySelectorAll(".sheetwrite-chart-area")];
+    expect(shapes).toHaveLength(2);
+    const keys = [...svg.querySelectorAll(".sheetwrite-chart-legend-key")];
+    expect(keys.map((key) => key.tagName.toLowerCase())).toEqual(["rect", "rect"]);
+    const axis = svg.querySelector(".sheetwrite-chart-value-axis");
+    // DOCUMENT_POSITION_FOLLOWING: the labels come after, so over, the last shape.
+    expect((shapes[1]?.compareDocumentPosition(axis as Node) ?? 0) & 4).toBe(4);
+  });
+
+  // Excel 16.0.20625's major unit for a maximum of 8 on Insert › Chart's
+  // radar at these sizes in points: by 5 on the smallest, by 2 on a radius
+  // up to about 110 px, else by 1, never by 0.5.
+  it.each([
+    [240, 144, ["0", "5", "10"]],
+    [420, 252, ["0", "2", "4", "6", "8"]],
+    [480, 288, ["0", "1", "2", "3", "4", "5", "6", "7", "8"]],
+    [960, 576, ["0", "1", "2", "3", "4", "5", "6", "7", "8"]],
+  ] as const)("steps a radar of %i×%i pt as Excel does", (width, height, expected) => {
+    const svg = radar({}, { width: (width * 4) / 3, height: (height * 4) / 3 });
+    expect(texts(svg, ".sheetwrite-chart-value-axis text")).toEqual([...expected]);
+  });
+
+  it("follows the axes' formats as Excel draws them on a radar", () => {
+    // Categories in reverse order run anticlockwise.
+    const reversed = radar({ axes: { x: { reverse: true } } });
+    expect(number_attribute(label(reversed, "Power"), "x")).toBeLessThan(
+      number_attribute(label(reversed, "Speed"), "x"),
+    );
+    // A major unit of 3 takes the axis to 9, the first multiple past the data.
+    expect(
+      texts(radar({ axes: { y: { majorUnit: 3 } } }), ".sheetwrite-chart-value-axis text"),
+    ).toEqual(["0", "3", "6", "9"]);
+    // A deleted value axis, or its labels at None, keeps the polygons.
+    for (const y of [{ hidden: true }, { labelPosition: "none" as const }]) {
+      const svg = radar({ axes: { y } });
+      expect(svg.querySelectorAll(".sheetwrite-chart-value-axis")).toHaveLength(0);
+      expect(rings(svg)).toBe(8);
+    }
+    // A deleted category axis keeps the web without its labels.
+    const unlabelled = radar({ axes: { x: { hidden: true } } });
+    expect(unlabelled.querySelectorAll(".sheetwrite-chart-category-axis")).toHaveLength(0);
+    expect(rings(unlabelled)).toBe(8);
+    // Without major gridlines there are no polygons; minor ones draw between the ticks.
+    expect(rings(radar({ axes: { y: { majorGridlines: false } } }))).toBe(0);
+    expect(
+      radar({ axes: { y: { minorGridlines: true } } }).querySelector(
+        ".sheetwrite-chart-minor-gridlines",
+      ),
+    ).not.toBeNull();
   });
 });
 

@@ -1,5 +1,7 @@
 # Contributing
 
+[Architecture](docs/contributing/architecture.md) says what the engine, the store, the document controller and the grid each own, and how an edit and a frame travel through them.
+
 ## Prerequisites
 
 Use Bun 1.4.5, Rust 1.100.1 with `wasm32-unknown-unknown`, Node 26.14.0, and npm 12.2.3. Install the pinned Rust toolchain explicitly — rustup no longer auto-installs toolchain files for most commands — then install dependencies:

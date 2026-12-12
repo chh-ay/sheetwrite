@@ -1,4 +1,4 @@
-import type { Page } from "@playwright/test";
+import type { Locator, Page } from "@playwright/test";
 
 import type { Grid } from "../../packages/core/src/types.js";
 import { expect, nextFrames, test } from "./fixtures.js";
@@ -212,12 +212,28 @@ test("on a phone the scroll arrows and + cover the tabs scrolled under them", as
   await expect(previous).toHaveAttribute("aria-disabled", "false");
   await expect(next).toHaveAttribute("aria-disabled", "false");
   const covers = [previous, strip.locator(".sheetwrite-tab-end")];
+  await previous.scrollIntoViewIfNeeded();
   // What each one draws must not change when the tabs under it are hidden.
-  const with_tabs = await Promise.all(covers.map((cover) => cover.screenshot()));
+  // Only the whole pixels inside it are its own: a pixel its edge crosses
+  // also holds what lies beside it, which the page may raster differently.
+  const inside = async (cover: Locator) => {
+    const box = await cover.boundingBox();
+    if (box === null) throw new Error("A tab strip cover has no box");
+    const left = Math.ceil(box.x);
+    const top = Math.ceil(box.y);
+    const clip = {
+      x: left,
+      y: top,
+      width: Math.floor(box.x + box.width) - left,
+      height: Math.floor(box.y + box.height) - top,
+    };
+    return page.screenshot({ clip });
+  };
+  const with_tabs = await Promise.all(covers.map(inside));
   await strip.locator(".sheetwrite-tablist").evaluate((list) => {
     list.style.visibility = "hidden";
   });
-  const without_tabs = await Promise.all(covers.map((cover) => cover.screenshot()));
+  const without_tabs = await Promise.all(covers.map(inside));
   expect(with_tabs.map((shot, index) => without_tabs[index]?.equals(shot))).toEqual([true, true]);
 });
 

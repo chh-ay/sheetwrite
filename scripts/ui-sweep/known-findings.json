@@ -186,48 +186,6 @@
     "why": "Found on develop when the gate began; not triaged yet."
   },
   {
-    "where": "*",
-    "check": "control-taller-than-label",
-    "element": "button.sheetwrite-panel-kind[role=radio] \"Area\"",
-    "why": "The chart kind tiles break a long kind name over two lines."
-  },
-  {
-    "where": "*",
-    "check": "control-taller-than-label",
-    "element": "button.sheetwrite-panel-kind[role=radio] \"Bar\"",
-    "why": "The chart kind tiles break a long kind name over two lines."
-  },
-  {
-    "where": "*",
-    "check": "control-taller-than-label",
-    "element": "button.sheetwrite-panel-kind[role=radio] \"Column\"",
-    "why": "The chart kind tiles break a long kind name over two lines."
-  },
-  {
-    "where": "*",
-    "check": "control-taller-than-label",
-    "element": "button.sheetwrite-panel-kind[role=radio] \"Doughnut\"",
-    "why": "combo type names wrap in the chart type picker; fixed by ChartsParity"
-  },
-  {
-    "where": "*",
-    "check": "control-taller-than-label",
-    "element": "button.sheetwrite-panel-kind[role=radio] \"Line\"",
-    "why": "The chart kind tiles break a long kind name over two lines."
-  },
-  {
-    "where": "*",
-    "check": "control-taller-than-label",
-    "element": "button.sheetwrite-panel-kind[role=radio] \"Pie\"",
-    "why": "combo type names wrap in the chart type picker; fixed by ChartsParity"
-  },
-  {
-    "where": "*",
-    "check": "control-taller-than-label",
-    "element": "button.sheetwrite-panel-kind[role=radio] \"Scatter\"",
-    "why": "combo type names wrap in the chart type picker; fixed by ChartsParity"
-  },
-  {
     "where": "pivots/fields-items-sets",
     "check": "controls-overlap",
     "element": "button.sheetwrite-button.sheetwrite-ribbon-button \"Active Field\" / button.sheetwrite-button.sheetwrite-ribbon-button \"Change Data Source\"",
@@ -432,72 +390,6 @@
     "why": "A long label breaks over two lines at this width."
   },
   {
-    "where": "*",
-    "check": "label-wraps",
-    "element": "button.sheetwrite-panel-kind[role=radio] \"100% Stacked Area\"",
-    "why": "The chart kind tiles break a long kind name over two lines."
-  },
-  {
-    "where": "*",
-    "check": "label-wraps",
-    "element": "button.sheetwrite-panel-kind[role=radio] \"100% Stacked Bar\"",
-    "why": "The chart kind tiles break a long kind name over two lines."
-  },
-  {
-    "where": "*",
-    "check": "label-wraps",
-    "element": "button.sheetwrite-panel-kind[role=radio] \"100% Stacked Column\"",
-    "why": "The chart kind tiles break a long kind name over two lines."
-  },
-  {
-    "where": "*",
-    "check": "label-wraps",
-    "element": "button.sheetwrite-panel-kind[role=radio] \"100% Stacked Line\"",
-    "why": "The chart kind tiles break a long kind name over two lines."
-  },
-  {
-    "where": "*",
-    "check": "label-wraps",
-    "element": "button.sheetwrite-panel-kind[role=radio] \"Clustered Column - Line\"",
-    "why": "combo type names wrap in the chart type picker; fixed by ChartsParity"
-  },
-  {
-    "where": "*",
-    "check": "label-wraps",
-    "element": "button.sheetwrite-panel-kind[role=radio] \"Custom Combination\"",
-    "why": "combo type names wrap in the chart type picker; fixed by ChartsParity"
-  },
-  {
-    "where": "*",
-    "check": "label-wraps",
-    "element": "button.sheetwrite-panel-kind[role=radio] \"Stacked Area\"",
-    "why": "The chart kind tiles break a long kind name over two lines."
-  },
-  {
-    "where": "*",
-    "check": "label-wraps",
-    "element": "button.sheetwrite-panel-kind[role=radio] \"Stacked Area - Clustered Column\"",
-    "why": "combo type names wrap in the chart type picker; fixed by ChartsParity"
-  },
-  {
-    "where": "*",
-    "check": "label-wraps",
-    "element": "button.sheetwrite-panel-kind[role=radio] \"Stacked Bar\"",
-    "why": "The chart kind tiles break a long kind name over two lines."
-  },
-  {
-    "where": "*",
-    "check": "label-wraps",
-    "element": "button.sheetwrite-panel-kind[role=radio] \"Stacked Column\"",
-    "why": "The chart kind tiles break a long kind name over two lines."
-  },
-  {
-    "where": "*",
-    "check": "label-wraps",
-    "element": "button.sheetwrite-panel-kind[role=radio] \"Stacked Line\"",
-    "why": "The chart kind tiles break a long kind name over two lines."
-  },
-  {
     "where": "lists/format-cells-font",
     "check": "light-surface-in-dark",
     "element": "div.sheetwrite-dialog-preview.sheetwrite-format-cells-font-preview \"AaBbCcYyZz\"",
@@ -550,12 +442,6 @@
     "check": "misaligned-in-column",
     "element": "input.sheetwrite-input.sheetwrite-autofilter-search \"Search values of Region\" / label.sheetwrite-autofilter-field \"Select field:Region\"",
     "why": "The filter menu's Select field label starts 4 px right of the search field."
-  },
-  {
-    "where": "*",
-    "check": "off-centre-in-row",
-    "element": "button.sw-button.sw-showcase__try-button \"*",
-    "why": "A try-it step's number badge is off its button's centre. #1777 fixes it."
   },
   {
     "where": "/showcases/interoperability/",
