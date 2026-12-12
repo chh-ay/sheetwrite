@@ -192,7 +192,7 @@ function render_chart_panel(
     "aria-label": "Chart type",
   });
   const kind_buttons = CHART_KINDS.map(
-    ({ kind, grouping, radarStyle, combo, label, icon }, index) => {
+    ({ kind, grouping, radarStyle: radar_style, combo, label, icon }, index) => {
       const button = h(
         "button",
         {
@@ -201,11 +201,11 @@ function render_chart_panel(
           role: "radio",
           "data-kind": kind,
           ...(grouping === undefined ? {} : { "data-grouping": grouping }),
-          ...(radarStyle === undefined ? {} : { "data-radar-style": radarStyle }),
+          ...(radar_style === undefined ? {} : { "data-radar-style": radar_style }),
           ...(combo === undefined ? {} : { "data-combo": combo }),
           "data-focus-key":
             combo === undefined
-              ? `kind-${kind}${grouping === undefined ? "" : `-${grouping}`}${radarStyle === undefined ? "" : `-${radarStyle}`}`
+              ? `kind-${kind}${grouping === undefined ? "" : `-${grouping}`}${radar_style === undefined ? "" : `-${radar_style}`}`
               : `combo-${combo}`,
         },
         h("span", "sheetwrite-panel-icon", iconNode(icon, icons)),
