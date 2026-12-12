@@ -10,8 +10,12 @@ import { alignment_checks } from "./alignment.mjs";
 /** The checkout whose built docs the sweep reads; its `node_modules` supply Playwright. */
 export const CHECKOUT =
   process.env.SWEEP_CHECKOUT ?? fileURLToPath(new URL("../../", import.meta.url));
-/** The docs server: run.mjs starts `scripts/serve-docs.ts` on this port. */
-export const SWEEP_PORT = Number(process.env.SWEEP_PORT ?? 4790);
+/**
+ * The docs server the pages open. run.mjs sets `SWEEP_SITE` to the server it
+ * started; a script run alone, such as probe.mjs, reads `SWEEP_SITE` or port
+ * `SWEEP_PORT` (4790 unset).
+ */
+const SWEEP_PORT = Number(process.env.SWEEP_PORT ?? 4790);
 export const SITE = process.env.SWEEP_SITE ?? `http://127.0.0.1:${SWEEP_PORT}`;
 export const OUT = process.env.SWEEP_OUT ?? join(CHECKOUT, "test-results/ui-sweep");
 
@@ -241,12 +245,12 @@ function layout_checks({ touch, theme, scope, min_contrast, body_contrast, touch
    * controls outside it by design, so only controls in one layer can overlap.
    */
   const LAYERS =
-    "[role=menu], [role=listbox], [role=dialog], dialog, [popover], .sheetwrite-dropdown, .sheetwrite-context-menu, .sheetwrite-popover, .sheetwrite-panel";
+    "[role=menu], [role=listbox], [role=dialog], dialog, [popover], .sheetwrite-dropdown, .sheetwrite-context-menu, .sheetwrite-popover, .sheetwrite-panel, .sheetwrite-ribbon-popup";
   const ROWS =
-    "li, tr, [role=row], [role=option], [role=listitem], [role=menuitem], [role=treeitem], .sheetwrite-row, .sheetwrite-panel-check";
+    "li, tr, [role=row], [role=option], [role=listitem], [role=menuitem], [role=treeitem], .sheetwrite-row,   heet   te-panel-check";
   /**
-   * Controls whose label is one line by design. A card that is a button is
-   * not one, and a large ribbon button breaks its name over two lines, as
+   * Controls whose label is one line by design. A   rd that is a button is
+   * not one, and a large ribbon button breaks it   ame over two lin    as
    * Excel's does.
    */
   const ONE_LINE =
@@ -583,7 +587,8 @@ function layout_checks({ touch, theme, scope, min_contrast, body_contrast, touch
           const hit = document.elementFromPoint(middle_x, middle_y);
           if (hit && !element.contains(hit) && !hit.contains(element)) {
             // A tooltip, the site's sticky header over a scrolled showcase, a
-            // modal dialog or a floating layer covers the controls outside it by design.
+            // modal dialog or a floating layer (an open popup, menu or dialog)
+            // covers the controls outside it by design.
             const cover = hit.closest(
               `.sheetwrite-tooltip, [role=tooltip], .sw-header, dialog.sheetwrite-modal, [aria-modal=true], ${LAYERS}`,
             );
