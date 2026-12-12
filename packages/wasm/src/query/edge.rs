@@ -26,34 +26,36 @@ impl CellStore {
         d_row: i32,
         d_col: i32,
     ) -> u32 {
-        let Some(s) = self.sheets.get(sheet) else {
+        let Some(data) = self.sheets.get(sheet) else {
             return 0;
         };
-        if row >= s.cells.row_count()
-            || column >= s.cells.n_cols()
-            || s.cells.row_count() == 0
-            || s.cells.n_cols() == 0
+        if row >= data.cells.row_count()
+            || column >= data.cells.n_cols()
+            || data.cells.row_count() == 0
+            || data.cells.n_cols() == 0
         {
             return 0;
         }
 
         let vertical = d_row != 0;
         let (position, limit, step) = if vertical {
-            (row, s.cells.row_count(), d_row.signum() as isize)
+            (row, data.cells.row_count(), d_row.signum() as isize)
         } else {
-            (column, s.cells.n_cols(), d_col.signum() as isize)
+            (column, data.cells.n_cols(), d_col.signum() as isize)
         };
 
         // Column-major layout: vertical scans walk a contiguous column slice,
         // horizontal scans stride by `row_count`.
-        let index_of = |p: usize| -> usize {
+        let index_of = |scan_position: usize| -> usize {
             if vertical {
-                column * s.cells.row_count() + p
+                column * data.cells.row_count() + scan_position
             } else {
-                p * s.cells.row_count() + row
+                scan_position * data.cells.row_count() + row
             }
         };
-        let occupied = |p: usize| -> bool { s.cells.kind_at(index_of(p)) != KIND_EMPTY };
+        let occupied = |scan_position: usize| -> bool {
+            data.cells.kind_at(index_of(scan_position)) != KIND_EMPTY
+        };
 
         let last = limit - 1;
         let next = position as isize + step;
@@ -63,22 +65,22 @@ impl CellStore {
         let next_index = next as usize;
 
         if occupied(position) && occupied(next_index) {
-            let mut p = next_index;
+            let mut run_end = next_index;
             loop {
-                let ahead = p as isize + step;
+                let ahead = run_end as isize + step;
                 if ahead < 0 || ahead as usize > last || !occupied(ahead as usize) {
-                    return p as u32;
+                    return run_end as u32;
                 }
-                p = ahead as usize;
+                run_end = ahead as usize;
             }
         }
 
-        let mut p = next_index as isize;
-        while p >= 0 && p as usize <= last {
-            if occupied(p as usize) {
-                return p as u32;
+        let mut scan_position = next_index as isize;
+        while scan_position >= 0 && scan_position as usize <= last {
+            if occupied(scan_position as usize) {
+                return scan_position as u32;
             }
-            p += step;
+            scan_position += step;
         }
         if step < 0 {
             0
@@ -118,8 +120,8 @@ impl CellStore {
         // A cell is occupied as `dataEdge` decides: a formula is data whatever
         // it returns, as in Excel.
         let occupied = |view: usize| {
-            order.get(view).is_some_and(|&r| {
-                let data_row = r as usize;
+            order.get(view).is_some_and(|&shown_row| {
+                let data_row = shown_row as usize;
                 data_row < data.cells.row_count()
                     && data
                         .cells

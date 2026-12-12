@@ -380,8 +380,11 @@ async function saveWithQueries(grid: Grid) {
 - Export writes one `Section1` document in a DataMashup part
   ([MS-QDEFF](https://learn.microsoft.com/en-us/openspecs/office_file_formats/ms-qdeff/27b1dd1e-7de8-45d9-9c84-dfcc7a802e37)).
   Each query with an output table also gets a workbook connection and a query
-  table, so Excel shows the table as that query's output. The values are saved
-  in the table cells as usual.
+  table, so Excel shows the table as that query's output, and lists the query
+  in Queries & Connections. The values are saved in the table cells as usual.
+  When the data model uses the output table, Excel's data model loads it
+  through the query; see
+  [the data model in XLSX files](/docs/features/analysis/data-model/#xlsx-files).
 - The M is built only from
   [documented Power Query functions](https://learn.microsoft.com/en-us/powerquery-m/power-query-m-function-reference).
   M does not promise a row order for joins and groups, so the exported M sorts

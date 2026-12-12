@@ -5,7 +5,7 @@
 /showcases/dashboards/
 /showcases/data-model/
 /showcases/data-tools/
-/showcases/database/
+/showcases/collaboration/#database
 /showcases/formatting/
 /showcases/formula-assist/
 /showcases/formulas/

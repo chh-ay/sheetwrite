@@ -493,19 +493,25 @@ fn match_cache_handles_repeats_eviction_and_collisions() {
     // mod slot count and evict each other mid-scan.
     let rows = 3000usize;
     let sheet = store.add_sheet(2, rows);
-    for r in 0..rows {
-        store.set_string(sheet, r, 0, &format!("item{r}"), 0);
-        store.set_string(sheet, r, 1, if r % 3 == 0 { "Tokyo" } else { "Berlin" }, 0);
+    for row in 0..rows {
+        store.set_string(sheet, row, 0, &format!("item{row}"), 0);
+        store.set_string(
+            sheet,
+            row,
+            1,
+            if row % 3 == 0 { "Tokyo" } else { "Berlin" },
+            0,
+        );
     }
 
     // Unique column: a colliding/evicting cache must still equal a brute scan.
     let expected: Vec<u32> = (0..rows)
-        .filter(|r| format!("item{r}").contains('7'))
-        .map(|r| r as u32)
+        .filter(|row| format!("item{row}").contains('7'))
+        .map(|row| row as u32)
         .collect();
     assert_eq!(store.filter_rows(sheet, 0, "7"), expected);
 
-    let tokyo: Vec<u32> = (0..rows).step_by(3).map(|r| r as u32).collect();
+    let tokyo: Vec<u32> = (0..rows).step_by(3).map(|row| row as u32).collect();
     assert_eq!(store.filter_rows(sheet, 1, "tokyo"), tokyo);
 }
 

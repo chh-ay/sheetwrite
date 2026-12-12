@@ -287,7 +287,9 @@ impl CellStore {
     /// @enginePublic Engine hosts can read sheet dimensions without core metadata.
     #[wasm_bindgen(js_name = rowCount)]
     pub fn row_count(&self, sheet: usize) -> usize {
-        self.sheets.get(sheet).map_or(0, |s| s.cells.row_count())
+        self.sheets
+            .get(sheet)
+            .map_or(0, |data| data.cells.row_count())
     }
 
     /// Columns in `sheet`; 0 when there is no such sheet.
@@ -295,7 +297,7 @@ impl CellStore {
     /// @enginePublic Engine hosts can read sheet dimensions without core metadata.
     #[wasm_bindgen(js_name = colCount)]
     pub fn col_count(&self, sheet: usize) -> usize {
-        self.sheets.get(sheet).map_or(0, |s| s.cells.n_cols())
+        self.sheets.get(sheet).map_or(0, |data| data.cells.n_cols())
     }
 }
 

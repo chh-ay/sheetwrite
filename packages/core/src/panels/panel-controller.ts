@@ -7,7 +7,7 @@
 // Everything goes through the public Grid API, and Insert › Chart also reads
 // the cells in view (visible-cells.ts).
 
-import type { ChartType } from "../chart-kinds.js";
+import { type ChartType, withChartType } from "../chart-kinds.js";
 import { isDashboard } from "../dashboard.js";
 import { firstFreeBox } from "../dashboard/dashboard-layout.js";
 import { h } from "../dom.js";
@@ -466,14 +466,16 @@ export function insertChart(grid: Grid, type: ChartType = { kind: "column" }): b
   const owner = sheets.find((candidate) => candidate.id === sheet);
   if (owner === undefined) return false;
 
-  const chart = chartFromRange(
-    source,
-    chartSourceReader(grid.store, owner, source),
-    nextChartId(grid.getCharts(sheet)),
-    owner.columns.length,
-    type.kind,
+  const chart = withChartType(
+    chartFromRange(
+      source,
+      chartSourceReader(grid.store, owner, source),
+      nextChartId(grid.getCharts(sheet)),
+      owner.columns.length,
+      type.kind,
+    ),
+    type,
   );
-  if (type.grouping !== undefined) chart.grouping = type.grouping;
   const cells = visibleCellsOf(grid);
   if (cells !== undefined && sheet === grid.getActiveSheet()) {
     const focus = grid.getActiveSheetCell();
