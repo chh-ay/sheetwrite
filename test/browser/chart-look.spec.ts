@@ -23,8 +23,8 @@ const BOOT_TIMEOUT_MS = 40_000;
 const MAX_DIFF_PIXEL_RATIO = 0.002;
 /** The first row of the data the charts plot, under the showcase's own table. */
 const DATA_ROW = 43;
-/** The first row of the same series with negative values. */
-const NEGATIVE_ROW = 49;
+/** The first column of the same series with negative values, beside them. */
+const NEGATIVE_COLUMN = 4;
 
 const LOOKS = [
   { width: 1_440, height: 900, theme: "light", chartWidth: 470 },
@@ -91,7 +91,7 @@ async function open_showcase(browser: Browser, look: Look): Promise<Page> {
 
 /**
  * Two quarters' series, North and South, below the showcase's table, and
- * the same series with negative values under them.
+ * the same series with negative values beside them.
  */
 async function seed_data(page: Page): Promise<void> {
   await page.evaluate(
@@ -101,7 +101,7 @@ async function seed_data(page: Page): Promise<void> {
       const sheet = grid.getActiveSheet();
       const blocks: Array<[number, Array<Array<string | number>>]> = [
         [
-          first,
+          0,
           [
             ["", "North", "South"],
             ["Q1", 4, 3],
@@ -122,32 +122,32 @@ async function seed_data(page: Page): Promise<void> {
         ],
       ];
       grid.applyTransaction({
-        patches: blocks.flatMap(([top, rows]) =>
+        patches: blocks.flatMap(([left, rows]) =>
           rows.flatMap((row, r) =>
             row.map((value, col) => ({
               op: "set" as const,
-              addr: { sheet, row: top + r, col },
+              addr: { sheet, row: first + r, col: left + col },
               value: { kind: "literal" as const, value },
             })),
           ),
         ),
       });
     },
-    { first: DATA_ROW, negative: NEGATIVE_ROW },
+    { first: DATA_ROW, negative: NEGATIVE_COLUMN },
   );
 }
 
-/** Each chart alone at the top of the sheet, plotting the block at `first`, shot and removed. */
+/** Each chart alone at the top of the sheet, plotting the block from column `left`, shot and removed. */
 async function shoot_charts(
   page: Page,
   cases: readonly ChartCase[],
-  first: number,
+  left: number,
   look: Look,
 ): Promise<void> {
   const tag = `${look.width}-${look.theme}`;
   for (const [id, kind, fields] of cases) {
     await page.evaluate(
-      ({ id, kind, fields, first, width }) => {
+      ({ id, kind, fields, first, left, width }) => {
         const grid = window.__sheetwriteSpreadsheetGrid;
         if (grid === undefined) throw new Error("the showcase grid is not mounted");
         const sheet = grid.getActiveSheet();
@@ -156,10 +156,10 @@ async function shoot_charts(
           start: { row: r0, col: c0 },
           end: { row: r1, col: c1 },
         });
-        const series = [1, 2].map((col) => ({
+        const series = [left + 1, left + 2].map((col) => ({
           nameRange: range(first, col, first, col),
           values: range(first + 1, col, first + 4, col),
-          categories: range(first + 1, 0, first + 4, 0),
+          categories: range(first + 1, left, first + 4, left),
         }));
         grid.setChart({
           id,
@@ -170,7 +170,7 @@ async function shoot_charts(
         });
         grid.scrollToCell({ sheet, row: 1, col: 0 });
       },
-      { id, kind, fields, first, width: look.chartWidth },
+      { id, kind, fields, first: DATA_ROW, left, width: look.chartWidth },
     );
     const chart = page.locator(`.sheetwrite-object[data-chart-id="${id}"]`);
     await expect(chart.locator("svg")).toBeVisible();
@@ -192,14 +192,14 @@ test.describe("charts look", () => {
     test(`stacked and 100% stacked types, ${tag}`, async ({ browser }) => {
       const page = await open_showcase(browser, look);
       await seed_data(page);
-      await shoot_charts(page, CHARTS, DATA_ROW, look);
+      await shoot_charts(page, CHARTS, 0, look);
       await page.context().close();
     });
 
     test(`axis label positions, ${tag}`, async ({ browser }) => {
       const page = await open_showcase(browser, look);
       await seed_data(page);
-      await shoot_charts(page, LABEL_CHARTS, NEGATIVE_ROW, look);
+      await shoot_charts(page, LABEL_CHARTS, NEGATIVE_COLUMN, look);
       await page.context().close();
     });
   }
