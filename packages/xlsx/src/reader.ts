@@ -2,6 +2,7 @@ import type {
   DataModel,
   SheetSnapshot,
   SnapshotCell,
+  StoredTable,
   WorkbookFont,
   WorkbookSnapshot,
   XlsxFormulaEngine,
@@ -262,6 +263,7 @@ async function workbook_data_model(
   metadata: WorkbookSnapshot | null,
   sheets: readonly SheetSnapshot[],
   context: XlsxCodecContext,
+  with_stored_tables: boolean,
 ): Promise<{ model: DataModel | undefined; tables?: ExcelModelTables }> {
   const {
     packageFile: package_file,
@@ -290,8 +292,38 @@ async function workbook_data_model(
       )
     : undefined;
   const tables = readExcelModelTables(workbook_root, connections, sheets, filled);
-  const model = readExcelDataModel(workbook_root, tables, saved, context, excel_part);
+  const stored = with_stored_tables ? await stored_tables(excel_part?.bytes, tables, context) : [];
+  const model = readExcelDataModel(workbook_root, tables, saved, context, excel_part?.part, stored);
   return tables ? { model, tables } : { model };
+}
+
+/**
+ * The read-only tables of the model tables only Excel's model holds, from
+ * the column store of the model part `bytes`: none, and reported, when it
+ * cannot be read; the model part is then kept as written all the same.
+ */
+async function stored_tables(
+  bytes: Uint8Array | undefined,
+  tables: ExcelModelTables | undefined,
+  context: XlsxCodecContext,
+): Promise<StoredTable[]> {
+  if (bytes === undefined || tables === undefined || tables.modelOnly.length === 0) return [];
+  const { isUnreadableStore: is_unreadable, readStoredTables: read_stored } =
+    await import("./model/stored-table-read.js");
+  const listed = tables.modelOnly.map((name) => ({
+    id: tables.modelOnlyIds.get(name) ?? name,
+    name,
+  }));
+  try {
+    return read_stored(bytes, listed, context.limits.maxEntryUncompressedBytes);
+  } catch (error) {
+    if (!is_unreadable(error)) throw error;
+    emitWarning(context, {
+      code: "unsupported-feature",
+      message: `The tables only the Excel data model holds were not imported as read-only tables because its column store could not be read (${error.message}); the model is kept as written`,
+    });
+    return [];
+  }
 }
 
 /**
@@ -302,7 +334,7 @@ async function workbook_data_model(
 async function model_part(
   loaded: LoadedWorkbookPackage,
   context: XlsxCodecContext,
-): Promise<ExcelModelPart | undefined> {
+): Promise<{ part: ExcelModelPart; bytes: Uint8Array } | undefined> {
   const { packageFile: package_file, workbookRelationships: workbook_relationships } = loaded;
   const part = workbook_relationships.find(
     (relationship) =>
@@ -336,12 +368,15 @@ async function model_part(
     });
   }
   return {
-    measures,
-    formula: measure_formula,
-    inactiveRelationships: definitions?.inactiveRelationships ?? [],
-    dateTables: definitions?.dateTables ?? [],
-    calculatedColumns: definitions?.calculatedColumns ?? [],
-    hierarchies: definitions?.hierarchies ?? [],
+    part: {
+      measures,
+      formula: measure_formula,
+      inactiveRelationships: definitions?.inactiveRelationships ?? [],
+      dateTables: definitions?.dateTables ?? [],
+      calculatedColumns: definitions?.calculatedColumns ?? [],
+      hierarchies: definitions?.hierarchies ?? [],
+    },
+    bytes,
   };
 }
 
@@ -490,6 +525,7 @@ async function assemble_workbook(
     metadata,
     sheets,
     context,
+    read_options.preserveOpaqueParts !== false,
   );
   const snapshot: WorkbookSnapshot = {
     schemaVersion: 1,
