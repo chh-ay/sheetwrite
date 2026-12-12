@@ -21,7 +21,7 @@ const PREVIOUS_KEYS = new Set(["ArrowLeft", "ArrowUp"]);
 /**
  * A segmented single choice, as the WAI-ARIA radio group pattern: Tab reaches
  * the checked option, and the arrow keys check the next or previous one.
- * Styles: styles/showcase.css (`sw-demo-radio-*`).
+ * Drawn as core's segmented control (`sheetwrite-segmented`, primitives.css).
  */
 export function RadioGroup<Value extends string>(props: RadioGroupProps<Value>) {
   let group!: HTMLDivElement;
@@ -37,7 +37,8 @@ export function RadioGroup<Value extends string>(props: RadioGroupProps<Value>) 
   return (
     <div
       aria-label={props.label}
-      class={["sw-demo-radio-group", props.class].filter(Boolean).join(" ")}
+      class={["sheetwrite-scope sheetwrite-segmented", props.class].filter(Boolean).join(" ")}
+      data-width="full"
       ref={(element) => {
         group = element;
       }}
@@ -49,8 +50,7 @@ export function RadioGroup<Value extends string>(props: RadioGroupProps<Value>) 
           return (
             <button
               aria-checked={checked()}
-              class="sw-demo-radio-item"
-              data-checked={checked() || undefined}
+              class="sheetwrite-segment"
               disabled={props.disabled}
               onClick={() => props.onChange(option.value)}
               onKeyDown={(event) => {

@@ -74,71 +74,8 @@
   font: var(--sw-weight-semibold) var(--sw-text-small) var(--sw-font-display);
 }
 
-.sw-vw-tabs {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: var(--sw-space-1);
-}
-
-.sw-vw-tab {
-  display: grid;
-  min-width: 0;
-  gap: var(--sw-space-1);
-  padding: var(--sw-space-2) var(--sw-space-3);
-  border: 1px solid var(--sw-border);
-  border-radius: var(--sw-radius);
-  background: var(--sw-surface-1);
-  color: var(--sw-fg);
-  text-align: left;
-  cursor: pointer;
-  transition:
-    color var(--sw-motion-fast) var(--sw-motion-decelerate),
-    border-color var(--sw-motion-fast) var(--sw-motion-decelerate),
-    background var(--sw-motion-fast) var(--sw-motion-decelerate);
-}
-
-.sw-vw-tab span {
-  overflow: hidden;
-  color: var(--sw-fg-muted);
-  font: var(--sw-weight-semibold) var(--sw-text-caption) var(--sw-font-mono);
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.sw-vw-tab strong {
-  overflow: hidden;
-  font: var(--sw-weight-semibold) var(--sw-text-small) var(--sw-font-display);
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.sw-vw-tab:hover {
-  border-color: var(--sw-border-strong);
-  color: var(--sw-fg-strong);
-  background: var(--sw-surface-2);
-}
-
-.sw-vw-tab[data-selected] {
-  border-color: var(--sw-accent-strong);
-  background: var(--sw-accent-strong);
-  color: var(--sw-accent-ink);
-}
-
-.sw-vw-tab[data-selected] span {
-  color: var(--sw-accent-ink);
-  opacity: 0.78;
-}
-
-.sw-vw-tab[data-pending] {
-  border-color: var(--sw-warning);
-  box-shadow: inset 0 0 0 1px var(--sw-warning);
-}
-
-.sw-vw-tab:focus-visible,
 .sw-vw .sw-button:focus-visible,
-.sw-vw-toggle:has(input:focus-visible),
-.sw-vw-details summary:focus-visible,
-.sw-vw .sw-demo-radio-item:focus-visible {
+.sw-vw-details summary:focus-visible {
   outline: 2px solid var(--sw-accent-strong);
   outline-offset: 2px;
 }
@@ -576,23 +513,6 @@
   }
 }
 
-.sw-vw .sw-demo-radio-group {
-  grid-template-columns: repeat(2, minmax(max-content, 1fr));
-}
-
-.sw-vw .sw-demo-radio-item {
-  padding-inline: var(--sw-space-2);
-  border-color: var(--sw-border-strong);
-  background: var(--sw-surface-1);
-  color: var(--sw-fg);
-}
-
-.sw-vw .sw-demo-radio-item[data-checked] {
-  border-color: var(--sw-accent-strong);
-  background: var(--sw-accent-strong);
-  color: var(--sw-accent-ink);
-}
-
 /* Action clusters sit on a fixed cell grid: no ragged 3+1 wraps, no clipped
    labels, equal targets at every rail width. An odd last button owns the full
    row instead of stranding beside an empty cell. */
@@ -731,66 +651,6 @@
   text-transform: uppercase;
 }
 
-.sw-vw-toggle {
-  display: flex;
-  min-height: 2.25rem;
-  align-items: center;
-  gap: var(--sw-space-2);
-  padding: 0 var(--sw-space-3);
-  border: 1px solid var(--sw-border-strong);
-  border-radius: var(--sw-radius);
-  background: var(--sw-surface-1);
-  color: var(--sw-fg);
-  font: var(--sw-weight-medium) var(--sw-text-small) var(--sw-font-body);
-  cursor: pointer;
-}
-
-/* The checkbox covers the whole label, so the label's full size is the target;
-   the track beside the text draws the switch. */
-.sw-vw-toggle {
-  position: relative;
-}
-
-.sw-vw-toggle input {
-  position: absolute;
-  inset: -1px;
-  margin: 0;
-  appearance: none;
-  cursor: pointer;
-  opacity: 0;
-}
-
-.sw-vw-toggle__track {
-  position: relative;
-  flex: none;
-  width: 2.25rem;
-  height: 1.25rem;
-  border: 1px solid var(--sw-border-strong);
-  border-radius: var(--sw-radius-round);
-  background: var(--sw-surface-2);
-}
-
-.sw-vw-toggle__track::before {
-  content: "";
-  position: absolute;
-  top: 2px;
-  left: 2px;
-  width: 0.875rem;
-  height: 0.875rem;
-  border-radius: 50%;
-  background: var(--sw-fg-muted);
-}
-
-.sw-vw-toggle input:checked + .sw-vw-toggle__track {
-  border-color: var(--sw-accent-strong);
-  background: var(--sw-accent-strong);
-}
-
-.sw-vw-toggle input:checked + .sw-vw-toggle__track::before {
-  left: calc(100% - 1rem);
-  background: var(--sw-accent-ink);
-}
-
 .sw-vw-proofs {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -865,17 +725,16 @@
     padding: var(--sw-space-1);
   }
 
-  .sw-vw-tabs {
-    gap: var(--sw-space-1);
-  }
+  /* Three scenario names do not fit one row of the narrowest phones without
+     wrapping, so there each takes a row, and the list scrolls with the page. */
+  @media (max-width: 22.5rem) {
+    .sw-vw-scenarios {
+      position: static;
+    }
 
-  .sw-vw-tab {
-    padding: var(--sw-space-2) var(--sw-space-1);
-    text-align: center;
-  }
-
-  .sw-vw-tab span {
-    display: none;
+    .sw-vw-scenarios > .sheetwrite-segmented {
+      grid-auto-flow: row;
+    }
   }
 
   .sw-vw-stagewrap {
@@ -894,9 +753,5 @@
   .sw-vw-gridstage__selection {
     flex-basis: 100%;
     order: 3;
-  }
-
-  .sw-vw-tab strong {
-    font-size: var(--sw-text-caption);
   }
 }

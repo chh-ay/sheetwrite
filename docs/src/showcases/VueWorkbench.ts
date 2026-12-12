@@ -1205,16 +1205,21 @@ const App = defineComponent({
               [
                 h("fieldset", { class: "sw-vuewb-role", "aria-label": "Host role" }, [
                   h("legend", "Acting as"),
-                  (["reviewer", "finance-lead"] as const).map((candidate) =>
-                    h(
-                      "button",
-                      {
-                        type: "button",
-                        "aria-pressed": role.value === candidate,
-                        "data-testid": `role-${candidate}`,
-                        onClick: () => set_role(candidate),
-                      },
-                      candidate === "reviewer" ? "Reviewer" : "Finance lead",
+                  h(
+                    "div",
+                    { class: "sheetwrite-scope sheetwrite-segmented" },
+                    (["reviewer", "finance-lead"] as const).map((candidate) =>
+                      h(
+                        "button",
+                        {
+                          type: "button",
+                          class: "sheetwrite-segment",
+                          "aria-pressed": role.value === candidate,
+                          "data-testid": `role-${candidate}`,
+                          onClick: () => set_role(candidate),
+                        },
+                        candidate === "reviewer" ? "Reviewer" : "Finance lead",
+                      ),
                     ),
                   ),
                 ]),
