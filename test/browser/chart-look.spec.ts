@@ -1,4 +1,4 @@
-import type { Browser, Page } from "@playwright/test";
+import type { Browser, Locator, Page } from "@playwright/test";
 
 import type { Grid } from "../../packages/core/src/types.js";
 import type { ChartDefinition } from "../../packages/core/src/types/chart.js";
@@ -198,6 +198,43 @@ async function seed_data(page: Page): Promise<void> {
   );
 }
 
+/** The id of the host that holds the copy of the chart being shot. */
+const SHOT_HOST = "chart-look-shot";
+
+/**
+ * A copy of `chart` in a host fixed at the top left of the window, above
+ * everything else, so its picture does not depend on where the chart sits on
+ * the page: a change above the grid that moves the chart by part of a pixel
+ * changes the antialiasing of every edge and glyph. The host takes the grid
+ * root's classes and the chart's custom properties, font and colour, so the
+ * copy draws with the same rules and tokens.
+ */
+async function fixed_copy(page: Page, chart: Locator): Promise<Locator> {
+  await chart.evaluate((frame: HTMLElement, id: string) => {
+    document.getElementById(id)?.remove();
+    const host = document.createElement("div");
+    host.id = id;
+    host.className = frame.closest(".sheetwrite")?.className ?? "";
+    const style = getComputedStyle(frame);
+    for (const name of Array.from(style).filter((property) => property.startsWith("--"))) {
+      host.style.setProperty(name, style.getPropertyValue(name));
+    }
+    Object.assign(host.style, {
+      position: "fixed",
+      inset: "0 auto auto 0",
+      zIndex: "2147483647",
+      font: style.font,
+      color: style.color,
+    });
+    const copy = frame.cloneNode(true) as HTMLElement;
+    copy.style.transform = "none";
+    copy.style.position = "static";
+    host.append(copy);
+    document.body.append(host);
+  }, SHOT_HOST);
+  return page.locator(`#${SHOT_HOST} > .sheetwrite-object`);
+}
+
 /**
  * Each chart alone at the top of the sheet, plotting the block of `rows`
  * categories from column `left`, shot and removed.
@@ -245,11 +282,19 @@ async function shoot_charts(
     const chart = page.locator(`.sheetwrite-object[data-chart-id="${id}"]`);
     await expect(chart.locator("svg")).toBeVisible();
     await nextFrames(page);
-    await expect(chart).toHaveScreenshot(`${id}-${tag}.png`, {
+    const shot = await fixed_copy(page, chart);
+    await nextFrames(page);
+    await expect(shot).toHaveScreenshot(`${id}-${tag}.png`, {
       animations: "disabled",
       maxDiffPixelRatio: MAX_DIFF_PIXEL_RATIO,
     });
-    await page.evaluate((id) => window.__sheetwriteSpreadsheetGrid?.removeChart(id), id);
+    await page.evaluate(
+      ({ id, host }) => {
+        document.getElementById(host)?.remove();
+        window.__sheetwriteSpreadsheetGrid?.removeChart(id);
+      },
+      { id, host: SHOT_HOST },
+    );
   }
 }
 

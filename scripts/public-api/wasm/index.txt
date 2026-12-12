@@ -56,7 +56,6 @@ class CellStore
     cellState: (sheet: number, row: number, column: number) => number;
     clearCell: (sheet: number, row: number, column: number, style: number) => void;
     clearRange: (sheet: number, r0: number, c0: number, r1: number, c1: number, contents: boolean, style: boolean) => boolean;
-    clearStoredTables: () => void;
     colCount: (sheet: number) => number;
     columnsFullyLoaded: (sheet: number, start_row: number, end_row: number, columns: Uint32Array | number[]) => boolean;
     commitSources: () => number;
@@ -282,7 +281,6 @@ interface InitOutput
     readonly cellstore_cellState: (a: number, b: number, c: number, d: number) => number;
     readonly cellstore_clearCell: (a: number, b: number, c: number, d: number, e: number) => void;
     readonly cellstore_clearRange: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number) => number;
-    readonly cellstore_clearStoredTables: (a: number) => void;
     readonly cellstore_colCount: (a: number, b: number) => number;
     readonly cellstore_columnsFullyLoaded: (a: number, b: number, c: number, d: number, e: number, f: number) => number;
     readonly cellstore_commitSources: (a: number) => number;
