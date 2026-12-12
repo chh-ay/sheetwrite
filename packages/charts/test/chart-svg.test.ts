@@ -898,6 +898,114 @@ describe("axes", () => {
   });
 });
 
+// Excel 16.0.20625's Stacked and 100% Stacked types (`c:grouping`), from its pictures.
+describe("stacked types", () => {
+  const NORTH = seriesView("North", [4, 6, 5, 8], { categories: ["Q1", "Q2", "Q3", "Q4"] });
+  const SOUTH = seriesView("South", [3, 5, 7, 6], { categories: ["Q1", "Q2", "Q3", "Q4"] });
+  const bars_of = (svg: Element, series: number) =>
+    [...(svg.querySelectorAll(".sheetwrite-chart-series")[series]?.children ?? [])].filter(
+      (node) => node.getAttribute("class") === "sheetwrite-chart-bar",
+    );
+
+  it("stacks each series's columns on the last's, in one column per category", () => {
+    const svg = render(chartView("column", [NORTH, SOUTH], { grouping: "stacked" }));
+    const [north, south] = [bars_of(svg, 0), bars_of(svg, 1)];
+    expect(south).toHaveLength(4);
+    south.forEach((bar, index) => {
+      expect(number_attribute(bar, "x")).toBe(number_attribute(north[index], "x"));
+      expect(number_attribute(bar, "y") + number_attribute(bar, "height")).toBeCloseTo(
+        number_attribute(north[index], "y"),
+      );
+    });
+    // Q4's stack of 14 is the tallest: the axis runs to 16, as in Excel.
+    expect(texts(svg, ".sheetwrite-chart-value-axis text").at(-1)).toBe("16");
+  });
+
+  it("runs every 100% stack to the top of an axis from 0% to 100%", () => {
+    const svg = render(chartView("column", [NORTH, SOUTH], { grouping: "percentStacked" }));
+    const labels = texts(svg, ".sheetwrite-chart-value-axis text");
+    expect([labels[0], labels.at(-1)]).toEqual(["0%", "100%"]);
+    const tops = bars_of(svg, 1).map((bar) => number_attribute(bar, "y"));
+    for (const top of tops) expect(top).toBeCloseTo(tops[0] ?? 0);
+
+    // With negative values, the bars stack below zero and the minimum stays automatic.
+    const negative = seriesView("South", [-3, 5, -1, 6]);
+    const mixed = texts(
+      render(chartView("column", [NORTH, negative], { grouping: "percentStacked" })),
+      ".sheetwrite-chart-value-axis text",
+    );
+    expect(mixed[0]?.startsWith("-")).toBe(true);
+    expect(mixed.at(-1)).toBe("100%");
+  });
+
+  // Excel 16.0.20625's automatic major unit for Insert › Chart's charts (a
+  // title and a bottom legend) of these sizes: steps of 1, 2 or 5, ticks far
+  // enough apart, and at most 10 steps.
+  it.each([
+    ["bar", "percentStacked", 480, 288, ["0%", "20%", "40%", "60%", "80%", "100%"]],
+    [
+      "bar",
+      "percentStacked",
+      520,
+      288,
+      ["0%", "10%", "20%", "30%", "40%", "50%", "60%", "70%", "80%", "90%", "100%"],
+    ],
+    ["bar", "stacked", 360, 288, ["0", "5", "10", "15"]],
+    ["column", "stacked", 480, 400, ["0", "2", "4", "6", "8", "10", "12", "14", "16"]],
+  ] as const)(
+    "steps a %s %s axis at %i×%i as Excel does",
+    (kind, grouping, width, height, expected) => {
+      const view = chartView(kind, [NORTH, SOUTH], {
+        grouping,
+        title: "Chart Title",
+        legend: "bottom",
+      });
+      const svg = renderChartSvg(view, { width, height });
+      expect(texts(svg, ".sheetwrite-chart-value-axis text")).toEqual([...expected]);
+    },
+  );
+
+  it("closes a stacked area along the area under it and centers its labels in it", () => {
+    const svg = render(
+      chartView("area", [NORTH, SOUTH], { grouping: "stacked", dataLabels: { value: true } }),
+    );
+    const areas = [...svg.querySelectorAll(".sheetwrite-chart-area")];
+    const lower = path_points(areas[0]?.getAttribute("d")).slice(0, 4);
+    const upper = path_points(areas[1]?.getAttribute("d"));
+    // The upper area runs along its tops, then back along the lower area's tops.
+    expect(upper.slice(4).toReversed()).toEqual(lower);
+    const [north_labels] = [...svg.querySelectorAll(".sheetwrite-chart-data-labels")];
+    const label_y = number_attribute(north_labels?.querySelector("text"), "y");
+    const zero = Math.max(...path_points(areas[0]?.getAttribute("d")).map(([, y]) => y));
+    expect(label_y).toBeCloseTo(((lower[0]?.[1] ?? 0) + zero) / 2);
+  });
+
+  it("draws a stacked line at the running total", () => {
+    const svg = render(chartView("line", [NORTH, SOUTH], { grouping: "stacked" }));
+    const lines = [...svg.querySelectorAll(".sheetwrite-chart-series path")];
+    const [north, south] = lines.map((line) => path_points(line.getAttribute("d")));
+    const plain = render(chartView("line", [NORTH, SOUTH]));
+    // South's first point is at 4 + 3 = 7, above North's 4.
+    expect(south?.[0]?.[1]).toBeLessThan(north?.[0]?.[1] ?? 0);
+    expect(texts(svg, ".sheetwrite-chart-value-axis text").at(-1)).toBe("16");
+    expect(texts(plain, ".sheetwrite-chart-value-axis text").at(-1)).toBe("9");
+  });
+
+  // A stacked column's side legend lists South over North; a stacked bar's runs left to right.
+  it("lists a side legend top down from the last series, as the columns stack", () => {
+    const legend = (kind: ChartKind, position: "right" | "left" | "bottom") =>
+      texts(
+        render(chartView(kind, [NORTH, SOUTH], { grouping: "stacked", legend: position })),
+        ".sheetwrite-chart-legend-item text",
+      );
+    expect(legend("column", "right")).toEqual(["South", "North"]);
+    expect(legend("area", "left")).toEqual(["South", "North"]);
+    expect(legend("column", "bottom")).toEqual(["North", "South"]);
+    expect(legend("bar", "right")).toEqual(["North", "South"]);
+    expect(legend("bar", "bottom")).toEqual(["North", "South"]);
+  });
+});
+
 function text_half(node: Element | undefined): number {
   return ((node?.textContent ?? "").length * 12 * 0.6) / 2;
 }

@@ -1,5 +1,9 @@
-/** Mantissas of a rounded tick step: each step is one of these times a power of ten. */
-const STEP_MANTISSAS = [1, 2, 2.5, 5, 10] as const;
+/**
+ * Mantissas of a rounded tick step: each step is one of these times a power
+ * of ten. Excel 16.0.20625's automatic major unit is 1, 2 or 5 times a power
+ * of ten; it skips 2.5 even where 2.5 would fit.
+ */
+const STEP_MANTISSAS = [1, 2, 5, 10] as const;
 
 /**
  * When all values are on one side of zero and the smallest magnitude is more
@@ -28,7 +32,7 @@ const MAX_FRACTION_DIGITS = 100;
 const TICK_INDEX_TOLERANCE = 1e-9;
 
 /**
- * The smallest rounded step (1, 2, 2.5 or 5 × 10^n) that covers `span` in at
+ * The smallest rounded step (1, 2 or 5 × 10^n) that covers `span` in at
  * most `max_ticks` steps, and the decimal places that show its multiples exactly.
  */
 function rounded_step(span: number, max_ticks: number): { step: number; decimals: number } {
@@ -42,8 +46,7 @@ function rounded_step(span: number, max_ticks: number): { step: number; decimals
     exponent += 1;
   }
 
-  // 2.5 × 10^n has one more decimal than 10^n; 25 and up have none.
-  const decimals = Math.max(0, -exponent + (mantissa === 2.5 ? 1 : 0));
+  const decimals = Math.max(0, -exponent);
   return { step: mantissa * 10 ** exponent, decimals: Math.min(decimals, MAX_FRACTION_DIGITS) };
 }
 
