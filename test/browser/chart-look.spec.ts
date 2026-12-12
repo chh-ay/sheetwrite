@@ -174,6 +174,17 @@ async function shoot_charts(
     );
     const chart = page.locator(`.sheetwrite-object[data-chart-id="${id}"]`);
     await expect(chart.locator("svg")).toBeVisible();
+    // The page above the sheet can leave the chart at a fraction of a pixel,
+    // which moves where its glyphs' edges fall: shift the page onto whole pixels.
+    await chart.evaluate((element) => {
+      const body = document.body;
+      body.style.position = "relative";
+      body.style.left = "0px";
+      body.style.top = "0px";
+      const box = element.getBoundingClientRect();
+      body.style.left = `${Math.round(box.left) - box.left}px`;
+      body.style.top = `${Math.round(box.top) - box.top}px`;
+    });
     await nextFrames(page);
     await expect(chart).toHaveScreenshot(`${id}-${tag}.png`, {
       animations: "disabled",

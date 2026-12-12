@@ -605,6 +605,9 @@ a.sw-showcase__call-name::after {
   flex: none;
   width: var(--sw-try-number);
   height: var(--sw-try-number);
+  /* Taller than a line of text: it reaches equally above and below the line
+     instead of making a step of text alone taller. */
+  margin-block: calc((var(--sw-leading-ui) * var(--sw-text-small) - var(--sw-try-number)) / 2);
   margin-inline-start: calc(-1 * (var(--sw-try-number) + var(--sw-space-2)));
   place-items: center;
   border-radius: var(--sw-radius-round);
