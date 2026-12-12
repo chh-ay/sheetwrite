@@ -1,0 +1,70 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Sheetwrite in a shadow root</title>
+    <!-- The packages as an app without a bundler resolves them; the page has no stylesheet of its own. -->
+    <script type="importmap">
+      {
+        "imports": {
+          "@sheetwrite/core": "../../../packages/core/dist/index.js",
+          "@sheetwrite/core/styles.css": "../../../packages/core/dist/styles.css",
+          "@sheetwrite/wasm": "../../../packages/wasm/loader-browser.mjs",
+          "fflate": "../../../packages/core/node_modules/fflate/esm/browser.js"
+        }
+      }
+    </script>
+  </head>
+  <body>
+    <sales-grid style="display: block; height: 360px"></sales-grid>
+    <!-- The web component from "Shadow DOM" in docs/src/content/docs/features/formatting/styles.md. -->
+    <script type="module">
+      import { createGrid, initSheetwrite } from "@sheetwrite/core";
+      import sheetwrite from "@sheetwrite/core/styles.css" with { type: "css" };
+
+      class SalesGrid extends HTMLElement {
+        #grid;
+
+        async connectedCallback() {
+          const root = this.shadowRoot ?? this.attachShadow({ mode: "open" });
+          root.adoptedStyleSheets = [sheetwrite];
+          const host = document.createElement("div");
+          host.style.height = "100%";
+          root.replaceChildren(host);
+
+          await initSheetwrite();
+          if (!this.isConnected) return;
+          this.#grid = createGrid(host, {
+            workbook: {
+              activeSheet: "sales",
+              sheets: [
+                {
+                  id: "sales",
+                  name: "Sales",
+                  rowCount: 3,
+                  columns: [
+                    { key: "product", header: "Product", width: 180, type: "text" },
+                    { key: "amount", header: "Amount", width: 100, type: "number" },
+                  ],
+                },
+              ],
+            },
+            data: {
+              rowCount: 3,
+              columns: { product: ["Notebook", "Pen", "Folder"], amount: [12, 4, 9] },
+            },
+          });
+          this.dispatchEvent(new Event("ready"));
+        }
+
+        disconnectedCallback() {
+          this.#grid?.destroy();
+          this.#grid = undefined;
+        }
+      }
+
+      customElements.define("sales-grid", SalesGrid);
+    </script>
+  </body>
+</html>

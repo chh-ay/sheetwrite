@@ -104,6 +104,17 @@ fn checked_push(output: &mut String, text: &str) -> Result<(), FormulaError> {
     Ok(())
 }
 
+/// [`checked_push_character`] for each of `characters`.
+fn checked_push_characters(
+    output: &mut String,
+    characters: impl Iterator<Item = char>,
+) -> Result<(), FormulaError> {
+    for character in characters {
+        checked_push_character(output, character)?;
+    }
+    Ok(())
+}
+
 fn checked_push_character(output: &mut String, character: char) -> Result<(), FormulaError> {
     let additional = character.len_utf8();
     output
@@ -613,13 +624,9 @@ fn proper(values: &FuncAccumulator) -> Value {
         output.try_reserve(text.len().min(MAX_TEXT_OUTPUT_BYTES))?;
         for character in text.chars() {
             if begins_word {
-                for transformed in character.to_uppercase() {
-                    checked_push_character(&mut output, transformed)?;
-                }
+                checked_push_characters(&mut output, character.to_uppercase())?;
             } else {
-                for transformed in character.to_lowercase() {
-                    checked_push_character(&mut output, transformed)?;
-                }
+                checked_push_characters(&mut output, character.to_lowercase())?;
             }
             begins_word = !character.is_alphabetic();
         }
