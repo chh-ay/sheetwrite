@@ -35,8 +35,6 @@ const OWNER_BY_ID = new Map(CAPABILITY_OWNERS.map((owner) => [owner.id, owner]))
 const SCENE_ORDER = [
   "spreadsheet",
   "analysis",
-  "data-model",
-  "dashboards",
   "queries",
   "recalculation",
   "version-history",
@@ -70,10 +68,9 @@ const SCENE_SUMMARY: Readonly<Record<SceneOwnerId, string>> = {
     "Filter and organize dispatch orders, exercise validation and protection, then sort the cells in place as Excel does, or only the view.",
   spreadsheet:
     "An Excel-style ribbon, name box, formula bar and sheet tabs around one grid. Name a range, chart it, and narrow the window.",
-  analysis: "A pivot table and a live chart over two years of orders. Edit an order and both move.",
+  analysis:
+    "A pivot and a live chart over two years of orders, a pivot across related tables with a measure, and a dashboard that slicers filter together.",
   queries: "Saved queries shape a CSV feed into tables. Refresh, change a step, refresh again.",
-  "data-model": "Relate tables, pivot by a related column with a measure, then break a key.",
-  dashboards: "KPI cards, a PivotChart and a pivot that one slicer filters together.",
   "version-history": "Edit with a teammate, compare versions by author, and restore a range.",
   recalculation:
     "Edit a cell that a sheet full of formulas reads, and move its lookups, timed in your browser.",
@@ -104,9 +101,7 @@ function owner_group(owner: HubOwner): HubGroup {
     owner.id === "formulas" ||
     owner.id === "formula-assist" ||
     owner.id === "recalculation" ||
-    owner.id === "analysis" ||
-    owner.id === "data-model" ||
-    owner.id === "dashboards"
+    owner.id === "analysis"
   ) {
     return "formulas";
   }

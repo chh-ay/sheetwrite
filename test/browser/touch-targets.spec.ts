@@ -812,7 +812,7 @@ test.describe("on a touch screen", () => {
   });
 
   test("dashboard slicer buttons are 44 px targets that do not overlap", async ({ page }) => {
-    await page.goto("/showcases/dashboards/");
+    await page.goto("/showcases/analysis/#dashboards");
     const slicers = page.locator(".sheetwrite-dashboard-slicer-value");
     await expect(slicers.first()).toBeVisible({ timeout: 30_000 });
     const selector = ".sheetwrite-dashboard-slicer-value, .sheetwrite-dashboard-slicer-clear";
@@ -847,7 +847,8 @@ test.describe("on a touch screen", () => {
       [],
     );
     // A call's link reaches over its whole row, which is a touch target tall.
-    const calls = await page.locator("a.sw-showcase__call-name").evaluateAll((links) =>
+    // The page's other tabs hide their calls.
+    const calls = await page.locator("a.sw-showcase__call-name:visible").evaluateAll((links) =>
       links.map((link) => {
         const row = link.closest("li");
         if (!row) throw new Error("A call link outside its row");

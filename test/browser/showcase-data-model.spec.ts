@@ -4,7 +4,7 @@ import { expect, gridCellTexts, test } from "./fixtures.js";
 import { downloadShowcaseXlsx } from "./xlsx-parts.js";
 
 test("the model pivot regroups by related fields and reports broken keys", async ({ page }) => {
-  await page.goto("/showcases/data-model/");
+  await page.goto("/showcases/analysis/#data-model");
   const products = page.getByTestId("model-relationship-orders-products");
   const revenue = page.getByTestId("model-read-Revenue");
   await expect(products.getByText("Keys match")).toBeVisible({ timeout: 30_000 });
@@ -48,7 +48,7 @@ const MONEY = new Intl.NumberFormat("en-US", {
  * GETPIVOTDATA reads show: the same WASM engine computes it in every browser.
  */
 async function expect_average_order(page: Page): Promise<void> {
-  await page.goto("/showcases/data-model/");
+  await page.goto("/showcases/analysis/#data-model");
   const revenue = page.getByTestId("model-read-Revenue");
   await expect(revenue).toHaveText(/^\$[\d,]+$/, { timeout: 30_000 });
   const total = Number(((await revenue.textContent()) ?? "").replaceAll(/[$,]/gu, ""));
@@ -68,7 +68,7 @@ test.describe("on a phone", () => {
   test.use({ hasTouch: true, isMobile: true, viewport: { width: 390, height: 844 } });
 
   test("the formula bar shows the opening GETPIVOTDATA read whole", async ({ page }) => {
-    await page.goto("/showcases/data-model/");
+    await page.goto("/showcases/analysis/#data-model");
     const formula_bar = page.getByRole("textbox", { name: "Formula bar" });
     await expect(formula_bar).toHaveValue(/^=GETPIVOTDATA\(/, { timeout: 30_000 });
     const hidden_width = await formula_bar.evaluate(
@@ -85,7 +85,7 @@ test.describe("on a phone", () => {
 test("Download .xlsx writes Excel's data model, and the model pivot as a PivotTable over it", async ({
   page,
 }) => {
-  await page.goto("/showcases/data-model/");
+  await page.goto("/showcases/analysis/#data-model");
   await expect(
     page.getByTestId("model-relationship-orders-products").getByText("Keys match"),
   ).toBeVisible({ timeout: 30_000 });

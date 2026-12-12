@@ -7,7 +7,7 @@ result: "none; record what Excel shows"
 
 # The Data model showcase download
 
-The [Data model showcase](https://www.sheetwrite.dev/showcases/data-model/) has a **Download .xlsx** button. It exports the page's live workbook, with the reader's edits, through `toXlsxWorkbook`, and the sentence under it says what Excel shows; this check confirms that sentence. Use the live site after the docs deploy that ships the button, or a local docs build (`bun run --cwd docs build`, then `bun scripts/serve-docs.ts`). Press **Download .xlsx** only after the steps below name it, so the file holds those edits. The checks workbook has no sheet for this check.
+The [Data model showcase](https://www.sheetwrite.dev/showcases/analysis/#data-model) has a **Download .xlsx** button. It exports the page's live workbook, with the reader's edits, through `toXlsxWorkbook`, and the sentence under it says what Excel shows; this check confirms that sentence. Use the live site after the docs deploy that ships the button, or a local docs build (`bun run --cwd docs build`, then `bun scripts/serve-docs.ts`). Press **Download .xlsx** only after the steps below name it, so the file holds those edits. The checks workbook has no sheet for this check.
 
 1. On the Data model showcase, press **Download .xlsx**. The export reports no warning.
 2. Open `sheetwrite-data-model.xlsx`.

@@ -4,7 +4,7 @@ import { expect, test } from "./fixtures.js";
 import { downloadShowcaseXlsx } from "./xlsx-parts.js";
 
 test("a slicer filters the dashboard and each change is one undo step", async ({ page }) => {
-  await page.goto("/showcases/dashboards/");
+  await page.goto("/showcases/analysis/#dashboards");
   const controls = page.getByRole("group", { name: "Try it" });
   const item = (id: string) => page.getByTestId(`dashboard-item-${id}`);
   // The Revenue KPI card's value, as the dashboard draws it.
@@ -34,7 +34,7 @@ test("a slicer filters the dashboard and each change is one undo step", async ({
 });
 
 test("Insert › PivotTable adds a pivot beside the dashboard's pivots", async ({ page }) => {
-  await page.goto("/showcases/dashboards/");
+  await page.goto("/showcases/analysis/#dashboards");
   await expect(page.getByTestId("dashboard-item-channel-pivot")).toBeVisible({ timeout: 30_000 });
   const ribbon = page.getByRole("region", { name: "Ribbon" });
   await ribbon.getByRole("tab", { name: "Insert" }).click();
@@ -75,7 +75,7 @@ async function expect_every_chip_visible(page: Page): Promise<void> {
 }
 
 test("every slicer value shows in a slicer 300 px wide", async ({ page }) => {
-  await page.goto("/showcases/dashboards/");
+  await page.goto("/showcases/analysis/#dashboards");
   const grid = page.getByTestId("dashboard-grid").locator(".sheetwrite-dashboard-grid");
   await expect(grid).toBeVisible({ timeout: 30_000 });
   // Narrow the grid so a slicer three columns wide is 300 px.
@@ -116,7 +116,7 @@ test.describe("on a phone", () => {
   test("the cards stack in one column inside the screen, and every slicer value shows", async ({
     page,
   }) => {
-    await page.goto("/showcases/dashboards/");
+    await page.goto("/showcases/analysis/#dashboards");
     await expect_every_chip_visible(page);
 
     // No sideways scroll: each card spans the dashboard's width, in reading order.
@@ -137,7 +137,7 @@ test.describe("on a phone", () => {
 });
 
 test("Download .xlsx writes the dashboard as static values and a chart", async ({ page }) => {
-  await page.goto("/showcases/dashboards/");
+  await page.goto("/showcases/analysis/#dashboards");
   await expect(page.getByTestId("dashboard-grid")).toBeVisible({ timeout: 30_000 });
 
   const parts = await downloadShowcaseXlsx(page, "sheetwrite-dashboard.xlsx");
@@ -151,8 +151,8 @@ test("Download .xlsx writes the dashboard as static values and a chart", async (
 
 test("the Items fact waits for the dashboard instead of showing 0", async ({ page, request }) => {
   // Before the island loads, the server-rendered page shows "…", never "0".
-  const html = await (await request.get("/showcases/dashboards/")).text();
+  const html = await (await request.get("/showcases/analysis/")).text();
   expect(html).not.toMatch(/>0 items</);
-  await page.goto("/showcases/dashboards/");
+  await page.goto("/showcases/analysis/#dashboards");
   await expect(page.getByText(/^\d+ items$/)).toBeVisible({ timeout: 30_000 });
 });
