@@ -376,18 +376,13 @@ mod saved {
                 .iter()
                 .zip(&numbers[cell..cell + size])
             {
-                cells.push(match kind {
-                    CELL_BLANK => Value::Blank,
-                    CELL_NUMBER if number.is_finite() => Value::number(number),
-                    CELL_TEXT => {
-                        let value = texts.get(text)?;
-                        text += 1;
-                        text_bytes += value.len();
-                        Value::text(*value)
-                    }
-                    CELL_BOOL => Value::Bool(number != 0.0),
-                    _ => return None,
-                });
+                cells.push(decode_cell(
+                    kind,
+                    number,
+                    texts,
+                    &mut text,
+                    &mut text_bytes,
+                )?);
             }
             cell += size;
             pivots.push(SavedPivot {
@@ -403,6 +398,30 @@ mod saved {
             });
         }
         (cell == kinds.len() && text == texts.len()).then_some(pivots)
+    }
+
+    /// One saved cell of kind `kind`. A text cell takes the next of `texts`,
+    /// at `text`, and counts its bytes in `text_bytes`; `None` for a kind
+    /// this format does not have.
+    fn decode_cell(
+        kind: u8,
+        number: f64,
+        texts: &[&str],
+        text: &mut usize,
+        text_bytes: &mut usize,
+    ) -> Option<Value> {
+        Some(match kind {
+            CELL_BLANK => Value::Blank,
+            CELL_NUMBER if number.is_finite() => Value::number(number),
+            CELL_TEXT => {
+                let value = texts.get(*text)?;
+                *text += 1;
+                *text_bytes += value.len();
+                Value::text(*value)
+            }
+            CELL_BOOL => Value::Bool(number != 0.0),
+            _ => return None,
+        })
     }
 
     #[wasm_bindgen]
@@ -451,15 +470,8 @@ mod saved {
                 .partition(|pivot| pivot.sheet == sheet);
             registry.pivots = others;
             for pivot in incoming {
-                let same = previous
-                    .iter()
-                    .position(|old| old.shows_same_output(&pivot));
-                if let Some(index) = same {
-                    registry.pivots.push(previous.swap_remove(index));
-                } else {
-                    self.sheets[sheet].formulas.mark_cell_dirty(pivot.anchor);
-                    registry.pivots.push(pivot);
-                }
+                let kept = self.keep_saved_output(sheet, &mut previous, pivot);
+                registry.pivots.push(kept);
             }
             for removed in previous {
                 self.remove_pivot_output(sheet, removed.anchor);
@@ -471,6 +483,25 @@ mod saved {
     }
 
     impl CellStore {
+        /// The output to keep for `pivot` on `sheet`: the installed one of
+        /// `previous` that shows the same cells, else `pivot`, whose anchor
+        /// is marked dirty so the next recalculation places it.
+        fn keep_saved_output(
+            &mut self,
+            sheet: usize,
+            previous: &mut Vec<SavedPivot>,
+            pivot: SavedPivot,
+        ) -> SavedPivot {
+            if let Some(index) = previous
+                .iter()
+                .position(|old| old.shows_same_output(&pivot))
+            {
+                return previous.swap_remove(index);
+            }
+            self.sheets[sheet].formulas.mark_cell_dirty(pivot.anchor);
+            pivot
+        }
+
         /// Records, before a pass clears the dirty state of `sheets`, which
         /// saved outputs a write cut or a cleared blocker may now admit.
         pub(crate) fn capture_pivot_changes<I>(
@@ -483,39 +514,51 @@ mod saved {
             let Some(registry) = self.pivots.as_deref_mut() else {
                 return;
             };
-            for sheet in sheets {
-                for pivot in registry
-                    .pivots
-                    .iter_mut()
-                    .filter(|pivot| pivot.sheet == sheet)
-                {
-                    if let Some(attempt) = pivot.attempt {
-                        pivot.is_pending |=
-                            attempt_cut(&self.sheets[sheet], attempt, pivot.is_installed);
-                    }
-                }
+            let finished: Vec<usize> = sheets.into_iter().collect();
+            let attempted = registry
+                .pivots
+                .iter_mut()
+                .filter(|pivot| finished.contains(&pivot.sheet))
+                .filter_map(|pivot| pivot.attempt.map(|attempt| (attempt, pivot)));
+            for (attempt, pivot) in attempted {
+                pivot.is_pending |=
+                    attempt_cut(&self.sheets[pivot.sheet], attempt, pivot.is_installed);
             }
         }
 
         /// Places every pending saved output and recomputes the formulas that
         /// read the changed cells, round by round, until nothing changes.
         pub(crate) fn settle_pivots(&mut self) {
-            for _ in 0..MAX_SETTLE_ROUNDS {
-                let Some(mut registry) = self.pivots.take() else {
-                    return;
-                };
-                let mut changed = Vec::new();
-                for pivot in registry.pivots.iter_mut().filter(|pivot| pivot.is_pending) {
-                    if self.place_saved_output(pivot) && !changed.contains(&pivot.sheet) {
-                        changed.push(pivot.sheet);
-                    }
-                }
-                self.pivots = Some(registry);
-                if changed.is_empty() {
-                    return;
-                }
-                self.recompute_formulas(&changed);
+            let mut rounds = 0;
+            while rounds < MAX_SETTLE_ROUNDS && self.settle_saved_round() {
+                rounds += 1;
             }
+        }
+
+        /// One settle round: places the pending outputs and recomputes the
+        /// formulas of the sheets they changed. Returns whether any changed.
+        fn settle_saved_round(&mut self) -> bool {
+            let Some(mut registry) = self.pivots.take() else {
+                return false;
+            };
+            let changed = self.place_pending_saved_outputs(&mut registry);
+            self.pivots = Some(registry);
+            if changed.is_empty() {
+                return false;
+            }
+            self.recompute_formulas(&changed);
+            true
+        }
+
+        /// Places each pending output of `registry`; returns the sheets whose
+        /// cells changed.
+        fn place_pending_saved_outputs(&mut self, registry: &mut SavedPivots) -> Vec<usize> {
+            let mut changed = Vec::new();
+            for pivot in registry.pivots.iter_mut().filter(|pivot| pivot.is_pending) {
+                let placed = self.place_saved_output(pivot);
+                changed.extend((placed && !changed.contains(&pivot.sheet)).then_some(pivot.sheet));
+            }
+            changed
         }
 
         fn place_saved_output(&mut self, pivot: &mut SavedPivot) -> bool {

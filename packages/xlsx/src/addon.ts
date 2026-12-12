@@ -68,6 +68,10 @@ function lazy_backends(context: SheetwriteAddonContext): {
         const loaded = await codec();
         return loaded.sheetwriteWorkbookBackend.fromXlsxWorkbookFile(file, options);
       },
+      async readCheckedFile(file, options) {
+        const loaded = await codec();
+        return loaded.sheetwriteWorkbookBackend.readCheckedFile(file, options);
+      },
     },
     // Its own chunk, loaded only for a workbook with stored tables.
     modelStore: {

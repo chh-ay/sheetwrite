@@ -92,7 +92,11 @@
   color: var(--sheetwrite-button-fg, var(--sheetwrite-color-text));
 }
 
+/* A short label ("OK") still makes a whole target: at least the pointer's
+   target wide, as the control height makes it tall. Only a touch screen
+   sets the target, so a mouse's buttons keep their own width. */
 .sheetwrite-button {
+  min-width: var(--sheetwrite-target, 0px);
   padding-inline: var(--sheetwrite-button-padding-x, var(--sheetwrite-pad-inline));
   font-weight: var(--sheetwrite-weight-medium);
 }

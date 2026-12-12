@@ -6,6 +6,8 @@ import type {
   XlsxWorkbookWarning,
 } from "@sheetwrite/core";
 import {
+  type BuiltSnapshotCheck,
+  checkBuiltWorkbookSnapshot,
   claimStoreBuiltSnapshot,
   DEFAULT_XLSX_RESOURCE_LIMITS,
   errorMessage,
@@ -253,6 +255,19 @@ export function validateExportSnapshot(snapshot: WorkbookSnapshot, context: Xlsx
  */
 export function validateReadSnapshot(snapshot: WorkbookSnapshot, context: XlsxCodecContext) {
   return validateBuiltWorkbookSnapshot(snapshot, codec_snapshot_options(context));
+}
+
+/**
+ * `validateReadSnapshot` for the file the grid's File > Open reads: the
+ * accepted snapshot comes back as core's check of it, which the store that
+ * loads it takes in place of its own validation. Core calls this as the
+ * read's last step and admits the check in the same synchronous run.
+ */
+export function checkReadSnapshot(
+  snapshot: WorkbookSnapshot,
+  context: XlsxCodecContext,
+): BuiltSnapshotCheck {
+  return checkBuiltWorkbookSnapshot(snapshot, codec_snapshot_options(context));
 }
 
 /** Report a fidelity warning. Warnings after the first `MAX_WARNINGS` are not reported. */

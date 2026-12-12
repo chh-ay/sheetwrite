@@ -74,7 +74,7 @@ import { StoreMutationPolicy } from "./store/mutation-policy.js";
 import { addRowGroup, collapseRowGroup, removeRowGroup } from "./store/ranges.js";
 import { type SheetDimensions, SheetGrowth } from "./store/sheet-growth.js";
 import { decodeWorkbookSnapshot, freezeXlsxSource } from "./store/snapshot-codec.js";
-import { StoredTableLoader, type StoredTableHost } from "./store/stored-tables.js";
+import type { StoredTableHost, StoredTableLoader } from "./store/stored-tables.js";
 import {
   clearViewPatch,
   columnFilterPatch,
@@ -129,7 +129,6 @@ import type {
   TransactionApplicationOptions,
   TransactionResourceLimits,
 } from "./types/transaction.js";
-import { xlsxModelStoreReader } from "./xlsx-slots.js";
 import { admitStoreXlsxSource, replaceStoreXlsxSource } from "./xlsx-source.js";
 
 export type { CompactRangeHistory, RangeMutationAllocationStats };
@@ -229,8 +228,8 @@ export class SheetwriteStore implements Store {
   private readonly generation = engineGeneration();
   /** Held by this store alone; {@link FAMILY_WATCHERS} holds it weakly. */
   private readonly family_watcher: FamilyWatcher = (mask) => this.recalculate_families(mask);
-  /** Reads the rows of the workbook's stored tables into the engine. */
-  private stored_tables = new StoredTableLoader(this.stored_table_host());
+  /** Reads the rows of the workbook's stored tables into the engine; made for the first workbook that has them. */
+  private stored_tables: StoredTableLoader | undefined;
 
   /** Creates a store for `workbook`, filled from `data` when given; too large a workbook throws. */
   constructor(
@@ -365,8 +364,9 @@ export class SheetwriteStore implements Store {
     replaceStoreXlsxSource(this, replacement);
     // `this` now recalculates the replacement's engine and takes its stored rows.
     forget_engine_families(replacement.family_watcher);
-    this.stored_tables = replacement.stored_tables.rehost(this.stored_table_host());
+    this.stored_tables = replacement.stored_tables?.rehost(this.stored_table_host());
     this.data_engine.storedRowsLost = () => this.load_stored_tables();
+    if (this.stored_tables === undefined) this.load_stored_tables();
 
     previous.dispose();
   }
@@ -737,14 +737,16 @@ export class SheetwriteStore implements Store {
    * the data model does not list.
    */
   getStoredTableStatus(id: string): StoredTableStatus | undefined {
-    return this.stored_tables.status(id);
+    if (this.stored_tables) return this.stored_tables.status(id);
+    const listed = this.workbook.dataModel?.storedTables?.some((table) => table.id === id);
+    return listed ? { status: "loading" } : undefined;
   }
 
   /** What the stored table loader reads and calls on this store. */
   private stored_table_host(): StoredTableHost {
     return {
       disposed: () => this.generation !== engineGeneration() || this.data_engine.isDisposed,
-      deliver: (decoded) => this.data_engine.setStoredRows(decoded),
+      deliver: (send) => this.data_engine.setStoredRows(send),
       changed: () => this.notify_engine_results(),
     };
   }
@@ -752,11 +754,19 @@ export class SheetwriteStore implements Store {
   /** Starts reading the rows of the workbook's stored tables from its kept model part. */
   private load_stored_tables(): void {
     this.data_engine.storedRowsLost = () => this.load_stored_tables();
-    this.stored_tables.load(
-      this.workbook.dataModel,
-      this.workbook.xlsxSource,
-      xlsxModelStoreReader(),
-    );
+    if (this.stored_tables) {
+      this.stored_tables.load(this.workbook.dataModel, this.workbook.xlsxSource);
+      return;
+    }
+    if (!this.workbook.dataModel?.storedTables?.length) return;
+    // Only a workbook with stored tables loads their reader. A failed load
+    // stays a rejected promise for the host's unhandled-rejection path.
+    void import("./store/stored-tables.js").then(({ StoredTableLoader }) => {
+      const host = this.stored_table_host();
+      if (host.disposed()) return;
+      this.stored_tables ??= new StoredTableLoader(host);
+      this.stored_tables.load(this.workbook.dataModel, this.workbook.xlsxSource);
+    });
   }
 
   /** The data row shown at a displayed row position, under the active sort and filters. */

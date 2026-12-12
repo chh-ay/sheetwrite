@@ -1,5 +1,5 @@
 import { remapFormulaA1Refs } from "./a1.js";
-import { chartTouchesSheet } from "./chart-definition.js";
+import { chartTouchesSheet, isChartLiteral } from "./chart-definition.js";
 import { mapPredicateFormulas, ruleAreas, ruleWithAreas } from "./conditional-format.js";
 import { boxesOverlap } from "./dashboard.js";
 import { editedCells, isAxisEdit, movedCellBounds } from "./operation-facts.js";
@@ -7,7 +7,7 @@ import { cloneJsonValue } from "./plain-data.js";
 import { decodeRestoreBlock, encodeRestoreBlock } from "./restore-block.js";
 import { rangesIntersect } from "./store/ranges.js";
 import type { CellValue } from "./types/cell.js";
-import type { ChartDefinition, ChartRange } from "./types/chart.js";
+import type { ChartDefinition, ChartRange, ChartSource } from "./types/chart.js";
 import type { CellAddress, Range, SheetId } from "./types/coordinates.js";
 import type { DocumentOp, PackedCellBlock, SheetSnapshot, SnapshotCell } from "./types/document.js";
 import type { PivotDefinition } from "./types/pivot.js";
@@ -742,8 +742,8 @@ function transform_chart(
   operation: string,
 ): TransformFailure | null {
   // Only a source on the edited sheet can come back null.
-  const map_source = (source: ChartRange): ChartRange | null =>
-    source === "#REF!" ? source : transform_range(source, change);
+  const map_source = <Source extends ChartSource>(source: Source): Source | ChartRange | null =>
+    source === "#REF!" || isChartLiteral(source) ? source : transform_range(source, change);
 
   for (const series of chart.series) {
     const values = map_source(series.values);

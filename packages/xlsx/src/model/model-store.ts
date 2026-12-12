@@ -11,12 +11,35 @@ import type {
 } from "@sheetwrite/core";
 import { DEFAULT_XLSX_RESOURCE_LIMITS } from "@sheetwrite/core/codec";
 
-import { sourcePartBytes } from "../source-part.js";
 import { decodeStoredTableSteps } from "./stored-table-read.js";
 import type { StoredTableReply, StoredTableRequest } from "./stored-table-worker.js";
 
 /** The largest model part the read unpacks, as an import allows. */
 const MAX_BYTES = DEFAULT_XLSX_RESOURCE_LIMITS.maxEntryUncompressedBytes;
+/** `XlsxSourcePart.method` of a part stored without compression. */
+const STORED_METHOD = 0;
+
+/**
+ * The bytes of kept part `part`, inflated by the runtime's own
+ * decompression, which yields between chunks. This module leaves fflate to
+ * the worker and the XLSX codec: a bundler then keeps fflate where core's
+ * first load already has it.
+ */
+async function part_bytes(part: XlsxSourcePart): Promise<Uint8Array> {
+  const compressed = Uint8Array.from(atob(part.data), (character) => character.charCodeAt(0));
+  if (part.method === STORED_METHOD) return compressed;
+  const inflate = new DecompressionStream("deflate-raw");
+  const writer = inflate.writable.getWriter();
+  void writer.write(compressed);
+  void writer.close();
+  const bytes = new Uint8Array(part.uncompressedSize);
+  let offset = 0;
+  for await (const chunk of inflate.readable) {
+    bytes.set(chunk, offset);
+    offset += chunk.length;
+  }
+  return bytes;
+}
 
 /** Reads on the main thread, yielding to other tasks after each column. */
 async function on_main_thread(
@@ -24,7 +47,7 @@ async function on_main_thread(
   tables: readonly StoredTable[],
   signal: AbortSignal | undefined,
 ): Promise<DecodedStoredTable[]> {
-  const steps = decodeStoredTableSteps(sourcePartBytes(part), tables, MAX_BYTES);
+  const steps = decodeStoredTableSteps(await part_bytes(part), tables, MAX_BYTES);
   for (;;) {
     signal?.throwIfAborted();
     const step = steps.next();
