@@ -71,7 +71,7 @@
     ],
     "entries": [
       "(settle_pivots|pivot_status|pivot_fields|pivot_output|pivot_row_depths|pivot_query|relationship_status|relationship_key_status)_family$",
-      "^cellstore_(setPivots|setRelationships|pivotQuery|setStoredTable|setStoredTextColumn|setStoredNumberColumn|setStoredArithmeticColumn|clearStoredTables)\\b"
+      "^cellstore_(setPivots|setRelationships|pivotQuery|setStoredTable|setStoredTextColumn|setStoredNumberColumn|setStoredArithmeticColumn)\\b"
     ],
     "requires": ["lambda"],
     "bit": 9
