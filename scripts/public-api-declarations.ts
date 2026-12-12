@@ -1,9 +1,16 @@
 import {
-  type ExpressionWithTypeArguments,
   getJSDocTags,
   getTextOfJSDocComment,
   type HeritageClause,
+  type HeritageClauseElement,
   type InterfaceDeclaration,
+  type ModifiersBase,
+  type Node,
+  type NodeArray,
+  type PropertyName,
+  SyntaxKind,
+} from "typescript/ast";
+import {
   isBlock,
   isClassDeclaration,
   isExportSpecifier,
@@ -15,22 +22,17 @@ import {
   isJSDocThrowsTag,
   isTypeAliasDeclaration,
   isVariableStatement,
-  type ModifiersBase,
-  type Node,
-  type NodeArray,
-  type PropertyName,
-  SyntaxKind,
-} from "typescript/unstable/ast";
+} from "typescript/ast/is";
 import {
   type Diagnostic,
-  NodeBuilderFlags,
   type Project,
   type Signature,
   SignatureKind,
   type Symbol as ApiSymbol,
   SymbolFlags,
   type Type,
-} from "typescript/unstable/async";
+  TypeFormatFlags,
+} from "typescript/async";
 
 import type { ApiExport, ApiMemberDoc } from "./public-api.js";
 
@@ -42,28 +44,9 @@ function normalize_text(text: string): string {
     .trim();
 }
 
-/**
- * `TypeFormatFlags` is not part of the TypeScript 7 API surface, but its values
- * are unchanged; these are the two flags the manifest renders with.
- */
-const TYPE_FORMAT_FLAGS = {
-  NoTruncation: 1,
-  UseAliasDefinedOutsideCurrentScope: 1 << 14,
-} as const;
-
+/** The flags the manifest renders types and signatures with. */
 const TYPE_STRING_FLAGS =
-  TYPE_FORMAT_FLAGS.NoTruncation | TYPE_FORMAT_FLAGS.UseAliasDefinedOutsideCurrentScope;
-
-/**
- * TypeScript 7 renders signatures as declaration nodes. These are the builder
- * flags classic `Checker.signatureToString` used: the flags mapped from
- * `TypeFormatFlags` plus `IgnoreErrors | WriteTypeParametersInQualifiedName`.
- */
-const SIGNATURE_BUILDER_FLAGS =
-  NodeBuilderFlags.NoTruncation |
-  NodeBuilderFlags.UseAliasDefinedOutsideCurrentScope |
-  NodeBuilderFlags.IgnoreErrors |
-  NodeBuilderFlags.WriteTypeParametersInQualifiedName;
+  TypeFormatFlags.NoTruncation | TypeFormatFlags.UseAliasDefinedOutsideCurrentScope;
 
 /** TypeScript reports an ambiguous duplicate re-export under this code. */
 export const duplicateExportDiagnosticCode = 2308;
@@ -90,7 +73,7 @@ export async function declarationsOf(symbol: ApiSymbol, project: Project): Promi
   const declarations = await Promise.all(
     symbol.declarations.map((handle) => handle.resolve(project)),
   );
-  return declarations.filter((declaration): declaration is Node => declaration !== undefined);
+  return declarations.filter((declaration) => declaration !== undefined);
 }
 
 /** `getModifiers` reported syntactic modifiers, so only the written ones count. */
@@ -125,8 +108,7 @@ function js_doc_comment_texts(node: Node): string[] {
     if (comment !== undefined && comment.length > 0) comments.push(comment);
     // Inherited framework props keep their summaries, not upstream documentation tags.
     if (host.getSourceFile().fileName.includes("node_modules")) continue;
-    const tags = block.tags ?? [];
-    for (const [index, tag] of tags.entries()) {
+    for (const tag of block.tags ?? []) {
       const comment = getTextOfJSDocComment(tag.comment) ?? "";
       // `@param {Type} name - text` keeps the name and text: the reference shows the declared type.
       if (isJSDocParameterTag(tag)) {
@@ -138,25 +120,13 @@ function js_doc_comment_texts(node: Node): string[] {
         continue;
       }
       // `@throws {TypeError} when …` keeps its type as code: it may not be a
-      // linkable export. `@throws {@link SomeError} when …` keeps its link:
-      // the parser ends that tag's type at `@` and reads `@link …` as a tag of
-      // its own, so the text comes from the source, up to the next real tag.
-      if (tag.tagName.text === "link") continue;
+      // linkable export. `@throws {@link SomeError} when …` has no type, and
+      // its comment keeps the link.
       if (isJSDocThrowsTag(tag)) {
-        const next = tags.slice(index + 1).find((later) => later.tagName.text !== "link");
-        const source = host
-          .getSourceFile()
-          .text.slice(tag.pos, next?.pos ?? block.end)
-          .replace(/^@throws\s*/, "")
-          .replace(/\*\/$/, "")
-          .replace(/\s*\n\s*\*?\s*/g, " ")
-          .trim();
         const type = tag.typeExpression?.getText().replace(/^\{\s*|\s*\}$/g, "");
-        const text = source.startsWith("{@link")
-          ? source
-          : [type === undefined ? undefined : `\`${type}\``, comment.trim()]
-              .filter(Boolean)
-              .join(" ");
+        const text = [type === undefined ? undefined : `\`${type}\``, comment.trim()]
+          .filter(Boolean)
+          .join(" ");
         if (text !== "") comments.push(`@throws ${text}`);
         continue;
       }
@@ -243,27 +213,6 @@ async function inherited_member_documentation(
     }
   }
   return "";
-}
-
-/**
- * Classic `Checker.signatureToString` printed call signatures through a
- * single-line writer that turned every line break into one space and dropped
- * indentation, and deferred the trailing semicolon; the emitter keeps the
- * declaration's own line breaks and terminates it.
- */
-async function signature_text(
-  signature: Signature,
-  declaration: Node,
-  project: Project,
-): Promise<string> {
-  const node = await project.checker.signatureToSignatureDeclaration(
-    signature,
-    SyntaxKind.CallSignature,
-    declaration,
-    SIGNATURE_BUILDER_FLAGS,
-  );
-  if (node === undefined) return "";
-  return (await project.emitter.printNode(node)).replace(/\n[ \t]*/g, " ").replace(/;$/, "");
 }
 
 /** Documentation attached to a signature's declaration. */
@@ -374,12 +323,14 @@ async function class_signature(symbol: ApiSymbol, project: Project): Promise<str
   const constructors = (
     await Promise.all(
       (await checker.getSignaturesOfType(value_type, SignatureKind.Construct)).map((signature) =>
-        signature_text(signature, declaration, project),
+        checker.signatureToString(signature, declaration, TYPE_STRING_FLAGS),
       ),
     )
   )
-    // `(args): Instance` is a call signature — invalid inside a class body.
-    .map((signature) => `constructor${signature.replace(/\)\s*:\s*[^:]*$/, ")")}`)
+    // `new (args): Instance` is a construct signature; a class body writes it `constructor(args)`.
+    .map(
+      (signature) => `constructor${signature.replace(/^new /, "").replace(/\)\s*:\s*[^:]*$/, ")")}`,
+    )
     // A default constructor adds nothing the class name doesn't already say.
     .filter((signature) => signature !== "constructor()");
   const source_file = declaration.getSourceFile();
@@ -425,7 +376,7 @@ async function class_signature(symbol: ApiSymbol, project: Project): Promise<str
  * under `node_modules`.
  */
 async function is_sheetwrite_owned_base(
-  base: ExpressionWithTypeArguments,
+  base: HeritageClauseElement,
   project: Project,
 ): Promise<boolean> {
   const type = await project.checker.getTypeAtLocation(base);
@@ -531,7 +482,9 @@ export async function declarationSignature(symbol: ApiSymbol, project: Project):
   const call_signatures = await checker.getSignaturesOfType(type, SignatureKind.Call);
   if (call_signatures.length > 0) {
     const rendered = await Promise.all(
-      call_signatures.map((signature) => signature_text(signature, location, project)),
+      call_signatures.map((signature) =>
+        checker.signatureToString(signature, location, TYPE_STRING_FLAGS),
+      ),
     );
     return rendered.sort().join(" | ");
   }

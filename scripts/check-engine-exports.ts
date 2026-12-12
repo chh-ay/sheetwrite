@@ -1,6 +1,7 @@
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join, relative, resolve } from "node:path";
 
+import { type Node, SyntaxKind } from "typescript/ast";
 import {
   isBindingElement,
   isCallExpression,
@@ -16,10 +17,9 @@ import {
   isPropertyDeclaration,
   isStringLiteral,
   isTypeAliasDeclaration,
-  type Node,
-  SyntaxKind,
-} from "typescript/unstable/ast";
-import { API, SymbolFlags, type Project } from "typescript/unstable/async";
+} from "typescript/ast/is";
+import { API, SymbolFlags, type Project } from "typescript/async";
+import { createFileSystemLayer } from "typescript/fs";
 
 const BINDINGS = [
   "packages/wasm/pkg/sheetwrite_wasm.d.ts",
@@ -310,17 +310,14 @@ export async function auditEngineExports(root: string): Promise<EngineExportAudi
     },
     files: [...binding_paths, ...callers],
   });
-  const api = new API({
-    cwd: root,
-    fs: {
-      fileExists: (path) => (path === config ? true : undefined),
-      readFile: (path) => (path === config ? config_text : undefined),
-    },
-  });
+  const api = new API({ cwd: root });
   try {
-    const snapshot = await api.updateSnapshot({ openProjects: [config] });
+    const snapshot = await api.createSnapshot({
+      fileSystem: createFileSystemLayer([[config, config_text]]),
+      openProjects: [config],
+    });
     try {
-      const project = snapshot.getProject(config);
+      const project = snapshot.getConfiguredProject(config);
       if (project === undefined) throw new Error("Cannot open engine export audit project");
       const exports = (
         await Promise.all(binding_paths.map((binding) => binding_exports(binding, project)))

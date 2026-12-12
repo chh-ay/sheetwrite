@@ -1,7 +1,7 @@
 import { mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { dirname, join, relative, resolve } from "node:path";
 
-import { API, type Diagnostic, type Project } from "typescript/unstable/async";
+import { API, type Diagnostic, type Project } from "typescript/async";
 
 import { MOVED_PAGES, type MovedPage } from "../docs/src/lib/moved-pages.js";
 import { DOCS_NAVIGATION, navigationPages } from "../docs/src/lib/navigation.js";
@@ -483,9 +483,9 @@ async function validate_compiled_snippets(
       config_path,
       `${JSON.stringify({ compilerOptions: SNIPPET_COMPILER_OPTIONS, files }, null, 2)}\n`,
     );
-    const snapshot = await api.updateSnapshot({ openProjects: [config_path] });
+    const snapshot = await api.createSnapshot({ openProjects: [config_path] });
     try {
-      const project = snapshot.getProject(config_path);
+      const project = snapshot.getConfiguredProject(config_path);
       if (project === undefined) {
         throw new Error(`TypeScript 7 could not open the snippet project ${config_path}`);
       }

@@ -3,6 +3,7 @@ import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, normalize } from "node:path";
 
+import type { Node, SourceFile } from "typescript/ast";
 import {
   isCallSignatureDeclaration,
   isClassDeclaration,
@@ -13,10 +14,8 @@ import {
   isTypeAliasDeclaration,
   isTypeLiteralNode,
   isUnionTypeNode,
-  type Node,
-  type SourceFile,
-} from "typescript/unstable/ast";
-import { API, type Project } from "typescript/unstable/async";
+} from "typescript/ast/is";
+import { API, type Project } from "typescript/async";
 
 import { apiAnchor as anchor, apiPageSlugs } from "../docs/src/lib/api-page-slugs.js";
 import { MOVED_PAGES, type MovedPage } from "../docs/src/lib/moved-pages.js";
@@ -479,7 +478,7 @@ const declaration_shapes = new Map<string, DeclarationShape>();
 
 /**
  * Parse declarations with the TypeScript 7 API: each signature becomes a file in a scratch
- * inferred project, printed by its emitter and read back as `typescript/unstable/ast` nodes.
+ * inferred project, printed by the API's printer and read back as `typescript/ast` nodes.
  */
 export async function prepareDeclarationShapes(signatures: Iterable<string>): Promise<void> {
   const pending = [...new Set(signatures)].filter(
@@ -495,7 +494,7 @@ export async function prepareDeclarationShapes(signatures: Iterable<string>): Pr
       await writeFile(path, signature);
       declarations.push({ signature, path });
     }
-    const snapshot = await api.updateSnapshot({
+    const snapshot = await api.createSnapshot({
       openFiles: declarations.map((declaration) => declaration.path),
     });
     try {
@@ -507,7 +506,7 @@ export async function prepareDeclarationShapes(signatures: Iterable<string>): Pr
         }
         declaration_shapes.set(
           declaration.signature,
-          await read_declaration_shape(project, declaration.path, declaration.signature),
+          await read_declaration_shape(api, project, declaration.path, declaration.signature),
         );
       }
     } finally {
@@ -520,6 +519,7 @@ export async function prepareDeclarationShapes(signatures: Iterable<string>): Pr
 }
 
 async function read_declaration_shape(
+  api: API,
   project: Project,
   path: string,
   signature: string,
@@ -539,7 +539,7 @@ async function read_declaration_shape(
         : [];
 
   return {
-    formatted: await project.emitter.printNode(declaration),
+    formatted: await api.printer.printNode(declaration),
     members: member_nodes.map((member, index) => ({
       name: declaration_member_name(member, index, source_file),
       signature: member.getText(source_file).replace(/\s+/g, " ").trim(),

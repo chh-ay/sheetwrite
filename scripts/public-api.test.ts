@@ -192,7 +192,7 @@ describe("re-export documentation", () => {
     const documentation = (name: string) =>
       exports.find((candidate) => candidate.name === name)?.documentation;
     expect(documentation("mount")).toBe(
-      "Mounts a widget.\n@param host - Element the widget mounts into.\n@returns The widget's id.\n@throws `TypeError` when `host` is detached.\n@throws {@link RangeError} when `size` is negative, or too large.\n@throws SheetwriteError with code `aborted` when cancelled.",
+      "Mounts a widget.\n@param host - Element the widget mounts into.\n@returns The widget's id.\n@throws `TypeError` when `host` is detached.\n@throws {@link RangeError} when `size` is negative,\nor too large.\n@throws SheetwriteError with code `aborted` when cancelled.",
     );
     expect(documentation("nothing")).toBe("Reads nothing.");
   });

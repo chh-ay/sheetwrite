@@ -53,9 +53,8 @@ import { spawnSync } from "node:child_process";
 import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { basename, dirname, join, relative, resolve, sep } from "node:path";
 
+import { type Node, NodeFlags, type SourceFile, SyntaxKind } from "typescript/ast";
 import {
-  NodeFlags,
-  SyntaxKind,
   isArrowFunction,
   isAsExpression,
   isBindingElement,
@@ -81,9 +80,7 @@ import {
   isVariableDeclaration,
   isVariableDeclarationList,
   isVariableStatement,
-  type Node,
-  type SourceFile,
-} from "typescript/unstable/ast";
+} from "typescript/ast/is";
 import {
   API,
   SymbolFlags,
@@ -91,7 +88,8 @@ import {
   type Checker,
   type Project,
   type Symbol,
-} from "typescript/unstable/async";
+} from "typescript/async";
+import { createFileSystemLayer } from "typescript/fs";
 
 export type RenameKind = "function" | "variable" | "parameter" | "private member";
 
@@ -1080,19 +1078,14 @@ export async function planRenames(
       }),
     );
   }
-  const api = new API({
-    cwd: project_directory,
-    fs: {
-      fileExists: (file_name) => virtual_files.has(file_name) || undefined,
-      readFile: (file_name) => virtual_files.get(file_name),
-    },
-  });
+  const api = new API({ cwd: project_directory });
 
   try {
-    const snapshot = await api.updateSnapshot({ openProjects: [opened] });
-    const project = snapshot
-      .getProjects()
-      .find((candidate) => resolve(candidate.configFileName) === opened);
+    const snapshot = await api.createSnapshot({
+      fileSystem: createFileSystemLayer([...virtual_files]),
+      openProjects: [opened],
+    });
+    const project = snapshot.getConfiguredProject(opened);
     if (!project) throw new Error(`TypeScript did not load ${opened}`);
 
     const files: SourceFile[] = [];
