@@ -29,6 +29,8 @@ export type DictionaryType = typeof XM_TYPE_LONG | typeof XM_TYPE_REAL | typeof 
 
 /** Bit widths of XMRENoSplit compression (2.7.1.1–2.7.1.14). */
 const BIT_WIDTHS = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 12, 16, 21, 32] as const;
+/** Rows of a column segment: Excel cuts a table's columns into segments of 1,048,576 rows. */
+export const SEGMENT_ROWS = 1_048_576;
 /** 2.7.3: the primary segment of a column data file, in 8-byte units (Excel's allocation). */
 const PRIMARY_SEGMENT_UNITS = 16;
 
@@ -109,11 +111,31 @@ function value_key(value: string | number | boolean): string {
   return `${typeof value}${String(value)}`;
 }
 
+const TEXT_ORDER = new Intl.Collator("en-US", { sensitivity: "accent" });
+
 function compare_values(left: string | number | boolean, right: string | number | boolean): number {
-  if (typeof left === "string" && typeof right === "string") {
-    return left.localeCompare(right, "en-US", { sensitivity: "accent" });
-  }
+  if (typeof left === "string" && typeof right === "string") return TEXT_ORDER.compare(left, right);
   return Number(left) - Number(right);
+}
+
+/** Data identifiers of `values` (`FIRST_DATA_ID` first) in sort order, the blank first when `has_blanks`. */
+function sorted_ids(values: readonly (string | number | boolean)[], has_blanks: boolean): Int32Array {
+  const offset = has_blanks ? 1 : 0;
+  const sorted = new Int32Array(values.length + offset);
+  if (has_blanks) sorted[0] = BLANK_DATA_ID;
+  let ordered = true;
+  for (let index = 1; index < values.length && ordered; index += 1) {
+    ordered = compare_values(values[index - 1] ?? 0, values[index] ?? 0) <= 0;
+  }
+  const order = sorted.subarray(offset);
+  for (let index = 0; index < values.length; index += 1) order[index] = FIRST_DATA_ID + index;
+  // Dictionaries kept in value order, as a value encoding's are, need no sort.
+  if (!ordered) {
+    order.sort((left, right) =>
+      compare_values(values[left - FIRST_DATA_ID] ?? 0, values[right - FIRST_DATA_ID] ?? 0),
+    );
+  }
+  return sorted;
 }
 
 /** Assign hash-encoding data identifiers to a column's values. */
@@ -137,14 +159,25 @@ export function hashEncode(values: readonly ModelValue[]): HashEncodedColumn {
     }
     row_ids[row] = id;
   }
-  const order = distinct
-    .map((value, index) => ({ value, id: FIRST_DATA_ID + index }))
-    .sort((left, right) => compare_values(left.value, right.value));
-  const sorted_ids = Int32Array.from([
-    ...(has_blanks ? [BLANK_DATA_ID] : []),
-    ...order.map((entry) => entry.id),
-  ]);
-  return { rowIds: row_ids, values: distinct, hasBlanks: has_blanks, sortedIds: sorted_ids };
+  return {
+    rowIds: row_ids,
+    values: distinct,
+    hasBlanks: has_blanks,
+    sortedIds: sorted_ids(distinct, has_blanks),
+  };
+}
+
+/**
+ * A column already given as data identifiers: `rowIds` name the blank or a
+ * value of `values`, the first one having `FIRST_DATA_ID`, as a column of
+ * Excel's model stores them. Each distinct value is one entry of `values`.
+ */
+export function idEncoded(
+  rowIds: Int32Array,
+  values: readonly (string | number | boolean)[],
+): HashEncodedColumn {
+  const has_blanks = rowIds.includes(BLANK_DATA_ID);
+  return { rowIds, values, hasBlanks: has_blanks, sortedIds: sorted_ids(values, has_blanks) };
 }
 
 /** The highest data identifier of a column (`FIRST_DATA_ID - 1` when it has no values). */
@@ -168,13 +201,27 @@ function bit_width(range: number): number {
 function bit_packed(values: ArrayLike<number>, min: number, width: number): Uint8Array {
   const per_word = Math.floor(64 / width);
   const words = Math.floor(values.length / per_word) + 1;
-  const packed = new BigUint64Array(words);
+  // Each 8-byte word as its low and high 4-byte halves, little-endian.
+  const halves = new Uint32Array(words * 2);
+  let word = 0;
+  let shift = 0;
   for (let index = 0; index < values.length; index += 1) {
-    const word = Math.floor(index / per_word);
-    const shift = BigInt((index % per_word) * width);
-    packed[word] = (packed[word] ?? 0n) | (BigInt((values[index] ?? min) - min) << shift);
+    const value = ((values[index] ?? min) - min) >>> 0;
+    const low = word * 2;
+    if (shift < 32) {
+      halves[low] = ((halves[low] ?? 0) | (value << shift)) >>> 0;
+      // The bits past the low half go to the high half.
+      if (shift + width > 32) halves[low + 1] = value >>> (32 - shift);
+    } else {
+      halves[low + 1] = ((halves[low + 1] ?? 0) | (value << (shift - 32))) >>> 0;
+    }
+    shift += width;
+    if (shift === per_word * width) {
+      word += 1;
+      shift = 0;
+    }
   }
-  return new Uint8Array(packed.buffer);
+  return new Uint8Array(halves.buffer);
 }
 
 /** A segment (2.3.1.1): its size in 8-byte units, then its bytes. */
@@ -188,42 +235,82 @@ function primary_segment(count: number): Uint8Array {
   return segment.zeros(PRIMARY_SEGMENT_UNITS * 8 - 8).finish();
 }
 
+/** The rows of each segment of a table of `rowCount` rows: full segments, then the rest. */
+export function segmentRows(rowCount: number): number[] {
+  const rows: number[] = [];
+  for (let start = 0; start < rowCount; start += SEGMENT_ROWS) {
+    rows.push(Math.min(SEGMENT_ROWS, rowCount - start));
+  }
+  return rows.length > 0 ? rows : [0];
+}
+
+/** One segment of a column data file, as its metadata describes it. */
+export interface PackedSegment {
+  readonly rows: number;
+  /** XMRENoSplit `Min`: the segment's lowest identifier, blank included. */
+  readonly min: number;
+  readonly width: number;
+  /** The lowest and highest identifiers of its values (`FIRST_DATA_ID` and the blank's without values). */
+  readonly minId: number;
+  readonly maxId: number;
+  readonly hasBlanks: boolean;
+}
+
 /** The compression of a column data file, as its metadata names it. */
 export interface PackedColumn {
   readonly file: Uint8Array;
-  /** XMRENoSplit `Min`: the lowest identifier. */
-  readonly min: number;
-  readonly width: number;
+  readonly segments: readonly PackedSegment[];
 }
 
 /**
- * A column data file (2.3.1): one XMHybridRLE segment whose primary segment
- * points every row at the bit-packed subsegment. RLE runs are optional
- * (2.7.3), so none are written.
+ * A column data file (2.3.1): one XMHybridRLE segment per `SEGMENT_ROWS`
+ * rows, each with its own bit width, whose primary segment points every row
+ * at the bit-packed subsegment. RLE runs are optional (2.7.3), so none are
+ * written.
  */
 export function columnDataFile(rowIds: Int32Array): PackedColumn {
-  let min = Number.POSITIVE_INFINITY;
-  let max = Number.NEGATIVE_INFINITY;
-  for (const id of rowIds) {
-    min = Math.min(min, id);
-    max = Math.max(max, id);
-  }
-  if (rowIds.length === 0) {
-    min = BLANK_DATA_ID;
-    max = BLANK_DATA_ID;
-  }
-  const width = bit_width(max - min);
   const writer = new ByteWriter();
-  append_segment(writer, primary_segment(rowIds.length));
-  append_segment(writer, bit_packed(rowIds, min, width));
-  return { file: writer.finish(), min, width };
+  const segments: PackedSegment[] = [];
+  let start = 0;
+  for (const rows of segmentRows(rowIds.length)) {
+    const ids = rowIds.subarray(start, start + rows);
+    start += rows;
+    let min = rows === 0 ? BLANK_DATA_ID : Number.POSITIVE_INFINITY;
+    let max = BLANK_DATA_ID;
+    let min_id = Number.POSITIVE_INFINITY;
+    let has_blanks = false;
+    for (const id of ids) {
+      if (id < min) min = id;
+      if (id > max) max = id;
+      if (id === BLANK_DATA_ID) has_blanks = true;
+      else if (id < min_id) min_id = id;
+    }
+    const width = bit_width(max - min);
+    append_segment(writer, primary_segment(rows));
+    append_segment(writer, bit_packed(ids, min, width));
+    segments.push({
+      rows,
+      min,
+      width,
+      minId: Number.isFinite(min_id) ? min_id : FIRST_DATA_ID,
+      maxId: max,
+      hasBlanks: has_blanks,
+    });
+  }
+  return { file: writer.finish(), segments };
 }
 
-/** The RowNumber column data file (2.3.4, 2.7.3.16): the row count and an empty subsegment. */
+/**
+ * The RowNumber column data file (2.3.4, 2.7.3.16): per segment, its row
+ * count and an empty subsegment.
+ */
 export function rowNumberFile(rowCount: number): Uint8Array {
   const writer = new ByteWriter();
-  append_segment(writer, primary_segment(rowCount));
-  return writer.i64(0).finish();
+  for (const rows of segmentRows(rowCount)) {
+    append_segment(writer, primary_segment(rows));
+    writer.i64(0);
+  }
+  return writer.finish();
 }
 
 /** One XMRENoSplit<32> segment of a system-generated file (2.4). */

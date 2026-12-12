@@ -23,9 +23,12 @@ import {
   idToPositionFile,
   maxDataId,
   type ModelValue,
+  type PackedSegment,
   positionToIdFile,
   relationshipIndexFile,
   rowNumberFile,
+  SEGMENT_ROWS,
+  segmentRows,
   userHierarchyColumnFile,
   userHierarchyStore,
   XM_TYPE_LONG,
@@ -44,16 +47,31 @@ import * as template from "./templates.js";
 /** The model types a worksheet column can have, as Excel's Power Pivot names them. */
 export type ModelColumnType = "text" | "wholeNumber" | "decimalNumber" | "date" | "boolean";
 
-/** One column of a model table. */
-export interface ModelColumn {
+/**
+ * One column of a model table: its `values`, or the data identifiers and
+ * dictionary of a column Excel's model stored (`encoded`), which are written
+ * as they are, without a value per row.
+ */
+export type ModelColumn = {
   readonly name: string;
-  /** The stable ID of its worksheet table column or calculated column, by which pivots name it. */
+  /** The stable ID of its table column or calculated column, by which pivots name it. */
   readonly id?: string;
   readonly type: ModelColumnType;
-  /** One value per row; a date is its serial number. */
-  readonly values: readonly ModelValue[];
   /** A calculated column's DAX formula, without a leading `=`; its values are the formula's. */
   readonly expression?: string;
+} & (
+    | {
+      /** One value per row; a date is its serial number, a true/false value a boolean. */
+      readonly values: readonly ModelValue[];
+      readonly encoded?: undefined;
+    }
+    | { readonly encoded: HashEncodedColumn; readonly values?: undefined }
+  );
+
+/** Every value a column holds, each at least once, a blank as `null`. */
+export function heldValues(column: ModelColumn): readonly ModelValue[] {
+  if (column.encoded === undefined) return column.values;
+  return column.encoded.hasBlanks ? [...column.encoded.values, null] : column.encoded.values;
 }
 
 /** The Power Query query that loads a model table, and the connection that names it. */
@@ -210,13 +228,13 @@ const GROUP_CLASS = {
 const IV_BYTES = 8;
 /** How each type's values are formatted in a query table's dimension: its format annotation and format string. */
 const QUERY_FORMATS: Readonly<Record<ModelColumnType, { format: string; formatString?: string }>> =
-  {
-    text: { format: "Text" },
-    wholeNumber: { format: "General" },
-    decimalNumber: { format: "General" },
-    date: { format: "DateTimeGeneral", formatString: "General Date" },
-    boolean: { format: "Boolean", formatString: '"TRUE";"TRUE";"FALSE"' },
-  };
+{
+  text: { format: "Text" },
+  wholeNumber: { format: "General" },
+  decimalNumber: { format: "General" },
+  date: { format: "DateTimeGeneral", formatString: "General Date" },
+  boolean: { format: "Boolean", formatString: '"TRUE";"TRUE";"FALSE"' },
+};
 /** The XML Schema type of each type's column in the data source view; text has its own element. */
 const VIEW_TYPES: Readonly<Record<ModelColumnType, string>> = {
   text: "",
@@ -377,12 +395,11 @@ function key_fields(
   };
 }
 
-/** The `XMRawColumn` of a column in its table store (2.5.2.3). */
+/** The `XMRawColumn` of a column in its table store (2.5.2.3), with the segments of its data file. */
 function table_column_xml(
   table: string,
   column: EncodedColumn,
-  width: number,
-  min: number,
+  segments: readonly PackedSegment[],
 ): string {
   const { encoded, role } = column;
   const dictionary = dictionary_metadata(column);
@@ -404,8 +421,19 @@ function table_column_xml(
     HAS_BLANKS: String(encoded.hasBlanks),
     UNIQUE: String(role === "key" && !text),
     ROW_COUNT: encoded.rowIds.length,
-    WIDTH: width,
-    MIN_ID: min,
+    SEGMENT_COUNT: segments.length,
+    SEGMENTS: segments
+      .map((segment) =>
+        fill_template(template.COLUMN_SEGMENT, {
+          ROW_COUNT: segment.rows,
+          WIDTH: segment.width,
+          MIN: segment.min,
+          MIN_ID: segment.minId,
+          MAX_ID: segment.maxId,
+          HAS_BLANKS: String(segment.hasBlanks),
+        }),
+      )
+      .join(""),
     DICTIONARY_CLASS: dictionary.className,
     DICTIONARY_FLAGS: dictionary.flags,
   });
@@ -456,7 +484,7 @@ function column_files(
         content: idToPositionFile(column.encoded, layout),
       },
     ],
-    tableXml: table_column_xml(table, column, packed.width, packed.min),
+    tableXml: table_column_xml(table, column, packed.segments),
   };
 }
 
@@ -620,12 +648,25 @@ function dimension_group(context: ModelContext, table_index: number): ModelBacku
     path: `${folder}\\0.${name}.${row_number}.0.idf`,
     content: rowNumberFile(row_count),
   });
+  const segment_rows = segmentRows(row_count);
+  let first_row = 0;
+  const row_number_segments = segment_rows.map((rows) => {
+    const min_id = first_row + FIRST_DATA_ID;
+    first_row += rows;
+    return fill_template(template.ROW_NUMBER_SEGMENT, {
+      ROW_COUNT: rows,
+      MIN_ID: min_id,
+      MAX_ID: min_id + rows - 1,
+    });
+  });
   column_xml.push(
     fill_template(template.TABLE_ROW_NUMBER, {
       TABLE: escape_xml(name),
       ROW_COUNT: row_count,
       ROW_NUMBER: row_number,
       MAX_ID: row_count + FIRST_DATA_ID - 1,
+      SEGMENT_COUNT: segment_rows.length,
+      SEGMENTS: row_number_segments.join(""),
     }),
   );
 
@@ -661,7 +702,14 @@ function dimension_group(context: ModelContext, table_index: number): ModelBacku
   data_files.push(...hierarchies.files);
   const store = fill_template(template.TABLE_STORE, {
     TABLE: escape_xml(name),
-    ROW_COUNT: row_count,
+    SEGMENT_MAP:
+      segment_rows.length === 1
+        ? fill_template(template.SEGMENT_MAP_ONE, { ROW_COUNT: row_count })
+        : fill_template(template.SEGMENT_MAP_EQUAL, {
+          ROW_COUNT: row_count,
+          SEGMENT_COUNT: segment_rows.length,
+          SEGMENT_ROWS: SEGMENT_ROWS,
+        }),
     COLUMNS: column_xml.join(""),
     RELATIONSHIPS: relationship_xml.join(""),
     USER_HIERARCHIES: hierarchies.tableXml,
@@ -1013,9 +1061,9 @@ function table_groups(
     ERROR_CONFIGURATION: query ? template.QUERY_ERROR_CONFIGURATION : "",
     SOURCE: query
       ? fill_template(template.QUERY_BINDING, {
-          DATA_SOURCE_ID: query.dataSourceId,
-          QUERY: escape_xml(query_definition(query)),
-        })
+        DATA_SOURCE_ID: query.dataSourceId,
+        QUERY: escape_xml(query_definition(query)),
+      })
       : "",
     TABLE: escape_xml(name),
     TIME: MODEL_TIME,
@@ -1200,11 +1248,13 @@ function model_backup(model: Model): ModelBackup {
     table.columns.map((column, column_index) => ({
       column,
       storage: TYPE_STORAGE[column.type],
-      encoded: hashEncode(
-        column.type === "boolean"
-          ? column.values.map((value) => (value === null ? null : Boolean(value)))
-          : column.values,
-      ),
+      encoded:
+        column.encoded ??
+        hashEncode(
+          column.type === "boolean"
+            ? column.values.map((value) => (value === null ? null : Boolean(value)))
+            : column.values,
+        ),
       role: column_roles(model, table_index, column_index),
     })),
   );
