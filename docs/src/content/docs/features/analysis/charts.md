@@ -1,6 +1,6 @@
 ---
 title: Charts
-description: "Add column, bar, line, area, pie, doughnut and scatter charts that read cell ranges and redraw when those cells change; place, move and edit them in the grid."
+description: "Add column, bar, line, area, pie, doughnut, scatter and combo charts that read cell ranges and redraw when those cells change; place, move and edit them in the grid."
 ---
 
 A chart reads cell ranges and redraws when they change, whether by an edit, a
@@ -112,10 +112,10 @@ step and returns the transaction result, so a rejected chart reports why.
 | `kind` | `column`, `bar`, `line`, `area`, `pie`, `doughnut` or `scatter`. |
 | `grouping` | `stacked` or `percentStacked`: the Stacked and 100% Stacked types of a column, bar, line or area chart. Each series stacks on the ones before it, and 100% Stacked scales each category to 100% on an axis that ends at 100%. Absent is Clustered, or a plain line or area. |
 | `title` | Text above the chart. Without it, the chart has no title. |
-| `axes` | `{ xTitle, yTitle, multiLevelLabels, x, y }`: the axis titles, `false` to draw category levels in one row, and the format of the horizontal (`x`) and vertical (`y`) axis. See [Format a chart](#format-a-chart). |
+| `axes` | `{ xTitle, yTitle, multiLevelLabels, x, y }`: the axis titles, `false` to draw category levels in one row, and the format of the horizontal (`x`) and vertical (`y`) axis. A combo chart adds its secondary axes: `y2`, `x2`, `y2Title` and `x2Title`. See [Format a chart](#format-a-chart) and [Combo charts](#combo-charts). |
 | `legend` | `none`, `top`, `right`, `bottom`, `left` or `topRight` (Top Right). |
 | `anchor` | The top-left cell (`row`, `col`), the offset from that cell, and the size, all in CSS pixels. |
-| `series` | One entry for each series: `values`, optional `categories`, a `name` or a `nameRange`, and its format. |
+| `series` | One entry for each series: `values`, optional `categories`, a `name` or a `nameRange`, and its format. In a column, line or area chart a series can have its own `kind`, `grouping` and `secondaryAxis`; see [Combo charts](#combo-charts). |
 | `pivot` | The ID of a pivot on the same sheet. The chart then shows that pivot, as an Excel PivotChart does, and `series` is empty. See [Charts over pivots](#charts-over-pivots). |
 | `pivotValues` | With `pivot`, the value fields to plot, by position in the pivot's `values`. Without it, the chart plots every value field. |
 | `dataLabels`, `colors`, `style`, `legacyStyle`, `chartArea`, `plotArea` | The chart's format. See [Format a chart](#format-a-chart). |
@@ -132,6 +132,59 @@ Scatter charts use numeric categories as x values.
 Limits: 100 charts on a sheet, 32 series in a chart, and 10,000 points in a
 source range. A longer range draws its first 10,000 cells and shows a note.
 
+### Combo charts
+
+A combo chart draws some series as columns, some as lines and some as areas,
+and can read some on a secondary value axis at the right, as Excel's combo
+charts do. It is a `column`, `line` or `area` chart whose series set these
+fields:
+
+| Series field | Excel | Value |
+| --- | --- | --- |
+| `kind` | Change Chart Type › Combo › Chart Type | `column`, `line` or `area`. Absent is the chart's `kind` and `grouping`. A line series with a `marker` is Line with Markers. |
+| `grouping` | The Stacked types in that list | `stacked` or `percentStacked`, for a series with its own `kind`. |
+| `secondaryAxis` | Secondary Axis, or Format Data Series › Plot Series On | `true` reads the values on the secondary vertical axis. |
+
+The series of one kind on one axis form one plot, as Excel's chart groups do,
+and take the Stacked type of the plot's first series. As in Excel:
+
+- Areas draw behind columns, and columns behind lines, whichever axis each
+  reads; the legend lists them in that order. A stacked plot's series run
+  bottom up in a legend at the side.
+- Columns keep the categories between the tick marks, so an area or a line
+  starts in the middle of the first category.
+- The secondary vertical axis has its own scale, from the values of the
+  series on it, and its labels at the right. `axes.y2` formats it as `axes.y`
+  formats the primary one; it has no gridlines unless `majorGridlines` is
+  `true`. With `hidden: true`, Excel's deleted secondary axis, its series read
+  the primary axis, whose scale then spans them too.
+- `axes.x2` is the secondary horizontal axis, which Excel deletes until Chart
+  Elements › Axes › Secondary Horizontal is checked. With `hidden: false` it
+  draws the category labels again over the plot.
+- `axes.y2Title` and `axes.x2Title` title the secondary axes, at the right
+  and over the plot.
+
+```ts prelude="core" partial="requires a grid created after initSheetwrite({ addons: [chartsAddon()] }), with quarters in A2:A5, revenue in B2:B5 and a margin in C2:C5" title="Clustered Column - Line on Secondary Axis"
+grid.setChart({
+  id: "revenue-margin",
+  kind: "column",
+  anchor: { row: 0, col: 4, offsetX: 0, offsetY: 0, width: 480, height: 288 },
+  axes: { y2: { numberFormat: "0%" }, y2Title: "Margin" },
+  series: [
+    {
+      values: { sheet: "s", start: { row: 1, col: 1 }, end: { row: 4, col: 1 } },
+      categories: { sheet: "s", start: { row: 1, col: 0 }, end: { row: 4, col: 0 } },
+    },
+    {
+      values: { sheet: "s", start: { row: 1, col: 2 }, end: { row: 4, col: 2 } },
+      categories: { sheet: "s", start: { row: 1, col: 0 }, end: { row: 4, col: 0 } },
+      kind: "line",
+      secondaryAxis: true,
+    },
+  ],
+});
+```
+
 ## Format a chart
 
 Every format field is optional; without it, the chart keeps Excel's
@@ -146,10 +199,10 @@ automatic format. The names follow Excel's Format pane.
 | `dataTable` | Chart Elements › Data Table | `{ legendKeys, horizontalBorders, verticalBorders, outline }`: the values in a table under the plot area, a column per category and a row per series, which replaces the category labels. Column, bar, line and area charts only. Absent borders are drawn. XLSX writes and reads it as `c:dTable`. |
 | `gapWidth`, `overlap` | Format Data Series › Series Options › Gap Width, Series Overlap | Percentages of a bar's width for column and bar charts: 0 to 500, and -100 to 100. Absent is Excel's 219 and -27, or 150 and 100 on a stacked chart. |
 | `legendOverlay` | Format Legend › Show the legend without overlapping the chart, cleared | `true` draws the legend over the plot area, which keeps its size. XLSX writes it as `c:overlay`. |
-| `deletedLegendEntries` | Select a legend entry, then Delete | Series indices (slice indices on a pie) whose entries the legend leaves out. The Format Legend pane lists a check box per series. XLSX writes `c:legendEntry` with `c:delete`, numbered by place in the legend as Excel does: bottom up on a clustered bar chart, and in a stacked column, line or area chart's legend at the side. |
+| `deletedLegendEntries` | Select a legend entry, then Delete | Series indices (slice indices on a pie) whose entries the legend leaves out. The Format Legend pane lists a check box per series. XLSX writes `c:legendEntry` with `c:delete`, numbered by place in the legend as Excel does: bottom up on a clustered bar chart, in a stacked column, line or area chart's legend at the side, and plot by plot in a combo chart. |
 | `holeSize` | Format Data Series › Series Options › Doughnut Hole Size | 1 to 90% of a doughnut's radius; absent is Excel's 75%. XLSX writes it as `c:holeSize`. |
 | `chartArea`, `plotArea` | Format Chart Area, Format Plot Area | `{ fill, line }`: the Fill and the Border. |
-| `axes.x`, `axes.y` | Format Axis, Gridlines | `{ min, max, majorUnit, numberFormat, majorGridlines, minorGridlines, reverse, hidden, onTickMarks, type, labelPosition }`. `reverse` is Categories in reverse order, on the category axis; `hidden` deletes the axis (Chart Elements › Axes); `onTickMarks` is Axis position › On tick marks, the default for area charts; `type` is Axis Type, `text` or `date`, absent Automatic, which makes dates a date axis. `labelPosition` is Format Axis › Labels › Label Position: `low` or `high` puts the labels at that end of the axis the axis crosses, `none` draws none, and absent is Next to Axis, where category labels follow the axis line at zero. A bar chart's categories run from the bottom up, as in Excel. |
+| `axes.x`, `axes.y`, `axes.x2`, `axes.y2` | Format Axis, Gridlines | `{ min, max, majorUnit, numberFormat, majorGridlines, minorGridlines, reverse, hidden, onTickMarks, type, labelPosition }`. `reverse` is Categories in reverse order, on the category axis; `hidden` deletes the axis (Chart Elements › Axes); `onTickMarks` is Axis position › On tick marks, the default for area charts; `type` is Axis Type, `text` or `date`, absent Automatic, which makes dates a date axis. `labelPosition` is Format Axis › Labels › Label Position: `low` or `high` puts the labels at that end of the axis the axis crosses, `none` draws none, and absent is Next to Axis, where category labels follow the axis line at zero. A bar chart's categories run from the bottom up, as in Excel. |
 | `series[n].fill`, `series[n].line` | Format Data Series › Fill and Border (or Line) | A fill color; `{ color, width, dash, compound, cap, join }` for the line. Compound types are `single`, `double`, `thickThin`, `thinThick` and `triple`; caps `flat`, `square` and `round`; joins `round`, `bevel` and `miter`. A line series draws 2.25 pt with round caps and joins by default, as in Excel. |
 | `series[n].smooth` | Format Data Series › Line › Smoothed line | `true` draws a line or scatter series in curves. |
 | `series[n].marker` | Format Data Series › Marker | `{ symbol, size, fill, line }`, for line and scatter charts: `{}` is Automatic, `symbol: "none"` is None, and `fill` and `line` are the marker's Fill and Border. |
@@ -254,8 +307,14 @@ through every row.
 ## Insert and edit in the grid
 
 Grids with the ribbon and the charts add-on have **Insert › Charts › Chart**. Its face makes a column chart
-from the selection, and its menu makes any of the seven kinds, or the Stacked
-or 100% Stacked type of a column, bar, line or area chart. With the active
+from the selection, and its menu makes any of the seven kinds, the Stacked
+or 100% Stacked type of a column, bar, line or area chart, or a combo chart.
+The combo types are Excel's Insert › Combo Chart presets, **Clustered Column -
+Line**, **Clustered Column - Line on Secondary Axis** and **Stacked Area -
+Clustered Column**, which give the second half of the series (rounded down)
+their own type at a gap width of 150% and no overlap, and **Custom
+Combination**, which starts as Clustered Column - Line. A combo chart needs
+two series, as in Excel. With the active
 cell in a pivot, it makes a PivotChart of that pivot instead, as Excel does; see
 [Charts over pivots](#charts-over-pivots). Otherwise the selection is split as
 Excel splits it:
@@ -281,7 +340,11 @@ lands off screen. The cells in view are those inside the browser window, left
 of the chart panel. Where they are smaller than the chart, as on a
 phone, the new chart shrinks to fit them at the same proportions, down to
 160 pixels wide. The chart panel opens beside the grid, where you change the
-kind, the ranges and the titles. Each change is one undo step.
+kind, the ranges and the titles. Each change is one undo step. On a combo
+chart, its **Series chart types** section has each series's **Chart Type**,
+Excel's twelve column, line and area types, and **Secondary Axis**, with the
+**Secondary horizontal axis** and **Secondary vertical axis** check boxes;
+the Format pane lists the secondary axes as elements.
 
 On a grid too narrow to share its width with a panel, as on a phone, the panel
 would cover the new chart, so it does not open: the chart shows, selected. To
@@ -389,6 +452,7 @@ and LibreOffice open these files with the charts shown.
 | --- | --- |
 | `column`, `bar` | Clustered column or bar chart; with `grouping`, Stacked or 100% Stacked |
 | `line`, `area` | Standard line or area chart; with `grouping`, Stacked or 100% Stacked |
+| A series's `kind`, `grouping`, `secondaryAxis`; `axes.x2`, `axes.y2` | Combo chart: a `c:barChart`, `c:lineChart` or `c:areaChart` per kind and axis, saved areas first, then columns, then lines; the secondary ones on a second pair of axes, a value axis at the right and a category axis that is deleted unless drawn |
 | `pie`, `doughnut` | Pie or doughnut chart |
 | `scatter` | Scatter chart |
 | `title`, `axes`, `legend` | Chart title, axis titles, legend position |
@@ -397,9 +461,9 @@ and LibreOffice open these files with the charts shown.
 
 Imported charts read the same cells as the Excel chart, so a cell edit updates
 them. Import keeps an Excel chart that this table cannot hold as an opaque part
-and emits an `unsupported-feature` warning. Examples are 3-D and
-combination charts, Excel PivotCharts, and series that read literal values or
-several ranges. See
+and emits an `unsupported-feature` warning. Examples are 3-D charts, combo
+charts with a bar, scatter, pie or doughnut plot, Excel PivotCharts, and
+series that read literal values or several ranges. See
 [Kept parts and round trips](/docs/import-export/kept-parts-and-round-trips/).
 
 Export writes a chart over a pivot with references to the cells that hold the

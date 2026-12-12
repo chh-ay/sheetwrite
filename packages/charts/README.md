@@ -76,6 +76,7 @@ host.replaceChildren(renderChartSvg(view, { width: 320, height: 200 }));
 - Empty, text and error cells are gaps. Negative values go below the zero line.
 - The chart shows a note when a source was truncated or refers to a deleted range (`#REF!`).
 - Column, bar, line and area charts with `grouping` stack each series on the ones before it (`stacked`), or scale each category to 100% (`percentStacked`), as Excel's Stacked and 100% Stacked types do.
+- Combo charts draw each series as its own `kind` (column, line or area, with its own `grouping`), areas behind columns behind lines, and a series with `secondaryAxis` against a secondary value axis at the right, formatted by `axes.y2`, as Excel's combo charts do.
 - Pie charts use the first series; doughnut charts draw a ring per series, the first innermost, around a hole of `holeSize` (Excel's 75% by default). Slices show labels only with `dataLabels`.
 - Scatter charts use the categories as x values when they are numbers.
 - Categories with levels (`categoryLevels`) draw one row of labels per level: each outer label once, centered under its group, with lines between categories and groups, as Excel's multi-level category labels. Crowded inner labels turn to read upward. `axes.multiLevelLabels: false` draws one row of labels, each the text of its levels from the outside in.
