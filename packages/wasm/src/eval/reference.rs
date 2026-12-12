@@ -116,12 +116,22 @@ impl RewriteScope {
     }
 }
 
-/// Whether `ast` resolves a reference at run time (`OFFSET`, `INDIRECT`),
+/// Whether calls of `func` are references that evaluation resolves: OFFSET,
+/// INDIRECT, the range operator (`A1:INDEX(B1:B9,3)`) and the trim
+/// references (`A1:.B9`).
+pub(super) const fn is_runtime_reference(func: Func) -> bool {
+    matches!(
+        func,
+        Func::Offset | Func::Indirect | Func::RangeOp | Func::TrimRef(_)
+    )
+}
+
+/// Whether `ast` resolves a reference at run time ([`is_runtime_reference`]),
 /// through the defined names it reads too.
 pub(super) fn ast_contains_runtime_ref(ast: &Ast, names: NameScope<'_>) -> bool {
     let contains = move |child: &Ast| ast_contains_runtime_ref(child, names);
     match ast {
-        Ast::Func(Func::Offset | Func::Indirect, ..) => true,
+        Ast::Func(func, ..) if is_runtime_reference(*func) => true,
         Ast::Func(_, arguments, _) => arguments.iter().any(contains),
         Ast::UnknownFunc(call) => {
             let arguments = &call.args;
@@ -158,13 +168,18 @@ pub(super) fn ast_contains_runtime_ref(ast: &Ast, names: NameScope<'_>) -> bool 
     }
 }
 
-/// Whether the formula-cell rewrite replaces a node in `ast`: an `A1#`, an
-/// OFFSET or INDIRECT call, or a defined name.
+/// Whether the formula-cell rewrite replaces a node in `ast`: an `A1#`, a
+/// runtime reference, or a defined name.
+#[expect(
+    clippy::wildcard_enum_match_arm,
+    reason = "every other node is replaced only through its children"
+)]
 fn rewrite_replaces(ast: &Ast) -> bool {
-    matches!(
-        ast,
-        Ast::Func(Func::AnchorArray | Func::Offset | Func::Indirect, ..) | Ast::DefinedName(..)
-    ) || ast.any_child(&mut rewrite_replaces)
+    match ast {
+        Ast::Func(func, ..) if *func == Func::AnchorArray || is_runtime_reference(*func) => true,
+        Ast::DefinedName(..) => true,
+        _ => ast.any_child(&mut rewrite_replaces),
+    }
 }
 
 const fn sheet_ref(handle: u32) -> SheetRef {
@@ -251,7 +266,7 @@ fn record_runtime_read(reads: &mut RuntimeReads, range: CellRange) {
 }
 
 impl CellStore {
-    /// The range an OFFSET or INDIRECT call refers to now.
+    /// The range a runtime reference ([`is_runtime_reference`]) refers to now.
     #[expect(
         clippy::wildcard_enum_match_arm,
         reason = "callers pass only the functions matched here; listing the 200 other Func variants adds nothing"
@@ -267,6 +282,8 @@ impl CellStore {
         let range = match func {
             Func::Offset => self.offset_reference(arguments, sheet, pass, depth)?,
             Func::Indirect => self.indirect_reference(arguments, sheet, pass, depth)?,
+            Func::RangeOp => self.range_operator_range(arguments, at, pass)?,
+            Func::TrimRef(edges) => self.trimmed_range(arguments, edges, sheet)?,
             _ => return Err(FormulaError::Ref),
         };
 
@@ -326,8 +343,8 @@ impl CellStore {
     ) -> Ast {
         // A formula that is one call over arguments the rewrite keeps becomes
         // the node its range resolves to, so the arguments are not copied.
-        if let Ast::Func(func @ (Func::Offset | Func::Indirect), arguments, _) = ast {
-            if !arguments.iter().any(rewrite_replaces) {
+        if let Ast::Func(func, arguments, _) = ast {
+            if is_runtime_reference(*func) && !arguments.iter().any(rewrite_replaces) {
                 let range =
                     self.runtime_range(*func, arguments, EvalAt::new(sheet, depth + 1), pass);
                 return RewriteScope::Root
@@ -376,7 +393,7 @@ impl CellStore {
             Ast::Func(Func::AnchorArray, arguments, _) => {
                 *ast = self.spill_reference(arguments, sheet)
             }
-            Ast::Func(func @ (Func::Offset | Func::Indirect), arguments, _) => {
+            Ast::Func(func, arguments, _) if is_runtime_reference(*func) => {
                 if let Some(node) = self.rewritten_runtime_call(*func, arguments, rewrite, pass) {
                     *ast = node;
                 }
@@ -722,7 +739,9 @@ impl CellStore {
     ) -> EvalResult {
         let EvalAt { sheet, depth } = at;
         match func {
-            Func::Offset | Func::Indirect => self.eval_runtime_reference(func, arguments, at, pass),
+            Func::Offset | Func::Indirect | Func::RangeOp | Func::TrimRef(_) => {
+                self.eval_runtime_reference(func, arguments, at, pass)
+            }
             Func::Intersect => self.eval_intersection(arguments, sheet, pass, depth),
             Func::Single => self.eval_implicit_intersection(arguments, sheet, pass, depth),
             Func::Areas => self.eval_areas(arguments, sheet, pass, depth),
@@ -788,7 +807,7 @@ impl CellStore {
                 reference,
             ) {
                 (Some(range), _) => range,
-                (None, Ast::Func(func @ (Func::Offset | Func::Indirect), arguments, _)) => {
+                (None, Ast::Func(func, arguments, _)) if is_runtime_reference(*func) => {
                     self.runtime_range(*func, arguments, at.deeper(), pass)?
                 }
                 (None, Ast::InvalidRef) => return Err(FormulaError::Ref),

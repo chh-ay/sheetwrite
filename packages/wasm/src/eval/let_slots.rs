@@ -200,6 +200,8 @@ fn call_has_scalar_result(call: &Ast, names: NameScope<'_>) -> bool {
             | Func::Choose
             | Func::Offset
             | Func::Indirect
+            | Func::RangeOp
+            | Func::TrimRef(_)
             | Func::AnchorArray
             | Func::Let
     ) {
