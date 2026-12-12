@@ -129,6 +129,9 @@ const QUERY_EXPAND_BUTTONS: u32 = 2;
 /// The values of a calculated column, by its position `at[0]` among the
 /// calculated columns; the sheet and the pivot index are not read.
 const QUERY_CALCULATED_COLUMN: u32 = 3;
+/// The distinct values of a model pivot's source field `at[0]`, at most
+/// `at[1]`: the items a filter on the field lists.
+const QUERY_FIELD_ITEMS: u32 = 4;
 
 /// The wire value of a value field without a custom name, and of any other
 /// absent text.
@@ -655,8 +658,10 @@ impl CellStore {
     /// `pivot_detail_rows`) or `QUERY_EXPAND_BUTTONS` (the +/- buttons in
     /// output rows `at[0]..at[1]`; see `pivot_expand_buttons`), or
     /// `QUERY_CALCULATED_COLUMN` (the values of calculated column `at[0]`,
-    /// which need the DAX family; see `calculated_column_output`).
-    /// One export in the pivot family answers all four. No cells for another
+    /// which need the DAX family; see `calculated_column_output`), or
+    /// `QUERY_FIELD_ITEMS` (at most `at[1]` distinct values of model source
+    /// field `at[0]`; see `pivot_field_items`).
+    /// One export in the pivot family answers all five. No cells for another
     /// query, for `at` without two numbers, or while the pivot has no layout.
     #[wasm_bindgen(js_name = pivotQuery)]
     pub fn pivot_query(&self, sheet: usize, index: usize, query: u32, at: &[u32]) -> PivotOutput {
@@ -814,6 +819,9 @@ impl CellStore {
         }
         if query == QUERY_CALCULATED_COLUMN {
             return self.calculated_column_output(first);
+        }
+        if query == QUERY_FIELD_ITEMS {
+            return self.pivot_field_items(sheet, index, first, second);
         }
         let words = if query == QUERY_DETAIL_ROWS {
             self.pivot_detail_rows(sheet, index, first, second)

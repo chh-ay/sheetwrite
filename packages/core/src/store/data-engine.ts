@@ -51,6 +51,7 @@ import {
   findCalculatedColumn,
   findHierarchy,
   findDateTable,
+  findModelTable,
   findTable,
   findMeasure,
   findRelationship,
@@ -342,6 +343,7 @@ const QUERY_CELL_PATH = 0;
 const QUERY_DETAIL_ROWS = 1;
 const QUERY_EXPAND_BUTTONS = 2;
 const QUERY_CALCULATED_COLUMN = 3;
+const QUERY_FIELD_ITEMS = 4;
 /** Info words of a cell path before the item fields: area, slot, axis, depth, page, item counts. */
 const CELL_PATH_HEADER = 7;
 /** Words per +/- button from `pivotExpandButtons`: row, column, collapsed, depth. */
@@ -1367,7 +1369,24 @@ export class StoreDataEngine {
     const position =
       this.workbook.dataModel?.calculatedColumns?.findIndex((column) => column.id === id) ?? -1;
     if (position < 0) return undefined;
-    const output = this.wasm.pivotQuery(0, 0, QUERY_CALCULATED_COLUMN, Uint32Array.of(position, 0));
+    return this.query_scalars(0, 0, QUERY_CALCULATED_COLUMN, position, 0);
+  }
+
+  /**
+   * At most `limit` distinct values of source field `field` of the model
+   * pivot with `id` on `sheet`, read down the field's own table, workbook or
+   * stored, or calculated column: the items a filter on it lists. Undefined
+   * before the pivot family loads, or for a field the engine cannot read.
+   */
+  modelFieldItems(sheet: SheetId, id: string, field: number, limit: number) {
+    const index = this.sheets.find(sheet)?.pivots?.findIndex((pivot) => pivot.id === id) ?? -1;
+    if (index < 0 || !isEngineFamilyLoaded("pivot")) return undefined;
+    return this.query_scalars(this.sheets.handleOf(sheet), index, QUERY_FIELD_ITEMS, field, limit);
+  }
+
+  /** The cells `pivotQuery` answers as scalars; undefined when it answers none. */
+  private query_scalars(handle: number, index: number, query: number, ...at: [number, number]) {
+    const output = this.wasm.pivotQuery(handle, index, query, Uint32Array.of(...at));
     try {
       const kinds = output.takeKinds();
       if (kinds.length === 0) return undefined;
@@ -1394,9 +1413,16 @@ export class StoreDataEngine {
    * column's), the way the XLSX export types a model column; otherwise
    * `blanks` or `repeats` when a row is blank or a date repeats.
    * `unavailable` for a missing table or column, or a sheet that has not
-   * loaded every cell.
+   * loaded every cell. A stored table's column is typed by Excel's model:
+   * `notDates` unless it is a date column, whose rows are not checked
+   * (`unavailable`).
    */
   dateColumnStatus(ref: TableColumnRef): DateColumnStatus {
+    const stored = this.workbook.dataModel?.storedTables?.find((entry) => entry.id === ref.table);
+    if (stored) {
+      const type = stored.columns.find((column) => column.id === ref.column)?.type;
+      return type === "date" || type === undefined ? "unavailable" : "notDates";
+    }
     const table = findTable(this.workbook.sheets, ref.table);
     const index = table?.columns.findIndex((column) => column.id === ref.column);
     if (!table || index === undefined || index < 0) return "unavailable";
@@ -2511,15 +2537,18 @@ export class StoreDataEngine {
   pivotSourceFieldNames(pivot: PivotDefinition): string[] {
     const { source } = pivot;
     if (source.invalid) return [];
-    const columns_of = (id: string): readonly WorkbookTableColumn[] =>
-      this.workbook.sheets.flatMap((sheet) => sheet.tables ?? []).find((table) => table.id === id)
-        ?.columns ?? [];
-    if ("table" in source) return columns_of(source.table).map((column) => column.name);
+    const sheets = this.workbook.sheets;
+    if ("table" in source)
+      return (findTable(sheets, source.table)?.columns ?? []).map((entry) => entry.name);
+    // A model field may be a stored table's column or a calculated column.
     if ("model" in source) {
-      return source.model.fields.map(
-        ({ table, column }) =>
-          columns_of(table).find((candidate) => candidate.id === column)?.name ?? "",
-      );
+      const model = this.workbook.dataModel;
+      return source.model.fields.map(({ table, column }) => {
+        const named = (entry: { id: string }) => entry.id === column;
+        const calculated = model?.calculatedColumns?.filter((entry) => entry.table === table);
+        const columns = findModelTable(sheets, model, table)?.columns;
+        return (columns?.find(named) ?? calculated?.find(named))?.name ?? "";
+      });
     }
     const { sheet, start, end } = source.range;
     if (this.sheets.find(sheet) === undefined) return [];
