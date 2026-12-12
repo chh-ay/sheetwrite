@@ -1,7 +1,8 @@
 //! A coordinate model checks rows independently of page layout and directories.
 
 use super::super::tests::{source, Residency};
-use super::super::{PagedStorage, SourceCell, NONE};
+use super::super::{PagedStorage, SourceCell};
+use crate::slab_id::SlabId;
 use crate::tests::support::xorshift as next;
 use crate::types::KIND_NUMBER;
 
@@ -174,7 +175,7 @@ fn row_edit_keeps_read_and_viewport_pins_and_unpinned_access_order() {
     assert!(storage.clean_loaded(0, 0));
     assert!(storage.clean_loaded(4, 0));
     assert!(storage.clean_loaded(8, 0));
-    assert_eq!(storage.page_id(0, 3), NONE);
+    assert_eq!(storage.page_id(0, 3), SlabId::NONE);
 }
 
 #[test]
