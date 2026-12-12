@@ -339,7 +339,7 @@ function category_labels(series: readonly ChartSeriesView[], count: number): str
     }
     labels.push(
       label +
-      category_text(source.categories[index], source.categoryFormats[index] ?? null, locale),
+        category_text(source.categories[index], source.categoryFormats[index] ?? null, locale),
     );
   }
 
@@ -553,7 +553,7 @@ function value_axis_ticks(
 ): ValueTicks {
   const spacing = horizontal ? HORIZONTAL_TICK_SPACING : VERTICAL_TICK_SPACING;
   let max_ticks = Math.min(MAX_AUTOMATIC_STEPS, max_tick_count(axis_length(0), spacing));
-  for (; ;) {
+  for (;;) {
     const scale = boundedTickScale(tickScale(min, max, max_ticks, true), bounds, max_ticks);
     const ticks = value_ticks(scale, label, font_size);
     const steps = ticks.scale.ticks.length - 1;
@@ -1537,19 +1537,19 @@ function draw_category_tiers(
     const y = plot.bottom + AXIS_LABEL_GAP;
     const attributes: Record<string, string | number> = vertical
       ? {
-        x: plot.left - AXIS_LABEL_GAP,
-        y: center,
-        "text-anchor": "end",
-        "dominant-baseline": "central",
-      }
-      : layout.rotated
-        ? {
-          x: center,
-          y,
+          x: plot.left - AXIS_LABEL_GAP,
+          y: center,
           "text-anchor": "end",
           "dominant-baseline": "central",
-          transform: `rotate(-90 ${center} ${y})`,
         }
+      : layout.rotated
+        ? {
+            x: center,
+            y,
+            "text-anchor": "end",
+            "dominant-baseline": "central",
+            transform: `rotate(-90 ${center} ${y})`,
+          }
         : { x: center, y: y + style.size, "text-anchor": "middle" };
     const fitted = fit_text(
       label,
@@ -1571,17 +1571,17 @@ function draw_category_tiers(
         const x = plot.left - near - style.line / 2;
         const attributes: Record<string, string | number> = vertical
           ? {
-            x,
-            y: center,
-            "text-anchor": "middle",
-            "dominant-baseline": "central",
-            transform: `rotate(-90 ${x} ${center})`,
-          }
+              x,
+              y: center,
+              "text-anchor": "middle",
+              "dominant-baseline": "central",
+              transform: `rotate(-90 ${x} ${center})`,
+            }
           : {
-            x: center,
-            y: plot.bottom + near + style.size + line_index * style.line,
-            "text-anchor": "middle",
-          };
+              x: center,
+              y: plot.bottom + near + style.size + line_index * style.line,
+              "text-anchor": "middle",
+            };
         context.svg.text(line, { ...attributes, "data-level": row_index + 1 }, group);
       });
     });
@@ -2061,13 +2061,14 @@ function draw_lines(
           "path",
           {
             class: "sheetwrite-chart-area",
-            d: `${path_data(run)}${base_runs
+            d: `${path_data(run)}${
+              base_runs
                 ? (base_runs[run_index] ?? [])
-                  .toReversed()
-                  .map(([x, y]) => `L${x} ${y}`)
-                  .join("")
+                    .toReversed()
+                    .map(([x, y]) => `L${x} ${y}`)
+                    .join("")
                 : `L${last[0]} ${baseline}L${first[0]} ${baseline}`
-              }Z`,
+            }Z`,
             // Excel fills areas opaquely, so a later area hides an earlier one.
             fill: format?.fill === undefined ? color : chartCssColor(format.fill),
             ...stroke,
@@ -2220,8 +2221,8 @@ function draw_cartesian(context: DrawContext, box: Box): void {
     kind === "scatter" || tiers
       ? null
       : dateSlots(series, count, category_format, (serial, code) =>
-        format_value(serial, code, level_source?.numberLocale ?? null),
-      );
+          format_value(serial, code, level_source?.numberLocale ?? null),
+        );
   const slot_count = dates?.count ?? count;
   const axis_labels = dates?.labels ?? labels;
   // A data table's names sit left of the plot area and its rows under it.
@@ -2249,12 +2250,12 @@ function draw_cartesian(context: DrawContext, box: Box): void {
     const category_width = !category_labeled
       ? 0
       : Math.min(
-        Math.max(
-          0,
-          ...(tiers?.inner ?? labels).map((label) => text_width(label, category_text_style.size)),
-        ),
-        (region.right - region.left) * CATEGORY_LABEL_MAX_SHARE,
-      );
+          Math.max(
+            0,
+            ...(tiers?.inner ?? labels).map((label) => text_width(label, category_text_style.size)),
+          ),
+          (region.right - region.left) * CATEGORY_LABEL_MAX_SHARE,
+        );
     const outer_width = (tiers?.outer.length ?? 0) * (category_text_style.line + AXIS_LABEL_GAP);
     const label_room = outer_width + category_width + AXIS_LABEL_GAP;
     const left = Math.max(region.left + (category_far ? AXIS_LABEL_GAP : label_room), names_right);
@@ -2721,16 +2722,16 @@ function draw_pie(context: DrawContext, box: Box): void {
     const data_labels = seriesLabels(chart, series_index);
     const label_group = showsLabels(data_labels)
       ? context.svg.element(
-        "g",
-        {
-          class: "sheetwrite-chart-data-labels",
-          "text-anchor": "middle",
-          "dominant-baseline": "central",
-          ...text_style(TEXT_POINTS, data_labels?.text, chart.dataLabels?.text, chart.text)
-            .attributes,
-        },
-        context.root,
-      )
+          "g",
+          {
+            class: "sheetwrite-chart-data-labels",
+            "text-anchor": "middle",
+            "dominant-baseline": "central",
+            ...text_style(TEXT_POINTS, data_labels?.text, chart.dataLabels?.text, chart.text)
+              .attributes,
+          },
+          context.root,
+        )
       : null;
     const label_radius = slice_label_radius(data_labels?.position, outer, inner);
     const border = strokeAttributes(
@@ -2792,7 +2793,10 @@ function draw_radar(context: DrawContext, box: Box): void {
   if (count === 0) return;
   const labels = category_labels(series, count);
   const value_format = valueAxisFormat(chart) ?? {};
-  const category_hidden = categoryAxisFormat(chart)?.hidden === true;
+  const category_format = categoryAxisFormat(chart);
+  // A deleted category axis, or Label Position › None, keeps the web but draws no labels.
+  const category_hidden =
+    category_format?.hidden === true || category_format?.labelPosition === "none";
   const { value: value_text, category: category_text_style } = context.text;
   const widest = category_hidden
     ? 0
@@ -2812,24 +2816,35 @@ function draw_radar(context: DrawContext, box: Box): void {
     bottom: center_y + radius,
   });
 
-  // Excel's radar axis ends at the first tick past the data, without headroom.
+  // Excel's radar axis ends at the first tick past the data, without
+  // headroom, also when Units › Major sets the ticks: a maximum of 8 in
+  // steps of 3 gets an axis to 9.
   const range = value_range(series);
   const tick_count = Math.min(MAX_AUTOMATIC_STEPS, max_tick_count(radius, RADAR_TICK_SPACING));
+  const automatic = tickScale(
+    Math.min(0, range.min),
+    Math.max(0, range.max),
+    tick_count,
+    true,
+    false,
+  );
+  const { majorUnit: unit, max: fixed_max } = value_format;
+  const low = value_format.min ?? automatic.min;
+  const bounds =
+    unit !== undefined && unit > 0 && fixed_max === undefined
+      ? { ...value_format, max: low + Math.ceil((range.max - low) / unit) * unit }
+      : value_format;
   const source_format = value_axis_format(series);
   const format = value_format.numberFormat ?? source_format.format;
   const ticks = value_ticks(
-    boundedTickScale(
-      tickScale(Math.min(0, range.min), Math.max(0, range.max), tick_count, true, false),
-      value_format,
-      tick_count,
-    ),
+    boundedTickScale(automatic, bounds, tick_count),
     (tick) => format_value(tick, format, source_format.locale),
     value_text.size,
   );
   const { scale } = ticks;
   const span = scale.max - scale.min || 1;
   const radius_of = (value: number) => ((value - scale.min) / span) * radius;
-  const turn = categoryAxisFormat(chart)?.reverse === true ? -1 : 1;
+  const turn = category_format?.reverse === true ? -1 : 1;
   const angle_of = (index: number) => -Math.PI / 2 + (turn * index * 2 * Math.PI) / count;
   const point_at = (index: number, value: number) =>
     polar(center_x, center_y, radius_of(value), angle_of(index));

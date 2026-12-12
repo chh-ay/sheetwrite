@@ -162,6 +162,15 @@ function is_round(kind: ChartKind): boolean {
 /** The kinds Excel 16.0.20625 draws a data table for: `HasDataTable` stays false on the others. */
 const DATA_TABLE_KINDS: ReadonlySet<ChartKind> = new Set(["column", "bar", "line", "area"]);
 
+/**
+ * Whether a chart of `kind` can have axis titles, as Chart Elements › Axis
+ * Titles offers them: not a pie or doughnut, which has no axes, nor a radar,
+ * whose axes Excel 16.0.20625 gives no title.
+ */
+export function chartHasAxisTitles(kind: ChartKind): boolean {
+  return !is_round(kind) && kind !== "radar";
+}
+
 /** Whether a chart of `kind` can show a data table, as Chart Elements › Data Table offers it. */
 export function chartHasDataTable(kind: ChartKind): boolean {
   return DATA_TABLE_KINDS.has(kind);

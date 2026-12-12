@@ -191,27 +191,30 @@ function render_chart_panel(
     role: "radiogroup",
     "aria-label": "Chart type",
   });
-  const kind_buttons = CHART_KINDS.map(({ kind, grouping, combo, label, icon }, index) => {
-    const button = h(
-      "button",
-      {
-        type: "button",
-        class: "sheetwrite-panel-kind",
-        role: "radio",
-        "data-kind": kind,
-        ...(grouping === undefined ? {} : { "data-grouping": grouping }),
-        ...(combo === undefined ? {} : { "data-combo": combo }),
-        "data-focus-key":
-          combo === undefined
-            ? `kind-${kind}${grouping === undefined ? "" : `-${grouping}`}`
-            : `combo-${combo}`,
-      },
-      h("span", "sheetwrite-panel-icon", iconNode(icon, icons)),
-      h("span", null, label),
-    );
-    button.addEventListener("click", () => select_kind(index));
-    return button;
-  });
+  const kind_buttons = CHART_KINDS.map(
+    ({ kind, grouping, radarStyle, combo, label, icon }, index) => {
+      const button = h(
+        "button",
+        {
+          type: "button",
+          class: "sheetwrite-panel-kind",
+          role: "radio",
+          "data-kind": kind,
+          ...(grouping === undefined ? {} : { "data-grouping": grouping }),
+          ...(radarStyle === undefined ? {} : { "data-radar-style": radarStyle }),
+          ...(combo === undefined ? {} : { "data-combo": combo }),
+          "data-focus-key":
+            combo === undefined
+              ? `kind-${kind}${grouping === undefined ? "" : `-${grouping}`}${radarStyle === undefined ? "" : `-${radarStyle}`}`
+              : `combo-${combo}`,
+        },
+        h("span", "sheetwrite-panel-icon", iconNode(icon, icons)),
+        h("span", null, label),
+      );
+      button.addEventListener("click", () => select_kind(index));
+      return button;
+    },
+  );
   kinds.append(...kind_buttons);
   kind_section.appendChild(kinds);
 

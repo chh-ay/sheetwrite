@@ -138,7 +138,10 @@ export function withChartType(chart: ChartDefinition, type: ChartType): ChartDef
         if (!radar) return series;
         const { marker, ...unmarked } = series;
         if (type.radarStyle !== "markers") return unmarked;
-        return { ...unmarked, marker: marker === undefined || marker.symbol === "none" ? {} : marker };
+        return {
+          ...unmarked,
+          marker: marker === undefined || marker.symbol === "none" ? {} : marker,
+        };
       },
     ),
   };
