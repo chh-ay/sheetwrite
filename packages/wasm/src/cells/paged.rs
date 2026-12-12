@@ -91,6 +91,9 @@ enum SlotBlock {
     Single(SlabId<SingleBlock>),
 }
 
+// An acknowledgement lists one per edit it releases.
+assert_size!(SlotBlock, 8);
+
 impl SlotBlock {
     #[inline]
     const fn from_raw(raw: u32) -> Self {
@@ -1942,6 +1945,7 @@ impl PagedStorage {
             dirty.add_vec::<u16>(block.offsets.len(), block.offsets.capacity());
             dirty.add_vec::<u32>(block.slots.len(), block.slots.capacity());
         }
+        dirty.add_vec::<SlotBlock>(self.touched_blocks.len(), self.touched_blocks.capacity());
         dirty.add_vec::<DirtySlot>(self.dirty_cells(), self.slots.capacity());
         dirty.add_vec::<u32>(self.free_slots.len(), self.free_slots.capacity());
         dirty.add_vec::<u32>(
