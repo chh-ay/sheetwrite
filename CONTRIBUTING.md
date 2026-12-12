@@ -1,5 +1,7 @@
 # Contributing
 
+[Architecture](docs/contributing/architecture.md) says what the engine, the store, the document controller and the grid each own, and how an edit and a frame travel through them.
+
 ## Prerequisites
 
 Use Bun 1.4.5, Rust 1.100.1 with `wasm32-unknown-unknown`, Node 26.14.0, and npm 12.2.3. Install the pinned Rust toolchain explicitly — rustup no longer auto-installs toolchain files for most commands — then install dependencies:
@@ -75,8 +77,19 @@ Behavior that only desktop Excel can confirm is listed in [Excel checks](docs/co
 ## Code style
 
 `bun fmt` (configured by `.oxfmtrc.json`) and rustfmt own formatting. Run
-`bun run format` before you push; CI checks it with `bun run lint`. Four rules
-they cannot check:
+`bun run format` before you push; CI checks it with `bun run lint`.
+
+A TypeScript source file under `packages/*/src` has at most 1,500 lines, as a
+Rust one does. The files over it when the rule came in are listed under
+`ceilings` in `scripts/ts-file-size-ceilings.json`, and the list never gains a
+file (`bun scripts/check-ts-file-size.ts`, part of `bun run lint`). A listed
+file may grow only with an entry under `raises`: the file, its new ceiling and
+a one-line reason. The pull request states the raise and its reason, and the
+lead approves it; a growth without one fails. Pull requests never edit
+`ceilings`; one `bun scripts/check-ts-file-size.ts --update` after each merge
+batch sets each ceiling to the file's size then and clears the raises.
+
+Four rules the formatters cannot check:
 
 - **Keep explanations, not narration.** Keep comments that explain design, data
   layout, invariants, safety arguments, non-obvious trade-offs, or why an

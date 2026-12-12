@@ -19,8 +19,12 @@ node scripts/ui-sweep/run.mjs pages --workers 8 --engines chromium
 node scripts/ui-sweep/report.mjs              # summary of the logs
 ```
 
-`run.mjs` starts `scripts/serve-docs.ts` on port 4790 (`SWEEP_PORT`), runs the
-phases and stops that server. Output goes to `test-results/ui-sweep/`
+`run.mjs` starts this checkout's `scripts/serve-docs.ts` on a free port, runs
+the phases against it and stops it. `SWEEP_PORT` asks for one port instead;
+when something already listens there, `run.mjs` stops and names what holds it,
+since the sweep would measure that server rather than this checkout's build.
+`--reuse-server <port>` measures a server already running on that port on
+purpose. Output goes to `test-results/ui-sweep/`
 (`SWEEP_OUT`): one JSONL record per capture (`pages.jsonl`, `states.jsonl`,
 `checks.jsonl`) and the images under `pages/` and `states/`. Run it on a
 machine that may take a long browser job: the full matrix is about 14,000

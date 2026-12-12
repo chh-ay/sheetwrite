@@ -10,8 +10,12 @@ import { alignment_checks } from "./alignment.mjs";
 /** The checkout whose built docs the sweep reads; its `node_modules` supply Playwright. */
 export const CHECKOUT =
   process.env.SWEEP_CHECKOUT ?? fileURLToPath(new URL("../../", import.meta.url));
-/** The docs server: run.mjs starts `scripts/serve-docs.ts` on this port. */
-export const SWEEP_PORT = Number(process.env.SWEEP_PORT ?? 4790);
+/**
+ * The docs server the pages open. run.mjs sets `SWEEP_SITE` to the server it
+ * started; a script run alone, such as probe.mjs, reads `SWEEP_SITE` or port
+ * `SWEEP_PORT` (4790 unset).
+ */
+const SWEEP_PORT = Number(process.env.SWEEP_PORT ?? 4790);
 export const SITE = process.env.SWEEP_SITE ?? `http://127.0.0.1:${SWEEP_PORT}`;
 export const OUT = process.env.SWEEP_OUT ?? join(CHECKOUT, "test-results/ui-sweep");
 
