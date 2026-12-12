@@ -1,5 +1,30 @@
 # @sheetwrite/queries
 
+## 0.8.0
+
+### Patch Changes
+
+- [#1721](https://github.com/chh-ay/sheetwrite/pull/1721) [`3af2411`](https://github.com/chh-ay/sheetwrite/commit/3af24113b24f45e4d28d3bcfcd7792083a877021) Thanks [@chh-ay](https://github.com/chh-ay)! - Internal: date arithmetic in the engine and the query steps names its rounding. No behaviour change.
+
+- [#1740](https://github.com/chh-ay/sheetwrite/pull/1740) [`ae26679`](https://github.com/chh-ay/sheetwrite/commit/ae266796a85be45adf1ff91279170ae33623f8ae) Thanks [@chh-ay](https://github.com/chh-ay)! - Internal: the Rust crates deny functions with several flag arguments. No behaviour change.
+
+- [#1711](https://github.com/chh-ay/sheetwrite/pull/1711) [`95226db`](https://github.com/chh-ay/sheetwrite/commit/95226db2ad8725427d2d83e23f6e4c22a15d7fdf) Thanks [@chh-ay](https://github.com/chh-ay)! - Internal: the Rust crates deny lossless casts written with `as`, struct literals out of field order, casts to the type a value already has, lifetimes named for one use, and unexplained enum size differences. No behaviour change.
+
+- [#1706](https://github.com/chh-ay/sheetwrite/pull/1706) [`1ba989c`](https://github.com/chh-ay/sheetwrite/commit/1ba989c8a31aa382378ebd19a5903fa74e11bc06) Thanks [@chh-ay](https://github.com/chh-ay)! - Internal: the Rust crates deny functions with more than five arguments. No behaviour change.
+
+- [#1572](https://github.com/chh-ay/sheetwrite/pull/1572) [`e80c7d7`](https://github.com/chh-ay/sheetwrite/commit/e80c7d7d5cb495dd973745f12b9cab7c93fabe06) Thanks [@chh-ay](https://github.com/chh-ay)! - Errors that Sheetwrite writes now carry a stable `messageId`, such as `"addon-listed-twice"`, that names the exact failure; `SheetwriteError.toJSON()` includes it. The new errors reference in the docs lists every id with its English text. `code` and the English `message` are unchanged.
+
+- [#1739](https://github.com/chh-ay/sheetwrite/pull/1739) [`369e91e`](https://github.com/chh-ay/sheetwrite/commit/369e91e473b57681770609160ed9b91e98240de4) Thanks [@chh-ay](https://github.com/chh-ay)! - Internal: the history and query crates name their bindings with words. No behaviour change.
+
+- [#1751](https://github.com/chh-ay/sheetwrite/pull/1751) [`292f08b`](https://github.com/chh-ay/sheetwrite/commit/292f08b35cb8f2c2b0ab49438039a011811d9dee) Thanks [@chh-ay](https://github.com/chh-ay)! - Internal: the history and query crates branch in the parent and compute in small leaves. No behaviour change.
+
+- [#1516](https://github.com/chh-ay/sheetwrite/pull/1516) [`80a56f1`](https://github.com/chh-ay/sheetwrite/commit/80a56f1d541e14750551f5e15086760cea82aed2) Thanks [@chh-ay](https://github.com/chh-ay)! - A saved query loads a date column in the short date of the target column's `numberLocale`, `m/d/yyyy` in US English and by default, as Excel loads a date in the locale's short date, instead of `yyyy-mm-dd`. `shortDateFormat(locale)` in `@sheetwrite/core` returns that format.
+
+- [#1517](https://github.com/chh-ay/sheetwrite/pull/1517) [`861fb23`](https://github.com/chh-ay/sheetwrite/commit/861fb2340ce34711a9e2d06e980b230d1280e80e) Thanks [@chh-ay](https://github.com/chh-ay)! - The engines' Rust dependencies are updated. That includes `pin-project-lite` 0.2.19, which replaces the yanked 0.2.17 and fixes its soundness bugs. The engines' code is unchanged.
+
+- [#1710](https://github.com/chh-ay/sheetwrite/pull/1710) [`37a45fe`](https://github.com/chh-ay/sheetwrite/commit/37a45fe6ab02a2320ed803a020c50262aebfe8af) Thanks [@chh-ay](https://github.com/chh-ay)! - Internal: the engine's lint exceptions are `expect` attributes, so each fails the build once its lint no longer fires. No behaviour change.
+- Updated dependencies: @sheetwrite/core@0.8.0
+
 ## 0.7.4
 
 ### Patch Changes

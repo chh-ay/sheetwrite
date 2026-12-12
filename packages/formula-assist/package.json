@@ -1,6 +1,6 @@
 {
   "name": "@sheetwrite/formula-assist",
-  "version": "0.7.4",
+  "version": "0.8.0",
   "type": "module",
   "description": "Optional formula bar add-on for Sheetwrite that suggests the rest of a formula, accepted with Tab.",
   "license": "MIT",
