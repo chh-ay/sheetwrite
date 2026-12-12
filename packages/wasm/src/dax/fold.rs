@@ -9,7 +9,7 @@ use super::eval::count_value;
 use super::filter::{RowSet, ScanRows, ValueKey};
 use super::model::ColumnCells;
 use super::scalar::order;
-use crate::convert::{f64_from_usize, usize_from_u32};
+use crate::convert::f64_from_usize;
 use crate::types::{FormulaError, Value};
 
 /// What an aggregate or iterator computes over its values.
@@ -172,15 +172,13 @@ fn fold_column(
     Ok(())
 }
 
-/// The aggregate `kind` of a calculated column's `values` at `rows`. Out of
-/// line, so the fold of worksheet columns stays as small as before.
+/// The aggregate `kind` of the values `read` gives at `rows`: a calculated
+/// column's or a stored table's. Out of line, so the fold of worksheet
+/// columns stays as small as before.
 #[inline(never)]
-pub(super) fn fold_calculated_rows(values: &[Value], rows: &RowSet, kind: FoldKind) -> Value {
+pub(super) fn fold_read_rows(read: impl Fn(u32) -> Value, rows: &RowSet, kind: FoldKind) -> Value {
     let mut fold = Fold::new(kind);
-    let mut add_row = |row: u32| {
-        let value = values.get(usize_from_u32(row)).cloned();
-        fold.add(value.unwrap_or(Value::Blank))
-    };
+    let mut add_row = |row: u32| fold.add(read(row));
     let scanned = match rows.scan_rows() {
         ScanRows::Below(count) => (0..count).try_for_each(&mut add_row),
         ScanRows::Listed(listed) => listed.iter().copied().try_for_each(&mut add_row),

@@ -1,3 +1,12 @@
+// The document's limits and shapes, checked before anything is applied: the
+// workbook schema version and calculation settings, the resource limits of one
+// transaction (`validateTransactionResources`, `admitTransactionResources`),
+// the limits of a snapshot (`validateWorkbookSnapshot`), and the shape of each
+// document operation (`validateDocumentOperationShape`). Pure functions with no
+// state. Callers: the store and its data engine, the document controller, the
+// codec, persistence and the history archive.
+
+import { isBase64Text } from "./base64-text.js";
 import { cellErrorCode } from "./cell-error.js";
 import {
   isCellAlign,
@@ -50,12 +59,8 @@ import {
 import { boundedJsonByteLength, JsonByteLengthError, measureJson } from "./json-bytes.js";
 import { formulaNameKey } from "./name-key.js";
 import { patchSheetId } from "./operation-facts.js";
-import {
-  clonePivot,
-  MAX_PIVOTS_PER_WORKBOOK,
-  validatePivotReferences,
-  validatePivotShape,
-} from "./pivot.js";
+import { validateSnapshotPivots } from "./pivot-references.js";
+import { clonePivot, validatePivotShape } from "./pivot.js";
 import { compareCodeUnits, isPlainRecord, ownValue, type PlainRecord } from "./plain-data.js";
 import { ROW_ORDER_ENCODING } from "./row-order.js";
 import { validateSavedQueriesShape, validateSavedQueryShape } from "./saved-query.js";
@@ -646,14 +651,17 @@ function json_path(segments: readonly (string | number)[]): string {
   return path;
 }
 
-/** The first value of `input` that JSON cannot carry, or the point where it passes `max_bytes`. */
-function find_json_safety_issue(
+/**
+ * The JSON size of `input` in bytes; or the first value of it that JSON
+ * cannot carry, or the point where it passes `max_bytes`.
+ */
+function measure_json_safe(
   input: unknown,
   max_bytes: number,
   built_by_caller: boolean,
-): DocumentValidationError | undefined {
-  const { issue } = measureJson(input, max_bytes, { builtByCaller: built_by_caller });
-  if (issue === undefined) return undefined;
+): number | DocumentValidationError {
+  const { issue, bytes } = measureJson(input, max_bytes, { builtByCaller: built_by_caller });
+  if (issue === undefined) return bytes;
 
   const path = json_path(issue.segments);
   return issue.kind === "limit"
@@ -3101,7 +3109,6 @@ const QUERY_MEMBER_LIMITS = [
 ] as const;
 const MAX_XLSX_CONTENT_TYPE_LENGTH = 256;
 const TAB_COLOR = /^#[\dA-Fa-f]{6}$/u;
-const BASE64_PATTERN = /^(?:[A-Za-z\d+/]{4})*(?:[A-Za-z\d+/]{2}==|[A-Za-z\d+/]{3}=)?$/;
 
 /** A sheet's tab color, when present, is `#RRGGBB`. */
 function validate_tab_color(value: unknown, path: string, errors: DocumentValidationError[]): void {
@@ -3201,7 +3208,7 @@ function validate_xlsx_source(value: unknown, errors: DocumentValidationError[])
       return;
     }
 
-    if (!BASE64_PATTERN.test(data)) invalid(errors, `${part_path}.data`, "data must be base64");
+    if (!isBase64Text(data)) invalid(errors, `${part_path}.data`, "data must be base64");
   }
 
   for (let index = 0; index < graphs.length; index++) {
@@ -3469,54 +3476,6 @@ function has_duplicate_cell_address(sheet: SheetSnapshot): boolean {
     if (sorted[index] === sorted[index - 1]) return true;
   }
   return false;
-}
-
-/**
- * Pivot references may point at any sheet or table, including ones listed
- * later, so they are checked after every sheet and table is known.
- */
-function validate_snapshot_pivots(
-  sheets: readonly SheetSnapshot[],
-  tables: readonly WorkbookTable[],
-  errors: DocumentValidationError[],
-): void {
-  const sheet_sizes = new Map(
-    sheets.map((sheet) => [sheet.id, { rows: sheet.rowCount, cols: sheet.columns.length }]),
-  );
-  const table_widths = new Map(tables.map((table) => [table.id, table.columns.length]));
-  const scope = {
-    sheetSize: (id: string) => sheet_sizes.get(id),
-    tableWidth: (id: string) => table_widths.get(id),
-  };
-  const ids = new Set<string>();
-
-  for (let sheet_index = 0; sheet_index < sheets.length; sheet_index++) {
-    const sheet = sheets[sheet_index];
-    if (!sheet?.pivots) continue;
-    const owner_size = { rows: sheet.rowCount, cols: sheet.columns.length };
-    for (let index = 0; index < sheet.pivots.length; index++) {
-      const pivot = sheet.pivots[index];
-      if (!pivot) continue;
-      const path = `sheets[${sheet_index}].pivots[${index}]`;
-      if (ids.has(pivot.id)) {
-        errors.push({
-          path: `${path}.id`,
-          code: "duplicate-id",
-          message: "Pivot IDs must be unique in the workbook",
-        });
-      }
-      ids.add(pivot.id);
-      if (ids.size > MAX_PIVOTS_PER_WORKBOOK) {
-        errors.push({
-          path,
-          code: "resource-limit",
-          message: `Workbook pivot limit ${MAX_PIVOTS_PER_WORKBOOK} exceeded`,
-        });
-        return;
-      }
-      validatePivotReferences(pivot, owner_size, scope, path, errors);
-    }
-  }
 }
 
 function validate_json_safe_snapshot(
@@ -3961,7 +3920,12 @@ function validate_json_safe_snapshot(
     }
   }
 
-  validate_snapshot_pivots(validated.sheets, accepted_tables, errors);
+  validateSnapshotPivots(
+    validated.sheets,
+    accepted_tables,
+    validated.workbook.dataModel?.storedTables ?? [],
+    errors,
+  );
 
   if (errors.length > 0) return { ok: false, errors };
   return {
@@ -3975,53 +3939,14 @@ function validate_json_safe_snapshot(
 }
 
 /**
- * A snapshot that `validateWorkbookSnapshot` accepted, with its JSON size as
- * measured before that check. Only Sheetwrite builds one, around a snapshot
- * nothing else holds, so a store built from it repeats only the checks that
- * depend on its own options instead of walking every cell again.
- */
-export class CheckedSnapshot {
-  constructor(
-    readonly snapshot: WorkbookSnapshot,
-    readonly serializedBytes: number,
-  ) {}
-}
-
-/** Snapshots core built from a store for an export, until a backend claims them. */
-const store_built_snapshots = new WeakSet<object>();
-
-/**
- * Record that core built `snapshot` from a `SheetwriteStore` in this call:
- * every object in it is a fresh copy that no other code has reached. Core's
- * XLSX export does, for the snapshot it hands to the workbook backend.
- */
-export function markStoreBuiltSnapshot(snapshot: WorkbookSnapshot): void {
-  store_built_snapshots.add(snapshot);
-}
-
-/**
- * Whether core built `snapshot` from a store for this export, so that
- * `validateBuiltWorkbookSnapshot` applies to it. True once per snapshot: the
- * backend that validates it claims it, and the same object passed again, or
- * a copy of it, is a snapshot from outside.
- *
- * @internal For Sheetwrite's own codecs, through `@sheetwrite/core/codec`;
- *   no compatibility promise.
- */
-export function claimStoreBuiltSnapshot(snapshot: unknown): boolean {
-  return (
-    typeof snapshot === "object" && snapshot !== null && store_built_snapshots.delete(snapshot)
-  );
-}
-
-/**
  * The checks of `validateWorkbookSnapshot` that depend on `options`, for a
  * snapshot it accepted with other options: the resource preflight and the
  * byte limit. Validation keeps known fields only, so the snapshot is no larger
  * than the measured input; an input over the limit gets the full validation.
+ * `checked` is a `CheckedSnapshot` of `snapshot-check.ts`.
  */
 export function recheckSnapshotResources(
-  checked: CheckedSnapshot,
+  checked: { readonly snapshot: WorkbookSnapshot; readonly serializedBytes: number },
   options: SnapshotValidationOptions = {},
 ): DocumentValidationResult {
   const resolved = resolve_snapshot_validation_options(options);
@@ -4070,22 +3995,34 @@ export function validateBuiltWorkbookSnapshot(
   return validate_snapshot(input, options, true);
 }
 
+/**
+ * `validateBuiltWorkbookSnapshot`, with the JSON size it measured on the
+ * way, which a `CheckedSnapshot` records: zero when it stopped before that.
+ */
+export function measureBuiltWorkbookSnapshot(
+  input: unknown,
+  options: SnapshotValidationOptions,
+): { result: DocumentValidationResult; serializedBytes: number } {
+  const size = { bytes: 0 };
+  const result = validate_snapshot(input, options, true, size);
+  return { result, serializedBytes: size.bytes };
+}
+
+/** Validates `input`, writing the JSON size it measures to `size`. */
 function validate_snapshot(
   input: unknown,
   options: SnapshotValidationOptions,
   built_by_caller: boolean,
+  size?: { bytes: number },
 ): DocumentValidationResult {
   try {
     const resolved = resolve_snapshot_validation_options(options);
     if ("code" in resolved) return { ok: false, errors: [resolved] };
     const resource_issue = preflight_snapshot_resources(input, resolved);
     if (resource_issue) return { ok: false, errors: [resource_issue] };
-    const issue = find_json_safety_issue(
-      input,
-      resolved.limits.maxSerializedBytes,
-      built_by_caller,
-    );
-    if (issue) return { ok: false, errors: [issue] };
+    const bytes = measure_json_safe(input, resolved.limits.maxSerializedBytes, built_by_caller);
+    if (typeof bytes !== "number") return { ok: false, errors: [bytes] };
+    if (size) size.bytes = bytes;
 
     return validate_json_safe_snapshot(input, built_by_caller);
   } catch (error) {
