@@ -230,23 +230,7 @@ impl Axis {
                         key: key_part(value)?,
                     })
                     .or_default();
-                let found = bucket.iter().copied().find(|&group| {
-                    compare_group_values(&groups[group].fields[width - 1], value) == Ordering::Equal
-                });
-                let group = if let Some(group) = found {
-                    group
-                } else {
-                    // A new group stores its key: work per group, not per row.
-                    context.charge(width)?;
-                    let index = groups.len();
-                    groups.push(Group {
-                        fields: values.to_vec(),
-                        rows: Vec::new(),
-                        parent: Some(parent),
-                    });
-                    bucket.push(index);
-                    index
-                };
+                let group = group_in_bucket(&mut groups, bucket, values, parent, context)?;
                 groups[group].rows.push(row);
                 memberships[row * membership_width + width] = group;
                 parent = group;
@@ -299,12 +283,13 @@ impl Axis {
             .and_then(|work| work.checked_mul(if order.hierarchy { self.width } else { 1 }))
             .ok_or(FormulaError::Num)?;
         context.charge(comparisons)?;
-        for &code in order.sort {
-            if code.unsigned_abs() as usize > self.width {
-                let column = code.unsigned_abs() as usize - self.width - 1;
-                for aggregate in aggregates {
-                    compare_values(&aggregate[column], &aggregate[column])?;
-                }
+        let value_columns = order
+            .sort
+            .iter()
+            .filter_map(|code| (code.unsigned_abs() as usize).checked_sub(self.width + 1));
+        for column in value_columns {
+            for aggregate in aggregates {
+                compare_values(&aggregate[column], &aggregate[column])?;
             }
         }
         let positions = super::sorted_positions(self.order.len(), &mut |left, right| {
@@ -367,38 +352,57 @@ impl Axis {
                 .copied()
                 .unwrap_or(1);
             let order = compare_group_values(&left_fields[field], &right_fields[field]);
-            if order != Ordering::Equal {
-                // Compare each sibling's full aggregate, not the value
-                // of whichever descendant the sort happens to visit.
-                if sort.len() == 1 && sort[0].unsigned_abs() as usize > self.width {
-                    let column = sort[0].unsigned_abs() as usize - self.width - 1;
-                    let left_ancestor = self.ancestor(left_index, field + 1);
-                    let right_ancestor = self.ancestor(right_index, field + 1);
-                    // The sort values were checked for errors, so the comparison cannot fail.
-                    let value_order = compare_values(
-                        &aggregates[left_ancestor][column],
-                        &aggregates[right_ancestor][column],
-                    )
-                    .unwrap_or(Ordering::Equal);
-                    if value_order != Ordering::Equal {
-                        return Some(if sort[0] < 0 {
-                            value_order.reverse()
-                        } else {
-                            value_order
-                        });
-                    }
-                }
-                // A blank key stays last whichever way its field sorts.
-                let blank = matches!(left_fields[field], Value::Blank)
-                    || matches!(right_fields[field], Value::Blank);
-                return Some(if direction < 0 && !blank {
-                    order.reverse()
-                } else {
-                    order
-                });
+            if order == Ordering::Equal {
+                continue;
             }
+            // Compare each sibling's full aggregate, not the value of
+            // whichever descendant the sort happens to visit.
+            let pair = (left_index, right_index);
+            if let Some(value_order) = self.ancestor_value_order(sort, aggregates, pair, field) {
+                return Some(value_order);
+            }
+            // A blank key stays last whichever way its field sorts.
+            let blank = matches!(left_fields[field], Value::Blank)
+                || matches!(right_fields[field], Value::Blank);
+            return Some(if direction < 0 && !blank {
+                order.reverse()
+            } else {
+                order
+            });
         }
         None
+    }
+
+    /// The order of the ancestors at `field` of the groups `left_index` and
+    /// `right_index` by their aggregates, when the only sort code is a value
+    /// column; `None` when it is not, or when the aggregates are equal.
+    fn ancestor_value_order(
+        &self,
+        sort: &[i32],
+        aggregates: &[Vec<Value>],
+        (left_index, right_index): (usize, usize),
+        field: usize,
+    ) -> Option<Ordering> {
+        let [code] = sort else {
+            return None;
+        };
+        let column = (code.unsigned_abs() as usize).checked_sub(self.width + 1)?;
+        let left_ancestor = self.ancestor(left_index, field + 1);
+        let right_ancestor = self.ancestor(right_index, field + 1);
+        // The sort values were checked for errors, so the comparison cannot fail.
+        let value_order = compare_values(
+            &aggregates[left_ancestor][column],
+            &aggregates[right_ancestor][column],
+        )
+        .unwrap_or(Ordering::Equal);
+        if value_order == Ordering::Equal {
+            return None;
+        }
+        Some(if *code < 0 {
+            value_order.reverse()
+        } else {
+            value_order
+        })
     }
 
     /// Two groups of a flat axis, by each sort code in turn: a field or a
@@ -434,15 +438,75 @@ impl Axis {
                     false,
                 )
             };
-            if order != Ordering::Equal {
-                return if code < 0 && !blank {
-                    order.reverse()
-                } else {
-                    order
-                };
+            if order == Ordering::Equal {
+                continue;
             }
+            return if code < 0 && !blank {
+                order.reverse()
+            } else {
+                order
+            };
         }
         Ordering::Equal
+    }
+}
+
+/// The group under `parent` in `bucket` whose last key is the last of
+/// `values`, or a new one, whose stored key `context` is charged for.
+fn group_in_bucket(
+    groups: &mut Vec<Group>,
+    bucket: &mut Vec<usize>,
+    values: &[Value],
+    parent: usize,
+    context: &mut Context<'_, '_>,
+) -> Result<usize, FormulaError> {
+    let width = values.len();
+    let value = &values[width - 1];
+    let found = bucket.iter().copied().find(|&group| {
+        compare_group_values(&groups[group].fields[width - 1], value) == Ordering::Equal
+    });
+    if let Some(group) = found {
+        return Ok(group);
+    }
+    // A new group stores its key: work per group, not per row.
+    context.charge(width)?;
+    let index = groups.len();
+    groups.push(Group {
+        fields: values.to_vec(),
+        rows: Vec::new(),
+        parent: Some(parent),
+    });
+    bucket.push(index);
+    Ok(index)
+}
+
+/// The source rows of each pair of a row group and a column group.
+fn intersections_of(
+    rows: &Axis,
+    columns: &Axis,
+    included: &[usize],
+) -> FxHashMap<Intersection, Vec<usize>> {
+    let mut intersections: FxHashMap<Intersection, Vec<usize>> = FxHashMap::default();
+    for &row in included {
+        for &row_group in rows.memberships(row) {
+            for &col_group in columns.memberships(row) {
+                intersections
+                    .entry(Intersection {
+                        row_group,
+                        col_group,
+                    })
+                    .or_default()
+                    .push(row);
+            }
+        }
+    }
+    intersections
+}
+
+/// Writes the value columns' names into `cells`, one per value column.
+fn fill_value_names(cells: &mut [Value], value_name: &impl Fn(usize) -> Value) {
+    for (column, cell) in cells.iter_mut().enumerate() {
+        *cell = value_name(column);
     }
 }
 
@@ -902,8 +966,7 @@ pub(crate) fn evaluate_matrix(
         },
         &row_aggregates,
     )?;
-    let mut intersections: FxHashMap<Intersection, Vec<usize>> = FxHashMap::default();
-    if let Some(columns) = &mut column_axis {
+    let intersections = if let Some(columns) = &mut column_axis {
         let mut col_aggregates = Vec::with_capacity(columns.groups.len());
         for group in &columns.groups {
             let mut aggregated = Vec::with_capacity(values.columns);
@@ -929,20 +992,10 @@ pub(crate) fn evaluate_matrix(
             },
             &col_aggregates,
         )?;
-        for &row in &included {
-            for &row_group in rows.memberships(row) {
-                for &col_group in columns.memberships(row) {
-                    intersections
-                        .entry(Intersection {
-                            row_group,
-                            col_group,
-                        })
-                        .or_default()
-                        .push(row);
-                }
-            }
-        }
-    }
+        intersections_of(&rows, columns, &included)
+    } else {
+        FxHashMap::default()
+    };
     // Cells no label or value fills (the corner above the row labels, the
     // labels a total row leaves empty, and PIVOTBY's cells without rows) are
     // empty text, as Excel 16.0.20625 shows them.
@@ -972,15 +1025,13 @@ pub(crate) fn evaluate_matrix(
                 output[row + first..row + first + values.columns].fill(label);
             }
             if show_headers {
-                for column in 0..values.columns {
-                    output[label_row + first + column] = value_name(column);
-                }
+                let start = label_row + first;
+                fill_value_names(&mut output[start..start + values.columns], &value_name);
             }
         }
     } else if show_headers {
-        for column in 0..values.columns {
-            output[rows.width + column] = value_name(column);
-        }
+        let start = rows.width;
+        fill_value_names(&mut output[start..start + values.columns], &value_name);
     } else {
         // No column axis and no header row: the output starts with the rows.
     }
@@ -990,54 +1041,66 @@ pub(crate) fn evaluate_matrix(
         for field in 0..rows.width {
             output[offset + field] = axis_label(&group.fields, field, row_total);
         }
-        if let Some(columns) = &column_axis {
-            for (col_position, &col_group) in columns.order.iter().enumerate() {
-                // A row and column with no source rows in common show nothing.
-                let Some(subset) = intersections.get(&Intersection {
-                    row_group,
-                    col_group,
-                }) else {
-                    continue;
-                };
-                let denominator = match relative {
-                    0 => Intersection {
-                        row_group: rows.grand,
-                        col_group,
-                    },
-                    1 => Intersection {
-                        row_group,
-                        col_group: columns.grand,
-                    },
-                    2 => Intersection {
-                        row_group: rows.grand,
-                        col_group: columns.grand,
-                    },
-                    3 => Intersection {
-                        row_group,
-                        col_group: columns.groups[col_group].parent.unwrap_or(columns.grand),
-                    },
-                    4 => Intersection {
-                        row_group: rows.groups[row_group].parent.unwrap_or(rows.grand),
-                        col_group,
-                    },
-                    _ => unreachable!(),
-                };
-                let total_rows = intersections
-                    .get(&denominator)
-                    .map_or(&[][..], Vec::as_slice);
-                for column in 0..values.columns {
-                    let cell = AggregateCell {
-                        rows: subset,
-                        total_rows,
-                        column,
-                    };
-                    output[offset + rows.width + col_position * values.columns + column] =
-                        aggregator.aggregate(&mut context, &values, cell)?;
-                }
-            }
-        } else {
+        if column_axis.is_none() {
             for column in 0..values.columns {
                 output[offset + rows.width + column] = row_aggregates[row_group][column].clone();
+            }
+        }
+    }
+    if let Some(columns) = &column_axis {
+        let cells = rows
+            .order
+            .iter()
+            .enumerate()
+            .flat_map(|(position, &row_group)| {
+                let groups = columns.order.iter().enumerate();
+                groups.map(move |(col_position, &col_group)| {
+                    (position, row_group, col_position, col_group)
+                })
+            });
+        for (position, row_group, col_position, col_group) in cells {
+            // A row and column with no source rows in common show nothing.
+            let Some(subset) = intersections.get(&Intersection {
+                row_group,
+                col_group,
+            }) else {
+                continue;
+            };
+            let denominator = match relative {
+                0 => Intersection {
+                    row_group: rows.grand,
+                    col_group,
+                },
+                1 => Intersection {
+                    row_group,
+                    col_group: columns.grand,
+                },
+                2 => Intersection {
+                    row_group: rows.grand,
+                    col_group: columns.grand,
+                },
+                3 => Intersection {
+                    row_group,
+                    col_group: columns.groups[col_group].parent.unwrap_or(columns.grand),
+                },
+                4 => Intersection {
+                    row_group: rows.groups[row_group].parent.unwrap_or(rows.grand),
+                    col_group,
+                },
+                _ => unreachable!(),
+            };
+            let total_rows = intersections
+                .get(&denominator)
+                .map_or(&[][..], Vec::as_slice);
+            let offset = (position + header_rows) * output_cols;
+            for column in 0..values.columns {
+                let cell = AggregateCell {
+                    rows: subset,
+                    total_rows,
+                    column,
+                };
+                output[offset + rows.width + col_position * values.columns + column] =
+                    aggregator.aggregate(&mut context, &values, cell)?;
             }
         }
     }

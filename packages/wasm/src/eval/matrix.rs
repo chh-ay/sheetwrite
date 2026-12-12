@@ -247,6 +247,7 @@ pub(super) fn argument_range(argument: &Ast, names: NameScope<'_>) -> Option<Cel
             reference.column,
         )),
         Ast::Func(Func::Intersect, operands, _) => intersection_range(operands, names).ok(),
+        Ast::Func(Func::RangeOp, operands, _) => written_range_operator(operands, names),
         Ast::Num(_)
         | Ast::Str(_)
         | Ast::Bool(_)
@@ -348,6 +349,7 @@ fn node_range(ast: &Ast, names: NameScope<'_>) -> Option<CellRange> {
             reference.column,
         )),
         Ast::Func(Func::Intersect, operands, _) => intersection_range(operands, names).ok(),
+        Ast::Func(Func::RangeOp, operands, _) => written_range_operator(operands, names),
         Ast::Num(_)
         | Ast::Str(_)
         | Ast::Bool(_)
@@ -371,6 +373,24 @@ fn node_range(ast: &Ast, names: NameScope<'_>) -> Option<CellRange> {
         #[cfg(feature = "analysis")]
         Ast::Parameter { .. } | Ast::Lambda(_) | Ast::RegexPattern(_) => None,
     }
+}
+
+/// The range the range operator covers when every operand is a written or
+/// named reference on one sheet, as in `A1:A2:A5`; `None` when an operand
+/// is known only at run time, which evaluation resolves
+/// (`CellStore::range_operator_range`), or the operands lie on different
+/// sheets, which it reports.
+fn written_range_operator(operands: &[Ast], names: NameScope<'_>) -> Option<CellRange> {
+    let mut covered: Option<CellRange> = None;
+    for operand in operands {
+        let range = range_from_ast(operand, names)?;
+        covered = Some(match covered {
+            Some(so_far) if so_far.sheet != range.sheet => return None,
+            Some(so_far) => super::range_union(so_far, range),
+            None => range,
+        });
+    }
+    covered
 }
 
 /// The cells every operand of an intersection covers. Every operand must be

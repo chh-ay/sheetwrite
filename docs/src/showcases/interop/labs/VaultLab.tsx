@@ -309,7 +309,7 @@ function CheckBrowser(props: Readonly<{ kind: KindFilter; onKind: (kind: KindFil
         </p>
       </header>
       <div class="sw-vault-toolbar">
-        <label class="sw-vault-search">
+        <label class="sheetwrite-scope sw-vault-search">
           <Icon name="search" />
           <span class="sw-visually-hidden">Search the checks</span>
           <input

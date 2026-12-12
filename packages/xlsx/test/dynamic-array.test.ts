@@ -10,7 +10,14 @@ import {
 
 import { xlsxAddon } from "../src/index.js";
 import { sheetwriteWorkbookBackend } from "../src/workbook.js";
-import { packageProblems, rawXlsx, TRANSITIONAL_REL, worksheet } from "./raw-opc.js";
+import {
+  EXCEL_METADATA,
+  EXCEL_METADATA_PARTS,
+  packageProblems,
+  rawXlsx,
+  TRANSITIONAL_REL,
+  worksheet,
+} from "./raw-opc.js";
 import {
   book,
   cellsOf,
@@ -22,10 +29,6 @@ import {
   sheet,
 } from "./workbook-fixtures.js";
 
-/** `xl/metadata.xml` of `dynamic_array02.xlsx`, a file Excel 365 saved (XlsxWriter's comparison corpus). */
-const EXCEL_METADATA =
-  '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<metadata xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:xda="http://schemas.microsoft.com/office/spreadsheetml/2017/dynamicarray"><metadataTypes count="1"><metadataType name="XLDAPR" minSupportedVersion="120000" copy="1" pasteAll="1" pasteValues="1" merge="1" splitFirst="1" rowColShift="1" clearFormats="1" clearComments="1" assign="1" coerce="1" cellMeta="1"/></metadataTypes><futureMetadata name="XLDAPR" count="1"><bk><extLst><ext uri="{bdbb8cdc-fa1e-496e-a857-3c3f30c029c3}"><xda:dynamicArrayProperties fDynamic="1" fCollapsed="0"/></ext></extLst></bk></futureMetadata><cellMetadata count="1"><bk><rc t="1" v="0"/></bk></cellMetadata></metadata>';
-
 /** A1 spills `=SEQUENCE(3)` down to A3; B1 holds one value. */
 const spill_book = () =>
   book([sheet("s1", "Spill", [[formula("=SEQUENCE(3)"), formula("=SUM(1,2)")]], { rowCount: 4 })]);
@@ -34,11 +37,7 @@ const spill_book = () =>
 const dynamic_array_file = (sheet_data: string) =>
   rawXlsx({
     sheets: [{ xml: worksheet(`<sheetData>${sheet_data}</sheetData>`) }],
-    workbookRelationships: `<Relationship Id="rId2" Type="${TRANSITIONAL_REL}/sheetMetadata" Target="metadata.xml"/>`,
-    extraFiles: { "xl/metadata.xml": EXCEL_METADATA },
-    extraOverrides: [
-      '<Override PartName="/xl/metadata.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheetMetadata+xml"/>',
-    ],
+    ...EXCEL_METADATA_PARTS,
     compressionLevel: 0,
   });
 
@@ -240,11 +239,7 @@ describe("dynamic arrays in XLSX", () => {
           ),
         },
       ],
-      workbookRelationships: `<Relationship Id="rId2" Type="${TRANSITIONAL_REL}/sheetMetadata" Target="metadata.xml"/>`,
-      extraFiles: { "xl/metadata.xml": EXCEL_METADATA },
-      extraOverrides: [
-        '<Override PartName="/xl/metadata.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheetMetadata+xml"/>',
-      ],
+      ...EXCEL_METADATA_PARTS,
     });
     const { warnings, onWarning: on_warning } = collectWarnings();
 

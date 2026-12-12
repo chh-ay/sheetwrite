@@ -1092,11 +1092,11 @@ function pivot_from_xml(
       ...(sort.length > 0 ? { sort } : {}),
       ...(fields.groups.length > 0 ? { groups: fields.groups } : {}),
       ...(fields.calculated.length > 0 ? { calculatedFields: fields.calculated } : {}),
-      // OOXML colGrandTotals is the bottom total row; rowGrandTotals the right total column.
-      ...(col_grand_totals !== undefined && !xmlBoolean(col_grand_totals)
+      // Excel writes the bottom Grand Total row as rowGrandTotals, the right column as colGrandTotals.
+      ...(row_grand_totals !== undefined && !xmlBoolean(row_grand_totals)
         ? { rowTotals: false }
         : {}),
-      ...(row_grand_totals !== undefined && !xmlBoolean(row_grand_totals)
+      ...(col_grand_totals !== undefined && !xmlBoolean(col_grand_totals)
         ? { columnTotals: false }
         : {}),
       ...(all_hidden ? { subtotals: false } : all_bottom ? { subtotals: "bottom" as const } : {}),
@@ -2440,8 +2440,8 @@ function pivot_table_xml(
   xml.append('<?xml version="1.0" encoding="UTF-8" standalone="yes"?>');
   const options = [
     compact ? "" : ' compact="0" compactData="0"',
-    pivot.columnTotals === false ? ' rowGrandTotals="0"' : "",
-    pivot.rowTotals === false ? ' colGrandTotals="0"' : "",
+    pivot.rowTotals === false ? ' rowGrandTotals="0"' : "",
+    pivot.columnTotals === false ? ' colGrandTotals="0"' : "",
     pivot.valuesOnRows === true && pivot.values.length > 1 ? ' dataOnRows="1"' : "",
     pivot.showFieldHeaders === false ? ' showHeaders="0"' : "",
     pivot.compactIndent !== undefined && pivot.compactIndent !== 1

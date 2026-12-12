@@ -41,6 +41,7 @@ mod preview_tests;
 mod random;
 mod range_criteria;
 mod range_fold;
+mod range_operator;
 mod range_products;
 mod range_reader;
 mod range_view;
@@ -106,6 +107,7 @@ pub(crate) use matrix::range_from_ast as static_range;
 use matrix::{argument_range, range_from_ast, EvalMatrix};
 pub(crate) use matrix::{intersection_range, matrix_resource_stats, reset_matrix_resource_stats};
 pub(crate) use random::RandomSource;
+pub(crate) use range_operator::read_envelopes;
 use reference::{finish_runtime_reads, start_runtime_reads, RewriteAt, RewriteScope, RuntimeReads};
 use shape::Extent;
 use statistic_args::StatisticCall;
@@ -749,47 +751,46 @@ impl CellStore {
             return literal_cell_value(&self.strings, kind, payload);
         }
 
-        if let Some(key) = cell_key(row, column) {
-            if let Some(id) = data.formulas.id(key) {
-                // A formula this pass settled has its result in its cell
-                // already; iteration still records the read.
-                if pass.affected.contains(id) {
-                    if !pass.results.is_settled(id) {
-                        // A formula evaluated inside a shifted read, such as
-                        // a dependency a defined name reads before the pass
-                        // has computed it, reads its own references where
-                        // they are written. Top-level evaluations start
-                        // unshifted.
-                        if reference_shift() != (0, 0) {
-                            return self.eval_unshifted_family(id, pass, depth + 1);
-                        }
-                        return self.eval_formula_id(id, pass, depth + 1);
-                    }
-                    if self.iteration.is_some() {
-                        iteration::record_iteration_read(AbsCellKey::from_local(sheet, key));
-                    }
-                    // This pass wrote the whole result, errors included, to
-                    // the calculated slot, so no source-error lookup is needed.
-                    return match data.cells.calculated_cell_at(i) {
-                        Some((kind, payload)) => literal_cell_value(&self.strings, kind, payload),
-                        None => Value::number(data.cells.num_at(i)),
-                    };
-                }
-
-                return cached_formula_value(
-                    data,
-                    &self.strings,
-                    i,
-                    formula_error_with_entry(data, key, self.formula_slots.get(id)),
-                );
-            }
-            if let Some(error) = data.cells.calculated_error_at(i) {
-                return Value::Error(error);
-            }
+        // A `KIND_FORMULA` cell without a formula entry keeps its last number.
+        let Some(key) = cell_key(row, column) else {
+            return Value::number(data.cells.num_at(i));
+        };
+        let Some(id) = data.formulas.id(key) else {
+            return match data.cells.calculated_error_at(i) {
+                Some(error) => Value::Error(error),
+                None => Value::number(data.cells.num_at(i)),
+            };
+        };
+        if !pass.affected.contains(id) {
+            return cached_formula_value(
+                data,
+                &self.strings,
+                i,
+                formula_error_with_entry(data, key, self.formula_slots.get(id)),
+            );
         }
 
-        // A `KIND_FORMULA` cell without a formula entry keeps its last number.
-        Value::number(data.cells.num_at(i))
+        // A formula this pass settled has its result in its cell already;
+        // iteration still records the read.
+        if !pass.results.is_settled(id) {
+            // A formula evaluated inside a shifted read, such as a dependency
+            // a defined name reads before the pass has computed it, reads its
+            // own references where they are written. Top-level evaluations
+            // start unshifted.
+            if reference_shift() != (0, 0) {
+                return self.eval_unshifted_family(id, pass, depth + 1);
+            }
+            return self.eval_formula_id(id, pass, depth + 1);
+        }
+        if self.iteration.is_some() {
+            iteration::record_iteration_read(AbsCellKey::from_local(sheet, key));
+        }
+        // This pass wrote the whole result, errors included, to the
+        // calculated slot, so no source-error lookup is needed.
+        match data.cells.calculated_cell_at(i) {
+            Some((kind, payload)) => literal_cell_value(&self.strings, kind, payload),
+            None => Value::number(data.cells.num_at(i)),
+        }
     }
 
     /// [`Self::eval_formula_id`] under no reference shift. Cold and out of
@@ -866,28 +867,26 @@ impl CellStore {
 
         let sheet = key.sheet as usize;
         let local = key.local();
-        match self.formula_slots.get(id) {
-            Some(entry) => match &entry.ast {
-                Some(ast) => {
-                    let _origin = FormulaOriginGuard::push(local);
-                    let result = if entry.has_spill_refs() {
-                        let resolved = self.resolve_spill_refs(ast, sheet, pass, depth + 1);
-                        if range_from_ast(&resolved, self.name_scope(sheet)).is_some() {
-                            self.eval_matrix_arg(&resolved, sheet, pass, depth + 1)
-                                .map(EvalMatrix::into_first)
-                                .unwrap_or_else(Value::Error)
-                        } else {
-                            self.eval_ast(&resolved, sheet, pass, depth + 1)
-                        }
-                    } else {
-                        self.eval_ast(ast, sheet, pass, depth + 1)
-                    };
-                    cell_value(result)
-                }
-                None => Value::Error(entry.source_error().unwrap_or(FormulaError::Value)),
-            },
-            None => Value::Number(0.0),
-        }
+        let Some(entry) = self.formula_slots.get(id) else {
+            return Value::Number(0.0);
+        };
+        let Some(ast) = &entry.ast else {
+            return Value::Error(entry.source_error().unwrap_or(FormulaError::Value));
+        };
+        let _origin = FormulaOriginGuard::push(local);
+        let result = if entry.has_spill_refs() {
+            let resolved = self.resolve_spill_refs(ast, sheet, pass, depth + 1);
+            if range_from_ast(&resolved, self.name_scope(sheet)).is_some() {
+                self.eval_matrix_arg(&resolved, sheet, pass, depth + 1)
+                    .map(EvalMatrix::into_first)
+                    .unwrap_or_else(Value::Error)
+            } else {
+                self.eval_ast(&resolved, sheet, pass, depth + 1)
+            }
+        } else {
+            self.eval_ast(ast, sheet, pass, depth + 1)
+        };
+        cell_value(result)
     }
 
     /// Evaluate a conditional-format rule's or a measure's parsed expression
@@ -970,14 +969,13 @@ impl CellStore {
                     .let_frame()
                     .and_then(|frame| frame.expanded_value(*slot));
                 if let Some(value) = known {
-                    value
-                } else {
-                    let value = self.eval_ast(expression, sheet, pass, depth);
-                    if let Some(frame) = pass.results.existing_let_frame_mut() {
-                        frame.remember_expanded(*slot, value.clone());
-                    }
-                    value
+                    return value;
                 }
+                let value = self.eval_ast(expression, sheet, pass, depth);
+                if let Some(frame) = pass.results.existing_let_frame_mut() {
+                    frame.remember_expanded(*slot, value.clone());
+                }
+                value
             }
             Ast::LetName { slot, .. } => self.eval_let_name_family(*slot, sheet, pass, depth),
             Ast::DefinedName(id, _) => self.eval_defined_name_family(*id, sheet, pass, depth),
@@ -1252,6 +1250,8 @@ impl CellStore {
         match func {
             Func::Offset
             | Func::Indirect
+            | Func::RangeOp
+            | Func::TrimRef(_)
             | Func::Intersect
             | Func::Single
             | Func::Union
@@ -1565,15 +1565,9 @@ impl CellStore {
         let family = analysis::family(id);
         if let Some(hooks) = &family.array {
             if (hooks.produces_array)(id, arguments, pass.shapes(self.name_scope(sheet))) {
-                return Some(
-                    match (hooks.evaluate)(self, id, arguments, at, pass).and_then(|matrix| {
-                        matrix.validate_bytes()?;
-                        Ok(matrix)
-                    }) {
-                        Ok(matrix) => matrix.into_first(),
-                        Err(error) => Value::Error(error),
-                    },
-                );
+                let matrix = (hooks.evaluate)(self, id, arguments, at, pass)
+                    .and_then(|matrix| matrix.validate_bytes().map(|()| matrix));
+                return Some(matrix.map_or_else(Value::Error, EvalMatrix::into_first));
             }
         }
         if let Some(evaluate) = family.evaluate_ast {
@@ -1606,54 +1600,61 @@ impl CellStore {
         at: EvalAt,
         pass: &mut EvalPass<'_>,
     ) -> EvalResult {
-        let EvalAt { sheet, depth } = at;
         if func == Func::Ifs {
-            if arguments.len() < 2 || !arguments.len().is_multiple_of(2) {
-                return Value::Error(FormulaError::Value);
-            }
-            for pair in arguments.as_chunks::<2>().0 {
-                let condition = self.eval_ast(&pair[0], sheet, pass, depth + 1);
-                match bool_from_value(&condition) {
-                    Ok(true) => {
-                        return self.eval_ast(&pair[1], sheet, pass, depth + 1);
-                    }
-                    Ok(false) => {}
-                    Err(error) => return Value::Error(error),
-                }
-            }
-            return Value::Error(FormulaError::Na);
+            return self.eval_ifs(arguments, at, pass);
         }
-
         if func == Func::Switch {
-            if arguments.len() < 3 {
-                return Value::Error(FormulaError::Value);
-            }
-            let expression = self.eval_ast(&arguments[0], sheet, pass, depth + 1);
-            if let Value::Error(error) = expression {
-                return Value::Error(error);
-            }
-            let pairs_end = if arguments.len().is_multiple_of(2) {
-                arguments.len() - 1
-            } else {
-                arguments.len()
-            };
-            for pair in arguments[1..pairs_end].as_chunks::<2>().0 {
-                let case = self.eval_ast(&pair[0], sheet, pass, depth + 1);
-                match compare_values(&expression, &case) {
-                    Ok(Ordering::Equal) => {
-                        return self.eval_ast(&pair[1], sheet, pass, depth + 1);
-                    }
-                    Ok(_) => {}
-                    Err(error) => return Value::Error(error),
-                }
-            }
-            return if pairs_end < arguments.len() {
-                self.eval_ast(&arguments[pairs_end], sheet, pass, depth + 1)
-            } else {
-                Value::Error(FormulaError::Na)
-            };
+            return self.eval_switch(arguments, at, pass);
         }
         Value::Error(FormulaError::Value)
+    }
+
+    /// `IFS`: the value after the first true condition.
+    fn eval_ifs(&self, arguments: &[Ast], at: EvalAt, pass: &mut EvalPass<'_>) -> EvalResult {
+        let EvalAt { sheet, depth } = at;
+        if arguments.len() < 2 || !arguments.len().is_multiple_of(2) {
+            return Value::Error(FormulaError::Value);
+        }
+        for pair in arguments.as_chunks::<2>().0 {
+            let condition = self.eval_ast(&pair[0], sheet, pass, depth + 1);
+            match bool_from_value(&condition) {
+                Ok(true) => return self.eval_ast(&pair[1], sheet, pass, depth + 1),
+                Ok(false) => {}
+                Err(error) => return Value::Error(error),
+            }
+        }
+        Value::Error(FormulaError::Na)
+    }
+
+    /// `SWITCH`: the value after the first case equal to the expression, or
+    /// the default.
+    fn eval_switch(&self, arguments: &[Ast], at: EvalAt, pass: &mut EvalPass<'_>) -> EvalResult {
+        let EvalAt { sheet, depth } = at;
+        if arguments.len() < 3 {
+            return Value::Error(FormulaError::Value);
+        }
+        let expression = self.eval_ast(&arguments[0], sheet, pass, depth + 1);
+        if let Value::Error(error) = expression {
+            return Value::Error(error);
+        }
+        let pairs_end = if arguments.len().is_multiple_of(2) {
+            arguments.len() - 1
+        } else {
+            arguments.len()
+        };
+        for pair in arguments[1..pairs_end].as_chunks::<2>().0 {
+            let case = self.eval_ast(&pair[0], sheet, pass, depth + 1);
+            match compare_values(&expression, &case) {
+                Ok(Ordering::Equal) => return self.eval_ast(&pair[1], sheet, pass, depth + 1),
+                Ok(_) => {}
+                Err(error) => return Value::Error(error),
+            }
+        }
+        if pairs_end < arguments.len() {
+            self.eval_ast(&arguments[pairs_end], sheet, pass, depth + 1)
+        } else {
+            Value::Error(FormulaError::Na)
+        }
     }
 
     /// `TODAY`, `NOW`, `RAND` and `RANDBETWEEN`.
@@ -1752,27 +1753,24 @@ impl CellStore {
 
         values.reserve(total as usize)?;
         let literals = LiteralSources::new(data, depth);
-
+        let mut push_cell = |row: usize, column: usize| -> FormulaResult<()> {
+            if !data.cells.is_loaded(row, column) {
+                return Err(FormulaError::Loading);
+            }
+            let i = data.cells.index(row, column);
+            let value = match literals.and_then(|sources| sources.value_at(&self.strings, i)) {
+                Some(value) => value,
+                None if data.cells.kind_at(i) == KIND_EMPTY => Value::Blank,
+                None => self.eval_at(EvalAt::new(sheet, depth + 1), row, column, pass),
+            };
+            if let (Value::Error(error), false) = (&value, values.counts_errors()) {
+                return Err(*error);
+            }
+            values.push_range(value)
+        };
         for row in row_start..=row_end {
             for column in col_start..=col_end {
-                if !data.cells.is_loaded(row, column) {
-                    return Err(FormulaError::Loading);
-                }
-
-                let i = data.cells.index(row, column);
-                let value = if let Some(value) =
-                    literals.and_then(|sources| sources.value_at(&self.strings, i))
-                {
-                    value
-                } else if data.cells.kind_at(i) == KIND_EMPTY {
-                    Value::Blank
-                } else {
-                    self.eval_at(EvalAt::new(sheet, depth + 1), row, column, pass)
-                };
-                if let (Value::Error(error), false) = (&value, values.counts_errors()) {
-                    return Err(*error);
-                }
-                values.push_range(value)?;
+                push_cell(row, column)?;
             }
         }
 

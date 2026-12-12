@@ -11,8 +11,8 @@ use crate::calc::{
 use crate::cell_move::{move_cell_refs, CellMove};
 use crate::convert::{u32_from_usize, usize_from_u32};
 use crate::eval::{
-    expand_let_reachable_ast, intersection_range, read_shifted, reference_shift, shifted_cell,
-    shifted_range,
+    expand_let_reachable_ast, intersection_range, read_envelopes, read_shifted, reference_shift,
+    shifted_cell, shifted_range,
 };
 use crate::formula_rewrite::write_references;
 use crate::memory::MemoryOwnerStats;
@@ -332,6 +332,13 @@ impl ReadSet {
             Ast::Func(Func::Intersect, operands, _) => {
                 self.collect_intersection(operands, names, shift);
             }
+            // The range operator covers every cell between its operands'
+            // reads, read or not (`crate::eval::read_envelopes`).
+            Ast::Func(Func::RangeOp, operands, _) => {
+                let mut reads = Self::default();
+                reads.collect_all(operands, names, shift);
+                read_envelopes(&reads).for_each(|envelope| self.push_range(envelope));
+            }
             Ast::Func(_, arguments, _) => self.collect_all(arguments, names, shift),
             Ast::UnknownFunc(call) => self.collect_all(&call.args, names, shift),
             Ast::Bin(_, left, right, _) | Ast::Cmp(_, left, right, _) => {
@@ -558,7 +565,10 @@ fn ast_contains_spill_ref(ast: &Ast) -> bool {
 const fn calls_spill_ref(ast: &Ast) -> bool {
     matches!(
         ast,
-        Ast::Func(Func::AnchorArray | Func::Offset | Func::Indirect, ..)
+        Ast::Func(
+            Func::AnchorArray | Func::Offset | Func::Indirect | Func::RangeOp | Func::TrimRef(_),
+            ..
+        )
     )
 }
 
