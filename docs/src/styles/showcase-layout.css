@@ -763,11 +763,20 @@ a.sw-showcase__call-name::after {
     flex-basis: 100%;
   }
 
+  /* The scrolling row clips what leaves it, so it has room above and below
+     for a number circle taller than its line; equal negative margins keep
+     the bar's height. */
   .sw-showcase__try:not(:has(.sw-select)) .sw-showcase__try-steps {
+    --sw-try-number-overhang: calc(
+      (var(--sw-try-number) - var(--sw-leading-ui) * var(--sw-text-small)) / 2
+    );
+
     flex: 1 1 100%;
     flex-wrap: nowrap;
     gap: 0;
     align-items: start;
+    margin-block: calc(-1 * var(--sw-try-number-overhang));
+    padding-block: var(--sw-try-number-overhang);
     overflow-x: auto;
     overscroll-behavior-x: contain;
     scroll-snap-type: x mandatory;
