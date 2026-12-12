@@ -138,7 +138,7 @@ await initSheetwrite({ source: engineModules });
 
 | Runtime | How `@sheetwrite/wasm/modules` compiles the engine |
 | --- | --- |
-| Node 24 and later, Deno 2 | `import source` of each `.wasm` file |
+| Node 26, Deno 2 | `import source` of each `.wasm` file |
 | Cloudflare Workers (workerd, wrangler) | `.wasm` module imports, wrangler's default rule |
 | Bun | It compiles the same files, since Bun cannot parse `import source` yet |
 | Browsers, bundlers | Not exported: use the default start, which loads each family when a formula needs it |

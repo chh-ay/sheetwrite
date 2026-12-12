@@ -81,8 +81,9 @@ export type EngineInstance = Omit<typeof WasmExports, "default"> & {
  * Initialize a fresh engine; a compiled module can be reused without retaining its memory.
  *
  * @param source - Where the engine's WASM comes from, as for `load`, or the
- *   compiled primary of a running engine (`getModule()`) to reuse it with the
- *   families already loaded.
+ *   compiled primary of a running engine (`getModule()`) to reuse it. On that
+ *   path only the primary is reused: a family not loaded yet still loads from
+ *   its file. To hand over every module, pass {@link EngineModules}.
  * @returns The new engine, with its own memory; `retire()` releases it.
  */
 export declare function createEngine(
