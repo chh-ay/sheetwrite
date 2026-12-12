@@ -753,6 +753,14 @@
       "column": 6,
       "row": 12
     },
+    "moveUp": {
+      "column": 7,
+      "row": 12
+    },
+    "moveDown": {
+      "column": 8,
+      "row": 12
+    },
     "pasteVisibleRows": {
       "column": 0,
       "row": 13

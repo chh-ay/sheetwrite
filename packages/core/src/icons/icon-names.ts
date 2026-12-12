@@ -189,6 +189,8 @@ export const ICON_NAMES = [
   "hideSheet",
   "unhideSheet",
   "deleteSheet",
+  "moveUp",
+  "moveDown",
   "pasteVisibleRows",
   "pivotTableOptions",
   "clearPivot",

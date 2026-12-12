@@ -1215,6 +1215,10 @@ export const ICON_ROWS: readonly (readonly Glyph[])[] = [
       "deleteSheet",
       [TAB_EDGE, tint(`${tab(4, 9.5, 17)}Z`), tab(4, 9.5, 17), "m16 9.5 5 5m0-5-5 5"],
     ],
+    // Move Up and Move Down, for an entry of an ordered list such as a
+    // hierarchy's levels: the entry's tinted row and an arrow beside it.
+    ["moveUp", [tint(frame(3, 9, 10, 6)), frame(3, 9, 10, 6), "M18 19V5m-3 3 3-3 3 3"]],
+    ["moveDown", [tint(frame(3, 9, 10, 6)), frame(3, 9, 10, 6), "M18 5v14m-3-3 3 3 3-3"]],
   ],
   // Paste's options, continued (the clipboard row is full). Paste into
   // visible rows only: two shown rows on the board, the hidden row between

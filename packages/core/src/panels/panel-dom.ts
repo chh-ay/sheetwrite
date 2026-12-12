@@ -247,7 +247,12 @@ export interface PanelRowParts {
   /** Secondary text under the name. */
   readonly detail?: string;
   /** The row's pick button: a press anywhere on the row runs it. */
-  readonly pick?: { readonly label: string; readonly run: () => void };
+  readonly pick?: {
+    readonly label: string;
+    readonly run: () => void;
+    /** Finds the pick button again after the list is rebuilt. */
+    readonly focusKey?: string;
+  };
   /** Controls at the row's end, over the pick button. */
   readonly end?: readonly HTMLElement[];
 }
@@ -266,6 +271,7 @@ export function panelRow(parts: PanelRowParts): HTMLLIElement {
         type: "button",
         class: "sheetwrite-list-pick",
         "aria-label": pick.label,
+        "data-focus-key": pick.focusKey,
         on: { click: pick.run },
       }),
     lead && h("span", { class: "sheetwrite-list-lead", "aria-hidden": "true" }, lead),

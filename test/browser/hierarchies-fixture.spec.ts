@@ -48,10 +48,53 @@ async function expect_field_list(page: Page, touch = false): Promise<void> {
   await expect(hierarchies.getByRole("checkbox", { name: "Period" })).toBeChecked();
 }
 
+/**
+ * Opens Data › Measures › Hierarchies and edits `Sales[Period]`: each level
+ * row centres its name on its Move Up, Move Down and Remove icon buttons, as
+ * the Name Manager's rows centre theirs.
+ */
+async function expect_level_rows(page: Page, touch = false): Promise<void> {
+  await expect_excel_values(page);
+  if (touch) {
+    await page.getByRole("button", { name: "More tabs" }).click();
+    await page.getByText("Data", { exact: true }).last().click();
+  } else await page.getByRole("tab", { name: "Data", exact: true }).click();
+  const arrow = page.getByRole("button", { name: "Measures options" }).locator("visible=true");
+  // On a phone the Data tab's groups are buttons under More groups.
+  if (touch) {
+    await page.getByRole("button", { name: "More groups" }).click();
+    await page.getByRole("button", { name: "Data Tools", exact: true }).click();
+  }
+  await arrow.first().click();
+  await page.getByRole("menuitem", { name: /Hierarchies/u }).click();
+  await page.getByRole("button", { name: "Edit Sales › Period" }).click();
+  const levels = page.getByRole("list", { name: "Levels" });
+  for (const level of ["Year", "Quarter", "Month"]) {
+    const name = await levels.getByText(level, { exact: true }).boundingBox();
+    const icons = ["up", "down"].map((way) =>
+      levels.getByRole("button", { name: `Move ${level} ${way}` }),
+    );
+    icons.push(levels.getByRole("button", { name: `Remove level ${level}` }));
+    for (const icon of icons) {
+      const box = await icon.boundingBox();
+      if (name === null || box === null) throw new Error(`the ${level} row is not laid out`);
+      expect(Math.abs(name.y + name.height / 2 - (box.y + box.height / 2))).toBeLessThan(1.5);
+    }
+  }
+  await expect(levels.getByRole("button", { name: "Move Year up" })).toBeDisabled();
+  await expect(levels.getByRole("button", { name: "Move Month down" })).toBeDisabled();
+}
+
 test("@portability a model pivot over a hierarchy's levels shows Excel's values @fixture", async ({
   page,
 }) => {
   await expect_excel_values(page);
+});
+
+test("@portability the Hierarchies panel's level rows centre each name on its buttons @fixture", async ({
+  page,
+}) => {
+  await expect_level_rows(page);
 });
 
 test("@portability PivotTable Fields lists the hierarchy @fixture", async ({ page }) => {
@@ -69,5 +112,11 @@ test.describe("on a phone", () => {
 
   test("@portability PivotTable Fields lists the hierarchy @fixture", async ({ page }) => {
     await expect_field_list(page, true);
+  });
+
+  test("@portability the Hierarchies panel's level rows centre each name on its buttons @fixture", async ({
+    page,
+  }) => {
+    await expect_level_rows(page, true);
   });
 });

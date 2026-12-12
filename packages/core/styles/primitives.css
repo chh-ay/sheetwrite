@@ -1170,6 +1170,18 @@ tr.sheetwrite-row > th {
   grid-area: name;
 }
 
+/* Without a detail line the name takes both lines, so it centres on the row
+   as the lead and the trailing controls do, however tall they are. */
+.sheetwrite-list-row:not(:has(> .sheetwrite-list-detail)) > .sheetwrite-list-name {
+  grid-row: name / detail;
+}
+
+/* Without a lead the text starts at the row's padding, not one gap after it. */
+.sheetwrite-list-row:not(:has(> .sheetwrite-list-lead))
+  > :is(.sheetwrite-list-name, .sheetwrite-list-detail) {
+  grid-column-start: lead;
+}
+
 .sheetwrite-list-detail {
   grid-area: detail;
   color: var(--sheetwrite-color-text-secondary);

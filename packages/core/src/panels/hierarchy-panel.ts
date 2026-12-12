@@ -7,16 +7,16 @@
 
 import { h } from "../dom.js";
 import { dropdown } from "../dropdown.js";
+import type { IconName } from "../icons/icon-names.js";
+import { iconNode } from "../icons/resolve.js";
 import type { DataModel, ModelHierarchy } from "../types/data-model.js";
-import type { Grid, GridPanel } from "../types/grid.js";
+import type { Grid, GridPanel, IconOverrides } from "../types/grid.js";
 import type { WorkbookTable } from "../types/table.js";
 import {
   panelActions,
   panelButton as button,
-  panelCard,
   panelField,
-  panelList,
-  panelMeta,
+  panelIconButton,
   panelNote,
   panelRow,
   panelRows,
@@ -95,13 +95,19 @@ function moved(levels: readonly string[], index: number, by: -1 | 1): string[] {
  * hierarchy clears it. The form's levels change before Save, which
  * commits the whole hierarchy as one undo step.
  */
-export function hierarchyPanel(grid: Grid): GridPanel {
+export function hierarchyPanel(grid: Grid, icons?: IconOverrides): GridPanel {
+  /** A row's icon action, found again after a rebuild by `focus_key`. */
+  const icon_button = (icon: IconName, label: string, run: () => void, focus_key: string) => {
+    const control = panelIconButton(icon, label, run, icons);
+    control.dataset.focusKey = focus_key;
+    return control;
+  };
   return {
     title: "Hierarchies",
     render(body) {
       const list_section = panelSection("Hierarchies");
       const empty = panelNote("No hierarchies yet. Order some columns of a table below.");
-      const entries = panelList("Hierarchies");
+      const entries = panelRows("Hierarchies");
       list_section.append(empty, entries);
 
       const editor_section = panelSection("Hierarchy");
@@ -149,22 +155,26 @@ export function hierarchyPanel(grid: Grid): GridPanel {
         levels_list.replaceChildren(
           ...levels.map((id, index) => {
             const label = name_of(id);
-            const up = button("Up", () => set_levels(moved(levels, index, -1)), `level-${id}-up`);
-            up.setAttribute("aria-label", `Move ${label} up`);
+            const up = icon_button(
+              "moveUp",
+              `Move ${label} up`,
+              () => set_levels(moved(levels, index, -1)),
+              `level-${id}-up`,
+            );
             up.disabled = index === 0;
-            const down = button(
-              "Down",
+            const down = icon_button(
+              "moveDown",
+              `Move ${label} down`,
               () => set_levels(moved(levels, index, 1)),
               `level-${id}-down`,
             );
-            down.setAttribute("aria-label", `Move ${label} down`);
             down.disabled = index === levels.length - 1;
-            const remove_level = button(
-              "Remove",
+            const remove_level = icon_button(
+              "delete",
+              `Remove level ${label}`,
               () => set_levels(levels.filter((level) => level !== id)),
               `level-${id}-remove`,
             );
-            remove_level.setAttribute("aria-label", `Remove level ${label}`);
             return panelRow({ name: label, end: [up, down, remove_level] });
           }),
         );
@@ -258,18 +268,30 @@ export function hierarchyPanel(grid: Grid): GridPanel {
           const columns = level_columns(workbook.dataModel, home ?? undefined);
           for (const hierarchy of own) {
             const label = `${home?.name ?? "Removed table"} › ${hierarchy.name}`;
-            const row = panelCard(label);
             // A level whose column is gone is skipped, as the field list skips it.
             const names = hierarchy.levels.flatMap((id) => {
               const found = columns.find((entry) => entry.id === id);
               return found === undefined ? [] : [found.name];
             });
-            row.append(panelMeta(names.join(" › ")));
-            const change = button("Edit", () => edit(hierarchy), `edit-${hierarchy.id}`);
-            change.setAttribute("aria-label", `Edit ${label}`);
-            const removal = button("Remove", () => remove(hierarchy), `remove-${hierarchy.id}`);
-            removal.setAttribute("aria-label", `Remove ${label}`);
-            row.append(panelActions(change, removal));
+            // As the Name Manager lists names: the row edits, its icon removes.
+            const row = panelRow({
+              lead: iconNode("hierarchy", icons),
+              name: label,
+              detail: names.join(" › "),
+              pick: {
+                label: `Edit ${label}`,
+                run: () => edit(hierarchy),
+                focusKey: `edit-${hierarchy.id}`,
+              },
+              end: [
+                icon_button(
+                  "delete",
+                  `Remove ${label}`,
+                  () => remove(hierarchy),
+                  `remove-${hierarchy.id}`,
+                ),
+              ],
+            });
             entries.append(row);
           }
         }

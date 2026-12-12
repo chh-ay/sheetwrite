@@ -225,7 +225,7 @@ export function openNamePanel(grid: Grid, define = false): void {
 export function openMeasurePanel(grid: Grid): void {
   const state = state_of(grid);
   const open: OpenPanel = { kind: "measures" };
-  const panel = measurePanel(grid);
+  const panel = measurePanel(grid, state.icons);
   grid.openPanel({
     ...panel,
     render: (body) => track_open(state, open, panel.render(body)),
@@ -236,7 +236,7 @@ export function openMeasurePanel(grid: Grid): void {
 export function openCalculatedColumnPanel(grid: Grid): void {
   const state = state_of(grid);
   const open: OpenPanel = { kind: "calculatedColumns" };
-  const panel = calculatedColumnPanel(grid);
+  const panel = calculatedColumnPanel(grid, state.icons);
   grid.openPanel({
     ...panel,
     render: (body) => track_open(state, open, panel.render(body)),
@@ -247,7 +247,7 @@ export function openCalculatedColumnPanel(grid: Grid): void {
 export function openHierarchyPanel(grid: Grid): void {
   const state = state_of(grid);
   const open: OpenPanel = { kind: "hierarchies" };
-  const panel = hierarchyPanel(grid);
+  const panel = hierarchyPanel(grid, state.icons);
   grid.openPanel({
     ...panel,
     render: (body) => track_open(state, open, panel.render(body)),

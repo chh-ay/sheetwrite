@@ -225,7 +225,7 @@ grid.setPivot({
 
 `setMeasure` and `removeMeasure` are document operations: each change is one undo step, and it is saved, synchronized and restored from version history. Two concurrent data model changes conflict. XLSX export writes measures into Excel's data model, as [XLSX files](#xlsx-files) describes.
 
-**Data › Data Tools › Measures** opens the Measures panel once the workbook has a table. It lists the measures under their home tables, with a note when a formula does not parse or its table is gone. The form below names a measure, picks its home table and takes its formula; **Edit** loads a measure into the form, and **Remove** deletes it. Each save and removal is one undo step. In the PivotTable field list, a pivot over a table or the data model lists its measures under **Measures: Table**, marked fx, each with a checkbox that is ticked while the pivot shows it, as Excel's Field List lists measures under their home table. Ticking a measure, or **Add to Values** in its menu, adds it to Values; unticking removes it. Adding a measure to a pivot over one table makes its source a model source with the same fields.
+**Data › Data Tools › Measures** opens the Measures panel once the workbook has a table. It lists the measures under their home tables, with a note when a formula does not parse or its table is gone. The form below names a measure, picks its home table and takes its formula; selecting a measure's row loads it into the form, and its **Remove** button deletes it, as the Name Manager edits and deletes names. Each save and removal is one undo step. In the PivotTable field list, a pivot over a table or the data model lists its measures under **Measures: Table**, marked fx, each with a checkbox that is ticked while the pivot shows it, as Excel's Field List lists measures under their home table. Ticking a measure, or **Add to Values** in its menu, adds it to Values; unticking removes it. Adding a measure to a pivot over one table makes its source a model source with the same fields.
 
 ## Calculated columns
 
@@ -259,7 +259,7 @@ A hierarchy orders some columns of a model table into levels, outermost first, a
 | `setHierarchy(hierarchy)` | Inserts `{ id, table, name, levels }`, or replaces the one with its ID |
 | `removeHierarchy(id)` | Removes it |
 
-Both are document operations: each change is one undo step, and it is saved, synchronized and restored from version history. **Hierarchies**, in the menu of **Data › Data Tools › Measures**, lists the hierarchies under their tables; its form names one, picks its table, and adds, reorders and removes its levels before Save.
+Both are document operations: each change is one undo step, and it is saved, synchronized and restored from version history. **Hierarchies**, in the menu of **Data › Data Tools › Measures**, lists the hierarchies under their tables; its form names one, picks its table, and adds levels; each level's **Move Up**, **Move Down** and **Remove** buttons reorder and remove it before Save.
 
 ## XLSX files
 
