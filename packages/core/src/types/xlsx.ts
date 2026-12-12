@@ -1,6 +1,7 @@
 // XLSX backend contracts shared by core's XLSX bridge and the XLSX add-on.
 // No runtime values live here.
 
+import type { CheckedSnapshot } from "../document-protocol.js";
 import type { CellScalar } from "./cell.js";
 import type { ChartView } from "./chart.js";
 import type { SheetId } from "./coordinates.js";
@@ -276,4 +277,13 @@ export interface XlsxWorkbookBackend {
    * @internal
    */
   verifySource?(snapshot: WorkbookSnapshot): WorkbookSnapshot["workbook"]["xlsxSource"];
+  /**
+   * `fromXlsxWorkbookFile` for the grid's own File > Open: the snapshot as
+   * the check `checkBuiltWorkbookSnapshot` made of it, so the store that
+   * loads it next does not validate every cell a second time. Sheetwrite
+   * calls it; implementing it in your own backend is not supported.
+   *
+   * @internal
+   */
+  readCheckedFile?(file: Blob, options?: XlsxWorkbookOptions): Promise<CheckedSnapshot>;
 }

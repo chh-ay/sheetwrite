@@ -6,7 +6,12 @@ import type {
   WorkbookSnapshot,
   XlsxFormulaEngine,
 } from "@sheetwrite/core";
-import { cellA1, mapPredicateFormulas, withXlsxFormulaEngine } from "@sheetwrite/core/codec";
+import {
+  cellA1,
+  type CheckedSnapshot,
+  mapPredicateFormulas,
+  withXlsxFormulaEngine,
+} from "@sheetwrite/core/codec";
 
 import { readCharts } from "./chart-read.js";
 import {
@@ -40,6 +45,7 @@ import {
 } from "./reader-workbook.js";
 import {
   boundedErrorText,
+  checkReadSnapshot,
   emitWarning,
   validateReadSnapshot,
   type XlsxCodecContext,
@@ -411,6 +417,41 @@ export async function readWorkbook(
   context: XlsxCodecContext,
   readOptions: { readonly preserveOpaqueParts?: boolean } = {},
 ): Promise<WorkbookSnapshot> {
+  const checked = validateReadSnapshot(
+    await assemble_workbook(data, context, readOptions),
+    context,
+  );
+  if (!checked.ok) throw invalid_import(checked.errors);
+  return checked.value;
+}
+
+/**
+ * `readWorkbook` for the grid's File > Open: the snapshot as core's check of
+ * it. The caller hands it to core without reading or keeping the snapshot.
+ */
+export async function readCheckedWorkbook(
+  data: Blob,
+  context: XlsxCodecContext,
+): Promise<CheckedSnapshot> {
+  const read = checkReadSnapshot(await assemble_workbook(data, context, {}), context);
+  if (!read.ok) throw invalid_import(read.errors);
+  return read.checked;
+}
+
+function invalid_import(errors: readonly { readonly message: string }[]): TypeError {
+  return new TypeError(
+    boundedErrorText(
+      `Sheetwrite: imported invalid workbook snapshot: ${errors[0]?.message ?? "unknown error"}`,
+    ),
+  );
+}
+
+/** The snapshot of a preflighted OOXML workbook, as assembled and not yet validated. */
+async function assemble_workbook(
+  data: Blob | ArrayBuffer | Uint8Array,
+  context: XlsxCodecContext,
+  readOptions: { readonly preserveOpaqueParts?: boolean },
+): Promise<WorkbookSnapshot> {
   const loaded = await loadWorkbookPackage(data, context);
   const { workbookRoot: workbook_root, externalLinks: external_links } = loaded;
   const {
@@ -489,13 +530,5 @@ export async function readWorkbook(
     await keep_excel_model(loaded, snapshot, model_tables, context);
   }
 
-  const checked = validateReadSnapshot(snapshot, context);
-  if (!checked.ok) {
-    throw new TypeError(
-      boundedErrorText(
-        `Sheetwrite: imported invalid workbook snapshot: ${checked.errors[0]?.message ?? "unknown error"}`,
-      ),
-    );
-  }
-  return checked.value;
+  return snapshot;
 }

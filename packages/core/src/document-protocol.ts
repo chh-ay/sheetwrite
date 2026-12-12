@@ -646,14 +646,17 @@ function json_path(segments: readonly (string | number)[]): string {
   return path;
 }
 
-/** The first value of `input` that JSON cannot carry, or the point where it passes `max_bytes`. */
-function find_json_safety_issue(
+/**
+ * The JSON size of `input` in bytes; or the first value of it that JSON
+ * cannot carry, or the point where it passes `max_bytes`.
+ */
+function measure_json_safe(
   input: unknown,
   max_bytes: number,
   built_by_caller: boolean,
-): DocumentValidationError | undefined {
-  const { issue } = measureJson(input, max_bytes, { builtByCaller: built_by_caller });
-  if (issue === undefined) return undefined;
+): number | DocumentValidationError {
+  const { issue, bytes } = measureJson(input, max_bytes, { builtByCaller: built_by_caller });
+  if (issue === undefined) return bytes;
 
   const path = json_path(issue.segments);
   return issue.kind === "limit"
@@ -3975,16 +3978,75 @@ function validate_json_safe_snapshot(
 }
 
 /**
- * A snapshot that `validateWorkbookSnapshot` accepted, with its JSON size as
+ * A snapshot that snapshot validation accepted, with its JSON size as
  * measured before that check. Only Sheetwrite builds one, around a snapshot
  * nothing else holds, so a store built from it repeats only the checks that
  * depend on its own options instead of walking every cell again.
+ *
+ * Constructing one proves nothing: a store takes only those `checkedSnapshot`
+ * made and those File > Open admitted (`admitOpenedSnapshot`).
  */
 export class CheckedSnapshot {
   constructor(
     readonly snapshot: WorkbookSnapshot,
     readonly serializedBytes: number,
-  ) {}
+  ) {
+    // The fields say what was checked, so nothing may point them elsewhere.
+    Object.freeze(this);
+  }
+}
+
+/** The checks `checkedSnapshot` made: a store takes each as often as it is given. */
+const validated_checks = new WeakSet<object>();
+/** The checks `checkBuiltWorkbookSnapshot` made that File > Open has not admitted. */
+const built_checks = new WeakSet<object>();
+/** The snapshots File > Open admitted, each with its check, until a store claims it. */
+const opened_snapshots = new WeakMap<object, CheckedSnapshot>();
+
+/**
+ * The check of a snapshot that `validateWorkbookSnapshot` accepted in this
+ * call and that no other code has reached, as version history rebuilds one.
+ * `serialized_bytes` is its JSON size as measured before that validation.
+ */
+export function checkedSnapshot(
+  snapshot: WorkbookSnapshot,
+  serialized_bytes: number,
+): CheckedSnapshot {
+  const checked = new CheckedSnapshot(snapshot, serialized_bytes);
+  validated_checks.add(checked);
+  return checked;
+}
+
+/** Whether `input` is a check `checkedSnapshot` made. */
+export function isCheckedSnapshot(input: unknown): input is CheckedSnapshot {
+  return typeof input === "object" && input !== null && validated_checks.has(input);
+}
+
+/**
+ * Admit what the workbook backend's `readCheckedFile` returned to core's own
+ * File > Open, so the store that loads the snapshot next takes the check in
+ * place of its own validation. Only a check `checkBuiltWorkbookSnapshot` made
+ * is admitted, and only once.
+ *
+ * @returns The snapshot to load. When `read` is anything else, such as an
+ *   object built to look like a check, its snapshot is not admitted and the
+ *   store validates it as a snapshot from outside.
+ */
+export function admitOpenedSnapshot(read: CheckedSnapshot): WorkbookSnapshot {
+  if (built_checks.delete(read)) opened_snapshots.set(read.snapshot, read);
+  return read.snapshot;
+}
+
+/**
+ * The check of `input`, when File > Open admitted this snapshot for the store
+ * that asks. True once: the same snapshot given to a second store is a
+ * snapshot from outside.
+ */
+export function claimOpenedSnapshot(input: unknown): CheckedSnapshot | undefined {
+  if (typeof input !== "object" || input === null) return undefined;
+  const checked = opened_snapshots.get(input);
+  opened_snapshots.delete(input);
+  return checked;
 }
 
 /** Snapshots core built from a store for an export, until a backend claims them. */
@@ -4047,7 +4109,7 @@ export function validateWorkbookSnapshot(
   input: unknown,
   options: SnapshotValidationOptions = {},
 ): DocumentValidationResult {
-  return validate_snapshot(input, options, false);
+  return validate_snapshot(input, options, false).result;
 }
 
 /**
@@ -4067,25 +4129,68 @@ export function validateBuiltWorkbookSnapshot(
   input: unknown,
   options: SnapshotValidationOptions = {},
 ): DocumentValidationResult {
-  return validate_snapshot(input, options, true);
+  return validate_snapshot(input, options, true).result;
+}
+
+/** What `checkBuiltWorkbookSnapshot` returns: the check of the accepted snapshot, or the errors. */
+export type BuiltSnapshotCheck =
+  | { ok: true; checked: CheckedSnapshot }
+  | { ok: false; errors: DocumentValidationError[] };
+
+/**
+ * `validateBuiltWorkbookSnapshot`, with the accepted snapshot returned as a
+ * `CheckedSnapshot`: the proof that this validation accepted it, with the
+ * size it measured. The workbook backend returns it from `readCheckedFile`,
+ * and core's File > Open loads it into a store without validating every cell
+ * a second time. The same rule holds: never use it on a snapshot that came
+ * from outside your code, and let no other code reach the snapshot before
+ * the store has loaded it.
+ *
+ * @internal For Sheetwrite's own codecs, through `@sheetwrite/core/codec`;
+ *   no compatibility promise.
+ */
+export function checkBuiltWorkbookSnapshot(
+  input: unknown,
+  options: SnapshotValidationOptions = {},
+): BuiltSnapshotCheck {
+  const { result, serializedBytes: serialized_bytes } = validate_snapshot(input, options, true);
+  if (!result.ok) return result;
+  const checked = new CheckedSnapshot(result.value, serialized_bytes);
+  built_checks.add(checked);
+  return { ok: true, checked };
+}
+
+/** A validation's result, with the JSON size it measured; zero when it stopped before measuring. */
+interface MeasuredValidation {
+  readonly result: DocumentValidationResult;
+  readonly serializedBytes: number;
 }
 
 function validate_snapshot(
   input: unknown,
   options: SnapshotValidationOptions,
   built_by_caller: boolean,
+): MeasuredValidation {
+  const size = { bytes: 0 };
+  const result = validate_measured_snapshot(input, options, built_by_caller, size);
+  return { result, serializedBytes: size.bytes };
+}
+
+/** `validate_snapshot`, writing the JSON size it measures to `size`. */
+function validate_measured_snapshot(
+  input: unknown,
+  options: SnapshotValidationOptions,
+  built_by_caller: boolean,
+  size: { bytes: number },
 ): DocumentValidationResult {
   try {
     const resolved = resolve_snapshot_validation_options(options);
     if ("code" in resolved) return { ok: false, errors: [resolved] };
     const resource_issue = preflight_snapshot_resources(input, resolved);
     if (resource_issue) return { ok: false, errors: [resource_issue] };
-    const issue = find_json_safety_issue(
-      input,
-      resolved.limits.maxSerializedBytes,
-      built_by_caller,
-    );
-    if (issue) return { ok: false, errors: [issue] };
+    const bytes = measure_json_safe(input, resolved.limits.maxSerializedBytes, built_by_caller);
+    if (typeof bytes !== "number") return { ok: false, errors: [bytes] };
+    size.bytes = bytes;
 
     return validate_json_safe_snapshot(input, built_by_caller);
   } catch (error) {

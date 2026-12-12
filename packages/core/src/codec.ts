@@ -59,6 +59,9 @@ export {
 export { predicateFormula } from "./conditional-formulas.js";
 export { dateToSerial, serialToDate } from "./date-serial.js";
 export {
+  type BuiltSnapshotCheck,
+  checkBuiltWorkbookSnapshot,
+  type CheckedSnapshot,
   claimStoreBuiltSnapshot,
   DEFAULT_MAX_CHANGE,
   DEFAULT_MAX_ITERATIONS,

@@ -1,6 +1,6 @@
 import { resolveChartView } from "./charts-live.js";
 import { isDashboard } from "./dashboard.js";
-import { markStoreBuiltSnapshot } from "./document-protocol.js";
+import { admitOpenedSnapshot, markStoreBuiltSnapshot } from "./document-protocol.js";
 import { loadEngineFamilies } from "./engine.js";
 import { errorMessage } from "./error-text.js";
 import { normalizeSheetwriteError, SheetwriteError } from "./errors.js";
@@ -576,6 +576,32 @@ export async function fromXlsxWorkbookFile(
     const bytes = await file.arrayBuffer();
     options?.signal?.throwIfAborted();
     return await backend.fromXlsxWorkbook(bytes, options);
+  } catch (error) {
+    throw xlsx_call_failure(error, options?.signal, {
+      operation: "xlsx-import",
+      backend: backend.name,
+      functionName: "fromXlsxWorkbookFile",
+    });
+  }
+}
+
+/**
+ * `fromXlsxWorkbookFile` for the grid's own File > Open, and for nothing
+ * else: the snapshot goes from the backend to the store with no other code
+ * between them. A backend with `readCheckedFile` returns the check its
+ * reader made of the snapshot, which is admitted here for the one store that
+ * loads it next. Whatever else comes back is validated by that store as a
+ * snapshot from outside.
+ */
+export async function openXlsxWorkbookFile(
+  file: Blob,
+  options?: XlsxWorkbookOptions,
+): Promise<WorkbookSnapshot> {
+  const backend = xlsxWorkbookBackend();
+  if (!backend?.readCheckedFile) return fromXlsxWorkbookFile(file, options);
+  try {
+    options?.signal?.throwIfAborted();
+    return admitOpenedSnapshot(await backend.readCheckedFile(file, options));
   } catch (error) {
     throw xlsx_call_failure(error, options?.signal, {
       operation: "xlsx-import",

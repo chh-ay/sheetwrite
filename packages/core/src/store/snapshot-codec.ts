@@ -1,6 +1,7 @@
 import { dashboardFields } from "../dashboard.js";
 import {
-  CheckedSnapshot,
+  claimOpenedSnapshot,
+  isCheckedSnapshot,
   recheckSnapshotResources,
   SnapshotValidationError,
   type SnapshotValidationOptions,
@@ -27,17 +28,18 @@ export interface DecodedWorkbookSnapshot {
 
 /**
  * Validate once at the trust boundary and convert persisted metadata to live
- * collections. A `CheckedSnapshot` was validated already; only its checks
- * that depend on `options` run again.
+ * collections. A `CheckedSnapshot` that Sheetwrite made, or the snapshot of
+ * one that File > Open admitted for this load, was validated already; only
+ * its checks that depend on `options` run again.
  */
 export function decodeWorkbookSnapshot(
   input: unknown,
   options: SnapshotValidationOptions = {},
 ): DecodedWorkbookSnapshot {
-  const checked =
-    input instanceof CheckedSnapshot
-      ? recheckSnapshotResources(input, options)
-      : validateWorkbookSnapshot(input, options);
+  const proof = isCheckedSnapshot(input) ? input : claimOpenedSnapshot(input);
+  const checked = proof
+    ? recheckSnapshotResources(proof, options)
+    : validateWorkbookSnapshot(input, options);
   if (!checked.ok) throw new SnapshotValidationError(checked.errors);
   const snapshot = checked.value;
   const workbook: Workbook = {
