@@ -36,7 +36,8 @@ export function DemoSelect({
         <Select.Label className="sw-demo-select__label">{label}</Select.Label>
         <Select.Trigger className="sheetwrite-select">
           <Select.Value />
-          <Select.Icon className="sheetwrite-chevron" />
+          {/* Core's chevron is drawn by its class; Base UI's icon would add a glyph of its own. */}
+          <span aria-hidden="true" className="sheetwrite-chevron" />
         </Select.Trigger>
         <Select.Portal>
           {/* Open below the field like a menu; Base UI's default lays the list

@@ -126,6 +126,13 @@
   border: 0;
 }
 
+/* The hub's filters are the product's chips at the size of the page's other
+   controls: a whole 44 px target for a finger or a pointer. */
+.sw-hub__filters > .sheetwrite-chip {
+  min-height: 2.75rem;
+  padding-inline: var(--sw-space-3);
+}
+
 .sw-hub__filters legend {
   position: absolute;
   width: 1px;

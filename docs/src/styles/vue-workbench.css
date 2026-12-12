@@ -113,8 +113,12 @@
   background: var(--sw-surface-1);
 }
 
+/* Eight tasks do not fit a phone's row: the tabs wrap onto rows, so every task
+   shows, instead of scrolling the last ones out of sight. */
 .sw-vuewb-tasktabs {
+  flex-wrap: wrap;
   padding-inline: var(--sw-space-2);
+  overflow-x: visible;
 }
 
 .sw-vuewb-taskpanel {

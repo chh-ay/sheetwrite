@@ -628,15 +628,10 @@
    its own theme. A showcase select's popup renders outside the page and
    declares it too. The type is the system's: regular body text, medium
    labels from the type tokens. */
-:is(.sw-demo-app, .sw-vanilla-app, .sw-demo-select__positioner),
+:is(.sw-demo-app, .sw-vanilla-app, .sw-demo-select__positioner, .sw-hub__filters),
 :is(.sw-showcase, .sw-showcase-page)
   :is(
-    .sheetwrite-scope:is(
-      .sheetwrite-segmented,
-      .sheetwrite-choice,
-      .sheetwrite-dialog-tabs,
-      .sw-hub__filters
-    ),
+    .sheetwrite-scope:is(.sheetwrite-segmented, .sheetwrite-choice, .sheetwrite-dialog-tabs),
     .sheetwrite-button:not(.sheetwrite *, .sheetwrite-scope *)
   ),
 .sw-showcase-stage__viewport :is(.sw-demo-app, .sw-vanilla-app) .sheetwrite {

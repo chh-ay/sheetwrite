@@ -530,8 +530,10 @@
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 
+  /* The two filters take the whole row, as equal columns. */
   .sw-rwb-commandbar .sw-rwb-cluster:first-child {
     display: grid;
+    flex: 1 1 100%;
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 
