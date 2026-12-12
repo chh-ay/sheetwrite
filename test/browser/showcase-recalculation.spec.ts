@@ -3,7 +3,7 @@ import { expect, siteUrl, test } from "./fixtures.js";
 const MEASURED = /^\d+(\.\d)? ms$/;
 
 test("each edit is recalculated, timed and painted", async ({ page }) => {
-  await page.goto("/showcases/recalculation/");
+  await page.goto("/showcases/performance/#recalculation");
   const controls = page.getByRole("complementary", { name: "Controls" });
   const change = page.getByRole("button", { name: "Change the price" });
   await expect(change).toBeEnabled({ timeout: 60_000 });
@@ -18,7 +18,9 @@ test("each edit is recalculated, timed and painted", async ({ page }) => {
   await expect(page.getByTestId("recalc-lookups")).toHaveText(MEASURED);
   await expect(page.getByTestId("recalc-runs").locator("li")).toHaveCount(2);
 
-  // The engine showcase address forwards to this page.
-  await page.goto("/showcases/engine/");
-  await expect(page).toHaveURL(siteUrl("/showcases/recalculation/"));
+  // The recalculation and engine showcase addresses forward to this tab.
+  for (const old of ["/showcases/recalculation/", "/showcases/engine/"]) {
+    await page.goto(old);
+    await expect(page).toHaveURL(siteUrl("/showcases/performance/#recalculation"));
+  }
 });

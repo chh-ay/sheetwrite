@@ -11,6 +11,7 @@ import {
 } from "../src/index.js";
 import { openPivotDropdown } from "../src/pivot-dropdown.js";
 import { installCanvasTestStubs } from "../src/testing.js";
+import { snapshotLiteral } from "./fixtures.js";
 
 // What a pivot field dropdown's choices write to the definition, as in Excel,
 // where one field takes one filter; `pivot-field-buttons.test.ts` covers the
@@ -32,12 +33,6 @@ afterEach(() => {
 });
 
 const REGION = 0;
-
-const literal = (row: number, col: number, value: string | number) => ({
-  rowOffset: row,
-  colOffset: col,
-  value: { kind: "literal" as const, value },
-});
 
 /** Sales by region, its Region field filtered by a list, a label, a date and a value filter. */
 const PIVOT: PivotDefinition = {
@@ -95,11 +90,11 @@ function mount(): { grid: Grid; host: AutoFilterHost } {
             rowCount: rows.length + 1,
             colCount: 2,
             cells: [
-              literal(0, 0, "Region"),
-              literal(0, 1, "Amount"),
+              snapshotLiteral(0, 0, "Region"),
+              snapshotLiteral(0, 1, "Amount"),
               ...rows.flatMap(([region, amount], row) => [
-                literal(row + 1, 0, region),
-                literal(row + 1, 1, amount),
+                snapshotLiteral(row + 1, 0, region),
+                snapshotLiteral(row + 1, 1, amount),
               ]),
             ],
           },
