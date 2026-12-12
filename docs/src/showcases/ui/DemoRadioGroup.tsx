@@ -20,7 +20,8 @@ export function DemoRadioGroup<Value extends string>({
 }: DemoRadioGroupProps<Value>) {
   return (
     <RadioGroup
-      className={["sw-demo-radio-group", className].filter(Boolean).join(" ")}
+      className={["sheetwrite-scope sheetwrite-segmented", className].filter(Boolean).join(" ")}
+      data-width="full"
       aria-label={label}
       value={value}
       onValueChange={onValueChange}
@@ -43,7 +44,7 @@ export function DemoRadioItem<Value extends string>({
 }: DemoRadioItemProps<Value>) {
   return (
     <Radio.Root
-      className={["sw-demo-radio-item", className].filter(Boolean).join(" ")}
+      className={["sheetwrite-segment", className].filter(Boolean).join(" ")}
       value={value}
     >
       {children}

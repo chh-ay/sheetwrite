@@ -323,12 +323,13 @@ function CheckBrowser(props: Readonly<{ kind: KindFilter; onKind: (kind: KindFil
             value={query()}
           />
         </label>
-        <fieldset class="sw-vault-segments">
+        <fieldset class="sheetwrite-scope sheetwrite-segmented sw-vault-segments">
           <legend class="sw-visually-hidden">Kind of check</legend>
           <For each={[{ kind: "all", short: "All" } as const, ...CASE_KINDS]}>
             {(item) => (
               <button
                 aria-pressed={props.kind === item.kind}
+                class="sheetwrite-segment"
                 data-testid={`compatibility-kind-${item.kind}`}
                 onClick={() => {
                   props.onKind(item.kind);

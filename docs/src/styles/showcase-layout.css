@@ -701,7 +701,6 @@ a.sw-showcase__call-name::after {
 .sw-showcase__stage
   :is(
     .sw-button,
-    .sw-demo-radio-item,
     .sw-select__trigger,
     select,
     input:not([type="checkbox"], [type="radio"], [type="hidden"])
