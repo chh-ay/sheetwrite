@@ -134,6 +134,15 @@ impl<T> IndexMut<SlabId<T>> for Vec<T> {
     }
 }
 
+/// Sorts and deduplicates `ids` as raw `u32`s in their own allocation, so
+/// every id type shares the `u32` sort's code instead of compiling its own.
+pub(crate) fn sort_dedup<T>(ids: Vec<SlabId<T>>) -> Vec<SlabId<T>> {
+    let mut raw: Vec<u32> = ids.into_iter().map(SlabId::raw).collect();
+    raw.sort_unstable();
+    raw.dedup();
+    raw.into_iter().map(SlabId::from_raw).collect()
+}
+
 /// Takes a free entry of `slab` or appends `value`, returning its id.
 pub(crate) fn allocate<T>(slab: &mut Vec<T>, free: &mut Vec<SlabId<T>>, value: T) -> SlabId<T> {
     if let Some(id) = free.pop() {

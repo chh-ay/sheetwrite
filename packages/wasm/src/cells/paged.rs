@@ -29,7 +29,7 @@ use crate::memory::{
     StoreMemoryStats, FORMULAS, PAGED_DIRTY_BITMAPS, PAGED_INDEXES, PAGED_KINDS,
     PAGED_LOADED_BITMAPS, PAGED_PAYLOADS, PAGED_STYLES,
 };
-use crate::slab_id::{allocate, SlabId};
+use crate::slab_id::{allocate, sort_dedup, SlabId};
 use crate::types::{CellKey, KIND_EMPTY};
 use directory::Directory;
 
@@ -85,14 +85,11 @@ impl DirtyEntry {
 }
 
 /// The dirty block a slot's edit is filed in.
-#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+#[derive(Clone, Copy)]
 enum SlotBlock {
     Rows(SlabId<DirtyBlock>),
     Single(SlabId<SingleBlock>),
 }
-
-// An acknowledgement lists one per edit it releases.
-assert_size!(SlotBlock, 8);
 
 impl SlotBlock {
     #[inline]
@@ -541,8 +538,9 @@ pub(super) struct PagedStorage {
     viewport_pins: Vec<SlabId<PageRecord>>,
     /// Pin replacement scratch, empty between calls.
     scratch: Vec<SlabId<PageRecord>>,
-    /// The blocks an acknowledgement touches, empty between calls.
-    touched_blocks: Vec<SlotBlock>,
+    /// The blocks an acknowledgement touches as raw [`SlotBlock`]s, which
+    /// sort with the `u32` sort's code; empty between calls.
+    touched_blocks: Vec<u32>,
     /// The eviction list: evictable pages in order of the access each was
     /// queued at. A queued access is a lower bound of the page's own, so the
     /// first page whose stamp still has [`QUEUED`] is the least recent one.
@@ -1432,7 +1430,7 @@ impl PagedStorage {
         let mut touched = std::mem::take(&mut self.touched_blocks);
 
         for &slot in &owned {
-            touched.push(self.slots[slot].block());
+            touched.push(self.slots[slot].block);
             self.free_slot(slot);
         }
 
@@ -1440,7 +1438,7 @@ impl PagedStorage {
         touched.dedup();
 
         for &block in &touched {
-            if let SlotBlock::Rows(rows) = block {
+            if let SlotBlock::Rows(rows) = SlotBlock::from_raw(block) {
                 let slots = &self.slots;
                 self.dirty_blocks[rows].retain(|slot| slots[slot].revision != FREE_SLOT);
             }
@@ -1460,7 +1458,7 @@ impl PagedStorage {
         }
 
         for &block in &touched {
-            self.release_dirty_block(block);
+            self.release_dirty_block(SlotBlock::from_raw(block));
         }
 
         touched.clear();
@@ -1538,13 +1536,11 @@ impl PagedStorage {
     /// which it sorts and deduplicates. Unpinned resident pages return to
     /// eviction order; newly pinned ones leave it.
     fn replace_pins(&mut self, mut previous: Vec<SlabId<PageRecord>>, pin: u8) {
-        let mut current = if pin == READ_PIN {
+        let current = sort_dedup(if pin == READ_PIN {
             std::mem::take(&mut self.read_pins)
         } else {
             std::mem::take(&mut self.viewport_pins)
-        };
-        current.sort_unstable();
-        current.dedup();
+        });
 
         for &id in &previous {
             if current.binary_search(&id).is_ok() {
@@ -1945,7 +1941,7 @@ impl PagedStorage {
             dirty.add_vec::<u16>(block.offsets.len(), block.offsets.capacity());
             dirty.add_vec::<u32>(block.slots.len(), block.slots.capacity());
         }
-        dirty.add_vec::<SlotBlock>(self.touched_blocks.len(), self.touched_blocks.capacity());
+        dirty.add_vec::<u32>(self.touched_blocks.len(), self.touched_blocks.capacity());
         dirty.add_vec::<DirtySlot>(self.dirty_cells(), self.slots.capacity());
         dirty.add_vec::<u32>(self.free_slots.len(), self.free_slots.capacity());
         dirty.add_vec::<u32>(
