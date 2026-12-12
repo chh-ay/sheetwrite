@@ -20,7 +20,10 @@ const CONSTANTS: Readonly<Record<string, true>> = { TRUE: true, FALSE: true };
 /** Sheet names a formula can name without quotes; others need the `'` the user types first. */
 const PLAIN_NAME = /^[A-Z_][A-Z0-9_.]*$/i;
 
-/** An open bracket at the caret: the function it calls, if any, and its arguments so far. */
+/**
+ * An open bracket at the caret: the function it calls, if any, and its arguments so far. An
+ * array constant's `{` is a bracket too, with no function, so its separators count as its own.
+ */
 interface OpenCall {
   readonly fn: FormulaFunctionMetadata | null;
   arguments: number;
@@ -38,12 +41,14 @@ function open_calls(
   for (const [index, token] of tokens.entries()) {
     const symbol = text.slice(token.from, token.to);
     const top = calls.at(-1);
-    if (token.kind === "paren" && symbol === "(") {
+    if (token.kind === "paren" && (symbol === "(" || symbol === "{")) {
       const previous = tokens[index - 1];
       const name =
-        previous?.kind === "function" ? text.slice(previous.from, previous.to).toUpperCase() : "";
+        symbol === "(" && previous?.kind === "function"
+          ? text.slice(previous.from, previous.to).toUpperCase()
+          : "";
       calls.push({ fn: by_name.get(name) ?? null, arguments: 1, filled: false });
-    } else if (token.kind === "paren" && symbol === ")") {
+    } else if (token.kind === "paren" && (symbol === ")" || symbol === "}")) {
       calls.pop();
       const outer = calls.at(-1);
       if (outer !== undefined) outer.filled = true;
