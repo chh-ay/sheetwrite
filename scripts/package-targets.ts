@@ -3,7 +3,6 @@ export interface PackageTargetFields {
   readonly exports?: unknown;
   readonly types?: unknown;
   readonly main?: unknown;
-  readonly module?: unknown;
   readonly browser?: unknown;
   readonly svelte?: unknown;
 }
@@ -28,7 +27,7 @@ export function packageTargets(manifest: PackageTargetFields): string[] {
   };
 
   visit(manifest.exports);
-  for (const field of ["types", "main", "module", "browser", "svelte"] as const) {
+  for (const field of ["types", "main", "browser", "svelte"] as const) {
     const value = manifest[field];
     if (typeof value === "string") targets.add(value.replace(/^\.\//, ""));
     else if (field === "browser") visit(value);

@@ -45,7 +45,7 @@ import {
   boundedErrorText,
   checkAbort,
   emitWarning,
-  validateCodecSnapshot,
+  validateExportSnapshot,
   type XlsxCodecContext,
 } from "./resources.js";
 import { type SlicerLists, slicerListExtensions } from "./slicers.js";
@@ -509,7 +509,7 @@ function* write_workbook_parts(
   if (snapshot.sheets.length === 0)
     throw new RangeError("Sheetwrite: XLSX export requires at least one sheet");
   validate_names(snapshot);
-  const checked = validateCodecSnapshot(snapshot, context);
+  const checked = validateExportSnapshot(snapshot, context);
   if (!checked.ok) {
     throw new TypeError(
       boundedErrorText(

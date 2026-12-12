@@ -3995,6 +3995,33 @@ export class CheckedSnapshot {
   ) {}
 }
 
+/** Snapshots core built from a store for an export, until a backend claims them. */
+const store_built_snapshots = new WeakSet<object>();
+
+/**
+ * Record that core built `snapshot` from a `SheetwriteStore` in this call:
+ * every object in it is a fresh copy that no other code has reached. Core's
+ * XLSX export does, for the snapshot it hands to the workbook backend.
+ */
+export function markStoreBuiltSnapshot(snapshot: WorkbookSnapshot): void {
+  store_built_snapshots.add(snapshot);
+}
+
+/**
+ * Whether core built `snapshot` from a store for this export, so that
+ * `validateBuiltWorkbookSnapshot` applies to it. True once per snapshot: the
+ * backend that validates it claims it, and the same object passed again, or
+ * a copy of it, is a snapshot from outside.
+ *
+ * @internal For Sheetwrite's own codecs, through `@sheetwrite/core/codec`;
+ *   no compatibility promise.
+ */
+export function claimStoreBuiltSnapshot(snapshot: unknown): boolean {
+  return (
+    typeof snapshot === "object" && snapshot !== null && store_built_snapshots.delete(snapshot)
+  );
+}
+
 /**
  * The checks of `validateWorkbookSnapshot` that depend on `options`, for a
  * snapshot it accepted with other options: the resource preflight and the

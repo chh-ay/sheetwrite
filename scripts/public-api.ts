@@ -1,5 +1,5 @@
-import { access, readdir } from "node:fs/promises";
-import { join, relative, resolve, sep } from "node:path";
+import { readdir } from "node:fs/promises";
+import { join, relative, resolve } from "node:path";
 
 import {
   isEnumDeclaration,
@@ -9,6 +9,7 @@ import {
 import { API, type Project, type Symbol as ApiSymbol } from "typescript/unstable/async";
 
 import { PUBLIC_TYPE_DOMAINS } from "./check-import-cycles.js";
+import { exists, posix } from "./docs-shared.js";
 import {
   checkPublicApiBaseline,
   readPublicApiBaseline,
@@ -157,19 +158,6 @@ const SUPPORTED_PACKAGES: Readonly<Record<string, true>> = {
   "@sheetwrite/vue": true,
   "@sheetwrite/xlsx": true,
 };
-
-export async function exists(path: string): Promise<boolean> {
-  try {
-    await access(path);
-    return true;
-  } catch {
-    return false;
-  }
-}
-
-function posix(path: string): string {
-  return path.split(sep).join("/");
-}
 
 function select_types_target(value: unknown): string | undefined {
   if (typeof value === "string") return value;

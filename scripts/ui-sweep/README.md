@@ -19,8 +19,12 @@ node scripts/ui-sweep/run.mjs pages --workers 8 --engines chromium
 node scripts/ui-sweep/report.mjs              # summary of the logs
 ```
 
-`run.mjs` starts `scripts/serve-docs.ts` on port 4790 (`SWEEP_PORT`), runs the
-phases and stops that server. Output goes to `test-results/ui-sweep/`
+`run.mjs` starts this checkout's `scripts/serve-docs.ts` on a free port, runs
+the phases against it and stops it. `SWEEP_PORT` asks for one port instead;
+when something already listens there, `run.mjs` stops and names what holds it,
+since the sweep would measure that server rather than this checkout's build.
+`--reuse-server <port>` measures a server already running on that port on
+purpose. Output goes to `test-results/ui-sweep/`
 (`SWEEP_OUT`): one JSONL record per capture (`pages.jsonl`, `states.jsonl`,
 `checks.jsonl`) and the images under `pages/` and `states/`. Run it on a
 machine that may take a long browser job: the full matrix is about 14,000
@@ -75,8 +79,9 @@ spills out of a control, contrast under 3:1 (`low-contrast`) or under 4.5:1 for
 small text, a large light surface in the dark theme, touch targets under
 44 px on a coarse pointer (a positioned `::before` or `::after` and the label around a check count as hit area; inline
 links and code are exempt), controls off the screen, covered by another
-element or overlapping one. It also reports what a list or a control does
-when it runs out of room:
+element or overlapping one. A control under an open popup, menu or dialog (a
+collapsed ribbon group's popup included) is covered by design and not reported.
+It also reports what a list or a control does when it runs out of room:
 
 - `shorter-than-content`: a row or control shorter than the text and
   children it holds. A list that squeezes its rows instead of scrolling
@@ -89,6 +94,49 @@ when it runs out of room:
   inside a control, with no scroll button beside it and no faded edge (a
   `data-more` mark that names the end; code blocks and tables are exempt).
 - `text-at-edge`: text flush against the window's edge.
+
+`alignment_checks` in `alignment.mjs` runs after them and reports what is
+out of line:
+
+- `off-centre-in-row`: items of one line of a row whose vertical centres
+  differ by more than 1 px. A row is a flex container laid out in a row or a
+  grid with more than one column track; its lines are the items whose boxes,
+  as laid out, overlap vertically. A row that centres its items
+  (`align-items: center`) holds each item without an `align-self` of its
+  own, and holds a text by its box: the font's ascent and descent and mixed
+  line heights put glyphs a pixel or two off the box the row centres. Any
+  other row holds only its painted items up to 64 px tall (badges, icons,
+  controls), since text there aligns by its baseline. A wrapper that paints
+  nothing and lays out a row of its own stands for its first item: a step's
+  body for its button.
+- `misaligned-in-column`: the first items of a column's lines whose left
+  edges differ by more than 1 px and at most 16 px; a wider offset is a
+  deliberate indent. A column is a flex column, a one-track grid, a block
+  whose children are all blocks, or a wrapping flex row; a page's `main`,
+  which lays out its sections, and a `<details>`, whose summary text follows
+  its marker, are not. Items centred or set at the end (by `text-align`,
+  `align-self`, `justify-self` or equal side gaps), art (`sw-art`, `__art`)
+  and tables (a table's frame hangs out by its cells' padding) are left out,
+  and right-to-left containers are skipped. A painted band that spans its
+  container (a header over its divider) is not in a column with the text
+  under it, so it is left out.
+- `unequal-heights-in-group`: buttons, selects and one-line fields of one
+  group (`role=group`, `toolbar`, `radiogroup` or `tablist`, a segmented
+  control, a dialog's or panel's actions) on one line whose heights differ
+  by more than 1 px.
+
+Each item is measured by what it paints, not its hit area: a box with a
+fill, a visible border, a mask or an image by its border box; an svg, image
+or field by its box; anything else by the union of its glyphs (a Range over
+each text node), its `::before` and `::after` (a delta's arrow, a status
+dot) and what its children paint, so a transparent icon button counts as
+its icon. A child collapsed to a pixel, such as a visually hidden label,
+paints nothing and is left out. A painted `::before` or `::after` that is a
+flex or grid item, such as a step's number badge, is an item of its own.
+Each pseudo-element is measured by a stand-in span with its computed style,
+put in its place only while it is measured. The ribbon, art, svg drawings,
+the grid, code and tables are skipped. A finding names
+both elements, by tag, class and accessible name, and the container.
 
 Elements hidden by `[hidden]`, `inert`, a closed
 `<details>` or a clipping ancestor are skipped. Each record also lists the
