@@ -1,4 +1,15 @@
-import { type Component, createEffect, createMemo, createSignal, For, on, Show } from "solid-js";
+import { revealInRail, watchSidewaysRail } from "@docs/lib/sideways-rail.js";
+import {
+  type Component,
+  createEffect,
+  createMemo,
+  createSignal,
+  For,
+  on,
+  onCleanup,
+  onMount,
+  Show,
+} from "solid-js";
 
 import { Icon } from "../Icon.js";
 import { onTabListKey } from "../tabKeys.js";
@@ -86,11 +97,18 @@ export function StoryReel() {
   const held = () => focus_inside() || paused_by_reader();
   const playback = createScenePlayback<HTMLDivElement>();
   let root: HTMLDivElement | undefined;
+  let tab_list: HTMLDivElement | undefined;
   createEffect(
-    on(active, () => {
+    on(active, (id) => {
       requestAnimationFrame(playback.sync);
+      // On a phone the tabs scroll sideways; the story that starts brings its tab into view.
+      const tab = document.getElementById(story_tab_id(id));
+      if (tab_list !== undefined && tab !== null) revealInRail(tab_list, tab);
     }),
   );
+  onMount(() => {
+    if (tab_list !== undefined) onCleanup(watchSidewaysRail(tab_list));
+  });
   const index = createMemo(() => STORIES.findIndex((story) => story.id === active()));
   const story = createMemo(() => STORIES[index()] ?? (STORIES[0] as Story));
   const select = (id: Story["id"]) => set_active(id);
@@ -114,6 +132,9 @@ export function StoryReel() {
         aria-label="Stories"
         class="sw-reel__tabs"
         onKeyDown={(event) => onTabListKey(event, STORY_IDS, active(), select, story_tab_id)}
+        ref={(element) => {
+          tab_list = element;
+        }}
         role="tablist"
         // The indicator slides to this tab instead of jumping.
         style={{ "--sr-index": Math.max(index(), 0), "--sr-count": STORIES.length }}

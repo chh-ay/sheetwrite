@@ -668,21 +668,8 @@
   padding-block: var(--sw-space-2);
 }
 
-/* Phones: the member index is one row that scrolls sideways (a long class
-   would otherwise stack a screen of names), the cards are tighter, and the
-   flags drop under the declaration. */
+/* Phones: the cards are tighter, and the flags drop under the declaration. */
 @media (max-width: 30rem) {
-  .sw-prose .api-member-index {
-    flex-wrap: nowrap;
-    padding-bottom: var(--sw-space-1);
-    overflow-x: auto;
-    scrollbar-width: thin;
-  }
-
-  .sw-prose .api-member-index a {
-    flex: none;
-  }
-
   .sw-prose .api-cards {
     gap: var(--sw-space-2);
   }

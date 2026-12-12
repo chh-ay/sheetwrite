@@ -306,6 +306,31 @@ test.describe("on a touch screen", () => {
     expect(add_on_top).toBe(true);
   });
 
+  test("Escape, or a tap outside, closes the ribbon's More popup that a tap opened", async ({
+    page,
+  }) => {
+    await page.goto("/showcases/spreadsheet/");
+    await expect(page.getByRole("button", { name: "Narrow" })).toBeEnabled({ timeout: 30_000 });
+    const grid = page.locator(".sheetwrite").first();
+    const button = page
+      .getByRole("region", { name: "Ribbon" })
+      .getByRole("button", { name: "More groups" });
+    const more = page.getByRole("group", { name: "More groups" });
+
+    // A tap opens the popup and leaves the focus in the grid, where Escape lands.
+    await grid.focus();
+    await button.tap();
+    await expect(more).toBeVisible();
+    await expect(grid).toBeFocused();
+    await page.keyboard.press("Escape");
+    await expect(more).toBeHidden();
+
+    await button.tap();
+    await expect(more).toBeVisible();
+    await page.getByRole("textbox", { name: "Cell reference" }).first().tap();
+    await expect(more).toBeHidden();
+  });
+
   test("the ribbon's More popup stays on the screen, and Font Color opens from it", async ({
     page,
   }) => {

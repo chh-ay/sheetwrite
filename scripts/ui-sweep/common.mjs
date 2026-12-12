@@ -137,6 +137,13 @@ function layout_checks({ touch, theme, scope, min_contrast, body_contrast, touch
     return !is_hidden_by_tree(element);
   };
 
+  /** The right edge of what an element holds: its text and child boxes, without its pseudo-elements. */
+  const contents_right = (element) => {
+    const range = document.createRange();
+    range.selectNodeContents(element);
+    return range.getBoundingClientRect().right;
+  };
+
   const own_text = (element) =>
     [...element.childNodes]
       .filter((node) => node.nodeType === Node.TEXT_NODE)
@@ -306,7 +313,15 @@ function layout_checks({ touch, theme, scope, min_contrast, body_contrast, touch
           element: describe(element),
           detail: `${element.scrollWidth} > ${element.clientWidth}`,
         });
-      else if (!is_field && wider && !clips_x && element.matches(CONTROLS + ", th, label, legend"))
+      else if (
+        !is_field &&
+        wider &&
+        !clips_x &&
+        element.matches(CONTROLS + ", th, label, legend") &&
+        // The overflow is the text's or a child's, not a positioned `::after`
+        // that widens a link's hit area past its box.
+        contents_right(element) > box.left + element.clientLeft + element.clientWidth + 1
+      )
         findings.push({
           check: "text-spills",
           element: describe(element),
@@ -454,7 +469,10 @@ function layout_checks({ touch, theme, scope, min_contrast, body_contrast, touch
       !element.matches("pre, code") &&
       element.querySelector("table") === null &&
       // Buttons that scroll the strip say that more follows.
-      !element.parentElement?.querySelector("[class*=scroll]:is(button, [role=button])")
+      !element.parentElement?.querySelector("[class*=scroll]:is(button, [role=button])") &&
+      // So does a faded edge: the site marks a scroller's end that hides items
+      // with `data-more` ("end", or "start end"), and the stylesheet fades it.
+      !(element.dataset.more ?? "").split(" ").includes("end")
     ) {
       const edge = box.left + element.clientLeft + element.clientWidth;
       for (const control of element.querySelectorAll(CONTROLS)) {

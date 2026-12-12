@@ -8,6 +8,7 @@
  */
 import { iconHref } from "@docs/icons/icon-href.js";
 import { writePreference } from "@docs/lib/preference-storage.js";
+import { revealInRail, watchSidewaysRail } from "@docs/lib/sideways-rail.js";
 
 import { NAVIGATION_DIALOG_ID } from "./shell-ids.js";
 
@@ -192,11 +193,21 @@ function install_outline(): void {
   }
 }
 
+/** On a narrow phone the section tabs scroll sideways: the current one is in view and a cut edge fades. */
+function install_section_tabs(): void {
+  const tabs = document.querySelector<HTMLElement>(".sw-docs-tabs");
+  if (tabs === null) return;
+  const current = tabs.querySelector<HTMLElement>("a[aria-current]");
+  if (current !== null) revealInRail(tabs, current);
+  watchSidewaysRail(tabs);
+}
+
 export function installDocsShell(): void {
   install_theme_toggle();
   // Only pages with the search control (docs pages and the 404 page) load its opener.
   if (document.querySelector("[data-search-open]") !== null) void import("./search-opener.js");
   if (document.querySelector(".sw-docs") === null) return;
+  install_section_tabs();
   install_navigation_menu();
   install_outline();
 }
