@@ -240,9 +240,10 @@ export function DatabaseStage(props: DatabaseStageProps) {
             title="Save by hand"
           >
             <fieldset aria-label="Durability actions" class="sw-dbx__controls">
-              <label class="sw-proofs-switch" data-state={autosave() ? "on" : "paused"}>
+              <label class="sheetwrite-scope sheetwrite-choice sw-proofs-switch">
                 <input
-                  aria-label="Autosave"
+                  aria-checked={autosave()}
+                  class="sheetwrite-switch"
                   checked={autosave()}
                   disabled={!ready()}
                   onChange={(event) => {
@@ -250,15 +251,10 @@ export function DatabaseStage(props: DatabaseStageProps) {
                     engine()?.setAutosave(on);
                     if (on) runAction((current) => current.saveNow());
                   }}
+                  role="switch"
                   type="checkbox"
                 />
-                <span aria-hidden="true" class="sw-proofs-switch-track">
-                  <span class="sw-proofs-switch-thumb" />
-                </span>
-                <span aria-hidden="true" class="sw-proofs-switch-copy">
-                  <span>Autosave</span>
-                  <span class="sw-proofs-switch-state">{autosave() ? "On" : "Paused"}</span>
-                </span>
+                Autosave
               </label>
               <Button
                 aria-label="Save pending now"

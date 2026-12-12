@@ -13,7 +13,7 @@
  * (https://support.microsoft.com/en-us/office/pivottable-options-27c02eb7-27de-4b3f-9677-c48e3fe7637b).
  */
 
-import { pivotLabelPlace } from "./pivot-buttons.js";
+import { pivotLabelPlace, pivotRowForm } from "./pivot-buttons.js";
 import { OFFICE_ACCENT_1, type StyledRegion, themeTint } from "./region-styles.js";
 import type { PivotStyleLayout } from "./store/pivot-status.js";
 import type { CellStyle } from "./types/cell.js";
@@ -32,8 +32,10 @@ const GRAND_TOTAL_ROW = 4;
 const SUBTOTAL_ROW = 8;
 const GRAND_TOTAL_COLUMN = 16;
 const BAND = 32;
+/** A row label of a compact field, which Excel left-aligns whatever its type. */
+const COMPACT_LABEL = 64;
 /** The compact indent level sits above the place bits. */
-const INDENT_SHIFT = 6;
+const INDENT_SHIFT = 7;
 
 /** Where a pivot's output is and how many header rows and label columns it has. */
 export interface PivotOutputShape {
@@ -75,9 +77,15 @@ export function pivotCellPlace(
     return place;
   }
 
-  if (col < shape.labelCols && depth !== undefined && depth > 1) {
-    const { column, level } = pivotLabelPlace(pivot, depth);
-    if (col === column) place += (level * (pivot.compactIndent ?? 1)) << INDENT_SHIFT;
+  if (col < shape.labelCols && depth !== undefined) {
+    // The Grand Total's label sits where the first field's labels do.
+    const { column, level } = depth > 0 ? pivotLabelPlace(pivot, depth) : { column: 0, level: 0 };
+    if (col === column) {
+      place += (level * (pivot.compactIndent ?? 1)) << INDENT_SHIFT;
+      // Excel sets xlLeft on a compact field's label cells; outline and
+      // tabular labels stay general, so their numbers and dates sit right.
+      if (pivotRowForm(pivot, Math.max(0, depth - 1)) === "compact") place |= COMPACT_LABEL;
+    }
   }
   if (!styled) return place;
 
@@ -118,6 +126,7 @@ function place_style(place: number, theme: Theme): CellStyle | null {
     style.bold = true;
   }
   if (place & (SUBTOTAL_ROW | GRAND_TOTAL_COLUMN)) style.bold = true;
+  if (place & COMPACT_LABEL) style.align = "left";
   if (place & HEADER_EDGE) style.border = { bottom: line };
   if (place & GRAND_TOTAL_ROW) style.border = { top: line };
 

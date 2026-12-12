@@ -1,0 +1,11 @@
+import { chromium } from "@playwright/test";
+const [site, path, sel, out, w = "390"] = process.argv.slice(2);
+const b = await chromium.launch();
+const ctx = await b.newContext({ baseURL: site, viewport: { width: +w, height: 844 }, hasTouch: true, isMobile: true, deviceScaleFactor: 2 });
+const p = await ctx.newPage();
+await p.goto(path); await p.waitForTimeout(3500);
+await p.evaluate(() => { for (const d of document.querySelectorAll("details")) d.open = true; });
+await p.locator(sel).first().evaluate((e) => e.scrollIntoView({ block: "center" }));
+await p.waitForTimeout(400);
+await p.screenshot({ path: out });
+await b.close();
