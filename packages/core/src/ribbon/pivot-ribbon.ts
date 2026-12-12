@@ -281,8 +281,11 @@ export const pivotChartMenu = (available: (grid: Grid) => boolean): RibbonMenuSp
     availability: "newDashboard",
     large: true,
     run: insert_of({ kind: "column" }),
-    // A PivotChart plots the pivot's values in one kind, so Combo is not offered.
-    items: CHART_KINDS.filter((type) => type.combo === undefined).map((type) => ({
+    // A PivotChart plots the pivot's values in one kind, so Combo is not
+    // offered, and its series have no markers to give Radar with Markers.
+    items: CHART_KINDS.filter(
+      (type) => type.combo === undefined && type.radarStyle !== "markers",
+    ).map((type) => ({
       label: type.label,
       icon: type.icon,
       run: insert_of(type),

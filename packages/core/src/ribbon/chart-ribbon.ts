@@ -12,6 +12,7 @@ import {
   chartStyleCount,
   chartStyleNumber,
   type ChartElement,
+  chartHasAxisTitles,
   chartHasDataTable,
   quickLayoutCount,
   setChartElement,
@@ -102,12 +103,12 @@ function add_chart_element_items(grid: Grid): readonly RibbonMenuItem[] {
       }),
   });
   return [
-    ...(round
-      ? []
-      : [
+    ...(chartHasAxisTitles(chart.kind)
+      ? [
           element_item("Axis Titles › None", "axisTitles", false),
           element_item("Axis Titles › Primary Horizontal and Vertical", "axisTitles", true),
-        ]),
+        ]
+      : []),
     element_item("Chart Title › None", "chartTitle", false),
     element_item("Chart Title › Above Chart", "chartTitle", true),
     element_item("Data Labels › None", "dataLabels", false),

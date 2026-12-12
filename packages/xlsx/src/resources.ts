@@ -6,6 +6,7 @@ import type {
   XlsxWorkbookWarning,
 } from "@sheetwrite/core";
 import {
+  claimStoreBuiltSnapshot,
   DEFAULT_XLSX_RESOURCE_LIMITS,
   errorMessage,
   isSheetwriteError,
@@ -232,6 +233,18 @@ function codec_snapshot_options(context: XlsxCodecContext): SnapshotValidationOp
 /** Validate a sparse codec snapshot from outside the codec, such as one passed to export. */
 export function validateCodecSnapshot(input: unknown, context: XlsxCodecContext) {
   return validateWorkbookSnapshot(input, codec_snapshot_options(context));
+}
+
+/**
+ * Validate the snapshot to export. The one core built from a store in this
+ * call, which no other code has reached, gets the checks of
+ * `validateReadSnapshot`; a snapshot a caller passed gets the full check of
+ * data from outside.
+ */
+export function validateExportSnapshot(snapshot: WorkbookSnapshot, context: XlsxCodecContext) {
+  return claimStoreBuiltSnapshot(snapshot)
+    ? validateBuiltWorkbookSnapshot(snapshot, codec_snapshot_options(context))
+    : validateCodecSnapshot(snapshot, context);
 }
 
 /**
