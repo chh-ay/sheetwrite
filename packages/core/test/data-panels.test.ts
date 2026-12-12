@@ -493,6 +493,65 @@ it("creates, reorders and removes a hierarchy from Data › Hierarchies, and Piv
   expect(hierarchies().length).toBe(1);
 });
 
+it("lists the base table's calculated columns in PivotTable Fields and adds one to Rows", async () => {
+  const { grid, host, addTable: add_table } = await setup();
+  const cells: DocumentOp[] = [
+    ["Region", "Amount"],
+    ["East", 10],
+    ["West", 20],
+    ["East", 5],
+  ].flatMap((row, r) =>
+    row.map((value, col): DocumentOp => ({
+      op: "set",
+      addr: { sheet: "s1", row: r, col },
+      value: { kind: "literal", value },
+    })),
+  );
+  expect(grid.applyTransaction({ patches: cells }).status).toBe("applied");
+  add_table(orders);
+  const net = {
+    id: "net",
+    name: "Size",
+    table: "orders",
+    formula: '=IF([Amount] > 8, "big", "small")',
+  };
+  expect(
+    grid.applyTransaction({ patches: [{ op: "setCalculatedColumn", column: net }] }).status,
+  ).toBe("applied");
+  const pivot = {
+    id: "by-region",
+    name: "PivotTable1",
+    source: { table: "orders" },
+    anchor: { row: 6, col: 0 },
+    rows: [0],
+    columns: [],
+    values: [{ field: 1, aggregation: "SUM" as const }],
+  };
+  expect(grid.setPivot(pivot, "s1").status).toBe("applied");
+  (await loadPanels(grid)).openPivotPanel(grid, "s1", "by-region");
+
+  const section = [...host.querySelectorAll<HTMLElement>(".sheetwrite-panel-section")].find(
+    (candidate) => candidate.textContent?.startsWith("Calculated columns: Orders"),
+  );
+  const box = section?.querySelector<HTMLInputElement>('[data-focus-key="related-orders-net-box"]');
+  if (box == null) throw new Error("the field list does not list Orders[Size]");
+  box.checked = true;
+  box.dispatchEvent(new Event("change", { bubbles: true }));
+  const saved = grid.store.getWorkbook().sheets[0]?.pivots?.[0];
+  expect(saved?.source).toEqual({
+    model: {
+      table: "orders",
+      fields: [
+        { table: "orders", column: "region" },
+        { table: "orders", column: "amount" },
+        { table: "orders", column: "net" },
+      ],
+    },
+  });
+  // A text field goes to Rows, after Region.
+  expect(saved?.rows).toEqual([0, 2]);
+});
+
 it("keeps the form and names a taken name the model would refuse", async () => {
   const { grid, host, input, submit, addTable: add_table, openPanel: open_panel } = await setup();
   add_table(orders);
