@@ -2,27 +2,6 @@
    Route-scoped selectors and shared demo tokens keep this page independent. */
 
 @layer components {
-  /* The page's wrappers inside the shared showcase layout: the exchange
-     workbench in the demo, then the section rail and the evidence sections. */
-
-  /* ── Persistent section rail ──
-     One nav landmark for every viewport: a sticky strip of numbered text
-     tabs under the site header, with a mono progress readout. Scroll-spy
-     underlines the current section via aria-current; on narrow viewports
-     the strip scrolls horizontally inside itself so the page never
-     overflows. */
-
-  /* ── Sections ── */
-
-  /* Evidence is intentionally subordinate to the live workbook. Native
-     disclosures retain keyboard and screen-reader behavior without a second
-     bespoke tab system. */
-
-  /* Long repository paths in inline code must wrap on narrow viewports. */
-
-  /* Compact fact chips replace explanatory paragraphs: document features,
-     enforced ceilings — scannable state, not prose. */
-
   /* ── Buttons: one language, four ranks ──
      Primary = the section's verifying action; secondary = supporting
      import/export; quiet = reset/undo; danger = security scenarios. */
@@ -339,20 +318,6 @@
     opacity: 0.55;
   }
 
-  /* Engine chrome overrides (.sheetwrite-*) live at the END of this file,
-     OUTSIDE @layer components: core's styles.css and shell.css are unlayered,
-     and unlayered author styles always beat layered ones. */
-
-  /* ── Executable compatibility contract ── */
-
-  /* A select-style chevron instead of the disclosure triangle. */
-
-  /* Result states as quiet pills; "missing" stays neutral so real states stand out. */
-
-  /* ── Reports ── */
-
-  /* ── Fixtures: producer artifacts ── */
-
   /* ── Tables: one rounded frame that clips cleanly ──
      The wrapper owns border, radius, and horizontal scrolling; the table
      itself stays borderless so no cell ever pokes past a rounded corner. */
@@ -412,8 +377,6 @@
 
   /* ── Panels: controls and their outputs live together ── */
 
-  /* Panels holding tables span the full content width. */
-
   .sw-si-note {
     margin: var(--sw-space-4) 0 0;
     padding-top: var(--sw-space-3);
@@ -461,15 +424,7 @@
     font: var(--sw-weight-semibold) var(--sw-text-caption) var(--font-mono);
   }
 
-  /* ── Previews, injection, errors ── */
-
-  /* ── Package boundary ── */
-
   /* ── Narrow viewports ── */
-
-  /* The topbar wraps to a second row below 54rem and grows taller than
-     --sw-header-height, so the section rail stays in flow there instead of
-     sticking under (and overlapping) it — same fallback as the hub rail. */
 
   @media (max-width: 720px) {
     .sw-si-workbench {
@@ -556,43 +511,6 @@
   --sheetwrite-search-match: color-mix(in srgb, var(--sw-warning) 25%, transparent);
   --sheetwrite-search-active: var(--sw-warning);
   --sheetwrite-highlight: color-mix(in srgb, var(--sw-accent) 20%, transparent);
-}
-
-/* Log-style panels span their body. */
-
-/* Lab sections fill their strip: the heading and the intro span it, and the
-   panel pair shares two balanced columns instead of leaving the right half
-   empty. Table panels keep the full width. */
-
-/* ── Evidence and labs (interop-labs/) ─────────────────────────────────────
-   A card per lab; the open lab's panel sits below the cards. */
-
-/* Paths and package names wrap rather than widen the panel on a phone. */
-
-/* A value with a copy button, such as a SHA-256 digest. */
-
-/* Lab tables: one quiet frame, a tinted header row and rules between rows. */
-
-/* Evidence vault: stat cards, then a table with the selected case beside it. */
-
-/* Lab actions sit in one row of buttons at their own width. */
-
-/* Source library: a card per fixture, then the producing applications. */
-
-/* Operation evidence: the operation, its codes, then one row per warning. */
-
-/* Delimited-text lab: CSV in beside the text out. */
-
-/* Security lab: attack rows, their typed errors, then the injection probe. */
-
-/* Runtime boundary: the codec handoff as three steps, then core's error. */
-
-/* Tablets: two cards a row, the selected case below its table. */
-
-/* Narrow: one card a row, panes and handoff steps stacked. */
-
-@media (max-width: 39.99rem) {
-  /* Phones: each table row becomes a short stack of its cells. */
 }
 
 /* ── Evidence and labs ──

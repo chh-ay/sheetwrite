@@ -11,6 +11,7 @@ import {
 } from "../src/index.js";
 import { pivotsAddon } from "../src/pivots.js";
 import { installCanvasTestStubs } from "../src/testing.js";
+import { snapshotLiteral } from "./fixtures.js";
 
 const DROPDOWN_MODULE = "../src/pivot-dropdown.js";
 
@@ -63,12 +64,6 @@ function sales_pivot(changes: Partial<PivotDefinition> = {}): PivotDefinition {
   };
 }
 
-const literal = (row: number, col: number, value: string | number) => ({
-  rowOffset: row,
-  colOffset: col,
-  value: { kind: "literal" as const, value },
-});
-
 function mount(pivot: PivotDefinition = sales_pivot()): { grid: Grid; host: HTMLElement } {
   const columns = (count: number) =>
     Array.from({ length: count }, (_, index) => ({
@@ -109,9 +104,9 @@ function mount(pivot: PivotDefinition = sales_pivot()): { grid: Grid; host: HTML
             rowCount: ORDERS.length + 1,
             colCount: 4,
             cells: [
-              ...headers.map((header, col) => literal(0, col, header)),
+              ...headers.map((header, col) => snapshotLiteral(0, col, header)),
               ...ORDERS.flatMap((order, row) =>
-                order.map((value, col) => literal(row + 1, col, value)),
+                order.map((value, col) => snapshotLiteral(row + 1, col, value)),
               ),
             ],
           },

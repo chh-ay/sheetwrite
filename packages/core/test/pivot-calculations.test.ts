@@ -10,6 +10,7 @@ import {
   type WorkbookSnapshot,
 } from "../src/index.js";
 import { installCanvasTestStubs } from "../src/testing.js";
+import { snapshotLiteral } from "./fixtures.js";
 
 beforeAll(async () => {
   await initSheetwrite();
@@ -24,12 +25,6 @@ afterEach(() => {
   for (const grid of grids.splice(0)) grid.destroy();
   document.body.replaceChildren();
   restore();
-});
-
-const literal = (row: number, col: number, value: string | number) => ({
-  rowOffset: row,
-  colOffset: col,
-  value: { kind: "literal" as const, value },
 });
 
 /** Date, Region, Amount and Cost in A1:D5: four sales over 2024 and 2025. */
@@ -63,9 +58,11 @@ function mount(pivot: PivotDefinition): Grid {
             rowCount: 5,
             colCount: 4,
             cells: [
-              ...["Date", "Region", "Amount", "Cost"].map((header, col) => literal(0, col, header)),
+              ...["Date", "Region", "Amount", "Cost"].map((header, col) =>
+                snapshotLiteral(0, col, header),
+              ),
               ...sales.flatMap((sale, row) =>
-                sale.map((value, col) => literal(row + 1, col, value)),
+                sale.map((value, col) => snapshotLiteral(row + 1, col, value)),
               ),
             ],
           },

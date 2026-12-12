@@ -12,6 +12,7 @@ import { insertPivot } from "../src/panels/panel-controller.js";
 import { pivotSourceText } from "../src/panels/pivot-source.js";
 import { pivotInsertForm } from "../src/ribbon/pivot-insert-form.js";
 import { installCanvasTestStubs } from "../src/testing.js";
+import { snapshotLiteral } from "./fixtures.js";
 
 beforeAll(async () => {
   await initSheetwrite();
@@ -26,12 +27,6 @@ afterEach(() => {
   for (const grid of grids.splice(0)) grid.destroy();
   document.body.replaceChildren();
   restore();
-});
-
-const literal = (row: number, col: number, value: string | number) => ({
-  rowOffset: row,
-  colOffset: col,
-  value: { kind: "literal" as const, value },
 });
 
 const ORDERS_RANGE = { sheet: "data", start: { row: 0, col: 0 }, end: { row: 3, col: 1 } };
@@ -93,22 +88,22 @@ function snapshot(): WorkbookSnapshot {
             rowCount: 4,
             colCount: 5,
             cells: [
-              literal(0, 0, "Region"),
-              literal(0, 1, "Amount"),
-              literal(1, 0, "East"),
-              literal(1, 1, 1),
-              literal(2, 0, "West"),
-              literal(2, 1, 2),
-              literal(3, 0, "East"),
-              literal(3, 1, 3),
-              literal(0, 3, "Name"),
-              literal(0, 4, "Score"),
-              literal(1, 3, "Ann"),
-              literal(1, 4, 5),
-              literal(2, 3, "Bob"),
-              literal(2, 4, 6),
-              literal(3, 3, "Cy"),
-              literal(3, 4, 7),
+              snapshotLiteral(0, 0, "Region"),
+              snapshotLiteral(0, 1, "Amount"),
+              snapshotLiteral(1, 0, "East"),
+              snapshotLiteral(1, 1, 1),
+              snapshotLiteral(2, 0, "West"),
+              snapshotLiteral(2, 1, 2),
+              snapshotLiteral(3, 0, "East"),
+              snapshotLiteral(3, 1, 3),
+              snapshotLiteral(0, 3, "Name"),
+              snapshotLiteral(0, 4, "Score"),
+              snapshotLiteral(1, 3, "Ann"),
+              snapshotLiteral(1, 4, 5),
+              snapshotLiteral(2, 3, "Bob"),
+              snapshotLiteral(2, 4, 6),
+              snapshotLiteral(3, 3, "Cy"),
+              snapshotLiteral(3, 4, 7),
             ],
           },
         ],
