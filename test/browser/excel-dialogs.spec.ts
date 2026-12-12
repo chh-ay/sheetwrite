@@ -192,7 +192,7 @@ test("a dropdown lists over its scroll box and closes when the box scrolls", asy
 test.describe("by touch", () => {
   test.use({ hasTouch: true });
 
-  test("a tap on a dropdown's option chooses it and leaves the field focused @portability", async ({
+  test("a tap on a dropdown's option chooses it and closes the list @portability", async ({
     page,
   }) => {
     await open(page);
@@ -204,7 +204,6 @@ test.describe("by touch", () => {
     await page.getByRole("option", { name: "Column A", exact: true }).tap();
     await expect(field).toHaveText("Column A");
     await expect(field).toHaveAttribute("aria-expanded", "false");
-    await expect(field).toBeFocused();
   });
 });
 

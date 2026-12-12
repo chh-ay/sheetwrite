@@ -45,12 +45,12 @@ async function open(page: Page, rows: readonly (readonly (string | number | null
             value === null
               ? []
               : [
-                {
-                  op: "set" as const,
-                  addr: { sheet, row: r, col },
-                  value: { kind: "literal" as const, value },
-                },
-              ],
+                  {
+                    op: "set" as const,
+                    addr: { sheet, row: r, col },
+                    value: { kind: "literal" as const, value },
+                  },
+                ],
           ),
         ),
       });
@@ -134,9 +134,9 @@ test.describe("on a phone", () => {
 
   test("a tap on a validation list's item stores it @portability", async ({
     page,
-    browserName,
+    browserName: browser_name,
   }) => {
-    test.skip(browserName === "firefox", "Firefox has no mobile emulation");
+    test.skip(browser_name === "firefox", "Firefox has no mobile emulation");
     await open(page);
     await page.evaluate((sheet) => {
       const grid = window.__sheetwriteVueWorkbench?.grid;
