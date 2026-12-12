@@ -68,7 +68,7 @@ const panels: readonly FrameworkPanel[] = [
     detail:
       "Local changes stay pending until the host acknowledges them. Sync to host acknowledges the queued commits in order and advances the host version once for each.",
     controls: ["Pending", "Host version", "Generation", "Sync to host"],
-    link: { href: "/showcases/database/", label: "Durable proof" },
+    link: { href: "/showcases/collaboration/#database", label: "Durable proof" },
   },
   {
     title: "Renderer and adapter",

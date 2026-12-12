@@ -14,7 +14,6 @@ export type CapabilityOwnerId =
   | "react"
   | "vue"
   | "svelte"
-  | "database"
   | "interoperability"
   | "formatting"
   | "formulas"
@@ -125,15 +124,6 @@ export const CAPABILITY_OWNERS: readonly CapabilityOwner[] = [
     kind: "framework",
   },
   {
-    id: "database",
-    label: "Database & document lifecycle",
-    href: "/showcases/database/",
-    routeFile: "docs/src/routes/showcases.database.tsx",
-    responsibility:
-      "Real browser IndexedDB persistence: snapshot load, append-only commits, retries, conflict tails, compaction, reload recovery, live counters.",
-    kind: "capability",
-  },
-  {
     id: "interoperability",
     label: "Spreadsheet interoperability",
     href: "/showcases/interoperability/",
@@ -175,12 +165,16 @@ export const CAPABILITY_OWNERS: readonly CapabilityOwner[] = [
   },
   {
     id: "collaboration",
-    label: "Collaboration protocol",
+    label: "Sync and storage",
     href: "/showcases/collaboration/",
     routeFile: "docs/src/routes/showcases.collaboration.tsx",
     responsibility:
-      "Two-client protocol proof: sequencing, duplicate acknowledgements, presence, offline reconnect, version gaps, conflicts, recovery.",
+      "Two-client protocol proof: sequencing, duplicate acknowledgements, presence, offline reconnect, version gaps, conflicts, recovery. Real browser IndexedDB persistence: snapshot load, append-only commits, retries, conflict tails, compaction, reload recovery, live counters.",
     kind: "capability",
+    tabs: [
+      { id: "collaboration", label: "Two clients" },
+      { id: "database", label: "Durable storage" },
+    ],
   },
   {
     id: "host-rows",
@@ -997,7 +991,7 @@ export const CAPABILITY_INVENTORY: readonly Capability[] = [
     id: "persistence.snapshot-load",
     title: "Snapshot load",
     area: "persistence",
-    primary: "database",
+    primary: "collaboration",
     interaction: "Boot the document from a validated IndexedDB snapshot instead of raw ingest.",
     scope: "browser",
     accessibility: "Load state is announced in text; the grid is usable after load completes.",
@@ -1009,7 +1003,7 @@ export const CAPABILITY_INVENTORY: readonly Capability[] = [
     id: "persistence.append-only-commits",
     title: "Append-only operation commits",
     area: "persistence",
-    primary: "database",
+    primary: "collaboration",
     interaction:
       "Each committed transaction appends DocumentOp[] records atomically against its base version.",
     scope: "browser",
@@ -1022,7 +1016,7 @@ export const CAPABILITY_INVENTORY: readonly Capability[] = [
     id: "persistence.idempotent-retry",
     title: "Idempotent duplicate retry",
     area: "persistence",
-    primary: "database",
+    primary: "collaboration",
     interaction: "Replay a committed mutation; the adapter acknowledges without double-applying.",
     scope: "browser",
     accessibility: "Retry outcomes are shown as text, distinguishing ack from apply.",
@@ -1034,7 +1028,7 @@ export const CAPABILITY_INVENTORY: readonly Capability[] = [
     id: "persistence.conflict-tail-fallback",
     title: "Bounded conflict tails & snapshot fallback",
     area: "persistence",
-    primary: "database",
+    primary: "collaboration",
     interaction:
       "Force a stale base version; recovery replays a bounded tail or falls back to snapshot.",
     scope: "browser",
@@ -1047,7 +1041,7 @@ export const CAPABILITY_INVENTORY: readonly Capability[] = [
     id: "persistence.compaction",
     title: "Count/byte-triggered compaction",
     area: "persistence",
-    primary: "database",
+    primary: "collaboration",
     interaction: "Cross the record or byte bound; the tail folds into a new snapshot.",
     scope: "browser",
     accessibility: "Compaction events appear in the live counter text.",
@@ -1059,7 +1053,7 @@ export const CAPABILITY_INVENTORY: readonly Capability[] = [
     id: "persistence.reload-recovery",
     title: "Reload recovery",
     area: "persistence",
-    primary: "database",
+    primary: "collaboration",
     interaction: "Reload the page; the document and pending work recover from IndexedDB.",
     scope: "browser",
     accessibility: "Recovery status is announced in text after reload.",
@@ -1071,7 +1065,7 @@ export const CAPABILITY_INVENTORY: readonly Capability[] = [
     id: "persistence.live-counters",
     title: "Live persistence counters",
     area: "persistence",
-    primary: "database",
+    primary: "collaboration",
     interaction:
       "Watch record/byte/current-version/snapshot-version/tail/pending gauges move with each commit.",
     scope: "browser",
@@ -1091,7 +1085,7 @@ export const CAPABILITY_INVENTORY: readonly Capability[] = [
     testPath: VUE_SPEC,
     sharedModules: [BUSINESS_SCENARIO],
     boundary:
-      "The durable browser-database proof lives on /showcases/database/; production storage is host-owned.",
+      "The durable browser-database proof lives on /showcases/collaboration/#database; production storage is host-owned.",
   },
 
   {

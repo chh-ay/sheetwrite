@@ -296,6 +296,7 @@ export const MOVED_PAGES: Readonly<Record<string, MovedPage>> = {
  * target is a registered showcase and each fragment one of its tabs.
  */
 export const MOVED_SHOWCASES: Readonly<Record<string, string>> = {
+  "/showcases/database/": "/showcases/collaboration/#database",
   "/showcases/engine/": "/showcases/recalculation/",
   "/showcases/functions/": "/showcases/formulas/#functions",
   "/showcases/sort/": "/showcases/data-tools/#sort",

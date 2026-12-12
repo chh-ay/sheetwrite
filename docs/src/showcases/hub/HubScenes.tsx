@@ -806,47 +806,6 @@ function CollaborationScene() {
   );
 }
 
-/* ── Database: the durable commit log ──────────────────────────────────── */
-
-const COMMITS = [
-  { kind: "snapshot", label: "snapshot" },
-  { kind: "commit", label: "c41" },
-  { kind: "commit", label: "c42" },
-  { kind: "commit", label: "c43" },
-  { kind: "compact", label: "compact" },
-  { kind: "reload", label: "reload" },
-] as const;
-
-function DatabaseScene() {
-  return (
-    <Scene caption="IndexedDB · append-only log · recovery" id="database">
-      <span class="sw-hub-db">
-        <span class="sw-hub-commits">
-          <For each={COMMITS}>
-            {(commit) => (
-              <span class="sw-hub-commits__node" data-kind={commit.kind}>
-                <i />
-                <code>{commit.label}</code>
-              </span>
-            )}
-          </For>
-        </span>
-        <Sheet
-          class="sw-hub-db__log"
-          columns="auto 1fr auto"
-          head
-          rows={[
-            ["Commit", "Operation", { text: "Size", num: true }],
-            ["c41", "set B2 = 1,250", { text: "212 B", num: true }],
-            ["c42", "insert row 8", { text: "168 B", num: true }],
-            ["c43", "format D2:D9", { text: "96 B", num: true }],
-          ]}
-        />
-      </span>
-    </Scene>
-  );
-}
-
 /* ── Host rows: records sorted by ARR, each keeping its ID ─────────────── */
 
 const HOST_ROWS = [
@@ -1040,7 +999,6 @@ const CAPABILITY_SCENES: Readonly<Partial<Record<CapabilityOwnerId, () => JSX.El
   formulas: FormulasScene,
   "formula-assist": FormulaAssistScene,
   collaboration: CollaborationScene,
-  database: DatabaseScene,
   "host-rows": HostRowsScene,
   interoperability: InteroperabilityScene,
   formatting: FormattingScene,
