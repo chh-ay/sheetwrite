@@ -38,10 +38,10 @@ A state flow stops at its first step that fails and records it; the shot of
 the failure is `<state>.failed-…png`. Add a flow by adding a function to
 `FLOWS` in `states.mjs`: each step is `[name, action, wait for the state]`.
 
-Steps the flows do not reach yet, so capture them by hand (`probe.mjs`) or
-fix the flow: at 390, the table's phone filter sheet and WebKit's Format Axis.
+Every flow reaches every state on both engines at the three widths.
 `report.mjs` lists every step that failed or did not reach its state, so a new
-gap shows there first.
+gap shows there first; capture such a step by hand with `probe.mjs` until the
+flow or the product is fixed.
 
 ## Checks
 

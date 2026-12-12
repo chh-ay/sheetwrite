@@ -407,7 +407,11 @@ const FLOWS = {
         async () => {
           // A phone's gallery is a sheet with its own Back level.
           await escape(page, 2);
-          await name_box(page, "B3");
+          // Escape reaches the grid, which keeps the focus on a touch screen,
+          // so More groups stays open over the grid; its button closes it.
+          const more = ribbon(page).getByRole("button", { name: "More groups" });
+          if ((await more.count()) > 0 && (await more.getAttribute("aria-expanded")) === "true")
+            await press(more);
           const button = page.locator(".sheetwrite-autofilter-button").nth(1);
           await button.scrollIntoViewIfNeeded();
           await press_box(page, button);
