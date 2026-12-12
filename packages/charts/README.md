@@ -64,7 +64,7 @@ The `@sheetwrite/charts` root entry installs nothing when you import it, and it 
 
 The drawing code is its own entry, `@sheetwrite/charts/svg`. Import it only where you draw charts yourself; a page that imports it loads the drawing code with it.
 
-`renderChartSvg(view, { width, height })` returns an `<svg>` element for one `ChartView`. It draws column, bar, line, area, pie, doughnut and scatter charts:
+`renderChartSvg(view, { width, height })` returns an `<svg>` element for one `ChartView`. It draws column, bar, line, area, pie, doughnut, scatter and radar charts:
 
 ```ts
 import { renderChartSvg } from "@sheetwrite/charts/svg";
@@ -79,6 +79,7 @@ host.replaceChildren(renderChartSvg(view, { width: 320, height: 200 }));
 - Combo charts draw each series as its own `kind` (column, line or area, with its own `grouping`), areas behind columns behind lines, and a series with `secondaryAxis` against a secondary value axis at the right, formatted by `axes.y2`, as Excel's combo charts do.
 - Pie charts use the first series; doughnut charts draw a ring per series, the first innermost, around a hole of `holeSize` (Excel's 75% by default). Slices show labels only with `dataLabels`.
 - Scatter charts use the categories as x values when they are numbers.
+- Radar charts draw the categories round from the top, clockwise (anticlockwise with `axes.x.reverse`), a polygon gridline at each value tick, and each series as a closed line with its markers, or a filled shape with `radarFilled`, as Excel's Radar, Radar with Markers and Filled Radar. Their value axis ends at the first tick past the data.
 - Categories with levels (`categoryLevels`) draw one row of labels per level: each outer label once, centered under its group, with lines between categories and groups, as Excel's multi-level category labels. Crowded inner labels turn to read upward. `axes.multiLevelLabels: false` draws one row of labels, each the text of its levels from the outside in.
 - Line, area and scatter series with more points than the plot has pixels keep only the lowest and highest point of each pixel column.
 - The element has `role="img"`, a `<title>` with the chart title and kind, and a `<desc>` with the series names and point counts.

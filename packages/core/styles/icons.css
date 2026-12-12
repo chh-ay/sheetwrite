@@ -889,6 +889,18 @@
   --sheetwrite-icon-x: -6;
   --sheetwrite-icon-y: -21;
 }
+.sheetwrite-icon[data-icon="chartRadar"] {
+  --sheetwrite-icon-x: -7.5;
+  --sheetwrite-icon-y: -21;
+}
+.sheetwrite-icon[data-icon="chartRadarMarkers"] {
+  --sheetwrite-icon-x: -9;
+  --sheetwrite-icon-y: -21;
+}
+.sheetwrite-icon[data-icon="chartRadarFilled"] {
+  --sheetwrite-icon-x: -10.5;
+  --sheetwrite-icon-y: -21;
+}
 .sheetwrite-icon[data-icon="autoFitRowHeight"] {
   --sheetwrite-icon-x: 0;
   --sheetwrite-icon-y: -22.5;
