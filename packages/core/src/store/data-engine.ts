@@ -1386,9 +1386,16 @@ export class StoreDataEngine {
    * column's), the way the XLSX export types a model column; otherwise
    * `blanks` or `repeats` when a row is blank or a date repeats.
    * `unavailable` for a missing table or column, or a sheet that has not
-   * loaded every cell.
+   * loaded every cell. A stored table's column is typed by Excel's model:
+   * `notDates` unless it is a date column, whose rows are not checked
+   * (`unavailable`).
    */
   dateColumnStatus(ref: TableColumnRef): DateColumnStatus {
+    const stored = this.workbook.dataModel?.storedTables?.find((entry) => entry.id === ref.table);
+    if (stored) {
+      const type = stored.columns.find((column) => column.id === ref.column)?.type;
+      return type === "date" || type === undefined ? "unavailable" : "notDates";
+    }
     const table = findTable(this.workbook.sheets, ref.table);
     const index = table?.columns.findIndex((column) => column.id === ref.column);
     if (!table || index === undefined || index < 0) return "unavailable";
