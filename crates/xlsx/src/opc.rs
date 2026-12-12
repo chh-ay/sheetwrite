@@ -8,7 +8,8 @@ use crate::schema::{
     CONTENT_TYPES_NAMESPACE, PACKAGE_RELATIONSHIPS_NAMESPACE, RELATIONSHIPS, STRICT_RELATIONSHIPS,
     XML_DECLARATION,
 };
-use crate::xml::reader::{declares_namespace, local_name, Attributes, Token, XmlReader};
+use crate::xml::reader::{Token, XmlReader};
+use crate::xml::tag::{declares_namespace, local_name, Attributes};
 use crate::xml::text::{decode_text, push_escaped};
 use crate::zip::part_name;
 

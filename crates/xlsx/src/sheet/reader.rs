@@ -19,9 +19,8 @@ use crate::number::{parse_index, parse_number, parse_unsigned};
 use crate::problem::{report, Problem, ProblemCode};
 use crate::reference::{parse_cell, parse_range, CellAddress, CellRange};
 use crate::schema::MAIN_NAMESPACES;
-use crate::xml::reader::{
-    declares_namespace, local_name, Attribute, Attributes, Span, Token, XmlReader,
-};
+use crate::xml::reader::{Span, Token, XmlReader};
+use crate::xml::tag::{declares_namespace, local_name, Attribute, Attributes};
 use crate::xml::text::{decode_escapes, decode_text, push_utf8};
 
 /// Open elements at a `<row>`: the worksheet, `sheetData` and the row.
@@ -148,6 +147,8 @@ pub struct SheetReader<I> {
     /// Whether the part's first `sheetData` and its first `dimension` were met: only they count.
     sheet_data_met: bool,
     dimension_met: bool,
+    /// Whether the part's bytes outside its rows are kept; see [`Self::keep_frame`].
+    keeps_frame: bool,
     /// The elements held before the child of `sheetData` being read; see `XmlReader::release_elements`.
     held_before_row: u64,
     row: Row,
@@ -176,6 +177,7 @@ impl<I: Input> SheetReader<I> {
             place: Place::Document,
             sheet_data_met: false,
             dimension_met: false,
+            keeps_frame: false,
             held_before_row: 0,
             row: Row::plain(0),
             row_style_unreadable: false,
@@ -193,6 +195,25 @@ impl<I: Input> SheetReader<I> {
     /// The problems found since the last call: what was read but not kept as the file had it.
     pub fn take_problems(&mut self) -> Vec<Problem> {
         std::mem::take(&mut self.problems)
+    }
+
+    /// Keeps the worksheet's frame as the part is read: every byte of it
+    /// outside the content of its first `sheetData`, which is what holds the
+    /// rows. The columns, merged cells, views, validations and the rest of
+    /// what a worksheet is besides its cells are in there, for a reader of
+    /// that markup. It is as large as the part without its rows.
+    #[must_use]
+    pub fn keep_frame(mut self) -> Self {
+        self.keeps_frame = true;
+        self.xml.keep(true);
+        self
+    }
+
+    /// The frame kept since the last call: after the last event, the whole
+    /// worksheet with an empty `sheetData`, well formed. Empty without
+    /// [`Self::keep_frame`].
+    pub fn take_frame(&mut self) -> Vec<u8> {
+        self.xml.take_kept()
     }
 
     fn advance(&mut self) -> Result<Option<Emit>> {
@@ -291,7 +312,12 @@ impl<I: Input> SheetReader<I> {
                     return Err(FormatFault::Root.into());
                 }
             }
-            Place::SheetData => self.sheet_data_met = true,
+            Place::SheetData => {
+                self.sheet_data_met = true;
+                if self.keeps_frame {
+                    self.xml.keep_without_content();
+                }
+            }
             Place::Row => {
                 self.held_before_row = self.xml.held_elements().saturating_sub(1);
                 self.next_column = 0;
@@ -403,7 +429,10 @@ impl<I: Input> SheetReader<I> {
                 self.xml.release_elements(self.held_before_row);
                 Place::SheetData
             }
-            Place::SheetData => Place::Worksheet,
+            Place::SheetData => {
+                self.xml.keep(self.keeps_frame);
+                Place::Worksheet
+            }
             Place::Worksheet | Place::Document => Place::Document,
         };
         Ok(None)

@@ -152,6 +152,64 @@ fn markup_limits_hold_at_their_edge() {
     }
 }
 
+/// The frame is the worksheet without its rows, byte for byte: what stands
+/// before the first `sheetData`, that element left empty, and what stands
+/// after it, however the input is cut and also when the rows fill several
+/// windows of the reader. Comments, references and a second `sheetData` are
+/// kept as written; a byte order mark is not; a reader that was not asked
+/// keeps nothing.
+#[test]
+fn the_frame_is_the_worksheet_without_its_rows() {
+    let head = format!(
+        "<?xml version=\"1.0\"?>\n<x:worksheet xmlns:x=\"{MAIN}\"><x:sheetPr/>\
+         <x:dimension ref=\"A1:B2\"/><!-- views --><x:cols><x:col min=\"1\" max=\"2\" width=\"9\"/></x:cols>"
+    );
+    let tail = "<x:mergeCells count=\"1\"><x:mergeCell ref=\"A1:B1\"/></x:mergeCells>\
+                <x:hyperlinks><x:hyperlink ref=\"A2\" tooltip=\"a &amp; b\"/></x:hyperlinks>\
+                <x:sheetData><x:row r=\"9\"/></x:sheetData><![CDATA[<]]></x:worksheet>\n";
+    let row = "<x:row r=\"1\"><x:c r=\"A1\"><x:v>1</x:v></x:c><x:c r=\"B1\" t=\"str\"><x:v>text</x:v></x:c></x:row>";
+    let many_rows = "<x:row><x:c><x:v>1</x:v></x:c></x:row>".repeat(5_000);
+    let cases = [
+        (
+            format!("{head}<x:sheetData>{row}<!-- between --><x:other/></x:sheetData>{tail}"),
+            format!("{head}<x:sheetData></x:sheetData>{tail}"),
+        ),
+        (
+            format!("{head}<x:sheetData a = 'b' >{many_rows}</x:sheetData >{tail}"),
+            format!("{head}<x:sheetData a = 'b' ></x:sheetData>{tail}"),
+        ),
+        (
+            format!("\u{FEFF}{head}<x:sheetData />{tail}"),
+            format!("{head}<x:sheetData />{tail}"),
+        ),
+        (
+            format!("{head}</x:worksheet>"),
+            format!("{head}</x:worksheet>"),
+        ),
+    ];
+    for (xml, frame) in cases {
+        for step in [1, 7, usize::MAX] {
+            let input = Drip {
+                bytes: xml.as_bytes(),
+                step,
+            };
+            let mut reader =
+                SheetReader::new(input, "xl/worksheets/sheet1.xml", &Limits::DEFAULT).keep_frame();
+            while reader.next_event().unwrap().is_some() {}
+            let kept = String::from_utf8(reader.take_frame()).unwrap();
+            assert_eq!(kept, frame, "in steps of {step}");
+            assert!(reader.take_frame().is_empty());
+        }
+        let input = Drip {
+            bytes: xml.as_bytes(),
+            step: usize::MAX,
+        };
+        let mut reader = SheetReader::new(input, "xl/worksheets/sheet1.xml", &Limits::DEFAULT);
+        while reader.next_event().unwrap().is_some() {}
+        assert!(reader.take_frame().is_empty());
+    }
+}
+
 /// Each cell type reads as its value: numbers in every spelling Excel and
 /// other writers use, booleans, shared string indexes, inline and rich text,
 /// formula strings, errors and ISO dates.

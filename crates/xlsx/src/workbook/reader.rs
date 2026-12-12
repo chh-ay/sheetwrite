@@ -11,7 +11,8 @@ use crate::opc::{attribute_text, read_relationships, relationships_part, Relatio
 use crate::schema::MAIN_NAMESPACES;
 use crate::sheet::reader::SheetReader;
 use crate::strings::SharedStrings;
-use crate::xml::reader::{declares_namespace, local_name, Attributes, Token, XmlReader};
+use crate::xml::reader::{Token, XmlReader};
+use crate::xml::tag::{declares_namespace, local_name, Attributes};
 use crate::xml::text::{decode_escapes, decode_text, push_utf8};
 use crate::zip::reader::{Archive, EntryReader};
 

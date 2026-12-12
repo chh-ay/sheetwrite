@@ -7,20 +7,22 @@
 //! names and attributes are well formed, no attribute repeats, every
 //! reference resolves, no document type is declared, and the limits on
 //! depth, attributes, text and elements hold. Comments and processing
-//! instructions are skipped. Names keep their prefix; [`local_name`] drops it.
+//! instructions are skipped. Names keep their prefix; `tag::local_name`
+//! drops it.
 
 use crate::convert::{u32_from_usize, u64_from_usize, usize_from_u32, usize_from_u64};
 use crate::error::{Error, ErrorKind, Limit, Result, XmlFault};
 use crate::io::Input;
 use crate::limits::Limits;
+use crate::xml::tag::{
+    holds_declaration, is_space, scan_tag, space_length, AttributeSpan, Attributes, TagLimits,
+};
 use crate::xml::text::{resolved_length, REFERENCE_BYTES_MAX};
 
 const WINDOW_BYTES: usize = 64 * 1024;
 const BYTE_ORDER_MARK: &[u8] = b"\xEF\xBB\xBF";
 const COMMENT_OPEN: &[u8] = b"<!--";
 const LITERAL_OPEN: &[u8] = b"<![CDATA[";
-/// What follows `<!` in the two declarations no part may hold, in upper case.
-const DECLARATIONS: [&[u8]; 2] = [b"DOCTYPE", b"ENTITY"];
 
 /// Bytes of the window, valid until the next token is taken.
 #[derive(Debug, Clone, Copy)]
@@ -56,42 +58,6 @@ enum Scan {
     Incomplete,
 }
 
-/// The limits one start tag is checked against.
-#[derive(Debug, Clone, Copy)]
-struct TagLimits {
-    attributes_max: usize,
-    text_bytes_max: u64,
-}
-
-/// A start tag read to its end; the indexes count from its `<`.
-#[derive(Debug, Clone, Copy)]
-struct TagShape {
-    name_end: usize,
-    /// Where the tag's `>` is.
-    end: usize,
-    self_closing: bool,
-}
-
-/// Where one attribute of the last start tag stands, counted from the tag's `<`.
-#[derive(Debug, Clone, Copy)]
-struct AttributeSpan {
-    name_start: usize,
-    name_end: usize,
-    value_start: usize,
-    value_end: usize,
-    has_reference: bool,
-}
-
-/// One attribute of a start tag.
-#[derive(Debug, Clone, Copy)]
-pub(crate) struct Attribute<'a> {
-    /// The qualified name.
-    pub(crate) name: &'a [u8],
-    /// The value as written; `has_reference` says whether it holds a reference to resolve.
-    pub(crate) value: &'a [u8],
-    pub(crate) has_reference: bool,
-}
-
 /// An element whose end tag has not come yet.
 #[derive(Debug, Clone, Copy)]
 struct OpenElement {
@@ -100,9 +66,6 @@ struct OpenElement {
     /// The bytes of text directly inside it so far.
     text_bytes: u64,
 }
-
-/// Bytes of the longest white space character a tag may hold; see [`wide_space_length`].
-const WIDE_SPACE_BYTES: usize = 3;
 
 #[derive(Debug)]
 pub(crate) struct XmlReader<I> {
@@ -126,6 +89,9 @@ pub(crate) struct XmlReader<I> {
     tag_start: usize,
     /// Elements a reader that builds the part would hold now; see [`Self::release_elements`].
     held_elements: u64,
+    /// The bytes kept so far, and where in the window the kept bytes not yet copied start.
+    kept: Vec<u8>,
+    keep_from: Option<usize>,
     end_pending: bool,
     root_closed: bool,
     depth_max: usize,
@@ -153,6 +119,8 @@ impl<I: Input> XmlReader<I> {
             attribute_spans: Vec::new(),
             tag_start: 0,
             held_elements: 0,
+            kept: Vec::new(),
+            keep_from: None,
             end_pending: false,
             root_closed: false,
             depth_max: usize_from_u32(limits.xml_depth_max),
@@ -168,6 +136,41 @@ impl<I: Input> XmlReader<I> {
     /// The bytes of a span of the last token.
     pub(crate) fn bytes(&self, span: Span) -> &[u8] {
         &self.window[span.start..span.end]
+    }
+
+    /// Starts or stops keeping the part's bytes as tokens are read from
+    /// them, comments and white space included; [`Self::take_kept`] gives
+    /// them. What is kept is never more than the part.
+    pub(crate) fn keep(&mut self, keeping: bool) {
+        self.copy_kept();
+        self.keep_from = keeping.then_some(self.start);
+    }
+
+    /// Stops keeping after the start tag just read, and closes its element
+    /// in what is kept, which so stays well formed without the element's
+    /// content.
+    pub(crate) fn keep_without_content(&mut self) {
+        self.keep(false);
+        let name_start = self.open_name_start().filter(|_| !self.end_pending);
+        if let Some(start) = name_start {
+            self.kept.extend_from_slice(b"</");
+            self.kept.extend_from_slice(&self.open_names[start..]);
+            self.kept.push(b'>');
+        }
+    }
+
+    /// The bytes kept since the last call.
+    pub(crate) fn take_kept(&mut self) -> Vec<u8> {
+        self.copy_kept();
+        std::mem::take(&mut self.kept)
+    }
+
+    /// Copies the kept bytes that are still only in the window.
+    fn copy_kept(&mut self) {
+        if let Some(from) = self.keep_from {
+            self.kept.extend_from_slice(&self.window[from..self.start]);
+            self.keep_from = Some(self.start);
+        }
     }
 
     /// The attributes of the start tag that was the last token, in the tag's order.
@@ -247,11 +250,13 @@ impl<I: Input> XmlReader<I> {
         if self.input_ended {
             return Err(XmlFault::Truncated.into());
         }
+        self.copy_kept();
         self.window.copy_within(self.start..self.end, 0);
         self.passed_bytes += u64_from_usize(self.start);
         self.end -= self.start;
         self.checked_end = self.checked_end.saturating_sub(self.start);
         self.start = 0;
+        self.keep_from = self.keep_from.map(|_| 0);
         if self.end == self.window.len() {
             if self.window.len() >= self.window_bytes_max {
                 return Err(Limit::EntryBytes.into());
@@ -290,6 +295,8 @@ impl<I: Input> XmlReader<I> {
             }
             if unread.starts_with(BYTE_ORDER_MARK) {
                 self.start = BYTE_ORDER_MARK.len();
+                // The mark is not part of the text, so it is not kept.
+                self.keep_from = self.keep_from.map(|_| self.start);
                 return Ok(Scan::Skipped);
             }
         }
@@ -495,151 +502,6 @@ impl<I: Input> XmlReader<I> {
     }
 }
 
-/// White space inside a tag and outside the root element.
-const fn is_space(byte: u8) -> bool {
-    matches!(byte, b' ' | b'\t'..=b'\r')
-}
-
-/// The bytes of the white space character outside ASCII at the front of
-/// `bytes`, or 0. XML allows none in a tag; the reader this one replaces
-/// passes over every character JavaScript calls white space, so this one does.
-#[cold]
-#[inline(never)]
-const fn wide_space_length(bytes: &[u8]) -> usize {
-    match bytes {
-        [0xC2, 0xA0, ..] => 2,
-        [0xE1, 0x9A, 0x80, ..]
-        | [0xE2, 0x80, 0x80..=0x8A | 0xA8 | 0xA9 | 0xAF, ..]
-        | [0xE2, 0x81, 0x9F, ..]
-        | [0xE3, 0x80, 0x80, ..]
-        | [0xEF, 0xBB, 0xBF, ..] => 3,
-        _ => 0,
-    }
-}
-
-/// The bytes at the front of `bytes` that spell a name: a letter or `_`,
-/// then letters, digits and `_.:-`. The reader this one replaces accepts
-/// these names only, so a part in another alphabet is refused by both.
-fn name_length(bytes: &[u8]) -> usize {
-    let starts = bytes
-        .first()
-        .is_some_and(|byte| byte.is_ascii_alphabetic() || *byte == b'_');
-    if !starts {
-        return 0;
-    }
-    bytes
-        .iter()
-        .position(|byte| {
-            !(byte.is_ascii_alphanumeric() || matches!(byte, b'_' | b'.' | b':' | b'-'))
-        })
-        .unwrap_or(bytes.len())
-}
-
-/// Reads the start tag at the front of `unread` in one pass, or gives `None`
-/// when the window ends before the tag does. Each attribute is a name, `=`
-/// and a quoted value whose references resolve; no name repeats; the limits
-/// hold. The attributes are left in `spans`.
-fn scan_tag(
-    unread: &[u8],
-    limits: TagLimits,
-    spans: &mut Vec<AttributeSpan>,
-) -> Result<Option<TagShape>> {
-    spans.clear();
-    let name_end = 1 + name_length(&unread[1..]);
-    if name_end == 1 {
-        return Err(XmlFault::Syntax.into());
-    }
-    let mut index = name_end;
-    loop {
-        index += space_length(&unread[index..]);
-        let self_closing = match unread.get(index) {
-            None => return Ok(None),
-            Some(b'>') => false,
-            Some(b'/') => true,
-            Some(_) => {
-                let Some(next) = scan_attribute(unread, index, limits, spans)? else {
-                    return Ok(None);
-                };
-                index = next;
-                continue;
-            }
-        };
-        // After the slash of an element without content only white space may stand.
-        let after_slash = index + usize::from(self_closing);
-        let end = after_slash + space_length(&unread[after_slash..]);
-        return match unread.get(end) {
-            None => Ok(None),
-            Some(b'>') => Ok(Some(TagShape {
-                name_end,
-                end,
-                self_closing,
-            })),
-            Some(_) => misplaced(unread, end).map(|_| None),
-        };
-    }
-}
-
-/// Reads the attribute at `start` and records it; gives where the next one
-/// may start, or `None` when the window ends first.
-#[inline]
-fn scan_attribute(
-    unread: &[u8],
-    start: usize,
-    limits: TagLimits,
-    spans: &mut Vec<AttributeSpan>,
-) -> Result<Option<usize>> {
-    let name_end = start + name_length(&unread[start..]);
-    let equals = name_end + space_length(&unread[name_end..]);
-    match unread.get(equals) {
-        None => return Ok(None),
-        Some(b'=') if name_end > start => {}
-        Some(_) => return misplaced(unread, equals),
-    }
-    let quote_at = equals + 1 + space_length(&unread[equals + 1..]);
-    let quote = match unread.get(quote_at) {
-        None => return Ok(None),
-        Some(quote @ (b'"' | b'\'')) => *quote,
-        Some(_) => return misplaced(unread, quote_at),
-    };
-    let value_start = quote_at + 1;
-    let mut marked = false;
-    let closing = unread[value_start..].iter().position(|byte| {
-        marked |= matches!(byte, b'&' | b'<');
-        *byte == quote
-    });
-    let Some(length) = closing else {
-        return Ok(None);
-    };
-    let value_end = value_start + length;
-    let name = &unread[start..name_end];
-    let repeated = spans
-        .iter()
-        .any(|span| &unread[span.name_start..span.name_end] == name);
-    if repeated {
-        return Err(XmlFault::Syntax.into());
-    }
-    if spans.len() >= limits.attributes_max {
-        return Err(Limit::XmlAttributes.into());
-    }
-    let value = &unread[value_start..value_end];
-    let bytes = if marked {
-        marked_value_length(value)?
-    } else {
-        length
-    };
-    if u64_from_usize(bytes) > limits.text_bytes_max {
-        return Err(Limit::XmlTextBytes.into());
-    }
-    spans.push(AttributeSpan {
-        name_start: start,
-        name_end,
-        value_start,
-        value_end,
-        has_reference: marked,
-    });
-    Ok(Some(value_end + 1))
-}
-
 /// What a failed start tag means. A limit counts only for a tag that ends:
 /// one the part's end cuts is reported as cut, whatever it holds, so a tag
 /// over a limit is read on until its end shows or the input ends.
@@ -665,109 +527,8 @@ fn over_limit_in_tag(unread: &[u8], error: Error) -> Result<Scan> {
     }
 }
 
-/// A byte that fits nowhere in a tag: a fault, unless it may be the first
-/// byte of a white space character that the window's end cuts.
-#[cold]
-#[inline(never)]
-fn misplaced(unread: &[u8], index: usize) -> Result<Option<usize>> {
-    let cut = !unread[index].is_ascii() && unread.len() - index < WIDE_SPACE_BYTES;
-    if cut {
-        Ok(None)
-    } else {
-        Err(XmlFault::Syntax.into())
-    }
-}
-
-/// The number of white space bytes at the front of `bytes`.
-fn space_length(bytes: &[u8]) -> usize {
-    let mut length = 0;
-    loop {
-        match bytes.get(length) {
-            Some(byte) if is_space(*byte) => length += 1,
-            Some(byte) if !byte.is_ascii() => match wide_space_length(&bytes[length..]) {
-                0 => return length,
-                wide => length += wide,
-            },
-            Some(_) | None => return length,
-        }
-    }
-}
-
-/// The bytes of an attribute value that holds a reference or a `<`, once its
-/// references are resolved: most values hold neither.
-#[cold]
-#[inline(never)]
-fn marked_value_length(value: &[u8]) -> Result<usize> {
-    if holds_declaration(value) {
-        return Err(XmlFault::Doctype.into());
-    }
-    Ok(resolved_length(value)?)
-}
-
-/// Whether `bytes` holds `<!DOCTYPE` or `<!ENTITY` in any case. No part may,
-/// also not inside a comment, a `CDATA` section or an attribute value.
-fn holds_declaration(bytes: &[u8]) -> bool {
-    bytes.windows(2).enumerate().any(|(index, pair)| {
-        pair == b"<!"
-            && DECLARATIONS.iter().any(|keyword| {
-                bytes[index + 2..]
-                    .get(..keyword.len())
-                    .is_some_and(|word| word.eq_ignore_ascii_case(keyword))
-            })
-    })
-}
-
 fn find(haystack: &[u8], needle: &[u8]) -> Option<usize> {
     haystack
         .windows(needle.len())
         .position(|window| window == needle)
-}
-
-/// Whether a start tag declares one of `namespaces` for its own prefix, as a
-/// part's root element must.
-pub(crate) fn declares_namespace(
-    name: &[u8],
-    mut attributes: Attributes<'_>,
-    namespaces: &[&[u8]],
-) -> bool {
-    let prefix = name
-        .iter()
-        .position(|byte| *byte == b':')
-        .map(|colon| &name[..colon]);
-    attributes.any(|attribute| {
-        let declared = match attribute.name.strip_prefix(b"xmlns") {
-            Some([]) => None,
-            Some([b':', declared @ ..]) => Some(declared),
-            Some(_) | None => return false,
-        };
-        declared == prefix && namespaces.contains(&attribute.value)
-    })
-}
-
-/// A qualified name without its namespace prefix: `c` for `x:c`.
-pub(crate) fn local_name(name: &[u8]) -> &[u8] {
-    match name.iter().position(|byte| *byte == b':') {
-        Some(colon) => &name[colon + 1..],
-        None => name,
-    }
-}
-
-/// The attributes of a start tag, as the tokenizer found them when it read the tag.
-#[derive(Debug, Clone)]
-pub(crate) struct Attributes<'a> {
-    tag: &'a [u8],
-    spans: std::slice::Iter<'a, AttributeSpan>,
-}
-
-impl<'a> Iterator for Attributes<'a> {
-    type Item = Attribute<'a>;
-
-    fn next(&mut self) -> Option<Self::Item> {
-        let span = self.spans.next()?;
-        Some(Attribute {
-            name: &self.tag[span.name_start..span.name_end],
-            value: &self.tag[span.value_start..span.value_end],
-            has_reference: span.has_reference,
-        })
-    }
 }

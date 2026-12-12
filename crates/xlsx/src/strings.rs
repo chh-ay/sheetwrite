@@ -8,7 +8,8 @@ use crate::io::{Input, Output};
 use crate::limits::Limits;
 use crate::problem::{report, Problem, ProblemCode};
 use crate::schema::{MAIN_NAMESPACE, MAIN_NAMESPACES, XML_DECLARATION};
-use crate::xml::reader::{declares_namespace, local_name, Token, XmlReader};
+use crate::xml::reader::{Token, XmlReader};
+use crate::xml::tag::{declares_namespace, local_name};
 use crate::xml::text::{decode_escapes, decode_text, push_escaped, push_utf8};
 use crate::zip::writer::ZipWriter;
 
