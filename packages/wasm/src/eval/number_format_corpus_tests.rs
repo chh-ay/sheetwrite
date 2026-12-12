@@ -148,7 +148,7 @@ impl Corpus {
         let digit_count = 1 + (self.next() % u64::from(MAX_DIGITS)) as u32;
         let mut digits = self.next() % 10u64.pow(digit_count);
         if self.next().is_multiple_of(3) {
-            digits = digits / 10 * 10 + 5;
+            digits = digits.div_euclid(10) * 10 + 5;
         }
         let scale = (self.next() % SCALES) as i32 - SCALE_OFFSET;
         let magnitude = digits as f64 * 10f64.powi(scale);
@@ -271,14 +271,14 @@ fn formula_digest(templates: &[&str]) -> String {
     let sheet = store.add_sheet(columns, numbers.len());
     for (row, &number) in numbers.iter().enumerate() {
         store.set_number(sheet, row, 0, number, 0);
-        let mut col = 1;
+        let mut column = 1;
         for template in templates {
             for decimals in DECIMALS {
                 let source = template
                     .replace("{row}", &(row + 1).to_string())
                     .replace("{decimals}", &decimals.to_string());
-                store.set_formula(sheet, row, col, &format!("={source}"), 0);
-                col += 1;
+                store.set_formula(sheet, row, column, &format!("={source}"), 0);
+                column += 1;
             }
         }
     }
@@ -286,8 +286,8 @@ fn formula_digest(templates: &[&str]) -> String {
 
     let mut outputs = Vec::new();
     for row in 0..numbers.len() {
-        for col in 1..columns {
-            let cell = store.get_cell(sheet, row, col);
+        for column in 1..columns {
+            let cell = store.get_cell(sheet, row, column);
             outputs.push(
                 cell.string()
                     .unwrap_or_else(|| cell.num().to_bits().to_string()),

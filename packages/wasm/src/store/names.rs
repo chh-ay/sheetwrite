@@ -30,8 +30,13 @@ use wasm_bindgen::prelude::*;
 
 pub(crate) mod shapes;
 mod size;
+mod uses;
 
 use size::definition_size;
+use uses::{
+    follows_names, holds_lambda, is_positional, name_use, name_users_family, reference_target,
+    used_names, walk, NameUse, NameUses,
+};
 
 use super::{workbook_name_key, CellStore};
 use crate::calc::{
@@ -405,9 +410,9 @@ impl<'a> NameRead<'a> {
     pub(crate) fn placed_formula(&self) -> Option<Ast> {
         match &self.view {
             NameView::Formula(expression) => Some((*expression).clone()),
-            NameView::Shifted(expression, (row, col)) => {
+            NameView::Shifted(expression, (row, column)) => {
                 let mut placed = (*expression).clone();
-                translate_name_refs(&mut placed, *row, *col);
+                translate_name_refs(&mut placed, *row, *column);
                 Some(placed)
             }
             NameView::Placed(expression) => Some((**expression).clone()),
@@ -615,13 +620,13 @@ impl<'a> NameScope<'a> {
     #[cold]
     #[inline(never)]
     fn guarded_read(self, entry: &'a NameEntry, formula: &'a Definition) -> NameRead<'a> {
-        let (row, col) = current_formula_origin().unwrap_or_default();
-        let cell = (self.sheet, row, col);
+        let (row, column) = current_formula_origin().unwrap_or_default();
+        let cell = (self.sheet, row, column);
         if formula.follows_names && entry.role.get() == EntryRole::FollowedBy(cell) {
             return NameRead::unguarded(NameView::Undefined);
         }
         let mut view = self.view_in_place(formula).unwrap_or_else(|| {
-            let placed = formula.placed(self.sheet, row, col, self.tables());
+            let placed = formula.placed(self.sheet, row, column, self.tables());
             reference_target(&placed, self.sheet, (0, 0))
                 .map_or(NameView::Placed(placed), NameView::Range)
         });
@@ -1149,31 +1154,31 @@ impl NameTable {
 }
 
 impl Definition {
-    /// Whether a cell at `(row, col)` reads the formula in place: moved by
+    /// Whether a cell at `(row, column)` reads the formula in place: moved by
     /// that row and column, every relative reference stays in the sheet.
     #[inline]
-    const fn fits_at(&self, (row, col): (u32, u32)) -> bool {
+    const fn fits_at(&self, (row, column): (u32, u32)) -> bool {
         row.saturating_add(self.reach.0) <= SHEET_ROWS
-            && col.saturating_add(self.reach.1) <= SHEET_COLS
+            && column.saturating_add(self.reach.1) <= SHEET_COLS
     }
 
-    /// `expression` placed for the cell at (`row`, `col`) on `sheet`: its
+    /// `expression` placed for the cell at (`row`, `column`) on `sheet`: its
     /// relative references moved there and its table references bound.
-    fn placed(&self, sheet: u32, row: u32, col: u32, tables: &TableSlots) -> Box<Ast> {
+    fn placed(&self, sheet: u32, row: u32, column: u32, tables: &TableSlots) -> Box<Ast> {
         let mut tree = Box::new(self.expression.clone());
-        translate_name_refs(&mut tree, row, col);
+        translate_name_refs(&mut tree, row, column);
         resolve_structured_refs(
             &mut tree,
             sheet,
             row,
-            col,
+            column,
             &|reference, at, at_row, at_col| {
                 tables.bind(
                     reference.written(),
                     AbsCellKey {
                         sheet: at,
                         row: at_row,
-                        col: at_col,
+                        column: at_col,
                     },
                 )
             },
@@ -1396,11 +1401,11 @@ impl CellStore {
                 else {
                     continue;
                 };
-                Some(self.parse_formula_entry(&source, at.sheet, at.row, at.col))
+                Some(self.parse_formula_entry(&source, at.sheet, at.row, at.column))
             } else {
                 let names = NameScope::new(&self.bindings, at.sheet);
                 self.formula_slots.get_mut(formula).and_then(|entry| {
-                    crate::eval::with_formula_origin((at.row, at.col), || entry.rebound(names))
+                    crate::eval::with_formula_origin((at.row, at.column), || entry.rebound(names))
                 })
             };
             if let Some(entry) = replacement {
@@ -1429,7 +1434,7 @@ impl CellStore {
         for (at, sheet, ast) in written {
             #[cfg_attr(
                 not(feature = "analysis"),
-                allow(
+                expect(
                     unused_mut,
                     reason = "only the analysis build numbers LAMBDA parameters in place"
                 )
@@ -1466,7 +1471,7 @@ impl CellStore {
             });
             if let Some(formula) = oversized.then(|| table.formula_at_position(at)).flatten() {
                 formula.expression = Ast::Array(Box::new(ArrayLiteral {
-                    cols: 1,
+                    columns: 1,
                     values: Rc::from([Value::Error(FormulaError::Num)]),
                 }));
             }
@@ -1670,218 +1675,6 @@ impl CellStore {
             DefinedName::Formula(Box::new(definition)),
         );
         Ok(())
-    }
-}
-
-/// How a formula uses the changed names.
-enum NameUse {
-    None,
-    /// It reads a changed name through its id: its reads and flags change.
-    Read,
-    /// Its tree binds differently: it calls a changed name or holds one
-    /// unbound; or it reads one and has a LET, whose tree is resolved in
-    /// place.
-    Bound,
-}
-
-/// The formulas of a sheet whose tree uses a defined name. A name change
-/// scans every formula for them and usually finds few, so the scan has a
-/// loop of its own, out of line; the `_family` suffix keeps wasm-opt from
-/// inlining it back. Under JavaScriptCore, a list makes the scan of the
-/// `name-define-unused` benchmark about 7% faster than a callback per user.
-#[inline(never)]
-fn name_users_family(formulas: &SheetFormulas, slots: &FormulaStore) -> Vec<FormulaId> {
-    formulas
-        .ids()
-        .filter(|&formula| slots.get(formula).is_some_and(FormulaEntry::uses_names))
-        .collect()
-}
-
-/// How `ast` uses the names `ids` (or the folded names `keys`, for names it
-/// holds unbound).
-#[expect(
-    clippy::wildcard_enum_match_arm,
-    reason = "Ast has variants that exist only with the analysis feature, so a full list differs between builds; every other node is walked through its children"
-)]
-fn name_use(
-    ast: &Ast,
-    ids: &[NameId],
-    keys: &[String],
-    callable: &dyn Fn(NameId) -> bool,
-) -> NameUse {
-    let mut reads = false;
-    let mut binds = false;
-    let mut has_let = false;
-    let mut visit = |node: &Ast| match node {
-        Ast::DefinedName(id, _) => reads |= ids.contains(id),
-        Ast::Name(name) => binds |= keys.contains(&workbook_name_key(name)),
-        Ast::UnknownFunc(call) => {
-            binds |= keys.contains(&workbook_name_key(&call.name))
-                || matches!(call.args.first(), Some(Ast::DefinedName(id, _))
-                    if ids.contains(id) && !callable(*id));
-        }
-        Ast::Func(crate::calc::Func::Let, ..) => has_let = true,
-        _ => {}
-    };
-    walk(ast, &mut visit);
-    if binds || (reads && has_let) {
-        NameUse::Bound
-    } else if reads {
-        NameUse::Read
-    } else {
-        NameUse::None
-    }
-}
-
-fn walk(ast: &Ast, visit: &mut NodeVisit<'_>) {
-    visit(ast);
-    ast.any_child(&mut |child| {
-        walk(child, visit);
-        false
-    });
-}
-
-/// Whether `ast` uses a defined name or calls a function that may be one.
-fn follows_names(ast: &Ast) -> bool {
-    matches!(ast, Ast::DefinedName(..) | Ast::UnknownFunc(_))
-        || ast.any_child(&mut |child| follows_names(child))
-}
-
-/// Whether `ast` holds a LAMBDA, whose body runs where it is called.
-#[cfg(feature = "analysis")]
-fn holds_lambda(ast: &Ast) -> bool {
-    matches!(ast, Ast::Lambda(_)) || ast.any_child(&mut |child| holds_lambda(child))
-}
-
-/// Whether `ast` holds a LAMBDA; only the analysis build has them.
-#[cfg(not(feature = "analysis"))]
-const fn holds_lambda(_: &Ast) -> bool {
-    false
-}
-
-/// A name's formula that is one cell or range reference, read as a range
-/// on `formula_sheet` with its relative axes moved by `shift`: an
-/// unqualified reference reads that sheet. The caller keeps every moved
-/// axis in the sheet.
-#[expect(
-    clippy::wildcard_enum_match_arm,
-    reason = "Ast has variants that exist only with the analysis feature, so a full list differs between builds; every other node is not a single cell or range"
-)]
-fn reference_target(ast: &Ast, formula_sheet: u32, shift: (u32, u32)) -> Option<CellRange> {
-    let cell = |sheet: u32, row: u32, col: u32, flags: RefFlags| {
-        let (placed_row, placed_col) = shifted_cell(shift, row, col, flags);
-        CellRange::new(sheet, placed_row, placed_col, placed_row, placed_col)
-    };
-    Some(match ast {
-        Ast::Cell(row, col, flags) => cell(formula_sheet, *row, *col, *flags),
-        Ast::AbsCell(sheet, row, col, flags) => cell(sheet.handle, *row, *col, *flags),
-        Ast::Range(r0, c0, r1, c1, flags) => {
-            shifted_range(shift, formula_sheet, (*r0, *c0), (*r1, *c1), *flags)
-        }
-        Ast::AbsRange(sheet, r0, c0, r1, c1, flags) => {
-            shifted_range(shift, sheet.handle, (*r0, *c0), (*r1, *c1), *flags)
-        }
-        _ => return None,
-    })
-}
-
-/// What [`used_names`] gathers: the names a formula uses, and the LET
-/// variables in scope at the node it walks.
-#[derive(Default)]
-struct NameUses<'a> {
-    names: Vec<&'a str>,
-    locals: Vec<&'a str>,
-}
-
-impl<'a> NameUses<'a> {
-    /// Adds `name` unless a LET variable in scope has its spelling: inside
-    /// its LET, a variable reads its own value whatever defined name is
-    /// spelled the same, as in Excel.
-    fn add(&mut self, name: &'a str) {
-        if !self
-            .locals
-            .iter()
-            .any(|local| local.eq_ignore_ascii_case(name))
-        {
-            self.names.push(name);
-        }
-    }
-}
-
-/// Adds to `uses` the names that `ast` uses, as a name or as a function it
-/// calls. A name's formula keeps its LET variables as names, so a LET's
-/// variables are in scope from the value after each one to the end of the
-/// LET, as the binder scopes them.
-fn used_names<'a>(ast: &'a Ast, uses: &mut NameUses<'a>) {
-    match ast {
-        Ast::Name(name) => uses.add(name),
-        Ast::UnknownFunc(call) => {
-            uses.add(&call.name);
-            for argument in &call.args {
-                used_names(argument, uses);
-            }
-        }
-        Ast::Func(crate::calc::Func::Let, arguments, _)
-            if arguments.len() >= 3 && arguments.len() % 2 == 1 =>
-        {
-            let outer = uses.locals.len();
-            if let Some((body, bindings)) = arguments.split_last() {
-                for [binding, value] in bindings.as_chunks::<2>().0 {
-                    used_names(value, uses);
-                    if let Ast::Name(local) = binding {
-                        uses.locals.push(local);
-                    }
-                }
-                used_names(body, uses);
-            }
-            uses.locals.truncate(outer);
-        }
-        Ast::Func(_, arguments, _) => {
-            for argument in arguments {
-                used_names(argument, uses);
-            }
-        }
-        Ast::Bin(_, left, right, _) | Ast::Cmp(_, left, right, _) => {
-            used_names(left, uses);
-            used_names(right, uses);
-        }
-        Ast::Neg(inner, _) | Ast::Pos(inner, _) | Ast::Percent(inner, _) => used_names(inner, uses),
-        Ast::LetSlot { expression, .. } => used_names(expression, uses),
-        #[cfg(feature = "analysis")]
-        Ast::Lambda(definition) => used_names(&definition.body, uses),
-        _ => {}
-    }
-}
-
-/// Whether a name's formula reads differently from different cells: it has
-/// a relative row or column, or a table reference, which can name the row
-/// of the cell that uses it.
-fn is_positional(ast: &Ast) -> bool {
-    match ast {
-        Ast::Cell(_, _, flags) | Ast::AbsCell(_, _, _, flags) => {
-            !flags.row_abs() || !flags.col_abs()
-        }
-        Ast::Range(.., flags) | Ast::AbsRange(.., flags) => [flags.start, flags.end]
-            .iter()
-            .any(|corner| !corner.row_abs() || !corner.col_abs()),
-        Ast::SheetCell(reference) => !reference.flags.row_abs() || !reference.flags.col_abs(),
-        Ast::SheetRange(reference) => [reference.flags.start, reference.flags.end]
-            .iter()
-            .any(|corner| !corner.row_abs() || !corner.col_abs()),
-        Ast::SheetSpan(span) => [span.flags.start, span.flags.end]
-            .iter()
-            .any(|corner| !corner.row_abs() || !corner.col_abs()),
-        Ast::UnresolvedStructured(_) | Ast::Structured(_) => true,
-        Ast::Func(_, arguments, _) => arguments.iter().any(is_positional),
-        Ast::UnknownFunc(call) => call.args.iter().any(is_positional),
-        Ast::Bin(_, left, right, _) | Ast::Cmp(_, left, right, _) => {
-            is_positional(left) || is_positional(right)
-        }
-        Ast::Neg(inner, _) | Ast::Pos(inner, _) | Ast::Percent(inner, _) => is_positional(inner),
-        Ast::LetSlot { expression, .. } => is_positional(expression),
-        #[cfg(feature = "analysis")]
-        Ast::Lambda(definition) => is_positional(&definition.body),
-        _ => false,
     }
 }
 

@@ -6,6 +6,7 @@ use wasm_bindgen::prelude::wasm_bindgen;
 
 use super::CellStore;
 use crate::cells::payload_str_id;
+use crate::convert::u32_from_usize;
 use crate::data_model::{KeyCell, KeyIndex, KeyProblem, KEY_ERROR, NO_MATCH};
 use crate::eval::settled_cell_value;
 use crate::tables::{Table, TableColumn};
@@ -35,21 +36,40 @@ pub(crate) struct ColumnRef {
     pub(crate) column: String,
 }
 
+/// The `to.table` of a date column's record. A table ID is never a lone
+/// control character; twin of `DATE_COLUMN_RECORD` in
+/// `packages/core/src/store/data-engine.ts`.
+pub(crate) const DATE_COLUMN: &str = "\u{1}";
+
 /// One relationship: `from` is the many side, `to` the one side.
 ///
-/// A record whose `to.table` is empty is a measure of the data model,
-/// sent in the same payload: `from.table` is its home table, `from.column`
-/// its formula and `to.column` its name.
+/// The same payload carries the data model's measures and date columns. A
+/// record whose `to.table` is empty is a measure: `from.table` is its home
+/// table, `from.column` its formula and `to.column` its name. One whose
+/// `to.table` is [`DATE_COLUMN`] names in `from` a date table's date
+/// column, whose filters replace every filter on its table.
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct Relationship {
     pub(crate) id: String,
     pub(crate) from: ColumnRef,
     pub(crate) to: ColumnRef,
+    /// Whether filters follow the relationship without `USERELATIONSHIP`.
+    pub(crate) active: bool,
 }
 
 impl Relationship {
     pub(crate) const fn is_measure(&self) -> bool {
         self.to.table.is_empty()
+    }
+
+    pub(crate) fn is_date_column(&self) -> bool {
+        self.to.table == DATE_COLUMN
+    }
+
+    /// Whether the record joins two table columns: neither a measure nor a
+    /// date column.
+    pub(crate) fn is_link(&self) -> bool {
+        !self.is_measure() && !self.is_date_column()
     }
 }
 
@@ -67,7 +87,7 @@ pub(crate) struct KeyColumn {
     pub(crate) sheet: usize,
     pub(crate) first_row: u32,
     pub(crate) rows: u32,
-    pub(crate) col: u32,
+    pub(crate) column: u32,
 }
 
 /// The many-side rows of a relationship mapped to their one-side rows.
@@ -96,28 +116,31 @@ impl KeyColumn {
             sheet: table.sheet as usize,
             first_row,
             rows: end.saturating_sub(first_row),
-            col: column.col,
+            column: column.column,
         }
     }
 }
 
 #[wasm_bindgen]
 impl CellStore {
-    /// Replaces every relationship and measure with the packed definitions:
-    /// five strings each, `[id, fromTable, fromColumn, toTable, toColumn]`,
-    /// by stable table and column IDs, or `[id, homeTable, formula, "",
-    /// name]` for a measure. Returns `false`, changing nothing, for a
-    /// malformed payload.
+    /// Replaces every relationship, measure and date column with the packed
+    /// definitions: five strings each, `[id, fromTable, fromColumn, toTable,
+    /// toColumn]`, by stable table and column IDs, `[id, homeTable,
+    /// formula, "", name]` for a measure, or `[id, table, column, "\u{1}",
+    /// ""]` for the date column of a date table. `inactive` lists the record
+    /// indices of the inactive relationships, which filters follow only
+    /// where a measure's `USERELATIONSHIP` turns them on. Returns `false`,
+    /// changing nothing, for a malformed payload.
     #[wasm_bindgen(js_name = setRelationships)]
-    pub fn set_relationships(&mut self, strings: Vec<String>) -> bool {
+    pub fn set_relationships(&mut self, strings: Vec<String>, inactive: Vec<u32>) -> bool {
         if !strings.len().is_multiple_of(RELATIONSHIP_STRIDE)
-            || strings.len() / RELATIONSHIP_STRIDE > MAX_RELATIONSHIPS
+            || strings.len().div_euclid(RELATIONSHIP_STRIDE) > MAX_RELATIONSHIPS
         {
             return false;
         }
 
         let mut parts = strings.into_iter();
-        let mut relationships = Vec::with_capacity(parts.len() / RELATIONSHIP_STRIDE);
+        let mut relationships = Vec::with_capacity(parts.len().div_euclid(RELATIONSHIP_STRIDE));
         while let (Some(id), Some(from_table), Some(from_column), Some(to_table), Some(to_column)) = (
             parts.next(),
             parts.next(),
@@ -135,6 +158,7 @@ impl CellStore {
                     table: to_table,
                     column: to_column,
                 },
+                active: !inactive.contains(&u32_from_usize(relationships.len())),
             });
         }
         self.relationships = (!relationships.is_empty()).then(|| Box::new(relationships));
@@ -188,7 +212,7 @@ impl CellStore {
         let Some(relationship) = self.relationships.as_deref().and_then(|relationships| {
             relationships
                 .iter()
-                .find(|candidate| !candidate.is_measure() && candidate.id == id)
+                .find(|candidate| candidate.is_link() && candidate.id == id)
         }) else {
             return Vec::new();
         };
@@ -213,6 +237,7 @@ impl CellStore {
                 table: to_table,
                 column: to_column,
             },
+            active: true,
         };
         self.status_record(&relationship).to_vec()
     }
@@ -264,18 +289,21 @@ impl CellStore {
             &self.sheets[column.sheet],
             &self.strings,
             (column.first_row + row) as usize,
-            column.col as usize,
+            column.column as usize,
             &self.formula_slots,
         )
     }
 
-    /// The key of data row `row` of `column`. Literal text is borrowed from
+    /// The key of data row `row` of `key_column`. Literal text is borrowed from
     /// the string pool; a settled value would copy it into a new `Rc<str>`.
-    fn key_cell(&self, column: KeyColumn, row: u32) -> KeyCell<'_> {
-        let cells = &self.sheets[column.sheet].cells;
-        let (sheet_row, col) = ((column.first_row + row) as usize, column.col as usize);
-        if cells.contains_cell(sheet_row, col) && cells.is_loaded(sheet_row, col) {
-            let index = cells.idx(sheet_row, col);
+    fn key_cell(&self, key_column: KeyColumn, row: u32) -> KeyCell<'_> {
+        let cells = &self.sheets[key_column.sheet].cells;
+        let (sheet_row, column) = (
+            (key_column.first_row + row) as usize,
+            key_column.column as usize,
+        );
+        if cells.contains_cell(sheet_row, column) && cells.is_loaded(sheet_row, column) {
+            let index = cells.index(sheet_row, column);
             if cells.source_kind_at(index) == KIND_STRING {
                 let id = payload_str_id(cells.source_payload_at(index));
                 if let Some(text) = string_from_pool_ref(&self.strings, id) {
@@ -283,7 +311,7 @@ impl CellStore {
                 }
             }
         }
-        KeyCell::Value(self.key_value(column, sheet_row as u32 - column.first_row))
+        KeyCell::Value(self.key_value(key_column, sheet_row as u32 - key_column.first_row))
     }
 
     /// Checks both key columns of `relationship` and maps each many-side
@@ -317,12 +345,12 @@ mod tests {
     fn malformed_payloads_change_nothing_and_an_empty_one_frees_the_model() {
         let mut store = CellStore::new();
         let relationship = ["r", "orders", "customer", "customers", "id"];
-        assert!(store.set_relationships(relationship.map(String::from).to_vec()));
+        assert!(store.set_relationships(relationship.map(String::from).to_vec(), Vec::new()));
 
-        assert!(!store.set_relationships(vec!["r".into(), "orders".into()]));
+        assert!(!store.set_relationships(vec!["r".into(), "orders".into()], Vec::new()));
         assert!(store.relationships.is_some());
 
-        assert!(store.set_relationships(Vec::new()));
+        assert!(store.set_relationships(Vec::new(), Vec::new()));
         assert!(store.relationships.is_none());
     }
 }

@@ -112,7 +112,7 @@ pub(crate) fn relink_sheet_refs(
             Some(Ast::AbsCell(
                 SheetRef { handle: linked },
                 reference.row,
-                reference.col,
+                reference.column,
                 reference.flags,
             ))
         }
@@ -128,7 +128,7 @@ pub(crate) fn relink_sheet_refs(
                 reference.flags,
             ))
         }
-        (Ast::AbsCell(sheet, row, col, flags), None)
+        (Ast::AbsCell(sheet, row, column, flags), None)
             if names
                 .get(usize_from_u32(sheet.handle))
                 .is_some_and(|name| sheet_name_key(name) == key) =>
@@ -139,7 +139,7 @@ pub(crate) fn relink_sheet_refs(
                     quoted: flags.quoted(),
                 },
                 row: *row,
-                col: *col,
+                column: *column,
                 flags: *flags,
             })))
         }

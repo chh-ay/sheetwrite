@@ -170,7 +170,7 @@ describe("saved measures", () => {
       id: "share",
       name: "Share",
       table: "customers",
-      formula: "=[revenue] / COUNTA(Customers[id]) + orders[@Amount]",
+      formula: "=[revenue] / COUNTA(Customers[id]) + SUMX(orders, orders[Amount])",
     };
     const formulas = () =>
       grid.store.getWorkbook().dataModel?.measures?.map((measure) => measure.formula);
@@ -192,7 +192,7 @@ describe("saved measures", () => {
     expect(apply(renamed_table)).toBe("applied");
     expect(formulas()).toEqual([
       "=SUM(Sales[Net])",
-      "=[revenue] / COUNTA(Customers[id]) + Sales[@Net]",
+      "=[revenue] / COUNTA(Customers[id]) + SUMX(Sales, Sales[Net])",
     ]);
 
     expect(apply({ op: "setMeasure", measure: { ...revenue_measure, name: "Income" } })).toBe(
@@ -200,18 +200,18 @@ describe("saved measures", () => {
     );
     expect(formulas()).toEqual([
       "=SUM(orders[amount])",
-      "=[Income] / COUNTA(Customers[id]) + Sales[@Net]",
+      "=[Income] / COUNTA(Customers[id]) + SUMX(Sales, Sales[Net])",
     ]);
 
     grid.undo();
     expect(formulas()).toEqual([
       "=SUM(Sales[Net])",
-      "=[Revenue] / COUNTA(Customers[id]) + Sales[@Net]",
+      "=[Revenue] / COUNTA(Customers[id]) + SUMX(Sales, Sales[Net])",
     ]);
     grid.undo();
     expect(formulas()).toEqual([
       "=SUM(orders[amount])",
-      "=[Revenue] / COUNTA(Customers[id]) + orders[@amount]",
+      "=[Revenue] / COUNTA(Customers[id]) + SUMX(orders, orders[amount])",
     ]);
   });
 
@@ -227,6 +227,43 @@ describe("saved measures", () => {
         }).length,
       ).toBeGreaterThan(0);
     }
+  });
+});
+
+describe("date tables", () => {
+  it("keeps a mark through measure edits, snapshots, undo and redo, and refuses a missing column", () => {
+    const grid = mount_grid();
+    const apply = (operation: unknown) =>
+      grid.applyTransaction({ patches: [operation as DocumentOp] }).status;
+    const date_table = { table: "customers", column: "id" };
+
+    expect(apply({ op: "setDateTable", dateTable: { table: "customers", column: "gone" } })).toBe(
+      "noop",
+    );
+    expect(apply({ op: "setDateTable", dateTable: date_table })).toBe("applied");
+    expect(apply({ op: "setMeasure", measure: revenue_measure })).toBe("applied");
+    expect(apply({ op: "removeMeasure", id: revenue_measure.id })).toBe("applied");
+    expect(grid.store.getWorkbook().dataModel).toEqual({
+      relationships: [],
+      dateTables: [date_table],
+    });
+
+    const exported = grid.store.exportSnapshot?.();
+    if (!exported) throw new Error("snapshot export is required");
+    expect(validateWorkbookSnapshot(exported).ok).toBe(true);
+    const restored = SheetwriteStore.fromSnapshot(exported);
+    try {
+      expect(restored.getWorkbook().dataModel).toEqual(grid.store.getWorkbook().dataModel);
+    } finally {
+      restored.dispose();
+    }
+
+    expect(apply({ op: "removeDateTable", table: "customers" })).toBe("applied");
+    expect(grid.store.getWorkbook().dataModel).toBeUndefined();
+    grid.undo();
+    expect(grid.store.getWorkbook().dataModel?.dateTables).toEqual([date_table]);
+    grid.redo();
+    expect(grid.store.getWorkbook().dataModel).toBeUndefined();
   });
 });
 

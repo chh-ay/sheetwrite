@@ -39,10 +39,10 @@ fn twin_sheets(rows: usize) -> (CellStore, usize, usize) {
 /// Each cell's kind, number and text.
 type ColumnCells = Vec<(u8, f64, Option<String>)>;
 
-fn column(store: &CellStore, sheet: usize, rows: usize, col: usize) -> ColumnCells {
+fn column_cells(store: &CellStore, sheet: usize, rows: usize, column: usize) -> ColumnCells {
     (0..rows)
         .map(|row| {
-            let cell = store.get_cell(sheet, row, col);
+            let cell = store.get_cell(sheet, row, column);
             (cell.kind(), cell.num(), cell.string())
         })
         .collect()
@@ -101,11 +101,11 @@ fn edits_on_a_local_sheet_keep_no_dirty_overlay() {
     }
     assert_eq!(store.paged_stats(local)[2], 0.0, "no dirty cells");
     assert_eq!(store.cell_state(local, 2, 0), store.cell_state(dense, 2, 0));
-    for col in 0..COLS {
+    for column in 0..COLS {
         assert_eq!(
-            column(&store, local, SHORT_ROWS, col),
-            column(&store, dense, SHORT_ROWS, col),
-            "column {col}"
+            column_cells(&store, local, SHORT_ROWS, column),
+            column_cells(&store, dense, SHORT_ROWS, column),
+            "column {column}"
         );
     }
 }

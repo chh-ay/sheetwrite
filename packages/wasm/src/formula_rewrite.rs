@@ -137,9 +137,9 @@ pub fn move_formula_cells(
     #[wasm_bindgen(param_description = "Zero-based first row of the block before the move.")]
     row: u32,
     #[wasm_bindgen(param_description = "Zero-based first column of the block before the move.")]
-    col: u32,
+    column: u32,
     #[wasm_bindgen(param_description = "Rows in the block.")] rows: u32,
-    #[wasm_bindgen(param_description = "Columns in the block.")] cols: u32,
+    #[wasm_bindgen(param_description = "Columns in the block.")] columns: u32,
     #[wasm_bindgen(param_description = "Zero-based first row of the block after the move.")]
     to_row: u32,
     #[wasm_bindgen(param_description = "Zero-based first column of the block after the move.")]
@@ -149,7 +149,7 @@ pub fn move_formula_cells(
     )]
     shift: bool,
 ) -> String {
-    let edit = CellMove::on_own_sheet((row, col), (rows, cols), (to_row, to_col), shift);
+    let edit = CellMove::on_own_sheet((row, column), (rows, columns), (to_row, to_col), shift);
     rewrite_references(source, |reference, qualified| {
         if !qualified {
             move_cell_refs(reference, 0, &edit);
@@ -465,7 +465,7 @@ fn is_deleted(reference: &Ast) -> bool {
 fn lex(source: &str) -> Option<Vec<Lexeme<'_>>> {
     // A token is about two bytes of a formula on average, so one
     // allocation holds the tokens of most formulas.
-    let mut lexemes: Vec<Lexeme<'_>> = Vec::with_capacity(source.len() / 2 + TOKEN_SLACK);
+    let mut lexemes: Vec<Lexeme<'_>> = Vec::with_capacity(source.len().div_euclid(2) + TOKEN_SLACK);
     let mut index = 0;
     while index < source.len() {
         let start = index;
@@ -484,7 +484,7 @@ fn lex(source: &str) -> Option<Vec<Lexeme<'_>>> {
 /// The references in source order; [`reference_lead`] reads the shape at
 /// each lexeme outside an array constant, which holds values only.
 fn references(lexemes: &[Lexeme<'_>]) -> Vec<Reference> {
-    let mut found = Vec::with_capacity(lexemes.len() / TOKENS_PER_REFERENCE + 1);
+    let mut found = Vec::with_capacity(lexemes.len().div_euclid(TOKENS_PER_REFERENCE) + 1);
     let mut open_arrays = 0usize;
     let mut index = 0;
     while index < lexemes.len() {
@@ -647,15 +647,10 @@ fn reference_at(lexemes: &[Lexeme<'_>], index: usize) -> Option<(Ast, usize)> {
         return Some((Ast::Range(r0, c0, r1, c1, flags), end_index + 1));
     }
 
-    let AreaEnd::Cell(CellRef {
-        row,
-        column: col,
-        flags,
-    }) = start
-    else {
+    let AreaEnd::Cell(CellRef { row, column, flags }) = start else {
         return None;
     };
-    let cell = Ast::Cell(row, col, flags);
+    let cell = Ast::Cell(row, column, flags);
     if tok(index + 1) == Some(&Tok::Hash) {
         return Some((Ast::call(Func::AnchorArray, (vec![cell]).into()), index + 2));
     }

@@ -13,7 +13,7 @@ use wasm_bindgen::prelude::*;
 use crate::calc::{relative_reach, translate_relative_refs, Ast, Func, SHEET_COLS, SHEET_ROWS};
 use crate::cells::{payload_num, payload_str_id, values_changed, values_revision, StyledCell};
 use crate::memory::{MemoryOwnerStats, StoreMemoryStats, SHEET_INDEXES_METADATA};
-use crate::query::TextNeedle;
+use crate::query::find::TextNeedle;
 use crate::sheet::{formula_error_with_entry, SheetData};
 use crate::store::CellStore;
 use crate::types::{
@@ -197,11 +197,11 @@ impl FormulaRule {
         let CoveredCell { target, shift } = cell;
         results.clear();
         let in_place = match (u32::try_from(shift.0), u32::try_from(shift.1)) {
-            (Ok(rows), Ok(cols))
+            (Ok(rows), Ok(columns))
                 if rows.saturating_add(self.reach.0) <= SHEET_ROWS
-                    && cols.saturating_add(self.reach.1) <= SHEET_COLS =>
+                    && columns.saturating_add(self.reach.1) <= SHEET_COLS =>
             {
-                Some((rows, cols))
+                Some((rows, columns))
             }
             (Ok(_) | Err(_), Ok(_) | Err(_)) => None,
         };
@@ -290,8 +290,8 @@ impl CondRule {
     }
 
     /// Whether the rule covers `cell`, in one of its areas.
-    fn covers(&self, (row, col): (u32, u32)) -> bool {
-        if row < self.r0 || row > self.r1 || col < self.c0 || col > self.c1 {
+    fn covers(&self, (row, column): (u32, u32)) -> bool {
+        if row < self.r0 || row > self.r1 || column < self.c0 || column > self.c1 {
             return false;
         }
         let CondPred::Areas(rule) = &self.pred else {
@@ -299,7 +299,7 @@ impl CondRule {
         };
         rule.areas
             .iter()
-            .any(|&[r0, c0, r1, c1]| row >= r0 && row <= r1 && col >= c0 && col <= c1)
+            .any(|&[r0, c0, r1, c1]| row >= r0 && row <= r1 && column >= c0 && column <= c1)
     }
 
     /// What the rule reads from its whole range; none for a rule that reads
@@ -431,7 +431,7 @@ impl ThresholdInput<'_> {
     /// The next scale rule's thresholds; formulas are parsed for `sheet`.
     fn next_scale(&mut self, store: &CellStore, sheet: usize) -> Vec<Threshold> {
         let count = self.nums.next().copied().unwrap_or_default() as usize;
-        let mut points = Vec::with_capacity(count.min(self.nums.len() / 2));
+        let mut points = Vec::with_capacity(count.min(self.nums.len().div_euclid(2)));
         for _ in 0..count {
             let (Some(&kind), Some(&value)) = (self.nums.next(), self.nums.next()) else {
                 break;
@@ -625,7 +625,7 @@ fn next_areas(input: &mut impl Iterator<Item = u32>) -> Box<[[u32; 4]]> {
 #[wasm_bindgen]
 impl CellStore {
     /// One bulk read of a rectangular window for the renderer. Returns
-    /// contiguous packed cell data (row-major over `rows x cols`) with pool IDs
+    /// contiguous packed cell data (row-major over `rows x columns`) with pool IDs
     /// and window-local formula-error strings, avoiding per-cell boundary reads.
     #[wasm_bindgen(js_name = getWindow)]
     pub fn get_window(
@@ -633,7 +633,7 @@ impl CellStore {
         sheet: usize,
         row_start: usize,
         row_end: usize,
-        cols: &[u32],
+        columns: &[u32],
     ) -> WindowView {
         let Some(s) = self.sheets.get(sheet) else {
             return WindowView::empty(self.strings.epoch);
@@ -641,7 +641,7 @@ impl CellStore {
         let clamped_row_start = row_start.min(s.cells.row_count());
         let clamped_row_end = row_end.min(s.cells.row_count());
         let n_rows = clamped_row_end.saturating_sub(clamped_row_start);
-        let n_cols = cols.len();
+        let n_cols = columns.len();
         let Some(mut cells) = WindowCells::new(n_rows, n_cols) else {
             return WindowView::empty(self.strings.epoch);
         };
@@ -650,19 +650,19 @@ impl CellStore {
             slots: &self.formula_slots,
         };
 
-        for (col_index, &col_u) in cols.iter().enumerate() {
-            let col = col_u as usize;
-            if col >= s.cells.n_cols() {
+        for (col_index, &col_u) in columns.iter().enumerate() {
+            let column = col_u as usize;
+            if column >= s.cells.n_cols() {
                 continue;
             }
 
             visit_column_cells(
                 s,
                 clamped_row_start..clamped_row_end,
-                col,
+                column,
                 |row, resolved| {
                     let slot = (row - clamped_row_start) * n_cols + col_index;
-                    cells.fill(source, WindowCell { row, col, slot }, resolved);
+                    cells.fill(source, WindowCell { row, column, slot }, resolved);
                 },
             );
         }
@@ -673,7 +673,7 @@ impl CellStore {
             first: row_start_u,
             last: (clamped_row_end as u32).saturating_sub(1),
         };
-        let cond = cond_matches_for_window(self, sheet, &rows, cols, &cells);
+        let cond = cond_matches_for_window(self, sheet, &rows, columns, &cells);
 
         WindowView::new(self.strings.epoch, cells, cond)
     }
@@ -681,11 +681,11 @@ impl CellStore {
     /// Bulk read of an explicit row list (sorted/filtered views) — same output
     /// shape as `get_window`, rows taken from `rows` rather than a range.
     #[wasm_bindgen(js_name = getWindowRows)]
-    pub fn get_window_rows(&self, sheet: usize, rows: &[u32], cols: &[u32]) -> WindowView {
+    pub fn get_window_rows(&self, sheet: usize, rows: &[u32], columns: &[u32]) -> WindowView {
         let Some(s) = self.sheets.get(sheet) else {
             return WindowView::empty(self.strings.epoch);
         };
-        let n_cols = cols.len();
+        let n_cols = columns.len();
         let Some(mut cells) = WindowCells::new(rows.len(), n_cols) else {
             return WindowView::empty(self.strings.epoch);
         };
@@ -694,31 +694,31 @@ impl CellStore {
             slots: &self.formula_slots,
         };
 
-        for (col_index, &col_u) in cols.iter().enumerate() {
-            let col = col_u as usize;
-            if col >= s.cells.n_cols() {
+        for (col_index, &col_u) in columns.iter().enumerate() {
+            let column = col_u as usize;
+            if column >= s.cells.n_cols() {
                 continue;
             }
 
-            if let Some(column) = s.cells.dense_column(col) {
+            if let Some(dense) = s.cells.dense_column(column) {
                 for (row_index, &row) in rows.iter().enumerate() {
                     let sheet_row = row as usize;
                     if sheet_row < s.cells.row_count() {
                         let at = WindowCell {
                             row: sheet_row,
-                            col,
+                            column,
                             slot: row_index * n_cols + col_index,
                         };
-                        cells.fill(source, at, Some(column.cell(sheet_row)));
+                        cells.fill(source, at, Some(dense.cell(sheet_row)));
                     }
                 }
                 continue;
             }
 
             s.cells
-                .visit_paged_rows(rows, col, |row_index, row, resolved| {
+                .visit_paged_rows(rows, column, |row_index, row, resolved| {
                     let slot = row_index * n_cols + col_index;
-                    cells.fill(source, WindowCell { row, col, slot }, resolved);
+                    cells.fill(source, WindowCell { row, column, slot }, resolved);
                 });
         }
 
@@ -727,35 +727,35 @@ impl CellStore {
             first: rows.iter().copied().min().unwrap_or_default(),
             last: rows.iter().copied().max().unwrap_or_default(),
         };
-        let cond = cond_matches_for_window(self, sheet, &window_rows, cols, &cells);
+        let cond = cond_matches_for_window(self, sheet, &window_rows, columns, &cells);
 
         WindowView::new(self.strings.epoch, cells, cond)
     }
 }
 
-/// Calls `visit` with each row of `rows` in column `col` of `sheet` and the
+/// Calls `visit` with each row of `rows` in column `column` of `sheet` and the
 /// cell stored there: its kind, payload and style, or `None` when the cell
 /// is not loaded.
 #[inline(always)]
 fn visit_column_cells(
     sheet: &SheetData,
     rows: std::ops::Range<usize>,
-    col: usize,
+    column: usize,
     mut visit: impl FnMut(usize, Option<StyledCell>),
 ) {
-    if let Some(column) = sheet.cells.dense_column(col) {
+    if let Some(dense) = sheet.cells.dense_column(column) {
         for row in rows {
-            visit(row, Some(column.cell(row)));
+            visit(row, Some(dense.cell(row)));
         }
         return;
     }
 
-    let mut start = sheet.cells.idx(rows.start, col);
-    let end = sheet.cells.idx(rows.end, col);
+    let mut start = sheet.cells.index(rows.start, column);
+    let end = sheet.cells.index(rows.end, column);
     while start < end {
         let run = sheet.cells.run(start, end);
         run.visit_paged(|cell_index, resolved| {
-            visit(cell_index - col * sheet.cells.row_count(), resolved);
+            visit(cell_index - column * sheet.cells.row_count(), resolved);
         });
         start = run.end;
     }
@@ -773,7 +773,7 @@ struct WindowSource<'a> {
 #[derive(Clone, Copy)]
 struct WindowCell {
     row: usize,
-    col: usize,
+    column: usize,
     slot: usize,
 }
 
@@ -865,7 +865,7 @@ impl WindowCells {
     #[inline(always)]
     fn fill(&mut self, source: WindowSource<'_>, at: WindowCell, resolved: Option<StyledCell>) {
         let WindowSource { sheet, slots } = source;
-        let WindowCell { row, col, slot } = at;
+        let WindowCell { row, column, slot } = at;
         let Some(StyledCell {
             kind: stored_kind,
             payload,
@@ -892,9 +892,9 @@ impl WindowCells {
                     self.write(self.string_ids_start, slot, pool_id.to_le_bytes());
                 }
             }
-            KIND_ERROR => self.set_error(slot, sheet.stored_error(row, col, payload)),
+            KIND_ERROR => self.set_error(slot, sheet.stored_error(row, column, payload)),
             KIND_FORMULA => {
-                let key = cell_key(row, col);
+                let key = cell_key(row, column);
                 let entry = key.and_then(|cell| sheet.formulas.get(cell, slots));
                 let error = key.and_then(|cell| formula_error_with_entry(sheet, cell, entry));
                 if let Some(found) = error {
@@ -1037,11 +1037,11 @@ fn local_error_index(
 fn visit_area_values<'a>(
     store: &'a CellStore,
     data: &'a SheetData,
-    (rows, cols): AreaSpan,
+    (rows, columns): AreaSpan,
     visit: &mut dyn FnMut(Shown<'a>),
 ) {
-    for col in cols {
-        visit_column_cells(data, rows.clone(), col, |row, resolved| {
+    for column in columns {
+        visit_column_cells(data, rows.clone(), column, |row, resolved| {
             let Some(StyledCell { kind, payload, .. }) = resolved else {
                 return;
             };
@@ -1053,7 +1053,7 @@ fn visit_area_values<'a>(
                     None => return,
                 },
                 KIND_FORMULA => {
-                    let key = cell_key(row, col);
+                    let key = cell_key(row, column);
                     let entry = key.and_then(|cell| data.formulas.get(cell, &store.formula_slots));
                     if key
                         .and_then(|cell| formula_error_with_entry(data, cell, entry))

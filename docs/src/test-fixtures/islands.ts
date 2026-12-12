@@ -29,6 +29,27 @@ export const TEST_FIXTURE_ISLANDS = {
         with_props(FormulasEngineFixture),
       ),
   },
+  "test-time-intelligence": {
+    source: "src/test-fixtures/time-intelligence/TimeIntelligenceFixture.tsx",
+    load: () =>
+      import("./time-intelligence/TimeIntelligenceFixture.js").then(({ TimeIntelligenceFixture }) =>
+        with_props(TimeIntelligenceFixture),
+      ),
+  },
+  "test-model-axis": {
+    source: "src/test-fixtures/model-axis/ModelAxisFixture.tsx",
+    load: () =>
+      import("./model-axis/ModelAxisFixture.js").then(({ ModelAxisFixture }) =>
+        with_props(ModelAxisFixture),
+      ),
+  },
+  "test-data-model": {
+    source: "src/test-fixtures/data-model/DataModelFixture.tsx",
+    load: () =>
+      import("./data-model/DataModelFixture.js").then(({ DataModelFixture }) =>
+        with_props(DataModelFixture),
+      ),
+  },
   "test-collaboration": {
     source: "src/test-fixtures/collaboration/CollaborationFixture.tsx",
     load: () =>

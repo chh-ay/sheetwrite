@@ -16,7 +16,8 @@
 
 use std::cell::Cell;
 
-mod cols;
+mod columns;
+mod directory;
 mod rows;
 mod transfer;
 
@@ -24,13 +25,11 @@ use super::{DirtyRowWrite, SourceCell, MAX_PAGE_CHUNK_ROWS};
 use crate::derived::{decode_cell, encode_cell, ABSENT_TAG};
 use crate::graph::DirtyRect;
 use crate::memory::{
-    MemoryOwnerStats, StoreMemoryStats, FORMULAS, PAGED_DIRTY_BITMAPS, PAGED_INDEXES, PAGED_KINDS,
+    StoreMemoryStats, FORMULAS, PAGED_DIRTY_BITMAPS, PAGED_INDEXES, PAGED_KINDS,
     PAGED_LOADED_BITMAPS, PAGED_PAYLOADS, PAGED_STYLES,
 };
-use crate::transfer::Writer;
-#[cfg(any(target_arch = "wasm32", test))]
-use crate::transfer::{Reader, TransferResult};
 use crate::types::{CellKey, KIND_EMPTY};
+use directory::Directory;
 
 pub(super) const BITS_PER_WORD: usize = 64;
 
@@ -65,7 +64,7 @@ const MAX_CALCULATED_BLOCK_SHIFT: u32 = 10;
 
 #[inline]
 pub(super) const fn bit(bits: &[u64], offset: usize) -> bool {
-    bits[offset / BITS_PER_WORD] & (1 << (offset % BITS_PER_WORD)) != 0
+    bits[offset.div_euclid(BITS_PER_WORD)] & (1 << (offset % BITS_PER_WORD)) != 0
 }
 
 /// Whether the `len` bits from `start` are all set, a word at a time.
@@ -76,7 +75,7 @@ pub(super) fn all_bits(bits: &[u64], start: usize, length: usize) -> bool {
         let shift = offset % BITS_PER_WORD;
         let take = (BITS_PER_WORD - shift).min(end - offset);
         let mask = (u64::MAX >> (BITS_PER_WORD - take)) << shift;
-        if bits[offset / BITS_PER_WORD] & mask != mask {
+        if bits[offset.div_euclid(BITS_PER_WORD)] & mask != mask {
             return false;
         }
         offset += take;
@@ -86,7 +85,7 @@ pub(super) fn all_bits(bits: &[u64], start: usize, length: usize) -> bool {
 
 #[inline]
 const fn set_bit(bits: &mut [u64], offset: usize) {
-    bits[offset / BITS_PER_WORD] |= 1 << (offset % BITS_PER_WORD);
+    bits[offset.div_euclid(BITS_PER_WORD)] |= 1 << (offset % BITS_PER_WORD);
 }
 
 /// Takes a free slab entry or appends `value`, returning its id.
@@ -98,117 +97,6 @@ fn allocate<T>(slab: &mut Vec<T>, free: &mut Vec<u32>, value: T) -> u32 {
 
     slab.push(value);
     (slab.len() - 1) as u32
-}
-
-/// log2 of the block ids in one directory leaf.
-const LEAF_SHIFT: u32 = 6;
-/// Block ids per directory leaf: 256 B of ids.
-const LEAF_IDS: usize = 1 << LEAF_SHIFT;
-
-/// Maps (column, block) to a slab id or [`NONE`] through two levels:
-/// `columns[col][block / LEAF_IDS]` names a leaf of [`LEAF_IDS`] ids in
-/// `leaves`. A column's leaf list grows only to its highest touched block, and
-/// a leaf is freed when its last id clears, so the directory follows the live
-/// blocks rather than the extent a scroll has passed.
-#[derive(Default)]
-struct Directory {
-    columns: Vec<Vec<u32>>,
-    leaves: Vec<u32>,
-    /// Live ids per leaf.
-    leaf_ids: Vec<u32>,
-    free_leaves: Vec<u32>,
-}
-
-impl Directory {
-    #[inline]
-    fn get(&self, col: usize, block: usize) -> u32 {
-        let Some(leaves) = self.columns.get(col) else {
-            return NONE;
-        };
-
-        match leaves.get(block >> LEAF_SHIFT) {
-            None | Some(&NONE) => NONE,
-            Some(&leaf) => self.leaves[leaf as usize * LEAF_IDS + (block & (LEAF_IDS - 1))],
-        }
-    }
-
-    fn set(&mut self, col: usize, block: usize, id: u32) {
-        if self.columns.len() <= col {
-            self.columns.resize_with(col + 1, Vec::new);
-        }
-
-        let leaf_index = block >> LEAF_SHIFT;
-        let leaves = &mut self.columns[col];
-        if leaves.len() <= leaf_index {
-            leaves.resize(leaf_index + 1, NONE);
-        }
-
-        if leaves[leaf_index] == NONE {
-            let leaf = if let Some(reused) = self.free_leaves.pop() {
-                reused
-            } else {
-                self.leaves.resize(self.leaves.len() + LEAF_IDS, NONE);
-                self.leaf_ids.push(0);
-                (self.leaf_ids.len() - 1) as u32
-            };
-            leaves[leaf_index] = leaf;
-        }
-
-        let leaf = leaves[leaf_index] as usize;
-        let entry = &mut self.leaves[leaf * LEAF_IDS + (block & (LEAF_IDS - 1))];
-        self.leaf_ids[leaf] += u32::from(*entry == NONE);
-        *entry = id;
-    }
-
-    fn clear(&mut self, col: usize, block: usize) {
-        let leaf_index = block >> LEAF_SHIFT;
-        let leaf = self.columns[col][leaf_index] as usize;
-        let entry = &mut self.leaves[leaf * LEAF_IDS + (block & (LEAF_IDS - 1))];
-        if *entry == NONE {
-            return;
-        }
-
-        *entry = NONE;
-        self.leaf_ids[leaf] -= 1;
-
-        if self.leaf_ids[leaf] == 0 {
-            self.columns[col][leaf_index] = NONE;
-            self.free_leaves.push(leaf as u32);
-        }
-    }
-
-    fn add_memory_stats(&self, owner: &mut MemoryOwnerStats) {
-        owner.add_vec::<Vec<u32>>(self.columns.len(), self.columns.capacity());
-        for leaves in &self.columns {
-            owner.add_vec::<u32>(leaves.len(), leaves.capacity());
-        }
-        owner.add_vec::<u32>(self.leaves.len(), self.leaves.capacity());
-        owner.add_vec::<u32>(self.leaf_ids.len(), self.leaf_ids.capacity());
-        owner.add_vec::<u32>(self.free_leaves.len(), self.free_leaves.capacity());
-    }
-
-    fn write_transfer(&self, out: &mut Writer) {
-        out.usize(self.columns.len());
-        for leaves in &self.columns {
-            out.ints(leaves);
-        }
-        out.ints(&self.leaves);
-        out.ints(&self.leaf_ids);
-        out.ints(&self.free_leaves);
-    }
-
-    #[cfg(any(target_arch = "wasm32", test))]
-    fn read_transfer(input: &mut Reader<'_>) -> TransferResult<Self> {
-        let columns = (0..input.count()?)
-            .map(|_| input.ints())
-            .collect::<TransferResult<_>>()?;
-        Ok(Self {
-            columns,
-            leaves: input.ints()?,
-            leaf_ids: input.ints()?,
-            free_leaves: input.ints()?,
-        })
-    }
 }
 
 /// One source cell of paged storage as a read finds it: its scalar and
@@ -323,7 +211,7 @@ pub(super) type ColumnCell<'a> = dyn Fn(usize) -> (usize, u8, u64, u32) + 'a;
 /// eviction links. A page is on the eviction list while it is resident and
 /// unpinned.
 struct PageRecord {
-    col: u32,
+    column: u32,
     page: u32,
     clean: u32,
     previous: u32,
@@ -343,9 +231,9 @@ assert_size!(PageRecord, 32);
 impl PageRecord {
     /// A new record starts as [`PageState::Pinned`] with no pins: its caller
     /// attaches a clean page or a pin before anything can free it.
-    const fn new(col: u32, page: u32) -> Self {
+    const fn new(column: u32, page: u32) -> Self {
         Self {
-            col,
+            column,
             page,
             clean: NONE,
             previous: NONE,
@@ -370,7 +258,7 @@ impl PageRecord {
     /// Eviction order: oldest access first, then directory position.
     #[inline]
     const fn eviction_key(&self) -> (u64, u32, u32) {
-        (self.access(), self.col, self.page)
+        (self.access(), self.column, self.page)
     }
 }
 
@@ -380,17 +268,17 @@ impl PageRecord {
 /// offsets.
 pub(crate) struct DirtyBlock {
     bands: u64,
-    col: u32,
+    column: u32,
     block: u32,
     offsets: Vec<u16>,
     slots: Vec<u32>,
 }
 
 impl DirtyBlock {
-    const fn new(col: u32, block: u32) -> Self {
+    const fn new(column: u32, block: u32) -> Self {
         Self {
             bands: 0,
-            col,
+            column,
             block,
             offsets: Vec::new(),
             slots: Vec::new(),
@@ -477,7 +365,7 @@ impl DirtyBlock {
 /// its slot and its revision entry.
 #[derive(Clone, Copy)]
 struct SingleBlock {
-    col: u32,
+    column: u32,
     block: u32,
 }
 
@@ -485,7 +373,7 @@ struct SingleBlock {
 assert_size!(SingleBlock, 8);
 
 const FREE_SINGLE_BLOCK: SingleBlock = SingleBlock {
-    col: FREE_ENTRY,
+    column: FREE_ENTRY,
     block: 0,
 };
 
@@ -530,7 +418,7 @@ impl<'a> DirtyView<'a> {
 /// Paged formula results of one calculated block. [`ABSENT_TAG`] marks a row
 /// without one.
 struct CalculatedBlock {
-    col: u32,
+    column: u32,
     block: u32,
     cells: u32,
     values: Vec<u64>,
@@ -678,14 +566,14 @@ impl PagedStorage {
     }
 
     #[inline]
-    pub(super) fn page_id(&self, col: usize, page: usize) -> u32 {
-        self.pages.get(col, page)
+    pub(super) fn page_id(&self, column: usize, page: usize) -> u32 {
+        self.pages.get(column, page)
     }
 
     #[inline]
-    fn clean_page(&self, row: usize, col: usize) -> (Option<&CleanPage>, usize) {
+    fn clean_page(&self, row: usize, column: usize) -> (Option<&CleanPage>, usize) {
         let (page, offset) = self.split(row);
-        let id = self.page_id(col, page);
+        let id = self.page_id(column, page);
         if id == NONE {
             return (None, offset);
         }
@@ -695,15 +583,15 @@ impl PagedStorage {
     }
 
     #[inline(always)]
-    fn record_or_insert(&mut self, col: usize, page: usize) -> u32 {
-        let existing = self.page_id(col, page);
+    fn record_or_insert(&mut self, column: usize, page: usize) -> u32 {
+        let existing = self.page_id(column, page);
         if existing != NONE {
             return existing;
         }
 
-        let record = PageRecord::new(col as u32, page as u32);
+        let record = PageRecord::new(column as u32, page as u32);
         let id = allocate(&mut self.records, &mut self.free_records, record);
-        self.pages.set(col, page, id);
+        self.pages.set(column, page, id);
         id
     }
 
@@ -714,7 +602,8 @@ impl PagedStorage {
             return;
         }
 
-        self.pages.clear(record.col as usize, record.page as usize);
+        self.pages
+            .clear(record.column as usize, record.page as usize);
         record.state = PageState::Free;
         self.free_records.push(id);
     }
@@ -758,15 +647,15 @@ impl PagedStorage {
 
     /// The (row, col) of a dirty slot.
     fn slot_cell(&self, slot: &DirtySlot) -> (usize, usize) {
-        let (col, block) = if slot.block & SINGLE == 0 {
+        let (column, block) = if slot.block & SINGLE == 0 {
             let block = &self.dirty_blocks[slot.block as usize];
-            (block.col, block.block)
+            (block.column, block.block)
         } else {
             let single = self.single_blocks[(slot.block & !SINGLE) as usize];
-            (single.col, single.block)
+            (single.column, single.block)
         };
         let row = ((block as usize) << DIRTY_BLOCK_SHIFT) + usize::from(slot.offset);
-        (row, col as usize)
+        (row, column as usize)
     }
 
     pub(super) const fn chunk_bytes(&self) -> usize {
@@ -887,12 +776,12 @@ impl PagedStorage {
         }
     }
 
-    /// The clean page of (`col`, `page`), loading an empty one when absent.
+    /// The clean page of (`column`, `page`), loading an empty one when absent.
     // Single-cell writes and column writes both load pages here. It is inlined
     // into each, for the reason given at `CleanPage::new`.
     #[inline(always)]
-    fn ensure_clean(&mut self, col: usize, page: usize) -> &mut CleanPage {
-        let id = self.record_or_insert(col, page);
+    fn ensure_clean(&mut self, column: usize, page: usize) -> &mut CleanPage {
+        let id = self.record_or_insert(column, page);
         let existing = self.records[id as usize].clean;
 
         if existing != NONE {
@@ -914,20 +803,20 @@ impl PagedStorage {
         &mut self.clean[clean as usize]
     }
 
-    pub(super) fn clean_loaded(&self, row: usize, col: usize) -> bool {
-        let (clean, offset) = self.clean_page(row, col);
+    pub(super) fn clean_loaded(&self, row: usize, column: usize) -> bool {
+        let (clean, offset) = self.clean_page(row, column);
         self.local || clean.is_some_and(|page| bit(&page.loaded, offset))
     }
 
     #[inline]
-    fn dirty_block_id(&self, row: usize, col: usize) -> u32 {
-        self.dirty.get(col, row >> DIRTY_BLOCK_SHIFT)
+    fn dirty_block_id(&self, row: usize, column: usize) -> u32 {
+        self.dirty.get(column, row >> DIRTY_BLOCK_SHIFT)
     }
 
     #[inline]
-    fn dirty_slot(&self, row: usize, col: usize) -> Option<u32> {
+    fn dirty_slot(&self, row: usize, column: usize) -> Option<u32> {
         let offset = row & (DIRTY_BLOCK_ROWS - 1);
-        match self.dirty_block_id(row, col) {
+        match self.dirty_block_id(row, column) {
             NONE => None,
             entry if entry & SINGLE != 0 => {
                 let slot = entry & !SINGLE;
@@ -937,15 +826,15 @@ impl PagedStorage {
         }
     }
 
-    pub(super) fn is_dirty(&self, row: usize, col: usize) -> bool {
-        self.dirty_slot(row, col).is_some()
+    pub(super) fn is_dirty(&self, row: usize, column: usize) -> bool {
+        self.dirty_slot(row, column).is_some()
     }
 
     /// One source cell and its residency. Out of line so the dense branches
     /// of the cell accessors stay small.
     #[inline(never)]
-    pub(super) fn read(&self, row: usize, col: usize) -> PagedCell {
-        if let Some(slot) = self.dirty_slot(row, col) {
+    pub(super) fn read(&self, row: usize, column: usize) -> PagedCell {
+        if let Some(slot) = self.dirty_slot(row, column) {
             let cell = &self.slots[slot as usize];
             return PagedCell {
                 kind: cell.kind,
@@ -957,7 +846,7 @@ impl PagedStorage {
         }
 
         let (page, offset) = self.split(row);
-        let id = self.page_id(col, page);
+        let id = self.page_id(column, page);
         if id == NONE {
             return PagedCell::empty(self.local);
         }
@@ -983,12 +872,12 @@ impl PagedStorage {
         }
     }
 
-    /// The clean page, dirty block and calculated block around (`row`, `col`).
+    /// The clean page, dirty block and calculated block around (`row`, `column`).
     /// A run over it records one access to the clean page when `touch` is set.
     #[inline(never)]
-    pub(super) fn run_view(&self, row: usize, col: usize, touch: bool) -> RunView<'_> {
+    pub(super) fn run_view(&self, row: usize, column: usize, touch: bool) -> RunView<'_> {
         let (page, _) = self.split(row);
-        let page_id = self.page_id(col, page);
+        let page_id = self.page_id(column, page);
 
         if touch {
             self.touch(page_id);
@@ -998,9 +887,9 @@ impl PagedStorage {
             NONE => NONE,
             id => self.records[id as usize].clean,
         };
-        let dirty = self.dirty_block_id(row, col);
+        let dirty = self.dirty_block_id(row, column);
         let (calculated_index, calculated_offset) = self.calculated_split(row);
-        let calculated = self.calculated.get(col, calculated_index);
+        let calculated = self.calculated.get(column, calculated_index);
         let clean_first_row = page << self.page_shift;
         let dirty_first_row = row & !(DIRTY_BLOCK_ROWS - 1);
         let calculated_first_row = row - calculated_offset;
@@ -1058,9 +947,9 @@ impl PagedStorage {
         view
     }
 
-    fn write_clean(&mut self, row: usize, col: usize, source: SourceCell) {
+    fn write_clean(&mut self, row: usize, column: usize, source: SourceCell) {
         let (page, offset) = self.split(row);
-        let clean = self.ensure_clean(col, page);
+        let clean = self.ensure_clean(column, page);
         clean.kind[offset] = source.kind;
         clean.payload[offset] = source.payload;
         clean.style[offset] = source.style;
@@ -1080,7 +969,7 @@ impl PagedStorage {
     #[inline(never)]
     pub(super) fn write_column(
         &mut self,
-        col: usize,
+        column: usize,
         length: usize,
         cell: &ColumnCell<'_>,
         dirty: DirtyRowWrite,
@@ -1090,13 +979,13 @@ impl PagedStorage {
 
         for index in 0..length {
             let (row, kind, payload, style) = cell(index);
-            if let Some(slot) = self.dirty_slot(row, col) {
+            if let Some(slot) = self.dirty_slot(row, column) {
                 if dirty == DirtyRowWrite::Update {
                     let cell = &mut self.slots[slot as usize];
                     cell.kind = kind;
                     cell.payload = payload;
                     cell.style = style;
-                    self.remove_calculated(row, col);
+                    self.remove_calculated(row, column);
                 }
                 continue;
             }
@@ -1105,8 +994,8 @@ impl PagedStorage {
             let clean = match current {
                 Some((current_page, clean)) if current_page == page => clean,
                 _ => {
-                    self.ensure_clean(col, page);
-                    let clean = self.records[self.page_id(col, page) as usize].clean as usize;
+                    self.ensure_clean(column, page);
+                    let clean = self.records[self.page_id(column, page) as usize].clean as usize;
                     current = Some((page, clean));
                     clean
                 }
@@ -1119,7 +1008,7 @@ impl PagedStorage {
             set_bit(&mut target.loaded, offset);
 
             if self.has_calculated() {
-                self.remove_calculated(row, col);
+                self.remove_calculated(row, column);
             }
         }
     }
@@ -1128,20 +1017,20 @@ impl PagedStorage {
         self.slots.len() - self.free_slots.len()
     }
 
-    pub(super) fn can_dirty_cell(&self, row: usize, col: usize) -> bool {
-        self.local || self.is_dirty(row, col) || self.dirty_cells() < self.max_dirty_cells
+    pub(super) fn can_dirty_cell(&self, row: usize, column: usize) -> bool {
+        self.local || self.is_dirty(row, column) || self.dirty_cells() < self.max_dirty_cells
     }
 
-    pub(super) fn can_dirty_rect(&self, r0: usize, c0: usize, rows: usize, cols: usize) -> bool {
+    pub(super) fn can_dirty_rect(&self, r0: usize, c0: usize, rows: usize, columns: usize) -> bool {
         if self.local {
             return true;
         }
 
         let mut additional = 0usize;
 
-        for col in c0..c0 + cols {
+        for column in c0..c0 + columns {
             for row in r0..r0 + rows {
-                if self.is_dirty(row, col) {
+                if self.is_dirty(row, column) {
                     continue;
                 }
 
@@ -1183,11 +1072,12 @@ impl PagedStorage {
         }
 
         let rows = rect.row_start as usize..=rect.row_end as usize;
-        let cols = rect.col_start as usize..=rect.col_end as usize;
-        let cells = (rows.end() - rows.start() + 1).saturating_mul(cols.end() - cols.start() + 1);
-        let additional = cols
-            .flat_map(|col| rows.clone().map(move |row| (row, col)))
-            .filter(|&(row, col)| !self.is_dirty(row, col))
+        let columns = rect.col_start as usize..=rect.col_end as usize;
+        let cells =
+            (rows.end() - rows.start() + 1).saturating_mul(columns.end() - columns.start() + 1);
+        let additional = columns
+            .flat_map(|column| rows.clone().map(move |row| (row, column)))
+            .filter(|&(row, column)| !self.is_dirty(row, column))
             .count();
         self.reserve_dirty(additional, cells, revision)
     }
@@ -1199,7 +1089,7 @@ impl PagedStorage {
 
         let additional = cells
             .iter()
-            .filter(|&&(row, col)| !self.is_dirty(row, col))
+            .filter(|&&(row, column)| !self.is_dirty(row, column))
             .count();
         self.reserve_dirty(additional, cells.len(), revision)
     }
@@ -1254,18 +1144,18 @@ impl PagedStorage {
         }
     }
 
-    /// Files `slot`, a new edit at (`row`, `col`), in its dirty block. A
+    /// Files `slot`, a new edit at (`row`, `column`), in its dirty block. A
     /// block's first edit goes in the directory alone; its second gives the
     /// block row lists.
     #[inline(always)]
-    fn insert_dirty(&mut self, row: usize, col: usize, slot: u32) {
+    fn insert_dirty(&mut self, row: usize, column: usize, slot: u32) {
         let index = row >> DIRTY_BLOCK_SHIFT;
         let offset = row & (DIRTY_BLOCK_ROWS - 1);
-        let block = match self.dirty.get(col, index) {
+        let block = match self.dirty.get(column, index) {
             NONE => {
-                self.dirty.set(col, index, SINGLE | slot);
+                self.dirty.set(column, index, SINGLE | slot);
                 let single = SingleBlock {
-                    col: col as u32,
+                    column: column as u32,
                     block: index as u32,
                 };
                 let id = allocate(
@@ -1294,11 +1184,14 @@ impl PagedStorage {
     #[inline(never)]
     fn add_block_rows(&mut self, first: u32) -> u32 {
         let cell = self.slots[first as usize];
-        let SingleBlock { col, block: index } = self.free_single_block(cell.block);
-        let mut block = DirtyBlock::new(col, index);
+        let SingleBlock {
+            column,
+            block: index,
+        } = self.free_single_block(cell.block);
+        let mut block = DirtyBlock::new(column, index);
         block.insert(usize::from(cell.offset), first);
         let id = allocate(&mut self.dirty_blocks, &mut self.free_dirty_blocks, block);
-        self.dirty.set(col as usize, index as usize, id);
+        self.dirty.set(column as usize, index as usize, id);
         self.slots[first as usize].block = id;
         id
     }
@@ -1316,7 +1209,8 @@ impl PagedStorage {
     fn release_dirty_block(&mut self, id: u32) {
         if id & SINGLE != 0 {
             let single = self.free_single_block(id);
-            self.dirty.clear(single.col as usize, single.block as usize);
+            self.dirty
+                .clear(single.column as usize, single.block as usize);
             return;
         }
 
@@ -1325,7 +1219,8 @@ impl PagedStorage {
             return;
         }
 
-        self.dirty.clear(block.col as usize, block.block as usize);
+        self.dirty
+            .clear(block.column as usize, block.block as usize);
         *block = DirtyBlock::new(FREE_ENTRY, 0);
         self.free_dirty_blocks.push(id);
     }
@@ -1335,7 +1230,13 @@ impl PagedStorage {
         self.free_slots.push(slot);
     }
 
-    fn write_dirty(&mut self, row: usize, col: usize, source: SourceCell, revision: u64) -> bool {
+    fn write_dirty(
+        &mut self,
+        row: usize,
+        column: usize,
+        source: SourceCell,
+        revision: u64,
+    ) -> bool {
         let SourceCell {
             kind,
             payload,
@@ -1346,7 +1247,7 @@ impl PagedStorage {
             "a written cell needs a revision, not the free mark"
         );
 
-        if let Some(slot) = self.dirty_slot(row, col) {
+        if let Some(slot) = self.dirty_slot(row, column) {
             let cell = self.slots[slot as usize];
 
             let revision_index = if cell.revision == revision {
@@ -1391,7 +1292,7 @@ impl PagedStorage {
         };
 
         self.slots[slot as usize].revision_index = revision_index;
-        self.insert_dirty(row, col, slot);
+        self.insert_dirty(row, column, slot);
         true
     }
 
@@ -1401,39 +1302,39 @@ impl PagedStorage {
     pub(super) fn write(
         &mut self,
         row: usize,
-        col: usize,
+        column: usize,
         source: SourceCell,
         dirty_revision: Option<u64>,
     ) -> bool {
         // A local sheet has no datasource to acknowledge an edit against.
         if let Some(revision) = dirty_revision.filter(|_| !self.local) {
-            return self.write_dirty(row, col, source, revision);
+            return self.write_dirty(row, column, source, revision);
         }
 
-        if let Some(slot) = self.dirty_slot(row, col) {
+        if let Some(slot) = self.dirty_slot(row, column) {
             let cell = &mut self.slots[slot as usize];
             cell.kind = source.kind;
             cell.payload = source.payload;
             cell.style = source.style;
         } else {
-            self.write_clean(row, col, source);
+            self.write_clean(row, column, source);
         }
 
         true
     }
 
     #[inline(never)]
-    pub(super) fn hydrate(&mut self, row: usize, col: usize, source: SourceCell) -> bool {
-        if self.is_dirty(row, col) {
+    pub(super) fn hydrate(&mut self, row: usize, column: usize, source: SourceCell) -> bool {
+        if self.is_dirty(row, column) {
             return false;
         }
 
-        self.write_clean(row, col, source);
+        self.write_clean(row, column, source);
         true
     }
 
-    pub(super) fn mark_clean(&mut self, row: usize, col: usize) -> bool {
-        let Some(slot) = self.dirty_slot(row, col) else {
+    pub(super) fn mark_clean(&mut self, row: usize, column: usize) -> bool {
+        let Some(slot) = self.dirty_slot(row, column) else {
             return false;
         };
 
@@ -1446,7 +1347,7 @@ impl PagedStorage {
         self.free_slot(slot);
         self.write_clean(
             row,
-            col,
+            column,
             SourceCell::new(cell.kind, cell.payload, cell.style),
         );
         true
@@ -1484,10 +1385,10 @@ impl PagedStorage {
         // are released afterwards because the slots name them.
         for slot in owned {
             let cell = self.slots[slot as usize];
-            let (row, col) = self.slot_cell(&cell);
+            let (row, column) = self.slot_cell(&cell);
             self.write_clean(
                 row,
-                col,
+                column,
                 SourceCell::new(cell.kind, cell.payload, cell.style),
             );
         }
@@ -1500,25 +1401,31 @@ impl PagedStorage {
         self.scratch = touched;
     }
 
-    /// Appends the page record of (`col`, `page`) to `next`. The pin
+    /// Appends the page record of (`column`, `page`) to `next`. The pin
     /// replacement removes duplicates.
-    fn collect_pin(&mut self, col: usize, page: usize, next: &mut Vec<u32>) {
-        next.push(self.record_or_insert(col, page));
+    fn collect_pin(&mut self, column: usize, page: usize, next: &mut Vec<u32>) {
+        next.push(self.record_or_insert(column, page));
     }
 
-    pub(super) fn pin_read_window(&mut self, start: usize, end: usize, rows: &[u32], cols: &[u32]) {
+    pub(super) fn pin_read_window(
+        &mut self,
+        start: usize,
+        end: usize,
+        rows: &[u32],
+        columns: &[u32],
+    ) {
         let mut next = std::mem::take(&mut self.scratch);
 
-        for &col in cols {
+        for &column in columns {
             if rows.is_empty() {
                 if start < end {
                     for page in start >> self.page_shift..=(end - 1) >> self.page_shift {
-                        self.collect_pin(col as usize, page, &mut next);
+                        self.collect_pin(column as usize, page, &mut next);
                     }
                 }
             } else {
                 for &row in rows {
-                    self.collect_pin(col as usize, row as usize >> self.page_shift, &mut next);
+                    self.collect_pin(column as usize, row as usize >> self.page_shift, &mut next);
                 }
             }
         }
@@ -1550,9 +1457,9 @@ impl PagedStorage {
                 continue;
             }
 
-            for col in first_col..end_col {
+            for column in first_col..end_col {
                 for page in first_row >> self.page_shift..=(end_row - 1) >> self.page_shift {
-                    self.collect_pin(col, page, &mut next);
+                    self.collect_pin(column, page, &mut next);
                 }
             }
         }
@@ -1625,9 +1532,9 @@ impl PagedStorage {
     }
 
     #[inline(never)]
-    pub(super) fn calculated_at(&self, row: usize, col: usize) -> Option<(u8, u64)> {
+    pub(super) fn calculated_at(&self, row: usize, column: usize) -> Option<(u8, u64)> {
         let (index, offset) = self.calculated_split(row);
-        let block = self.calculated.get(col, index);
+        let block = self.calculated.get(column, index);
         if block == NONE {
             return None;
         }
@@ -1636,10 +1543,10 @@ impl PagedStorage {
         (value != ABSENT_TAG).then(|| decode_cell(value))
     }
 
-    /// The calculated block of (`col`, `index`), allocating it when absent.
+    /// The calculated block of (`column`, `index`), allocating it when absent.
     /// `None` when memory runs out.
-    fn calculated_block_or_insert(&mut self, col: usize, index: usize) -> Option<u32> {
-        let existing = self.calculated.get(col, index);
+    fn calculated_block_or_insert(&mut self, column: usize, index: usize) -> Option<u32> {
+        let existing = self.calculated.get(column, index);
         if existing != NONE {
             return Some(existing);
         }
@@ -1653,7 +1560,7 @@ impl PagedStorage {
 
         values.resize(rows, ABSENT_TAG);
         let block = CalculatedBlock {
-            col: col as u32,
+            column: column as u32,
             block: index as u32,
             cells: 0,
             values,
@@ -1663,7 +1570,7 @@ impl PagedStorage {
             &mut self.free_calculated_blocks,
             block,
         );
-        self.calculated.set(col, index, id);
+        self.calculated.set(column, index, id);
         Some(id)
     }
 
@@ -1671,12 +1578,12 @@ impl PagedStorage {
     pub(super) fn set_calculated(
         &mut self,
         row: usize,
-        col: usize,
+        column: usize,
         kind: u8,
         payload: u64,
     ) -> bool {
         let (index, offset) = self.calculated_split(row);
-        let Some(id) = self.calculated_block_or_insert(col, index) else {
+        let Some(id) = self.calculated_block_or_insert(column, index) else {
             return false;
         };
 
@@ -1697,9 +1604,9 @@ impl PagedStorage {
         r1: usize,
         c1: usize,
     ) -> bool {
-        for col in c0..=c1 {
+        for column in c0..=c1 {
             for index in r0 >> self.calculated_shift..=r1 >> self.calculated_shift {
-                if self.calculated_block_or_insert(col, index).is_none() {
+                if self.calculated_block_or_insert(column, index).is_none() {
                     return false;
                 }
             }
@@ -1709,9 +1616,9 @@ impl PagedStorage {
     }
 
     #[inline(never)]
-    pub(super) fn remove_calculated(&mut self, row: usize, col: usize) {
+    pub(super) fn remove_calculated(&mut self, row: usize, column: usize) {
         let (index, offset) = self.calculated_split(row);
-        let id = self.calculated.get(col, index);
+        let id = self.calculated.get(column, index);
         if id == NONE {
             return;
         }
@@ -1733,8 +1640,8 @@ impl PagedStorage {
     fn free_calculated_block(&mut self, id: u32) {
         let block = &mut self.calculated_blocks[id as usize];
         self.calculated
-            .clear(block.col as usize, block.block as usize);
-        block.col = FREE_ENTRY;
+            .clear(block.column as usize, block.block as usize);
+        block.column = FREE_ENTRY;
         block.values = Vec::new();
         self.free_calculated_blocks.push(id);
     }
@@ -1743,7 +1650,7 @@ impl PagedStorage {
     pub(super) fn compact_calculated(&mut self) {
         for id in 0..self.calculated_blocks.len() as u32 {
             let block = &self.calculated_blocks[id as usize];
-            if block.col != FREE_ENTRY && block.cells == 0 {
+            if block.column != FREE_ENTRY && block.cells == 0 {
                 self.free_calculated_block(id);
             }
         }
@@ -1760,7 +1667,7 @@ impl PagedStorage {
     fn live_calculated(&self) -> impl Iterator<Item = &CalculatedBlock> {
         self.calculated_blocks
             .iter()
-            .filter(|block| block.col != FREE_ENTRY)
+            .filter(|block| block.column != FREE_ENTRY)
     }
 
     /// Visits every physical payload: clean pages, including rows a dirty
@@ -1801,7 +1708,7 @@ impl PagedStorage {
         for block in self
             .calculated_blocks
             .iter_mut()
-            .filter(|block| block.col != FREE_ENTRY)
+            .filter(|block| block.column != FREE_ENTRY)
         {
             for value in &mut block.values {
                 if *value != ABSENT_TAG {
@@ -1819,18 +1726,18 @@ impl PagedStorage {
         }
     }
 
-    /// Clean loaded cells a dirty slot does not shadow, as `(row, col, page, offset)`.
+    /// Clean loaded cells a dirty slot does not shadow, as `(row, column, page, offset)`.
     fn visible_clean_cells(&self) -> impl Iterator<Item = (usize, usize, &CleanPage, usize)> {
         self.live_records()
             .filter(|record| record.clean != NONE)
             .flat_map(move |record| {
                 let clean = &self.clean[record.clean as usize];
-                let col = record.col as usize;
+                let column = record.column as usize;
                 let first_row = (record.page as usize) << self.page_shift;
                 (0..self.chunk_rows).filter_map(move |offset| {
                     let row = first_row + offset;
-                    let visible = bit(&clean.loaded, offset) && !self.is_dirty(row, col);
-                    visible.then_some((row, col, clean, offset))
+                    let visible = bit(&clean.loaded, offset) && !self.is_dirty(row, column);
+                    visible.then_some((row, column, clean, offset))
                 })
             })
     }
@@ -1841,15 +1748,15 @@ impl PagedStorage {
             .filter(|&(_, _, clean, offset)| {
                 clean.kind[offset] != KIND_EMPTY || clean.style[offset] != 0
             })
-            .map(|(row, col, _, _)| (row as u32, col as u32))
+            .map(|(row, column, _, _)| (row as u32, column as u32))
             .collect();
 
         coordinates.extend(
             self.live_slots()
                 .filter(|slot| slot.kind != KIND_EMPTY || slot.style != 0)
                 .map(|slot| {
-                    let (row, col) = self.slot_cell(slot);
-                    (row as u32, col as u32)
+                    let (row, column) = self.slot_cell(slot);
+                    (row as u32, column as u32)
                 }),
         );
         coordinates
@@ -1861,9 +1768,9 @@ impl PagedStorage {
         keys.sort_unstable();
 
         let mut coordinates = Vec::with_capacity(keys.len().saturating_mul(2));
-        for (row, col) in keys {
+        for (row, column) in keys {
             coordinates.push(row as f64);
-            coordinates.push(col as f64);
+            coordinates.push(column as f64);
         }
 
         coordinates
@@ -1917,8 +1824,8 @@ impl PagedStorage {
         let dirty_only = self
             .live_slots()
             .filter(|slot| {
-                let (row, col) = self.slot_cell(slot);
-                !self.clean_loaded(row, col)
+                let (row, column) = self.slot_cell(slot);
+                !self.clean_loaded(row, column)
             })
             .count();
 
@@ -2050,12 +1957,16 @@ mod tests {
         PagedStorage::new(ROWS, 0, 0).unwrap().chunk_bytes() * pages
     }
 
-    fn load(storage: &mut PagedStorage, page: usize, col: usize, payload: u64) {
-        assert!(storage.hydrate(page * ROWS, col, SourceCell::new(KIND_NUMBER, payload, 0)));
+    fn load(storage: &mut PagedStorage, page: usize, column: usize, payload: u64) {
+        assert!(storage.hydrate(
+            page * ROWS,
+            column,
+            SourceCell::new(KIND_NUMBER, payload, 0)
+        ));
     }
 
-    fn is_resident(storage: &PagedStorage, page: usize, col: usize) -> bool {
-        storage.clean_loaded(page * ROWS, col)
+    fn is_resident(storage: &PagedStorage, page: usize, column: usize) -> bool {
+        storage.clean_loaded(page * ROWS, column)
     }
 
     #[test]
@@ -2316,17 +2227,17 @@ mod tests {
             self.columns
                 .iter_mut()
                 .enumerate()
-                .flat_map(|(col, pages)| {
+                .flat_map(|(column, pages)| {
                     pages
                         .iter_mut()
                         .enumerate()
-                        .map(move |(page, state)| (col, page, state))
+                        .map(move |(page, state)| (column, page, state))
                 })
         }
 
-        fn load(&mut self, page: usize, col: usize) {
-            if self.columns[col][page].resident {
-                self.read(page, col);
+        fn load(&mut self, page: usize, column: usize) {
+            if self.columns[column][page].resident {
+                self.read(page, column);
                 return;
             }
 
@@ -2342,42 +2253,42 @@ mod tests {
                 let oldest = self
                     .pages()
                     .filter(|(_, _, page)| page.is_evictable())
-                    .min_by_key(|&(col, page, ref state)| (state.access, col, page))
-                    .map(|(col, page, _)| (col, page));
-                let Some((col, page)) = oldest else {
+                    .min_by_key(|&(column, page, ref state)| (state.access, column, page))
+                    .map(|(column, page, _)| (column, page));
+                let Some((column, page)) = oldest else {
                     break;
                 };
-                self.columns[col][page].resident = false;
+                self.columns[column][page].resident = false;
             }
 
             let access = self.access();
-            let loaded = &mut self.columns[col][page];
+            let loaded = &mut self.columns[column][page];
             loaded.resident = true;
             loaded.access = access;
         }
 
-        fn read(&mut self, page: usize, col: usize) {
+        fn read(&mut self, page: usize, column: usize) {
             let access = self.access();
-            let read = &mut self.columns[col][page];
+            let read = &mut self.columns[column][page];
             if read.resident {
                 read.access = access;
             }
         }
 
         /// Read pins replace the previous ones and share one access.
-        fn pin_read_window(&mut self, col: usize, pages: std::ops::Range<usize>) {
+        fn pin_read_window(&mut self, column: usize, pages: std::ops::Range<usize>) {
             let access = self.access();
             for (pinned_col, page, state) in self.pages() {
-                state.read_pinned = pinned_col == col && pages.contains(&page);
+                state.read_pinned = pinned_col == column && pages.contains(&page);
                 if state.read_pinned && state.resident {
                     state.access = access;
                 }
             }
         }
 
-        fn pin_viewport(&mut self, col: usize, pages: std::ops::Range<usize>) {
+        fn pin_viewport(&mut self, column: usize, pages: std::ops::Range<usize>) {
             for (pinned_col, page, state) in self.pages() {
-                state.viewport_pinned = pinned_col == col && pages.contains(&page);
+                state.viewport_pinned = pinned_col == column && pages.contains(&page);
             }
         }
     }
@@ -2411,37 +2322,37 @@ mod tests {
             };
 
             for step in 0..STEPS {
-                let col = next_random(&mut seed, COLS);
+                let column = next_random(&mut seed, COLS);
                 let page = next_random(&mut seed, PAGES);
                 let pages = page..(page + next_random(&mut seed, 3)).min(PAGES);
                 match next_random(&mut seed, 10) {
                     0..=3 => {
-                        load(&mut storage, page, col, step as u64);
-                        model.load(page, col);
+                        load(&mut storage, page, column, step as u64);
+                        model.load(page, column);
                     }
                     4..=6 => {
-                        storage.read(page * ROWS + next_random(&mut seed, ROWS), col);
-                        model.read(page, col);
+                        storage.read(page * ROWS + next_random(&mut seed, ROWS), column);
+                        model.read(page, column);
                     }
                     7 => {
                         let rows = pages.start * ROWS..pages.end * ROWS;
-                        storage.pin_read_window(rows.start, rows.end, &[], &[col as u32]);
-                        model.pin_read_window(col, pages);
+                        storage.pin_read_window(rows.start, rows.end, &[], &[column as u32]);
+                        model.pin_read_window(column, pages);
                     }
                     8 => {
                         let [first, end] =
                             [pages.start, pages.end].map(|page| (page * ROWS) as u32);
-                        storage.pin_viewport_bands(&[first, end, col as u32, col as u32 + 1]);
-                        model.pin_viewport(col, pages);
+                        storage.pin_viewport_bands(&[first, end, column as u32, column as u32 + 1]);
+                        model.pin_viewport(column, pages);
                     }
                     _ => storage = transferred(&storage),
                 }
 
-                for (col, page, state) in model.pages() {
+                for (column, page, state) in model.pages() {
                     assert_eq!(
-                        is_resident(&storage, page, col),
+                        is_resident(&storage, page, column),
                         state.resident,
-                        "sheet {sheet}, step {step}, page {page}, col {col}"
+                        "sheet {sheet}, step {step}, page {page}, col {column}"
                     );
                 }
             }
@@ -2452,27 +2363,27 @@ mod tests {
     /// single-cell writes.
     fn write_one_cell(
         storage: &mut PagedStorage,
-        col: usize,
+        column: usize,
         (row, kind, payload, style): (usize, u8, u64, u32),
         dirty: DirtyRowWrite,
     ) {
         if dirty == DirtyRowWrite::Update {
-            storage.remove_calculated(row, col);
+            storage.remove_calculated(row, column);
             assert!(
-                storage.write(row, col, SourceCell::new(kind, payload, style), None),
+                storage.write(row, column, SourceCell::new(kind, payload, style), None),
                 "an unrevisioned write is accepted"
             );
-        } else if storage.hydrate(row, col, SourceCell::new(kind, payload, style)) {
-            storage.remove_calculated(row, col);
+        } else if storage.hydrate(row, column, SourceCell::new(kind, payload, style)) {
+            storage.remove_calculated(row, column);
         }
     }
 
     fn assert_same_cells(actual: &PagedStorage, expected: &PagedStorage, rows: usize) {
-        for (row, col) in (0..2).flat_map(|col| (0..rows).map(move |row| (row, col))) {
-            assert_eq!(actual.read(row, col), expected.read(row, col));
+        for (row, column) in (0..2).flat_map(|column| (0..rows).map(move |row| (row, column))) {
+            assert_eq!(actual.read(row, column), expected.read(row, column));
             assert_eq!(
-                actual.calculated_at(row, col),
-                expected.calculated_at(row, col)
+                actual.calculated_at(row, column),
+                expected.calculated_at(row, column)
             );
         }
         assert_eq!(actual.dirty_coordinates(), expected.dirty_coordinates());
@@ -2492,18 +2403,18 @@ mod tests {
             let mut cells = PagedStorage::new(ROWS, budget, 64).unwrap();
             let mut columns = PagedStorage::new(ROWS, budget, 64).unwrap();
             for _ in 0..random(12) {
-                let (row, col) = (random(PAGES * ROWS), random(2));
+                let (row, column) = (random(PAGES * ROWS), random(2));
                 let payload = random(100) as u64;
                 let calculated_row = random(PAGES * ROWS);
                 for storage in [&mut cells, &mut columns] {
                     let number = SourceCell::new(KIND_NUMBER, payload, 1);
-                    assert!(storage.write(row, col, number, Some(7)));
-                    assert!(storage.set_calculated(calculated_row, col, KIND_NUMBER, 3));
+                    assert!(storage.write(row, column, number, Some(7)));
+                    assert!(storage.set_calculated(calculated_row, column, KIND_NUMBER, 3));
                 }
             }
 
             for load in 0..8 {
-                let col = random(2);
+                let column = random(2);
                 let start = random(PAGES * ROWS);
                 let length = 1 + random(3 * ROWS);
                 let dirty = if random(2) == 0 {
@@ -2519,17 +2430,17 @@ mod tests {
                 let value = |row: usize| (row, KIND_NUMBER, (load * 1000 + row) as u64, 2);
 
                 for &row in &rows {
-                    write_one_cell(&mut cells, col, value(row), dirty);
+                    write_one_cell(&mut cells, column, value(row), dirty);
                 }
-                columns.write_column(col, rows.len(), &|index| value(rows[index]), dirty);
+                columns.write_column(column, rows.len(), &|index| value(rows[index]), dirty);
 
-                for (col, page) in
-                    (0..2).flat_map(|col| (0..PAGES + 4).map(move |page| (col, page)))
+                for (column, page) in
+                    (0..2).flat_map(|column| (0..PAGES + 4).map(move |page| (column, page)))
                 {
                     assert_eq!(
-                        is_resident(&columns, page, col),
-                        is_resident(&cells, page, col),
-                        "sheet {sheet}, load {load}, page {page}, col {col}"
+                        is_resident(&columns, page, column),
+                        is_resident(&cells, page, column),
+                        "sheet {sheet}, load {load}, page {page}, col {column}"
                     );
                 }
             }

@@ -50,6 +50,11 @@ export interface ModelColumn {
 export interface ModelTable {
   readonly name: string;
   readonly columns: readonly ModelColumn[];
+  /**
+   * The position of the date column when the table is marked as a date
+   * table; its values are unique dates.
+   */
+  readonly dateColumn?: number;
 }
 
 /** A one-to-many relationship, by table and column positions. */
@@ -62,6 +67,12 @@ export interface ModelRelationship {
   /** One side: its key column has no blanks and no repeated values. */
   readonly toTable: number;
   readonly toColumn: number;
+  /**
+   * Whether filters follow it. Excel keeps an inactive relationship in its
+   * tables' definitions and leaves it out of the measure groups, so a
+   * measure reaches it only through `USERELATIONSHIP`.
+   */
+  readonly active: boolean;
 }
 
 /** A DAX measure. */
@@ -121,6 +132,23 @@ const TYPE_STORAGE: Readonly<Record<ModelColumnType, TypeStorage>> = {
   decimalNumber: { dbType: 5, dictionary: XM_TYPE_REAL, dataType: "Double" },
   date: { dbType: 7, dictionary: XM_TYPE_REAL, dataType: "Date" },
   boolean: { dbType: 11, dictionary: XM_TYPE_LONG, dataType: "Boolean" },
+};
+
+/**
+ * Column names, without case, that Analysis Services reserves for member
+ * properties. Excel 16.0.20625 names the attribute relationship of such a
+ * column with a trailing `_`; under the bare name, refreshing the model fails
+ * with "'ID' is one of the reserved words".
+ */
+const RESERVED_PROPERTY_NAMES: Readonly<Record<string, true>> = {
+  id: true,
+  key: true,
+  name: true,
+  unique_name: true,
+  member_caption: true,
+  member_name: true,
+  member_unique_name: true,
+  member_value: true,
 };
 
 /** Creation and processing time written into every object: fixed, so an export is reproducible. */
@@ -309,7 +337,13 @@ interface ModelContext {
   readonly encoded: readonly (readonly EncodedColumn[])[];
 }
 
+/**
+ * A column's role: the one-side key of a relationship, or a date table's
+ * date column, is a key, unique and without blanks; a many-side key is a
+ * foreign key.
+ */
 function column_roles(model: Model, table: number, column: number): ColumnRole {
+  if (model.tables[table]?.dateColumn === column) return "key";
   for (const relationship of model.relationships) {
     if (relationship.toTable === table && relationship.toColumn === column) return "key";
   }
@@ -403,10 +437,14 @@ function dimension_group(context: ModelContext, table_index: number): ModelBacku
   });
   data_files.push({ path: `${folder}\\${name}.0.tbl.xml`, content: ENCODER.encode(store) });
 
+  // A date table is a time dimension whose date column is a date attribute
+  // that names each row once.
+  const date_column = table?.dateColumn;
   const attributes = columns.map((column, index) =>
     fill_template(template.DIMENSION_ATTRIBUTE, {
       COLUMN: escape_xml(column.column.name),
       SHORT_ID: short_column_id(index),
+      ATTRIBUTE_TYPE: index === date_column ? "Date" : "Regular",
       DATA_TYPE: column.storage.dataType,
       NULL_PROCESSING: column.role === "key" ? "Error" : "Preserve",
     }),
@@ -414,8 +452,13 @@ function dimension_group(context: ModelContext, table_index: number): ModelBacku
   const attribute_relationships = columns.map((column) =>
     fill_template(template.DIMENSION_ATTRIBUTE_RELATIONSHIP, {
       COLUMN: escape_xml(column.column.name),
-      // Excel names the relationship to a column called Name `Name_`.
-      RELATIONSHIP_NAME: escape_xml(column.column.name === "Name" ? "Name_" : column.column.name),
+      // Excel adds `_` to the name of a relationship to a column whose name is
+      // a reserved member property, such as `ID_`.
+      RELATIONSHIP_NAME: escape_xml(
+        RESERVED_PROPERTY_NAMES[column.column.name.toLowerCase()] === true
+          ? `${column.column.name}_`
+          : column.column.name,
+      ),
       CARDINALITY: column.role === "key" ? "One" : "Many",
     }),
   );
@@ -429,6 +472,7 @@ function dimension_group(context: ModelContext, table_index: number): ModelBacku
   const definition = fill_template(template.DIMENSION, {
     DATABASE_ID: model.databaseId,
     TABLE: escape_xml(name),
+    DIMENSION_TYPE: date_column === undefined ? "Regular" : "Time",
     TIME: MODEL_TIME,
     OBJECT_ID: object_id,
     ORDINAL: table_index,
@@ -474,9 +518,9 @@ function relationship_fields(
 }
 
 /**
- * The relationships a table's rows reach, many side to one side, in the
- * order a breadth-first walk meets them: its own, then those of the tables
- * they reach. Each related table is reached once.
+ * The active relationships a table's rows reach, many side to one side, in
+ * the order a breadth-first walk meets them: its own, then those of the
+ * tables they reach. Each related table is reached once.
  */
 function reachable_relationships(model: Model, table_index: number): ModelRelationship[] {
   const reached: ModelRelationship[] = [];
@@ -485,7 +529,8 @@ function reachable_relationships(model: Model, table_index: number): ModelRelati
     const next: number[] = [];
     for (const table of queue) {
       for (const relationship of model.relationships) {
-        if (relationship.fromTable !== table || seen.has(relationship.toTable)) continue;
+        if (!relationship.active || relationship.fromTable !== table) continue;
+        if (seen.has(relationship.toTable)) continue;
         seen.add(relationship.toTable);
         reached.push(relationship);
         next.push(relationship.toTable);

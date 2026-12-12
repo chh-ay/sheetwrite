@@ -16,6 +16,7 @@ use super::super::Shapes;
 use super::super::{EvalAt, EvalPass};
 
 family_functions! {
+    #[expect(clippy::upper_case_acronyms, reason = "variants spell the Excel names")]
     MDETERM,
     MINVERSE,
     MMULT,
@@ -64,7 +65,7 @@ impl Context<'_, '_> {
                 .eval_ast(ast, self.sheet, self.pass, self.depth + 1);
             return Ok(NumberMatrix {
                 rows: 1,
-                cols: 1,
+                columns: 1,
                 numbers: vec![matrix_number(&value)?],
             });
         }
@@ -78,7 +79,7 @@ impl Context<'_, '_> {
         }
         Ok(NumberMatrix {
             rows: matrix.rows,
-            cols: matrix.cols,
+            columns: matrix.columns,
             numbers,
         })
     }
@@ -87,7 +88,7 @@ impl Context<'_, '_> {
 /// A matrix of numbers, row by row.
 struct NumberMatrix {
     rows: usize,
-    cols: usize,
+    columns: usize,
     numbers: Vec<f64>,
 }
 
@@ -120,7 +121,7 @@ pub(crate) fn evaluate_ast(
     context
         .numbers(argument)
         .and_then(|matrix| {
-            let dimension = square_dimension(matrix.rows, matrix.cols)?;
+            let dimension = square_dimension(matrix.rows, matrix.columns)?;
             determinant(dimension, matrix.numbers)
         })
         .map_or_else(Value::Error, Value::number)
@@ -133,34 +134,36 @@ pub(crate) fn shape(
     sheet: usize,
     pass: &mut EvalPass<'_>,
 ) -> FormulaResult<ArrayShape> {
-    let (rows, cols) = match (function, arguments) {
+    let (rows, columns) = match (function, arguments) {
         (Function::MUNIT, [dimension_ast]) => {
             let dimension = literal_dimension(dimension_ast).ok_or(FormulaError::Value)??;
             (dimension, dimension)
         }
         (Function::MINVERSE, [argument]) => {
-            let ArrayShape { rows, cols, .. } = store.matrix_shape(argument, sheet, pass)?;
-            let dimension = square_dimension(rows, cols)?;
+            let ArrayShape { rows, columns, .. } = store.matrix_shape(argument, sheet, pass)?;
+            let dimension = square_dimension(rows, columns)?;
             (dimension, dimension)
         }
         (Function::MMULT, [left, right]) => {
             let ArrayShape {
-                rows, cols: inner, ..
+                rows,
+                columns: inner,
+                ..
             } = store.matrix_shape(left, sheet, pass)?;
             let ArrayShape {
                 rows: right_rows,
-                cols,
+                columns,
                 ..
             } = store.matrix_shape(right, sheet, pass)?;
             if inner != right_rows {
                 return Err(FormulaError::Value);
             }
-            check_work(rows, inner, cols)?;
-            (rows, cols)
+            check_work(rows, inner, columns)?;
+            (rows, columns)
         }
         _ => return Err(FormulaError::Value),
     };
-    ArrayShape::of(rows, cols)
+    ArrayShape::of(rows, columns)
 }
 
 /// An MUNIT size that is known only after evaluation is charged once it is
@@ -194,7 +197,7 @@ pub(crate) fn evaluate_matrix(
         pass,
         depth,
     };
-    let (rows, cols, numbers) = match (function, arguments) {
+    let (rows, columns, numbers) = match (function, arguments) {
         (Function::MUNIT, [dimension_ast]) => {
             let dimension = dimension_from_number(context.number(dimension_ast)?)?;
             EvalMatrix::validate_shape(dimension, dimension, 1, 0)?;
@@ -207,44 +210,45 @@ pub(crate) fn evaluate_matrix(
         (Function::MINVERSE, [argument]) => {
             let NumberMatrix {
                 rows,
-                cols,
+                columns,
                 numbers,
             } = context.numbers(argument)?;
-            let dimension = square_dimension(rows, cols)?;
+            let dimension = square_dimension(rows, columns)?;
             (dimension, dimension, inverse(dimension, numbers)?)
         }
         (Function::MMULT, [left_ast, right_ast]) => {
             let NumberMatrix {
                 rows,
-                cols: inner,
+                columns: inner,
                 numbers: left,
             } = context.numbers(left_ast)?;
             let NumberMatrix {
                 rows: right_rows,
-                cols,
+                columns,
                 numbers: right,
             } = context.numbers(right_ast)?;
             if inner != right_rows {
                 return Err(FormulaError::Value);
             }
-            check_work(rows, inner, cols)?;
-            EvalMatrix::validate_shape(rows, cols, 1, 0)?;
-            let mut product = zeros(rows * cols)?;
+            check_work(rows, inner, columns)?;
+            EvalMatrix::validate_shape(rows, columns, 1, 0)?;
+            let mut product = zeros(rows * columns)?;
             // Start at -0.0, as an iterator sum does, so a product whose terms are all zero
             // keeps the sign a dot product would give.
             product.fill(-0.0);
             // Read each right-hand row once. Each cell still adds its terms in order of the
             // inner index.
-            for (left_row, product_row) in
-                left.chunks_exact(inner).zip(product.chunks_exact_mut(cols))
+            for (left_row, product_row) in left
+                .chunks_exact(inner)
+                .zip(product.chunks_exact_mut(columns))
             {
-                for (&factor, right_row) in left_row.iter().zip(right.chunks_exact(cols)) {
+                for (&factor, right_row) in left_row.iter().zip(right.chunks_exact(columns)) {
                     for (result, &number) in product_row.iter_mut().zip(right_row) {
                         *result += factor * number;
                     }
                 }
             }
-            (rows, cols, product)
+            (rows, columns, product)
         }
         _ => return Err(FormulaError::Value),
     };
@@ -253,7 +257,7 @@ pub(crate) fn evaluate_matrix(
     for number in numbers {
         values.push(Value::number(number));
     }
-    Ok(EvalMatrix::new(rows, cols, values))
+    Ok(EvalMatrix::new(rows, columns, values))
 }
 
 fn literal_dimension(ast: &Ast) -> Option<Result<usize, FormulaError>> {
@@ -338,8 +342,8 @@ fn dimension_from_number(number: f64) -> Result<usize, FormulaError> {
     Ok(dimension as usize)
 }
 
-fn square_dimension(rows: usize, cols: usize) -> Result<usize, FormulaError> {
-    if rows != cols {
+fn square_dimension(rows: usize, columns: usize) -> Result<usize, FormulaError> {
+    if rows != columns {
         return Err(FormulaError::Value);
     }
     check_work(rows, rows, rows)?;
@@ -348,9 +352,9 @@ fn square_dimension(rows: usize, cols: usize) -> Result<usize, FormulaError> {
 
 /// Products and eliminations take rows * inner * columns steps. They use
 /// the recalculation work limit of the built-in arrays.
-fn check_work(rows: usize, inner: usize, cols: usize) -> Result<(), FormulaError> {
+fn check_work(rows: usize, inner: usize, columns: usize) -> Result<(), FormulaError> {
     rows.checked_mul(inner)
-        .and_then(|work| work.checked_mul(cols))
+        .and_then(|work| work.checked_mul(columns))
         .filter(|work| *work <= SPILL_MAX_RECOMPUTE_CELLS)
         .map(|_| ())
         .ok_or(FormulaError::Num)
@@ -363,42 +367,42 @@ fn zeros(length: usize) -> Result<Vec<f64>, FormulaError> {
     Ok(numbers)
 }
 
-/// The row at or below `col` with the largest absolute value in `col`.
-fn pivot_row(matrix: &[f64], dimension: usize, col: usize) -> usize {
-    (col..dimension)
+/// The row at or below `column` with the largest absolute value in `column`.
+fn pivot_row(matrix: &[f64], dimension: usize, column: usize) -> usize {
+    (column..dimension)
         .max_by(|&first, &second| {
-            matrix[first * dimension + col]
+            matrix[first * dimension + column]
                 .abs()
-                .total_cmp(&matrix[second * dimension + col].abs())
+                .total_cmp(&matrix[second * dimension + column].abs())
         })
-        .unwrap_or(col)
+        .unwrap_or(column)
 }
 
 fn swap_rows(matrix: &mut [f64], dimension: usize, first: usize, second: usize) {
-    for col in 0..dimension {
-        matrix.swap(first * dimension + col, second * dimension + col);
+    for column in 0..dimension {
+        matrix.swap(first * dimension + column, second * dimension + column);
     }
 }
 
 /// Gaussian elimination with partial pivoting.
 fn determinant(dimension: usize, mut matrix: Vec<f64>) -> Result<f64, FormulaError> {
     let mut result = 1.0;
-    for col in 0..dimension {
-        let pivot_index = pivot_row(&matrix, dimension, col);
-        let pivot = matrix[pivot_index * dimension + col];
+    for column in 0..dimension {
+        let pivot_index = pivot_row(&matrix, dimension, column);
+        let pivot = matrix[pivot_index * dimension + column];
         if pivot == 0.0 {
             return Ok(0.0);
         }
-        if pivot_index != col {
-            swap_rows(&mut matrix, dimension, pivot_index, col);
+        if pivot_index != column {
+            swap_rows(&mut matrix, dimension, pivot_index, column);
             result = -result;
         }
         result *= pivot;
-        let (pivot_rows, remaining_rows) = matrix.split_at_mut((col + 1) * dimension);
-        let pivot_row = &pivot_rows[col * dimension..];
+        let (pivot_rows, remaining_rows) = matrix.split_at_mut((column + 1) * dimension);
+        let pivot_row = &pivot_rows[column * dimension..];
         for row in remaining_rows.chunks_exact_mut(dimension) {
-            let factor = row[col] / pivot;
-            for (number, &pivot_number) in row[col..].iter_mut().zip(&pivot_row[col..]) {
+            let factor = row[column] / pivot;
+            for (number, &pivot_number) in row[column..].iter_mut().zip(&pivot_row[column..]) {
                 *number -= factor * pivot_number;
             }
         }
@@ -416,19 +420,19 @@ fn inverse(dimension: usize, mut matrix: Vec<f64>) -> Result<Vec<f64>, FormulaEr
     for index in 0..dimension {
         result[index * dimension + index] = 1.0;
     }
-    for col in 0..dimension {
-        let pivot_index = pivot_row(&matrix, dimension, col);
-        if pivot_index != col {
-            swap_rows(&mut matrix, dimension, pivot_index, col);
-            swap_rows(&mut result, dimension, pivot_index, col);
+    for column in 0..dimension {
+        let pivot_index = pivot_row(&matrix, dimension, column);
+        if pivot_index != column {
+            swap_rows(&mut matrix, dimension, pivot_index, column);
+            swap_rows(&mut result, dimension, pivot_index, column);
         }
-        let pivot = matrix[col * dimension + col];
+        let pivot = matrix[column * dimension + column];
         if pivot == 0.0 {
             return Err(FormulaError::Num);
         }
-        let (matrix_before, matrix_pivot_and_after) = matrix.split_at_mut(col * dimension);
+        let (matrix_before, matrix_pivot_and_after) = matrix.split_at_mut(column * dimension);
         let (matrix_pivot, matrix_after) = matrix_pivot_and_after.split_at_mut(dimension);
-        let (result_before, result_pivot_and_after) = result.split_at_mut(col * dimension);
+        let (result_before, result_pivot_and_after) = result.split_at_mut(column * dimension);
         let (result_pivot, result_after) = result_pivot_and_after.split_at_mut(dimension);
         for (number, inverse_number) in matrix_pivot.iter_mut().zip(result_pivot.iter_mut()) {
             *number /= pivot;
@@ -444,7 +448,7 @@ fn inverse(dimension: usize, mut matrix: Vec<f64>) -> Result<Vec<f64>, FormulaEr
                     .chain(result_after.chunks_exact_mut(dimension)),
             )
         {
-            let factor = row[col];
+            let factor = row[column];
             for ((number, &pivot_number), (inverse_number, &inverse_pivot_number)) in row
                 .iter_mut()
                 .zip(matrix_pivot.iter())

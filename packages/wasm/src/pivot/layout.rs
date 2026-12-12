@@ -482,12 +482,20 @@ impl AxisWalk<'_> {
 }
 
 impl Axis {
-    /// Every group with rows in sibling order, by key in each level's
-    /// direction or by value (`order`), and the span of each group's
-    /// children. Excel lists the "(blank)" item last in either direction.
+    /// Every group with rows and not left out (`order.left_out`) in sibling
+    /// order, by key in each level's direction or by value (`order`), and
+    /// the span of each group's children. Excel lists the "(blank)" item
+    /// last in either direction.
     fn sorted_children(&self, order: &AxisOrder<'_>) -> (Vec<u32>, ChildSpans) {
         let mut children: Vec<u32> = (1..u32_from_usize(self.groups.len()))
             .filter(|&group| self.groups[usize_from_u32(group)].rows > 0)
+            .filter(|&group| {
+                !order
+                    .left_out
+                    .get(usize_from_u32(group))
+                    .copied()
+                    .unwrap_or(false)
+            })
             .collect();
         let is_blank = |label: &Value| match label {
             Value::Blank => true,
@@ -524,7 +532,7 @@ impl Axis {
 /// The output shape of a pivot and what each data row and value column shows.
 pub(crate) struct PivotLayout {
     pub(crate) rows: usize,
-    pub(crate) cols: usize,
+    pub(crate) columns: usize,
     /// Rows above the first data row: the report filter rows, then the
     /// column header rows.
     pub(crate) header_rows: usize,
@@ -562,7 +570,7 @@ pub(crate) struct PivotLayout {
     /// The report filters, as indices into the definition's filters.
     pub(super) pages: Vec<usize>,
     /// Each output slot's cells as its Show Values As calculation shows
-    /// them, `shown_rows[row group] * shown_width + shown_cols[col group]`;
+    /// them, `shown_rows[row group] * shown_width + shown_cols[column group]`;
     /// empty for a slot that shows its aggregates as they are.
     shown: Vec<Vec<Value>>,
     shown_rows: Vec<u32>,
@@ -591,15 +599,16 @@ impl PivotLayout {
     /// Pushes the output offsets of the `values` value cells of `groups`
     /// that the layout shows: the axis without Σ Values is looked up once.
     fn push_pair_offsets(&self, groups: (u32, u32), values: usize, offsets: &mut Vec<usize>) {
-        let at =
-            |row: usize, col: usize| (self.header_rows + row) * self.cols + self.label_cols + col;
+        let at = |row: usize, column: usize| {
+            (self.header_rows + row) * self.columns + self.label_cols + column
+        };
         if self.values_on_rows {
-            let Some(col) = shown(&self.col_positions, groups.1, self.col_slots, 0) else {
+            let Some(column) = shown(&self.col_positions, groups.1, self.col_slots, 0) else {
                 return;
             };
             for slot in 0..values.min(self.row_slots) {
                 if let Some(row) = shown(&self.row_positions, groups.0, self.row_slots, slot) {
-                    offsets.push(at(row, col));
+                    offsets.push(at(row, column));
                 }
             }
         } else {
@@ -607,8 +616,8 @@ impl PivotLayout {
                 return;
             };
             for slot in 0..values.min(self.col_slots) {
-                if let Some(col) = shown(&self.col_positions, groups.1, self.col_slots, slot) {
-                    offsets.push(at(row, col));
+                if let Some(column) = shown(&self.col_positions, groups.1, self.col_slots, slot) {
+                    offsets.push(at(row, column));
                 }
             }
         }
@@ -629,8 +638,8 @@ impl PivotLayout {
             (0, slot)
         };
         let row = shown(&self.row_positions, row_group, self.row_slots, row_slot)?;
-        let col = shown(&self.col_positions, col_group, self.col_slots, col_slot)?;
-        Some((self.header_rows + row) * self.cols + self.label_cols + col)
+        let column = shown(&self.col_positions, col_group, self.col_slots, col_slot)?;
+        Some((self.header_rows + row) * self.columns + self.label_cols + column)
     }
 
     /// Value field `slot` of `groups` as its Show Values As calculation
@@ -638,8 +647,8 @@ impl PivotLayout {
     fn shown_cell(&self, slot: usize, groups: (u32, u32)) -> Option<Value> {
         let cells = self.shown.get(slot).filter(|cells| !cells.is_empty())?;
         let row = *self.shown_rows.get(usize_from_u32(groups.0))?;
-        let col = *self.shown_cols.get(usize_from_u32(groups.1))?;
-        let index = usize_from_u32(row) * self.shown_width + usize_from_u32(col);
+        let column = *self.shown_cols.get(usize_from_u32(groups.1))?;
+        let index = usize_from_u32(row) * self.shown_width + usize_from_u32(column);
         Some(cells.get(index).cloned().unwrap_or(Value::Blank))
     }
 
@@ -739,13 +748,13 @@ fn output_size(
     body_cols: usize,
 ) -> Result<OutputSize, FormulaError> {
     let rows = page_rows + body_rows;
-    let cols = if page_rows == 0 {
+    let columns = if page_rows == 0 {
         body_cols
     } else {
         body_cols.max(PAGE_COLS)
     };
-    match rows.checked_mul(cols) {
-        Some(cells) if cells <= MAX_PIVOT_OUTPUT_CELLS => Ok((rows, cols)),
+    match rows.checked_mul(columns) {
+        Some(cells) if cells <= MAX_PIVOT_OUTPUT_CELLS => Ok((rows, columns)),
         Some(_) | None => Err(FormulaError::Num),
     }
 }
@@ -778,7 +787,7 @@ fn label_columns(levels: &[Level], options: &OutputOptions) -> LabelColumns {
 /// report box.
 struct OutputShape {
     rows: usize,
-    cols: usize,
+    columns: usize,
     header_rows: usize,
     page_rows: usize,
     placeholder: bool,
@@ -808,10 +817,10 @@ fn output_shape(
             page_rows + body_header_rows,
         )
     };
-    let (rows, cols) = output_size(page_rows, body_rows, body_cols)?;
+    let (rows, columns) = output_size(page_rows, body_rows, body_cols)?;
     Ok(OutputShape {
         rows,
-        cols,
+        columns,
         header_rows,
         page_rows,
         placeholder,
@@ -833,6 +842,18 @@ impl PivotCache {
     /// The output shape and order. Fails with `#NUM!` past
     /// [`MAX_PIVOT_OUTPUT_CELLS`].
     pub(crate) fn layout(&self) -> Result<PivotLayout, FormulaError> {
+        self.layout_leaving_out(&[], &[])
+    }
+
+    /// [`Self::layout`] without the groups flagged in `rows` and `columns`,
+    /// indexed by group id: a model pivot's items whose every measure is
+    /// BLANK, which Excel's pivot table does not list. Empty flags leave out
+    /// nothing. The flags are not kept, so a pivot costs no memory for them.
+    pub(crate) fn layout_leaving_out(
+        &self,
+        rows: &[bool],
+        columns: &[bool],
+    ) -> Result<PivotLayout, FormulaError> {
         let definition = &self.definition;
         let options = &definition.options;
         let Ok(values) = u16::try_from(self.outputs.len()) else {
@@ -846,8 +867,8 @@ impl PivotCache {
         let row_levels = axis_levels(definition.rows.len(), row_values, options.values_position);
         let (row_sort, col_sort) = (self.value_order(true), self.value_order(false));
         let orders = [
-            self.axis_order(true, &row_sort),
-            self.axis_order(false, &col_sort),
+            self.axis_order(true, &row_sort, rows),
+            self.axis_order(false, &col_sort, columns),
         ];
         let row_lines = self.walk_axis(true, &row_levels, row_values, &orders[0]);
 
@@ -887,7 +908,7 @@ impl PivotCache {
         let col_positions = line_positions(&col_lines, self.col_axis.groups.len(), col_slots);
         Ok(PivotLayout {
             rows: shape.rows,
-            cols: shape.cols,
+            columns: shape.columns,
             header_rows: shape.header_rows,
             page_rows: shape.page_rows,
             label_cols,
@@ -913,9 +934,33 @@ impl PivotCache {
         })
     }
 
+    /// The number of groups on the row axis (`on_rows`) or the column axis,
+    /// the grand total included: group ids are below it.
+    pub(crate) const fn axis_groups(&self, on_rows: bool) -> usize {
+        self.axis(on_rows).groups.len()
+    }
+
+    /// The number of fields on the row axis (`on_rows`) or the column axis:
+    /// a leaf group is this deep.
+    pub(crate) const fn axis_width(&self, on_rows: bool) -> usize {
+        self.axis(on_rows).width
+    }
+
+    /// The parent of a group on the row axis (`on_rows`) or the column axis;
+    /// the grand total is its own parent.
+    pub(crate) fn group_parent(&self, on_rows: bool, group: u32) -> u32 {
+        self.axis(on_rows).groups[usize_from_u32(group)].parent
+    }
+
     /// The item order of the row axis (`on_rows`) or the column axis, with
-    /// `sort`, its levels sorted by value.
-    fn axis_order<'a>(&'a self, on_rows: bool, sort: &'a ValueOrder) -> AxisOrder<'a> {
+    /// `sort`, its levels sorted by value, leaving out the groups flagged in
+    /// `left_out`.
+    fn axis_order<'a>(
+        &'a self,
+        on_rows: bool,
+        sort: &'a ValueOrder,
+        left_out: &'a [bool],
+    ) -> AxisOrder<'a> {
         let definition = &self.definition;
         AxisOrder {
             descending: if on_rows {
@@ -930,6 +975,7 @@ impl PivotCache {
             },
             manual: &definition.options.item_orders,
             sort,
+            left_out,
         }
     }
 
@@ -1015,26 +1061,26 @@ impl PivotCache {
         #[cfg(test)]
         self.output_reads.set(self.output_reads.get() + 1);
 
-        let (row, col) = (offset / layout.cols, offset % layout.cols);
+        let (row, column) = (offset.div_euclid(layout.columns), offset % layout.columns);
         if row < layout.page_rows {
-            self.page_cell(layout, row, col)
+            self.page_cell(layout, row, column)
         } else if layout.placeholder {
             Value::Blank
         } else if row < layout.header_rows {
-            self.header_cell(layout, row - layout.page_rows, col)
+            self.header_cell(layout, row - layout.page_rows, column)
         } else {
-            self.body_cell(layout, row - layout.header_rows, col)
+            self.body_cell(layout, row - layout.header_rows, column)
         }
     }
 
     /// A report filter row: the field's caption, then "(All)", its one kept
     /// item, or "(Multiple Items)". The row after the last is blank.
-    fn page_cell(&self, layout: &PivotLayout, row: usize, col: usize) -> Value {
+    fn page_cell(&self, layout: &PivotLayout, row: usize, column: usize) -> Value {
         let Some(&index) = layout.pages.get(row) else {
             return Value::Blank;
         };
         let filter = &self.definition.filters[index];
-        match col {
+        match column {
             0 => self.field_caption(filter.field),
             1 if self.page_misses.get(row).copied().unwrap_or(0) == 0 => {
                 Value::text(ALL_ITEMS_CAPTION)
@@ -1055,13 +1101,13 @@ impl PivotCache {
     /// above the value columns; the column labels follow, one row per
     /// column level. The last header row holds "Row Labels" (compact) or
     /// each label column's field caption above the label columns.
-    fn header_cell(&self, layout: &PivotLayout, row: usize, col: usize) -> Value {
+    fn header_cell(&self, layout: &PivotLayout, row: usize, column: usize) -> Value {
         let definition = &self.definition;
         let has_columns = !definition.columns.is_empty();
         let body_header_rows = layout.header_rows - layout.page_rows;
-        if col < layout.label_cols {
+        if column < layout.label_cols {
             if row == 0
-                && col == 0
+                && column == 0
                 && has_columns
                 && !layout.values_shown_on_columns
                 && self.outputs.len() == 1
@@ -1071,10 +1117,10 @@ impl PivotCache {
             if row + 1 != body_header_rows {
                 return Value::Blank;
             }
-            return self.row_header_caption(layout, col);
+            return self.row_header_caption(layout, column);
         }
 
-        let offset = col - layout.label_cols;
+        let offset = column - layout.label_cols;
         let line = layout.col_lines[offset];
         if !has_columns {
             return match line.slot().or_else(|| self.single_value_slot()) {
@@ -1089,9 +1135,9 @@ impl PivotCache {
         self.column_label(layout, line, level)
     }
 
-    /// The caption above label column `col`: "Row Labels" over a compact
+    /// The caption above label column `column`: "Row Labels" over a compact
     /// column, else its field's caption.
-    fn row_header_caption(&self, layout: &PivotLayout, col: usize) -> Value {
+    fn row_header_caption(&self, layout: &PivotLayout, column: usize) -> Value {
         let options = &self.definition.options;
         if !options.field_headers {
             return Value::Blank;
@@ -1099,7 +1145,7 @@ impl PivotCache {
         let first = layout
             .level_columns
             .iter()
-            .position(|&column| usize::from(column) == col)
+            .position(|&level_column| usize::from(level_column) == column)
             .unwrap_or(0);
         match layout.row_levels[first] {
             Level::Field(depth)
@@ -1189,22 +1235,22 @@ impl PivotCache {
     }
 
     /// A data row cell: the row labels, then one value per value column.
-    fn body_cell(&self, layout: &PivotLayout, row: usize, col: usize) -> Value {
+    fn body_cell(&self, layout: &PivotLayout, row: usize, column: usize) -> Value {
         let line = layout.row_lines[row];
-        if col < layout.label_cols {
-            return self.row_label(layout, line, col);
+        if column < layout.label_cols {
+            return self.row_label(layout, line, column);
         }
-        let column = layout.col_lines[col - layout.label_cols];
-        if !line.shows_values() || !column.shows_values() {
+        let column_line = layout.col_lines[column - layout.label_cols];
+        if !line.shows_values() || !column_line.shows_values() {
             return Value::Blank;
         }
         let named = if layout.values_on_rows {
             line.slot()
         } else {
-            column.slot()
+            column_line.slot()
         };
         match named.or_else(|| self.single_value_slot()) {
-            Some(slot) => self.value_cell(layout, (line.group, column.group), slot),
+            Some(slot) => self.value_cell(layout, (line.group, column_line.group), slot),
             None => Value::Blank,
         }
     }
@@ -1242,15 +1288,15 @@ impl PivotCache {
         }
     }
 
-    /// Label column `col` of row line `line`: the item's own label in its
+    /// Label column `column` of row line `line`: the item's own label in its
     /// level's column; in a column to its left, the label of the ancestor
     /// there when the line starts that ancestor's block (tabular form) or
     /// the ancestor repeats its labels.
-    fn row_label(&self, layout: &PivotLayout, line: Line, col: usize) -> Value {
+    fn row_label(&self, layout: &PivotLayout, line: Line, column: usize) -> Value {
         match line.kind {
             LineKind::Blank => return Value::Blank,
             LineKind::Total if line.level == ROOT_LEVEL => {
-                return if col == 0 {
+                return if column == 0 {
                     self.grand_total_label(line, true)
                 } else {
                     Value::Blank
@@ -1260,10 +1306,10 @@ impl PivotCache {
         }
         let level = usize::from(line.level);
         let own = usize::from(layout.level_columns[level]);
-        if col > own {
+        if column > own {
             return Value::Blank;
         }
-        if col == own {
+        if column == own {
             return if line.kind == LineKind::Total {
                 self.total_label(true, line, layout)
             } else {
@@ -1271,7 +1317,7 @@ impl PivotCache {
             };
         }
 
-        let ancestor = layout.column_levels[col];
+        let ancestor = layout.column_levels[column];
         let repeats = match layout.row_levels[usize::from(ancestor)] {
             Level::Field(depth) => {
                 self.definition.options.row_levels[usize_from_u32(depth) - 1].repeats()
@@ -1389,7 +1435,7 @@ impl PivotCache {
         for (page, &index) in self.pages.iter().enumerate() {
             let filter = &self.definition.filters[index];
             let fails = !filter.keeps(&source.value(row, filter.field), &mut self.folded);
-            let word = row * words + page / usize_from_u32(u64::BITS);
+            let word = row * words + page.div_euclid(usize_from_u32(u64::BITS));
             let bit = 1u64 << (page % usize_from_u32(u64::BITS));
             let Some(bits) = self.page_bits.get_mut(word) else {
                 continue;

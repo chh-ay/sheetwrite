@@ -37,11 +37,14 @@ import { Route as ShowcasesSortRouteImport } from './routes/showcases.sort'
 import { Route as ShowcasesSpreadsheetRouteImport } from './routes/showcases.spreadsheet'
 import { Route as ShowcasesVersionHistoryRouteImport } from './routes/showcases.version-history'
 import { Route as TestCollaborationRouteImport } from './routes/test.collaboration'
+import { Route as TestDataModelRouteImport } from './routes/test.data-model'
 import { Route as TestFormulaControlsRouteImport } from './routes/test.formula-controls'
 import { Route as TestFormulasEngineRouteImport } from './routes/test.formulas-engine'
 import { Route as TestGridMemoryRouteImport } from './routes/test.grid-memory'
 import { Route as TestIslandsRouteImport } from './routes/test.islands'
+import { Route as TestModelAxisRouteImport } from './routes/test.model-axis'
 import { Route as TestPrefetchRouteImport } from './routes/test.prefetch'
+import { Route as TestTimeIntelligenceRouteImport } from './routes/test.time-intelligence'
 import { Route as TestXlsxRouteImport } from './routes/test.xlsx'
 import { Route as TestFrameworkLifecycleFrameworkRouteImport } from './routes/test.framework-lifecycle.$framework'
 
@@ -186,6 +189,11 @@ const TestCollaborationRoute = TestCollaborationRouteImport.update({
   path: '/test/collaboration',
   getParentRoute: () => rootRouteImport,
 } as any)
+const TestDataModelRoute = TestDataModelRouteImport.update({
+  id: '/test/data-model',
+  path: '/test/data-model',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const TestFormulaControlsRoute = TestFormulaControlsRouteImport.update({
   id: '/test/formula-controls',
   path: '/test/formula-controls',
@@ -206,9 +214,19 @@ const TestIslandsRoute = TestIslandsRouteImport.update({
   path: '/test/islands',
   getParentRoute: () => rootRouteImport,
 } as any)
+const TestModelAxisRoute = TestModelAxisRouteImport.update({
+  id: '/test/model-axis',
+  path: '/test/model-axis',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const TestPrefetchRoute = TestPrefetchRouteImport.update({
   id: '/test/prefetch',
   path: '/test/prefetch',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const TestTimeIntelligenceRoute = TestTimeIntelligenceRouteImport.update({
+  id: '/test/time-intelligence',
+  path: '/test/time-intelligence',
   getParentRoute: () => rootRouteImport,
 } as any)
 const TestXlsxRoute = TestXlsxRouteImport.update({
@@ -250,11 +268,14 @@ export interface FileRoutesByFullPath {
   '/showcases/spreadsheet': typeof ShowcasesSpreadsheetRoute
   '/showcases/version-history': typeof ShowcasesVersionHistoryRoute
   '/test/collaboration': typeof TestCollaborationRoute
+  '/test/data-model': typeof TestDataModelRoute
   '/test/formula-controls': typeof TestFormulaControlsRoute
   '/test/formulas-engine': typeof TestFormulasEngineRoute
   '/test/grid-memory': typeof TestGridMemoryRoute
   '/test/islands': typeof TestIslandsRoute
+  '/test/model-axis': typeof TestModelAxisRoute
   '/test/prefetch': typeof TestPrefetchRoute
+  '/test/time-intelligence': typeof TestTimeIntelligenceRoute
   '/test/xlsx': typeof TestXlsxRoute
   '/docs/': typeof DocsIndexRoute
   '/showcases/': typeof ShowcasesIndexRoute
@@ -287,11 +308,14 @@ export interface FileRoutesByTo {
   '/showcases/spreadsheet': typeof ShowcasesSpreadsheetRoute
   '/showcases/version-history': typeof ShowcasesVersionHistoryRoute
   '/test/collaboration': typeof TestCollaborationRoute
+  '/test/data-model': typeof TestDataModelRoute
   '/test/formula-controls': typeof TestFormulaControlsRoute
   '/test/formulas-engine': typeof TestFormulasEngineRoute
   '/test/grid-memory': typeof TestGridMemoryRoute
   '/test/islands': typeof TestIslandsRoute
+  '/test/model-axis': typeof TestModelAxisRoute
   '/test/prefetch': typeof TestPrefetchRoute
+  '/test/time-intelligence': typeof TestTimeIntelligenceRoute
   '/test/xlsx': typeof TestXlsxRoute
   '/docs': typeof DocsIndexRoute
   '/showcases': typeof ShowcasesIndexRoute
@@ -325,11 +349,14 @@ export interface FileRoutesById {
   '/showcases/spreadsheet': typeof ShowcasesSpreadsheetRoute
   '/showcases/version-history': typeof ShowcasesVersionHistoryRoute
   '/test/collaboration': typeof TestCollaborationRoute
+  '/test/data-model': typeof TestDataModelRoute
   '/test/formula-controls': typeof TestFormulaControlsRoute
   '/test/formulas-engine': typeof TestFormulasEngineRoute
   '/test/grid-memory': typeof TestGridMemoryRoute
   '/test/islands': typeof TestIslandsRoute
+  '/test/model-axis': typeof TestModelAxisRoute
   '/test/prefetch': typeof TestPrefetchRoute
+  '/test/time-intelligence': typeof TestTimeIntelligenceRoute
   '/test/xlsx': typeof TestXlsxRoute
   '/docs/': typeof DocsIndexRoute
   '/showcases/': typeof ShowcasesIndexRoute
@@ -364,11 +391,14 @@ export interface FileRouteTypes {
     | '/showcases/spreadsheet'
     | '/showcases/version-history'
     | '/test/collaboration'
+    | '/test/data-model'
     | '/test/formula-controls'
     | '/test/formulas-engine'
     | '/test/grid-memory'
     | '/test/islands'
+    | '/test/model-axis'
     | '/test/prefetch'
+    | '/test/time-intelligence'
     | '/test/xlsx'
     | '/docs/'
     | '/showcases/'
@@ -401,11 +431,14 @@ export interface FileRouteTypes {
     | '/showcases/spreadsheet'
     | '/showcases/version-history'
     | '/test/collaboration'
+    | '/test/data-model'
     | '/test/formula-controls'
     | '/test/formulas-engine'
     | '/test/grid-memory'
     | '/test/islands'
+    | '/test/model-axis'
     | '/test/prefetch'
+    | '/test/time-intelligence'
     | '/test/xlsx'
     | '/docs'
     | '/showcases'
@@ -438,11 +471,14 @@ export interface FileRouteTypes {
     | '/showcases/spreadsheet'
     | '/showcases/version-history'
     | '/test/collaboration'
+    | '/test/data-model'
     | '/test/formula-controls'
     | '/test/formulas-engine'
     | '/test/grid-memory'
     | '/test/islands'
+    | '/test/model-axis'
     | '/test/prefetch'
+    | '/test/time-intelligence'
     | '/test/xlsx'
     | '/docs/'
     | '/showcases/'
@@ -476,11 +512,14 @@ export interface RootRouteChildren {
   ShowcasesSpreadsheetRoute: typeof ShowcasesSpreadsheetRoute
   ShowcasesVersionHistoryRoute: typeof ShowcasesVersionHistoryRoute
   TestCollaborationRoute: typeof TestCollaborationRoute
+  TestDataModelRoute: typeof TestDataModelRoute
   TestFormulaControlsRoute: typeof TestFormulaControlsRoute
   TestFormulasEngineRoute: typeof TestFormulasEngineRoute
   TestGridMemoryRoute: typeof TestGridMemoryRoute
   TestIslandsRoute: typeof TestIslandsRoute
+  TestModelAxisRoute: typeof TestModelAxisRoute
   TestPrefetchRoute: typeof TestPrefetchRoute
+  TestTimeIntelligenceRoute: typeof TestTimeIntelligenceRoute
   TestXlsxRoute: typeof TestXlsxRoute
   DocsIndexRoute: typeof DocsIndexRoute
   ShowcasesIndexRoute: typeof ShowcasesIndexRoute
@@ -685,6 +724,13 @@ declare module '@tanstack/solid-router' {
       preLoaderRoute: typeof TestCollaborationRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/test/data-model': {
+      id: '/test/data-model'
+      path: '/test/data-model'
+      fullPath: '/test/data-model'
+      preLoaderRoute: typeof TestDataModelRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/test/formula-controls': {
       id: '/test/formula-controls'
       path: '/test/formula-controls'
@@ -713,11 +759,25 @@ declare module '@tanstack/solid-router' {
       preLoaderRoute: typeof TestIslandsRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/test/model-axis': {
+      id: '/test/model-axis'
+      path: '/test/model-axis'
+      fullPath: '/test/model-axis'
+      preLoaderRoute: typeof TestModelAxisRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/test/prefetch': {
       id: '/test/prefetch'
       path: '/test/prefetch'
       fullPath: '/test/prefetch'
       preLoaderRoute: typeof TestPrefetchRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/test/time-intelligence': {
+      id: '/test/time-intelligence'
+      path: '/test/time-intelligence'
+      fullPath: '/test/time-intelligence'
+      preLoaderRoute: typeof TestTimeIntelligenceRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/test/xlsx': {
@@ -764,11 +824,14 @@ const rootRouteChildren: RootRouteChildren = {
   ShowcasesSpreadsheetRoute: ShowcasesSpreadsheetRoute,
   ShowcasesVersionHistoryRoute: ShowcasesVersionHistoryRoute,
   TestCollaborationRoute: TestCollaborationRoute,
+  TestDataModelRoute: TestDataModelRoute,
   TestFormulaControlsRoute: TestFormulaControlsRoute,
   TestFormulasEngineRoute: TestFormulasEngineRoute,
   TestGridMemoryRoute: TestGridMemoryRoute,
   TestIslandsRoute: TestIslandsRoute,
+  TestModelAxisRoute: TestModelAxisRoute,
   TestPrefetchRoute: TestPrefetchRoute,
+  TestTimeIntelligenceRoute: TestTimeIntelligenceRoute,
   TestXlsxRoute: TestXlsxRoute,
   DocsIndexRoute: DocsIndexRoute,
   ShowcasesIndexRoute: ShowcasesIndexRoute,

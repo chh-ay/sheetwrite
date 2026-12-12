@@ -257,7 +257,7 @@ impl Coupons {
 }
 
 pub(crate) const fn period_months(frequency: f64) -> i64 {
-    MONTHS_PER_YEAR / frequency as i64
+    crate::convert::div_floor_nonnegative(MONTHS_PER_YEAR, frequency as i64)
 }
 
 pub(crate) fn actual_days(start: Date, end: Date) -> f64 {

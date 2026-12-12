@@ -227,20 +227,20 @@ fn array_operators_broadcast_each_axis_and_keep_element_errors() {
         ("=H1#*10", 1, &["#REF!"]),
         ("=-H1#", 1, &["#REF!"]),
     ];
-    for &(source, cols, expected) in cases {
+    for &(source, columns, expected) in cases {
         let mut store = CellStore::new();
         let sheet = store.add_sheet(8, 8);
         store.set_formula(sheet, 0, 0, source, 0);
         store.recompute(sheet);
         for (index, expected) in expected.iter().enumerate() {
-            let row = index / cols;
-            let col = index % cols;
+            let row = index.div_euclid(columns);
+            let column = index % columns;
             if let Ok(expected_number) = expected.parse::<f64>() {
-                assert_eq!(string(&store, sheet, row, col), None, "{source}");
-                assert_close(number(&store, sheet, row, col), expected_number);
+                assert_eq!(string(&store, sheet, row, column), None, "{source}");
+                assert_close(number(&store, sheet, row, column), expected_number);
             } else {
                 assert_eq!(
-                    string(&store, sheet, row, col).as_deref(),
+                    string(&store, sheet, row, column).as_deref(),
                     Some(*expected),
                     "{source}"
                 );

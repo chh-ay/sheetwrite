@@ -39,7 +39,7 @@ pub(super) struct ExpandedLet {
 
 /// Expands a LET call into one expression tree.
 pub(super) fn expand_let_ast(arguments: &[Ast]) -> FormulaResult<ExpandedLet> {
-    let mut expansion = LetExpansion::with_capacity(arguments.len() / 2)?;
+    let mut expansion = LetExpansion::with_capacity(arguments.len().div_euclid(2))?;
     let ast = expansion.expand_args(arguments, 0)?;
     Ok(ExpandedLet {
         ast,
@@ -123,7 +123,7 @@ impl<'a> LetExpansion<'a> {
     fn expand_args(&mut self, arguments: &'a [Ast], lambdas: u16) -> Result<Ast, FormulaError> {
         if arguments.len() < 3
             || arguments.len().is_multiple_of(2)
-            || arguments.len() / 2 > LET_BINDING_LIMIT
+            || arguments.len().div_euclid(2) > LET_BINDING_LIMIT
         {
             return Err(FormulaError::Value);
         }

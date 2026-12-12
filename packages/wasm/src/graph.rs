@@ -59,14 +59,14 @@ impl DirtyRect {
         })
     }
 
-    /// The rectangle of the `rows` by `cols` block whose top-left cell is
-    /// `(row, col)`; `None` for an empty block, as for [`Self::new`].
-    pub(crate) fn of_block(row: usize, col: usize, rows: usize, cols: usize) -> Option<Self> {
+    /// The rectangle of the `rows` by `columns` block whose top-left cell is
+    /// `(row, column)`; `None` for an empty block, as for [`Self::new`].
+    pub(crate) fn of_block(row: usize, column: usize, rows: usize, columns: usize) -> Option<Self> {
         Self::new(
             row,
-            col,
+            column,
             (row + rows).checked_sub(1)?,
-            (col + cols).checked_sub(1)?,
+            (column + columns).checked_sub(1)?,
         )
     }
 
@@ -259,7 +259,7 @@ struct FormulaPage {
 }
 
 struct FormulaColumn {
-    col: u32,
+    column: u32,
     pages: Vec<FormulaPage>,
 }
 
@@ -300,7 +300,7 @@ struct FormulaAddresses<'a> {
     columns: std::slice::Iter<'a, FormulaColumn>,
     pages: std::slice::Iter<'a, FormulaPage>,
     cells: std::slice::Iter<'a, (u32, FormulaId)>,
-    col: u32,
+    column: u32,
 }
 
 impl<'a> FormulaAddresses<'a> {
@@ -309,7 +309,7 @@ impl<'a> FormulaAddresses<'a> {
             columns: columns.iter(),
             pages: [].iter(),
             cells: [].iter(),
-            col: 0,
+            column: 0,
         }
     }
 
@@ -319,7 +319,7 @@ impl<'a> FormulaAddresses<'a> {
     fn next_address_family(&mut self) -> Option<(CellKey, FormulaId)> {
         loop {
             if let Some(&(row, id)) = self.cells.next() {
-                return Some(((row, self.col), id));
+                return Some(((row, self.column), id));
             }
 
             if let Some(page) = self.pages.next() {
@@ -328,7 +328,7 @@ impl<'a> FormulaAddresses<'a> {
             }
 
             let column = self.columns.next()?;
-            self.col = column.col;
+            self.column = column.column;
             self.pages = column.pages.iter();
         }
     }
@@ -391,13 +391,13 @@ impl SheetFormulas {
     /// The formula id at a cell address. Evaluation translates each address
     /// once, then works by id.
     #[inline]
-    pub(crate) fn id(&self, (row, col): CellKey) -> Option<FormulaId> {
-        let column = self
+    pub(crate) fn id(&self, (row, column): CellKey) -> Option<FormulaId> {
+        let column_slot = self
             .columns
-            .binary_search_by_key(&col, |column| column.col)
+            .binary_search_by_key(&column, |entry| entry.column)
             .ok()?;
-        let pages = &self.columns.get(column)?.pages;
-        let band = row / FORMULA_INDEX_PAGE_ROWS;
+        let pages = &self.columns.get(column_slot)?.pages;
+        let band = row.div_euclid(FORMULA_INDEX_PAGE_ROWS);
         let first_band = pages.first()?.band;
         let page = offset_or_search(pages, band, band.wrapping_sub(first_band), |page| page.band)?;
         let cells = &pages.get(page)?.cells;
@@ -492,7 +492,7 @@ impl SheetFormulas {
     #[inline(never)]
     #[must_use]
     fn index_id(&mut self, key: CellKey, id: FormulaId) -> bool {
-        let column = match insert_position(&self.columns, key.1, |column| column.col) {
+        let column = match insert_position(&self.columns, key.1, |column| column.column) {
             Ok(column) => column,
             Err(column) => {
                 if self.columns.get(column..).is_none() {
@@ -504,7 +504,7 @@ impl SheetFormulas {
                 self.columns.insert(
                     column,
                     FormulaColumn {
-                        col: key.1,
+                        column: key.1,
                         pages: Vec::with_capacity(FORMULA_INDEX_INITIAL_CAPACITY),
                     },
                 );
@@ -515,7 +515,7 @@ impl SheetFormulas {
             return false;
         };
         let pages = &mut formula_column.pages;
-        let band = key.0 / FORMULA_INDEX_PAGE_ROWS;
+        let band = key.0.div_euclid(FORMULA_INDEX_PAGE_ROWS);
         let page = match insert_position(pages, band, |page| page.band) {
             Ok(page) => page,
             Err(page) => {
@@ -624,10 +624,10 @@ impl SheetFormulas {
     ) -> Option<FormulaEntry> {
         let column = self
             .columns
-            .binary_search_by_key(&key.1, |column| column.col)
+            .binary_search_by_key(&key.1, |column| column.column)
             .ok()?;
         let pages = &mut self.columns.get_mut(column)?.pages;
-        let band = key.0 / FORMULA_INDEX_PAGE_ROWS;
+        let band = key.0.div_euclid(FORMULA_INDEX_PAGE_ROWS);
         let page = pages.binary_search_by_key(&band, |page| page.band).ok()?;
         let cells = &mut pages.get_mut(page)?.cells;
         let offset = cells.binary_search_by_key(&key.0, |&(row, _)| row).ok()?;
@@ -661,7 +661,7 @@ impl SheetFormulas {
                 continue;
             };
             if entry.uses_names() {
-                let origin = slots.location(id).map(|at| (at.row, at.col));
+                let origin = slots.location(id).map(|at| (at.row, at.column));
                 let _origin = FormulaOriginGuard::push(origin.unwrap_or_default());
                 if let Some(entry) = slots.get_mut(id) {
                     rewrite(entry);
@@ -688,7 +688,7 @@ impl SheetFormulas {
         count: u32,
         slots: &mut FormulaStore,
     ) {
-        self.move_entries(slots, |(row, col), entry| {
+        self.move_entries(slots, |(row, column), entry| {
             let moved_row = if row >= at {
                 row.saturating_add(count)
             } else {
@@ -696,9 +696,9 @@ impl SheetFormulas {
             };
             let _origin = entry
                 .uses_names()
-                .then(|| FormulaOriginGuard::push((moved_row, col)));
+                .then(|| FormulaOriginGuard::push((moved_row, column)));
             entry.shift_rows(at, i64::from(count), names, names.sheet);
-            Some((moved_row, col))
+            Some((moved_row, column))
         });
     }
 
@@ -712,16 +712,16 @@ impl SheetFormulas {
         slots: &mut FormulaStore,
     ) {
         let end = at.saturating_add(count);
-        self.move_entries(slots, |(row, col), entry| {
+        self.move_entries(slots, |(row, column), entry| {
             if row >= at && row < end {
                 return None;
             }
             let moved_row = if row >= end { row - count } else { row };
             let _origin = entry
                 .uses_names()
-                .then(|| FormulaOriginGuard::push((moved_row, col)));
+                .then(|| FormulaOriginGuard::push((moved_row, column)));
             entry.shift_rows(at, -i64::from(count), names, names.sheet);
-            Some((moved_row, col))
+            Some((moved_row, column))
         });
     }
 
@@ -733,11 +733,11 @@ impl SheetFormulas {
         count: u32,
         slots: &mut FormulaStore,
     ) {
-        self.move_entries(slots, |(row, col), entry| {
-            let moved_col = if col >= at {
-                col.saturating_add(count)
+        self.move_entries(slots, |(row, column), entry| {
+            let moved_col = if column >= at {
+                column.saturating_add(count)
             } else {
-                col
+                column
             };
             let _origin = entry
                 .uses_names()
@@ -756,11 +756,15 @@ impl SheetFormulas {
         slots: &mut FormulaStore,
     ) {
         let end = at.saturating_add(count);
-        self.move_entries(slots, |(row, col), entry| {
-            if col >= at && col < end {
+        self.move_entries(slots, |(row, column), entry| {
+            if column >= at && column < end {
                 return None;
             }
-            let moved_col = if col >= end { col - count } else { col };
+            let moved_col = if column >= end {
+                column - count
+            } else {
+                column
+            };
             let _origin = entry
                 .uses_names()
                 .then(|| FormulaOriginGuard::push((row, moved_col)));
@@ -789,7 +793,7 @@ impl SheetFormulas {
                 // Two formulas meet at one address only when a shift saturates
                 // at the last row or column; the later one is retired with the
                 // moved-out ones.
-                let moved = relocate((row, column.col), entry);
+                let moved = relocate((row, column.column), entry);
                 if let Some(key) = moved.filter(|&key| self.index_id(key, id)) {
                     slots.relocate(id, AbsCellKey::from_local(previous.sheet as usize, key));
                     slots.refresh_flags(id);
@@ -985,9 +989,9 @@ impl SheetFormulas {
             DirtyState::Cells(cells) => {
                 out.u32(1);
                 out.usize(cells.cells.len());
-                for &(row, col) in &cells.cells {
+                for &(row, column) in &cells.cells {
                     out.u32(row);
-                    out.u32(col);
+                    out.u32(column);
                 }
             }
             DirtyState::Ranges(ranges) => {

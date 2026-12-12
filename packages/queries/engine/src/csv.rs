@@ -141,33 +141,37 @@ impl<'a> Reader<'a> {
         let mut start = self.offset;
 
         loop {
-            match self.peek().ok_or_else(syntax)? {
-                QUOTE => {
-                    self.copy(record, start)?;
-                    self.offset += 1;
-
-                    if self.peek() == Some(QUOTE) {
-                        record.text.push('"');
-                        self.offset += 1;
-                        start = self.offset;
-                        continue;
-                    }
-
-                    return match self.peek() {
-                        None => Ok(true),
-                        Some(LINE_FEED | CARRIAGE_RETURN) => {
-                            self.end_line();
-                            Ok(true)
-                        }
-                        Some(byte) if byte == self.delimiter => {
-                            self.offset += 1;
-                            Ok(false)
-                        }
-                        Some(_) => Err(syntax()),
-                    };
-                }
-                _ => self.offset += 1,
+            if self.peek().ok_or_else(syntax)? != QUOTE {
+                self.offset += 1;
+                continue;
             }
+            self.copy(record, start)?;
+            self.offset += 1;
+
+            if self.peek() != Some(QUOTE) {
+                return self.after_closing_quote();
+            }
+            record.text.push('"');
+            self.offset += 1;
+            start = self.offset;
+        }
+    }
+
+    /// Reads what follows a field's closing quote: the end of the input or
+    /// of the line (`true`, the record ends), or a delimiter (`false`).
+    /// Anything else is a syntax error.
+    fn after_closing_quote(&mut self) -> Result<bool, Diagnostic> {
+        match self.peek() {
+            None => Ok(true),
+            Some(LINE_FEED | CARRIAGE_RETURN) => {
+                self.end_line();
+                Ok(true)
+            }
+            Some(byte) if byte == self.delimiter => {
+                self.offset += 1;
+                Ok(false)
+            }
+            Some(_) => Err(syntax()),
         }
     }
 }

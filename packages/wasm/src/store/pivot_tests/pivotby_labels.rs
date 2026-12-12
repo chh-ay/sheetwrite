@@ -53,10 +53,10 @@ pub(super) fn tabular_labels(
             labels[level - 1] = Some(format!("{key} Total"));
         }
         None => {
-            for col in 0..formula.len() {
-                let starts_block = previous.get(..=col) != Some(&formula[..=col]);
-                if starts_block || col + 1 == formula.len() {
-                    labels[col].clone_from(&formula[col]);
+            for column in 0..formula.len() {
+                let starts_block = previous.get(..=column) != Some(&formula[..=column]);
+                if starts_block || column + 1 == formula.len() {
+                    labels[column].clone_from(&formula[column]);
                 }
             }
             *previous = formula.to_vec();

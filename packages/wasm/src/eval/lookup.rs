@@ -309,7 +309,7 @@ pub(crate) struct StorageRange {
     pub(super) sheet: usize,
     pub(super) first: usize,
     pub(super) rows: usize,
-    pub(super) cols: usize,
+    pub(super) columns: usize,
     pub(super) row_count: usize,
 }
 
@@ -328,7 +328,7 @@ enum LookupArg {
     },
     Values {
         rows: usize,
-        cols: usize,
+        columns: usize,
         values: Vec<Value>,
     },
 }
@@ -336,27 +336,27 @@ enum LookupArg {
 impl LookupArg {
     const fn shape(&self) -> (usize, usize) {
         match self {
-            Self::Storage { range, .. } => (range.rows, range.cols),
-            Self::Values { rows, cols, .. } => (*rows, *cols),
+            Self::Storage { range, .. } => (range.rows, range.columns),
+            Self::Values { rows, columns, .. } => (*rows, *columns),
         }
     }
 
     /// The number of cells, for `XLOOKUP`'s length check.
     const fn len(&self) -> usize {
-        let (rows, cols) = self.shape();
-        rows * cols
+        let (rows, columns) = self.shape();
+        rows * columns
     }
 
-    /// The value at row-major `row` and `col`, with `EvalMatrix::get`'s bounds.
-    fn cell(&self, store: &CellStore, row: usize, col: usize) -> Option<Value> {
-        let (rows, cols) = self.shape();
-        if row >= rows || col >= cols {
+    /// The value at row-major `row` and `column`, with `EvalMatrix::get`'s bounds.
+    fn cell(&self, store: &CellStore, row: usize, column: usize) -> Option<Value> {
+        let (rows, columns) = self.shape();
+        if row >= rows || column >= columns {
             return None;
         }
         match self {
             Self::Storage { range, .. } => {
                 let cells = &store.sheets[range.sheet].cells;
-                let index = range.first + col * range.row_count + row;
+                let index = range.first + column * range.row_count + row;
                 let (kind, payload) = match cells.dense_sources() {
                     Some(sources) => {
                         let RawCells { kinds, payloads } = sources.raw();
@@ -366,14 +366,14 @@ impl LookupArg {
                 };
                 Some(super::literal_cell_value(&store.strings, kind, payload))
             }
-            Self::Values { values, .. } => values.get(row * cols + col).cloned(),
+            Self::Values { values, .. } => values.get(row * columns + column).cloned(),
         }
     }
 
     /// The value at a row-major position.
     fn value(&self, store: &CellStore, position: usize) -> Option<Value> {
-        let (_, cols) = self.shape();
-        self.cell(store, position / cols, position % cols)
+        let (_, columns) = self.shape();
+        self.cell(store, position.div_euclid(columns), position % columns)
     }
 }
 
@@ -582,9 +582,9 @@ impl CellStore {
                 let cells = &self.sheets[range.sheet].cells;
                 let (step, count) = match part {
                     ListPart::FirstColumn => (1, range.rows),
-                    ListPart::FirstRow => (range.row_count, range.cols),
-                    ListPart::Whole if range.rows == 1 => (range.row_count, range.cols),
-                    ListPart::Whole => (1, range.rows * range.cols),
+                    ListPart::FirstRow => (range.row_count, range.columns),
+                    ListPart::Whole if range.rows == 1 => (range.row_count, range.columns),
+                    ListPart::Whole => (1, range.rows * range.columns),
                 };
                 let state = shared.map(|(group, groups)| {
                     &mut pass.results.lookup_states().get(group, groups, part).search
@@ -610,18 +610,22 @@ impl CellStore {
                 };
                 find_match(&list, key, match_mode, search_mode, state)
             }
-            LookupArg::Values { rows, cols, values } => {
+            LookupArg::Values {
+                rows,
+                columns,
+                values,
+            } => {
                 let first_column;
                 let list: &[Value] = match part {
                     ListPart::Whole => values,
                     ListPart::FirstColumn => {
                         first_column = (0..*rows)
-                            .filter_map(|row| values.get(row * cols))
+                            .filter_map(|row| values.get(row * columns))
                             .cloned()
                             .collect::<Vec<_>>();
                         &first_column
                     }
-                    ListPart::FirstRow => &values[..(*cols).min(values.len())],
+                    ListPart::FirstRow => &values[..(*columns).min(values.len())],
                 };
                 find_match(&ListView::Values(list), key, match_mode, search_mode, None)
             }
@@ -660,9 +664,13 @@ impl CellStore {
 
         let mut matrix: EvalMatrix = self.eval_matrix_arg(ast, sheet, pass, depth)?;
         let rows = matrix.rows;
-        let cols = matrix.cols;
+        let columns = matrix.columns;
         let values = std::mem::take(&mut matrix.values);
-        Ok(LookupArg::Values { rows, cols, values })
+        Ok(LookupArg::Values {
+            rows,
+            columns,
+            values,
+        })
     }
 
     /// `range` clamped to the sheet, when every cell is a literal source. A
@@ -692,22 +700,22 @@ impl CellStore {
         let row_end = (range.row_end as usize).min(data.cells.row_count() - 1);
         let col_end = (range.col_end as usize).min(data.cells.n_cols() - 1);
         let rows = row_end - row_start + 1;
-        let cols = col_end - col_start + 1;
-        let total = EvalMatrix::validate_reference_shape(rows, cols)?;
+        let columns = col_end - col_start + 1;
+        let total = EvalMatrix::validate_reference_shape(rows, columns)?;
         if depth >= FORMULA_RECURSION_LIMIT {
             return Ok(None);
         }
         let Some(sources) = data.cells.dense_sources() else {
-            return self.paged_storage_range(sheet, (row_start, col_start), (rows, cols), total);
+            return self.paged_storage_range(sheet, (row_start, col_start), (rows, columns), total);
         };
 
         let RawCells { kinds, payloads } = sources.raw();
         let mut payload_bytes = total
             .checked_mul(size_of::<Value>())
             .ok_or(FormulaError::Num)?;
-        for col in col_start..=col_end {
-            let column = data.cells.idx(row_start, col);
-            let Some(column_kinds) = kinds.get(column..column + rows) else {
+        for column in col_start..=col_end {
+            let column_start = data.cells.index(row_start, column);
+            let Some(column_kinds) = kinds.get(column_start..column_start + rows) else {
                 return Ok(None);
             };
 
@@ -742,15 +750,15 @@ impl CellStore {
         super::preview_limits::range(
             data,
             (row_start, col_start),
-            (rows, cols),
+            (rows, columns),
             super::preview_limits::RangeRead::Typed,
         )?;
 
         Ok(Some(StorageRange {
             sheet,
-            first: data.cells.idx(row_start, col_start),
+            first: data.cells.index(row_start, col_start),
             rows,
-            cols,
+            columns,
             row_count: data.cells.row_count(),
         }))
     }
@@ -765,7 +773,7 @@ impl CellStore {
         &self,
         sheet: usize,
         (row_start, col_start): (usize, usize),
-        (rows, cols): (usize, usize),
+        (rows, columns): (usize, usize),
         total: usize,
     ) -> Result<Option<StorageRange>, FormulaError> {
         let data = &self.sheets[sheet];
@@ -774,16 +782,16 @@ impl CellStore {
             row_start,
             col_start,
             row_start + rows - 1,
-            col_start + cols - 1,
+            col_start + columns - 1,
         ) {
             return Ok(None);
         }
         let mut payload_bytes = total
             .checked_mul(size_of::<Value>())
             .ok_or(FormulaError::Num)?;
-        for col in col_start..col_start + cols {
-            let end = cells.idx(row_start + rows - 1, col) + 1;
-            let mut start = cells.idx(row_start, col);
+        for column in col_start..col_start + columns {
+            let end = cells.index(row_start + rows - 1, column) + 1;
+            let mut start = cells.index(row_start, column);
             while start < end {
                 let run = cells.run(start, end);
                 for index in run.start..run.end {
@@ -809,15 +817,15 @@ impl CellStore {
         super::preview_limits::range(
             data,
             (row_start, col_start),
-            (rows, cols),
+            (rows, columns),
             super::preview_limits::RangeRead::Typed,
         )?;
 
         Ok(Some(StorageRange {
             sheet,
-            first: cells.idx(row_start, col_start),
+            first: cells.index(row_start, col_start),
             rows,
-            cols,
+            columns,
             row_count: cells.row_count(),
         }))
     }
@@ -872,8 +880,8 @@ impl CellStore {
             ListPart::Whole,
             pass,
         )?;
-        let (rows, cols) = list.shape();
-        let is_vector = rows == 1 || cols == 1;
+        let (rows, columns) = list.shape();
+        let is_vector = rows == 1 || columns == 1;
 
         if !is_vector && arguments.len() == 3 {
             return Err(FormulaError::Na);
@@ -908,7 +916,7 @@ impl CellStore {
             return result.value(self, found).ok_or(FormulaError::Na);
         }
 
-        let part = if cols > rows {
+        let part = if columns > rows {
             ListPart::FirstRow
         } else {
             ListPart::FirstColumn
@@ -930,7 +938,7 @@ impl CellStore {
             .ok_or(FormulaError::Na)?;
         let value = match part {
             ListPart::FirstRow => table.cell(self, rows - 1, found),
-            ListPart::Whole | ListPart::FirstColumn => table.cell(self, found, cols - 1),
+            ListPart::Whole | ListPart::FirstColumn => table.cell(self, found, columns - 1),
         };
 
         value.ok_or(FormulaError::Na)

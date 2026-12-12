@@ -11,13 +11,13 @@ impl CellStore {
     /// without weakening the old gate.
     #[wasm_bindgen(js_name = setSpillBlockers)]
     pub fn set_spill_blockers(&mut self, sheet: usize, bounds: &[u32]) -> bool {
-        if !bounds.len().is_multiple_of(4) || bounds.len() / 4 > 100_000 {
+        if !bounds.len().is_multiple_of(4) || bounds.len().div_euclid(4) > 100_000 {
             return false;
         }
         let Some(data) = self.sheets.get(sheet) else {
             return false;
         };
-        let mut blockers = Vec::with_capacity(bounds.len() / 4);
+        let mut blockers = Vec::with_capacity(bounds.len().div_euclid(4));
         for range in bounds.as_chunks::<4>().0 {
             if range[0] > range[2]
                 || range[1] > range[3]
@@ -44,8 +44,8 @@ impl CellStore {
     /// Stable spill owner row, or `u32::MAX` when the cell is not part of a
     /// materialized spill; the column comes from `spillAnchorCol`.
     #[wasm_bindgen(js_name = spillAnchorRow)]
-    pub fn spill_anchor_row(&self, sheet: usize, row: usize, col: usize) -> u32 {
-        cell_key(row, col)
+    pub fn spill_anchor_row(&self, sheet: usize, row: usize, column: usize) -> u32 {
+        cell_key(row, column)
             .and_then(|cell| self.sheets.get(sheet)?.spill.owner(cell))
             .map_or(u32::MAX, |anchor| anchor.0)
     }
@@ -53,13 +53,13 @@ impl CellStore {
     /// Stable spill owner column, or `u32::MAX` when the cell is not part of
     /// a materialized spill; the row comes from `spillAnchorRow`.
     #[wasm_bindgen(js_name = spillAnchorCol)]
-    pub fn spill_anchor_col(&self, sheet: usize, row: usize, col: usize) -> u32 {
-        cell_key(row, col)
+    pub fn spill_anchor_col(&self, sheet: usize, row: usize, column: usize) -> u32 {
+        cell_key(row, column)
             .and_then(|cell| self.sheets.get(sheet)?.spill.owner(cell))
             .map_or(u32::MAX, |anchor| anchor.1)
     }
 
-    /// `[row, col, row_end, col_end]` of each installed spill on `sheet`, the
+    /// `[row, column, row_end, col_end]` of each installed spill on `sheet`, the
     /// anchor's row and column first; empty for an unknown sheet. An XLSX
     /// export writes each one as a dynamic array with its values.
     #[wasm_bindgen(js_name = spillRanges)]
@@ -73,7 +73,7 @@ impl CellStore {
             .collect()
     }
 
-    /// `[row, col, row_end, col_end]` of each spill on `sheet` that something
+    /// `[row, column, row_end, col_end]` of each spill on `sheet` that something
     /// blocks, as `spillRanges` lists installed ones: the range its anchor
     /// would cover, which can run past the sheet's edge. An XLSX export keeps
     /// its size beside the anchor's `#SPILL!`, as Excel does.
@@ -96,7 +96,7 @@ impl CellStore {
         sheet: usize,
         row_start: usize,
         row_end: usize,
-        cols: &[u32],
+        columns: &[u32],
     ) -> Vec<u8> {
         let Some(data) = self.sheets.get(sheet) else {
             return Vec::new();
@@ -105,19 +105,19 @@ impl CellStore {
         let clamped_row_end = row_end.min(data.cells.row_count());
         let Some(count) = clamped_row_end
             .saturating_sub(clamped_row_start)
-            .checked_mul(cols.len())
+            .checked_mul(columns.len())
         else {
             return Vec::new();
         };
         let mut mask = vec![0; count];
-        for (col_index, &col) in cols.iter().enumerate() {
-            if col as usize >= data.cells.n_cols() {
+        for (col_index, &column) in columns.iter().enumerate() {
+            if column as usize >= data.cells.n_cols() {
                 continue;
             }
             for row_index in 0..clamped_row_end.saturating_sub(clamped_row_start) {
-                let cell = ((clamped_row_start + row_index) as u32, col);
+                let cell = ((clamped_row_start + row_index) as u32, column);
                 if data.spill.owner(cell).is_some_and(|anchor| anchor != cell) {
-                    mask[row_index * cols.len() + col_index] = 1;
+                    mask[row_index * columns.len() + col_index] = 1;
                 }
             }
         }

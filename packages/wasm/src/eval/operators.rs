@@ -118,18 +118,18 @@ impl Operand {
     pub(super) const fn shape(&self) -> (usize, usize) {
         match self {
             Self::Scalar(_) => (1, 1),
-            Self::Array(matrix) => (matrix.rows, matrix.cols),
+            Self::Array(matrix) => (matrix.rows, matrix.columns),
         }
     }
 
-    /// The element at `row`, `col` of the broadcast shape: a single row or
+    /// The element at `row`, `column` of the broadcast shape: a single row or
     /// column repeats along its axis, and `None` lies outside the operand.
-    pub(super) fn at(&self, row: usize, col: usize) -> Option<&Value> {
+    pub(super) fn at(&self, row: usize, column: usize) -> Option<&Value> {
         match self {
             Self::Scalar(value) => Some(value),
             Self::Array(matrix) => matrix.get(
                 if matrix.rows == 1 { 0 } else { row },
-                if matrix.cols == 1 { 0 } else { col },
+                if matrix.columns == 1 { 0 } else { column },
             ),
         }
     }
@@ -186,17 +186,17 @@ impl CellStore {
         let (left_rows, left_cols) = left.shape();
         let (right_rows, right_cols) = right.shape();
         let rows = left_rows.max(right_rows);
-        let cols = left_cols.max(right_cols);
+        let columns = left_cols.max(right_cols);
         let operand_bytes = left
             .bytes()
             .checked_add(right.bytes())
             .ok_or(FormulaError::Num)?;
-        let cells = EvalMatrix::validate_shape(rows, cols, 1, operand_bytes)?;
+        let cells = EvalMatrix::validate_shape(rows, columns, 1, operand_bytes)?;
         let mut bytes = operand_bytes + cells * size_of::<Value>();
         let mut values = Vec::with_capacity(cells);
         for row in 0..rows {
-            for col in 0..cols {
-                let value = match (left.at(row, col), right.at(row, col)) {
+            for column in 0..columns {
+                let value = match (left.at(row, column), right.at(row, column)) {
                     (Some(left_cell), Some(right_cell)) => match operator {
                         BinaryOperator::Arithmetic(op) => binary(op, left_cell, || right_cell),
                         BinaryOperator::Comparison(op) => comparison(op, left_cell, right_cell),
@@ -212,7 +212,7 @@ impl CellStore {
                 values.push(value);
             }
         }
-        Ok(EvalMatrix::new(rows, cols, values))
+        Ok(EvalMatrix::new(rows, columns, values))
     }
 }
 

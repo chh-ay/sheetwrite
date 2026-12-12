@@ -30,6 +30,7 @@ import type {
   SavedQuery,
   SheetSnapshot,
   SnapshotCell,
+  TableRelationship,
   WorkbookSnapshot,
   WorkbookTable,
 } from "../../packages/core/dist/index.js";
@@ -823,6 +824,602 @@ function measures_pivot_check(): BuiltCheck {
       check: "12. A model pivot with measures",
       issues: "#230",
       seconds: 0,
+    },
+    sheet,
+  };
+}
+
+/** Orders for the DAX check: customer, quantity, price and note; `c9` matches no customer. */
+const DAX_ORDERS: Input[][] = [
+  ["c1", 2, 10, "a"],
+  ["c2", 1, 20, null],
+  ["c1", 3, 5, "b"],
+  ["c3", 4, 7, "c"],
+  ["c9", 5, 1, null],
+];
+const DAX_CUSTOMERS: Input[][] = [
+  ["c1", "North"],
+  ["c2", "South"],
+  ["c3", "North"],
+  ["c4", "West"],
+];
+
+/** The DAX check's measures, as Excel's Add Measure dialog takes them. */
+const DAX_MEASURES = [
+  { id: "dax-units", name: "DAX Units", formula: "=SUM(Orders1446[Qty])" },
+  {
+    id: "dax-revenue",
+    name: "DAX Revenue",
+    formula: "=SUMX(Orders1446, Orders1446[Qty]*Orders1446[Price])",
+  },
+  {
+    id: "dax-share",
+    name: "DAX Share",
+    formula: "=DIVIDE([DAX Units], CALCULATE([DAX Units], ALL(Customers1446[Region])))",
+  },
+  {
+    id: "dax-weighted",
+    name: "DAX Weighted",
+    formula:
+      '=SUMX(Orders1446, Orders1446[Qty] * IF(RELATED(Customers1446[Region]) = "North", 2, 1))',
+  },
+  {
+    id: "dax-per-region",
+    name: "DAX Per Region",
+    formula: "=SUMX(VALUES(Customers1446[Region]), [DAX Units])",
+  },
+  { id: "dax-buyers", name: "DAX Buyers", formula: "=DISTINCTCOUNT(Orders1446[Customer])" },
+].map((measure) => ({ ...measure, table: "orders1446" }));
+
+const DAX_PIVOT_ROW = INPUT_ROW + 9;
+/** The pivot's label rows: its header, the regions, a blank region and the grand total. */
+const DAX_PIVOT_ROWS = 6;
+const DAX_MEASURES_COL = 8;
+const DAX_RESULTS_COL = 11;
+/** Where the steps put Excel's own PivotTable from the data model. */
+const DAX_EXCEL_PIVOT = "$Q$9";
+
+/**
+ * Check dax-measures: DAX measures that Sheetwrite computes in a model pivot,
+ * against Excel's own data model. Each "Excel shows" cell reads Excel's value
+ * with GETPIVOTDATA from the PivotTable the steps build at Q9 over Excel's
+ * model, and the plain value of Sheetwrite's pivot before that, which is also
+ * what Sheetwrite reads. CUBEVALUE would be simpler, but an export
+ * neutralizes external-data formulas.
+ */
+function dax_measures_check(): BuiltCheck {
+  const sheet = new CheckSheet("c1446", "dax-measures");
+  sheet.grid(INPUT_ROW, 0, [["Customer", "Qty", "Price", "Note"], ...DAX_ORDERS]);
+  sheet.grid(INPUT_ROW, 5, [["ID", "Region"], ...DAX_CUSTOMERS]);
+  sheet.grid(INPUT_ROW, DAX_MEASURES_COL, [
+    ["Measure", "Formula"],
+    ...DAX_MEASURES.map((measure) => [measure.name, measure.formula.slice(1)]),
+  ]);
+  sheet.tables = [
+    {
+      id: "orders1446",
+      name: "Orders1446",
+      range: range(sheet.id, INPUT_ROW, 0, INPUT_ROW + DAX_ORDERS.length, 3),
+      columns: ["Customer", "Qty", "Price", "Note"].map((name) => ({
+        id: name.toLowerCase(),
+        name,
+      })),
+      headerRow: true,
+      totalsRow: false,
+    },
+    {
+      id: "customers1446",
+      name: "Customers1446",
+      range: range(sheet.id, INPUT_ROW, 5, INPUT_ROW + DAX_CUSTOMERS.length, 6),
+      columns: [
+        { id: "id", name: "ID" },
+        { id: "region", name: "Region" },
+      ],
+      headerRow: true,
+      totalsRow: false,
+    },
+  ];
+  sheet.pivots = [
+    {
+      id: "dax-by-region",
+      name: "DAX by region",
+      source: {
+        model: { table: "orders1446", fields: [{ table: "customers1446", column: "region" }] },
+      },
+      anchor: { row: DAX_PIVOT_ROW, col: 0 },
+      rows: [0],
+      columns: [],
+      values: DAX_MEASURES.map((measure) => ({ measure: measure.id })),
+    },
+  ];
+  sheet.results(
+    INPUT_ROW,
+    DAX_RESULTS_COL,
+    model_result_rows({
+      measures: DAX_MEASURES,
+      pivotRow: DAX_PIVOT_ROW,
+      pivotRows: DAX_PIVOT_ROWS,
+      field: "[Customers1446].[Region]",
+      items: [
+        ["North", "North"],
+        ["South", "South"],
+        [null, "Grand Total"],
+      ],
+    }),
+  );
+  sheet.intro(
+    "dax-measures (#1446): DAX measures against Excel's data model",
+    `Excel for Windows only; on a Mac, skip it. Sheetwrite's pivot at A${DAX_PIVOT_ROW + 1} is written as plain values; the steps build the same model in Excel, so the Excel column shows Excel's own values.`,
+    [
+      "Select Data › Relationships › New. Table: Orders1446, Column: Customer. Related Table: Customers1446, Related Column: ID. Select OK, then Close.",
+      "Select Insert › PivotTable › From Data Model. Choose Existing Worksheet, location dax-measures!$Q$9, then OK.",
+      "In PivotTable Fields, right-click Orders1446 › Add Measure for each measure in I10:J15: its name, and its formula after the =.",
+      "Tick Customers1446 › Region, which goes to Rows, and the six measures, which go to Values. Every Same cell should be TRUE.",
+    ],
+  );
+  return {
+    info: {
+      sheet: sheet.name,
+      check: "DAX measures against Excel's data model",
+      issues: "#1446",
+      seconds: 240,
+    },
+    sheet,
+  };
+}
+
+/**
+ * A Sheetwrite model pivot with one row field, compared measure by measure
+ * with the PivotTable that a check's steps build at `DAX_EXCEL_PIVOT` over
+ * Excel's own data model.
+ */
+interface ModelComparison {
+  readonly measures: readonly { readonly name: string }[];
+  /** The Sheetwrite pivot's header row, and how many rows follow it. */
+  readonly pivotRow: number;
+  readonly pivotRows: number;
+  /** The row field as Excel's cube names it, such as `[Customers1446].[Region]`. */
+  readonly field: string;
+  /** Each compared item: its key in Excel's member name (`null` for the grand total) and Sheetwrite's label. */
+  readonly items: readonly (readonly [string | null, string | number])[];
+}
+
+/** One result row per measure and item of a {@link ModelComparison}. */
+function model_result_rows(comparison: ModelComparison): ResultRow[] {
+  const { pivotRow: top, pivotRows: count, field } = comparison;
+  const labels = `${a1(top, 0)}:${a1(top + count, 0)}`;
+  const rows: ResultRow[] = [];
+  comparison.measures.forEach((measure, index) => {
+    const column = `${a1(top, index + 1)}:${a1(top + count, index + 1)}`;
+    for (const [key, label] of comparison.items) {
+      const member = key === null ? "" : `,"${field}","${field}.&[${key}]"`;
+      const excel = `GETPIVOTDATA("[Measures].[${measure.name}]",${DAX_EXCEL_PIVOT}${member})`;
+      const wanted = typeof label === "number" ? String(label) : `"${label}"`;
+      const sheetwrite = `INDEX(${column},MATCH(${wanted},${labels},0))`;
+      rows.push({
+        what: `${measure.name}, ${label}`,
+        excel: `=IFERROR(ROUND(${excel},6)&"",ROUND(${sheetwrite},6)&"")`,
+      });
+    }
+  });
+  return rows;
+}
+
+/** Orders for the USERELATIONSHIP check: order day, ship day and amount; day 9 is not a day. */
+const SHIP_ORDERS: Input[][] = [
+  [1, 2, 10],
+  [1, 3, 20],
+  [2, 2, 5],
+  [3, 5, 7],
+  [4, 4, 1],
+  [5, 9, 100],
+];
+/** Days and their weeks; day 6 has no orders. */
+const SHIP_DAYS: Input[][] = [
+  [1, 1],
+  [2, 1],
+  [3, 1],
+  [4, 2],
+  [5, 2],
+  [6, 2],
+];
+
+/** The USERELATIONSHIP check's measures; Excel's values are in its steps file. */
+const SHIP_MEASURES = [
+  { id: "ship-ordered", name: "DAX Ordered", formula: "=SUM(Orders1446u[Amount])" },
+  {
+    id: "ship-shipped",
+    name: "DAX Shipped",
+    formula:
+      "=CALCULATE(SUM(Orders1446u[Amount]), USERELATIONSHIP(Orders1446u[ShipDay], Days1446u[Day]))",
+  },
+  {
+    id: "ship-count",
+    name: "DAX Shipped Count",
+    formula:
+      "=CALCULATE(COUNTROWS(Orders1446u), USERELATIONSHIP(Days1446u[Day], Orders1446u[ShipDay]))",
+  },
+].map((measure) => ({ ...measure, table: "orders1446u" }));
+
+/** The USERELATIONSHIP check's relationships: by order day, and inactive by ship day. */
+const SHIP_RELATIONSHIPS: TableRelationship[] = [
+  {
+    id: "orders1446u-order-day",
+    from: { table: "orders1446u", column: "orderday" },
+    to: { table: "days1446u", column: "day" },
+  },
+  {
+    id: "orders1446u-ship-day",
+    from: { table: "orders1446u", column: "shipday" },
+    to: { table: "days1446u", column: "day" },
+    active: false,
+  },
+];
+
+/** The pivot's label rows: its header, the two weeks and the grand total. */
+const SHIP_PIVOT_ROWS = 3;
+
+/**
+ * Check dax-userelationship: a measure that turns on an inactive relationship
+ * with `USERELATIONSHIP`, in a Sheetwrite model pivot, against Excel's data
+ * model, as `dax-measures` compares its measures.
+ */
+function dax_userelationship_check(): BuiltCheck {
+  const sheet = new CheckSheet("c1446u", "dax-userelationship");
+  sheet.grid(INPUT_ROW, 0, [["OrderDay", "ShipDay", "Amount"], ...SHIP_ORDERS]);
+  sheet.grid(INPUT_ROW, 4, [["Day", "Week"], ...SHIP_DAYS]);
+  sheet.grid(INPUT_ROW, DAX_MEASURES_COL, [
+    ["Measure", "Formula"],
+    ...SHIP_MEASURES.map((measure) => [measure.name, measure.formula.slice(1)]),
+  ]);
+  sheet.tables = [
+    {
+      id: "orders1446u",
+      name: "Orders1446u",
+      range: range(sheet.id, INPUT_ROW, 0, INPUT_ROW + SHIP_ORDERS.length, 2),
+      columns: ["OrderDay", "ShipDay", "Amount"].map((name) => ({ id: name.toLowerCase(), name })),
+      headerRow: true,
+      totalsRow: false,
+    },
+    {
+      id: "days1446u",
+      name: "Days1446u",
+      range: range(sheet.id, INPUT_ROW, 4, INPUT_ROW + SHIP_DAYS.length, 5),
+      columns: ["Day", "Week"].map((name) => ({ id: name.toLowerCase(), name })),
+      headerRow: true,
+      totalsRow: false,
+    },
+  ];
+  sheet.pivots = [
+    {
+      id: "shipped-by-week",
+      name: "Shipped by week",
+      source: {
+        model: { table: "orders1446u", fields: [{ table: "days1446u", column: "week" }] },
+      },
+      anchor: { row: DAX_PIVOT_ROW, col: 0 },
+      rows: [0],
+      columns: [],
+      values: SHIP_MEASURES.map((measure) => ({ measure: measure.id })),
+    },
+  ];
+  sheet.results(
+    INPUT_ROW,
+    DAX_RESULTS_COL,
+    model_result_rows({
+      measures: SHIP_MEASURES,
+      pivotRow: DAX_PIVOT_ROW,
+      pivotRows: SHIP_PIVOT_ROWS,
+      field: "[Days1446u].[Week]",
+      items: [
+        ["1", 1],
+        ["2", 2],
+        [null, "Grand Total"],
+      ],
+    }),
+  );
+  sheet.intro(
+    "dax-userelationship (#1446): USERELATIONSHIP against Excel's data model",
+    `Excel for Windows only; on a Mac, skip it. Sheetwrite's pivot at A${DAX_PIVOT_ROW + 1} is written as plain values; the steps build the same model in Excel, so the Excel column shows Excel's own values.`,
+    [
+      "Select Data › Relationships › New. Table: Orders1446u, Column: OrderDay. Related Table: Days1446u, Related Column: Day. Select OK.",
+      "Select New again. Table: Orders1446u, Column: ShipDay. Related Table: Days1446u, Related Column: Day. Select OK. The list shows it as not active; if it shows Active, select it and Deactivate. Select Close.",
+      "Select Insert › PivotTable › From Data Model. Choose Existing Worksheet, location dax-userelationship!$Q$9, then OK.",
+      "In PivotTable Fields, right-click Orders1446u › Add Measure for each measure in I10:J12: its name, and its formula after the =.",
+      "Tick Days1446u › Week, which goes to Rows, and the three measures, which go to Values. Every Same cell should be TRUE.",
+    ],
+  );
+  return {
+    info: {
+      sheet: sheet.name,
+      check: "USERELATIONSHIP against Excel's data model",
+      issues: "#1446",
+      seconds: 240,
+    },
+    sheet,
+  };
+}
+
+const MILLISECONDS_PER_DAY = 86_400_000;
+/** Day 0 of the worksheet date system. */
+const SERIAL_ORIGIN = Date.UTC(1899, 11, 30);
+
+/** The worksheet serial of a date. */
+function date_serial(year: number, month: number, day: number): number {
+  return Math.round((Date.UTC(year, month - 1, day) - SERIAL_ORIGIN) / MILLISECONDS_PER_DAY);
+}
+
+/** Sales for the time-intelligence check: year, month, day and amount. */
+const TIME_SALES: readonly (readonly [number, number, number, number])[] = [
+  [2025, 1, 5, 10],
+  [2025, 1, 20, 5],
+  [2025, 2, 3, 7],
+  [2025, 3, 31, 2],
+  [2025, 4, 1, 9],
+  [2025, 7, 15, 4],
+  [2025, 12, 31, 1],
+  [2026, 1, 5, 20],
+  [2026, 2, 10, 3],
+  [2026, 3, 1, 6],
+  [2026, 7, 1, 8],
+];
+const TIME_FIRST_DAY = date_serial(2025, 1, 1);
+const TIME_LAST_DAY = date_serial(2026, 12, 31);
+/** The dates table sits right of Excel's PivotTable at Q9, clear of both pivots. */
+const TIME_DATES_COL = 23;
+/** Sheetwrite's pivot sits below the eleven sales. */
+const TIME_PIVOT_ROW = INPUT_ROW + TIME_SALES.length + 3;
+/** The pivot's label rows: its header, the two years and the grand total. */
+const TIME_PIVOT_ROWS = 3;
+
+/** The time-intelligence check's measures; Excel's values are in its steps file. */
+const TIME_MEASURES = [
+  { id: "time-sales", name: "DAX Sales", formula: "=SUM(Sales1446t[Amount])" },
+  { id: "time-ytd", name: "DAX YTD", formula: "=TOTALYTD([DAX Sales], Dates1446t[Date])" },
+  {
+    id: "time-last-year",
+    name: "DAX LY",
+    formula: "=CALCULATE([DAX Sales], SAMEPERIODLASTYEAR(Dates1446t[Date]))",
+  },
+  {
+    id: "time-fiscal-ytd",
+    name: "DAX Fiscal YTD",
+    formula: '=TOTALYTD([DAX Sales], Dates1446t[Date], "6/30")',
+  },
+  {
+    id: "time-month-ago",
+    name: "DAX Month Ago",
+    formula: "=CALCULATE([DAX Sales], DATEADD(Dates1446t[Date], -1, MONTH))",
+  },
+].map((measure) => ({ ...measure, table: "sales1446t" }));
+
+/** The time-intelligence check's relationship: sales by date to every day of 2025 and 2026. */
+const TIME_RELATIONSHIPS: TableRelationship[] = [
+  {
+    id: "sales1446t-date",
+    from: { table: "sales1446t", column: "date" },
+    to: { table: "dates1446t", column: "date" },
+  },
+];
+
+/**
+ * Check dax-time-intelligence: time-intelligence measures over a table of
+ * dates, in a Sheetwrite model pivot by year, against Excel's data model, as
+ * `dax-measures` compares its measures.
+ */
+function dax_time_intelligence_check(): BuiltCheck {
+  const sheet = new CheckSheet("c1446t", "dax-time-intelligence");
+  const date_style = { numberFormat: DATE_FORMAT };
+  sheet.grid(INPUT_ROW, 0, [["Date", "Amount"]]);
+  TIME_SALES.forEach(([year, month, day, amount], index) => {
+    sheet.put(INPUT_ROW + 1 + index, 0, date_serial(year, month, day), date_style);
+    sheet.put(INPUT_ROW + 1 + index, 1, amount);
+  });
+  sheet.grid(INPUT_ROW, TIME_DATES_COL, [["Date", "Year"]]);
+  for (let day = TIME_FIRST_DAY; day <= TIME_LAST_DAY; day++) {
+    const row = INPUT_ROW + 1 + day - TIME_FIRST_DAY;
+    sheet.put(row, TIME_DATES_COL, day, date_style);
+    sheet.put(
+      row,
+      TIME_DATES_COL + 1,
+      new Date(SERIAL_ORIGIN + day * MILLISECONDS_PER_DAY).getUTCFullYear(),
+    );
+  }
+  sheet.grid(INPUT_ROW, DAX_MEASURES_COL, [
+    ["Measure", "Formula"],
+    ...TIME_MEASURES.map((measure) => [measure.name, measure.formula.slice(1)]),
+  ]);
+  sheet.tables = [
+    {
+      id: "sales1446t",
+      name: "Sales1446t",
+      range: range(sheet.id, INPUT_ROW, 0, INPUT_ROW + TIME_SALES.length, 1),
+      columns: [
+        { id: "date", name: "Date" },
+        { id: "amount", name: "Amount" },
+      ],
+      headerRow: true,
+      totalsRow: false,
+    },
+    {
+      id: "dates1446t",
+      name: "Dates1446t",
+      range: range(
+        sheet.id,
+        INPUT_ROW,
+        TIME_DATES_COL,
+        INPUT_ROW + 1 + TIME_LAST_DAY - TIME_FIRST_DAY,
+        TIME_DATES_COL + 1,
+      ),
+      columns: [
+        { id: "date", name: "Date" },
+        { id: "year", name: "Year" },
+      ],
+      headerRow: true,
+      totalsRow: false,
+    },
+  ];
+  sheet.pivots = [
+    {
+      id: "time-by-year",
+      name: "Time intelligence by year",
+      source: { model: { table: "sales1446t", fields: [{ table: "dates1446t", column: "year" }] } },
+      anchor: { row: TIME_PIVOT_ROW, col: 0 },
+      rows: [0],
+      columns: [],
+      values: TIME_MEASURES.map((measure) => ({ measure: measure.id })),
+    },
+  ];
+  sheet.results(
+    INPUT_ROW,
+    DAX_RESULTS_COL,
+    model_result_rows({
+      measures: TIME_MEASURES,
+      pivotRow: TIME_PIVOT_ROW,
+      pivotRows: TIME_PIVOT_ROWS,
+      field: "[Dates1446t].[Year]",
+      items: [
+        ["2025", 2025],
+        ["2026", 2026],
+        [null, "Grand Total"],
+      ],
+    }),
+  );
+  sheet.intro(
+    "dax-time-intelligence (#1446): time intelligence against Excel's data model",
+    `Excel for Windows only; on a Mac, skip it. Sheetwrite's pivot at A${TIME_PIVOT_ROW + 1} is written as plain values; the steps build the same model in Excel, so the Excel column shows Excel's own values.`,
+    [
+      "Select Data › Relationships › New. Table: Sales1446t, Column: Date. Related Table: Dates1446t, Related Column: Date. Select OK, then Close.",
+      "Select Insert › PivotTable › From Data Model. Choose Existing Worksheet, location dax-time-intelligence!$Q$9, then OK.",
+      "In PivotTable Fields, right-click Sales1446t › Add Measure for each measure in I10:J14, in order: its name, and its formula after the =.",
+      "Tick Dates1446t › Year, which goes to Rows, and the five measures, which go to Values. Every Same cell should be TRUE.",
+    ],
+  );
+  return {
+    info: {
+      sheet: sheet.name,
+      check: "Time intelligence against Excel's data model",
+      issues: "#1446",
+      seconds: 240,
+    },
+    sheet,
+  };
+}
+
+/** Sales for the model-axis check: customer and quantity; `c9` is not a customer. */
+const AXIS_SALES: Input[][] = [
+  ["c1", 2],
+  ["c2", 1],
+  ["c1", 3],
+  ["c3", 4],
+  ["c9", 5],
+];
+/** Customers and their regions; `c4` (West) has no sales. */
+const AXIS_CUSTOMERS: Input[][] = [
+  ["c1", "North"],
+  ["c2", "South"],
+  ["c3", "North"],
+  ["c4", "West"],
+];
+/** The pivot's label rows: its header, three regions, the blank region and the grand total. */
+const AXIS_PIVOT_ROWS = 5;
+
+/** The model-axis check's measures; Excel's values are in its steps file. */
+const AXIS_MEASURES = [
+  { id: "axis-units", name: "Axis Units", formula: "=SUM(Sales1446a[Qty])" },
+  { id: "axis-clients", name: "Axis Clients", formula: "=COUNTROWS(Customers1446a)" },
+].map((measure) => ({ ...measure, table: "sales1446a" }));
+
+const AXIS_RELATIONSHIPS: TableRelationship[] = [
+  {
+    id: "sales1446a-customer",
+    from: { table: "sales1446a", column: "customer" },
+    to: { table: "customers1446a", column: "id" },
+  },
+];
+
+/**
+ * Check dax-model-axis: the items a Sheetwrite model pivot lists, against
+ * Excel's PivotTable over its data model. West has no sales but a customer,
+ * so `DAX Clients` keeps it; the unmatched sale makes a "(blank)" region.
+ */
+function dax_model_axis_check(): BuiltCheck {
+  const sheet = new CheckSheet("c1446a", "dax-model-axis");
+  sheet.grid(INPUT_ROW, 0, [["Customer", "Qty"], ...AXIS_SALES]);
+  sheet.grid(INPUT_ROW, 3, [["ID", "Region"], ...AXIS_CUSTOMERS]);
+  sheet.grid(INPUT_ROW, DAX_MEASURES_COL, [
+    ["Measure", "Formula"],
+    ...AXIS_MEASURES.map((measure) => [measure.name, measure.formula.slice(1)]),
+  ]);
+  sheet.tables = [
+    {
+      id: "sales1446a",
+      name: "Sales1446a",
+      range: range(sheet.id, INPUT_ROW, 0, INPUT_ROW + AXIS_SALES.length, 1),
+      columns: [
+        { id: "customer", name: "Customer" },
+        { id: "qty", name: "Qty" },
+      ],
+      headerRow: true,
+      totalsRow: false,
+    },
+    {
+      id: "customers1446a",
+      name: "Customers1446a",
+      range: range(sheet.id, INPUT_ROW, 3, INPUT_ROW + AXIS_CUSTOMERS.length, 4),
+      columns: [
+        { id: "id", name: "ID" },
+        { id: "region", name: "Region" },
+      ],
+      headerRow: true,
+      totalsRow: false,
+    },
+  ];
+  sheet.pivots = [
+    {
+      id: "axis-by-region",
+      name: "Items by region",
+      source: {
+        model: { table: "sales1446a", fields: [{ table: "customers1446a", column: "region" }] },
+      },
+      anchor: { row: DAX_PIVOT_ROW, col: 0 },
+      rows: [0],
+      columns: [],
+      values: AXIS_MEASURES.map((measure) => ({ measure: measure.id })),
+    },
+  ];
+  sheet.results(
+    INPUT_ROW,
+    DAX_RESULTS_COL,
+    model_result_rows({
+      measures: AXIS_MEASURES,
+      pivotRow: DAX_PIVOT_ROW,
+      pivotRows: AXIS_PIVOT_ROWS,
+      field: "[Customers1446a].[Region]",
+      items: [
+        ["North", "North"],
+        ["South", "South"],
+        ["West", "West"],
+        [null, "Grand Total"],
+      ],
+    }),
+  );
+  sheet.intro(
+    "dax-model-axis (#1446): the items of a model pivot against Excel's data model",
+    `Excel for Windows only; on a Mac, skip it. Sheetwrite's pivot at A${DAX_PIVOT_ROW + 1} is written as plain values; the steps build the same model in Excel, so the Excel column shows Excel's own values.`,
+    [
+      "Select Data › Relationships › New. Table: Sales1446a, Column: Customer. Related Table: Customers1446a, Related Column: ID. Select OK, then Close.",
+      "Select Insert › PivotTable › From Data Model. Choose Existing Worksheet, location dax-model-axis!$Q$9, then OK.",
+      "In PivotTable Fields, right-click Sales1446a › Add Measure for each measure in I10:J11: its name, and its formula after the =.",
+      "Tick Customers1446a › Region, which goes to Rows, and the two measures, which go to Values. Compare the rows of the two pivots too: both list North, South, West and (blank). Every Same cell should be TRUE.",
+    ],
+  );
+  return {
+    info: {
+      sheet: sheet.name,
+      check: "Model pivot items against Excel's data model",
+      issues: "#1446",
+      seconds: 180,
     },
     sheet,
   };
@@ -1865,6 +2462,10 @@ async function layout(sheetwrite: Sheetwrite, after_steps: boolean): Promise<Lay
     ...link_checks(),
     measures_pivot_check(),
     measures_model_check(),
+    dax_measures_check(),
+    dax_userelationship_check(),
+    dax_time_intelligence_check(),
+    dax_model_axis_check(),
     dashboard_check(),
     chart_levels_check(after_steps),
     chart_split_check(after_steps),
@@ -2014,8 +2615,22 @@ function workbook_snapshot(built: Layout, start: CheckSheet): WorkbookSnapshot {
             from: { table: "orders7", column: "customer" },
             to: { table: "customers7", column: "id" },
           },
+          {
+            id: "orders1446-customers1446",
+            from: { table: "orders1446", column: "customer" },
+            to: { table: "customers1446", column: "id" },
+          },
+          ...SHIP_RELATIONSHIPS,
+          ...TIME_RELATIONSHIPS,
+          ...AXIS_RELATIONSHIPS,
         ],
-        measures: MEASURES,
+        measures: [
+          ...MEASURES,
+          ...DAX_MEASURES,
+          ...SHIP_MEASURES,
+          ...TIME_MEASURES,
+          ...AXIS_MEASURES,
+        ],
       },
       queries: [built.query],
       namedRanges: [LAMBDA_SUBTOTAL_NAME],

@@ -37,14 +37,29 @@ mod always_calculated;
 #[cfg(test)]
 mod always_calculated_tests;
 mod blocks;
+mod cell_reads;
+#[cfg(all(test, feature = "analysis"))]
+mod dax_measure_tests;
 mod external_links;
 mod hidden_rows;
+#[cfg(all(test, feature = "analysis"))]
+mod inactive_relationship_tests;
 #[cfg(all(test, feature = "analysis"))]
 mod measure_tests;
 #[cfg(feature = "analysis")]
 mod measures;
+#[cfg(all(test, feature = "analysis"))]
+mod model_axis_tests;
+#[cfg(feature = "analysis")]
+mod model_items;
+#[cfg(feature = "analysis")]
+mod model_layout;
 #[cfg(feature = "analysis")]
 mod model_source;
+#[cfg(all(test, feature = "analysis"))]
+mod time_intelligence_tests;
+#[cfg(feature = "analysis")]
+pub(crate) use model_source::model_error;
 pub(crate) mod names;
 pub(crate) mod pivot_output;
 #[cfg(all(test, feature = "analysis"))]
@@ -56,7 +71,7 @@ mod recalculation;
 #[cfg(all(test, feature = "analysis"))]
 mod related_measure_tests;
 #[cfg(feature = "analysis")]
-mod relationships;
+pub(crate) mod relationships;
 mod sheets;
 #[cfg(test)]
 mod sparse_tests;
@@ -66,6 +81,8 @@ mod tables;
 mod transfer;
 
 pub(crate) use blocks::{BLOCK_INVALID, BLOCK_OK, BLOCK_RESOURCE_LIMIT};
+pub use cell_reads::CellOut;
+pub use cell_reads::CellSnapshot;
 use range_transfer::RangeSnapshot;
 
 #[cfg(not(feature = "analysis"))]
@@ -414,18 +431,18 @@ impl CellStore {
 
     /// 0 unloaded, 1 loaded-empty, 2 loaded-value, 3 dirty local edit.
     #[wasm_bindgen(js_name = cellState)]
-    pub fn cell_state(&self, sheet: usize, row: usize, col: usize) -> u8 {
+    pub fn cell_state(&self, sheet: usize, row: usize, column: usize) -> u8 {
         let Some(data) = self.sheets.get(sheet) else {
             return 0;
         };
 
-        if !data.cells.contains_cell(row, col) || !data.cells.is_loaded(row, col) {
+        if !data.cells.contains_cell(row, column) || !data.cells.is_loaded(row, column) {
             return 0;
         }
 
-        if data.cells.is_cell_dirty(row, col) {
+        if data.cells.is_cell_dirty(row, column) {
             3
-        } else if data.cells.kind_at(data.cells.idx(row, col)) == KIND_EMPTY {
+        } else if data.cells.kind_at(data.cells.index(row, column)) == KIND_EMPTY {
             1
         } else {
             2
@@ -433,7 +450,7 @@ impl CellStore {
     }
 
     /// The cells of a paged `sheet` that changed locally and are not clean yet,
-    /// as flattened `[row, col]` pairs sorted by row, then column. Empty for a
+    /// as flattened `[row, column]` pairs sorted by row, then column. Empty for a
     /// sheet that is not paged.
     #[wasm_bindgen(js_name = pagedDirtyCoordinates)]
     pub fn paged_dirty_coordinates(&self, sheet: usize) -> Vec<f64> {
@@ -472,7 +489,7 @@ impl CellStore {
             .is_some_and(|data| data.cells.range_fully_loaded(r0, c0, r1, c1))
     }
 
-    /// Whether rows `start_row..end_row` of each column in `cols` lie inside
+    /// Whether rows `start_row..end_row` of each column in `columns` lie inside
     /// `sheet` and are loaded. True for an empty row range or no columns.
     #[wasm_bindgen(js_name = columnsFullyLoaded)]
     pub fn columns_fully_loaded(
@@ -480,15 +497,15 @@ impl CellStore {
         sheet: usize,
         start_row: usize,
         end_row: usize,
-        cols: &[u32],
+        columns: &[u32],
     ) -> bool {
-        if start_row >= end_row || cols.is_empty() {
+        if start_row >= end_row || columns.is_empty() {
             return true;
         }
 
         self.sheets.get(sheet).is_some_and(|data| {
-            cols.iter().all(|&col| {
-                let col_index = col as usize;
+            columns.iter().all(|&column| {
+                let col_index = column as usize;
 
                 data.cells.contains_cell(start_row, col_index)
                     && data.cells.contains_cell(end_row - 1, col_index)
@@ -546,10 +563,11 @@ impl CellStore {
         start_row: usize,
         end_row: usize,
         rows: &[u32],
-        cols: &[u32],
+        columns: &[u32],
     ) {
         if let Some(data) = self.sheets.get_mut(sheet) {
-            data.cells.pin_read_window(start_row, end_row, rows, cols);
+            data.cells
+                .pin_read_window(start_row, end_row, rows, columns);
         }
     }
 
@@ -596,19 +614,19 @@ impl CellStore {
     }
 
     /// Writes the number `value` with style `style` to the cell at `row`,
-    /// `col` of `sheet`.
+    /// `column` of `sheet`.
     #[wasm_bindgen(js_name = setNumber)]
     #[expect(
         clippy::too_many_arguments,
         reason = "a WebAssembly export on the load path: JavaScript passes the cell and value as plain arguments, without building an object per cell"
     )]
-    pub fn set_number(&mut self, sheet: usize, row: usize, col: usize, value: f64, style: u32) {
+    pub fn set_number(&mut self, sheet: usize, row: usize, column: usize, value: f64, style: u32) {
         let revision = self.local_dirty_revision();
 
         self.replace_cell_source(CellSourceWrite {
             sheet,
             row,
-            col,
+            column,
             kind: KIND_NUMBER,
             payload: encode_num(value),
             style,
@@ -619,19 +637,19 @@ impl CellStore {
     }
 
     /// Writes the boolean `value` with style `style` to the cell at `row`,
-    /// `col` of `sheet`.
+    /// `column` of `sheet`.
     #[wasm_bindgen(js_name = setBool)]
     #[expect(
         clippy::too_many_arguments,
         reason = "a WebAssembly export on the load path: JavaScript passes the cell and value as plain arguments, without building an object per cell"
     )]
-    pub fn set_bool(&mut self, sheet: usize, row: usize, col: usize, value: bool, style: u32) {
+    pub fn set_bool(&mut self, sheet: usize, row: usize, column: usize, value: bool, style: u32) {
         let revision = self.local_dirty_revision();
 
         self.replace_cell_source(CellSourceWrite {
             sheet,
             row,
-            col,
+            column,
             kind: KIND_BOOL,
             payload: encode_num(f64::from(value)),
             style,
@@ -642,7 +660,7 @@ impl CellStore {
     }
 
     /// Writes the error constant whose `FormulaError` slot is `slot`, such as
-    /// a typed `#N/A`, with style `style` to the cell at `row`, `col` of
+    /// a typed `#N/A`, with style `style` to the cell at `row`, `column` of
     /// `sheet`. Returns false, writing nothing, for a slot that names no error.
     ///
     /// @enginePublic Typed error constants complement the public scalar value setters.
@@ -655,7 +673,7 @@ impl CellStore {
         &mut self,
         sheet: usize,
         row: usize,
-        col: usize,
+        column: usize,
         slot: u32,
         style: u32,
     ) -> bool {
@@ -667,7 +685,7 @@ impl CellStore {
         self.replace_cell_source(CellSourceWrite {
             sheet,
             row,
-            col,
+            column,
             kind: KIND_ERROR,
             payload: slot.into(),
             style,
@@ -678,15 +696,15 @@ impl CellStore {
         true
     }
 
-    /// Writes the text `value` with style `style` to the cell at `row`, `col`
+    /// Writes the text `value` with style `style` to the cell at `row`, `column`
     /// of `sheet`.
     #[wasm_bindgen(js_name = setString)]
     #[expect(
         clippy::too_many_arguments,
         reason = "a WebAssembly export on the load path: JavaScript passes the cell and value as plain arguments, without building an object per cell"
     )]
-    pub fn set_string(&mut self, sheet: usize, row: usize, col: usize, value: &str, style: u32) {
-        if cell_key(row, col).is_none() {
+    pub fn set_string(&mut self, sheet: usize, row: usize, column: usize, value: &str, style: u32) {
+        if cell_key(row, column).is_none() {
             return;
         }
 
@@ -695,8 +713,8 @@ impl CellStore {
             return;
         };
 
-        if !existing.cells.contains_cell(row, col)
-            || (dirty_revision.is_some() && !existing.cells.can_dirty_cell(row, col))
+        if !existing.cells.contains_cell(row, column)
+            || (dirty_revision.is_some() && !existing.cells.can_dirty_cell(row, column))
         {
             return;
         }
@@ -706,7 +724,7 @@ impl CellStore {
         self.replace_cell_source(CellSourceWrite {
             sheet,
             row,
-            col,
+            column,
             kind: KIND_STRING,
             payload: encode_str_id(id),
             style,
@@ -716,18 +734,18 @@ impl CellStore {
         });
     }
 
-    /// Empties the cell at `row`, `col` of `sheet`, removing its value or
+    /// Empties the cell at `row`, `column` of `sheet`, removing its value or
     /// formula, and gives it style `style`.
     ///
     /// @enginePublic Scalar clearing complements the public scalar value setters.
     #[wasm_bindgen(js_name = clearCell)]
-    pub fn clear_cell(&mut self, sheet: usize, row: usize, col: usize, style: u32) {
+    pub fn clear_cell(&mut self, sheet: usize, row: usize, column: usize, style: u32) {
         let revision = self.local_dirty_revision();
 
         self.replace_cell_source(CellSourceWrite {
             sheet,
             row,
-            col,
+            column,
             kind: KIND_EMPTY,
             payload: 0,
             style,
@@ -774,8 +792,8 @@ impl CellStore {
         if let Some(revision) = dirty_revision {
             if !s
                 .cells
-                .prepare_dirty_writes((r0, c0), (r1, c1), revision, |cells, row, col| {
-                    cells.is_loaded(row, col)
+                .prepare_dirty_writes((r0, c0), (r1, c1), revision, |cells, row, column| {
+                    cells.is_loaded(row, column)
                 })
             {
                 return false;
@@ -788,13 +806,13 @@ impl CellStore {
             }
         }
 
-        for col in c0..=c1 {
+        for column in c0..=c1 {
             for row in r0..=r1 {
-                if s.cells.is_paged() && !s.cells.is_loaded(row, col) {
+                if s.cells.is_paged() && !s.cells.is_loaded(row, column) {
                     continue;
                 }
 
-                let index = s.cells.idx(row, col);
+                let index = s.cells.index(row, column);
                 let kind = if contents {
                     KIND_EMPTY
                 } else {
@@ -810,19 +828,19 @@ impl CellStore {
                 let written = if contents {
                     s.cells.write_cell(
                         row,
-                        col,
+                        column,
                         SourceCell::new(kind, payload, next_style),
                         dirty_revision,
                     )
                 } else {
-                    s.cells.write_style(row, col, next_style, dirty_revision)
+                    s.cells.write_style(row, column, next_style, dirty_revision)
                 };
 
                 if !written {
                     return false;
                 }
                 if contents {
-                    if let Some(key) = cell_key(row, col) {
+                    if let Some(key) = cell_key(row, column) {
                         self.graph.replace_entry(
                             &mut s.formulas,
                             &mut self.formula_slots,
@@ -863,10 +881,10 @@ impl CellStore {
         // Neighbouring cells usually share a style, so a run of equal ids costs
         // one compare instead of one hash insert per cell.
         let mut ids = FxHashSet::<u32>::default();
-        for col in c0..=c1 {
-            if let Some(column) = s.cells.dense_column(col) {
+        for column in c0..=c1 {
+            if let Some(dense) = s.cells.dense_column(column) {
                 let mut previous = None;
-                for &style in column.styles(r0..=r1) {
+                for &style in dense.styles(r0..=r1) {
                     if previous != Some(style) {
                         ids.insert(style);
                         previous = Some(style);
@@ -875,9 +893,9 @@ impl CellStore {
                 continue;
             }
 
-            let base = col * s.cells.row_count();
+            let base = column * s.cells.row_count();
             for row in r0..=r1 {
-                if s.cells.is_loaded(row, col) {
+                if s.cells.is_loaded(row, column) {
                     ids.insert(s.cells.style_at(base + row));
                 }
             }
@@ -905,17 +923,17 @@ impl CellStore {
             if self.sheet_alive.get(source_sheet) != Some(&true) {
                 continue;
             }
-            for ((row, col), entry) in data.formulas.iter(&self.formula_slots) {
+            for ((row, column), entry) in data.formulas.iter(&self.formula_slots) {
                 if entry
                     .reference_target(source_sheet as u32)
                     .is_none_or(|target| target.sheet as usize != target_sheet)
                 {
                     continue;
                 }
-                if sources.len() / 3 >= max_entries {
+                if sources.len().div_euclid(3) >= max_entries {
                     return None;
                 }
-                sources.extend_from_slice(&[source_sheet as u32, row, col]);
+                sources.extend_from_slice(&[source_sheet as u32, row, column]);
             }
         }
         Some(sources)
@@ -961,25 +979,25 @@ impl CellStore {
         if let Some(revision) = dirty_revision {
             let remapped =
                 s.cells
-                    .prepare_dirty_writes((r0, c0), (r1, c1), revision, |cells, row, col| {
-                        cells.is_loaded(row, col)
-                            && mapping.contains_key(&cells.style_at(cells.idx(row, col)))
+                    .prepare_dirty_writes((r0, c0), (r1, c1), revision, |cells, row, column| {
+                        cells.is_loaded(row, column)
+                            && mapping.contains_key(&cells.style_at(cells.index(row, column)))
                     });
             if !remapped {
                 return false;
             }
         }
-        for col in c0..=c1 {
+        for column in c0..=c1 {
             for row in r0..=r1 {
-                if !s.cells.is_loaded(row, col) {
+                if !s.cells.is_loaded(row, column) {
                     continue;
                 }
-                let index = s.cells.idx(row, col);
+                let index = s.cells.index(row, column);
                 let old_style = s.cells.style_at(index);
                 let Some(&new_style) = mapping.get(&old_style) else {
                     continue;
                 };
-                if !s.cells.write_style(row, col, new_style, dirty_revision) {
+                if !s.cells.write_style(row, column, new_style, dirty_revision) {
                     return false;
                 }
             }
@@ -1008,14 +1026,14 @@ impl CellStore {
 
     /// Single-cell read for interactions/tests — never the render hot path.
     #[wasm_bindgen(js_name = getCell)]
-    pub fn get_cell(&self, sheet: usize, row: usize, col: usize) -> CellOut {
+    pub fn get_cell(&self, sheet: usize, row: usize, column: usize) -> CellOut {
         let Some(s) = self.sheets.get(sheet) else {
             return CellOut::empty();
         };
-        if !s.cells.contains_cell(row, col) {
+        if !s.cells.contains_cell(row, column) {
             return CellOut::empty();
         }
-        if !s.cells.is_loaded(row, col) {
+        if !s.cells.is_loaded(row, column) {
             return CellOut {
                 kind: KIND_STRING,
                 num: 0.0,
@@ -1024,7 +1042,7 @@ impl CellStore {
             };
         }
 
-        let index = s.cells.idx(row, col);
+        let index = s.cells.index(row, column);
         let source_kind = s.cells.source_kind_at(index);
 
         // Separate kind and payload accessors would each walk the chunk directory.
@@ -1035,7 +1053,7 @@ impl CellStore {
         } else {
             (source_kind, s.cells.source_payload_at(index))
         };
-        let key = cell_key(row, col);
+        let key = cell_key(row, column);
 
         // An error, typed or a formula's result, reads as its sentinel text.
         let shown_error = if kind == KIND_ERROR {
@@ -1134,7 +1152,7 @@ impl CellStore {
         true
     }
 
-    /// Parse and store a formula at `(row, col)`.
+    /// Parse and store a formula at `(row, column)`.
     ///
     /// Setters only mark cells dirty; they do not recompute formulas. The host
     /// recalculates once at the transaction barrier (`commitSources` or
@@ -1157,19 +1175,19 @@ impl CellStore {
         &mut self,
         sheet: usize,
         row: usize,
-        col: usize,
+        column: usize,
         source: &str,
         style: u32,
     ) -> f64 {
-        let Some(key) = cell_key(row, col) else {
+        let Some(key) = cell_key(row, column) else {
             return f64::NAN;
         };
         let dirty_revision = self.local_dirty_revision();
         let Some(s) = self.sheets.get(sheet) else {
             return f64::NAN;
         };
-        if !s.cells.contains_cell(row, col)
-            || (dirty_revision.is_some() && !s.cells.can_dirty_cell(row, col))
+        if !s.cells.contains_cell(row, column)
+            || (dirty_revision.is_some() && !s.cells.can_dirty_cell(row, column))
         {
             return f64::NAN;
         }
@@ -1179,12 +1197,12 @@ impl CellStore {
             0.0
         } else {
             let sheet_data = &self.sheets[sheet];
-            sheet_data.cells.num_at(sheet_data.cells.idx(row, col))
+            sheet_data.cells.num_at(sheet_data.cells.index(row, column))
         };
         if self.replace_cell_source(CellSourceWrite {
             sheet,
             row,
-            col,
+            column,
             kind: KIND_FORMULA,
             payload: 0,
             style,
@@ -1198,11 +1216,11 @@ impl CellStore {
         }
     }
 
-    /// The formula of the cell at `row`, `col` of `sheet` as written, with its
+    /// The formula of the cell at `row`, `column` of `sheet` as written, with its
     /// leading `=`; `None` when the cell holds no formula.
     #[wasm_bindgen(js_name = formulaSource)]
-    pub fn formula_source(&self, sheet: usize, row: usize, col: usize) -> Option<String> {
-        let key = cell_key(row, col)?;
+    pub fn formula_source(&self, sheet: usize, row: usize, column: usize) -> Option<String> {
+        let key = cell_key(row, column)?;
         let entry = self
             .sheets
             .get(sheet)?
@@ -1213,19 +1231,19 @@ impl CellStore {
             .then(|| entry.source(&self.written_names()).into_owned())
     }
 
-    /// `[sheet, row, col]` of the cell that the formula at `row`, `col` of
+    /// `[sheet, row, column]` of the cell that the formula at `row`, `column` of
     /// `sheet` refers to, when the formula is only a reference to one cell;
     /// `None` otherwise.
     #[wasm_bindgen(js_name = referenceTarget)]
-    pub fn reference_target(&self, sheet: usize, row: usize, col: usize) -> Option<Vec<u32>> {
-        let key = cell_key(row, col)?;
+    pub fn reference_target(&self, sheet: usize, row: usize, column: usize) -> Option<Vec<u32>> {
+        let key = cell_key(row, column)?;
         let target = self
             .sheets
             .get(sheet)?
             .formulas
             .get(key, &self.formula_slots)?
             .reference_target(sheet as u32)?;
-        Some(vec![target.sheet, target.row, target.col])
+        Some(vec![target.sheet, target.row, target.column])
     }
 
     /// The pool strings for `ids`, in order; an empty string for `NO_STRING`
@@ -1319,12 +1337,12 @@ impl CellStore {
         sheet: usize,
         start_row: usize,
         end_row: usize,
-        col: u32,
+        column: u32,
     ) -> Vec<u32> {
         let Some(data) = self.sheets.get(sheet) else {
             return Vec::new();
         };
-        let col_index = col as usize;
+        let col_index = column as usize;
         if start_row >= end_row || !data.cells.contains_cell(start_row, col_index) {
             return Vec::new();
         }
@@ -1348,13 +1366,18 @@ impl CellStore {
 
     /// Resolved values of a sparse coordinate list in one batched read.
     ///
-    /// `rows` and `cols` are absolute coordinates and must have the same length;
+    /// `rows` and `columns` are absolute coordinates and must have the same length;
     /// otherwise the result is `None`. Every entry reads exactly like
     /// [`Self::get_cell`], so a batched capture reports the values a per-cell
     /// read would.
     #[wasm_bindgen(js_name = cellSnapshots)]
-    pub fn cell_snapshots(&self, sheet: usize, rows: &[u32], cols: &[u32]) -> Option<CellSnapshot> {
-        if rows.len() != cols.len() {
+    pub fn cell_snapshots(
+        &self,
+        sheet: usize,
+        rows: &[u32],
+        columns: &[u32],
+    ) -> Option<CellSnapshot> {
+        if rows.len() != columns.len() {
             return None;
         }
         let mut kinds = Vec::with_capacity(rows.len());
@@ -1362,8 +1385,8 @@ impl CellStore {
         let mut styles = Vec::with_capacity(rows.len());
         let mut text_index = Vec::with_capacity(rows.len());
         let mut strings: Vec<String> = Vec::new();
-        for (&row, &col) in rows.iter().zip(cols.iter()) {
-            let cell = self.get_cell(sheet, row as usize, col as usize);
+        for (&row, &column) in rows.iter().zip(columns.iter()) {
+            let cell = self.get_cell(sheet, row as usize, column as usize);
             kinds.push(cell.kind);
             numbers.push(cell.num);
             styles.push(cell.style);
@@ -1413,7 +1436,7 @@ fn prepare_rect_write(sheet: &mut SheetData, rect: DirtyRect) {
 struct CellSourceWrite {
     sheet: usize,
     row: usize,
-    col: usize,
+    column: usize,
     kind: u8,
     payload: u64,
     style: u32,
@@ -1509,7 +1532,7 @@ impl CellStore {
         let CellSourceWrite {
             sheet,
             row,
-            col,
+            column,
             kind,
             payload,
             style,
@@ -1517,13 +1540,13 @@ impl CellStore {
             revision,
             hydrating,
         } = write;
-        let Some(key) = cell_key(row, col) else {
+        let Some(key) = cell_key(row, column) else {
             return false;
         };
         let Some(sheet_data) = self.sheets.get_mut(sheet) else {
             return false;
         };
-        if !sheet_data.cells.contains_cell(row, col) {
+        if !sheet_data.cells.contains_cell(row, column) {
             return false;
         }
 
@@ -1535,13 +1558,16 @@ impl CellStore {
         }
 
         let written = if hydrating {
-            sheet_data.hydrate_cell(row, col, SourceCell::new(kind, payload, style))
+            sheet_data.hydrate_cell(row, column, SourceCell::new(kind, payload, style))
         } else if prepared_rect {
-            sheet_data
-                .cells
-                .write_cell(row, col, SourceCell::new(kind, payload, style), revision)
+            sheet_data.cells.write_cell(
+                row,
+                column,
+                SourceCell::new(kind, payload, style),
+                revision,
+            )
         } else {
-            sheet_data.write_cell(row, col, SourceCell::new(kind, payload, style), revision)
+            sheet_data.write_cell(row, column, SourceCell::new(kind, payload, style), revision)
         };
         if !written {
             return false;
@@ -1554,12 +1580,11 @@ impl CellStore {
         );
         // A snapshot or datasource page load recalculates the whole sheet; a
         // remote edit recalculates the readers of its cell.
-        if hydrating && !self.remote_load {
-            sheet_data.formulas.mark_all_dirty();
-        } else if hydrating {
-            sheet_data.formulas.mark_remote_cells_dirty([key]);
-        } else if !prepared_rect {
-            sheet_data.formulas.mark_cell_dirty(key);
+        match (hydrating, self.remote_load) {
+            (true, false) => sheet_data.formulas.mark_all_dirty(),
+            (true, true) => sheet_data.formulas.mark_remote_cells_dirty([key]),
+            (false, _) if !prepared_rect => sheet_data.formulas.mark_cell_dirty(key),
+            (false, _) => {}
         }
         true
     }
@@ -1736,7 +1761,7 @@ impl CellStore {
         let at = AbsCellKey {
             sheet: formula_sheet,
             row: formula_row,
-            col: formula_col,
+            column: formula_col,
         };
         let ParsedFormula { mut ast, features } = parse_bound_with_features(
             source,
@@ -1757,27 +1782,6 @@ impl CellStore {
             crate::eval::analysis::lambda::resolve_parameters(&mut ast);
         }
         Ok((ast, features))
-    }
-
-    /// Resolves a parsed formula as if it were in the cell at
-    /// (`formula_row`, `formula_col`) of `formula_sheet`: sheet names, then
-    /// defined names, then structured references, and last the shapes of the
-    /// defined names. Measures resolve their inlined expression this way.
-    #[cfg(feature = "analysis")]
-    pub(crate) fn resolve_parsed_formula(
-        &self,
-        ast: Ast,
-        formula_sheet: u32,
-        formula_row: u32,
-        formula_col: u32,
-    ) -> Result<Ast, FormulaError> {
-        let with_sheets = self.resolve_sheets(ast)?;
-        let mut with_names = self.bind_formula_names(with_sheets, formula_sheet);
-        self.resolve_table_refs(&mut with_names, formula_sheet, formula_row, formula_col);
-        crate::eval::with_formula_origin((formula_row, formula_col), || {
-            names::shapes::mark(&mut with_names, self.name_scope(formula_sheet as usize));
-        });
-        Ok(with_names)
     }
 
     /// Points the literal REGEX patterns of a new formula at the patterns the
@@ -1827,134 +1831,3 @@ impl CellStore {
 
 /// A resolved formula tree, and what its parse found ([`ParseFeatures`]).
 type ResolvedFormula = (Ast, ParseFeatures);
-
-/// Result of a single-cell read.
-#[wasm_bindgen]
-#[derive(Debug)]
-pub struct CellOut {
-    kind: u8,
-    num: f64,
-    string: Option<String>,
-    style: u32,
-}
-
-impl CellOut {
-    pub(crate) const fn empty() -> Self {
-        Self {
-            kind: KIND_EMPTY,
-            num: 0.0,
-            string: None,
-            style: 0,
-        }
-    }
-}
-
-#[wasm_bindgen]
-impl CellOut {
-    /// The kind of the value (`KIND_*`). Errors and cells still loading are
-    /// text, with their sentinel in `string`, except a typed error constant,
-    /// whose kind is `KIND_ERROR`, also with its sentinel in `string`.
-    #[wasm_bindgen(getter, js_name = kind)]
-    #[must_use]
-    #[expect(
-        clippy::missing_const_for_fn,
-        reason = "wasm_bindgen exports cannot be const"
-    )]
-    pub fn kind(&self) -> u8 {
-        self.kind
-    }
-
-    /// The number, for number and boolean cells, and for a formula cell whose
-    /// kind is `KIND_FORMULA`.
-    #[wasm_bindgen(getter, js_name = num)]
-    #[must_use]
-    #[expect(
-        clippy::missing_const_for_fn,
-        reason = "wasm_bindgen exports cannot be const"
-    )]
-    pub fn num(&self) -> f64 {
-        self.num
-    }
-
-    /// The text, for text cells, errors and cells still loading.
-    #[wasm_bindgen(getter, js_name = string)]
-    #[must_use]
-    pub fn string(&self) -> Option<String> {
-        self.string.clone()
-    }
-
-    /// The cell's style id; 0 for a cell outside the sheet or still loading.
-    #[wasm_bindgen(getter, js_name = style)]
-    #[must_use]
-    #[expect(
-        clippy::missing_const_for_fn,
-        reason = "wasm_bindgen exports cannot be const"
-    )]
-    pub fn style(&self) -> u32 {
-        self.style
-    }
-}
-
-/// Resolved values of a sparse coordinate batch, one entry per requested cell.
-///
-/// Every list holds one entry per cell, in the requested order. Text is stored
-/// once: `text_index` names the cell's entry in `strings`, or `-1` when the cell
-/// has no text, exactly like [`CellOut::string`] reports it.
-#[wasm_bindgen]
-pub struct CellSnapshot {
-    kinds: Vec<u8>,
-    numbers: Vec<f64>,
-    styles: Vec<u32>,
-    text_index: Vec<i32>,
-    strings: Vec<String>,
-}
-
-/// A summary: the lists hold one entry per requested cell.
-impl std::fmt::Debug for CellSnapshot {
-    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        formatter
-            .debug_struct("CellSnapshot")
-            .field("cells", &self.kinds.len())
-            .field("strings", &self.strings.len())
-            .finish_non_exhaustive()
-    }
-}
-
-#[wasm_bindgen]
-impl CellSnapshot {
-    /// The kind of each cell's value (`KIND_*`), as [`CellOut::kind`] reports it.
-    #[wasm_bindgen(getter, js_name = kinds)]
-    #[must_use]
-    pub fn kinds(&self) -> Vec<u8> {
-        self.kinds.clone()
-    }
-
-    /// Each cell's number, as [`CellOut::num`] reports it.
-    #[wasm_bindgen(getter, js_name = numbers)]
-    #[must_use]
-    pub fn numbers(&self) -> Vec<f64> {
-        self.numbers.clone()
-    }
-
-    /// Each cell's style id, as [`CellOut::style`] reports it.
-    #[wasm_bindgen(getter, js_name = styles)]
-    #[must_use]
-    pub fn styles(&self) -> Vec<u32> {
-        self.styles.clone()
-    }
-
-    /// Entry in [`Self::strings`] per cell, or `-1` for a cell without text.
-    #[wasm_bindgen(getter, js_name = textIndex)]
-    #[must_use]
-    pub fn text_index(&self) -> Vec<i32> {
-        self.text_index.clone()
-    }
-
-    /// The text of each cell that has one, in cell order; [`Self::text_index`]
-    /// gives a cell's entry.
-    #[wasm_bindgen(getter, js_name = strings)]
-    #[must_use]
-    pub fn strings(&self) -> Vec<String> {
-        self.strings.clone()
-    }
-}

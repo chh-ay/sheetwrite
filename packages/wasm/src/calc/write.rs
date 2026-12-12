@@ -116,11 +116,11 @@ pub(crate) fn write_ast_with_names(ast: &Ast, out: &mut String, names: &WrittenN
             out,
         ),
         Ast::Structured(reference) => write_bound_structured_ref(reference, names, out),
-        Ast::Cell(row, col, flags) => write_a1(*row, *col, *flags, out),
+        Ast::Cell(row, column, flags) => write_a1(*row, *column, *flags, out),
         Ast::SheetCell(reference) => write_detached_cell(reference, out),
-        Ast::AbsCell(sheet, row, col, flags) => {
+        Ast::AbsCell(sheet, row, column, flags) => {
             if write_bound_sheet(sheet.handle, flags.quoted(), names, out) {
-                write_a1(*row, *col, *flags, out);
+                write_a1(*row, *column, *flags, out);
             }
         }
         Ast::Range(r0, c0, r1, c1, flags) => write_area(
@@ -198,7 +198,7 @@ fn write_bound_structured_ref(
 ) {
     let bound = names.tables.and_then(|tables| {
         let table = tables.get(reference.table)?;
-        Some((table.name.as_str(), table.column_at(reference.col)?))
+        Some((table.name.as_str(), table.column_at(reference.column)?))
     });
     let Some((table_name, column)) = bound else {
         out.push_str("#REF!");
@@ -237,13 +237,13 @@ fn write_detached_cell(reference: &DetachedCellRef, out: &mut String) {
     let DetachedCellRef {
         sheet,
         row,
-        col,
+        column,
         flags,
     } = reference;
 
     write_sheet_name(&sheet.name, sheet.quoted, out);
     out.push('!');
-    write_a1(*row, *col, *flags, out);
+    write_a1(*row, *column, *flags, out);
 }
 
 /// Writes a range reference to a sheet named in its own text, as
@@ -307,12 +307,12 @@ fn write_sheet_span(span: &SheetSpanRef, names: &WrittenNames<'_>, out: &mut Str
 /// and `;` between rows.
 #[inline]
 fn write_array_literal(array: &ArrayLiteral, out: &mut String) {
-    let ArrayLiteral { cols, values } = array;
+    let ArrayLiteral { columns, values } = array;
 
     out.push('{');
     for (index, value) in values.iter().enumerate() {
         if index > 0 {
-            out.push(if index % *cols as usize == 0 {
+            out.push(if index % *columns as usize == 0 {
                 ';'
             } else {
                 ','
@@ -511,11 +511,11 @@ fn write_absolute_marker(absolute: bool, out: &mut String) {
     }
 }
 
-fn write_a1(row: u32, col: u32, flags: RefFlags, out: &mut String) {
+fn write_a1(row: u32, column: u32, flags: RefFlags, out: &mut String) {
     if flags.col_abs() {
         out.push('$');
     }
-    write_col(col, out);
+    write_col(column, out);
     if flags.row_abs() {
         out.push('$');
     }
@@ -523,16 +523,16 @@ fn write_a1(row: u32, col: u32, flags: RefFlags, out: &mut String) {
 }
 
 /// Append the A1 letters of a 0-based column (`0` → `A`, `26` → `AA`).
-pub(crate) fn write_col(mut col: u32, out: &mut String) {
+pub(crate) fn write_col(mut column: u32, out: &mut String) {
     let mut letters = [0u8; 7];
     let mut index = letters.len();
     loop {
         index -= 1;
-        letters[index] = b'A' + (col % 26) as u8;
-        if col < 26 {
+        letters[index] = b'A' + (column % 26) as u8;
+        if column < 26 {
             break;
         }
-        col = col / 26 - 1;
+        column = column.div_euclid(26) - 1;
     }
     out.extend(letters[index..].iter().map(|&letter| char::from(letter)));
 }

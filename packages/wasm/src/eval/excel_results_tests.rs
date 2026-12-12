@@ -68,12 +68,12 @@ fn assert_spills(cases: &[SpillCase<'_>]) {
     const REPORT_SIZE: usize = 8;
     let mismatches: Vec<String> = cases
         .iter()
-        .filter_map(|&(formula, cols, expected)| {
+        .filter_map(|&(formula, columns, expected)| {
             let (mut store, report) = data_workbook(REPORT_SIZE, REPORT_SIZE);
             store.set_formula(report, 0, 0, formula, 0);
             store.commit_sources();
             let actual: Vec<String> = (0..expected.len())
-                .map(|index| shown(&store, report, index / cols, index % cols))
+                .map(|index| shown(&store, report, index.div_euclid(columns), index % columns))
                 .collect();
             (actual != expected)
                 .then(|| format!("{formula}: expected {expected:?}, got {actual:?}"))
@@ -263,14 +263,14 @@ const ORCHARD: &[&[&str]] = &[
 #[cfg(feature = "analysis")]
 struct CellEdit {
     row: usize,
-    col: usize,
+    column: usize,
     input: &'static str,
 }
 
 #[cfg(feature = "analysis")]
 impl CellEdit {
-    const fn new(row: usize, col: usize, input: &'static str) -> Self {
-        Self { row, col, input }
+    const fn new(row: usize, column: usize, input: &'static str) -> Self {
+        Self { row, column, input }
     }
 }
 
@@ -284,7 +284,7 @@ fn orchard_with(edits: &[CellEdit]) -> Vec<Vec<&'static str>> {
         grid[row][..cells.len()].copy_from_slice(cells);
     }
     for edit in edits {
-        grid[edit.row][edit.col] = edit.input;
+        grid[edit.row][edit.column] = edit.input;
     }
     grid
 }

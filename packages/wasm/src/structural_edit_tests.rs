@@ -8,7 +8,7 @@ const COLS: usize = 2;
 const ROWS: usize = 4;
 
 /// A count whose cell total overflows `usize` on every target.
-const OVERFLOWING_ROWS: usize = usize::MAX / COLS + 1;
+const OVERFLOWING_ROWS: usize = usize::MAX.div_euclid(COLS) + 1;
 
 fn sheet_with_reference() -> (CellStore, usize, usize) {
     let mut store = CellStore::new();
@@ -101,9 +101,9 @@ fn host_storage_limits_place_sheets_and_refuse_growth() {
     let mut store = CellStore::new();
     store.set_storage_limits(DENSE_LIMIT, LOCAL_LIMIT);
 
-    let dense = store.add_sheet(WIDTH, DENSE_LIMIT / WIDTH);
+    let dense = store.add_sheet(WIDTH, DENSE_LIMIT.div_euclid(WIDTH));
     assert!(!store.is_local_paged(dense), "exactly at the dense limit");
-    let local = store.add_sheet(WIDTH, DENSE_LIMIT / WIDTH);
+    let local = store.add_sheet(WIDTH, DENSE_LIMIT.div_euclid(WIDTH));
     assert!(store.is_local_paged(local), "past the dense limit");
     assert!(
         store.try_add_sheet(WIDTH, 21).is_err(),
@@ -119,7 +119,7 @@ fn host_storage_limits_place_sheets_and_refuse_growth() {
         !store.add_rows(dense, 0, WIDTH + 1),
         "310 local cells pass the local limit"
     );
-    assert_eq!(store.row_count(dense), DENSE_LIMIT / WIDTH + 1);
+    assert_eq!(store.row_count(dense), DENSE_LIMIT.div_euclid(WIDTH) + 1);
 }
 
 #[test]
@@ -140,7 +140,7 @@ fn host_storage_limits_above_the_engine_ceilings_are_capped() {
 #[test]
 fn a_paged_sheet_rejects_a_chunk_size_it_cannot_round() {
     let mut store = CellStore::new();
-    let oversized_chunk_rows = usize::MAX / 2 + 2;
+    let oversized_chunk_rows = usize::MAX.div_euclid(2) + 2;
     assert!(store
         .try_add_paged_sheet(PagedShape {
             n_cols: 1,

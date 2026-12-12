@@ -12,6 +12,7 @@ use super::super::value::{compare_text_case_insensitive, plain_number};
 use super::super::{EvalAt, EvalPass, EvalResult};
 
 family_functions! {
+    #[expect(clippy::upper_case_acronyms, reason = "variants spell the Excel names")]
     DAVERAGE,
     DCOUNT,
     DCOUNTA,
@@ -52,7 +53,7 @@ pub(crate) fn evaluate_ast(
     {
         None
     } else {
-        match field_column(&database.values[..database.cols], &field) {
+        match field_column(&database.values[..database.columns], &field) {
             Ok(column) => Some(column),
             Err(error) => return Value::Error(error),
         }
@@ -87,10 +88,10 @@ fn compile_criteria(
     if criteria.rows < 2 {
         return Err(FormulaError::Value);
     }
-    let headers = &database.values[..database.cols];
+    let headers = &database.values[..database.columns];
     let mut rows = Vec::with_capacity(criteria.rows - 1);
-    let mut columns = vec![None; criteria.cols];
-    for cells in criteria.values[criteria.cols..].chunks_exact(criteria.cols) {
+    let mut columns = vec![None; criteria.columns];
+    for cells in criteria.values[criteria.columns..].chunks_exact(criteria.columns) {
         let mut conditions = Vec::new();
         for (column, value) in cells.iter().enumerate() {
             // A blank criterion matches every record. It is skipped before its header
@@ -140,7 +141,7 @@ fn aggregate(
     criteria: &CriteriaRows,
 ) -> Value {
     let mut tally = DatabaseTally::new();
-    for record in database.values[database.cols..].chunks_exact(database.cols) {
+    for record in database.values[database.columns..].chunks_exact(database.columns) {
         if !criteria.iter().any(|conditions| {
             conditions
                 .iter()

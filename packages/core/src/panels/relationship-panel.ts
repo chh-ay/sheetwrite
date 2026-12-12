@@ -1,13 +1,15 @@
-// Data › Data Tools: the data model panel. It lists the workbook tables and
-// their relationships with each relationship's key status, and edits
-// relationships through document operations, so undo, sync and the
-// admission rules (no cycle, one relationship per pair of tables) apply.
+// Data › Data Tools: the data model panel. It lists the workbook tables,
+// with each table's date table mark, and their relationships with each
+// relationship's key status, and edits both through document operations,
+// so undo, sync and the admission rules (among active relationships, no
+// cycle and one per pair of tables) apply.
 
 import { h } from "../dom.js";
 import { dropdown, type Dropdown } from "../dropdown.js";
 import { iconNode } from "../icons/resolve.js";
+import type { DateColumnStatus } from "../store/data-engine.js";
 import { storeEngine } from "../store/engine-registry.js";
-import type { RelationshipStatus, TableRelationship } from "../types/data-model.js";
+import type { RelationshipStatus, TableColumnRef, TableRelationship } from "../types/data-model.js";
 import type { DocumentOp } from "../types/document.js";
 import type { Grid, GridPanel, IconOverrides } from "../types/grid.js";
 import type { WorkbookTable } from "../types/table.js";
@@ -15,6 +17,7 @@ import { countText } from "./field-words.js";
 import {
   panelActions,
   panelButton,
+  panelCheckbox,
   panelField,
   panelIconButton,
   panelNote,
@@ -24,6 +27,15 @@ import {
   panelSubmit,
   rejectionMessage,
 } from "./panel-dom.js";
+
+/** Why the panel does not mark a table by a column, as Excel's Mark as Date Table refuses it. */
+const DATE_COLUMN_PROBLEMS: Readonly<
+  Record<Exclude<DateColumnStatus, "ok" | "unavailable">, string>
+> = {
+  notDates: "The date column must hold dates.",
+  blanks: "The date column can't have blank rows.",
+  repeats: "The date column must hold each date once.",
+};
 
 /** What `RelationshipStatus` means to a user; rows count from 1 below the header. */
 function status_text(status: RelationshipStatus): string {
@@ -68,7 +80,9 @@ function next_relationship_id(relationships: readonly TableRelationship[]): stri
 /**
  * The data model panel. A form edits one relationship: the data (many) side
  * names the column that repeats keys, the lookup (one) side the column that
- * holds each key once, as in Excel's Create Relationship dialog.
+ * holds each key once, as in Excel's Create Relationship dialog. Its Active
+ * box is Excel's: filters follow an inactive relationship only where a
+ * measure's `USERELATIONSHIP` turns it on.
  */
 export function relationshipPanel(grid: Grid, icons?: IconOverrides): GridPanel {
   return {
@@ -77,6 +91,18 @@ export function relationshipPanel(grid: Grid, icons?: IconOverrides): GridPanel 
       const tables_section = panelSection("Tables");
       const table_list = panelRows("Tables");
       tables_section.append(table_list);
+
+      // Excel's Mark as Date Table: a table's date column, or none.
+      const date_form = h("form", "sheetwrite-panel-form");
+      const date_column = panelField("Date column", dropdown([], ""), "date-column");
+      date_form.append(
+        date_column.element,
+        panelNote(
+          "Filters on a date table's date column, such as a year to date, replace the table's other filters.",
+        ),
+        panelActions(panelSubmit("Save", "save-date-table")),
+      );
+      let marking: string | undefined;
 
       const list_section = panelSection("Relationships");
       const empty = panelNote("No relationships yet. Pick two tables and their key columns below.");
@@ -89,6 +115,7 @@ export function relationshipPanel(grid: Grid, icons?: IconOverrides): GridPanel 
       const from_column = panelField("Key column", dropdown([], ""), "from-column");
       const to_table = panelField("Lookup table", dropdown([], ""), "to-table");
       const to_column = panelField("Key column", dropdown([], ""), "to-column");
+      const active = panelCheckbox("Active", true, "relationship-active");
       const save = panelSubmit("Save", "save-relationship");
       let editing: string | undefined;
 
@@ -96,6 +123,8 @@ export function relationshipPanel(grid: Grid, icons?: IconOverrides): GridPanel 
         grid.store.getWorkbook().sheets.flatMap((sheet) => sheet.tables ?? []);
       const relationships = (): TableRelationship[] =>
         grid.store.getWorkbook().dataModel?.relationships ?? [];
+      const date_tables = (): TableColumnRef[] =>
+        grid.store.getWorkbook().dataModel?.dateTables ?? [];
 
       /** Fill a column picker from the table that `table` selects, keeping a valid choice. */
       const fill_columns = (table: Dropdown, column: Dropdown): void => {
@@ -117,6 +146,7 @@ export function relationshipPanel(grid: Grid, icons?: IconOverrides): GridPanel 
 
       const edit = (relationship: TableRelationship | undefined): void => {
         editing = relationship?.id;
+        active.box.checked = relationship?.active !== false;
         draw();
         if (relationship !== undefined) {
           from_table.control.value = relationship.from.table;
@@ -141,6 +171,7 @@ export function relationshipPanel(grid: Grid, icons?: IconOverrides): GridPanel 
         from_column.element,
         to_table.element,
         to_column.element,
+        active.element,
         panelActions(
           save,
           panelButton("New relationship", () => edit(undefined), "new-relationship"),
@@ -161,11 +192,37 @@ export function relationshipPanel(grid: Grid, icons?: IconOverrides): GridPanel 
               1 -
               (table.headerRow ? 1 : 0) -
               (table.totalsRow ? 1 : 0);
-            return panelRow({
+            const mark = date_tables().find((candidate) => candidate.table === table.id);
+            const marked_column = table.columns.find((column) => column.id === mark?.column);
+            const row = panelRow({
               lead: iconNode("table", icons),
               name: table.name,
-              detail: `${countText(table.columns.length, "column")} · ${countText(rows, "row")}`,
+              detail: [
+                countText(table.columns.length, "column"),
+                countText(rows, "row"),
+                ...(marked_column ? [`Date table by ${marked_column.name}`] : []),
+              ].join(" · "),
+              pick: {
+                label: `Date table settings of ${table.name}`,
+                run: () => {
+                  marking = table.id;
+                  draw();
+                  date_column.control.value = marked_column?.id ?? "";
+                  date_column.setError(null);
+                  date_column.control.focus();
+                },
+              },
             });
+            // A redraw keeps the column being chosen; opening the row shows the mark.
+            if (table.id === marking) {
+              date_column.control.setOptions([
+                ["", "Not a date table"],
+                ...table.columns.map((column): [string, string] => [column.id, column.name]),
+              ]);
+              row.setAttribute("aria-selected", "true");
+              row.append(h("div", "sheetwrite-list-editor", date_form));
+            }
+            return row;
           }),
         );
 
@@ -182,12 +239,13 @@ export function relationshipPanel(grid: Grid, icons?: IconOverrides): GridPanel 
             });
             to_column.setError(rejectionMessage(result));
           };
+          const status = status_text(
+            engine?.getRelationshipStatus(relationship.id) ?? { status: "unavailable" },
+          );
           const row = panelRow({
             lead: iconNode("relationships", icons),
             name: label,
-            detail: status_text(
-              engine?.getRelationshipStatus(relationship.id) ?? { status: "unavailable" },
-            ),
+            detail: relationship.active === false ? `Inactive · ${status}` : status,
             pick: { label: `Edit ${label}`, run: () => edit(relationship) },
             end: [panelIconButton("delete", `Delete ${label}`, remove, icons)],
           });
@@ -207,6 +265,7 @@ export function relationshipPanel(grid: Grid, icons?: IconOverrides): GridPanel 
           id: editing ?? next_relationship_id(relationships()),
           from: { table: from_table.control.value, column: from_column.control.value },
           to: { table: to_table.control.value, column: to_column.control.value },
+          ...(active.box.checked ? {} : { active: false }),
         };
         if (relationship.from.table === relationship.to.table) {
           to_column.setError("Choose two different tables.");
@@ -226,13 +285,42 @@ export function relationshipPanel(grid: Grid, icons?: IconOverrides): GridPanel 
         const message = rejectionMessage(grid.applyTransaction({ patches: [patch] }));
         if (message !== null) {
           to_column.setError(
-            "Two tables can have only one relationship, and relationships can't form a loop.",
+            "Two tables can have only one active relationship, and active relationships can't form a loop.",
           );
           return;
         }
 
         to_column.setError(null);
         editing = relationship.id;
+      });
+
+      date_form.addEventListener("submit", (event) => {
+        event.preventDefault();
+        const table = marking;
+        if (table === undefined) return;
+        const column = date_column.control.value;
+        // As Excel's Mark as Date Table does, the panel keeps only a column
+        // of dates, each once; the API keeps any, because cells change later.
+        const status =
+          column === ""
+            ? "ok"
+            : (storeEngine(grid.store)?.dateColumnStatus({ table, column }) ?? "unavailable");
+        if (status !== "ok" && status !== "unavailable") {
+          date_column.setError(DATE_COLUMN_PROBLEMS[status]);
+          return;
+        }
+        const marked = date_tables().some((candidate) => candidate.table === table);
+        const patch: DocumentOp | null =
+          column !== ""
+            ? { op: "setDateTable", dateTable: { table, column } }
+            : marked
+              ? { op: "removeDateTable", table }
+              : null;
+        const message =
+          patch === null ? null : rejectionMessage(grid.applyTransaction({ patches: [patch] }));
+        date_column.setError(message);
+        if (message === null) marking = undefined;
+        draw();
       });
 
       draw();

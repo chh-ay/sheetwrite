@@ -145,11 +145,12 @@ fn text_characters_follow_excel_order() {
 fn sorted_by_list(store: &CellStore, sheet: usize, list: &[&str], ascending: bool) -> Vec<u32> {
     let entries: Vec<String> = list.iter().map(|entry| (*entry).to_owned()).collect();
     let lengths = [u32_from_usize(list.len())];
-    let cols = [u32_from_usize(SORT_COLUMN)];
+    let columns = [u32_from_usize(SORT_COLUMN)];
     let directions = [u8::from(ascending)];
-    let all = store.sort_rows_multi(sheet, &cols, &directions, &[], &lengths, entries.clone());
+    let all = store.sort_rows_multi(sheet, &columns, &directions, &[], &lengths, entries.clone());
     let candidates: Vec<u32> = (0..u32_from_usize(all.len())).collect();
-    let chosen = store.sort_rows_multi(sheet, &cols, &directions, &candidates, &lengths, entries);
+    let chosen =
+        store.sort_rows_multi(sheet, &columns, &directions, &candidates, &lengths, entries);
     assert_eq!(all, chosen, "all-rows and candidate-rows order differ");
     all
 }

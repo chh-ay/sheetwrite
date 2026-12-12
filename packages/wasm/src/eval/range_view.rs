@@ -32,7 +32,7 @@ pub(super) struct RangeView<'a> {
     pub(super) row_start: usize,
     pub(super) col_start: usize,
     rows: usize,
-    cols: usize,
+    columns: usize,
     pub(super) depth: usize,
 }
 
@@ -69,7 +69,7 @@ impl<'a> RangeView<'a> {
         depth: usize,
     ) -> Result<Self, FormulaError> {
         let view = Self::clipped(store, range, depth)?;
-        EvalMatrix::validate_reference_shape(view.rows, view.cols)?;
+        EvalMatrix::validate_reference_shape(view.rows, view.columns)?;
         Ok(view)
     }
 
@@ -103,14 +103,14 @@ impl<'a> RangeView<'a> {
             row_start,
             col_start,
             rows: row_end - row_start + 1,
-            cols: col_end - col_start + 1,
+            columns: col_end - col_start + 1,
             depth,
         })
     }
 
     /// The number of rows and columns after clipping.
     pub(super) const fn shape(&self) -> (usize, usize) {
-        (self.rows, self.cols)
+        (self.rows, self.columns)
     }
 
     /// Borrows literal kind/payload columns without copying text or numbers.
@@ -126,14 +126,14 @@ impl<'a> RangeView<'a> {
 
         let rows = self.row_start..self.row_start + self.rows;
         let mut columns = Vec::new();
-        columns.try_reserve_exact(self.cols).ok()?;
+        columns.try_reserve_exact(self.columns).ok()?;
 
-        for col in self.col_start..self.col_start + self.cols {
-            let column = self.data.cells.dense_column(col)?;
+        for column in self.col_start..self.col_start + self.columns {
+            let dense = self.data.cells.dense_column(column)?;
             let RawCells {
                 kinds: column_kinds,
                 payloads,
-            } = column.raw_slices();
+            } = dense.raw_slices();
             let kinds = column_kinds.get(rows.clone())?;
 
             // One OR over the column decides it without a branch per cell; see
@@ -154,10 +154,10 @@ impl<'a> RangeView<'a> {
         })
     }
 
-    /// The value of the cell at a zero-based `row` and `col` of the view:
+    /// The value of the cell at a zero-based `row` and `column` of the view:
     /// `#REF!` outside it, `#GETTING_DATA` when its page isn't loaded.
-    pub(super) fn cell(&self, row: usize, col: usize, pass: &mut EvalPass<'_>) -> Value {
-        if row >= self.rows || col >= self.cols {
+    pub(super) fn cell(&self, row: usize, column: usize, pass: &mut EvalPass<'_>) -> Value {
+        if row >= self.rows || column >= self.columns {
             return Value::Error(FormulaError::Ref);
         }
 
@@ -166,7 +166,7 @@ impl<'a> RangeView<'a> {
         }
 
         let sheet_row = self.row_start + row;
-        let sheet_col = self.col_start + col;
+        let sheet_col = self.col_start + column;
         if !self.data.cells.is_loaded(sheet_row, sheet_col) {
             return Value::Error(FormulaError::Loading);
         }
@@ -175,22 +175,22 @@ impl<'a> RangeView<'a> {
         self.loaded_value(literals, sheet_row, sheet_col, pass)
     }
 
-    /// The value of a loaded cell at a sheet `row` and `col`: its literal
+    /// The value of a loaded cell at a sheet `row` and `column`: its literal
     /// when `literals` holds one, otherwise its evaluated formula.
     fn loaded_value(
         &self,
         literals: Option<LiteralSources<'_>>,
         row: usize,
-        col: usize,
+        column: usize,
         pass: &mut EvalPass<'_>,
     ) -> Value {
-        let index = self.data.cells.idx(row, col);
+        let index = self.data.cells.index(row, column);
         let literal = literals.and_then(|sources| sources.value_at(&self.store.strings, index));
         match literal {
             Some(value) => value,
             None => self
                 .store
-                .eval_at(EvalAt::new(self.sheet, self.depth + 1), row, col, pass),
+                .eval_at(EvalAt::new(self.sheet, self.depth + 1), row, column, pass),
         }
     }
 
@@ -209,12 +209,12 @@ impl<'a> RangeView<'a> {
         }
 
         for row in self.row_start..self.row_start + self.rows {
-            for col in self.col_start..self.col_start + self.cols {
-                if !self.data.cells.is_loaded(row, col) {
+            for column in self.col_start..self.col_start + self.columns {
+                if !self.data.cells.is_loaded(row, column) {
                     return Err(FormulaError::Loading);
                 }
 
-                self.scan_computed(row, col, pass, sink)?;
+                self.scan_computed(row, column, pass, sink)?;
             }
         }
         Ok(())
@@ -230,13 +230,13 @@ impl<'a> RangeView<'a> {
     ) -> Result<(), FormulaError> {
         let RawCells { kinds, payloads } = literals.sources.raw();
         for row in self.row_start..self.row_start + self.rows {
-            for col in self.col_start..self.col_start + self.cols {
-                let index = self.data.cells.idx(row, col);
+            for column in self.col_start..self.col_start + self.columns {
+                let index = self.data.cells.index(row, column);
                 match literal_number(&self.store.strings, kinds, payloads, index) {
                     Some(Ok(Some(number))) => sink.number(number),
                     Some(Ok(None)) => sink.skipped(),
                     Some(Err(error)) => return Err(error),
-                    None => self.scan_computed(row, col, pass, sink)?,
+                    None => self.scan_computed(row, column, pass, sink)?,
                 }
             }
         }
@@ -246,7 +246,7 @@ impl<'a> RangeView<'a> {
     /// The sheet row and column of each cell, in row-major order.
     fn cells(&self) -> impl Iterator<Item = (usize, usize)> + '_ {
         (self.row_start..self.row_start + self.rows).flat_map(move |row| {
-            (self.col_start..self.col_start + self.cols).map(move |col| (row, col))
+            (self.col_start..self.col_start + self.columns).map(move |column| (row, column))
         })
     }
 
@@ -262,7 +262,7 @@ impl<'a> RangeView<'a> {
         other: &Self,
         visit: impl FnMut(Option<f64>, Option<f64>),
     ) -> Option<Result<(), FormulaError>> {
-        if self.rows * self.cols != other.rows * other.cols {
+        if self.rows * self.columns != other.rows * other.columns {
             return None;
         }
         let charged = preview_limits::checkpoint();
@@ -297,8 +297,8 @@ impl<'a> RangeView<'a> {
 
         let mut right_cells = other.cells();
         let mut right_error = None;
-        for (row, col) in self.cells() {
-            let index = self.data.cells.idx(row, col);
+        for (row, column) in self.cells() {
+            let index = self.data.cells.index(row, column);
             let left = match literal_number(strings, left_kinds, left_payloads, index)? {
                 Ok(number) => number,
                 Err(error) => return Some(Err(error)),
@@ -308,7 +308,7 @@ impl<'a> RangeView<'a> {
             }
 
             let (right_row, right_col) = right_cells.next()?;
-            let right_index = other.data.cells.idx(right_row, right_col);
+            let right_index = other.data.cells.index(right_row, right_col);
             match literal_number(strings, right_kinds, right_payloads, right_index)? {
                 Ok(right) => visit(left, right),
                 Err(error) => right_error = Some(error),
@@ -322,11 +322,11 @@ impl<'a> RangeView<'a> {
     fn scan_computed(
         &self,
         row: usize,
-        col: usize,
+        column: usize,
         pass: &mut EvalPass<'_>,
         sink: &mut impl NumberSink,
     ) -> Result<(), FormulaError> {
-        let index = self.data.cells.idx(row, col);
+        let index = self.data.cells.index(row, column);
         let literal = LiteralSources::new(self.data, self.depth)
             .and_then(|sources| sources.value_at(&self.store.strings, index));
         let value = match literal {
@@ -334,7 +334,7 @@ impl<'a> RangeView<'a> {
             None if self.data.cells.kind_at(index) == KIND_EMPTY => Value::Blank,
             None => self
                 .store
-                .eval_at(EvalAt::new(self.sheet, self.depth + 1), row, col, pass),
+                .eval_at(EvalAt::new(self.sheet, self.depth + 1), row, column, pass),
         };
         match value {
             Value::Number(number) => sink.number(number),
@@ -364,12 +364,12 @@ impl<'a> RangeView<'a> {
                 continue;
             }
 
-            for col in self.col_start..self.col_start + self.cols {
-                if !self.data.cells.is_loaded(row, col) {
+            for column in self.col_start..self.col_start + self.columns {
+                if !self.data.cells.is_loaded(row, column) {
                     return Err(FormulaError::Loading);
                 }
 
-                let index = self.data.cells.idx(row, col);
+                let index = self.data.cells.index(row, column);
                 let literal = literals.and_then(|RawCells { kinds, payloads }| {
                     literal_number(&self.store.strings, kinds, payloads, index)
                         .map(|number| (number, kinds.get(index).copied()))
@@ -379,12 +379,12 @@ impl<'a> RangeView<'a> {
                     Some((Ok(None), Some(KIND_EMPTY))) => {}
                     Some((Ok(None), _)) => sink.other(),
                     Some((Err(error), _)) => return Err(error),
-                    None if skips_formula(row, col)
+                    None if skips_formula(row, column)
                         || self.data.cells.kind_at(index) == KIND_EMPTY => {}
                     None => match self.store.eval_at(
                         EvalAt::new(self.sheet, self.depth + 1),
                         row,
-                        col,
+                        column,
                         pass,
                     ) {
                         Value::Number(number) => sink.number(number),
@@ -402,7 +402,7 @@ impl<'a> RangeView<'a> {
     /// when the values and their stored text exceed the array byte budget, and
     /// with `#GETTING_DATA` when any cell isn't loaded.
     pub(super) fn materialize(&self, pass: &mut EvalPass<'_>) -> Result<EvalMatrix, FormulaError> {
-        let total = self.rows * self.cols;
+        let total = self.rows * self.columns;
         self.charge_preview(RangeRead::Cells)?;
         preview_limits::array(total)?;
         self.check_text_budget(total)?;
@@ -410,15 +410,15 @@ impl<'a> RangeView<'a> {
         let literals = LiteralSources::new(self.data, self.depth);
         let mut values = Vec::with_capacity(total);
         for row in self.row_start..self.row_start + self.rows {
-            for col in self.col_start..self.col_start + self.cols {
-                if !self.data.cells.is_loaded(row, col) {
+            for column in self.col_start..self.col_start + self.columns {
+                if !self.data.cells.is_loaded(row, column) {
                     return Err(FormulaError::Loading);
                 }
 
-                values.push(self.loaded_value(literals, row, col, pass));
+                values.push(self.loaded_value(literals, row, column, pass));
             }
         }
-        Ok(EvalMatrix::new(self.rows, self.cols, values))
+        Ok(EvalMatrix::new(self.rows, self.columns, values))
     }
 
     /// Charges one whole read of the view against a result preview's limits.
@@ -426,7 +426,7 @@ impl<'a> RangeView<'a> {
         preview_limits::range(
             self.data,
             (self.row_start, self.col_start),
-            (self.rows, self.cols),
+            (self.rows, self.columns),
             read,
         )
     }
@@ -437,9 +437,9 @@ impl<'a> RangeView<'a> {
         let mut bytes = cells
             .checked_mul(size_of::<Value>())
             .ok_or(FormulaError::Num)?;
-        for col in self.col_start..self.col_start + self.cols {
+        for column in self.col_start..self.col_start + self.columns {
             for row in self.row_start..self.row_start + self.rows {
-                let index = self.data.cells.idx(row, col);
+                let index = self.data.cells.index(row, column);
                 if !matches!(self.data.cells.kind_at(index), KIND_STRING | KIND_FORMULA) {
                     continue;
                 }
@@ -545,7 +545,7 @@ pub(super) struct BaseRows {
     rows: RowSet,
     /// The number of rows `rows` keeps and the width of `values`.
     len: usize,
-    cols: usize,
+    columns: usize,
 }
 
 impl BaseRows {
@@ -571,7 +571,7 @@ impl BaseRows {
             start,
             list,
             len: self.len,
-            cols: self.cols,
+            columns: self.columns,
         }
     }
 }
@@ -595,26 +595,26 @@ pub(super) struct RowReader<'a> {
     start: usize,
     list: Option<&'a [u32]>,
     len: usize,
-    cols: usize,
+    columns: usize,
 }
 
 impl<'a> RowReader<'a> {
     /// The number of rows and columns.
     pub(super) const fn shape(&self) -> (usize, usize) {
-        (self.len, self.cols)
+        (self.len, self.columns)
     }
 
-    /// The value at a zero-based `row` and `col`, or `None` outside the array.
+    /// The value at a zero-based `row` and `column`, or `None` outside the array.
     #[inline]
-    pub(super) fn value(&self, row: usize, col: usize) -> Option<&'a Value> {
-        if row >= self.len || col >= self.cols {
+    pub(super) fn value(&self, row: usize, column: usize) -> Option<&'a Value> {
+        if row >= self.len || column >= self.columns {
             return None;
         }
         let base = match self.list {
             Some(list) => list[row] as usize,
             None => self.start + row,
         };
-        self.values.get(base * self.cols + col)
+        self.values.get(base * self.columns + column)
     }
 
     /// The values of output row `row`, which must be below the row count.
@@ -623,7 +623,7 @@ impl<'a> RowReader<'a> {
             Some(list) => list[row] as usize,
             None => self.start + row,
         };
-        &self.values[base * self.cols..(base + 1) * self.cols]
+        &self.values[base * self.columns..(base + 1) * self.columns]
     }
 }
 
@@ -633,27 +633,27 @@ impl ValueRows {
         Self::Matrix(matrix)
     }
 
-    /// Every row of `values`, shared with the formula tree, `cols` per row.
-    pub(super) fn shared(rows: usize, cols: usize, values: Rc<[Value]>) -> Self {
+    /// Every row of `values`, shared with the formula tree, `columns` per row.
+    pub(super) fn shared(rows: usize, columns: usize, values: Rc<[Value]>) -> Self {
         Self::Rows(Box::new(BaseRows {
             values: BaseValues::Shared(values),
             rows: RowSet::Span { start: 0 },
             len: rows,
-            cols,
+            columns,
         }))
     }
 
     /// The number of rows and columns.
     pub(super) fn shape(&self) -> (usize, usize) {
         match self {
-            Self::Matrix(matrix) => (matrix.rows, matrix.cols),
-            Self::Rows(base) => (base.len, base.cols),
+            Self::Matrix(matrix) => (matrix.rows, matrix.columns),
+            Self::Rows(base) => (base.len, base.columns),
         }
     }
 
     pub(super) fn cells(&self) -> usize {
-        let (rows, cols) = self.shape();
-        rows * cols
+        let (rows, columns) = self.shape();
+        rows * columns
     }
 
     pub(super) fn reader(&self) -> RowReader<'_> {
@@ -663,15 +663,15 @@ impl ValueRows {
                 start: 0,
                 list: None,
                 len: matrix.rows,
-                cols: matrix.cols,
+                columns: matrix.columns,
             },
             Self::Rows(base) => base.reader(),
         }
     }
 
     /// [`RowReader::value`] through a new reader on each call.
-    pub(super) fn value(&self, row: usize, col: usize) -> Option<&Value> {
-        self.reader().value(row, col)
+    pub(super) fn value(&self, row: usize, column: usize) -> Option<&Value> {
+        self.reader().value(row, column)
     }
 
     /// This array's rows over their base, boxed once.
@@ -679,12 +679,12 @@ impl ValueRows {
         match self {
             Self::Matrix(matrix) => {
                 let row_count = matrix.rows;
-                let cols = matrix.cols;
+                let columns = matrix.columns;
                 Box::new(BaseRows {
                     values: BaseValues::Computed(matrix),
                     rows: RowSet::Span { start: 0 },
                     len: row_count,
-                    cols,
+                    columns,
                 })
             }
             Self::Rows(base) => base,
@@ -755,11 +755,11 @@ impl ValueRows {
             Self::Matrix(matrix) => matrix,
             Self::Rows(base) => {
                 let reader = base.reader();
-                let mut values = Vec::with_capacity(reader.len * reader.cols);
+                let mut values = Vec::with_capacity(reader.len * reader.columns);
                 for row in 0..reader.len {
                     values.extend_from_slice(reader.row(row));
                 }
-                EvalMatrix::new(reader.len, reader.cols, values)
+                EvalMatrix::new(reader.len, reader.columns, values)
             }
         }
     }
@@ -781,12 +781,12 @@ impl ArrayView<'_> {
         }
     }
 
-    /// The value at a zero-based `row` and `col`; `#REF!` outside the array.
-    pub(super) fn cell(&self, row: usize, col: usize, pass: &mut EvalPass<'_>) -> Value {
+    /// The value at a zero-based `row` and `column`; `#REF!` outside the array.
+    pub(super) fn cell(&self, row: usize, column: usize, pass: &mut EvalPass<'_>) -> Value {
         match self {
-            Self::Range(range) => range.cell(row, col, pass),
+            Self::Range(range) => range.cell(row, column, pass),
             Self::Rows(rows) => rows
-                .value(row, col)
+                .value(row, column)
                 .map_or(Value::Error(FormulaError::Ref), Clone::clone),
         }
     }
