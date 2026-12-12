@@ -1,4 +1,5 @@
 import { validateEngineVersions } from "./engine-versions.js";
+import { bool, finite, record } from "./harness.js";
 import type { AggregateSample } from "./stats.js";
 import { counterbalancedOrder, summarizeFinite } from "./stats.js";
 
@@ -366,13 +367,6 @@ export interface ParseRenderOptions {
   readonly maxAgeMs?: number;
 }
 
-function record(value: unknown, path: string): Record<string, unknown> {
-  if (value === null || typeof value !== "object" || Array.isArray(value)) {
-    throw new TypeError(`${path} must be an object`);
-  }
-  return value as Record<string, unknown>;
-}
-
 function array(value: unknown, path: string): unknown[] {
   if (!Array.isArray(value)) throw new TypeError(`${path} must be an array`);
   return value;
@@ -385,22 +379,10 @@ function text(value: unknown, path: string, allow_empty = false): string {
   return value;
 }
 
-function finite(value: unknown, path: string, minimum = Number.NEGATIVE_INFINITY): number {
-  if (typeof value !== "number" || !Number.isFinite(value) || value < minimum) {
-    throw new TypeError(`${path} must be a finite number >= ${minimum}`);
-  }
-  return value;
-}
-
 function integer(value: unknown, path: string, minimum = 0): number {
   const parsed = finite(value, path, minimum);
   if (!Number.isInteger(parsed)) throw new TypeError(`${path} must be an integer`);
   return parsed;
-}
-
-function bool(value: unknown, path: string): boolean {
-  if (typeof value !== "boolean") throw new TypeError(`${path} must be a boolean`);
-  return value;
 }
 
 function nullable_finite(value: unknown, path: string): number | null {

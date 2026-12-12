@@ -208,10 +208,6 @@
   --sw-hub-accent: var(--sw-danger);
 }
 
-.sw-hub-launch[data-owner="recalculation"] {
-  --sw-hub-accent: var(--sw-code-keyword);
-}
-
 .sw-hub-launch[data-owner="vue"] {
   --sw-hub-accent: var(--sw-fw-vue);
 }

@@ -218,8 +218,10 @@ fn parse_col_rejects_empty_and_row_qualified_text() {
 
 /// The parser refuses the calls Excel refuses at entry and takes the ones it
 /// takes. Each formula was entered in Excel 16.0.20625 through COM: wrong
-/// argument counts, incomplete pairs and values where a reference must be
-/// are refused; references, omitted arguments and complete pairs are not.
+/// argument counts, incomplete pairs and, where a reference must be, values,
+/// operators on references and calls of functions that never return one
+/// are refused; references, the reference operators, calls that can return
+/// a reference, omitted arguments and complete pairs are not.
 #[test]
 fn calls_excel_refuses_at_entry_do_not_parse() {
     for source in [
@@ -244,6 +246,16 @@ fn calls_excel_refuses_at_entry_do_not_parse() {
         "=OFFSET({1},0,0)",
         "=SUBTOTAL(9,1)",
         "=CELL(A1,1)",
+        "=COUNTIF(A1:A3+0,1)",
+        "=COUNTIF(-A1:A3,1)",
+        "=COUNTIF(A1:A3%,1)",
+        "=COUNTIF(A1:A3&\"\",1)",
+        "=COUNTIF(A1:A3=1,1)",
+        "=SUMIF(A1:A3,1,SUM(A1:A3))",
+        "=COUNTBLANK(IFERROR(A1:A3,0))",
+        "=ROW(SEQUENCE(3))",
+        "=OFFSET(VLOOKUP(1,A1:B3,1),0,0)",
+        "=CELL(\"address\",IFNA(A1,0))",
     ] {
         assert!(parse(source).is_err(), "{source} should not parse");
     }
@@ -255,6 +267,12 @@ fn calls_excel_refuses_at_entry_do_not_parse() {
         "=RANK(1,{1,2})",
         "=DSUM({1},1,A1:A2)",
         "=AGGREGATE(A1,A1,A1,A1,1)",
+        "=DSUM(SEQUENCE(3,2),\"Units\",E1:E2)",
+        "=DSUM(A1:B3*1,\"Units\",E1:E2)",
+        "=RANK(1,FILTER(A1:A3,A1:A3))",
+        "=SUBTOTAL(9,MAP(A1:A3,LAMBDA(x,x)))",
+        "=COUNTIF(SCAN(0,A1:A3,LAMBDA(a,b,b)),1)",
+        "=FORMULATEXT(CHOOSEROWS(A1:A3,1))",
     ] {
         assert!(parse(source).is_err(), "{source} should not parse");
     }
@@ -274,6 +292,33 @@ fn calls_excel_refuses_at_entry_do_not_parse() {
         "=AGGREGATE(9,0,1)",
         "=AGGREGATE(A1,A1,1,1)",
         "=BYROW(A1)",
+        "=COUNTIF((A1:A3),1)",
+        "=COUNTIF((A1:A3 A1:A2),1)",
+        "=COUNTIF((A1:A3,A1:A2),1)",
+        "=COUNTIF(@A1:A3,1)",
+        "=COUNTIF(D1#,1)",
+        "=COUNTIF(nm,1)",
+        "=COUNTIF(IF(TRUE,A1:A3+0),1)",
+        "=COUNTIF(CHOOSE(1,A1:A3),1)",
+        "=COUNTIF(INDEX(A1:B3,0,1),1)",
+        "=COUNTIF(INDIRECT(\"A1:A3\"),1)",
+        "=ROW(OFFSET(A1,0,0,3))",
+        "=COUNTIF(LET(x,A1:A3,x+0),1)",
+        "=DSUM(A1:B3,{\"Units\"},{\"Region\";\"East\"})",
+    ] {
+        assert!(parse(source).is_ok(), "{source} should parse");
+    }
+    #[cfg(feature = "analysis")]
+    for source in [
+        "=COUNTIF(IFS(TRUE,A1:A3),1)",
+        "=COUNTIF(SWITCH(1,1,A1:A3),1)",
+        "=DSUM(XLOOKUP(1,A1:A3,A1:B3),\"Units\",E1:E2)",
+        "=DSUM(TAKE(A1:B3,2),\"Units\",E1:E2)",
+        "=DSUM(DROP(A1:B3,1),\"Units\",E1:E2)",
+        "=DSUM(TRIMRANGE(A1:B3),\"Units\",E1:E2)",
+        "=COUNTIF(REDUCE(A1:A3,1,LAMBDA(a,b,a)),1)",
+        "=COUNTIF(LAMBDA(x,x+0)(A1:A3),1)",
+        "=COUNTIF(LAMBDA(x,x),1)",
     ] {
         assert!(parse(source).is_ok(), "{source} should parse");
     }

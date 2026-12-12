@@ -17,6 +17,7 @@ import {
 } from "../src/index.js";
 import { reportConnectionOps } from "../src/slicers.js";
 import { installCanvasTestStubs } from "../src/testing.js";
+import { snapshotLiteral } from "./fixtures.js";
 
 beforeAll(async () => {
   await initSheetwrite();
@@ -78,12 +79,6 @@ const DATE_TIMELINE: Timeline = {
   field: DATE,
 };
 
-const literal = (row: number, col: number, value: string | number) => ({
-  rowOffset: row,
-  colOffset: col,
-  value: { kind: "literal" as const, value },
-});
-
 /** Orders on Data, and Report with two pivots of it and `slicers`. */
 function mount(slicers: (Slicer | Timeline)[] = [SEGMENT_SLICER, DATE_TIMELINE]): Grid {
   const headers = ["Region", "Segment", "Date", "Amount"];
@@ -125,9 +120,9 @@ function mount(slicers: (Slicer | Timeline)[] = [SEGMENT_SLICER, DATE_TIMELINE])
             rowCount: ORDERS.length + 1,
             colCount: 4,
             cells: [
-              ...headers.map((header, col) => literal(0, col, header)),
+              ...headers.map((header, col) => snapshotLiteral(0, col, header)),
               ...ORDERS.flatMap((order, row) =>
-                order.map((value, col) => literal(row + 1, col, value)),
+                order.map((value, col) => snapshotLiteral(row + 1, col, value)),
               ),
             ],
           },

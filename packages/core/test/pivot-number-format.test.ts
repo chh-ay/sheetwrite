@@ -15,6 +15,7 @@ import { pivotsAddon } from "../src/pivots.js";
 import { installCanvasTestStubs } from "../src/testing.js";
 import type { CellStyle, Renderer } from "../src/types.js";
 import { setXlsxWorkbookBackend } from "../src/xlsx-slots.js";
+import { snapshotLiteral } from "./fixtures.js";
 
 beforeAll(async () => {
   await initSheetwrite({ addons: [pivotsAddon()] });
@@ -29,12 +30,6 @@ afterEach(() => {
   for (const grid of grids.splice(0)) grid.destroy();
   document.body.replaceChildren();
   restore();
-});
-
-const literal = (row: number, col: number, value: string | number) => ({
-  rowOffset: row,
-  colOffset: col,
-  value: { kind: "literal" as const, value },
 });
 
 /** Region and Amount in A1:B4; the pivot sums and counts Amount by region at D1. */
@@ -75,14 +70,14 @@ function snapshot(): WorkbookSnapshot {
             rowCount: 4,
             colCount: 2,
             cells: [
-              literal(0, 0, "Region"),
-              literal(0, 1, "Amount"),
-              literal(1, 0, "East"),
-              literal(1, 1, 1200),
-              literal(2, 0, "West"),
-              literal(2, 1, 300),
-              literal(3, 0, "East"),
-              literal(3, 1, 50),
+              snapshotLiteral(0, 0, "Region"),
+              snapshotLiteral(0, 1, "Amount"),
+              snapshotLiteral(1, 0, "East"),
+              snapshotLiteral(1, 1, 1200),
+              snapshotLiteral(2, 0, "West"),
+              snapshotLiteral(2, 1, 300),
+              snapshotLiteral(3, 0, "East"),
+              snapshotLiteral(3, 1, 50),
             ],
           },
         ],
@@ -186,7 +181,7 @@ it("paints a value field's number format on its value cells only, as Excel does,
  */
 function sales_snapshot(pivots: PivotDefinition[]): WorkbookSnapshot {
   const dated = (row: number, serial: number) => ({
-    ...literal(row, 0, serial),
+    ...snapshotLiteral(row, 0, serial),
     style: { numberFormat: "yyyy-mm-dd" },
   });
   return {
@@ -213,22 +208,22 @@ function sales_snapshot(pivots: PivotDefinition[]): WorkbookSnapshot {
             rowCount: 4,
             colCount: 4,
             cells: [
-              literal(0, 0, "Date"),
-              literal(0, 1, "Region"),
-              literal(0, 2, "Price"),
-              literal(0, 3, "Units"),
+              snapshotLiteral(0, 0, "Date"),
+              snapshotLiteral(0, 1, "Region"),
+              snapshotLiteral(0, 2, "Price"),
+              snapshotLiteral(0, 3, "Units"),
               dated(1, 45658),
-              literal(1, 1, "East"),
-              literal(1, 2, 9.5),
-              literal(1, 3, 1),
+              snapshotLiteral(1, 1, "East"),
+              snapshotLiteral(1, 2, 9.5),
+              snapshotLiteral(1, 3, 1),
               dated(2, 45658),
-              literal(2, 1, "West"),
-              literal(2, 2, 12),
-              literal(2, 3, 2),
+              snapshotLiteral(2, 1, "West"),
+              snapshotLiteral(2, 2, 12),
+              snapshotLiteral(2, 3, 2),
               dated(3, 45689),
-              literal(3, 1, "East"),
-              literal(3, 2, 9.5),
-              literal(3, 3, 3),
+              snapshotLiteral(3, 1, "East"),
+              snapshotLiteral(3, 2, 9.5),
+              snapshotLiteral(3, 3, 3),
             ],
           },
         ],
