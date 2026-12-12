@@ -346,18 +346,18 @@ export function addPackageSizeMetrics(
 }
 
 /**
- * Core's stylesheets as an app loads them: `styles.css` with the parts
- * `styles/index.css` lists (all of them, in order), each part on its own with the files it
+ * Core's stylesheets as an app loads them: `styles.css` with the parts it
+ * imports (all of them, in order), each part on its own with the files it
  * imports (grid.css brings tokens.css and primitives.css), the icon sheet
  * that icons.css loads, and shell.css.
  */
 async function core_stylesheets(): Promise<{ name: string; owner: string; bytes: Uint8Array }[]> {
   const core = join(repositoryRoot, "packages/core");
-  const index = await readFile(join(core, "styles/index.css"), "utf8");
-  const parts = [...index.matchAll(/@import "\.\/([a-z-]+)\.css";/g)].map(
+  const index = await readFile(join(core, "styles.css"), "utf8");
+  const parts = [...index.matchAll(/@import "\.\/styles\/([a-z-]+)\.css";/g)].map(
     (match) => match[1] ?? "",
   );
-  if (parts.length === 0) throw new Error("packages/core/styles/index.css imports no style parts");
+  if (parts.length === 0) throw new Error("packages/core/styles.css imports no style parts");
   const part_sheets = await Promise.all(
     parts.map(async (part) => ({
       name: `styles.${metric_segment(part)}`,

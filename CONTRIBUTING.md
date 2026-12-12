@@ -210,9 +210,8 @@ to each other must not look the same.
    at the end. The layout is public, so a published glyph never moves or
    disappears; the generator fails if one does.
 2. Run `bun run icons:generate` (`bun scripts/icon-sheet.ts`). It writes
-   `icons.svg`, `icons.css`, `icons.json` and `icon-names.ts`, and
-   regenerates `packages/core/styles.css`; never edit those by hand.
-   `bun run lint` fails while they are stale.
+   `icons.svg`, `icons.css`, `icons.json` and `icon-names.ts`; never edit
+   those by hand. `bun run lint` fails while they are stale.
 3. Show it with `icon: "<name>"` on the command (`ribbon-model.ts`,
    `context-menu.ts`) or with `iconNode(name, overrides)`, so a host's
    `config.icons` override applies. Then run `bun run api:baseline`, because

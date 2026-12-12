@@ -34,7 +34,7 @@ test("a grid in a shadow root is styled by core's stylesheet imported as a CSS m
       await element.evaluate((node, name) => getComputedStyle(node).getPropertyValue(name), part),
     ).not.toBe("");
   }
-  // Its icons load the icon sheet from styles/, relative to the flat styles.css.
+  // Its icons load the icon sheet from styles/, relative to the flat dist/styles.css.
   await expect
     .poll(() =>
       page.evaluate(() =>

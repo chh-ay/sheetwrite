@@ -68,6 +68,7 @@ export const CORE_ROOT: StyleRoot = {
   },
   pending: [],
   stylesheets: () => [
+    "styles.css",
     "shell.css",
     ...css_files(join(ROOT, "packages/core/styles")).map((name) => `styles/${name}`),
   ],
