@@ -42,6 +42,9 @@ use crate::tables::{Table, TableColumn};
 use crate::types::{AbsCellKey, CellKey, FormulaError, StringStorage, Value, KIND_EMPTY};
 
 mod payload;
+pub(super) mod source;
+
+use source::{SourceRect, StoreSource};
 
 /// Value field whose field slot names a measure ID in the string payload.
 const MEASURE_VALUE_CODE: u32 = 7;
@@ -196,149 +199,6 @@ fn decode_definitions(numbers: &[f64], strings: &[String]) -> Option<Vec<SheetPi
         .iter()
         .all(|definition| ids.insert(definition.id.as_str()))
         .then_some(definitions)
-}
-
-/// The source cells a cache was built from: an optional header row, then
-/// `rows` data rows from `first`, over `columns` columns from `col_start`.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub(super) struct SourceRect {
-    sheet: usize,
-    header: Option<u32>,
-    first: u32,
-    rows: u32,
-    col_start: u32,
-    columns: u32,
-}
-
-impl SourceRect {
-    pub(super) fn table(table: &Table) -> Self {
-        let first = table.row_start + u32::from(table.header_row);
-        let end = table.row_end + 1 - u32::from(table.totals_row);
-        Self {
-            sheet: table.sheet as usize,
-            header: table.header_row.then_some(table.row_start),
-            first,
-            rows: end.saturating_sub(first),
-            col_start: table.col_start,
-            columns: table.col_end - table.col_start + 1,
-        }
-    }
-
-    fn bounds(self) -> Option<DirtyRect> {
-        let top = self.header.unwrap_or(self.first);
-        let bottom = (self.first + self.rows).checked_sub(1)?.max(top);
-        DirtyRect::new(
-            top as usize,
-            self.col_start as usize,
-            bottom as usize,
-            (self.col_start + self.columns - 1) as usize,
-        )
-    }
-
-    fn meets(self, range: SpillRange) -> bool {
-        self.bounds().is_some_and(|bounds| {
-            bounds.intersects(DirtyRect {
-                row_start: range.anchor.0,
-                col_start: range.anchor.1,
-                row_end: range.row_end,
-                col_end: range.col_end,
-            })
-        })
-    }
-
-    const fn holds_col(self, column: u32) -> bool {
-        column >= self.col_start && column - self.col_start < self.columns
-    }
-
-    /// Records that the cell at `(row, column)` changed.
-    fn touch(self, (row, column): CellKey, pending: &mut Pending) {
-        if !self.holds_col(column) {
-            return;
-        }
-        if self.header == Some(row) {
-            pending.headers = true;
-        } else if row >= self.first && row - self.first < self.rows {
-            pending.rows.push(row - self.first);
-        }
-    }
-
-    /// Records that every cell of `rect` changed.
-    fn touch_rect(self, rect: DirtyRect, pending: &mut Pending) {
-        let cols_end = self.col_start + self.columns - 1;
-        if rect.col_end < self.col_start || rect.col_start > cols_end {
-            return;
-        }
-        if self
-            .header
-            .is_some_and(|header| rect.row_start <= header && header <= rect.row_end)
-        {
-            pending.headers = true;
-        }
-        let Some(last) = (self.first + self.rows).checked_sub(1) else {
-            return;
-        };
-        let start = rect.row_start.max(self.first);
-        let end = rect.row_end.min(last);
-        if start <= end {
-            pending.rows.extend(start - self.first..=end - self.first);
-        }
-    }
-}
-
-/// One source as the cache reads it: settled cell values below the header.
-struct StoreSource<'a> {
-    sheet: &'a SheetData,
-    strings: &'a StringStorage,
-    slots: &'a FormulaStore,
-    rect: SourceRect,
-    /// A table's column names, which are its field names.
-    names: Option<&'a [TableColumn]>,
-    model: Option<ModelSource<'a>>,
-}
-
-impl PivotSource for StoreSource<'_> {
-    fn rows(&self) -> usize {
-        self.rect.rows as usize + self.model.as_ref().map_or(0, ModelSource::item_rows)
-    }
-
-    fn width(&self) -> usize {
-        self.model
-            .as_ref()
-            .map_or(self.rect.columns as usize, ModelSource::width)
-    }
-
-    fn header(&self, field: usize) -> Value {
-        if let Some(model) = &self.model {
-            return model.header(field);
-        }
-        if let Some(names) = self.names {
-            return names
-                .get(field)
-                .map_or(Value::Blank, |column| Value::text(column.name.as_str()));
-        }
-        self.rect.header.map_or(Value::Blank, |row| {
-            settled_cell_value(
-                self.sheet,
-                self.strings,
-                row as usize,
-                self.rect.col_start as usize + field,
-                self.slots,
-            )
-        })
-    }
-
-    fn value(&self, row: usize, field: usize) -> Value {
-        if let Some(model) = &self.model {
-            return model.value(row, field);
-        }
-        settled_cell_value(
-            self.sheet,
-            self.strings,
-            self.rect.first as usize + row,
-            self.rect.col_start as usize + field,
-            self.slots,
-        )
-    }
 }
 
 /// Work a pivot owes since its last update.
@@ -1161,7 +1021,7 @@ impl CellStore {
             SourceRef::Range { .. } | SourceRef::Table(_) | SourceRef::Invalid => None,
         };
         Ok(StoreSource {
-            sheet: &self.sheets[rect.sheet],
+            sheet: self.sheets.get(rect.sheet),
             strings: &self.strings,
             slots: &self.formula_slots,
             rect,
@@ -1202,11 +1062,24 @@ impl CellStore {
                     names: None,
                 })
             }
-            SourceRef::Table(id) | SourceRef::Model { table: id, .. } => {
+            SourceRef::Table(id) => {
                 let table = self.table_by_id(id).ok_or(FormulaError::Ref)?;
                 Ok(PivotSourceArea {
                     rect: SourceRect::table(table),
                     names: Some(&table.columns),
+                })
+            }
+            SourceRef::Model { table: id, .. } => {
+                if let Some(table) = self.table_by_id(id) {
+                    return Ok(PivotSourceArea {
+                        rect: SourceRect::table(table),
+                        names: Some(&table.columns),
+                    });
+                }
+                let (_, stored) = self.stored_table(id).ok_or(FormulaError::Ref)?;
+                Ok(PivotSourceArea {
+                    rect: SourceRect::stored(stored.rows, u32_from_usize(stored.columns.len())),
+                    names: None,
                 })
             }
             SourceRef::Invalid => Err(FormulaError::Ref),
@@ -1978,7 +1851,9 @@ fn capture_source(
         slots,
         affected,
     } = changes;
-    let data = &sheets[rect.sheet];
+    let Some(data) = sheets.get(rect.sheet) else {
+        return;
+    };
     if pending.rebuild {
         return;
     }
