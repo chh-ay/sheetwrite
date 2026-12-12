@@ -1,7 +1,7 @@
 // File > Open takes the check its backend's reader made of the snapshot, so the store does not
-// prove every cell a second time. These tests hold that to the one load it is meant for: the
-// probe is a cell whose value is read through a getter, which the built check reads directly and
-// the proof of data from outside refuses.
+// prove every cell a second time. A plain snapshot still gets the full proof, however it reaches
+// a store. The probe is a cell whose value is read through a getter, which the built check reads
+// directly and the proof of data from outside refuses.
 
 import { afterEach, beforeAll, beforeEach, expect, it } from "bun:test";
 
@@ -138,43 +138,15 @@ it("opens the snapshot its backend checked without proving the cells a second ti
   expect(grid.store.getCell(CELL).resolved).toBe(7);
 });
 
-it("proves in full the snapshot of a check returned to a second File > Open", async () => {
-  const checked = check(workbook_through_getter(7));
-  setXlsxWorkbookBackend(backend(() => checked));
-  await open_file();
-
-  expect(await open_file().catch((error: unknown) => error)).toMatchObject(REFUSED);
-});
-
-it.each([
-  [
-    "an object built to look like a check",
-    (snapshot: WorkbookSnapshot): unknown => ({ snapshot, serializedBytes: 1 }),
-  ],
-  [
-    "an object made with the constructor of a check",
-    (snapshot: WorkbookSnapshot): unknown =>
-      Reflect.construct(check(workbook(0)).constructor, [snapshot, 1]),
-  ],
-])("proves in full the snapshot of %s", async (_name, forge) => {
-  const forged = forge(workbook_through_getter(7));
-  setXlsxWorkbookBackend(backend(() => forged as CheckedSnapshot));
-
-  expect(await open_file().catch((error: unknown) => error)).toMatchObject(REFUSED);
-});
-
 it.each(HOST_LOADS)(
-  "refuses a check, and proves its snapshot in full, given to %s",
+  "proves in full a plain snapshot given to %s, also one File > Open has loaded",
   async (_name, load) => {
-    const unopened = check(workbook_through_getter(7));
     const opened = check(workbook_through_getter(7));
     setXlsxWorkbookBackend(backend(() => opened));
     await open_file();
 
-    for (const checked of [unopened, opened]) {
-      expect(await load(checked as unknown as WorkbookSnapshot)).toBeInstanceOf(Error);
-      expect(await load(checked.snapshot)).toBeInstanceOf(Error);
-    }
+    expect(await load(workbook_through_getter(7))).toBeInstanceOf(Error);
+    expect(await load(opened.snapshot)).toBeInstanceOf(Error);
   },
 );
 

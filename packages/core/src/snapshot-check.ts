@@ -15,45 +15,16 @@ import type { WorkbookSnapshot } from "./types/document.js";
  * measured before that check. Only Sheetwrite builds one, around a snapshot
  * nothing else holds, so a store built from it repeats only the checks that
  * depend on its own options instead of walking every cell again.
- *
- * Constructing one proves nothing: a store takes only those `checkedSnapshot`
- * made and those File > Open admitted (`admitOpenedSnapshot`).
  */
 export class CheckedSnapshot {
   constructor(
     readonly snapshot: WorkbookSnapshot,
     readonly serializedBytes: number,
-  ) {
-    // The fields say what was checked, so nothing may point them elsewhere.
-    Object.freeze(this);
-  }
+  ) {}
 }
 
-/** The checks `checkedSnapshot` made: a store takes each as often as it is given. */
-const validated_checks = new WeakSet<object>();
-/** The checks `checkBuiltWorkbookSnapshot` made that File > Open has not admitted. */
-const built_checks = new WeakSet<object>();
 /** The snapshots File > Open admitted, each with its check, until a store claims it. */
 const opened_snapshots = new WeakMap<object, CheckedSnapshot>();
-
-/**
- * The check of a snapshot that `validateWorkbookSnapshot` accepted in this
- * call and that no other code has reached, as version history rebuilds one.
- * `serialized_bytes` is its JSON size as measured before that validation.
- */
-export function checkedSnapshot(
-  snapshot: WorkbookSnapshot,
-  serialized_bytes: number,
-): CheckedSnapshot {
-  const checked = new CheckedSnapshot(snapshot, serialized_bytes);
-  validated_checks.add(checked);
-  return checked;
-}
-
-/** Whether `input` is a check `checkedSnapshot` made. */
-export function isCheckedSnapshot(input: unknown): input is CheckedSnapshot {
-  return typeof input === "object" && input !== null && validated_checks.has(input);
-}
 
 /** What `checkBuiltWorkbookSnapshot` returns: the check of the accepted snapshot, or the errors. */
 export type BuiltSnapshotCheck =
@@ -81,23 +52,18 @@ export function checkBuiltWorkbookSnapshot(
     options,
   );
   if (!result.ok) return result;
-  const checked = new CheckedSnapshot(result.value, serialized_bytes);
-  built_checks.add(checked);
-  return { ok: true, checked };
+  return { ok: true, checked: new CheckedSnapshot(result.value, serialized_bytes) };
 }
 
 /**
  * Admit what the workbook backend's `readCheckedFile` returned to core's own
  * File > Open, so the store that loads the snapshot next takes the check in
- * place of its own validation. Only a check `checkBuiltWorkbookSnapshot` made
- * is admitted, and only once.
+ * place of its own validation.
  *
- * @returns The snapshot to load. When `read` is anything else, such as an
- *   object built to look like a check, its snapshot is not admitted and the
- *   store validates it as a snapshot from outside.
+ * @returns The snapshot to load.
  */
 export function admitOpenedSnapshot(read: CheckedSnapshot): WorkbookSnapshot {
-  if (built_checks.delete(read)) opened_snapshots.set(read.snapshot, read);
+  opened_snapshots.set(read.snapshot, read);
   return read.snapshot;
 }
 

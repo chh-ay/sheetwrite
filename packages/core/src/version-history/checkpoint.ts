@@ -1,6 +1,6 @@
 import { validateWorkbookSnapshot } from "../document-protocol.js";
 import { errorMessage } from "../error-text.js";
-import { type CheckedSnapshot, checkedSnapshot } from "../snapshot-check.js";
+import { CheckedSnapshot } from "../snapshot-check.js";
 import type { SheetSnapshot, SnapshotCell, WorkbookSnapshot } from "../types/document.js";
 import {
   decodeRecord,
@@ -654,7 +654,7 @@ export async function readCheckpointCells(
     );
   }
 
-  return checkedSnapshot(checked.value, serialized_bytes);
+  return new CheckedSnapshot(checked.value, serialized_bytes);
 }
 
 /** Rebuild a whole checkpoint into a validated snapshot; see `readCheckpointCells`. */

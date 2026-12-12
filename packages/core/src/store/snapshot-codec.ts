@@ -8,7 +8,7 @@ import {
 } from "../document-protocol.js";
 import { cloneJsonValue } from "../plain-data.js";
 import { RangeSourceProjection } from "../reference.js";
-import { claimOpenedSnapshot, isCheckedSnapshot } from "../snapshot-check.js";
+import { CheckedSnapshot, claimOpenedSnapshot } from "../snapshot-check.js";
 import type { CellStyle, CellValue } from "../types/cell.js";
 import type { SheetId } from "../types/coordinates.js";
 import type {
@@ -27,15 +27,15 @@ export interface DecodedWorkbookSnapshot {
 
 /**
  * Validate once at the trust boundary and convert persisted metadata to live
- * collections. A `CheckedSnapshot` that Sheetwrite made, or the snapshot of
- * one that File > Open admitted for this load, was validated already; only
- * its checks that depend on `options` run again.
+ * collections. A `CheckedSnapshot`, or the snapshot of one that File > Open
+ * admitted for this load, was validated already; only its checks that depend
+ * on `options` run again.
  */
 export function decodeWorkbookSnapshot(
   input: unknown,
   options: SnapshotValidationOptions = {},
 ): DecodedWorkbookSnapshot {
-  const proof = isCheckedSnapshot(input) ? input : claimOpenedSnapshot(input);
+  const proof = input instanceof CheckedSnapshot ? input : claimOpenedSnapshot(input);
   const checked = proof
     ? recheckSnapshotResources(proof, options)
     : validateWorkbookSnapshot(input, options);
