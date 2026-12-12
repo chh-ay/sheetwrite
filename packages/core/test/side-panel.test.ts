@@ -496,6 +496,10 @@ it("inserts a radar with its legend at the top and switches between the radar ty
     return found;
   };
   expect(radio("markers").getAttribute("aria-checked")).toBe("true");
+  // The panel opens on the checked type, the group's one tab stop, not on the first tile.
+  expect((document.activeElement as HTMLElement | null)?.dataset.focusKey).toBe(
+    "kind-radar-markers",
+  );
   press(radio("filled"));
   expect(chart()).toMatchObject({ kind: "radar", radarFilled: true });
   expect(radio("filled").getAttribute("aria-checked")).toBe("true");
