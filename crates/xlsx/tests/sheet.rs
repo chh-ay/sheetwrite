@@ -5,7 +5,8 @@ use std::io::Read;
 
 use sheetwrite_xlsx::{
     Cell, CellAddress, CellRange, ErrorKind, FormatFault, Formula, FormulaKind, Limit, Limits,
-    Problem, ProblemCode, Result, Row, SheetEvent, SheetReader, SheetSource, Value, XmlFault,
+    Problem, ProblemCode, Result, Row, Severity, SheetEvent, SheetReader, SheetSource, Value,
+    XmlFault,
 };
 
 const MAIN: &str = "http://schemas.openxmlformats.org/spreadsheetml/2006/main";
@@ -252,10 +253,25 @@ fn flattened_text_is_reported_as_a_problem() {
         problems.iter().all(|problem| problem.code.lossy()),
         "both lose formatting"
     );
+    // Flattened runs change what the cell shows; a dropped guide does not.
+    let shown = problems.iter().map(|problem| problem.code.excel_differs());
+    assert_eq!(shown.collect::<Vec<_>>(), [true, false]);
+    let severities = problems.iter().map(|problem| problem.code.severity());
+    assert_eq!(
+        severities.collect::<Vec<_>>(),
+        [Severity::Warning, Severity::Info]
+    );
+    let described = |code: ProblemCode| [code.code(), code.message(), code.hint()];
+    let mut texts = problems.iter().flat_map(|problem| described(problem.code));
+    assert!(
+        texts.all(|text| !text.is_empty()),
+        "a problem has a code, a message and a hint"
+    );
 }
 
 /// A part that is not well-formed, or breaks a rule of the format, stops
-/// with an error that names the fault, the part and the byte; it never panics.
+/// with an error that names the fault, the part and the byte, and whose text
+/// carries its stable code, the part and what to do; it never panics.
 #[test]
 fn malformed_parts_stop_with_a_located_error() {
     let cases = [
@@ -316,6 +332,14 @@ fn malformed_parts_stop_with_a_located_error() {
         assert!(
             error.offset().is_some_and(|offset| offset <= length),
             "{xml}"
+        );
+        let text = error.to_string();
+        let envelope = [error.code(), "xl/worksheets/sheet1.xml", error.hint()];
+        assert!(
+            envelope
+                .iter()
+                .all(|piece| !piece.is_empty() && text.contains(piece)),
+            "{text}"
         );
     }
 }
