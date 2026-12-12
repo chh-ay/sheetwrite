@@ -240,18 +240,10 @@ impl<'a> Parser<'a, '_> {
         while matches!(self.peek(), Some(Tok::LParen)) {
             let _ = self.next();
             let mut arguments = vec![value];
-            if !matches!(self.peek(), Some(Tok::RParen)) {
-                loop {
-                    arguments.push(if matches!(self.peek(), Some(Tok::Comma | Tok::RParen)) {
-                        Ast::Missing
-                    } else {
-                        self.expr_at(depth + 1)?
-                    });
-                    if !matches!(self.peek(), Some(Tok::Comma)) {
-                        break;
-                    }
-                    let _ = self.next();
-                }
+            let mut more = !matches!(self.peek(), Some(Tok::RParen));
+            while more {
+                arguments.push(self.argument_at(depth)?);
+                more = self.comma_follows();
             }
             self.close_paren()?;
             self.features.names = true;
@@ -370,20 +362,13 @@ impl<'a> Parser<'a, '_> {
             match self.next() {
                 // The next value of the row follows.
                 Some(Tok::Comma) => {}
-                Some(separator @ (Tok::Semicolon | Tok::RBrace)) => {
-                    // The first row sets the width every other row must have.
-                    if columns == 0 {
-                        columns = row_len;
-                    }
-                    if row_len != columns {
-                        return Err(
-                            "All rows of an array constant must have the same length.".into()
-                        );
-                    }
-                    if matches!(separator, Tok::RBrace) {
-                        break;
-                    }
+                Some(Tok::Semicolon) => {
+                    end_array_row(&mut columns, row_len)?;
                     row_len = 0;
+                }
+                Some(Tok::RBrace) => {
+                    end_array_row(&mut columns, row_len)?;
+                    break;
                 }
                 None | Some(Tok::End) => return Err("Add } to close the array constant.".into()),
                 _ => return Err("Use , ; or } between the values of an array constant.".into()),
@@ -484,17 +469,7 @@ impl<'a> Parser<'a, '_> {
                 let spans_sheets = matches!(self.cursor.peek_at(1), Some(Tok::Ident(..)))
                     && matches!(self.cursor.peek_at(2), Some(Tok::Bang));
                 if spans_sheets {
-                    let _ = self.next();
-                    let Some(Tok::Ident(last, last_quoted)) = self.next() else {
-                        unreachable!("peeked 3-D reference end");
-                    };
-                    let _ = self.next();
-                    // Excel quotes a span as a whole, so either quoted end quotes both.
-                    return self.sheet_span_at(
-                        name.into_owned(),
-                        last.into_owned(),
-                        quoted || last_quoted,
-                    );
+                    return self.sheet_span_after(name, quoted);
                 }
             }
             Some(Tok::Bang) => {
@@ -536,6 +511,39 @@ impl<'a> Parser<'a, '_> {
         }
     }
 
+    /// `Sheet1:Sheet3!`, a reference that spans sheets, whose first sheet
+    /// `name` the parser just read; the `:`, the last sheet and the `!`
+    /// come next.
+    fn sheet_span_after(&mut self, name: Cow<'a, str>, quoted: bool) -> Result<Ast, String> {
+        let _ = self.next();
+        let Some(Tok::Ident(last, last_quoted)) = self.next() else {
+            unreachable!("peeked 3-D reference end");
+        };
+        let _ = self.next();
+        // Excel quotes a span as a whole, so either quoted end quotes both.
+        self.sheet_span_at(name.into_owned(), last.into_owned(), quoted || last_quoted)
+    }
+
+    /// One argument of a call: empty when a comma or the closing parenthesis
+    /// comes first.
+    #[inline]
+    fn argument_at(&mut self, depth: usize) -> Result<Ast, String> {
+        if matches!(self.peek(), Some(Tok::Comma | Tok::RParen)) {
+            return Ok(Ast::Missing);
+        }
+        self.expr_at(depth + 1)
+    }
+
+    /// Takes the comma after an argument; whether another argument follows.
+    #[inline]
+    fn comma_follows(&mut self) -> bool {
+        let comma = matches!(self.peek(), Some(Tok::Comma));
+        if comma {
+            let _ = self.next();
+        }
+        comma
+    }
+
     /// The arguments of a call to `name` after its `(`.
     fn call_at(&mut self, name: Cow<'a, str>, depth: usize) -> Result<Ast, String> {
         let func = lookup_func(name.as_ref());
@@ -544,21 +552,11 @@ impl<'a> Parser<'a, '_> {
             self.note_analysis_call(id);
         }
         let first = self.args.len();
-        if !matches!(self.peek(), Some(Tok::RParen)) {
-            loop {
-                let argument = if matches!(self.peek(), Some(Tok::Comma | Tok::RParen)) {
-                    Ast::Missing
-                } else {
-                    self.expr_at(depth + 1)?
-                };
-                self.args.push(argument);
-                match self.peek() {
-                    Some(Tok::Comma) => {
-                        let _ = self.next();
-                    }
-                    _ => break,
-                }
-            }
+        let mut more = !matches!(self.peek(), Some(Tok::RParen));
+        while more {
+            let argument = self.argument_at(depth)?;
+            self.args.push(argument);
+            more = self.comma_follows();
         }
         // Excel refuses a call with more arguments; the error marks the last
         // token of the last one.
@@ -827,6 +825,18 @@ const TOO_MANY_ARGUMENTS: &str = "A function takes at most 255 arguments.";
 
 fn missing_area_end(after: &str) -> String {
     format!("Enter a cell, column or row after {after}.")
+}
+
+/// Ends a row of an array constant that held `row_len` values. The first
+/// row sets `columns`, 0 before it, the width every other row must have.
+fn end_array_row(columns: &mut usize, row_len: usize) -> Result<(), String> {
+    if *columns == 0 {
+        *columns = row_len;
+    }
+    if row_len != *columns {
+        return Err("All rows of an array constant must have the same length.".into());
+    }
+    Ok(())
 }
 
 /// The lookup key of a sheet name: the name without case. For a sheet of

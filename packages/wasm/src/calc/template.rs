@@ -530,42 +530,45 @@ impl Template {
         let mut body_at = 0;
         values.clear();
         for site in &self.sites {
-            let value = match *site {
-                RefSite::Fixed => SiteValue::Fixed,
-                RefSite::Cell((start, end)) => {
-                    let Some(CellRef { row, column, flags }) =
-                        same_then_cell(text, (text_at, start), body, &mut body_at)
-                    else {
-                        return false;
-                    };
-                    text_at = end;
-                    SiteValue::Cell(row, column, flags)
-                }
-                RefSite::Range((first_start, first_end), (last_start, last_end)) => {
-                    let Some(start_cell) =
-                        same_then_cell(text, (text_at, first_start), body, &mut body_at)
-                    else {
-                        return false;
-                    };
-                    let Some(end_cell) =
-                        same_then_cell(text, (first_end, last_start), body, &mut body_at)
-                    else {
-                        return false;
-                    };
-                    text_at = last_end;
-                    let AreaRef {
-                        first_row: r0,
-                        first_column: c0,
-                        last_row: r1,
-                        last_column: c1,
-                        flags: range_flags,
-                    } = normalize_range(start_cell, end_cell);
-                    SiteValue::Range(r0, c0, r1, c1, range_flags)
-                }
+            let Some(value) = site_value(*site, text, body, (&mut text_at, &mut body_at)) else {
+                return false;
             };
             values.push(value);
         }
         text.get(text_at..) == body.as_bytes().get(body_at..)
+    }
+}
+
+/// The value in `body` of `site` of a template whose text is `text`, when
+/// `body` repeats the template's text before it. `text_at` and `body_at`,
+/// how far each was matched, move past the site.
+fn site_value(
+    site: RefSite,
+    text: &[u8],
+    body: &str,
+    (text_at, body_at): (&mut usize, &mut usize),
+) -> Option<SiteValue> {
+    match site {
+        RefSite::Fixed => Some(SiteValue::Fixed),
+        RefSite::Cell((start, end)) => {
+            let CellRef { row, column, flags } =
+                same_then_cell(text, (*text_at, start), body, body_at)?;
+            *text_at = end;
+            Some(SiteValue::Cell(row, column, flags))
+        }
+        RefSite::Range((first_start, first_end), (last_start, last_end)) => {
+            let start_cell = same_then_cell(text, (*text_at, first_start), body, body_at)?;
+            let end_cell = same_then_cell(text, (first_end, last_start), body, body_at)?;
+            *text_at = last_end;
+            let AreaRef {
+                first_row: r0,
+                first_column: c0,
+                last_row: r1,
+                last_column: c1,
+                flags: range_flags,
+            } = normalize_range(start_cell, end_cell);
+            Some(SiteValue::Range(r0, c0, r1, c1, range_flags))
+        }
     }
 }
 
