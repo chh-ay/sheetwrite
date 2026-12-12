@@ -237,9 +237,10 @@ export function ShowcaseAction(props: ShowcaseActionProps) {
   const has_button = "onClick" in props;
   return (
     <li class="sw-showcase__try-step">
-      {/* The number is the item's ::before; the body wraps beside it, so the
-          number stays on the first line however the body wraps. */}
       <div class="sw-showcase__try-body">
+        {/* The number is the first item of the body's first line, so it stays
+            on that line however the body wraps; the stylesheet writes it. */}
+        <span aria-hidden="true" class="sw-showcase__try-number" />
         <Show
           fallback={<span class="sw-showcase__try-label">{props.label}</span>}
           when={has_button}

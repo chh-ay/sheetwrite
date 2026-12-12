@@ -541,6 +541,9 @@ a.sw-showcase__call-name::after {
    title, the steps (wrapping onto more lines as needed), then the extra
    control, which keeps the right edge rather than take a row of its own. */
 .sw-showcase__try {
+  /* The step number's side: the pager's arrows line up with the text beside it. */
+  --sw-try-number: calc(var(--sw-leading-control) * var(--sw-text-caption));
+
   display: grid;
   grid-template-columns: auto minmax(0, 1fr) auto;
   gap: var(--sw-space-2) var(--sw-space-4);
@@ -574,37 +577,42 @@ a.sw-showcase__call-name::after {
   counter-reset: showcase-try;
 }
 
-/* The number, then the body: the body wraps, the number keeps its first line. */
 .sw-showcase__try-step {
-  display: flex;
-  gap: var(--sw-space-2);
-  align-items: baseline;
   min-width: 0;
   font-size: var(--sw-text-small);
   line-height: var(--sw-leading-ui);
   counter-increment: showcase-try;
 }
 
+/* The number, then the step's parts. The number is the first item of the
+   body's first line, so it sits on that line's centre whatever the line
+   holds; it hangs in the body's start padding, so the lines the body wraps
+   onto start at the text column, not under the number. */
 .sw-showcase__try-body {
   display: flex;
   flex-wrap: wrap;
   gap: var(--sw-space-1-5) var(--sw-space-2);
   align-items: center;
   min-width: 0;
+  padding-inline-start: calc(var(--sw-try-number) + var(--sw-space-2));
 }
 
-/* The step number: a tile one line of the step's text tall, with the inner
+/* The step number: a tile one line of its caption tall, with the inner
    radius, so it reads as an icon beside the label. */
-.sw-showcase__try-step::before {
+.sw-showcase__try-number {
   display: grid;
   flex: none;
-  width: var(--sw-icon-size);
-  height: var(--sw-icon-size);
+  width: var(--sw-try-number);
+  height: var(--sw-try-number);
+  margin-inline-start: calc(-1 * (var(--sw-try-number) + var(--sw-space-2)));
   place-items: center;
   border-radius: var(--sw-radius-inner);
   color: var(--sw-accent-strong);
   background: var(--sw-accent-soft);
   font: var(--sw-weight-bold) var(--sw-text-caption) / var(--sw-leading-control) var(--sw-font-mono);
+}
+
+.sw-showcase__try-number::before {
   content: counter(showcase-try);
 }
 
@@ -765,9 +773,16 @@ a.sw-showcase__call-name::after {
     flex: 1 1 auto;
     gap: var(--sw-space-2);
     align-items: center;
+    padding-inline-start: calc(var(--sw-try-number) + var(--sw-space-2));
     color: var(--sw-fg-muted);
     font: var(--sw-text-caption) / var(--sw-leading-ui) var(--sw-font-mono);
     font-variant-numeric: tabular-nums;
+  }
+
+  /* The first arrow's glyph starts at the text column; its hit area reaches
+     left past it, over the number's column. */
+  .sw-showcase__try-pager > :first-child {
+    margin-inline-start: calc((var(--sheetwrite-icon-size) - var(--sheetwrite-button-height)) / 2);
   }
 
   /* A long label wraps inside its step rather than run past a narrow screen. */
