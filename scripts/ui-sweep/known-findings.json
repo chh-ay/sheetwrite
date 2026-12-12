@@ -606,30 +606,6 @@
     "why": "A transport-fault panel's heading starts 11.7 px left of its painted controls."
   },
   {
-    "where": "/showcases/host-rows/",
-    "check": "misaligned-in-column",
-    "element": "header \"Delta log0 recent\" / p.host-row-empty \"Run a remote update, edit an ARR cell, o\"",
-    "why": "A full-width header band is measured by its box and the text under it by its glyphs; the texts line up. The check cannot yet tell a band from a card."
-  },
-  {
-    "where": "/showcases/dashboards/",
-    "check": "misaligned-in-column",
-    "element": "header.sheetwrite-dashboard-item-header \"Region\" / div.sheetwrite-dashboard-item-body \"ClearAmericasAPACEMEALATAM\"",
-    "why": "A full-width header band is measured by its box and the text under it by its glyphs; the texts line up. The check cannot yet tell a band from a card."
-  },
-  {
-    "where": "/react/",
-    "check": "misaligned-in-column",
-    "element": "header.sw-rwb-state__header \"Controlled outputQuery and summary value\" / div.sw-rwb-history \"Grid historyNo selectionUndoRedoGrid rea\"",
-    "why": "A full-width header band is measured by its box and the text under it by its glyphs; the texts line up. The check cannot yet tell a band from a card."
-  },
-  {
-    "where": "/vanilla/",
-    "check": "misaligned-in-column",
-    "element": "header.sw-vw-identity \"HOST-OWNED LIFECYCLEHost stateGeneration\" / section.sw-vw-panel.sw-vw-challenge[role=tabpanel] \"Lifecycle checkEdit, rebuild, then remov\"",
-    "why": "A full-width header band is measured by its box and the text under it by its glyphs; the texts line up. The check cannot yet tell a band from a card."
-  },
-  {
     "where": "*",
     "check": "misaligned-in-column",
     "element": "input.sheetwrite-input.sheetwrite-autofilter-search \"Search values of Region\" / button.sheetwrite-row \"*",

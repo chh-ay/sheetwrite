@@ -339,7 +339,14 @@ export function alignment_checks({ scope, slack_px, max_stray_indent_px, max_inl
           starts_lines);
       if (is_column && style.direction !== "rtl") {
         // A table's frame hangs out by its cells' padding, so their text
-        // lines up with the prose: tables are left out, as art is.
+        // lines up with the prose: tables are left out, as art is. A painted
+        // band as wide as its container (a header over its divider, a row of
+        // bordered cells) is not in a column with the text beside it.
+        const inner_left = box.left + parseFloat(style.borderLeftWidth);
+        const inner_right = box.right - parseFloat(style.borderRightWidth);
+        const spans = (item) =>
+          Math.abs(item.layout.left - inner_left) <= slack_px &&
+          Math.abs(item.layout.right - inner_right) <= slack_px;
         const starts = lines_of(items_of(container))
           .map((line) => spread(line, left).low)
           .filter(
@@ -347,7 +354,8 @@ export function alignment_checks({ scope, slack_px, max_stray_indent_px, max_inl
               !placed_off_start(item, box) &&
               !(
                 item.element instanceof Element &&
-                item.element.matches(`table, :has(> table), ${ART}`)
+                (item.element.matches(`table, :has(> table), ${ART}`) ||
+                  (item.painted && !is_drawing(item.element) && spans(item)))
               ),
           );
         if (starts.length >= 2) {

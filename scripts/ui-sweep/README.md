@@ -112,7 +112,9 @@ out of line:
   its marker, are not. Items centred or set at the end (by `text-align`,
   `align-self`, `justify-self` or equal side gaps), art (`sw-art`, `__art`)
   and tables (a table's frame hangs out by its cells' padding) are left out,
-  and right-to-left containers are skipped.
+  and right-to-left containers are skipped. A painted band that spans its
+  container (a header over its divider) is not in a column with the text
+  under it, so it is left out.
 - `unequal-heights-in-group`: buttons, selects and one-line fields of one
   group (`role=group`, `toolbar`, `radiogroup` or `tablist`, a segmented
   control, a dialog's or panel's actions) on one line whose heights differ
