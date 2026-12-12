@@ -689,6 +689,38 @@
       "column": 2,
       "row": 11
     },
+    "chartColumnStacked": {
+      "column": 3,
+      "row": 11
+    },
+    "chartColumnPercent": {
+      "column": 4,
+      "row": 11
+    },
+    "chartBarStacked": {
+      "column": 5,
+      "row": 11
+    },
+    "chartBarPercent": {
+      "column": 6,
+      "row": 11
+    },
+    "chartLineStacked": {
+      "column": 7,
+      "row": 11
+    },
+    "chartLinePercent": {
+      "column": 8,
+      "row": 11
+    },
+    "chartAreaStacked": {
+      "column": 9,
+      "row": 11
+    },
+    "chartAreaPercent": {
+      "column": 10,
+      "row": 11
+    },
     "insertSheet": {
       "column": 0,
       "row": 12

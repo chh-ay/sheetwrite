@@ -520,6 +520,8 @@ interface ChartDefinition
     deletedLegendEntries?: number[];
     gapWidth?: number;
     overlap?: number;
+    grouping?: "stacked"
+      | "percentStacked";
     holeSize?: number;
     dataTable?: ChartDataTable;
     anchor: ChartAnchor;
@@ -2469,6 +2471,14 @@ variable ICON_NAMES
     "importXlsx",
     "settings",
     "keyboardShortcuts",
+    "chartColumnStacked",
+    "chartColumnPercent",
+    "chartBarStacked",
+    "chartBarPercent",
+    "chartLineStacked",
+    "chartLinePercent",
+    "chartAreaStacked",
+    "chartAreaPercent",
     "insertSheet",
     "moveCopySheet",
     "tabColor",

@@ -9,7 +9,7 @@
 .sw-dbx__grid,
 .sw-clb__grid,
 :is(.sw-dbx__grid, .sw-clb__grid) .sheetwrite {
-  --sheetwrite-font: 500 13px / 1.4 var(--sw-font-body);
+  --sheetwrite-font: 400 13px / 1.4 var(--sw-font-body);
   --sheetwrite-bg: var(--sw-surface-1);
   --sheetwrite-fg: var(--sw-fg);
   --sheetwrite-grid-line: var(--sw-border);
@@ -32,7 +32,7 @@
 
 .sw-dbx__grid,
 .sw-clb__grid {
-  --sheetwrite-widget-font: 500 13px / 1.4 var(--sw-font-body);
+  --sheetwrite-widget-font: 400 13px / 1.4 var(--sw-font-body);
   --sheetwrite-widget-bg: var(--sw-surface-2);
   --sheetwrite-widget-fg: var(--sw-fg);
   --sheetwrite-widget-muted: var(--sw-fg-muted);
