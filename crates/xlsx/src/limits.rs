@@ -14,8 +14,16 @@ pub struct Limits {
     pub compression_ratio_max: f64,
     /// Nested open elements in one XML part.
     pub xml_depth_max: u32,
-    /// Bytes of one tag or one run of text, which the reader holds in memory.
-    pub xml_token_bytes_max: usize,
+    /// Attributes of one element.
+    pub xml_attributes_max: u32,
+    /// UTF-8 bytes of the text directly inside one element, references
+    /// resolved, and of one attribute value.
+    pub xml_text_bytes_max: u64,
+    /// Elements of one part a reader that builds the part would hold at once.
+    /// The rows of a worksheet and the items of the shared strings are let go
+    /// once read, so a part of any length passes as long as what surrounds
+    /// them, plus one of them, stays below.
+    pub xml_elements_max: u64,
     /// Worksheets in the workbook.
     pub sheets_max: u32,
     /// Rows in one sheet.
@@ -38,7 +46,9 @@ impl Limits {
         total_bytes_max: 512 * 1024 * 1024,
         compression_ratio_max: 100.0,
         xml_depth_max: 64,
-        xml_token_bytes_max: 16 * 1024 * 1024,
+        xml_attributes_max: 128,
+        xml_text_bytes_max: 16 * 1024 * 1024,
+        xml_elements_max: 2_000_000,
         sheets_max: 256,
         rows_max: 1_048_576,
         columns_max: 16_384,

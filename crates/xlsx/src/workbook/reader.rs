@@ -11,7 +11,7 @@ use crate::opc::{attribute_text, read_relationships, relationships_part, Relatio
 use crate::schema::MAIN_NAMESPACES;
 use crate::sheet::reader::SheetReader;
 use crate::strings::SharedStrings;
-use crate::xml::reader::{attributes, declares_namespace, local_name, Token, XmlReader};
+use crate::xml::reader::{declares_namespace, local_name, Attributes, Token, XmlReader};
 use crate::xml::text::{decode_escapes, decode_text, push_utf8};
 use crate::zip::reader::{Archive, EntryReader};
 
@@ -160,7 +160,7 @@ fn read_workbook<I: Input>(
     loop {
         let token = xml.next()?;
         let (name, raw) = match token {
-            Token::Start { name, attributes } => (xml.bytes(name), xml.bytes(attributes)),
+            Token::Start { name } => (xml.bytes(name), xml.attributes()),
             Token::End => {
                 place = close(place, xml.depth(), workbook);
                 continue;
@@ -180,11 +180,13 @@ fn read_workbook<I: Input>(
             Token::Finish => return Ok(listed),
         };
         match (place, xml.depth(), local_name(name)) {
-            (Place::Document, _, b"workbook") if declares_namespace(name, raw, MAIN_NAMESPACES) => {
+            (Place::Document, _, b"workbook")
+                if declares_namespace(name, raw.clone(), MAIN_NAMESPACES) =>
+            {
                 place = Place::Workbook;
             }
             (Place::Document, ..) => return Err(FormatFault::Root.into()),
-            (Place::Workbook, 2, b"workbookPr") => workbook.date_1904 = parse_date_1904(raw)?,
+            (Place::Workbook, 2, b"workbookPr") => workbook.date_1904 = parse_date_1904(raw),
             (Place::Workbook, 2, b"sheets") => place = Place::Sheets,
             (Place::Workbook, 2, b"definedNames") => place = Place::DefinedNames,
             (Place::Sheets, 3, b"sheet") => {
@@ -226,22 +228,19 @@ fn close(place: Place, depth: usize, workbook: &mut Workbook) -> Place {
     }
 }
 
-fn parse_date_1904(raw: &[u8]) -> Result<bool> {
-    for attribute in attributes(raw) {
-        let (name, value) = attribute?;
-        if name == b"date1904" {
-            return Ok(value == b"1" || value.eq_ignore_ascii_case(b"true"));
-        }
-    }
-    Ok(false)
+fn parse_date_1904(mut attributes: Attributes<'_>) -> bool {
+    let written = attributes.find(|attribute| attribute.name == b"date1904");
+    written.is_some_and(|attribute| {
+        attribute.value == b"1" || attribute.value.eq_ignore_ascii_case(b"true")
+    })
 }
 
-fn parse_sheet(raw: &[u8]) -> Result<ListedSheet> {
+fn parse_sheet(attributes: Attributes<'_>) -> Result<ListedSheet> {
     let (mut written_name, mut written_id) = (None, None);
     let mut visibility = Visibility::Visible;
-    for attribute in attributes(raw) {
-        let (attribute_name, value) = attribute?;
-        match attribute_name {
+    for attribute in attributes {
+        let value = attribute.value;
+        match attribute.name {
             b"name" => written_name = Some(attribute_text(value)?),
             b"state" => {
                 visibility = match value {
@@ -266,16 +265,16 @@ fn parse_sheet(raw: &[u8]) -> Result<ListedSheet> {
     })
 }
 
-fn parse_defined_name(raw: &[u8]) -> Result<DefinedName> {
+fn parse_defined_name(attributes: Attributes<'_>) -> Result<DefinedName> {
     let mut defined = DefinedName {
         name: String::new(),
         formula: String::new(),
         sheet: None,
         hidden: false,
     };
-    for attribute in attributes(raw) {
-        let (name, value) = attribute?;
-        match name {
+    for attribute in attributes {
+        let value = attribute.value;
+        match attribute.name {
             b"name" => defined.name = attribute_text(value)?,
             b"localSheetId" => {
                 defined.sheet = Some(parse_index(value).ok_or(FormatFault::Attribute)?);

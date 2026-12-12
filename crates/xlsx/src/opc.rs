@@ -8,7 +8,7 @@ use crate::schema::{
     CONTENT_TYPES_NAMESPACE, PACKAGE_RELATIONSHIPS_NAMESPACE, RELATIONSHIPS, STRICT_RELATIONSHIPS,
     XML_DECLARATION,
 };
-use crate::xml::reader::{attributes, declares_namespace, local_name, Token, XmlReader};
+use crate::xml::reader::{declares_namespace, local_name, Attributes, Token, XmlReader};
 use crate::xml::text::{decode_text, push_escaped};
 use crate::zip::part_name;
 
@@ -59,7 +59,7 @@ pub(crate) fn read_relationships<I: Input>(
     loop {
         let token = xml.next().map_err(|error| xml.locate(error))?;
         let (name, raw) = match token {
-            Token::Start { name, attributes } => (xml.bytes(name), xml.bytes(attributes)),
+            Token::Start { name } => (xml.bytes(name), xml.attributes()),
             Token::End | Token::Text(_) | Token::Literal(_) => continue,
             Token::Finish => return Ok(relationships),
         };
@@ -77,12 +77,12 @@ pub(crate) fn read_relationships<I: Input>(
     }
 }
 
-fn parse_relationship(raw: &[u8], source_part: &str) -> Result<Relationship> {
+fn parse_relationship(attributes: Attributes<'_>, source_part: &str) -> Result<Relationship> {
     let (mut written_id, mut written_kind, mut written_target) = (None, None, None);
     let mut external = false;
-    for attribute in attributes(raw) {
-        let (name, value) = attribute?;
-        match name {
+    for attribute in attributes {
+        let value = attribute.value;
+        match attribute.name {
             b"Id" => written_id = Some(attribute_text(value)?),
             b"Type" => written_kind = Some(attribute_text(value)?),
             b"Target" => written_target = Some(attribute_text(value)?),

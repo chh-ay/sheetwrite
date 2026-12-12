@@ -108,8 +108,12 @@ pub enum Limit {
     CompressionRatio,
     /// `xml_depth_max`.
     XmlDepth,
-    /// `xml_token_bytes_max`.
-    XmlTokenBytes,
+    /// `xml_attributes_max`.
+    XmlAttributes,
+    /// `xml_text_bytes_max`.
+    XmlTextBytes,
+    /// `xml_elements_max`.
+    XmlElements,
     /// `sheets_max`.
     Sheets,
     /// `rows_max`.
@@ -220,7 +224,9 @@ impl Limit {
             Self::TotalBytes => "xlsx-limit-total-bytes",
             Self::CompressionRatio => "xlsx-limit-compression-ratio",
             Self::XmlDepth => "xlsx-limit-xml-depth",
-            Self::XmlTokenBytes => "xlsx-limit-xml-token-bytes",
+            Self::XmlAttributes => "xlsx-limit-xml-attributes",
+            Self::XmlTextBytes => "xlsx-limit-xml-text-bytes",
+            Self::XmlElements => "xlsx-limit-xml-elements",
             Self::Sheets => "xlsx-limit-sheets",
             Self::Rows => "xlsx-limit-rows",
             Self::Columns => "xlsx-limit-columns",

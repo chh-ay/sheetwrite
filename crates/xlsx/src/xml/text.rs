@@ -3,8 +3,10 @@
 
 use crate::error::XmlFault;
 
-/// The longest reference this reader accepts, from `&` to `;`: `&#x10FFFF;`.
-const REFERENCE_BYTES_MAX: usize = 10;
+/// The longest reference this reader accepts, from `&` to `;`. A character
+/// reference may pad its number with zeros; the reader this one replaces
+/// stops at the same length.
+pub(crate) const REFERENCE_BYTES_MAX: usize = 32;
 /// Bytes of one `_xHHHH_` escape.
 const ESCAPE_BYTES: usize = 7;
 const UNDERSCORE_UNIT: u16 = 0x5f;
@@ -25,16 +27,46 @@ pub(crate) fn decode_text(raw: &[u8], target: &mut String) -> Result<(), XmlFaul
 #[inline(never)]
 fn decode_references(raw: &[u8], target: &mut String) -> Result<(), XmlFault> {
     let mut rest = raw;
-    while let Some(ampersand) = rest.iter().position(|byte| *byte == b'&') {
-        push_utf8(&rest[..ampersand], target)?;
-        let reference = &rest[ampersand + 1..];
-        let window = &reference[..reference.len().min(REFERENCE_BYTES_MAX)];
-        let semicolon = window.iter().position(|byte| *byte == b';');
-        let length = semicolon.ok_or(XmlFault::Entity)?;
-        target.push(resolve_reference(&reference[..length])?);
-        rest = &reference[length + 1..];
+    while let Some((plain, character, after)) = next_reference(rest)? {
+        push_utf8(plain, target)?;
+        target.push(character);
+        rest = after;
     }
     push_utf8(rest, target)
+}
+
+/// The UTF-8 bytes `raw` character data takes once its references are
+/// resolved; every reference is checked on the way.
+#[cold]
+#[inline(never)]
+pub(crate) fn resolved_length(raw: &[u8]) -> Result<usize, XmlFault> {
+    let mut length = 0;
+    let mut rest = raw;
+    while let Some((plain, character, after)) = next_reference(rest)? {
+        length += plain.len() + character.len_utf8();
+        rest = after;
+    }
+    Ok(length + rest.len())
+}
+
+/// What stands before a reference, the character the reference names and what follows it.
+type Reference<'a> = (&'a [u8], char, &'a [u8]);
+
+/// The first reference in `text`.
+fn next_reference(text: &[u8]) -> Result<Option<Reference<'_>>, XmlFault> {
+    let Some(ampersand) = text.iter().position(|byte| *byte == b'&') else {
+        return Ok(None);
+    };
+    let reference = &text[ampersand + 1..];
+    let window = &reference[..reference.len().min(REFERENCE_BYTES_MAX - 1)];
+    let semicolon = window.iter().position(|byte| *byte == b';');
+    let length = semicolon.ok_or(XmlFault::Entity)?;
+    let character = resolve_reference(&reference[..length])?;
+    Ok(Some((
+        &text[..ampersand],
+        character,
+        &reference[length + 1..],
+    )))
 }
 
 /// Appends `raw` to `target` as written: the content of a `CDATA` section.

@@ -74,6 +74,84 @@ fn failure(xml: &str) -> sheetwrite_xlsx::Error {
     read(xml, usize::MAX, |_| {}).unwrap_err()
 }
 
+/// How `xml` reads within `limits`: the limit it passes, if any. The answer
+/// must not depend on how the input is cut.
+fn limit_passed(xml: &str, limits: &Limits) -> Option<Limit> {
+    let passed = [1, 7, usize::MAX].map(|step| {
+        let input = Drip {
+            bytes: xml.as_bytes(),
+            step,
+        };
+        let mut reader = SheetReader::new(input, "xl/worksheets/sheet1.xml", limits);
+        let error = loop {
+            match reader.next_event() {
+                Ok(Some(_)) => {}
+                Ok(None) => return None,
+                Err(error) => break error,
+            }
+        };
+        let ErrorKind::Limit(limit) = error.kind() else {
+            panic!("{xml}: {error}");
+        };
+        Some(limit)
+    });
+    assert!(passed.iter().all(|limit| *limit == passed[0]), "{xml}");
+    passed[0]
+}
+
+/// The limits on markup hold at their edge: a part exactly at a limit reads,
+/// and the same part reads as over that limit once the limit is one lower.
+/// Text counts in resolved UTF-8 bytes over every piece of an element, an
+/// element without content does not count as a level, and the elements of a
+/// row count only until the row ends.
+#[test]
+fn markup_limits_hold_at_their_edge() {
+    type Lower = fn(&mut Limits, u32);
+    let text: Lower = |limits, edge| limits.xml_text_bytes_max = u64::from(edge);
+    let attributes: Lower = |limits, edge| limits.xml_attributes_max = edge;
+    let depth: Lower = |limits, edge| limits.xml_depth_max = edge;
+    let elements: Lower = |limits, edge| limits.xml_elements_max = u64::from(edge);
+    let pieces = "a&amp;é<![CDATA[😀]]>b".repeat(10);
+    let value = "é😀".repeat(15);
+    let row = "<row><c><v>1</v></c><c><v>2</v></c></row>";
+    let cases = [
+        (
+            worksheet(&format!(
+                "<row><c t=\"inlineStr\"><is><t>{pieces}</t></is></c></row>"
+            )),
+            text,
+            90,
+            Limit::XmlTextBytes,
+        ),
+        (
+            worksheet(&format!("<row><c unknown=\"{value}\"/></row>")),
+            text,
+            90,
+            Limit::XmlTextBytes,
+        ),
+        (
+            worksheet("<row r=\"1\" a=\"\" b=\"\" c=\"\"/>"),
+            attributes,
+            4,
+            Limit::XmlAttributes,
+        ),
+        (
+            worksheet("<row><c t=\"inlineStr\"><is><r><rPr><b/></rPr><t>x</t></r></is></c></row>"),
+            depth,
+            7,
+            Limit::XmlDepth,
+        ),
+        (worksheet(&row.repeat(3)), elements, 7, Limit::XmlElements),
+    ];
+    for (xml, lower, edge, limit) in cases {
+        let mut limits = Limits::DEFAULT;
+        lower(&mut limits, edge);
+        assert_eq!(limit_passed(&xml, &limits), None, "{xml}");
+        lower(&mut limits, edge - 1);
+        assert_eq!(limit_passed(&xml, &limits), Some(limit), "{xml}");
+    }
+}
+
 /// Each cell type reads as its value: numbers in every spelling Excel and
 /// other writers use, booleans, shared string indexes, inline and rich text,
 /// formula strings, errors and ISO dates.

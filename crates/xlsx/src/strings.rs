@@ -109,11 +109,11 @@ impl SharedStrings {
         let (mut rich, mut phonetic) = (false, false);
         loop {
             match xml.next()? {
-                Token::Start { name, attributes } => {
+                Token::Start { name } => {
                     let qualified = xml.bytes(name);
                     let element = local_name(qualified);
                     let root = place != Place::Document
-                        || declares_namespace(qualified, xml.bytes(attributes), MAIN_NAMESPACES);
+                        || declares_namespace(qualified, xml.attributes(), MAIN_NAMESPACES);
                     phonetic |= place == Place::Item && matches!(element, b"rPh" | b"phoneticPr");
                     match opened(place, element).filter(|_| root) {
                         Some(inside) => place = inside,
