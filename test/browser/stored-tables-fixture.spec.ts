@@ -1,6 +1,13 @@
 import type { Page } from "@playwright/test";
 
+import type { Grid } from "../../packages/core/src/types.js";
 import { expect, test } from "./fixtures.js";
+
+declare global {
+  interface Window {
+    __sheetwriteStoredTablesGrid?: Grid;
+  }
+}
 
 /** The sums of the Sales rows by customer region, as the stored rows hold them. */
 const REGION_TOTALS = ["East|215", "North|270", "South|125", "West|205", "Grand Total|815"];
@@ -48,4 +55,28 @@ test("the Data Model panel and PivotTable Fields list the stored table read-only
   const mark = page.getByRole("list", { name: "Sales table" });
   await expect(mark).toContainText(/read-only/iu);
   await expect(mark).toContainText("8 rows");
+});
+
+test("the Row Labels dropdown of a stored table's field lists its items @fixture", async ({
+  page,
+}) => {
+  await open_fixture(page);
+  // Customer, the stored table's first column, down instead of the related region.
+  const status = await page.evaluate(() => {
+    const grid = window.__sheetwriteStoredTablesGrid;
+    const pivot = grid?.getPivots("report")[0];
+    if (!grid || !pivot) return "no pivot";
+    return grid.setPivot({ ...pivot, rows: [0] }, "report").status;
+  });
+  expect(status).toBe("applied");
+  const button = page.locator(".sheetwrite-autofilter-button[data-pivot]").first();
+  await expect(button).toBeVisible();
+  const box = await button.boundingBox();
+  if (!box) throw new Error("the Row Labels button is not laid out");
+  await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
+  const dropdown = page.getByRole("dialog", { name: "Filter Customer" });
+  await expect(dropdown).toBeVisible();
+  for (const customer of ["1", "2", "3", "4"]) {
+    await expect(dropdown.getByRole("option", { name: customer, exact: true })).toBeVisible();
+  }
 });

@@ -25,6 +25,13 @@ const LOADING_VALUE = "#GETTING_DATA";
 /** The pivot's rows: a header, one per region, then the grand total. */
 const PIVOT_ROWS = 6;
 
+declare global {
+  interface Window {
+    /** The fixture's grid, for the browser test that changes its pivot. */
+    __sheetwriteStoredTablesGrid?: Grid;
+  }
+}
+
 /**
  * The opened workbook with a Report sheet first: a model pivot over the
  * stored table Sales by Customers[Region], with the measure Total.
@@ -44,9 +51,7 @@ function with_report(opened: WorkbookSnapshot): WorkbookSnapshot {
       activeSheet: "report",
       dataModel: {
         ...model,
-        measures: [
-          { id: "total", name: "Total", table: sales.id, formula: "=SUM(Sales[Amount])" },
-        ],
+        measures: [{ id: "total", name: "Total", table: sales.id, formula: "=SUM(Sales[Amount])" }],
       },
     },
     sheets: [
@@ -107,6 +112,7 @@ export function StoredTablesFixture() {
       is_disposed = true;
       stop_changes?.();
       grid?.destroy();
+      delete window.__sheetwriteStoredTablesGrid;
     });
 
     void (async () => {
@@ -122,6 +128,7 @@ export function StoredTablesFixture() {
           config: { ribbon: true },
         });
         grid = mounted;
+        window.__sheetwriteStoredTablesGrid = mounted;
         const sales = snapshot.workbook.dataModel?.storedTables?.[0]?.id ?? "";
         const report_cells = () => {
           const texts = Array.from({ length: PIVOT_ROWS }, (_, row) =>

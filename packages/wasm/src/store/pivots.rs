@@ -18,7 +18,7 @@ use wasm_bindgen::prelude::*;
 
 use super::measures::MeasureValue;
 use super::model_layout::LaidOutPivot;
-use super::model_source::ModelSource;
+use super::model_source::{model_column_items, ModelSource};
 use super::pivot_output::{attempt_cut, shift_anchor, OutputPlacement, ShiftAxis};
 use super::relationships::ColumnRef;
 use super::CellStore;
@@ -126,6 +126,9 @@ const QUERY_EXPAND_BUTTONS: u32 = 2;
 /// The values of a calculated column, by its position `at[0]` among the
 /// calculated columns; the sheet and the pivot index are not read.
 const QUERY_CALCULATED_COLUMN: u32 = 3;
+/// The distinct values of a model pivot's source field `at[0]`, at most
+/// `at[1]`: the items a filter on the field lists.
+const QUERY_FIELD_ITEMS: u32 = 4;
 
 /// The wire value of a value field without a custom name, and of any other
 /// absent text.
@@ -819,8 +822,10 @@ impl CellStore {
     /// `pivot_detail_rows`) or `QUERY_EXPAND_BUTTONS` (the +/- buttons in
     /// output rows `at[0]..at[1]`; see `pivot_expand_buttons`), or
     /// `QUERY_CALCULATED_COLUMN` (the values of calculated column `at[0]`,
-    /// which need the DAX family; see `calculated_column_output`).
-    /// One export in the pivot family answers all four. No cells for another
+    /// which need the DAX family; see `calculated_column_output`), or
+    /// `QUERY_FIELD_ITEMS` (at most `at[1]` distinct values of model source
+    /// field `at[0]`; see `pivot_field_items`).
+    /// One export in the pivot family answers all five. No cells for another
     /// query, for `at` without two numbers, or while the pivot has no layout.
     #[wasm_bindgen(js_name = pivotQuery)]
     pub fn pivot_query(&self, sheet: usize, index: usize, query: u32, at: &[u32]) -> PivotOutput {
@@ -977,6 +982,9 @@ impl CellStore {
         if query == QUERY_CALCULATED_COLUMN {
             return self.calculated_column_output(first);
         }
+        if query == QUERY_FIELD_ITEMS {
+            return self.pivot_field_items(sheet, index, first, second);
+        }
         let words = if query == QUERY_DETAIL_ROWS {
             self.pivot_detail_rows(sheet, index, first, second)
         } else if query == QUERY_EXPAND_BUTTONS {
@@ -1048,6 +1056,29 @@ impl CellStore {
         self.pivot_cache_layout(sheet, index)
             .map(|(cache, layout)| cache.expand_buttons(layout, start..end))
             .unwrap_or_default()
+    }
+
+    /// The distinct values of source field `field` of model pivot `index` on
+    /// `sheet`, at most `limit` (see [`model_column_items`]). No cells for
+    /// another source or field.
+    fn pivot_field_items(
+        &self,
+        sheet: usize,
+        index: usize,
+        field: usize,
+        limit: usize,
+    ) -> PivotOutput {
+        let column = self
+            .pivots
+            .as_deref()
+            .and_then(|registry| registry.sheets.get(&sheet)?.get(index))
+            .and_then(|pivot| match &pivot.saved.source {
+                SourceRef::Model { fields, .. } => fields.get(field),
+                SourceRef::Range { .. } | SourceRef::Table(_) | SourceRef::Invalid => None,
+            });
+        column.map_or_else(PivotOutput::default, |found| {
+            model_column_items(self, found, limit)
+        })
     }
 
     /// The cache and layout of pivot `index` on `sheet`, while it has both.
