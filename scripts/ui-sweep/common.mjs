@@ -228,6 +228,12 @@ function layout_checks({ touch, theme, scope, min_contrast, body_contrast, touch
     return parent_text.length > (element.textContent?.trim().length ?? 0) + 2;
   };
 
+  /**
+   * The floating layers: an open menu, list, popover or dialog lies over the
+   * controls outside it by design, so only controls in one layer can overlap.
+   */
+  const LAYERS =
+    "[role=menu], [role=listbox], [role=dialog], dialog, [popover], .sheetwrite-dropdown, .sheetwrite-context-menu, .sheetwrite-popover, .sheetwrite-panel";
   const ROWS =
     "li, tr, [role=row], [role=option], [role=listitem], [role=menuitem], [role=treeitem], .sheetwrite-row, .sheetwrite-panel-check";
   /**
@@ -568,10 +574,10 @@ function layout_checks({ touch, theme, scope, min_contrast, body_contrast, touch
         if (middle_x > 0 && middle_x < innerWidth && middle_y > 0 && middle_y < innerHeight) {
           const hit = document.elementFromPoint(middle_x, middle_y);
           if (hit && !element.contains(hit) && !hit.contains(element)) {
-            // A tooltip, the site's sticky header over a scrolled showcase, or a
-            // modal dialog over the shell covers the controls outside it by design.
+            // A tooltip, the site's sticky header over a scrolled showcase, a
+            // modal dialog or a floating layer covers the controls outside it by design.
             const cover = hit.closest(
-              ".sheetwrite-tooltip, [role=tooltip], .sw-header, dialog.sheetwrite-modal, [aria-modal=true]",
+              `.sheetwrite-tooltip, [role=tooltip], .sw-header, dialog.sheetwrite-modal, [aria-modal=true], ${LAYERS}`,
             );
             if (!cover || cover.contains(element))
               findings.push({
@@ -593,6 +599,7 @@ function layout_checks({ touch, theme, scope, min_contrast, body_contrast, touch
       if (a.element.contains(b.element) || b.element.contains(a.element)) continue;
       if (Boolean(a.element.closest(".sw-header")) !== Boolean(b.element.closest(".sw-header")))
         continue;
+      if (a.element.closest(LAYERS) !== b.element.closest(LAYERS)) continue;
       const width = Math.min(a.box.right, b.box.right) - Math.max(a.box.left, b.box.left);
       const height = Math.min(a.box.bottom, b.box.bottom) - Math.max(a.box.top, b.box.top);
       if (width > 2 && height > 2)
