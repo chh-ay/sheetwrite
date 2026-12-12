@@ -861,6 +861,18 @@
       "column": 4,
       "row": 14
     },
+    "chartRadar": {
+      "column": 5,
+      "row": 14
+    },
+    "chartRadarMarkers": {
+      "column": 6,
+      "row": 14
+    },
+    "chartRadarFilled": {
+      "column": 7,
+      "row": 14
+    },
     "autoFitRowHeight": {
       "column": 0,
       "row": 15

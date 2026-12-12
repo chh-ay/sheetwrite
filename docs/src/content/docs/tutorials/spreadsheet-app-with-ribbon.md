@@ -150,7 +150,7 @@ The file buttons are host-owned. A successful table import destroys the old shel
 
 The ribbon loads as a separate chunk. The shell reserves its height while loading and ignores a late chunk after destruction. A failed load falls back to the toolbar, which shows the same commands, and still reports an unhandled promise rejection; the file-handler `try/catch` does not catch that asynchronous load failure. Keep chunk URLs available after deployment.
 
-XLSX column, bar, line, area, pie, doughnut and scatter charts import as editable charts, and **Insert › Chart** adds one; see [Charts](/docs/features/analysis/charts/). Charts draw only when `chartsAddon()` from `@sheetwrite/charts` is installed, as in the setup above; without it, the grid draws an empty frame with the chart title. Other chart types stay kept parts and cannot be edited.
+XLSX column, bar, line, area, pie, doughnut, scatter and radar charts import as editable charts, and **Insert › Chart** adds one; see [Charts](/docs/features/analysis/charts/). Charts draw only when `chartsAddon()` from `@sheetwrite/charts` is installed, as in the setup above; without it, the grid draws an empty frame with the chart title. Other chart types stay kept parts and cannot be edited.
 
 ## Options and limits
 

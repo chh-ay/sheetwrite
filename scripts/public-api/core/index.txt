@@ -530,6 +530,7 @@ interface ChartDefinition
     grouping?: "stacked"
       | "percentStacked";
     holeSize?: number;
+    radarFilled?: boolean;
     dataTable?: ChartDataTable;
     anchor: ChartAnchor;
     series: ChartSeries[];
@@ -538,13 +539,15 @@ interface ChartDefinition
   }
 
 type ChartKind
-  export type ChartKind = "column"
+  export type ChartKind =
+    | "column"
     | "bar"
     | "line"
     | "area"
     | "pie"
     | "doughnut"
-    | "scatter";
+    | "scatter"
+    | "radar";
 
 type ChartLabelPosition
   export type ChartLabelPosition =
@@ -2537,6 +2540,9 @@ variable ICON_NAMES
     "findAll",
     "replace",
     "close",
+    "chartRadar",
+    "chartRadarMarkers",
+    "chartRadarFilled",
     "autoFitRowHeight",
     "autoFitColumnWidth",
     "freezeTopRow",

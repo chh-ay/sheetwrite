@@ -478,6 +478,9 @@ function chart_xml(
     else if (kind === "line" || kind === "area")
       xml.append(`<c:grouping val="${stacked ? grouping : "standard"}"/>`);
     else if (kind === "scatter") xml.append('<c:scatterStyle val="lineMarker"/>');
+    // Excel writes `marker` for a radar of lines; each series's `c:marker` says what it draws.
+    else if (kind === "radar")
+      xml.append(`<c:radarStyle val="${chart.radarFilled === true ? "filled" : "marker"}"/>`);
     xml.append(`<c:varyColors val="${circular ? 1 : 0}"/>`);
     if (pivot_chart) pivot_series_xml(chart, pivot_chart.view, link, snapshot, xml);
     else series_xml(chart, snapshot, xml, cell_view, members);
@@ -511,8 +514,11 @@ function chart_xml(
   if (!circular) {
     const horizontal_bar = chart.kind === "bar";
     const axes = chart.axes;
+    // A radar's value axis stays at the left, as Excel saves it.
     const reversed =
-      chart.kind !== "scatter" && (horizontal_bar ? axes?.y : axes?.x)?.reverse === true;
+      chart.kind !== "scatter" &&
+      chart.kind !== "radar" &&
+      (horizontal_bar ? axes?.y : axes?.x)?.reverse === true;
     xml.append(
       axis_xml({
         tag: chart.kind === "scatter" ? "valAx" : date_axis(chart, cell_view) ? "dateAx" : "catAx",
@@ -579,8 +585,10 @@ function chart_xml(
         }),
       );
     }
-    // After the axes, as Excel writes it; a scatter chart has no data table.
-    if (chart.kind !== "scatter") xml.append(dataTableXml(chart.dataTable));
+    // After the axes, as Excel writes it; a scatter or radar chart has no data table.
+    if (chart.kind !== "scatter" && chart.kind !== "radar") {
+      xml.append(dataTableXml(chart.dataTable));
+    }
   }
   xml.append(`${shapeXml(chart.plotArea)}</c:plotArea>`);
 
