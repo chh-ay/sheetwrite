@@ -330,18 +330,32 @@ impl<'s> Model<'s> {
     /// The value of data row `row` of `column`; BLANK for the blank row and
     /// for rows a removed table no longer has.
     pub(crate) fn value(&self, column: ColumnId, row: u32) -> Value {
-        self.column_cells(column).value(row)
+        match self.column(column).source {
+            ColumnSource::Sheet(sheet_column) => {
+                self.sheet_cells(column.table, sheet_column).value(row)
+            }
+            ColumnSource::Calculated(index) => {
+                computed_value(&self.calculated_column_values(index), row)
+            }
+        }
     }
 
-    /// The cells of `column`, resolved once for a scan of its rows. A
-    /// calculated column's values are computed the first time a pass reads
-    /// them.
-    pub(crate) fn column_cells(&self, column: ColumnId) -> ColumnCells<'s> {
-        let table = self.table(column.table);
-        let (sheet_column, computed) = match self.column(column).source {
-            ColumnSource::Sheet(sheet_column) => (sheet_column, None),
-            ColumnSource::Calculated(index) => (0, Some(self.calculated_column_values(index))),
-        };
+    /// How a scan reads the rows of `column`. A calculated column's values
+    /// are computed the first time a pass reads them.
+    pub(crate) fn column_cells(&self, column: ColumnId) -> ColumnRead<'s> {
+        match self.column(column).source {
+            ColumnSource::Sheet(sheet_column) => {
+                ColumnRead::Sheet(self.sheet_cells(column.table, sheet_column))
+            }
+            ColumnSource::Calculated(index) => {
+                ColumnRead::Calculated(self.calculated_column_values(index))
+            }
+        }
+    }
+
+    /// The cells of worksheet column `sheet_column` of `table`'s range.
+    fn sheet_cells(&self, table: TableIndex, sheet_column: u32) -> ColumnCells<'s> {
+        let table = self.table(table);
         ColumnCells {
             sheet: &self.store.sheets[table.sheet],
             strings: &self.store.strings,
@@ -349,7 +363,6 @@ impl<'s> Model<'s> {
             first_row: usize_from_u32(table.first_row),
             column: usize_from_u32(sheet_column),
             rows: table.rows,
-            computed,
         }
     }
 
@@ -593,8 +606,33 @@ impl<'s> Model<'s> {
     }
 }
 
-/// The cells of one model column, with the sheet and offsets that a scan
-/// of its rows would otherwise look up for every row.
+/// How a scan reads one model column's rows: the cells of a worksheet
+/// column, or a calculated column's values, one per data row.
+pub(crate) enum ColumnRead<'s> {
+    Sheet(ColumnCells<'s>),
+    Calculated(Rc<[Value]>),
+}
+
+impl ColumnRead<'_> {
+    /// The value of data row `row`; BLANK for the blank row.
+    pub(crate) fn value(&self, row: u32) -> Value {
+        match self {
+            Self::Sheet(cells) => cells.value(row),
+            Self::Calculated(values) => computed_value(values, row),
+        }
+    }
+}
+
+/// Row `row` of a calculated column's `values`; BLANK past them.
+fn computed_value(values: &[Value], row: u32) -> Value {
+    values
+        .get(usize_from_u32(row))
+        .cloned()
+        .unwrap_or(Value::Blank)
+}
+
+/// The cells of one worksheet column of a model table, with the sheet and
+/// offsets that a scan of its rows would otherwise look up for every row.
 pub(crate) struct ColumnCells<'s> {
     sheet: &'s SheetData,
     strings: &'s StringStorage,
@@ -605,9 +643,6 @@ pub(crate) struct ColumnCells<'s> {
     column: usize,
     /// The table's data rows; others read as BLANK.
     rows: u32,
-    /// A calculated column's values, one per data row; `None` for a
-    /// worksheet column.
-    computed: Option<Rc<[Value]>>,
 }
 
 /// `value` in each of `rows` rows.
@@ -616,17 +651,9 @@ pub(crate) fn repeated(value: Value, rows: u32) -> Rc<[Value]> {
 }
 
 impl ColumnCells<'_> {
-    /// A calculated column's values, one per data row; `None` for a
-    /// worksheet column, whose rows [`ColumnCells::literal_number`] and
-    /// [`ColumnCells::value`] read.
-    pub(crate) fn computed(&self) -> Option<&[Value]> {
-        self.computed.as_deref()
-    }
-
-    /// The number data row `row` of a worksheet column holds as a literal,
-    /// read from its payload without building a value; `None` for every
-    /// other cell, which [`ColumnCells::value`] reads. A scan checks
-    /// [`ColumnCells::computed`] once, before its rows.
+    /// The number data row `row` holds as a literal, read from its payload
+    /// without building a value; `None` for every other cell, which
+    /// [`ColumnCells::value`] reads.
     #[inline]
     pub(crate) fn literal_number(&self, row: u32) -> Option<f64> {
         if row >= self.rows {
@@ -648,12 +675,6 @@ impl ColumnCells<'_> {
     pub(crate) fn value(&self, row: u32) -> Value {
         if row >= self.rows {
             return Value::Blank;
-        }
-        if let Some(values) = &self.computed {
-            return values
-                .get(usize_from_u32(row))
-                .cloned()
-                .unwrap_or(Value::Blank);
         }
         settled_cell_value(
             self.sheet,

@@ -7,7 +7,7 @@ use rustc_hash::FxHashSet;
 use super::bind::Function;
 use super::eval::count_value;
 use super::filter::{RowSet, ScanRows, ValueKey};
-use super::model::ColumnCells;
+use super::model::{ColumnCells, ColumnRead};
 use super::scalar::order;
 use crate::convert::{f64_from_usize, usize_from_u32};
 use crate::types::{FormulaError, Value};
@@ -134,12 +134,22 @@ impl Fold {
     }
 }
 
-/// The aggregate `kind` of the values of `rows` in `cells`.
-pub(super) fn fold_rows(cells: &ColumnCells<'_>, rows: &RowSet, kind: FoldKind) -> Value {
+/// The aggregate `kind` of the values of `rows` in `column`.
+pub(super) fn fold_rows(column: &ColumnRead<'_>, rows: &RowSet, kind: FoldKind) -> Value {
     let mut fold = Fold::new(kind);
-    let scanned = match rows.scan_rows() {
-        ScanRows::Below(count) => fold_column(cells, 0..count, &mut fold),
-        ScanRows::Listed(listed) => fold_column(cells, listed.iter().copied(), &mut fold),
+    let scanned = match (column, rows.scan_rows()) {
+        (ColumnRead::Sheet(cells), ScanRows::Below(count)) => {
+            fold_column(cells, 0..count, &mut fold)
+        }
+        (ColumnRead::Sheet(cells), ScanRows::Listed(listed)) => {
+            fold_column(cells, listed.iter().copied(), &mut fold)
+        }
+        (ColumnRead::Calculated(values), ScanRows::Below(count)) => {
+            fold_values(values, 0..count, &mut fold)
+        }
+        (ColumnRead::Calculated(values), ScanRows::Listed(listed)) => {
+            fold_values(values, listed.iter().copied(), &mut fold)
+        }
     };
     let blank = if rows.has_blank_row() {
         fold.add(Value::Blank)
@@ -154,19 +164,12 @@ pub(super) fn fold_rows(cells: &ColumnCells<'_>, rows: &RowSet, kind: FoldKind) 
 
 /// Folds the value of each of `rows` in `cells`. A sum reads a literal
 /// number from its payload, without building a value; the first error
-/// stops the fold. A calculated column's values are read from its slice.
+/// stops the fold.
 fn fold_column(
     cells: &ColumnCells<'_>,
     rows: impl Iterator<Item = u32>,
     fold: &mut Fold,
 ) -> Result<(), FormulaError> {
-    if let Some(values) = cells.computed() {
-        for row in rows {
-            let value = values.get(usize_from_u32(row)).cloned();
-            fold.add(value.unwrap_or(Value::Blank))?;
-        }
-        return Ok(());
-    }
     let sums = matches!(fold.kind, FoldKind::Sum | FoldKind::Average);
     for row in rows {
         if let Some(number) = cells.literal_number(row).filter(|_| sums) {
@@ -175,6 +178,19 @@ fn fold_column(
             continue;
         }
         fold.add(cells.value(row))?;
+    }
+    Ok(())
+}
+
+/// Folds row `row` of a calculated column's `values` for each of `rows`.
+fn fold_values(
+    values: &[Value],
+    rows: impl Iterator<Item = u32>,
+    fold: &mut Fold,
+) -> Result<(), FormulaError> {
+    for row in rows {
+        let value = values.get(usize_from_u32(row)).cloned();
+        fold.add(value.unwrap_or(Value::Blank))?;
     }
     Ok(())
 }
