@@ -3,9 +3,10 @@ import { dirname, relative, resolve, sep } from "node:path";
 
 import type { Node, SourceFile } from "typescript/ast";
 import { isStringLiteral } from "typescript/ast/is";
-import { API, type Project } from "typescript/async";
+import type { Project } from "typescript/async";
 
 import { readJson } from "./script-io.js";
+import { withTypeScriptApi } from "./typescript-api.js";
 
 /**
  * TypeScript always emits 4-space indentation. Two spaces save about a tenth of
@@ -117,8 +118,7 @@ async function declaration_graph(
   }
   if (pending.length === 0) return { reachable, missing };
 
-  const api = new API({ cwd: root });
-  try {
+  await withTypeScriptApi("published declaration graph", root, async (api) => {
     // The entries' programs already load every file they reference, so one
     // snapshot serves the whole walk.
     const snapshot = await api.createSnapshot({ openFiles: pending });
@@ -149,9 +149,7 @@ async function declaration_graph(
     } finally {
       await snapshot.dispose();
     }
-  } finally {
-    await api.close();
-  }
+  });
   return { reachable, missing };
 }
 

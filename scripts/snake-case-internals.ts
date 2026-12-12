@@ -81,15 +81,10 @@ import {
   isVariableDeclarationList,
   isVariableStatement,
 } from "typescript/ast/is";
-import {
-  API,
-  SymbolFlags,
-  TypeFlags,
-  type Checker,
-  type Project,
-  type Symbol,
-} from "typescript/async";
+import { SymbolFlags, TypeFlags, type Checker, type Project, type Symbol } from "typescript/async";
 import { createFileSystemLayer } from "typescript/fs";
+
+import { withTypeScriptApi } from "./typescript-api.js";
 
 export type RenameKind = "function" | "variable" | "parameter" | "private member";
 
@@ -1078,9 +1073,8 @@ export async function planRenames(
       }),
     );
   }
-  const api = new API({ cwd: project_directory });
 
-  try {
+  return withTypeScriptApi(`rename plan of ${project_path}`, project_directory, async (api) => {
     const snapshot = await api.createSnapshot({
       fileSystem: createFileSystemLayer([...virtual_files]),
       openProjects: [opened],
@@ -1256,9 +1250,7 @@ export async function planRenames(
       edits: source_edits,
       privateMembers: private_members,
     };
-  } finally {
-    await api.close();
-  }
+  });
 }
 
 /**

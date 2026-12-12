@@ -18,8 +18,10 @@ import {
   isStringLiteral,
   isTypeAliasDeclaration,
 } from "typescript/ast/is";
-import { API, SymbolFlags, type Project } from "typescript/async";
+import { SymbolFlags, type Project } from "typescript/async";
 import { createFileSystemLayer } from "typescript/fs";
+
+import { withTypeScriptApi } from "./typescript-api.js";
 
 const BINDINGS = [
   "packages/wasm/pkg/sheetwrite_wasm.d.ts",
@@ -310,8 +312,7 @@ export async function auditEngineExports(root: string): Promise<EngineExportAudi
     },
     files: [...binding_paths, ...callers],
   });
-  const api = new API({ cwd: root });
-  try {
+  return withTypeScriptApi("engine export audit", root, async (api) => {
     const snapshot = await api.createSnapshot({
       fileSystem: createFileSystemLayer([[config, config_text]]),
       openProjects: [config],
@@ -333,9 +334,7 @@ export async function auditEngineExports(root: string): Promise<EngineExportAudi
     } finally {
       await snapshot.dispose();
     }
-  } finally {
-    await api.close();
-  }
+  });
 }
 
 if (import.meta.main) {
