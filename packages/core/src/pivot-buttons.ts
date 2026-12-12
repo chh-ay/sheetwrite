@@ -6,7 +6,7 @@
 // before an outer item's label, at the label's compact indent.
 
 import type { PivotStatusRecord } from "./store/pivot-status.js";
-import type { PivotDefinition } from "./types/pivot.js";
+import type { PivotDefinition, PivotLayout } from "./types/pivot.js";
 
 /**
  * One of Excel's +/- buttons: before the label of an item whose field has
@@ -130,20 +130,25 @@ export function pivotLabelPlace(
   pivot: PivotDefinition,
   depth: number,
 ): { column: number; level: number } {
-  const form = (index: number) =>
-    pivot.fields?.find((entry) => entry.field === pivot.rows[index])?.layout ??
-    pivot.layout ??
-    "compact";
   let column = 0;
   let level = 0;
   for (let index = 1; index < depth; index += 1) {
-    if (form(index - 1) === "compact") level += 1;
+    if (pivotRowForm(pivot, index - 1) === "compact") level += 1;
     else {
       column += 1;
       level = 0;
     }
   }
   return { column, level };
+}
+
+/** The form of row field `index`: its own, else the pivot's, else compact. */
+export function pivotRowForm(pivot: PivotDefinition, index: number): PivotLayout {
+  return (
+    pivot.fields?.find((entry) => entry.ield === pivot.rows[index])?.layout ??
+    pivot.ayout ??
+    "compact"
+  );
 }
 
 /**
