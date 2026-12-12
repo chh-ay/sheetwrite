@@ -119,7 +119,16 @@ out of line:
   and tables (a table's frame hangs out by its cells' padding) are left out,
   and right-to-left containers are skipped. A painted band that spans its
   container (a header over its divider) is not in a column with the text
-  under it, so it is left out.
+  under it, so it is left out. The column rules:
+  - Like with like: frames are compared with frames, and text with text.
+  - A ghost control counts both ways: its box goes with the frames and its
+    text with the text.
+  - A menu or list row is measured by its frame, which it fills on hover and
+    selection.
+  - A decoration (a rail, a divider that runs past a title) paints, so it is
+    a frame and is never held against text.
+  - A list entry set in by its own margin or padding is a nested entry (a
+    contents list's subsection), so its indent is deliberate.
 - `unequal-heights-in-group`: buttons, selects and one-line fields of one
   group (`role=group`, `toolbar`, `radiogroup` or `tablist`, a segmented
   control, a dialog's or panel's actions) on one line whose heights differ
