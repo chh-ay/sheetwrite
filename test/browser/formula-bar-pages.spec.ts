@@ -11,7 +11,7 @@ const PAGES = [
   "/showcases/formatting/",
   "/showcases/formula-assist/",
   "/showcases/formulas/",
-  "/showcases/functions/",
+  "/showcases/formulas/#functions",
   "/showcases/interoperability/",
   "/showcases/queries/",
   "/showcases/recalculation/",
