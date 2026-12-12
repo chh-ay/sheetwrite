@@ -161,6 +161,55 @@ struct RouteKey {
     activation: Activation,
 }
 
+/// The tables of `store`'s model: its workbook tables, then its stored tables.
+fn model_tables(store: &CellStore) -> Vec<ModelTable> {
+    let workbook_tables = store.bindings.tables.iter().map(|(_, table)| {
+        let first_row = table.row_start + u32::from(table.header_row);
+        let end = table.row_end + 1 - u32::from(table.totals_row);
+        ModelTable {
+            id: table.id.as_str().into(),
+            name: table.name.as_str().into(),
+            rows: end.saturating_sub(first_row),
+            columns: table
+                .columns
+                .iter()
+                .map(|column| ModelColumn {
+                    id: column.id.as_str().into(),
+                    name: column.name.as_str().into(),
+                    source: ColumnSource::Sheet {
+                        sheet: table.sheet,
+                        first_row,
+                        column: column.column,
+                    },
+                })
+                .collect(),
+        }
+    });
+    let stored_tables = store
+        .stored_table_list()
+        .iter()
+        .enumerate()
+        .map(|(index, table)| ModelTable {
+            id: table.id.clone(),
+            name: table.name.clone(),
+            rows: table.rows,
+            columns: table
+                .columns
+                .iter()
+                .enumerate()
+                .map(|(column, definition)| ModelColumn {
+                    id: definition.id.clone(),
+                    name: definition.id.clone(),
+                    source: ColumnSource::Stored {
+                        table: u32_from_usize(index),
+                        column: u32_from_usize(column),
+                    },
+                })
+                .collect(),
+        });
+    workbook_tables.chain(stored_tables).collect()
+}
+
 impl<'s> Model<'s> {
     /// The model of `store`'s tables and its relationships whose tables and
     /// columns exist, with each calculated column among `relationships`
@@ -169,54 +218,9 @@ impl<'s> Model<'s> {
     /// columns join their tables after the relationships resolve, and date
     /// columns, which may be calculated, after them.
     pub(crate) fn build(store: &'s CellStore, relationships: &[Relationship]) -> Self {
-        let workbook_tables = store.bindings.tables.iter().map(|(_, table)| {
-            let first_row = table.row_start + u32::from(table.header_row);
-            let end = table.row_end + 1 - u32::from(table.totals_row);
-            ModelTable {
-                id: table.id.as_str().into(),
-                name: table.name.as_str().into(),
-                rows: end.saturating_sub(first_row),
-                columns: table
-                    .columns
-                    .iter()
-                    .map(|column| ModelColumn {
-                        id: column.id.as_str().into(),
-                        name: column.name.as_str().into(),
-                        source: ColumnSource::Sheet {
-                            sheet: table.sheet,
-                            first_row,
-                            column: column.column,
-                        },
-                    })
-                    .collect(),
-            }
-        });
-        let stored_tables = store
-            .stored_table_list()
-            .iter()
-            .enumerate()
-            .map(|(index, table)| ModelTable {
-                id: table.id.clone(),
-                name: table.name.clone(),
-                rows: table.rows,
-                columns: table
-                    .columns
-                    .iter()
-                    .enumerate()
-                    .map(|(column, definition)| ModelColumn {
-                        id: definition.id.clone(),
-                        name: definition.id.clone(),
-                        source: ColumnSource::Stored {
-                            table: u32_from_usize(index),
-                            column: u32_from_usize(column),
-                        },
-                    })
-                    .collect(),
-            });
-        let tables: Vec<ModelTable> = workbook_tables.chain(stored_tables).collect();
         let mut model = Self {
             store,
-            tables,
+            tables: model_tables(store),
             relationships: Vec::new(),
             maps: RefCell::new(Vec::new()),
             activations: RefCell::new(Vec::new()),
