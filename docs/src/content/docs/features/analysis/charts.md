@@ -381,7 +381,12 @@ lands off screen. The cells in view are those inside the browser window, left
 of the chart panel. Where they are smaller than the chart, as on a
 phone, the new chart shrinks to fit them at the same proportions, down to
 160 pixels wide. The chart panel opens beside the grid, where you change the
-kind, the ranges and the titles. Each change is one undo step. On a combo
+kind, the ranges and the titles. Each change is one undo step. Its **Chart
+type** section is a row of icons per family, as in Excel's Change Chart Type:
+Column, Bar, Line, Area, Pie, Scatter, Radar and Combo. Each icon is named by
+its tooltip and accessible name, and the checked type's full name shows under
+the rows. The panel opens on the checked type; the arrow keys move through the
+types and choose as they go. On a combo
 chart, its **Series chart types** section has each series's **Chart Type**,
 Excel's twelve column, line and area types, and **Secondary Axis**, with the
 **Secondary horizontal axis** and **Secondary vertical axis** check boxes;

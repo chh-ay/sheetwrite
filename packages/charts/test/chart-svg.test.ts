@@ -1,6 +1,6 @@
 import { describe, expect, it } from "bun:test";
 
-import type { ChartKind, ChartView } from "@sheetwrite/core";
+import type { ChartDefinition, ChartKind, ChartView } from "@sheetwrite/core";
 
 import { renderChartSvg } from "../src/svg.js";
 import { thinToPixels } from "../src/thin.js";
@@ -1165,7 +1165,7 @@ describe("radar charts", () => {
   const SOUTH = seriesView("South", [3, 5, 7, 6, 4, 5], { categories: CATEGORIES });
   // Insert › Chart's radar: a title, the legend at the top, 480×288 pt.
   const INSERTED = { width: 640, height: 384 };
-  const radar = (fields: Partial<ChartView["chart"]> = {}, size = INSERTED) =>
+  const radar = (fields: Partial<ChartDefinition> = {}, size = INSERTED) =>
     renderChartSvg(
       chartView("radar", [NORTH, SOUTH], { title: "Chart Title", legend: "top", ...fields }),
       size,
