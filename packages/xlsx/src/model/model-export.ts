@@ -759,13 +759,14 @@ export function withDataModel(
     (preserved?.queryConnections ?? []).filter((query) => !query.inModel),
   );
   const item_data = writeItemData(model);
-  const defined_names = model.tables.flatMap((table) =>
-    table.query
+  // A name the kept parts' hook writes already, from Excel's model of the same file, is written once.
+  const named = (preserved?.definedNames ?? []).join("");
+  const defined_names = model.tables.flatMap((table) => {
+    const name = `_xlcn.WorksheetConnection_${escapeXml(table.name)}`;
+    return table.query || named.includes(`name="${name}"`)
       ? []
-      : [
-          `<definedName name="_xlcn.WorksheetConnection_${escapeXml(table.name)}" hidden="1">${escapeXml(table.name)}[]</definedName>`,
-        ],
-  );
+      : [`<definedName name="${name}" hidden="1">${escapeXml(table.name)}[]</definedName>`];
+  });
   const workbook_xml = preserved?.workbookXml;
   const own_count = preserved?.workbookRelationships?.length ?? 0;
   // Replacing the retained connections part keeps its relationship and content type.

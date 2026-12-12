@@ -22,6 +22,13 @@ export const TEST_FIXTURE_ISLANDS = {
     source: "src/test-fixtures/xlsx/XlsxFixture.tsx",
     load: () => import("./xlsx/XlsxFixture.js").then(({ XlsxFixture }) => with_props(XlsxFixture)),
   },
+  "test-xlsx-loss": {
+    source: "src/test-fixtures/xlsx-loss/XlsxLossFixture.tsx",
+    load: () =>
+      import("./xlsx-loss/XlsxLossFixture.js").then(({ XlsxLossFixture }) =>
+        with_props(XlsxLossFixture),
+      ),
+  },
   "test-formulas-engine": {
     source: "src/test-fixtures/formulas-engine/FormulasEngineFixture.tsx",
     load: () =>
