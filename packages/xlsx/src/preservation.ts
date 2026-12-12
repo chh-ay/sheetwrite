@@ -1110,7 +1110,7 @@ export function retainedPartBytes(
 ): Uint8Array | undefined {
   const part = source.parts.find((candidate) => candidate.name === name);
   if (!part) return undefined;
-  const compressed = Uint8Array.from(atob(part.data), (character) => character.charCodeAt(0));
+  const compressed = decode_base64(part.data);
   return part.method === 0
     ? compressed
     : inflateSync(compressed, { out: new Uint8Array(part.uncompressedSize) });

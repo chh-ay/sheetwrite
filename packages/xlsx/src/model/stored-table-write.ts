@@ -41,6 +41,13 @@ export interface StoredQueryBinding {
 }
 
 const TEXT = new TextDecoder("utf-8");
+/**
+ * A value-encoded column whose identifiers span at most this many per row
+ * (plus `DENSE_SPAN_MIN`) is renumbered through a table over the span: 4
+ * bytes per identifier, so at most twice the column's own identifiers.
+ */
+const DENSE_SPAN_PER_ROW = 2;
+const DENSE_SPAN_MIN = 1024;
 
 const MODEL_TYPES: Readonly<Record<StoredTable["columns"][number]["type"], ModelColumnType>> = {
   text: "text",
@@ -190,26 +197,60 @@ function value_encoded(
   magnitude: number,
   type: ModelColumnType,
 ): { rowIds: Int32Array; values: (number | boolean)[] } {
-  const used = Int32Array.from(column.ids).sort();
-  let count = 0;
-  for (const id of used) {
-    if (id >= FIRST_DATA_ID && (count === 0 || used[count - 1] !== id)) used[count++] = id;
+  const source = column.ids;
+  const rows = source.length;
+  let lowest = Number.POSITIVE_INFINITY;
+  let highest = Number.NEGATIVE_INFINITY;
+  for (let row = 0; row < rows; row += 1) {
+    const id = source[row] ?? 0;
+    if (id < FIRST_DATA_ID) continue;
+    if (id < lowest) lowest = id;
+    if (id > highest) highest = id;
   }
-  const ids = used.subarray(0, count);
-  const row_ids = new Int32Array(column.ids.length);
-  for (const [row, id] of column.ids.entries()) {
-    if (id < FIRST_DATA_ID) {
-      row_ids[row] = id;
-      continue;
+  const row_ids = new Int32Array(rows);
+  let ids: Int32Array;
+  if (highest - lowest <= DENSE_SPAN_PER_ROW * rows + DENSE_SPAN_MIN) {
+    // Identifiers close together: number them through a table over their span, in one pass.
+    const span = Number.isFinite(lowest) ? highest - lowest + 1 : 0;
+    const renumbered = new Int32Array(span);
+    for (let row = 0; row < rows; row += 1) {
+      const id = source[row] ?? 0;
+      if (id >= FIRST_DATA_ID) renumbered[id - lowest] = 1;
     }
-    let low = 0;
-    let high = count - 1;
-    while (low < high) {
-      const middle = (low + high) >>> 1;
-      if ((ids[middle] ?? 0) < id) low = middle + 1;
-      else high = middle;
+    const used: number[] = [];
+    for (let offset = 0; offset < span; offset += 1) {
+      if (renumbered[offset] === 0) continue;
+      renumbered[offset] = FIRST_DATA_ID + used.length;
+      used.push(lowest + offset);
     }
-    row_ids[row] = FIRST_DATA_ID + low;
+    for (let row = 0; row < rows; row += 1) {
+      const id = source[row] ?? 0;
+      row_ids[row] = id < FIRST_DATA_ID ? id : (renumbered[id - lowest] ?? 0);
+    }
+    ids = Int32Array.from(used);
+  } else {
+    // Identifiers far apart: sort the distinct ones and find each row's by binary search.
+    const sorted = Int32Array.from(source).sort();
+    let count = 0;
+    for (const id of sorted) {
+      if (id >= FIRST_DATA_ID && (count === 0 || sorted[count - 1] !== id)) sorted[count++] = id;
+    }
+    ids = sorted.subarray(0, count);
+    for (let row = 0; row < rows; row += 1) {
+      const id = source[row] ?? 0;
+      if (id < FIRST_DATA_ID) {
+        row_ids[row] = id;
+        continue;
+      }
+      let low = 0;
+      let high = count - 1;
+      while (low < high) {
+        const middle = (low + high) >>> 1;
+        if ((ids[middle] ?? 0) < id) low = middle + 1;
+        else high = middle;
+      }
+      row_ids[row] = FIRST_DATA_ID + low;
+    }
   }
   const values = Array.from(ids, (id): number | boolean => {
     const value = (id + base) / magnitude;
