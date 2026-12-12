@@ -870,37 +870,6 @@ html:has(.sw-nav-dialog[open]) {
   }
 }
 
-/* Site 404 and route error pages. This sheet loads on every page, including
-   documentation pages, which skip the showcase stylesheet. */
-/* The message starts on the page frame's left edge, under the header's
-   brand; its lines keep a reading measure. */
-.sw-route-fallback {
-  display: grid;
-  gap: var(--sw-space-4);
-  padding-block: var(--sw-space-16);
-}
-.sw-route-fallback > * {
-  max-width: var(--sw-measure-lead);
-}
-.sw-route-fallback__actions {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--sw-space-4);
-  margin: 0;
-}
-/* Primary buttons: the brand fill and its hover step. */
-.sw-route-fallback__actions button {
-  border-color: var(--sw-accent);
-  background: var(--sw-accent);
-  color: var(--sw-accent-ink);
-  font-weight: var(--sw-weight-semibold);
-}
-.sw-route-fallback__actions button:hover {
-  border-color: var(--sw-accent-strong);
-  background: var(--sw-accent-strong);
-}
-
 /* Phone touch targets: every control takes at least 44 × 44 px. Buttons and
    links that keep their smaller look get the rest as an invisible, centred
    area (it never moves the layout); fields, rows and tabs grow instead,

@@ -424,6 +424,25 @@ impl Program {
         }
     }
 
+    /// Binds the formula of a calculated column of `table`, where `[Name]`
+    /// may also name a column of that table, read in the current row.
+    pub(crate) fn bind_column(
+        &mut self,
+        model: &Model<'_>,
+        table: TableIndex,
+        formula: &str,
+    ) -> Result<ExprId, DaxError> {
+        let syntax = parse(formula)?;
+        let mut binder = Binder {
+            model,
+            program: self,
+            syntax: &syntax,
+            scopes: Vec::new(),
+            row_table: Some(table),
+        };
+        binder.bind(syntax.root)
+    }
+
     /// The index of the measure named `name`, ignoring case.
     pub(crate) fn measure_named(&self, name: &str) -> Option<u32> {
         self.sources

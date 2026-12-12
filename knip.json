@@ -88,9 +88,9 @@
     "bench": {
       "entry": [
         "test/**/*.test.ts",
-        "src/{render-bench,analytics-page,forced-layout-page,grid-lifetime-page}.ts",
+        "src/{render-bench,grid-lifetime-page}.ts",
         "src/xlsx-bench-worker.ts",
-        "src/{adapter-lifetime-bench,engine-memory-release-bench,grid-lifetime-browser-bench,release-comparison}.ts"
+        "src/{engine-memory-release-bench,grid-lifetime-browser-bench,release-comparison}.ts"
       ],
       "project": ["src/**/*.{ts,mjs}", "test/**/*.ts"]
     }

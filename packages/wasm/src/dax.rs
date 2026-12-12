@@ -17,6 +17,7 @@
 //! the host sees `checkDaxSyntax` and `renameDaxReference`.
 
 pub(crate) mod bind;
+mod calculated;
 pub(crate) mod eval;
 #[cfg(test)]
 mod excel_text_tests;

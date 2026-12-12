@@ -3,7 +3,13 @@
 // here reads cells; the engine checks key values.
 
 import { isPlainRecord, ownValue } from "./plain-data.js";
-import type { DataModel, Measure, TableColumnRef, TableRelationship } from "./types/data-model.js";
+import type {
+  CalculatedColumn,
+  DataModel,
+  Measure,
+  TableColumnRef,
+  TableRelationship,
+} from "./types/data-model.js";
 import type { Sheet } from "./types/document.js";
 import {
   boundedText,
@@ -183,6 +189,11 @@ export function validateDataModelShape(
     validate_measures(measures, `${path}.measures`, issues);
   }
 
+  const calculated_columns = ownValue(value, "calculatedColumns");
+  if (calculated_columns !== undefined) {
+    validate_calculated_columns(calculated_columns, `${path}.calculatedColumns`, issues);
+  }
+
   const date_tables = ownValue(value, "dateTables");
   if (date_tables !== undefined) {
     validate_date_tables(date_tables, `${path}.dateTables`, issues);
@@ -293,34 +304,34 @@ export function withoutRelationship(
   id: string,
 ): DataModel | undefined {
   const relationships = cloneRelationships(model).filter((candidate) => candidate.id !== id);
-  return model_of(relationships, model?.measures, model?.dateTables);
+  return model_of({ ...model, relationships });
 }
 
 /**
- * Whether `model` has a relationship, a measure or a date table; an empty
- * model and no model are the same document.
+ * Whether `model` has a relationship, a measure, a calculated column or a
+ * date table; an empty model and no model are the same document.
  */
 export function dataModelHasMembers(model: DataModel | undefined): boolean {
   return (
     (model?.relationships.length ?? 0) > 0 ||
     (model?.measures?.length ?? 0) > 0 ||
+    (model?.calculatedColumns?.length ?? 0) > 0 ||
     (model?.dateTables?.length ?? 0) > 0
   );
 }
 
 /**
- * The model of these parts, with no empty optional list; `undefined`, the
- * canonical form of an empty model, when every part is empty.
+ * A copy of `parts` with no empty optional list; `undefined`, the canonical
+ * form of an empty model, when every part is empty.
  */
-function model_of(
-  relationships: TableRelationship[],
-  measures: readonly Measure[] | undefined,
-  date_tables: readonly TableColumnRef[] | undefined,
-): DataModel | undefined {
+function model_of(parts: DataModel): DataModel | undefined {
   const model: DataModel = {
-    relationships,
-    ...(measures?.length ? { measures: measures.map(cloneMeasure) } : {}),
-    ...(date_tables?.length ? { dateTables: date_tables.map(cloneColumnRef) } : {}),
+    relationships: parts.relationships.map(cloneRelationship),
+    ...(parts.measures?.length ? { measures: parts.measures.map(cloneMeasure) } : {}),
+    ...(parts.calculatedColumns?.length
+      ? { calculatedColumns: parts.calculatedColumns.map(cloneMeasure) }
+      : {}),
+    ...(parts.dateTables?.length ? { dateTables: parts.dateTables.map(cloneColumnRef) } : {}),
   };
   return dataModelHasMembers(model) ? model : undefined;
 }
@@ -393,7 +404,10 @@ export function findTable(sheets: readonly Sheet[], id: string) {
   return undefined;
 }
 
-/** A detached copy containing only the measure's defined properties. */
+/**
+ * A detached copy containing only the measure's defined properties; a
+ * calculated column has the same ones.
+ */
 export function cloneMeasure(measure: Measure): Measure {
   return { id: measure.id, name: measure.name, table: measure.table, formula: measure.formula };
 }
@@ -404,13 +418,13 @@ export function withMeasure(model: DataModel | undefined, measure: Measure): Dat
     cloneMeasure(candidate.id === measure.id ? measure : candidate),
   );
   if (!findMeasure(model, measure.id)) measures.push(cloneMeasure(measure));
-  return { relationships: cloneRelationships(model), measures, ...date_tables_of(model) };
+  return { ...model, relationships: cloneRelationships(model), measures };
 }
 
 /** Remove a measure, omitting the model only when it has no members. */
 export function withoutMeasure(model: DataModel | undefined, id: string): DataModel | undefined {
   const measures = (model?.measures ?? []).filter((measure) => measure.id !== id);
-  return model_of(cloneRelationships(model), measures, model?.dateTables);
+  return model_of({ ...model, relationships: cloneRelationships(model), measures });
 }
 
 /** Check identities and the home table when inserting or replacing a measure. */
@@ -423,7 +437,11 @@ export function validateMeasureAdmission(
   validate_measures(withMeasure(model, measure).measures, "dataModel.measures", issues);
   const name = measure.name.toLowerCase();
   const table = findTable(sheets, measure.table);
-  if (!table || table.columns.some((column) => column.name.toLowerCase() === name)) {
+  if (
+    !table ||
+    table.columns.some((column) => column.name.toLowerCase() === name) ||
+    (model?.calculatedColumns ?? []).some((column) => column.name.toLowerCase() === name)
+  ) {
     invalid(issues, "measure.table", "Invalid measure table", "missing-reference");
   }
 }
@@ -433,9 +451,92 @@ export function cloneColumnRef(ref: TableColumnRef): TableColumnRef {
   return { table: ref.table, column: ref.column };
 }
 
-/** `{ dateTables }` with copies of the model's date tables, or nothing without any. */
-function date_tables_of(model: DataModel | undefined): Pick<DataModel, "dateTables"> {
-  return model?.dateTables?.length ? { dateTables: model.dateTables.map(cloneColumnRef) } : {};
+function validate_calculated_columns(
+  value: unknown,
+  path: string,
+  issues: ValidationIssueSink,
+): void {
+  if (!Array.isArray(value) || value.length > MAX_MEASURES) {
+    invalid(issues, path, "Invalid calculated column list", "resource-limit");
+    return;
+  }
+
+  const keys = new Set<string>();
+  value.forEach((column, index) => {
+    const item_path = `${path}[${index}]`;
+    const before = keys.size;
+    validateMeasureShape(column, item_path, issues);
+    if (!isPlainRecord(column)) return;
+
+    // IDs, and names within a table without case, share one set; the prefixes keep them apart.
+    keys.add(`id:${String(ownValue(column, "id"))}`);
+    keys.add(
+      `name:${String(ownValue(column, "table"))}:${String(ownValue(column, "name")).toLowerCase()}`,
+    );
+    if (keys.size !== before + 2) {
+      invalid(issues, item_path, "Duplicate calculated column", "duplicate-id");
+    }
+  });
+}
+
+/** The calculated column with `id`, if the model has one. */
+export function findCalculatedColumn(
+  model: DataModel | undefined,
+  id: string,
+): CalculatedColumn | undefined {
+  return model?.calculatedColumns?.find((column) => column.id === id);
+}
+
+/** Insert a calculated column, or replace the one with its ID in place. */
+export function withCalculatedColumn(
+  model: DataModel | undefined,
+  column: CalculatedColumn,
+): DataModel {
+  const columns = (model?.calculatedColumns ?? []).map((candidate) =>
+    cloneMeasure(candidate.id === column.id ? column : candidate),
+  );
+  if (!findCalculatedColumn(model, column.id)) columns.push(cloneMeasure(column));
+  return { ...model, relationships: cloneRelationships(model), calculatedColumns: columns };
+}
+
+/** Remove a calculated column, omitting the model only when it has no members. */
+export function withoutCalculatedColumn(
+  model: DataModel | undefined,
+  id: string,
+): DataModel | undefined {
+  const calculated_columns = (model?.calculatedColumns ?? []).filter((column) => column.id !== id);
+  return model_of({
+    ...model,
+    relationships: cloneRelationships(model),
+    calculatedColumns: calculated_columns,
+  });
+}
+
+/**
+ * Check identities and the home table when inserting or replacing a
+ * calculated column: its name is unique among its table's columns, worksheet
+ * and calculated, and the model's measures, ignoring case.
+ */
+export function validateCalculatedColumnAdmission(
+  column: CalculatedColumn,
+  model: DataModel | undefined,
+  sheets: readonly Sheet[],
+  issues: ValidationIssueSink,
+): void {
+  validate_calculated_columns(
+    withCalculatedColumn(model, column).calculatedColumns,
+    "dataModel.calculatedColumns",
+    issues,
+  );
+  const name = column.name.toLowerCase();
+  const table = findTable(sheets, column.table);
+  if (
+    !table ||
+    table.columns.some((candidate) => candidate.name.toLowerCase() === name) ||
+    (model?.measures ?? []).some((measure) => measure.name.toLowerCase() === name)
+  ) {
+    invalid(issues, "calculatedColumn.table", "Invalid calculated column", "missing-reference");
+  }
 }
 
 function validate_date_tables(value: unknown, path: string, issues: ValidationIssueSink): void {
@@ -478,7 +579,7 @@ export function withoutDateTable(
   table: string,
 ): DataModel | undefined {
   const date_tables = (model?.dateTables ?? []).filter((candidate) => candidate.table !== table);
-  return model_of(cloneRelationships(model), model?.measures, date_tables);
+  return model_of({ ...model, relationships: cloneRelationships(model), dateTables: date_tables });
 }
 
 /** A new mark names an existing table and one of its columns. */

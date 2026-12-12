@@ -1,18 +1,20 @@
 /*
  * What import reads from the table definitions of an Excel data model in
- * `xl/model/item.data`: the inactive relationships and the date tables.
- * `workbook.xml` lists only the active relationships
+ * `xl/model/item.data`: the inactive relationships, the date tables and the
+ * calculated columns. `workbook.xml` lists only the active relationships
  * (`x15:modelRelationships`). Excel keeps every relationship in the
  * definition of its many-side table (`<Table>.<n>.dim.xml`, an Analysis
  * Services dimension with `ddl300_300:Relationships`), and a measure group
  * (`<Table>.<n>.det.xml`) refers by `RelationshipID` to each active
  * relationship of its table; an inactive one has no such reference. A table
  * marked as a date table is a dimension of type `Time` whose date column is
- * the attribute of type `Date`. This was read from files saved by Excel
- * 16.0.20625 on Windows.
+ * the attribute of type `Date`. A calculated column is an attribute whose
+ * key binds to its DAX expression (`ddl200_200:ExpressionBinding`). This was
+ * read from files saved by Excel 16.0.20625 on Windows.
  */
 
 import { readBackupFiles } from "./backup-read.js";
+import type { ExcelMeasure } from "./measure-import.js";
 
 /** A relationship of Excel's model, by model table and column names. */
 export interface ExcelRelationshipNames {
@@ -32,6 +34,8 @@ export interface ExcelDateTableNames {
 export interface ExcelTableDefinitions {
   readonly inactiveRelationships: ExcelRelationshipNames[];
   readonly dateTables: ExcelDateTableNames[];
+  /** The calculated columns, each as a measure of its table would be: name, table and DAX. */
+  readonly calculatedColumns: ExcelMeasure[];
 }
 
 const DIMENSION = /\\[^\\]+\.\d+\.dim\.xml$/iu;
@@ -75,7 +79,25 @@ function date_attribute(xml: string): string | undefined {
 }
 
 /**
- * The inactive relationships and the date tables of the data model in
+ * The calculated columns of a dimension, by its XML: each attribute whose
+ * key Excel binds to an expression, with that expression.
+ */
+function calculated_columns(xml: string, table: string): ExcelMeasure[] {
+  const columns: ExcelMeasure[] = [];
+  for (const [, body = ""] of xml.matchAll(/<Attribute>([\s\S]*?)<\/Attribute>/gu)) {
+    const expression =
+      /<KeyColumn>[\s\S]*?ExpressionBinding"[^>]*>\s*<Expression>([\s\S]*?)<\/Expression>/u.exec(
+        body,
+      )?.[1];
+    const name = /^\s*<Name>([^<]*)<\/Name>/u.exec(body)?.[1];
+    if (expression === undefined || name === undefined) continue;
+    columns.push({ name: unescape_xml(name), table, expression: unescape_xml(expression) });
+  }
+  return columns;
+}
+
+/**
+ * The inactive relationships, the date tables and the calculated columns of the data model in
  * `part`, Excel's `item.data`, or undefined when its table definitions
  * cannot be read. `maxBytes` bounds the definitions' size.
  */
@@ -96,6 +118,7 @@ export function readExcelTableDefinitions(
   const by_id = new Map<string, Dimension>();
   const relationships: { id: string; from: [string, string]; to: [string, string] }[] = [];
   const date_tables: ExcelDateTableNames[] = [];
+  const calculated: ExcelMeasure[] = [];
   for (const file of dimensions) {
     const xml = DECODER.decode(file);
     const head = /<Dimension>\s*<Name>([^<]*)<\/Name>\s*<ID>([^<]*)<\/ID>/u.exec(xml);
@@ -110,6 +133,7 @@ export function readExcelTableDefinitions(
     if (date_column !== undefined) {
       date_tables.push({ table: unescape_xml(head[1] ?? ""), column: date_column });
     }
+    calculated.push(...calculated_columns(xml, unescape_xml(head[1] ?? "")));
     for (const [element] of xml.matchAll(/<(\w+:)?Relationship>[\s\S]*?<\/\1?Relationship>/gu)) {
       const id = /<ID>([^<]*)<\/ID>/u.exec(element)?.[1];
       const from = relationship_end(element, "From");
@@ -136,5 +160,9 @@ export function readExcelTableDefinitions(
       },
     ];
   });
-  return { inactiveRelationships: inactive, dateTables: date_tables };
+  return {
+    inactiveRelationships: inactive,
+    dateTables: date_tables,
+    calculatedColumns: calculated,
+  };
 }

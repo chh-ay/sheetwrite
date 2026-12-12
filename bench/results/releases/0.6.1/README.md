@@ -43,11 +43,7 @@ The Mac release capture measures 0.7.0 only. The Mac XLSX comparison with 0.6.1 
 - Check: the pre-0.5.0 codec rows, which are identical code on both sides, agree within 0.0–1.8% between the two versions, so the pair is fair.
 - The earlier single direct 0.6.1 run is kept in the raw data and is not used.
 
-The Mac render-scale comparison uses one 0.6.1 run of `src/render-driver.ts` with the same arguments as `bench:render:scale`, under the render benchmark code above, in a quiet session with no sleep. Raw data, in `bench/results/machines/mac/comparison-0.6.1/`:
-
-- `render-scale-0.6.1.json`: the 0.6.1 render-scale run.
-- `xlsx-fair-pair/run<N>-<version>.json`: the 8 XLSX runs, in order.
-- `xlsx-0.6.1-direct-unused.json`: the earlier direct XLSX run, which is not used.
+The Mac render-scale comparison uses one 0.6.1 run of `src/render-driver.ts` with the same arguments as `bench:render:scale`, under the render benchmark code above, in a quiet session with no sleep. The raw runs (the 0.6.1 render-scale run, the 8 XLSX runs in order, and the earlier direct XLSX run, which is not used) are in this repository's history under `bench/results/machines/mac/comparison-0.6.1/`.
 
 ## Rows slower than 0.6.1
 

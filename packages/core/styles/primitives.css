@@ -1025,12 +1025,6 @@ button.sheetwrite-chip:hover {
   background: var(--sheetwrite-color-scrim);
 }
 
-.sheetwrite-scrim {
-  position: fixed;
-  inset: 0;
-  background: var(--sheetwrite-color-scrim);
-}
-
 /* Rows: menu items, list options, autocomplete items, on the row tier (28
    px; 24 compact; the target on touch). The row's radius is the control
    radius, its surface's overlay radius less the inset. */

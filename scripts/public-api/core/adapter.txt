@@ -249,6 +249,7 @@ interface RowBridgeMetadataDelta
       | "relationship"
       | "measure"
       | "date-table"
+      | "calculated-column"
       | "query"
       | "chart"
       | "pivot"

@@ -8,6 +8,7 @@ use super::pivot_tests::output_options;
 use super::*;
 use crate::convert::{f64_from_usize, usize_from_u32};
 use crate::eval::settled_cell_value;
+use crate::store::relationships::CALCULATED_COLUMN;
 use crate::types::Value;
 
 /// One order of the fixture.
@@ -57,13 +58,13 @@ const ROW_LABELS: usize = 5;
 
 /// A measure and Excel's value in each pivot row: a blank region, North,
 /// South, West, then the grand total (`None` for BLANK).
-struct ExcelMeasure {
+pub(super) struct ExcelMeasure {
     name: &'static str,
     formula: &'static str,
     values: [Option<f64>; ROW_LABELS],
 }
 
-const fn measure(
+pub(super) const fn measure(
     name: &'static str,
     formula: &'static str,
     values: [Option<f64>; ROW_LABELS],
@@ -198,13 +199,17 @@ const MEASURES: [ExcelMeasure; 21] = [
     ),
 ];
 
-struct Fixture {
-    store: CellStore,
+/// The orders and customers model on sheets 0 and 1, and the measures'
+/// pivot on `output`.
+pub(super) struct Fixture {
+    pub(super) store: CellStore,
     output: usize,
 }
 
 impl Fixture {
-    fn new(measures: &[ExcelMeasure]) -> Self {
+    /// The orders and customers model, with each calculated column of
+    /// `calculated` (`[table, name, formula]`) and the pivot of `measures`.
+    pub(super) fn new(measures: &[ExcelMeasure], calculated: &[[&str; 3]]) -> Self {
         let mut store = CellStore::new();
         let orders = store.add_sheet(4, ORDERS.len() + 1);
         let customers = store.add_sheet(2, CUSTOMERS.len() + 1);
@@ -247,6 +252,15 @@ impl Fixture {
                 entry.name.into(),
             ]);
         }
+        for (index, [table, name, formula]) in calculated.iter().enumerate() {
+            model.extend([
+                format!("c{index}"),
+                (*table).into(),
+                (*formula).into(),
+                CALCULATED_COLUMN.into(),
+                (*name).into(),
+            ]);
+        }
         assert!(
             store.set_relationships(model, Vec::new()),
             "the model installs"
@@ -261,7 +275,7 @@ impl Fixture {
     }
 
     /// The value cells of each measure, by row label.
-    fn rows(&self, measures: usize) -> Vec<PivotRow> {
+    pub(super) fn rows(&self, measures: usize) -> Vec<PivotRow> {
         let status = self.store.pivot_status(self.output);
         assert_eq!(status[0], 0, "the pivot shows output");
         let (rows, header_rows) = (usize_from_u32(status[3]), usize_from_u32(status[5]));
@@ -277,9 +291,9 @@ impl Fixture {
 }
 
 /// One row of the pivot: its label and a value per measure.
-struct PivotRow {
-    label: Value,
-    values: Vec<Value>,
+pub(super) struct PivotRow {
+    pub(super) label: Value,
+    pub(super) values: Vec<Value>,
 }
 
 /// A model pivot over `field`'s base table on `output`: `field`'s column
@@ -360,14 +374,20 @@ pub(super) fn settled(store: &CellStore, sheet: usize, row: usize, column: usize
 
 #[test]
 fn measures_match_excel_data_model() {
-    let fixture = Fixture::new(&MEASURES);
-    let rows = fixture.rows(MEASURES.len());
+    assert_excel_values(&MEASURES, &[]);
+}
+
+/// Checks each measure of `measures` in the orders and customers pivot,
+/// with the calculated columns of `calculated`, against Excel's values.
+pub(super) fn assert_excel_values(measures: &[ExcelMeasure], calculated: &[[&str; 3]]) {
+    let fixture = Fixture::new(measures, calculated);
+    let rows = fixture.rows(measures.len());
     assert_eq!(
         rows.len(),
         ROW_LABELS,
         "a blank region, North, South, West and the grand total"
     );
-    for (index, entry) in MEASURES.iter().enumerate() {
+    for (index, entry) in measures.iter().enumerate() {
         for PivotRow { label, values } in &rows {
             let expected = entry.values[row_of(label)].map_or(Value::Blank, Value::Number);
             let actual = &values[index];
@@ -396,7 +416,7 @@ fn pivot_rows_are_the_items_whose_measure_is_not_blank() {
     let notes = ["North", "Grand Total"];
     let customers = ["North", "South", "West", "Grand Total"];
     for (measure, labels) in [(0, &units[..]), (6, &notes[..]), (8, &customers[..])] {
-        let fixture = Fixture::new(std::slice::from_ref(&MEASURES[measure]));
+        let fixture = Fixture::new(std::slice::from_ref(&MEASURES[measure]), &[]);
         let shown: Vec<Value> = fixture.rows(1).into_iter().map(|row| row.label).collect();
         let expected: Vec<Value> = labels.iter().map(|label| Value::text(*label)).collect();
         assert_eq!(shown, expected, "{}", MEASURES[measure].name);

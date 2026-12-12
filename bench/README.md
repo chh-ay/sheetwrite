@@ -52,16 +52,6 @@ The command exits unsuccessfully when any speedup is below the 100× target. It
 needs no core or XLSX build.
 
 
-### Saved-query refresh benchmark
-
-Build the packages, then run `bun run bench:query-refresh` from `bench/` under
-the machine's benchmark runner (`--rows <n>` changes the source size,
-`--output <artifact.json>` keeps the result). A CSV source of 100,000 rows and
-four columns refreshes into its output table, which already holds the previous
-result. Each of nine samples, after two warmups, is one `QuerySession.refresh`:
-fetch, parse, execute, lay out the block and commit it. The run checks the
-table's last row after every refresh.
-
 ### Engine memory-release gate
 
 From the repository root, run `bun bench/src/engine-memory-release-bench.ts --compare <detached-base-worktree> --output <artifact.json>` under the machine's benchmark runner, keeping one CPU slot for all rounds. Both worktrees need release-built engines. Each worktree's core loads its own engine: a worktree whose engine is split into families loads every family in Node, and an older worktree is initialized with its full engine, `@sheetwrite/formulas`, so both sides have every function resident. The `wasm`/`formulas` rows below are captures from before 0.8.0, when the two engines were measured separately.
@@ -70,7 +60,7 @@ The harness discards forty warmups and records twenty-one samples for edit, read
 
 Use `--mode memory --output <artifact.json>` for million-row dense-clear, paged dirty-edit, and large-clear history scenarios. It checks preserved values, undo/redo, no history materialization during migration, a cleared WeakRef to the retired memory, and lower committed WASM/process memory. JavaScript heap is JSC's non-external heap (`heapSize - extraMemorySize`); external accounting is retained separately because JSC counts WASM/ArrayBuffer backing allocations there. Process memory is RSS after five full-GC/event-loop turns, not an estimate from that external counter.
 
-The ordinary-path captures below compare `5a16a55` with the memory-release stack on Bun 1.4.3, using runner slot 4. The read profiles and longer warmed batches are retained in `results/engine-memory-release-{read-profiles,paths-wasm,paths-formulas}.json`. The memory observations below use the formula/spill overlay transfer on Bun 1.4.3 and runner slot 8.
+The ordinary-path captures below compare `5a16a55` with the memory-release stack on Bun 1.4.3, using runner slot 4. The memory observations below use the formula/spill overlay transfer on Bun 1.4.3 and runner slot 8.
 
 Memory observations below are MiB before → after, after five GC/event-loop turns. Empty-dense is a new million-row, three-column dense store with no data. Dense-clear keeps ten populated rows of the same store. Paged-dirty has a million logical rows, a transient 200,000-row page load under a 64 KiB clean-cache budget, and two dirty edits. Large-clear-history keeps the compact inverse of a three-column million-row clear. The fresh floor is the WASM memory of a store newly built with the same surviving content and row count, plus the compact history bytes. The scenarios run in sequence in one engine.
 
@@ -85,14 +75,14 @@ Memory observations below are MiB before → after, after five GC/event-loop tur
 | formulas | paged-dirty | 38.44 → 1.19 | 1.19 | 5.72 → 5.73 | 134.92 → 81.89 | 3.22 |
 | formulas | large-clear-history | 101.12 → 75.75 | 75.75 (38.56 + 37.19 history) | 7.89 → 7.90 | 197.34 → 162.70 | 251.62 |
 
-Release never grows the WASM memory, and every scenario lands on its fresh floor. The transfer is sized by content, not row count: runs of empty or default values are encoded as runs, and the new instance decodes from a JavaScript buffer through a bounded 64 KiB reader straight into its final vectors, so no full transfer image stays in its heap. All eight retired-memory WeakRefs cleared. Raw bytes and pause measurements are in `results/engine-memory-release-memory-{wasm,formulas}.json`. These local captures are not portable memory ceilings.
+Release never grows the WASM memory, and every scenario lands on its fresh floor. The transfer is sized by content, not row count: runs of empty or default values are encoded as runs, and the new instance decodes from a JavaScript buffer through a bounded 64 KiB reader straight into its final vectors, so no full transfer image stays in its heap. All eight retired-memory WeakRefs cleared. These local captures are not portable memory ceilings.
 
 | Engine | Baseline raw B | Changed raw B | Baseline Brotli B | Changed Brotli B | Brotli increase B |
 | --- | --- | --- | --- | --- | --- |
 | wasm | 848920 | 868980 | 250156 | 253254 | 3098 |
 | formulas | 1131855 | 1152337 | 338151 | 341843 | 3692 |
 
-Brotli uses quality 11; the size baseline is stack top `89222d66` (#102), rebuilt with the same toolchain. Exact byte counts are retained in `results/formula-spill-transfer-sizes.json`. Dense calculated overlays encode absent slots as runs; paged overlays transfer only occupied slots, including their compact error codes. Core boot creates only its collectible instance. The published synchronous exports initialize once, on first use, from the module that instance compiled, and the first instance marks the published loader ready. A fresh-process regression counts real instances to guard against a second eager boot instance.
+Brotli uses quality 11; the size baseline is stack top `89222d66` (#102), rebuilt with the same toolchain. Dense calculated overlays encode absent slots as runs; paged overlays transfer only occupied slots, including their compact error codes. Core boot creates only its collectible instance. The published synchronous exports initialize once, on first use, from the module that instance compiled, and the first instance marks the published loader ready. A fresh-process regression counts real instances to guard against a second eager boot instance.
 
 Ordinary-path verdicts (milliseconds per operation; 3 A/A controls, then 5 ABBA rounds on slot 4; the A/A spread is the maximum absolute paired-control delta):
 
@@ -107,31 +97,7 @@ Ordinary-path verdicts (milliseconds per operation; 3 A/A controls, then 5 ABBA 
 | formulas | ingest | 33.463 | 33.313 | −0.45% | 0.53% | pass |
 | formulas | recalculation | 0.6956 | 0.6941 | −0.22% | 1.25% | pass |
 
-Every path is within the A/A noise plus 3 points; these measurements do not show a speedup. Every unrounded per-round median, raw sample and A/A control is in `results/engine-memory-release-paths-{wasm,formulas}.json`.
-
-The adapter lifetime microbenchmark measures real React, Vue, and Svelte
-mount/unmount and mount/reset/unmount commits, with direct Grid mounting and
-selection controls. Each workload runs in a fresh process to prevent queued
-rendering from contaminating other workloads. Initialization is excluded; each
-workload discards 30 warmup iterations and reports the median of seven
-150-iteration samples in microseconds. Run from the repository root (increase
-`ADAPTER_BENCH_ITERATIONS` to reduce noise, or set `ADAPTER_BENCH_WORKLOAD` to run
-one named workload):
-
-```sh
-taskset -c <idle-core> timeout 1200 bun \
-  --preload ./test-setup.ts --preload ./test-setup-svelte.ts \
-  bench/src/adapter-lifetime-bench.ts
-```
-
-Compare the same harness on both revisions using A/A control captures followed
-by alternating ABBA rounds; compare medians of each round's paired medians.
-Use the same Svelte client-runtime preload in the baseline checkout: a server
-`untrack` implementation changes reactive scheduling and invalidates comparison.
-The recorded gate in `results/adapter-lifetime-gate.json` includes two A/A controls
-and five alternating ABBA rounds on CPU 4. Control medians changed by -0.1% and
--0.5%; adapter medians improved by 15.8–37.8%. A/A spread reached 16.2%, so these
-captures establish no regression rather than a precise speedup claim.
+Every path is within the A/A noise plus 3 points; these measurements do not show a speedup.
 
 
 ─────────────────────────────────────────────────────────────────────────────
@@ -684,8 +650,7 @@ regression evidence, not cross-machine latency guarantees:
 
 Isolated WASM growth was 0.88 MiB (1K), 7.31 MiB (10K), and 62.00 MiB
 (100K). The capture passed the declared gates. Raw samples, means, deviations,
-and gate metadata remain in `results/formula-results.json`; the generated
-`results/formula-results.md` is the matching human-readable report.
+and gate metadata remain in `results/formula-results.json`.
 
 ### Engine reader gate
 
@@ -918,16 +883,10 @@ Other entries in `bench/package.json`, run from `bench/` with `bun run <entry>`:
 | --- | --- |
 | `bench:range`, `bench:range:smoke` | Range operations (such as exact auto-fit) at 10k–1M rows (`src/range-bench.ts`) |
 | `bench:paged:smoke` | Smoke matrix of the paged capture (`src/paged-bench.ts`) |
-| `bench:paged-storage` | Paged storage: scattered and isolated local edits, their acknowledgement, clean-page eviction and range reads through formulas (`src/paged-storage-bench.ts`) |
-| `bench:windows` | Window ownership: scroll and off-screen edits against the painted window (`src/window-ownership-bench.ts`) |
-| `bench:epochs` | Edit-to-paint cost for changes that may or may not reach the painted window (`src/epoch-split-bench.ts`) |
-| `bench:sync-queue-depth` | Offline sync queue depth through a mounted grid and a sync coordinator, and acknowledgement drain of a queue that deep, in order and pair-swapped (`src/sync-queue-depth-bench.ts`) |
 | `bench:prefetch` | Data-source prefetch bands and their memory (`src/datasource-prefetch-bench.ts`) |
 | `bench:billion-cell` | Billion-cell workbook startup metadata (`src/billion-cell-bench.ts`) |
-| `bench:panel-read` | Panel reads of a large range: pivot field list, slicer values and Insert › Chart inference; cell edits with the pivot field list closed and open (`src/panel-read-bench.ts`) |
 | `bench:view-index` | Packed view-row index against a map baseline (`src/view-index-bench.ts`) |
 | `bench:resource`, `bench:resource:smoke` | Ingest memory and string-pool resources at 1M rows (`src/resource-bench.ts`) |
-| `bench:streaming-memory` | XLSX buffered and streaming memory, baseline and candidate interleaved in fresh processes (`src/streaming-memory-bench.ts`) |
 | `bench:data:smoke`, `bench:core-paths:smoke`, `bench:xlsx:smoke` | Smoke matrices of `bench:data`, `bench:core-paths` and `bench:xlsx` |
 | `test:gates` | The bench package tests (`bun test test`) |
 
@@ -984,8 +943,8 @@ reservation, not an override of that effective mask. Legacy records without
 an explicit override can use their recorded slot mask. The comparison rejects
 a same-suite affinity mismatch; different suites need not share one mask.
 
-The machine in a record, and in the analytics, chart-tracking, pivot and
-panel-read artifacts, is a label such as `linux-i9-12900h` or `mac-m5-pro`,
+The machine in a record, and in the chart-tracking and pivot
+artifacts, is a label such as `linux-i9-12900h` or `mac-m5-pro`,
 built from the platform and CPU model (`src/machine-label.ts`), never the host
 name: these files are committed. Set `SHEETWRITE_BENCH_MACHINE` to choose the
 label. The comparison requires one label across every record, so set it on all
@@ -1214,50 +1173,12 @@ artifact was a one-off before/after pair, and a release cannot re-measure a
 baseline build. `bench:release` refreshes both captures, and
 `bench:interaction:smoke` rehearses the interaction one.
 
-`bench:interaction-sessions` supplements that browser capture with synchronous
-Grid-interface timings under happy-dom: row and column resize with twenty move
-events followed by release, editor open/commit, pointer selection, and two
-untouched controls (one hundred cell-input reads and a column aggregate).
-It reports eleven raw samples in milliseconds per operation after three discarded
-warmups. Each sample runs two thousand resize/edit operations, ten thousand
-selection/read operations, or two hundred thousand aggregates. Garbage collection
-and fixture restoration are outside the timed interval; resize includes admission
-and history, but not undo. Longer samples keep sub-millisecond paths from turning
-process startup and scheduling noise into an apparent regression.
-These are imperative-path timings, not browser paint or input-to-frame latency.
-For comparisons, build each checkout's packages first. Run five A/A ABBA control
-rounds with the same baseline in both slots, then five actual ABBA rounds on the
-same CPU under an exclusive lock. Compare medians of the per-round medians and
-retain every raw round. A broad noise band makes a changed-path comparison
-inconclusive; it does not excuse a slower result. Leave fifteen seconds between
-locked commands so other checkouts can acquire the shared lock.
-
-```sh
-taskset -c <idle-core> bun run bench:interaction-sessions
-```
-
-`bench:forced-layout` counts forced style and layout in Chromium, which happy-dom
-cannot. A forced recalculation is an `UpdateLayoutTree` or `Layout` trace event
-that runs inside script: script read a style or a geometry while the DOM had
-writes the browser had not applied yet. The browser's own update before it
-paints a frame is not forced. Each action runs on a 100,000-row grid in a fresh
-page. Five are input followed by the two frames that paint it: a scroll step of
-three rows (the painted window moves), an arrow key, opening the cell editor,
-an edit commit (open, type, Enter), and a scroll step while the editor is open.
-Three repeat the render benchmark's timed loop, where `grid.refresh()` paints
-and the steps run back to back with no frame between them: scroll, arrow key
-and edit commit. Two User Timing marks bracket each step; ten warm-up steps run
-first. The table gives, per action, the median forced styles and layouts per
-step, the nodes they touched (elements restyled plus layout objects laid out,
-as the trace reports them), the most nodes in any step, the median forced time,
-the frame's own style and layout time, and the script time. The run fails when
-the forced recalculations of one step touch more nodes than the action's
-ceiling in `src/forced-layout-bench.ts`; node counts do not depend on the
-machine's speed.
-
-```sh
-bun run bench:forced-layout -- --runs 3 --steps 40 --output forced-layout.json
-```
+`results/` tracks only files that something reads. `results/manifest.json` maps
+each tracked file or folder to its reader (a script, a test, a docs generator
+or this page), and `test/results-manifest.test.ts` fails on a file without an
+entry and on an entry whose reader no longer names it. Raw captures, rejected
+attempts and `--accept-bytes` files are not committed: summarize their numbers
+where the change is reviewed, and attach raw captures to the release.
 
 A change to a harness source file, to the sampling flags, or to the protocol
 version invalidates the committed render baseline: `bench:check` compares the
@@ -1268,32 +1189,6 @@ therefore ends by re-recording it on the frozen harness: ten controlled rounds
 into `results/render-baseline-raw.json`, then the promotion of that raw artifact
 over the committed baseline. Commit both in the release change; the promotion
 diff is baseline-only and reviewable on its own.
-
-### Charts, pivots and dashboards in Chromium
-
-`bench:analytics` (`src/analytics-bench.ts`) times what a user waits for after
-an action on a chart, a pivot or a dashboard, in Chromium with every engine family preloaded
-and the charts add-on. Each scenario runs in a fresh browser per run
-(`--runs`, default 3). A sample is the action plus the callbacks of the frames
-after it, each up to a forced layout; idle time between frames is not
-counted. The page reports to the driver through a Playwright binding, so no
-locator polls run in the timed frames. `--profile <dir>` writes a V8 CPU
-profile per run, and `--readable` serves the page unminified so profiles keep
-their function names; time only minified pages.
-
-| Scenario | Action |
-|---|---|
-| `chart-edit-line`, `chart-edit-column` | Edit one source cell of a line chart (4 series) or a column chart (3 series) over 20,000 rows. |
-| `chart-filter-line` | Filter the chart's source column, then clear the filter. The chart must keep its drawing (`redrawn` 0). |
-| `scroll-charts` | Scroll a sheet with 10 charts by 120 px. No chart may draw again; `--param charts=0` is the control. |
-| `dashboard-showcase-first` | Start the dashboards showcase as its page does. |
-| `dashboard-model-first` | Create the grid of 100,000 orders and open its dashboard: 3 KPI cards (a sum, a ratio, a share of all regions), a slicer, a PivotChart and a data-model pivot. `ordersOnlyMedianMs` is the orders sheet alone. |
-| `dashboard-model-edit` | Edit one order while the dashboard shows. |
-| `dashboard-model-slicer` | Click a region on the slicer. |
-
-For an A/B comparison, run each side from its own checkout with built
-packages, in fresh processes on one `bench-run --slot`, in ABBA and BAAB
-rounds, and report the A/A spread of the two A runs of each round.
 
 ### Fail-closed gate policy
 
@@ -1486,8 +1381,7 @@ quoting a result; do not treat an unavailable comparator as a Sheetwrite win.
 
 The string-pool harnesses that recorded this evidence have been removed; restore
 `src/string-pool-bench.ts` and `src/string-pool-read-bench.ts` from git history
-to measure again. The architecture review capture in
-[`results/string-pool-lifetime-results.json`](./results/string-pool-lifetime-results.json)
+to measure again. The architecture review capture
 used exclusive, memory-capped execution pinned to one CPU, three A/A control
 rounds, and five alternating ABBA/BAAB rounds. Each process discarded one
 warmup before seven samples. Reported comparisons use medians of per-round
@@ -1519,8 +1413,6 @@ bench/
     render-protocol.ts     # result schema, completeness, Markdown generator
     render-driver.ts       # fresh-process Playwright runner and persistence
     render-bench.html      # render benchmark page shell
-    forced-layout-bench.ts # forced style and layout per input step (Chromium trace)
-    forced-layout-page.ts  # its page: one grid, one action per page load
     check.ts               # regression checks against captured results
     controlled-baseline.ts # reviewed baseline schema and raw-round reduction
     gate-protocol.ts       # exact matrices, resource/stat checks, fingerprints
@@ -1532,7 +1424,7 @@ bench/
     version-comparison.ts  # published releases against each other (upgrade guide table)
   results/
     data-results.{md,json} # generated by bench:data
-    formula-results.{md,json} # generated by bench:formula[:smoke]
+    formula-results.json   # generated by bench:formula[:smoke]
     paged-results.json     # generated by bench:paged
     render-results.{md,json} # generated by bench:render
     reader-noise-floor.json # per-reader limits, written by reader-gate --write-floor

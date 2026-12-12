@@ -137,6 +137,7 @@ export const ICON_NAMES = [
   "manageRules",
   "pivotCalculatedField",
   "pivotGroupField",
+  "calculatedColumn",
   "getData",
   "refreshAll",
   "queries",

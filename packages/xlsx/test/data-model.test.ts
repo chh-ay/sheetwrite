@@ -4,6 +4,7 @@ import {
   type CellStyle,
   fromXlsxWorkbook,
   initSheetwrite,
+  SheetwriteStore,
   type PivotDefinition,
   type SnapshotCell,
   type TableRelationship,
@@ -787,5 +788,78 @@ it("writes a date table as Excel's model keeps one, and reads the mark back from
   await toXlsxWorkbook(authored(data_model), { onWarning: on_warning });
   expect(warnings.map((warning) => warning.message).join("\n")).toContain(
     "the date column of date table Customers does not hold dates",
+  );
+});
+
+it("writes a calculated column as Excel's model keeps one, and reads it back from it", async () => {
+  // Excel 16.0.20625 keeps a calculated column as an attribute whose key binds to its DAX
+  // expression, with its values stored as any column's, and a table column flagged 3073.
+  const data_model = {
+    relationships: [orders_to_customers],
+    calculatedColumns: [{ id: "double", table: "orders", name: "Double", formula: "=[Amount]*2" }],
+  };
+  const by_double: PivotDefinition = {
+    ...by_region,
+    id: "by-double",
+    source: {
+      model: {
+        table: "orders",
+        fields: [
+          { table: "orders", column: "double" },
+          { table: "orders", column: "amount" },
+        ],
+      },
+    },
+  };
+  const values = new Map([["double", [20, 10]]]);
+  const { warnings, onWarning: on_warning } = collectWarnings();
+  const saved = await sheetwriteWorkbookBackend.toXlsxWorkbook(
+    authored(data_model, [by_double]),
+    { onWarning: on_warning },
+    { calculatedColumns: values },
+  );
+
+  expect(warnings).toEqual([]);
+  expect(packageProblems(saved)).toEqual([]);
+  const item_data = unzipSync(saved)["xl/model/item.data"];
+  if (!item_data) throw new Error("the export wrote no data model");
+  const orders = new TextDecoder().decode(
+    readBackupFile(item_data, (path) => /\\Orders\.\d+\.dim\.xml$/u.test(path), 1 << 24),
+  );
+  expect(orders).toMatch(
+    /<Attribute><Name>Double<\/Name>[\s\S]*?<DataType>Empty<\/DataType>[\s\S]*?<Source xsi:type="ddl200_200:ExpressionBinding"><Expression>\[Amount\]\*2<\/Expression><\/Source><\/KeyColumn>/u,
+  );
+  const table_store = new TextDecoder().decode(
+    readBackupFile(item_data, (path) => path.endsWith("\\Orders.0.tbl.xml"), 1 << 24),
+  );
+  expect(table_store).toContain(
+    '<XMObject class="XMRawColumn" name="Double" ProviderVersion="1"><Properties><Settings xsi:type="xsd:long">3073</Settings>',
+  );
+  // A pivot grouped by the calculated column is Excel's own.
+  expect(partText(saved, "xl/pivotCache/pivotCacheDefinition1.xml")).toContain("[Orders].[Double]");
+
+  const from_excel = await sheetwriteWorkbookBackend.fromXlsxWorkbook(withoutSidecar(saved));
+  const orders_table = sheetAt(from_excel).tables?.find((entry) => entry.name === "Orders");
+  expect(from_excel.workbook.dataModel?.calculatedColumns).toEqual([
+    { id: "excel-column-1", table: orders_table?.id ?? "", name: "Double", formula: "=[Amount]*2" },
+  ]);
+  expect((await fromXlsxWorkbook(saved)).workbook.dataModel).toEqual(data_model);
+
+  // Exported from a store, the engine computes the values.
+  const store = SheetwriteStore.fromSnapshot(authored(data_model));
+  const from_store = unzipSync(await toXlsxWorkbook(store))["xl/model/item.data"];
+  if (!from_store) throw new Error("the store's export wrote no data model");
+  const dictionary = readBackupFile(
+    from_store,
+    (path) => path.endsWith("\\0.Orders.Double.dictionary"),
+    1 << 24,
+  );
+  expect(dictionary?.length).toBeGreaterThan(0);
+  store.dispose();
+
+  // Without its values, the export keeps the model in metadata.
+  await sheetwriteWorkbookBackend.toXlsxWorkbook(authored(data_model), { onWarning: on_warning });
+  expect(warnings.map((warning) => warning.message).join("\n")).toContain(
+    "calculated column Orders[Double] has no values",
   );
 });

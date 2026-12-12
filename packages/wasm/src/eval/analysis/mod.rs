@@ -163,6 +163,7 @@ mod discrete;
 mod distributions;
 mod engineering;
 mod finance;
+mod forecast_ets;
 mod groupby;
 mod hypothesis;
 pub(crate) use groupby::grouping;
@@ -486,6 +487,15 @@ const FAMILIES: &[Family] = &[
         evaluate: None,
         evaluate_ast: Some(ast_hook!(lambda_ast: lambda::evaluate, lambda::Invocation)),
         array: Some(array_hooks!(lambda_array: lambda::evaluate_matrix, lambda::Invocation)),
+    },
+    Family {
+        names: forecast_ets::NAMES,
+        module: Module::Forecast,
+        reference_cells: NO_REFERENCE_CELLS,
+        value_args: |id| forecast_ets::value_args(forecast_ets::Function::of(id)),
+        evaluate: Some(scalar_hook!(forecast_ets_scalar: forecast_ets::evaluate)),
+        evaluate_ast: None,
+        array: None,
     },
 ];
 

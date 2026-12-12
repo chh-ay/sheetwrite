@@ -445,6 +445,8 @@ export class StoreMutationPolicy {
       case "removeMeasure":
       case "setDateTable":
       case "removeDateTable":
+      case "setCalculatedColumn":
+      case "removeCalculatedColumn":
       case "setQuery":
       case "removeQuery":
       case "setPivot":

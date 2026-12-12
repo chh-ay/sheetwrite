@@ -123,6 +123,9 @@ const ITEM_ORDER_NUMBERS: usize = 2;
 const QUERY_CELL_PATH: u32 = 0;
 const QUERY_DETAIL_ROWS: u32 = 1;
 const QUERY_EXPAND_BUTTONS: u32 = 2;
+/// The values of a calculated column, by its position `at[0]` among the
+/// calculated columns; the sheet and the pivot index are not read.
+const QUERY_CALCULATED_COLUMN: u32 = 3;
 
 /// The wire value of a value field without a custom name, and of any other
 /// absent text.
@@ -793,15 +796,19 @@ impl CellStore {
     /// `QUERY_CELL_PATH` (what output cell `at` is; see `pivot_cell_path`),
     /// `QUERY_DETAIL_ROWS` (the source rows behind value cell `at`; see
     /// `pivot_detail_rows`) or `QUERY_EXPAND_BUTTONS` (the +/- buttons in
-    /// output rows `at[0]..at[1]`; see `pivot_expand_buttons`). One export
-    /// in the pivot family answers all three. No cells for another query,
-    /// for `at` without two numbers, or while the pivot has no layout.
+    /// output rows `at[0]..at[1]`; see `pivot_expand_buttons`), or
+    /// `QUERY_CALCULATED_COLUMN` (the values of calculated column `at[0]`,
+    /// which need the DAX family; see `calculated_column_output`).
+    /// One export in the pivot family answers all four. No cells for another
+    /// query, for `at` without two numbers, or while the pivot has no layout.
     #[wasm_bindgen(js_name = pivotQuery)]
     pub fn pivot_query(&self, sheet: usize, index: usize, query: u32, at: &[u32]) -> PivotOutput {
-        let (Some(&first), Some(&second), Some(_)) = (at.first(), at.get(1), self.pivots.as_ref())
-        else {
+        let (Some(&first), Some(&second)) = (at.first(), at.get(1)) else {
             return PivotOutput::default();
         };
+        if self.pivots.is_none() && query != QUERY_CALCULATED_COLUMN {
+            return PivotOutput::default();
+        }
         self.pivot_query_family(sheet, index, query, (first as usize, second as usize))
     }
 }
@@ -945,6 +952,9 @@ impl CellStore {
     ) -> PivotOutput {
         if query == QUERY_CELL_PATH {
             return self.pivot_cell_path(sheet, index, first, second);
+        }
+        if query == QUERY_CALCULATED_COLUMN {
+            return self.calculated_column_output(first);
         }
         let words = if query == QUERY_DETAIL_ROWS {
             self.pivot_detail_rows(sheet, index, first, second)
@@ -1093,7 +1103,8 @@ impl PivotOutput {
         }
     }
 
-    fn push(&mut self, value: &Value) {
+    /// Lists `value` as the next output cell.
+    pub(super) fn push(&mut self, value: &Value) {
         let (kind, number) = match value {
             Value::Blank => (0, 0.0),
             Value::Number(number) => (1, *number),
@@ -1513,6 +1524,23 @@ impl CellStore {
         }
     }
 
+    /// Adds every model table to `related`: a measure may read any of them,
+    /// so a pivot with a measure value recalculates on a change in any.
+    fn add_every_table(&self, related: &mut Box<[SourceRect]>) {
+        let mut rects = related.to_vec();
+        for rect in self
+            .bindings
+            .tables
+            .iter()
+            .map(|(_, table)| SourceRect::table(table))
+        {
+            if !rects.contains(&rect) {
+                rects.push(rect);
+            }
+        }
+        *related = rects.into_boxed_slice();
+    }
+
     /// Builds the cache when the definition or the source bounds changed,
     /// otherwise updates the pending rows and headers. Leaves the pending
     /// work for the caller to clear.
@@ -1546,31 +1574,22 @@ impl CellStore {
             .model
             .as_mut()
             .map(|model| std::mem::take(&mut model.dependencies));
-        // A measure may read any model table, so a change in any of them
-        // recalculates the pivot.
-        if let Some(related) = pivot.related.as_mut().filter(|_| {
-            pivot
-                .saved
-                .definition
-                .values
-                .iter()
-                .any(|value| value.measure.is_some())
-        }) {
-            let mut rects = related.to_vec();
-            for rect in self
-                .bindings
-                .tables
-                .iter()
-                .map(|(_, table)| SourceRect::table(table))
-            {
-                if !rects.contains(&rect) {
-                    rects.push(rect);
-                }
-            }
-            *related = rects.into_boxed_slice();
+        let reads_measures =
+            (pivot.saved.definition.values.iter()).any(|value| value.measure.is_some());
+        if let Some(related) = pivot.related.as_mut().filter(|_| reads_measures) {
+            self.add_every_table(related);
         }
 
-        let kept = pivot.cache.as_mut().filter(|_| pivot.source == Some(rect));
+        // A calculated column's values follow every table, not the rows that
+        // changed, so a pivot that groups by one builds anew.
+        let reads_calculated = source
+            .model
+            .as_ref()
+            .is_some_and(|model| model.reads_calculated);
+        let kept = pivot
+            .cache
+            .as_mut()
+            .filter(|_| !reads_calculated && pivot.source == Some(rect));
         let (pending, definition) = (&mut pivot.pending, &pivot.saved.definition);
         let base_rows = usize_from_u32(rect.rows);
         if !update_kept_cache(kept, pending, definition, &mut source, base_rows) {

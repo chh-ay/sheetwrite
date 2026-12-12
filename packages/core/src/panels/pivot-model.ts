@@ -3,7 +3,6 @@
 
 import { PIVOT_CALCULATED_FIELD_BASE, PIVOT_GROUP_FIELD_BASE } from "../pivot-calculations.js";
 import type { CellScalar } from "../types/cell.js";
-import type { Range } from "../types/coordinates.js";
 import type { TableColumnRef, TableRelationship } from "../types/data-model.js";
 import type {
   PivotAggregation,
@@ -235,20 +234,6 @@ export function removeFieldEverywhere(pivot: PivotDefinition, field: number): Pi
   });
 }
 
-/** Move one entry up (`-1`) or down (`1`) inside its area; the ends do not wrap. */
-export function shiftField(
-  pivot: PivotDefinition,
-  placement: PivotPlacement,
-  step: -1 | 1,
-  facts: FieldFacts,
-): PivotDefinition {
-  const fields = areaFields(pivot, placement.area);
-  const field = fields[placement.index];
-  const target = placement.index + step;
-  if (field === undefined || target < 0 || target >= fields.length) return pivot;
-  return placeField(pivot, field, placement.area, facts, placement, target);
-}
-
 /** `pivot` with value field `index` captioned `name`; undefined restores the default caption. */
 export function setValueName(
   pivot: PivotDefinition,
@@ -314,22 +299,6 @@ export function setFilterValues(
       position === index ? { ...filter, values } : filter,
     ),
   };
-}
-
-/**
- * The source of a new pivot: the table that holds the whole selection, else
- * the selection itself, whose first row names the fields.
- */
-export function pivotSourceFor(range: Range, tables: readonly WorkbookTable[]): PivotSource {
-  const table = tables.find(
-    (candidate) =>
-      candidate.range.sheet === range.sheet &&
-      candidate.range.start.row <= range.start.row &&
-      candidate.range.start.col <= range.start.col &&
-      candidate.range.end.row >= range.end.row &&
-      candidate.range.end.col >= range.end.col,
-  );
-  return table === undefined ? { range } : { table: table.id };
 }
 
 /** The base table of a table or model source; a range source has none. */

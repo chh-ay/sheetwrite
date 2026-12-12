@@ -11,11 +11,9 @@ import {
 import {
   defaultAggregation,
   pivotFieldCaption,
-  pivotSourceFor,
   placeField,
   removeField,
   setSortOrder,
-  shiftField,
   type FieldFacts,
   withMeasureValue,
   withModelField,
@@ -266,12 +264,11 @@ describe("pivot field moves", () => {
         { field: 2, aggregation: "SUM" },
       ],
     };
-    const next = shiftField(pivot, { area: "values", index: 0 }, 1, facts(undefined));
+    const next = placeField(pivot, 1, "values", facts(undefined), { area: "values", index: 0 }, 1);
     expect(next.values).toEqual([
       { field: 2, aggregation: "SUM" },
       { field: 1, aggregation: "MAX", name: "Top" },
     ]);
-    expect(shiftField(next, { area: "values", index: 1 }, 1, facts(undefined))).toBe(next);
   });
 
   it("starts a new filter with every value kept, and keeps a moved filter's list", () => {
@@ -304,7 +301,7 @@ describe("pivot field moves", () => {
     const measure = { area: "values", index: 1 } as const;
 
     expect(removeField(pivot, measure).values).toEqual([{ field: 1, aggregation: "SUM" }]);
-    expect(shiftField(pivot, measure, -1, facts(undefined)).values).toEqual([
+    expect(placeField(pivot, -1, "values", facts(undefined), measure, 0).values).toEqual([
       { measure: "per-unit" },
       { field: 1, aggregation: "SUM" },
     ]);
@@ -320,10 +317,6 @@ describe("pivot field moves", () => {
       headerRow: true,
       totalsRow: true,
     } satisfies WorkbookTable;
-    expect(pivotSourceFor(range("s1", 5, 2, 6, 2), [table])).toEqual({ table: "t1" });
-    expect(pivotSourceFor(range("s1", 0, 0, 6, 2), [table])).toEqual({
-      range: range("s1", 0, 0, 6, 2),
-    });
     expect(sourceDataRange({ table: "t1" }, [table])).toEqual(range("s1", 3, 1, 19, 4));
     expect(sourceDataRange({ range: range("s1", 0, 0, 4, 1) }, [])).toEqual(
       range("s1", 1, 0, 4, 1),

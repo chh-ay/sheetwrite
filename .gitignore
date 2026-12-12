@@ -62,6 +62,11 @@ playwright-report/
 bench/results/candidates/
 bench/results/render-fresh.json
 bench/results/render-fresh.md
+# Views and diagnostic captures that nothing reads; a capture rewrites them
+bench/results/render-baseline-raw.md
+bench/results/render-diagnostics.json
+bench/results/render-diagnostics.md
+bench/results/render-scale.md
 # Release-capture rehearsals; never published evidence
 bench/results/smoke/
 .formula-evidence/

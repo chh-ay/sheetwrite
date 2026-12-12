@@ -49,25 +49,12 @@ a:not([class]) > .sw-icon:last-child {
    (details summaries, link arrows). Each URL is the symbol's own path data;
    test/icons.test.ts keeps them in step with the sprite. */
 :root {
-  /* The mask a .sw-mask-icon draws; each use sets it to one of the masks below. */
-  --sw-icon-mask: none;
   --sw-icon-mask-chevron-right: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m9.5 6 6 6-6 6'/%3E%3C/svg%3E");
   --sw-icon-mask-chevron-down: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9.5 6 6 6-6'/%3E%3C/svg%3E");
   --sw-icon-mask-arrow-right: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M4.5 12h15M13.5 6l6 6-6 6'/%3E%3C/svg%3E");
   --sw-icon-mask-arrow-left: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M19.5 12h-15M10.5 6l-6 6 6 6'/%3E%3C/svg%3E");
   --sw-icon-mask-external: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M13.5 3.5h7v7M20.5 3.5l-9 9M18 14v4.5a2 2 0 0 1-2 2H5.5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2H10'/%3E%3C/svg%3E");
   --sw-icon-mask-copy: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M14.5 6V5.5a2 2 0 0 0-2-2h-7a2 2 0 0 0-2 2v7a2 2 0 0 0 2 2H6'/%3E%3Crect x='9.5' y='9.5' width='11' height='11' rx='2'/%3E%3Crect x='18' y='18' width='3.5' height='3.5' rx='.5' fill='black' stroke='none'/%3E%3C/svg%3E");
-}
-
-/* A mask icon in the current text colour: set --sw-icon-mask to one of the
-   --sw-icon-mask-* tokens. */
-.sw-mask-icon {
-  display: inline-block;
-  flex: none;
-  width: var(--sw-icon-sm);
-  height: var(--sw-icon-sm);
-  background: currentColor;
-  mask: var(--sw-icon-mask) center / contain no-repeat;
 }
 
 /* ── Body text: the body face's word space ────────────────────────────── */
@@ -129,7 +116,6 @@ body {
   .sw-search-dialog form > button,
   .sw-showcase__try-form input,
   .sw-symbol-filter__field,
-  .sw-route-fallback__actions button,
   .sw-skip-link
 ) {
   display: inline-flex;
@@ -662,11 +648,6 @@ samp,
     var(--sw-font-mono);
 }
 
-.sw-header__search {
-  min-width: 0;
-  max-width: var(--sw-header-search-max);
-}
-
 .sw-header__actions {
   display: flex;
   gap: var(--sw-space-1);
@@ -727,10 +708,6 @@ samp,
     display: flex;
     justify-content: flex-start;
     min-height: var(--sw-target-coarse);
-  }
-
-  .sw-header__search {
-    justify-self: end;
   }
 }
 

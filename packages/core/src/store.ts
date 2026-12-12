@@ -86,6 +86,7 @@ import type { CellScalar, Column, ColumnFilter } from "./types/cell.js";
 import type { CellAddress, Range, SheetId } from "./types/coordinates.js";
 import type { Dashboard, DashboardItem } from "./types/dashboard.js";
 import type {
+  CalculatedColumn,
   Measure,
   MeasureStatus,
   RelationshipStatus,
@@ -511,6 +512,29 @@ export class SheetwriteStore implements Store {
   /** Remove the date table mark of the table with ID `table`. */
   removeDateTable(table: string): ApplyTransactionResult {
     return this.applyTransaction({ patches: [{ op: "removeDateTable", table }] }, "api");
+  }
+
+  /** Detached copies of the data model's calculated columns. */
+  getCalculatedColumns(): CalculatedColumn[] {
+    return (this.engine.getWorkbook().dataModel?.calculatedColumns ?? []).map(cloneMeasure);
+  }
+
+  /**
+   * Save or replace a calculated column of the data model: a DAX formula
+   * computed for each row of its table, read as `Table[Name]`. Its name must
+   * be new among its table's columns and the measures; otherwise the result
+   * is a no-op. Renaming one renames it in the formulas that name it.
+   */
+  setCalculatedColumn(column: CalculatedColumn): ApplyTransactionResult {
+    return this.applyTransaction(
+      { patches: [{ op: "setCalculatedColumn", column: cloneMeasure(column) }] },
+      "api",
+    );
+  }
+
+  /** Remove the calculated column with `id`. */
+  removeCalculatedColumn(id: string): ApplyTransactionResult {
+    return this.applyTransaction({ patches: [{ op: "removeCalculatedColumn", id }] }, "api");
   }
 
   /**

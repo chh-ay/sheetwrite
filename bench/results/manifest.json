@@ -1,0 +1,41 @@
+{
+  "billion-cell-results.json": "bench/test/billion-cell-gate.test.ts",
+  "capture-runs/": "bench/src/release-comparison.ts",
+  "chart-tracking-results.json": "scripts/docs-performance.ts",
+  "core-paths-results.json": "scripts/docs-performance.ts",
+  "data-results.json": "scripts/docs-performance.ts",
+  "data-results.md": "bench/README.md",
+  "engine-comparison/linux/": "scripts/docs-performance.ts",
+  "formula-rebaseline-gate.json": {
+    "reader": "bench/src/formula-artifact.ts",
+    "names": "pairedGateReport"
+  },
+  "formula-regression-raw.json": "bench/test/matched-formula-evidence.test.ts",
+  "formula-regression-results.json": "bench/test/matched-formula-evidence.test.ts",
+  "formula-results.json": "scripts/docs-performance.ts",
+  "interaction-results.json": "docs/src/showcases/scenarios/scale.ts",
+  "machines/mac/": "scripts/perf-figures.ts",
+  "manifest.json": "bench/test/results-manifest.test.ts",
+  "paged-results.json": "docs/src/showcases/scenarios/scale.ts",
+  "pivot-results.json": "scripts/docs-performance.ts",
+  "reader-baseline-0.5.x.json": "bench/src/reader-gate.ts",
+  "reader-noise-floor.json": "bench/src/reader-gate.ts",
+  "release-capture-metadata.json": "bench/src/release-comparison.ts",
+  "release-comparison.json": "scripts/docs-performance.ts",
+  "releases/0.6.1/": {
+    "reader": "bench/src/release-comparison.ts",
+    "names": "baseline-results-dir"
+  },
+  "releases/0.7.0/": {
+    "reader": "bench/src/release-comparison.ts",
+    "names": "relocatedArtifacts"
+  },
+  "render-baseline-raw.json": "bench/src/suites.ts",
+  "render-baseline.json": "bench/src/check.ts",
+  "render-results.json": "bench/package.json",
+  "render-results.md": "bench/README.md",
+  "render-scale.json": "scripts/docs-performance.ts",
+  "resource-results.json": "bench/test/resource-protocol.test.ts",
+  "version-comparison/": "docs/src/lib/version-bars.ts",
+  "xlsx-results.json": "scripts/docs-performance.ts"
+}

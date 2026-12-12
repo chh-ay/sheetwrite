@@ -186,10 +186,11 @@ struct CurrentCell {
 const NO_CELL: (u32, u32) = (u32::MAX, u32::MAX);
 
 /// The cell filter of a model pivot: its levels, and the current cell's
-/// items at them.
-struct PivotCells<'p, 'm> {
+/// items at them. Without a cache it is the filter of no cell, which a
+/// calculated column's rows are evaluated in: no level filters a table.
+pub(crate) struct PivotCells<'p, 'm> {
     model: &'p Model<'m>,
-    cache: &'p PivotCache,
+    cache: Option<&'p PivotCache>,
     base: TableIndex,
     levels: Vec<Level>,
     current: RefCell<CurrentCell>,
@@ -236,7 +237,7 @@ impl<'p, 'm> PivotCells<'p, 'm> {
         }
         Ok(Self {
             model,
-            cache,
+            cache: Some(cache),
             base,
             levels,
             current: RefCell::new(CurrentCell {
@@ -246,6 +247,33 @@ impl<'p, 'm> PivotCells<'p, 'm> {
             }),
             indexes: RefCell::new(FxHashMap::default()),
             ancestors: RefCell::new(Vec::new()),
+        })
+    }
+
+    /// The filter of no cell, over `model` with `base` as its base table:
+    /// a calculated column of `base` is evaluated in it, so no level
+    /// filters a table.
+    pub(crate) fn no_cell(model: &'p Model<'m>, base: TableIndex) -> Self {
+        Self {
+            model,
+            cache: None,
+            base,
+            levels: Vec::new(),
+            current: RefCell::new(CurrentCell {
+                groups: NO_CELL,
+                rows: Rc::from([]),
+                constraining: 0,
+            }),
+            indexes: RefCell::new(FxHashMap::default()),
+            ancestors: RefCell::new(Vec::new()),
+        }
+    }
+
+    /// The label of `group`'s item at `depth` on the row axis (`on_rows`) or
+    /// the column axis; BLANK without a cache, which has no levels.
+    fn label(&self, on_rows: bool, group: u32, depth: usize) -> Value {
+        self.cache.map_or(Value::Blank, |cache| {
+            cache.path_label(on_rows, group, depth)
         })
     }
 
@@ -290,10 +318,16 @@ impl<'p, 'm> PivotCells<'p, 'm> {
     }
 
     fn depths_of(&self, groups: (u32, u32)) -> CellDepths {
-        CellDepths {
-            rows: self.cache.group_depth(true, groups.0),
-            columns: self.cache.group_depth(false, groups.1),
-        }
+        self.cache.map_or(
+            CellDepths {
+                rows: 0,
+                columns: 0,
+            },
+            |cache| CellDepths {
+                rows: cache.group_depth(true, groups.0),
+                columns: cache.group_depth(false, groups.1),
+            },
+        )
     }
 
     /// The axis depths kept when `kept` holds every report filter and, on
@@ -305,7 +339,7 @@ impl<'p, 'm> PivotCells<'p, 'm> {
         if !filters_kept {
             return None;
         }
-        let definition = self.cache.definition();
+        let definition = self.cache?.definition();
         Some(AxisDepths {
             rows: self.kept_axis_depth(kept, true, definition.rows.len())?,
             columns: self.kept_axis_depth(kept, false, definition.columns.len())?,
@@ -336,6 +370,9 @@ impl<'p, 'm> PivotCells<'p, 'm> {
 
     /// The base rows of the cell's ancestor pair at kept depths `keep`.
     fn ancestor_rows(&self, keep: AxisDepths) -> Rc<[u32]> {
+        let Some(cache) = self.cache else {
+            return Rc::from([]);
+        };
         let groups = self.current.borrow().groups;
         let depth = self.depths();
         let depths = (
@@ -347,11 +384,11 @@ impl<'p, 'm> PivotCells<'p, 'm> {
             .iter()
             .position(|grouped| grouped.depths() == depths)
             .unwrap_or_else(|| {
-                ancestors.push(self.cache.ancestor_rows(depths));
+                ancestors.push(cache.ancestor_rows(depths));
                 ancestors.len() - 1
             });
         let count = self.model.table(self.base).rows;
-        ancestors[entry].run(self.cache, groups).map_or_else(
+        ancestors[entry].run(cache, groups).map_or_else(
             || Rc::from([]),
             |run| base_rows(ancestors[entry].rows(run), count).into(),
         )
@@ -401,7 +438,9 @@ impl<'p, 'm> PivotCells<'p, 'm> {
         keys: &mut Vec<KeyPart>,
         folded: &mut String,
     ) -> bool {
-        let definition = self.cache.definition();
+        let Some(definition) = self.cache.map(PivotCache::definition) else {
+            return false;
+        };
         routes.iter().all(|LevelRoute { level, route }| {
             let value = match self.model.follow(route, row) {
                 Ok(Some(target)) => self.model.value(level.column, target),
@@ -425,7 +464,7 @@ impl<'p, 'm> PivotCells<'p, 'm> {
             .map(|&index| match related.axis[index].place {
                 LevelPlace::Axis { on_rows, level } => {
                     let group = if on_rows { groups.0 } else { groups.1 };
-                    key_part(&self.cache.path_label(on_rows, group, level)).ok()
+                    key_part(&self.label(on_rows, group, level)).ok()
                 }
                 LevelPlace::Filter { .. } => None,
             })
@@ -517,18 +556,18 @@ impl CellFilter for PivotCells<'_, '_> {
                     on_rows: true,
                     level: depth,
                 } if depth < depths.rows => {
-                    key_part(&self.cache.path_label(true, groups.0, depth)).ok() == blank
+                    key_part(&self.label(true, groups.0, depth)).ok() == blank
                 }
                 LevelPlace::Axis {
                     on_rows: false,
                     level: depth,
                 } if depth < depths.columns => {
-                    key_part(&self.cache.path_label(false, groups.1, depth)).ok() == blank
+                    key_part(&self.label(false, groups.1, depth)).ok() == blank
                 }
                 LevelPlace::Axis { .. } => true,
-                LevelPlace::Filter { index } => {
-                    self.cache.definition().filters[index].keeps(&Value::Blank, &mut folded)
-                }
+                LevelPlace::Filter { index } => self.cache.is_some_and(|cache| {
+                    cache.definition().filters[index].keeps(&Value::Blank, &mut folded)
+                }),
             }
         })
     }
@@ -545,14 +584,12 @@ impl CellFilter for PivotCells<'_, '_> {
                 LevelPlace::Axis {
                     on_rows: true,
                     level: depth,
-                } if depth < depths.rows => {
-                    Some(ValueKey::of(&self.cache.path_label(true, groups.0, depth)))
-                }
+                } if depth < depths.rows => Some(ValueKey::of(&self.label(true, groups.0, depth))),
                 LevelPlace::Axis {
                     on_rows: false,
                     level: depth,
                 } if depth < depths.columns => {
-                    Some(ValueKey::of(&self.cache.path_label(false, groups.1, depth)))
+                    Some(ValueKey::of(&self.label(false, groups.1, depth)))
                 }
                 LevelPlace::Axis { .. } => Some(None),
                 LevelPlace::Filter { .. } => None,
@@ -687,7 +724,7 @@ impl CellStore {
     }
 
     /// Every measure as the DAX binder reads it, in [`CellStore::measures`] order.
-    fn measure_sources(&self) -> Vec<MeasureSource> {
+    pub(crate) fn measure_sources(&self) -> Vec<MeasureSource> {
         self.measures()
             .map(|measure| MeasureSource {
                 name: measure.to.column.as_str().into(),

@@ -1,6 +1,5 @@
 /* Evidence page callouts. */
 .evidence-available,
-.evidence-unavailable,
 .evidence-mixed {
   margin: 0 0 var(--sw-space-5);
   border: 1px solid color-mix(in srgb, var(--sw-accent) 30%, var(--sw-border));
@@ -8,12 +7,6 @@
   padding: var(--sw-space-3) var(--sw-space-4);
   background: color-mix(in srgb, var(--sw-accent) 7%, var(--sw-surface-1));
   font-size: var(--sw-text-small);
-}
-
-.evidence-unavailable {
-  border-color: var(--sw-border);
-  background: var(--sw-surface-1);
-  color: var(--sw-fg-muted);
 }
 
 /* Capture vintages differ: a caution tone, not the "validated" accent. */

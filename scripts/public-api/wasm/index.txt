@@ -194,7 +194,8 @@ type EngineFamily
     | "xlsx"
     | "memory"
     | "functions"
-    | "dax";
+    | "dax"
+    | "forecast";
 
 type EngineInstance
   export type EngineInstance = Omit<typeof WasmExports, "default"> & {

@@ -1,4 +1,5 @@
 import type {
+  CellScalar,
   CellStyle,
   ChartView,
   DashboardExport,
@@ -449,6 +450,8 @@ export interface EngineContent {
   readonly spills?: ReadonlyMap<SheetId, readonly SpillOutput[]>;
   /** The current value of each worksheet formula, by sheet; Excel caches them in `<v>`. */
   readonly formulaValues?: ReadonlyMap<SheetId, readonly FormulaValue[]>;
+  /** The values of each calculated column of the data model, by ID, one per data row of its table. */
+  readonly calculatedColumns?: ReadonlyMap<string, readonly CellScalar[]>;
 }
 
 /**
