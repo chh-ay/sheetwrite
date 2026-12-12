@@ -46,6 +46,7 @@ import { Route as TestModelAxisRouteImport } from './routes/test.model-axis'
 import { Route as TestPrefetchRouteImport } from './routes/test.prefetch'
 import { Route as TestTimeIntelligenceRouteImport } from './routes/test.time-intelligence'
 import { Route as TestXlsxRouteImport } from './routes/test.xlsx'
+import { Route as TestXlsxLossRouteImport } from './routes/test.xlsx-loss'
 import { Route as TestFrameworkLifecycleFrameworkRouteImport } from './routes/test.framework-lifecycle.$framework'
 
 const IndexRoute = IndexRouteImport.update({
@@ -234,6 +235,11 @@ const TestXlsxRoute = TestXlsxRouteImport.update({
   path: '/test/xlsx',
   getParentRoute: () => rootRouteImport,
 } as any)
+const TestXlsxLossRoute = TestXlsxLossRouteImport.update({
+  id: '/test/xlsx-loss',
+  path: '/test/xlsx-loss',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const TestFrameworkLifecycleFrameworkRoute =
   TestFrameworkLifecycleFrameworkRouteImport.update({
     id: '/test/framework-lifecycle/$framework',
@@ -277,6 +283,7 @@ export interface FileRoutesByFullPath {
   '/test/prefetch': typeof TestPrefetchRoute
   '/test/time-intelligence': typeof TestTimeIntelligenceRoute
   '/test/xlsx': typeof TestXlsxRoute
+  '/test/xlsx-loss': typeof TestXlsxLossRoute
   '/docs/': typeof DocsIndexRoute
   '/showcases/': typeof ShowcasesIndexRoute
   '/test/framework-lifecycle/$framework': typeof TestFrameworkLifecycleFrameworkRoute
@@ -317,6 +324,7 @@ export interface FileRoutesByTo {
   '/test/prefetch': typeof TestPrefetchRoute
   '/test/time-intelligence': typeof TestTimeIntelligenceRoute
   '/test/xlsx': typeof TestXlsxRoute
+  '/test/xlsx-loss': typeof TestXlsxLossRoute
   '/docs': typeof DocsIndexRoute
   '/showcases': typeof ShowcasesIndexRoute
   '/test/framework-lifecycle/$framework': typeof TestFrameworkLifecycleFrameworkRoute
@@ -358,6 +366,7 @@ export interface FileRoutesById {
   '/test/prefetch': typeof TestPrefetchRoute
   '/test/time-intelligence': typeof TestTimeIntelligenceRoute
   '/test/xlsx': typeof TestXlsxRoute
+  '/test/xlsx-loss': typeof TestXlsxLossRoute
   '/docs/': typeof DocsIndexRoute
   '/showcases/': typeof ShowcasesIndexRoute
   '/test/framework-lifecycle/$framework': typeof TestFrameworkLifecycleFrameworkRoute
@@ -400,6 +409,7 @@ export interface FileRouteTypes {
     | '/test/prefetch'
     | '/test/time-intelligence'
     | '/test/xlsx'
+    | '/test/xlsx-loss'
     | '/docs/'
     | '/showcases/'
     | '/test/framework-lifecycle/$framework'
@@ -440,6 +450,7 @@ export interface FileRouteTypes {
     | '/test/prefetch'
     | '/test/time-intelligence'
     | '/test/xlsx'
+    | '/test/xlsx-loss'
     | '/docs'
     | '/showcases'
     | '/test/framework-lifecycle/$framework'
@@ -480,6 +491,7 @@ export interface FileRouteTypes {
     | '/test/prefetch'
     | '/test/time-intelligence'
     | '/test/xlsx'
+    | '/test/xlsx-loss'
     | '/docs/'
     | '/showcases/'
     | '/test/framework-lifecycle/$framework'
@@ -521,6 +533,7 @@ export interface RootRouteChildren {
   TestPrefetchRoute: typeof TestPrefetchRoute
   TestTimeIntelligenceRoute: typeof TestTimeIntelligenceRoute
   TestXlsxRoute: typeof TestXlsxRoute
+  TestXlsxLossRoute: typeof TestXlsxLossRoute
   DocsIndexRoute: typeof DocsIndexRoute
   ShowcasesIndexRoute: typeof ShowcasesIndexRoute
   TestFrameworkLifecycleFrameworkRoute: typeof TestFrameworkLifecycleFrameworkRoute
@@ -787,6 +800,13 @@ declare module '@tanstack/solid-router' {
       preLoaderRoute: typeof TestXlsxRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/test/xlsx-loss': {
+      id: '/test/xlsx-loss'
+      path: '/test/xlsx-loss'
+      fullPath: '/test/xlsx-loss'
+      preLoaderRoute: typeof TestXlsxLossRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/test/framework-lifecycle/$framework': {
       id: '/test/framework-lifecycle/$framework'
       path: '/test/framework-lifecycle/$framework'
@@ -833,6 +853,7 @@ const rootRouteChildren: RootRouteChildren = {
   TestPrefetchRoute: TestPrefetchRoute,
   TestTimeIntelligenceRoute: TestTimeIntelligenceRoute,
   TestXlsxRoute: TestXlsxRoute,
+  TestXlsxLossRoute: TestXlsxLossRoute,
   DocsIndexRoute: DocsIndexRoute,
   ShowcasesIndexRoute: ShowcasesIndexRoute,
   TestFrameworkLifecycleFrameworkRoute: TestFrameworkLifecycleFrameworkRoute,

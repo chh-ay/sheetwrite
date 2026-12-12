@@ -1,4 +1,5 @@
 import type {
+  DataModel,
   SheetSnapshot,
   SnapshotCell,
   WorkbookFont,
@@ -8,13 +9,20 @@ import type {
 import { cellA1, mapPredicateFormulas, withXlsxFormulaEngine } from "@sheetwrite/core/codec";
 
 import { readCharts } from "./chart-read.js";
-import { type ExcelModelPart, hasExcelDataModel, readExcelDataModel } from "./data-model.js";
+import {
+  type ExcelModelPart,
+  type ExcelModelTables,
+  hasExcelDataModel,
+  keptExcelModel,
+  readExcelDataModel,
+  readExcelModelTables,
+} from "./data-model.js";
 import { FALLBACK_DEFAULT_FONT } from "./format.js";
 import { convertFormulaSources, ruleFormulaSpelling, workbookFormulaSources } from "./formula.js";
 import { OpcPackage, relationshipTypeMatches } from "./opc.js";
 import { readPivotSlicers } from "./pivot-slicers.js";
 import { readPivots } from "./pivot.js";
-import { capturePreserved } from "./preservation.js";
+import { capturePreserved, keepExcelModel } from "./preservation.js";
 import { buildWorkbookSheets } from "./reader-assembly.js";
 import {
   loadWorkbookPackage,
@@ -38,7 +46,15 @@ import {
   type XlsxCodecContext,
 } from "./resources.js";
 import { expandSharedFormulas, type SharedFormulaGroup } from "./shared-formula.js";
-import { xmlAttribute, xmlChild, xmlDescendants } from "./xml.js";
+import {
+  decodeXstring,
+  parseXml,
+  type XmlElement,
+  xmlAttribute,
+  xmlChild,
+  xmlChildren,
+  xmlDescendants,
+} from "./xml.js";
 
 /** Excel links customXml items from the workbook part; other writers may link them from the root. */
 function has_custom_xml(package_file: OpcPackage): boolean {
@@ -240,12 +256,16 @@ async function import_workbook_formulas(
   else delete snapshot.workbook.namedRanges;
 }
 
+/**
+ * The workbook's data model, merged from Sheetwrite's metadata and Excel's
+ * model, and the tables of Excel's model when the file has one.
+ */
 async function workbook_data_model(
   loaded: LoadedWorkbookPackage,
   metadata: WorkbookSnapshot | null,
   sheets: readonly SheetSnapshot[],
   context: XlsxCodecContext,
-) {
+): Promise<{ model: DataModel | undefined; tables?: ExcelModelTables }> {
   const {
     packageFile: package_file,
     workbookRoot: workbook_root,
@@ -254,7 +274,7 @@ async function workbook_data_model(
   // Sheetwrite's own metadata holds the model by stable IDs; Excel's data
   // model holds the relationships and measures Excel added or kept, merged in by name.
   const saved = metadata?.workbook.dataModel;
-  if (!hasExcelDataModel(workbook_root)) return saved;
+  if (!hasExcelDataModel(workbook_root)) return { model: saved };
   const connections_part = workbook_relationships.find(
     (relationship) =>
       relationshipTypeMatches(relationship.type, "connections") && !relationship.external,
@@ -266,7 +286,66 @@ async function workbook_data_model(
   const connections = readable ? package_file.readXml(connections_part) : undefined;
   if (readable) package_file.release([connections_part]);
   const excel_part = await model_part(loaded, context);
-  return readExcelDataModel(workbook_root, connections, sheets, saved, context, excel_part);
+  const filled = connections ? await model_filled_tables(loaded, connections, context) : undefined;
+  const tables = readExcelModelTables(workbook_root, connections, sheets, filled);
+  const model = readExcelDataModel(workbook_root, tables, saved, context, excel_part);
+  return tables ? { model, tables } : { model };
+}
+
+/**
+ * The worksheet table each model table fills, by model table name, as Excel
+ * writes a query loaded to a table and to the data model: a connection to the
+ * model table (`model="1"`, command type 3, the command its name) is the
+ * connection of the worksheet table's queryTable part.
+ */
+async function model_filled_tables(
+  loaded: LoadedWorkbookPackage,
+  connections: XmlElement,
+  context: XlsxCodecContext,
+): Promise<Map<string, string> | undefined> {
+  const model_tables = new Map<string, string>();
+  for (const connection of xmlChildren(connections, "connection")) {
+    const database = xmlChild(connection, "dbPr");
+    const id = xmlAttribute(connection, "id");
+    const command = database && xmlAttribute(database, "command");
+    const fills_table =
+      database !== undefined &&
+      xmlAttribute(database, "commandType") === "3" &&
+      [...xmlDescendants(connection, "connection")].some(
+        (extension) => xmlAttribute(extension, "model") === "1",
+      );
+    if (fills_table && id !== undefined && command !== undefined) {
+      model_tables.set(id, decodeXstring(command));
+    }
+  }
+  if (model_tables.size === 0) return undefined;
+  const { packageFile: package_file, workbookRelationships: workbook_relationships } = loaded;
+  const filled = new Map<string, string>();
+  for (const sheet of workbook_relationships) {
+    if (sheet.external || !relationshipTypeMatches(sheet.type, "worksheet")) continue;
+    for (const table of package_file.relationships(sheet.target)) {
+      if (table.external || !relationshipTypeMatches(table.type, "table")) continue;
+      for (const query of package_file.relationships(table.target)) {
+        if (query.external || !relationshipTypeMatches(query.type, "queryTable")) continue;
+        if (package_file.contentType(query.target) === undefined) continue;
+        const query_root = parseXml(
+          await package_file.readBytes(query.target),
+          query.target,
+          context,
+        );
+        const model_table = model_tables.get(xmlAttribute(query_root, "connectionId") ?? "");
+        if (model_table === undefined) continue;
+        const table_root = parseXml(
+          await package_file.readBytes(table.target),
+          table.target,
+          context,
+        );
+        const name = xmlAttribute(table_root, "displayName") ?? xmlAttribute(table_root, "name");
+        if (name !== undefined) filled.set(model_table, decodeXstring(name));
+      }
+    }
+  }
+  return filled;
 }
 
 /**
@@ -420,7 +499,12 @@ export async function readWorkbook(
 
   const calculation = workbookCalculation(workbook_root);
   const default_font = workbook_default_font(loaded.styles.defaultFont, metadata);
-  const data_model = await workbook_data_model(loaded, metadata, sheets, context);
+  const { model: data_model, tables: model_tables } = await workbook_data_model(
+    loaded,
+    metadata,
+    sheets,
+    context,
+  );
   const snapshot: WorkbookSnapshot = {
     schemaVersion: 1,
     ...(metadata?.documentId ? { documentId: metadata.documentId } : {}),
@@ -454,6 +538,21 @@ export async function readWorkbook(
   restoreSidecarFields(snapshot, resolved_metadata);
 
   await load_workbook_objects(loaded, snapshot, source_references, metadata, context, readOptions);
+  // A model with tables that queries or other sources load is kept as Excel wrote it, unless
+  // Sheetwrite's model pivots need the model Sheetwrite writes.
+  if (
+    model_tables?.loaded.length &&
+    readOptions.preserveOpaqueParts !== false &&
+    !snapshot.sheets.some((sheet) => sheet.pivots?.some((pivot) => "model" in pivot.source))
+  ) {
+    await keepExcelModel(
+      loaded.packageFile,
+      snapshot,
+      keptExcelModel(workbook_root, model_tables),
+      model_tables.worksheet.values(),
+      context,
+    );
+  }
 
   const checked = validateReadSnapshot(snapshot, context);
   if (!checked.ok) {

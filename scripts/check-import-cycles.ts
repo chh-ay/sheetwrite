@@ -3,13 +3,13 @@ import { dirname, extname, join, normalize, relative, resolve, sep } from "node:
 
 export interface ImportGraphIssue {
   readonly kind:
-    | "cycle"
-    | "generic-module"
-    | "leaf-facade"
-    | "store-edge"
-    | "type-barrel"
-    | "type-edge"
-    | "type-owner";
+  | "cycle"
+  | "generic-module"
+  | "leaf-facade"
+  | "store-edge"
+  | "type-barrel"
+  | "type-edge"
+  | "type-owner";
   readonly message: string;
 }
 
@@ -359,9 +359,13 @@ export const PUBLIC_TYPE_DOMAINS: Readonly<Record<string, PublicTypeDomain>> = {
       "WorkbookFont",
       "WorkbookSnapshot",
       "WorkbookThemeColors",
+      "XlsxSourceDataModel",
+      "XlsxSourceDefinedName",
       "XlsxSourceDependency",
       "XlsxSourceGraph",
       "XlsxSourceLinks",
+      "XlsxSourceModelRelationship",
+      "XlsxSourceModelTable",
       "XlsxSourcePart",
       "XlsxSourceSnapshot",
       "XlsxUnsupportedQuery",
@@ -478,6 +482,7 @@ export const PUBLIC_TYPE_DOMAINS: Readonly<Record<string, PublicTypeDomain>> = {
       "slicer",
       "store",
       "transaction",
+      "xlsx",
     ],
     exports: [
       "BorderPreset",

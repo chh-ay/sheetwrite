@@ -287,7 +287,11 @@ export function VanillaWorkbench(props: VanillaWorkbenchProps) {
       async () => {
         const engine = await import("./boot.js");
         const bytes = await engine.exportWorkbookXlsx(current.grid, "sheetwrite-workbench.xlsx");
-        set_activity(`Exported workbook — ${kilobytes.format(bytes / 1024)} KB of XLSX`);
+        set_activity(
+          bytes === undefined
+            ? "Export cancelled"
+            : `Exported workbook — ${kilobytes.format(bytes / 1024)} KB of XLSX`,
+        );
       },
       (error) =>
         `Export failed: ${String(error instanceof Error ? error.message : error)} Try again.`,

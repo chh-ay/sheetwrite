@@ -19,6 +19,7 @@ import type {
   Selection,
   SheetId,
   WorkbookSnapshot,
+  XlsxWorkbookWarning,
 } from "@sheetwrite/core";
 import {
   createGrid,
@@ -453,10 +454,19 @@ export function totalRevenue(grid: Grid): number {
   return grid.aggregate(ENGINE_AMOUNT_COLUMN, "sum");
 }
 
-/** Neutral workbook export: snapshot → XLSX bytes → browser download. */
-export async function exportWorkbookXlsx(grid: Grid, filename: string): Promise<number> {
+/**
+ * Neutral workbook export: snapshot → XLSX bytes → browser download, after
+ * the user confirms a save that loses what the opened file held. The byte
+ * count, or undefined when the user cancels.
+ */
+export async function exportWorkbookXlsx(
+  grid: Grid,
+  filename: string,
+): Promise<number | undefined> {
   await installXlsx();
-  const bytes = await toXlsxWorkbook(grid);
+  const warnings: XlsxWorkbookWarning[] = [];
+  const bytes = await toXlsxWorkbook(grid, { onWarning: (warning) => warnings.push(warning) });
+  if (!(await grid.confirmXlsxExport(warnings))) return undefined;
   downloadBytes(bytes, filename, XLSX_MIME);
   return bytes.byteLength;
 }

@@ -17,14 +17,16 @@ export interface XlsxDownload {
 
 /**
  * Exports the live workbook, with the reader's edits, through the public XLSX
- * API and downloads it as `filename`. With `powerQuery`, saved queries are
- * written as Power Query parts; without it, only their tables' values.
+ * API and downloads it as `filename`, once the reader confirms a save that
+ * loses what the opened file held; undefined when the reader cancels. With
+ * `powerQuery`, saved queries are written as Power Query parts; without it,
+ * only their tables' values.
  */
 export async function downloadWorkbookXlsx(
-  grid: Pick<Grid, "exportSnapshot">,
+  grid: Pick<Grid, "exportSnapshot" | "confirmXlsxExport">,
   filename: string,
   powerQuery: boolean,
-): Promise<XlsxDownload> {
+): Promise<XlsxDownload | undefined> {
   const [, codec] = await Promise.all([
     installXlsx(),
     powerQuery
@@ -39,6 +41,7 @@ export async function downloadWorkbookXlsx(
     ...(codec === undefined ? {} : { powerQuery: codec }),
   });
 
+  if (!(await grid.confirmXlsxExport(warnings))) return undefined;
   downloadBytes(bytes, filename, XLSX_MIME);
   return { byteLength: bytes.byteLength, warnings };
 }

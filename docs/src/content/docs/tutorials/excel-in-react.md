@@ -45,7 +45,7 @@ import { SheetwriteGrid } from "@sheetwrite/react";
 import "@sheetwrite/react/styles.css";
 import {
   fromXlsxTable, toXlsxWorkbook, downloadBytes, isSheetwriteError,
-  type ColumnarData, type Workbook, type Grid, type XlsxWorkbookOptions,
+  type ColumnarData, type Workbook, type Grid, type XlsxWorkbookOptions, type XlsxWorkbookWarning,
   initSheetwrite,
 } from "@sheetwrite/core";
 import { xlsxAddon } from "@sheetwrite/xlsx";
@@ -104,7 +104,13 @@ export default function ExcelTable() {
     setBusy(true); setError("");
     try {
       await initSheetwrite({ addons: [xlsxAddon()] });
-      const bytes = await toXlsxWorkbook(current, options());
+      const warnings: XlsxWorkbookWarning[] = [];
+      const base = options();
+      const bytes = await toXlsxWorkbook(current, {
+        ...base, onWarning: (warning) => { warnings.push(warning); base.onWarning?.(warning); },
+      });
+      // A save that loses what the opened file held asks first, as Excel does
+      if (!(await current.confirmXlsxExport(warnings))) return;
       if (!controller.current?.signal.aborted) downloadBytes(bytes, "sales.xlsx", mime);
     } catch (error) {
       if (!controller.current?.signal.aborted) setError(message(error));
