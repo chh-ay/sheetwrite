@@ -392,7 +392,7 @@ export function createSpreadsheetShell(
     }),
   );
 
-  return {
+  const shell: Omit<SpreadsheetShell, typeof Symbol.dispose> = {
     grid,
     element: root,
 
@@ -420,6 +420,8 @@ export function createSpreadsheetShell(
     },
 
     destroy: () => lifetime.close(),
-    [Symbol.dispose]: () => lifetime.close(),
   };
+  // Not enumerable, like a class method: where an engine predates `Symbol.dispose`,
+  // the key is the string "undefined", and it stays out of `Object.keys(shell)`.
+  return Object.defineProperty(shell, Symbol.dispose, { value: shell.destroy }) as SpreadsheetShell;
 }
