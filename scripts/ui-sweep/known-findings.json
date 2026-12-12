@@ -570,6 +570,18 @@
     "why": "Found on develop when the gate began; not triaged yet."
   },
   {
+    "where": "/showcases/performance/",
+    "check": "touch-target<44",
+    "element": "button.sheetwrite-button \"Zoom in\"",
+    "why": "Core's button is as tall as a touch target but not as wide; the core touch-target fix gives it the target's width."
+  },
+  {
+    "where": "/showcases/performance/",
+    "check": "touch-target<44",
+    "element": "button.sheetwrite-button \"Zoom out\"",
+    "why": "Core's button is as tall as a touch target but not as wide; the core touch-target fix gives it the target's width."
+  },
+  {
     "where": "lists/custom-lists",
     "check": "truncated-label",
     "element": "div.sheetwrite-row[role=option] \"Jan, Feb, Mar, Apr, May, Jun, Jul, Aug, \"",
