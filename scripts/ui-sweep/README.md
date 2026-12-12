@@ -39,10 +39,9 @@ the failure is `<state>.failed-…png`. Add a flow by adding a function to
 `FLOWS` in `states.mjs`: each step is `[name, action, wait for the state]`.
 
 Steps the flows do not reach yet, so capture them by hand (`probe.mjs`) or
-fix the flow: at 390, the table's phone filter sheet, the slicer press, the
-PivotTable Styles gallery and WebKit's Format Axis; at 768, the slicer press
-(WebKit) and the Timeline tab (Chromium). `report.mjs` lists every step that
-failed or did not reach its state, so a new gap shows there first.
+fix the flow: at 390, the table's phone filter sheet, the PivotTable Styles
+gallery and WebKit's Format Axis. `report.mjs` lists every step that failed or
+did not reach its state, so a new gap shows there first.
 
 ## Checks
 
