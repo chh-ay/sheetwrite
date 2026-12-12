@@ -15,7 +15,6 @@
   },
   "sideEffects": false,
   "main": "./dist/node.js",
-  "module": "./dist/index.js",
   "types": "./dist/index.d.ts",
   "exports": {
     ".": {
