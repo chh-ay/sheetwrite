@@ -810,6 +810,11 @@ export function readSeriesFormat(
   };
 }
 
+/** Format Axis › Label Position from `c:tickLblPos`; `nextTo`, the default, is absent. */
+function label_position_of(position: string | undefined): ChartAxis["labelPosition"] {
+  return position === "low" || position === "high" || position === "none" ? position : undefined;
+}
+
 /**
  * The format of a `c:catAx`, `c:dateAx` or `c:valAx`. `value` tells whether
  * it plots values, so it has major gridlines by default.
@@ -834,6 +839,7 @@ export function readAxis(axis: XmlElement | undefined, value: boolean): ChartAxi
     // Categories in reverse order; a value axis in reverse order is not drawn.
     reverse: !bounded && value_of(scaling, "orientation") === "maxMin" ? true : undefined,
     hidden: boolean_of(xmlChild(axis, "delete")) ? true : undefined,
+    labelPosition: label_position_of(value_of(axis, "tickLblPos")),
     // Axis Type: a category axis with Automatic off is a Text axis, a date axis with it off a Date axis.
     type:
       bounded || boolean_of(xmlChild(axis, "auto")) !== false

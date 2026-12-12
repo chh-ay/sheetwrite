@@ -45,7 +45,6 @@ const SHOWCASE_PAGES = [
     "database",
     "collaboration",
     "interoperability",
-    "sort",
     "functions",
     "recalculation",
     "data-model",

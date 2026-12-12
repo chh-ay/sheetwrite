@@ -53,7 +53,8 @@ export function decodeWorkbookSnapshot(
       snapshot.workbook.dataModel?.relationships.length ||
       snapshot.workbook.dataModel?.measures?.length ||
       snapshot.workbook.dataModel?.calculatedColumns?.length ||
-      snapshot.workbook.dataModel?.dateTables?.length
+      snapshot.workbook.dataModel?.dateTables?.length ||
+      snapshot.workbook.dataModel?.hierarchies?.length
         ? cloneJsonValue(snapshot.workbook.dataModel)
         : undefined,
     // No queries and an empty list are the same document, so only a non-empty list is kept.

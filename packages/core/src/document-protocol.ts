@@ -32,6 +32,7 @@ import {
   validateColumnRefShape,
   validateDataModelShape,
   validateMeasureShape,
+  validateHierarchyShape,
   validateRelationshipShape,
 } from "./data-model.js";
 import { isStoredName } from "./defined-name.js";
@@ -2505,6 +2506,8 @@ const OPERATION_SCHEMAS: Readonly<Record<DocumentOp["op"], OperationSchema>> = {
   removeDateTable: { fields: fieldRules({ table: "id" }) },
   setCalculatedColumn: { payload: ["column", validateMeasureShape] },
   removeCalculatedColumn: ITEM_ID,
+  setHierarchy: { payload: ["hierarchy", validateHierarchyShape] },
+  removeHierarchy: ITEM_ID,
   setRelationship: { payload: ["relationship", validateRelationshipShape] },
   removeRelationship: ITEM_ID,
   setQuery: { payload: ["query", validateSavedQueryShape] },
@@ -4064,6 +4067,12 @@ export function documentOpTarget(operation: DocumentOp): string {
 
     case "removeCalculatedColumn":
       return `calculated-column:${operation.id}`;
+
+    case "setHierarchy":
+      return `hierarchy:${operation.hierarchy.id}`;
+
+    case "removeHierarchy":
+      return `hierarchy:${operation.id}`;
 
     case "setRelationship":
       return `relationship:${operation.relationship.id}`;

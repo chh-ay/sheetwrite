@@ -2,6 +2,7 @@ import type {
   CalculatedColumn,
   DataModel,
   Measure,
+  ModelHierarchy,
   SheetSnapshot,
   TableColumnRef,
   TableRelationship,
@@ -10,7 +11,11 @@ import type {
 import { workbookTableNameKey } from "@sheetwrite/core/codec";
 
 import type { ExcelMeasure, measureFormula } from "./model/measure-import.js";
-import type { ExcelDateTableNames, ExcelRelationshipNames } from "./model/relationship-import.js";
+import type {
+  ExcelDateTableNames,
+  ExcelHierarchyNames,
+  ExcelRelationshipNames,
+} from "./model/relationship-import.js";
 import { emitWarning, type XlsxCodecContext } from "./resources.js";
 import { decodeXstring, type XmlElement, xmlAttribute, xmlChild, xmlChildren } from "./xml.js";
 
@@ -139,6 +144,7 @@ export interface ExcelModelPart {
   readonly inactiveRelationships: readonly ExcelRelationshipNames[];
   readonly dateTables: readonly ExcelDateTableNames[];
   readonly calculatedColumns: readonly ExcelMeasure[];
+  readonly hierarchies: readonly ExcelHierarchyNames[];
 }
 
 /**
@@ -150,9 +156,10 @@ export interface ExcelModelPart {
  * was deleted there; one Excel has takes Excel's active or inactive state.
  * Excel's measures, from `excelPart`, join by name: a saved measure of the
  * same name keeps its ID and takes Excel's formula. Calculated columns join
- * the same way, by table and name. Date table marks follow the rule of
- * relationships, by table. Undefined when neither has relationships,
- * measures, calculated columns or date tables.
+ * the same way, by table and name. Date table marks and hierarchies follow
+ * the rule of relationships, by table; a saved hierarchy of Excel's table
+ * and name keeps its ID. Undefined when neither has relationships, measures,
+ * calculated columns, date tables or hierarchies.
  */
 export function readExcelDataModel(
   workbookRoot: XmlElement,
@@ -260,11 +267,22 @@ export function readExcelDataModel(
   else delete merged.dateTables;
   if (calculated_columns.length > 0) merged.calculatedColumns = calculated_columns;
   else delete merged.calculatedColumns;
+  const hierarchies = merged_hierarchies(
+    saved?.hierarchies ?? [],
+    model_tables,
+    in_model,
+    calculated_columns,
+    excelPart,
+    context,
+  );
+  if (hierarchies.length > 0) merged.hierarchies = hierarchies;
+  else delete merged.hierarchies;
   const empty =
     relationships.length === 0 &&
     measures.length === 0 &&
     date_tables.length === 0 &&
-    calculated_columns.length === 0;
+    calculated_columns.length === 0 &&
+    hierarchies.length === 0;
   return empty ? undefined : merged;
 }
 
@@ -351,6 +369,67 @@ function merged_date_tables(
     }
   }
   return marks;
+}
+
+/**
+ * `saved` hierarchies with Excel's merged in by table: a saved hierarchy of a
+ * table in Excel's model goes, as one removed there, unless Excel has one of
+ * its table and name (ignoring case), whose ID it keeps. A level names a
+ * worksheet or calculated column of its table; a hierarchy with a level that
+ * names neither, or whose table is not a worksheet table, is reported.
+ * Without Excel's model part, the saved hierarchies stay.
+ */
+function merged_hierarchies(
+  saved: readonly ModelHierarchy[],
+  model_tables: ReadonlyMap<string, WorkbookTable>,
+  in_model: ReadonlySet<string>,
+  calculated_columns: readonly CalculatedColumn[],
+  excel: ExcelModelPart | undefined,
+  context: XlsxCodecContext,
+): ModelHierarchy[] {
+  const copy = (hierarchy: ModelHierarchy): ModelHierarchy => ({
+    ...hierarchy,
+    levels: [...hierarchy.levels],
+  });
+  if (excel === undefined) return saved.map(copy);
+  const kept = saved.filter((hierarchy) => !in_model.has(hierarchy.table)).map(copy);
+  const tables = new Map(
+    [...model_tables].map(([model_name, table]) => [model_name.toLowerCase(), table]),
+  );
+  for (const hierarchy of excel.hierarchies) {
+    const table = tables.get(hierarchy.table.toLowerCase());
+    const columns = [
+      ...(table?.columns ?? []),
+      ...calculated_columns.filter((column) => column.table === table?.id),
+    ];
+    const levels = hierarchy.levels.flatMap((name) => {
+      const key = name.toLowerCase();
+      const column = columns.find((candidate) => candidate.name.toLowerCase() === key);
+      return column === undefined ? [] : [column.id];
+    });
+    if (table === undefined || levels.length !== hierarchy.levels.length) {
+      const reason =
+        table === undefined
+          ? `its table ${hierarchy.table} is not a worksheet table`
+          : "a level is not a column of its table";
+      emitWarning(context, {
+        code: "unsupported-feature",
+        message: `Excel data model hierarchy ${hierarchy.table}[${hierarchy.name}] was not imported because ${reason}`,
+      });
+      continue;
+    }
+    const key = hierarchy.name.toLowerCase();
+    const previous = saved.find(
+      (candidate) => candidate.table === table.id && candidate.name.toLowerCase() === key,
+    );
+    kept.push({
+      id: previous?.id ?? unused_id([...saved, ...kept], "excel-hierarchy"),
+      name: hierarchy.name,
+      table: table.id,
+      levels,
+    });
+  }
+  return kept;
 }
 
 /** `<prefix>-N` with the lowest N that no entry has as its ID. */

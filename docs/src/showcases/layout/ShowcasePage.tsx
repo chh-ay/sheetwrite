@@ -44,11 +44,8 @@ export interface ShowcaseGuide {
   readonly label: string;
 }
 
-export interface ShowcasePageProps {
-  /** The showcase's path segment, such as `spreadsheet`; marks Showcases in the top bar. */
-  readonly id: string;
-  /** The capability group, shown above the title. */
-  readonly eyebrow: string;
+/** What a showcase shows under its heading: the task, the demo, then how it works and its code. */
+interface ShowcaseBodyProps {
   readonly title: string;
   /** One or two sentences: what the reader can do with the demo. */
   readonly task: JSX.Element;
@@ -63,41 +60,186 @@ export interface ShowcasePageProps {
   readonly children?: JSX.Element;
 }
 
+export interface ShowcasePageProps extends ShowcaseBodyProps {
+  /** The showcase's path segment, such as `spreadsheet`; marks Showcases in the top bar. */
+  readonly id: string;
+  /** The capability group, shown above the title. */
+  readonly eyebrow: string;
+}
+
+/** One tab of a {@link ShowcaseTabsPage}: a whole showcase, opened by its own address. */
+export interface ShowcaseTab extends ShowcaseBodyProps {
+  /** The address fragment that opens the tab, such as `sort` for `/showcases/data-tools/#sort`. */
+  readonly id: string;
+  readonly label: string;
+}
+
+export interface ShowcaseTabsPageProps {
+  /** The page's path segment, such as `data-tools`. */
+  readonly id: string;
+  /** The page's name: its heading, and the tab list's accessible name. */
+  readonly label: string;
+  /** The first tab is the one the page opens on. */
+  readonly tabs: readonly ShowcaseTab[];
+}
+
 export function ShowcasePage(props: ShowcasePageProps) {
+  return (
+    <div class="sw-showcase">
+      <SiteTopbar pathname={`/showcases/${props.id}/`} />
+      <main class="sw-showcase__page" id="main-content">
+        <ShowcaseBody {...props} />
+      </main>
+    </div>
+  );
+}
+
+/**
+ * Selects the tab the address names, before the first paint and on every
+ * later change of the fragment, and moves between tabs with the arrow keys,
+ * Home and End, as the ARIA tabs pattern asks. It runs as soon as the panels
+ * are parsed and needs no island: a tab is a link to its own fragment. No
+ * element has the fragment as its id, so opening a tab by its address neither
+ * scrolls the page nor moves the focus.
+ * A stage inside a hidden panel has no box, so its island (hydrate
+ * `visible`, islands/client.tsx) loads only when its tab opens.
+ */
+const TABS_SCRIPT = `(() => {
+  const list = document.currentScript.previousElementSibling.querySelector("[role=tablist]");
+  const tabs = Array.from(list.children);
+  const show = (shown) => {
+    for (const tab of tabs) {
+      const selected = tab === shown;
+      tab.setAttribute("aria-selected", String(selected));
+      tab.tabIndex = selected ? 0 : -1;
+      document.getElementById(tab.getAttribute("aria-controls")).hidden = !selected;
+    }
+    if (list.scrollWidth > list.clientWidth) shown.scrollIntoView({ block: "nearest", inline: "nearest" });
+  };
+  const sync = () => {
+    const named = tabs.find((tab) => tab.hash === location.hash);
+    if (named !== undefined) show(named);
+  };
+  addEventListener("hashchange", sync);
+  sync();
+  list.addEventListener("keydown", (event) => {
+    const from = tabs.indexOf(document.activeElement);
+    const to = { ArrowRight: from + 1, ArrowLeft: from - 1, Home: 0, End: tabs.length - 1 }[event.key];
+    if (from === -1 || (to === undefined && event.key !== " ")) return;
+    event.preventDefault();
+    const next = tabs[((to ?? from) + tabs.length) % tabs.length];
+    next.focus();
+    next.click();
+  });
+})()`;
+
+/**
+ * Several showcases on one page, one per tab. The tabs are the product's
+ * dialog tab strip (`.sheetwrite-dialog-tabs`, which every showcase page
+ * already loads with its demo's styles), so a phone scrolls them sideways.
+ * They are the page's navigation, so the strip takes the touch density (a
+ * 44 px row) and the page's body text size, through the product's settings.
+ * Every panel is in the page, with its own task, facts, demo and code.
+ */
+export function ShowcaseTabsPage(props: ShowcaseTabsPageProps) {
+  // Read once: the prop is a getter, and each read would render every tab's islands again.
+  const tabs = props.tabs;
+  const opening = tabs[0]?.id;
+  return (
+    <div class="sw-showcase">
+      <SiteTopbar pathname={`/showcases/${props.id}/`} />
+      <main class="sw-showcase__page" id="main-content">
+        <header class="sw-showcase__tabs">
+          <h1 class="sw-eyebrow">{props.label}</h1>
+          <div
+            aria-label={props.label}
+            class="sheetwrite-scope sheetwrite-dialog-tabs"
+            data-density="touch"
+            role="tablist"
+          >
+            <For each={tabs}>
+              {(tab) => (
+                <a
+                  aria-controls={`${tab.id}-panel`}
+                  aria-selected={tab.id === opening}
+                  class="sheetwrite-dialog-tab"
+                  href={`#${tab.id}`}
+                  id={`${tab.id}-tab`}
+                  role="tab"
+                  tabIndex={tab.id === opening ? 0 : -1}
+                >
+                  {tab.label}
+                </a>
+              )}
+            </For>
+          </div>
+        </header>
+        <For each={tabs}>
+          {(tab) => (
+            <section
+              aria-labelledby={`${tab.id}-tab`}
+              class="sw-showcase__panel"
+              hidden={tab.id !== opening}
+              id={`${tab.id}-panel`}
+              role="tabpanel"
+            >
+              <ShowcaseBody {...tab} codeTitleId={`${tab.id}-code-title`} tabbed />
+            </section>
+          )}
+        </For>
+      </main>
+      <script innerHTML={TABS_SCRIPT} />
+    </div>
+  );
+}
+
+function ShowcaseBody(
+  props: ShowcaseBodyProps & {
+    /** The id of the code block's heading, which must differ between the tabs of one page. */
+    readonly codeTitleId?: string;
+    readonly eyebrow?: string;
+    /** In a tab, the page's own heading is above the tabs, so the title is a second-level heading. */
+    readonly tabbed?: boolean;
+  },
+) {
   // Measured facts help the reader follow the demo, so they get cards; a code
   // token such as the package path is a reference, so it rides in the intro.
   const facts = props.facts ?? [];
   const card_facts = facts.filter((fact) => fact.code !== true);
   const code_facts = facts.filter((fact) => fact.code === true);
   return (
-    <div class="sw-showcase">
-      <SiteTopbar pathname={`/showcases/${props.id}/`} />
-      <main class="sw-showcase__page" id="main-content">
-        <header class="sw-showcase__header">
-          <div class="sw-showcase__intro">
-            <p class="sw-eyebrow">{props.eyebrow}</p>
-            <h1 class="sw-showcase__title">{props.title}</h1>
-            <p class="sw-showcase__task">{props.task}</p>
-            <For each={code_facts}>
-              {(fact) => (
-                <p class="sw-showcase__code-fact">
-                  {fact.label} <code>{fact.value}</code>
-                </p>
-              )}
-            </For>
-          </div>
-          <Show when={card_facts.length > 0}>
-            <ShowcaseFacts facts={card_facts} />
+    <>
+      <header class="sw-showcase__header">
+        <div class="sw-showcase__intro">
+          <Show when={props.eyebrow}>{(eyebrow) => <p class="sw-eyebrow">{eyebrow()}</p>}</Show>
+          <Show
+            fallback={<h1 class="sw-showcase__title">{props.title}</h1>}
+            when={props.tabbed === true}
+          >
+            <h2 class="sw-showcase__title">{props.title}</h2>
           </Show>
-        </header>
-        {props.stage}
-        {props.explain}
-        <Show when={props.code}>
-          {(code) => <ShowcaseCodeBlock code={code()} guide={props.guide} />}
+          <p class="sw-showcase__task">{props.task}</p>
+          <For each={code_facts}>
+            {(fact) => (
+              <p class="sw-showcase__code-fact">
+                {fact.label} <code>{fact.value}</code>
+              </p>
+            )}
+          </For>
+        </div>
+        <Show when={card_facts.length > 0}>
+          <ShowcaseFacts facts={card_facts} />
         </Show>
-        {props.children}
-      </main>
-    </div>
+      </header>
+      {props.stage}
+      {props.explain}
+      <Show when={props.code}>
+        {(code) => (
+          <ShowcaseCodeBlock code={code()} guide={props.guide} titleId={props.codeTitleId} />
+        )}
+      </Show>
+      {props.children}
+    </>
   );
 }
 
@@ -137,7 +279,10 @@ function fenced_code(source: string): { readonly code: string; readonly prelude?
 export function ShowcaseCodeBlock(props: {
   readonly code: ShowcaseCode;
   readonly guide: ShowcaseGuide | undefined;
+  /** The id of the block's heading; two blocks on one page need two ids. */
+  readonly titleId?: string;
 }) {
+  const title_id = props.titleId ?? "showcase-code-title";
   const Snippet = props.code.Snippet;
   const { code, prelude } = fenced_code(props.code.source);
   const lines = code.trimEnd().split("\n").length;
@@ -149,9 +294,9 @@ export function ShowcaseCodeBlock(props: {
   const has_figure = "figure" in props.code;
   return (
     <div class="sw-showcase__code-row" data-figure={has_figure ? "" : undefined}>
-      <section aria-labelledby="showcase-code-title" class="sw-showcase__code">
+      <section aria-labelledby={title_id} class="sw-showcase__code">
         <header class="sw-showcase__section-header">
-          <h2 class="sw-showcase__section-title" id="showcase-code-title">
+          <h2 class="sw-showcase__section-title" id={title_id}>
             <Icon name="code" size="md" />
             {props.code.title}
           </h2>

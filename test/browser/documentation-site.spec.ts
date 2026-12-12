@@ -121,7 +121,7 @@ test("every page starts with a skip link, and a phone has a route back home and 
   for (const path of [
     "/",
     "/showcases/",
-    "/showcases/sort/",
+    "/showcases/data-tools/#sort",
     "/react/",
     "/docs/start/first-grid/",
   ]) {

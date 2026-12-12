@@ -280,6 +280,104 @@ export function idToPositionFile(column: HashEncodedColumn, layout: HierarchyLay
 }
 
 /**
+ * The table store of a user hierarchy (Excel's `U$<table>$<hierarchy>`):
+ * one record per member, the members of each level after those of the
+ * level above, each level's members ordered by their parent's position,
+ * then by their own value's sort position. A member is a distinct path of
+ * values from the top level down, as rows hold them.
+ */
+export interface UserHierarchyStore {
+  /** The position of each level's first member. */
+  readonly levelStarts: readonly number[];
+  /** Each member's data identifier in its level's column. */
+  readonly multiLevelIds: Int32Array;
+  /** Each member's parent's position; -1 on the top level. */
+  readonly parentPositions: Int32Array;
+  /** Each member's first child's position; -1 for a leaf. */
+  readonly firstChildPositions: Int32Array;
+  /** Each member's number of children; -1 for a leaf, as Excel writes it. */
+  readonly childCounts: Int32Array;
+}
+
+/** One member while its level is ordered: its parent's position and its data identifier. */
+interface LevelMember {
+  readonly parent: number;
+  readonly id: number;
+  readonly rank: number;
+}
+
+/** The members of one level, from each row's parent position and data identifier. */
+function level_members(
+  column: HashEncodedColumn,
+  parents: Int32Array,
+): { members: LevelMember[]; keys: Float64Array } {
+  const ranks = new Int32Array(maxDataId(column) + 1);
+  for (const [position, id] of column.sortedIds.entries()) ranks[id] = position;
+  // A member's key, parent first: identifiers fit below `span`.
+  const span = maxDataId(column) + 1;
+  const keys = new Float64Array(column.rowIds.length);
+  const seen = new Set<number>();
+  const members: LevelMember[] = [];
+  for (const [row, id] of column.rowIds.entries()) {
+    const parent = parents[row] ?? -1;
+    const key = (parent + 1) * span + id;
+    keys[row] = key;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    members.push({ parent, id, rank: ranks[id] ?? 0 });
+  }
+  members.sort((left, right) => left.parent - right.parent || left.rank - right.rank);
+  return { members, keys };
+}
+
+export function userHierarchyStore(levels: readonly HashEncodedColumn[]): UserHierarchyStore {
+  const rows = levels[0]?.rowIds.length ?? 0;
+  let row_parents = new Int32Array(rows).fill(-1);
+  const level_starts: number[] = [];
+  const ids: number[] = [];
+  const parents: number[] = [];
+  for (const column of levels) {
+    const { members, keys } = level_members(column, row_parents);
+    const start = ids.length;
+    level_starts.push(start);
+    const positions = new Map<number, number>();
+    const span = maxDataId(column) + 1;
+    for (const [index, member] of members.entries()) {
+      positions.set((member.parent + 1) * span + member.id, start + index);
+      ids.push(member.id);
+      parents.push(member.parent);
+    }
+    const next = new Int32Array(rows);
+    for (const [row, key] of keys.entries()) next[row] = positions.get(key) ?? -1;
+    row_parents = next;
+  }
+  const first_children = new Int32Array(ids.length).fill(-1);
+  const child_counts = new Int32Array(ids.length);
+  for (const [position, parent] of parents.entries()) {
+    if (parent < 0) continue;
+    if (first_children[parent] === -1) first_children[parent] = position;
+    child_counts[parent] = (child_counts[parent] ?? 0) + 1;
+  }
+  for (const [position, count] of child_counts.entries()) {
+    if (count === 0) child_counts[position] = -1;
+  }
+  return {
+    levelStarts: level_starts,
+    multiLevelIds: Int32Array.from(ids),
+    parentPositions: Int32Array.from(parents),
+    firstChildPositions: first_children,
+    childCounts: child_counts,
+  };
+}
+
+/** A column of a user hierarchy's table store: one XMRENoSplit<32> segment over `min`. */
+export function userHierarchyColumnFile(values: Int32Array, min: number): Uint8Array {
+  const writer = new ByteWriter();
+  append_segment(writer, bit_packed(values, min, 32));
+  return writer.finish();
+}
+
+/**
  * The relationship index (2.4.3): for each data identifier of the many-side
  * column, the row of the one-side table with that key, or -1.
  */

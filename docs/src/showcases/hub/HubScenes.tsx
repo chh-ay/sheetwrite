@@ -515,48 +515,6 @@ function QueriesScene() {
   );
 }
 
-/* ── Sort: a column sorted, with its header's indicator and menu ──────── */
-
-/** Orders sorted by region A to Z, then by revenue, largest first. */
-const SORTED_ORDERS = [
-  ["ORD-1186", "Americas", "$4,920"],
-  ["ORD-1042", "Americas", "$3,310"],
-  ["ORD-1219", "Americas", "$1,775"],
-  ["ORD-1107", "APAC", "$5,240"],
-  ["ORD-1133", "APAC", "$2,080"],
-] as const;
-
-function SortScene() {
-  return (
-    <Scene caption="sort the cells in place, or only the view" id="sort">
-      <span class="sw-hub-sort">
-        <Sheet
-          columns="auto 1fr auto"
-          narrow_columns="1fr auto"
-          head
-          rows={[
-            [
-              { text: "Order", wide: true },
-              { text: "Region", tone: "sort-up" },
-              { text: "Revenue", num: true, tone: "sort-down" },
-            ],
-            ...SORTED_ORDERS.map(([order, region, revenue]) => [
-              { text: order, wide: true },
-              region,
-              { text: revenue, num: true, tone: "sorted" },
-            ]),
-          ]}
-        />
-        <span class="sw-hub-sort__menu">
-          <i>Sort A to Z</i>
-          <i data-on="true">Sort Z to A</i>
-          <i>Custom sort…</i>
-        </span>
-      </span>
-    </Scene>
-  );
-}
-
 /* ── Functions: a function's signature and its spilled result ─────────── */
 
 const FUNCTION_CATEGORIES = ["Engineering", "Financial", "Statistics", "Regex"] as const;
@@ -1117,7 +1075,6 @@ const CAPABILITY_SCENES: Readonly<Partial<Record<CapabilityOwnerId, () => JSX.El
   "data-model": DataModelScene,
   dashboards: DashboardsScene,
   queries: QueriesScene,
-  sort: SortScene,
   functions: FunctionsScene,
   recalculation: RecalculationScene,
   "version-history": VersionHistoryScene,

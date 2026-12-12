@@ -34,6 +34,7 @@ import {
   type Model,
   type ModelColumn,
   type ModelColumnType,
+  type ModelHierarchy,
   type ModelMeasure,
   type ModelRelationship,
   type ModelTable,
@@ -404,6 +405,7 @@ function source_tables(
   for (const measure of model?.measures ?? []) needed.add(measure.table);
   for (const date_table of model?.dateTables ?? []) needed.add(date_table.table);
   for (const column of model?.calculatedColumns ?? []) needed.add(column.table);
+  for (const hierarchy of model?.hierarchies ?? []) needed.add(hierarchy.table);
   for (const sheet of snapshot.sheets) {
     for (const pivot of sheet.pivots ?? []) {
       if (!("model" in pivot.source)) continue;
@@ -415,6 +417,36 @@ function source_tables(
   return [...by_id.values()].filter(
     (source) => needed.has(source.table.id) || retained_tables.has(source.table.name.toLowerCase()),
   );
+}
+
+/**
+ * A hierarchy as the model stores it: its levels by column position, the
+ * ones whose column is gone skipped; none when no level is left. A
+ * hierarchy's store lists its levels between `$` signs, so neither its
+ * name nor a level's may hold one.
+ */
+function model_hierarchy(
+  hierarchy: { readonly name: string; readonly table: string; readonly levels: readonly string[] },
+  positions: ReadonlyMap<string, number>,
+  tables: readonly ModelTable[],
+): ModelHierarchy[] {
+  const table = positions.get(hierarchy.table);
+  const model = table === undefined ? undefined : tables[table];
+  if (table === undefined || model === undefined) return [];
+  const described = `hierarchy ${model.name}[${hierarchy.name}]`;
+  if (is_unsafe_name(hierarchy.name) || hierarchy.name.includes("$")) {
+    throw new ModelRefusal(`${described} has a name the model cannot store`);
+  }
+  const levels = hierarchy.levels.flatMap((id) => {
+    const index = model.columns.findIndex((column) => column.id === id);
+    return index < 0 ? [] : [index];
+  });
+  for (const level of levels) {
+    if (model.columns[level]?.name.includes("$")) {
+      throw new ModelRefusal(`${described} has a level whose name the model cannot store`);
+    }
+  }
+  return levels.length === 0 ? [] : [{ name: hierarchy.name, table, levels }];
 }
 
 /** The model and how the workbook's tables map onto it. */
@@ -482,11 +514,15 @@ function build_model(
         );
       }
     }
+    const hierarchies = (data_model?.hierarchies ?? []).flatMap((hierarchy) =>
+      model_hierarchy(hierarchy, positions, tables),
+    );
     const model: Model = {
       databaseId: derived_guid(`database ${tables.map((table) => table.name).join("\u0000")}`),
       tables,
       relationships,
       measures,
+      ...(hierarchies.length > 0 ? { hierarchies } : {}),
     };
     return { model, sources, positions };
   } catch (error) {

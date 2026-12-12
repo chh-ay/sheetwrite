@@ -41,17 +41,21 @@ import {
 import {
   dataModelHasMembers,
   findCalculatedColumn,
+  findHierarchy,
   findDateTable,
   findTable,
   findMeasure,
   findRelationship,
   validateCalculatedColumnAdmission,
+  validateHierarchyAdmission,
   validateDateTableAdmission,
   validateMeasureAdmission,
   withCalculatedColumn,
   withDateTable,
   withMeasure,
   withoutCalculatedColumn,
+  withHierarchy,
+  withoutHierarchy,
   withoutDateTable,
   withoutMeasure,
   cloneRelationships,
@@ -4877,6 +4881,22 @@ export class StoreDataEngine {
         const model = withoutCalculatedColumn(this.workbook.dataModel, patch.id);
         if (!this.sync_relationships(model)) return false;
         this.workbook.dataModel = model;
+        return true;
+      }
+
+      // A hierarchy only orders columns for the field list; the engine never reads it.
+      case "setHierarchy": {
+        const issues: DocumentValidationError[] = [];
+        const current = this.workbook.dataModel;
+        validateHierarchyAdmission(patch.hierarchy, current, this.workbook.sheets, issues);
+        if (issues.length > 0) return false;
+        this.workbook.dataModel = withHierarchy(current, patch.hierarchy);
+        return true;
+      }
+
+      case "removeHierarchy": {
+        if (!findHierarchy(this.workbook.dataModel, patch.id)) return false;
+        this.workbook.dataModel = withoutHierarchy(this.workbook.dataModel, patch.id);
         return true;
       }
 

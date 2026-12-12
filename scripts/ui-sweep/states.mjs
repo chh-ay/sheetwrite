@@ -3,6 +3,7 @@
 import {
   THEMES,
   image_path,
+  is_touch,
   launch,
   next_frames,
   open_context,
@@ -12,7 +13,7 @@ import {
 } from "./common.mjs";
 
 const [engine, width, ...only] = process.argv.slice(2);
-const touch = width === "390";
+const touch = is_touch(width);
 
 const READY_TIMEOUT_MS = 40_000;
 const STEP_TIMEOUT_MS = 8_000;
@@ -406,7 +407,11 @@ const FLOWS = {
         async () => {
           // A phone's gallery is a sheet with its own Back level.
           await escape(page, 2);
-          await name_box(page, "B3");
+          // Escape reaches the grid, which keeps the focus on a touch screen,
+          // so More groups stays open over the grid; its button closes it.
+          const more = ribbon(page).getByRole("button", { name: "More groups" });
+          if ((await more.count()) > 0 && (await more.getAttribute("aria-expanded")) === "true")
+            await press(more);
           const button = page.locator(".sheetwrite-autofilter-button").nth(1);
           await button.scrollIntoViewIfNeeded();
           await press_box(page, button);
@@ -820,6 +825,203 @@ const FLOWS = {
           await ribbon_button(page, "Timeline", "Filters");
         },
         () => page.locator(".sheetwrite-panel").first().waitFor({ timeout: STEP_TIMEOUT_MS }),
+      ],
+    ]);
+  },
+
+  // The panels and dialogs that hold a list, each with more rows than fit, so
+  // a list that squeezes its rows instead of scrolling shows in the checks.
+  async lists(info, page) {
+    /** More names than the Name Manager shows without scrolling. */
+    const NAME_COUNT = 24;
+    /** Copies of one rule: with it, more than the Rules Manager's list holds. */
+    const RULE_COPIES = 9;
+    /** A press this far into a rule's row lands on its first line, not on a field. */
+    const ROW_PRESS_INSET_PX = 4;
+    await open_showcase(page, ...SPREADSHEET);
+    await page.waitForFunction(() => window.__sheetwriteSpreadsheetGrid !== undefined, null, {
+      timeout: READY_TIMEOUT_MS,
+    });
+    await spreadsheet_grid_eval(
+      page,
+      `
+      grid.applyTransaction({
+        patches: Array.from({ length: value }, (_, index) => ({
+          op: "setNamedRange",
+          namedRange: { name: "Name_" + (index + 1), formula: "=Sales!$G$2:$G$" + (index + 3) },
+        })),
+      });
+    `,
+      NAME_COUNT,
+    );
+    const panel = () =>
+      page
+        .locator(".sheetwrite-panel")
+        .locator("visible=true")
+        .first()
+        .waitFor({ timeout: STEP_TIMEOUT_MS });
+    const close_panel = async () => {
+      const close = page
+        .locator(".sheetwrite-panel")
+        .locator("visible=true")
+        .getByRole("button", { name: /^Close/ });
+      if (await close.count()) await press(close.first());
+    };
+    await flow(info, page, "lists", [
+      [
+        "name-manager",
+        async () => {
+          await ribbon_tab(page, "Formulas");
+          await ribbon_button(page, "Name Manager", "Defined Names");
+        },
+        panel,
+      ],
+      [
+        "name-manager-selected",
+        () =>
+          press(
+            page
+              .locator(".sheetwrite-panel")
+              .getByRole("button", { name: /^Edit Name_2 / })
+              .first(),
+          ),
+        panel,
+      ],
+      [
+        "data-model",
+        async () => {
+          await close_panel();
+          await ribbon_tab(page, "Data");
+          await ribbon_button(page, "Data Model", "Data Tools");
+        },
+        panel,
+      ],
+      [
+        "find-all",
+        async () => {
+          await close_panel();
+          await spreadsheet_grid_eval(page, "grid.actions.find();");
+          const find = page.locator(".sheetwrite-find").locator("visible=true").first();
+          await find.locator(".sheetwrite-find-input").fill("e");
+          await press(find.getByRole("button", { name: "Find All" }));
+        },
+        () => page.locator(".sheetwrite-find-result").first().waitFor({ timeout: STEP_TIMEOUT_MS }),
+      ],
+      [
+        "formula-help",
+        async () => {
+          await escape(page, 2);
+          await name_box(page, "K2");
+          await page.keyboard.type("=S");
+        },
+        () =>
+          page
+            .locator("[role=listbox]")
+            .locator("visible=true")
+            .first()
+            .waitFor({ timeout: STEP_TIMEOUT_MS }),
+      ],
+      [
+        "formula-help-arguments",
+        () => page.keyboard.type("UMIFS("),
+        () =>
+          page
+            .locator(".sheetwrite-formula-help")
+            .locator("visible=true")
+            .first()
+            .waitFor({ timeout: STEP_TIMEOUT_MS }),
+      ],
+      [
+        "custom-lists",
+        async () => {
+          await escape(page, 2);
+          await name_box(page, "A1:H40");
+          await spreadsheet_grid_eval(page, "grid.actions.customSort();");
+          await press(
+            page
+              .getByRole("dialog", { name: "Sort" })
+              .getByRole("combobox", { name: /Order/ })
+              .first(),
+          );
+          await press(page.getByRole("option", { name: /Custom List/ }).first());
+        },
+        dialog(page, "Custom Lists"),
+      ],
+      [
+        "format-cells-font",
+        async () => {
+          await escape(page, 2);
+          await spreadsheet_grid_eval(page, "grid.actions.formatCells();");
+          await press(
+            page.getByRole("dialog", { name: "Format Cells" }).getByRole("tab", { name: "Font" }),
+          );
+        },
+        dialog(page, "Format Cells"),
+      ],
+      [
+        "shortcuts",
+        async () => {
+          await escape(page);
+          await spreadsheet_grid_eval(page, "grid.openKeyboardSettings();");
+        },
+        dialog(page, /Keyboard shortcuts/),
+      ],
+      [
+        "rules-manager-many",
+        async () => {
+          await escape(page);
+          await name_box(page, "E2:E40");
+          await ribbon_tab(page, "Home");
+          await ribbon_button(page, "Conditional Formatting", "Styles");
+          await menu_item(page, "Data Bars");
+          await press(page.getByRole("menuitem", { name: /Blue/ }).locator("visible=true").first());
+          await ribbon_button(page, "Conditional Formatting", "Styles");
+          if ((await page.locator("[role=menu]").locator("visible=true").count()) === 0)
+            await ribbon_button(page, "Conditional Formatting", "Styles");
+          await menu_item(page, "Manage Rules…");
+          const manager = page.getByRole("dialog", {
+            name: "Conditional Formatting Rules Manager",
+          });
+          const row = manager.getByRole("row").nth(1);
+          const box = await row.boundingBox();
+          if (!box) throw new Error("the Rules Manager lists no rule");
+          const x = box.x + ROW_PRESS_INSET_PX;
+          const y = box.y + ROW_PRESS_INSET_PX;
+          if (touch) await page.touchscreen.tap(x, y);
+          else await page.mouse.click(x, y);
+          for (let copy = 0; copy < RULE_COPIES; copy++)
+            await press(manager.getByRole("button", { name: "Duplicate Rule" }));
+        },
+        dialog(page, "Conditional Formatting Rules Manager"),
+      ],
+      [
+        "new-rule",
+        () =>
+          press(
+            page
+              .getByRole("dialog", { name: "Conditional Formatting Rules Manager" })
+              .getByRole("button", { name: "New Rule…" }),
+          ),
+        dialog(page, "New Formatting Rule"),
+      ],
+      [
+        "pivot-fields",
+        async () => {
+          await open_showcase(page, ...ANALYSIS);
+          await press(page.getByRole("tab", { name: "Summary sheet", exact: true }));
+          await analysis_grid_eval(
+            page,
+            `
+            grid.setSelection({ kind: "cell", addr: { sheet: "summary", row: 2, col: 1 } });
+            grid.actions.showPivotFields();
+          `,
+          );
+        },
+        () =>
+          page
+            .locator(".sheetwrite-panel-field-item")
+            .first()
+            .waitFor({ timeout: STEP_TIMEOUT_MS }),
       ],
     ]);
   },

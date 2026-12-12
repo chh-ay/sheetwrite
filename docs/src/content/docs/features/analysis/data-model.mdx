@@ -225,7 +225,7 @@ grid.setPivot({
 
 `setMeasure` and `removeMeasure` are document operations: each change is one undo step, and it is saved, synchronized and restored from version history. Two concurrent data model changes conflict. XLSX export writes measures into Excel's data model, as [XLSX files](#xlsx-files) describes.
 
-**Data › Data Tools › Measures** opens the Measures panel once the workbook has a table. It lists the measures under their home tables, with a note when a formula does not parse or its table is gone. The form below names a measure, picks its home table and takes its formula; **Edit** loads a measure into the form, and **Remove** deletes it. Each save and removal is one undo step. In the PivotTable field list, a pivot over a table or the data model lists its measures under **Measures: Table**, marked fx, each with a checkbox that is ticked while the pivot shows it, as Excel's Field List lists measures under their home table. Ticking a measure, or **Add to Values** in its menu, adds it to Values; unticking removes it. Adding a measure to a pivot over one table makes its source a model source with the same fields.
+**Data › Data Tools › Measures** opens the Measures panel once the workbook has a table. It lists the measures under their home tables, with a note when a formula does not parse or its table is gone. The form below names a measure, picks its home table and takes its formula; selecting a measure's row loads it into the form, and its **Remove** button deletes it, as the Name Manager edits and deletes names. Each save and removal is one undo step. In the PivotTable field list, a pivot over a table or the data model lists its measures under **Measures: Table**, marked fx, each with a checkbox that is ticked while the pivot shows it, as Excel's Field List lists measures under their home table. Ticking a measure, or **Add to Values** in its menu, adds it to Values; unticking removes it. Adding a measure to a pivot over one table makes its source a model source with the same fields.
 
 ## Calculated columns
 
@@ -245,11 +245,29 @@ A calculated column adds a column to a model table whose value is a DAX formula,
 
 Both are document operations: each change is one undo step, and it is saved, synchronized and restored from version history. **Calculated Columns** in the menu of **Data › Data Tools › Measures** opens a panel like the Measures panel: it lists the calculated columns under their tables, and its form names a column, picks its table and takes its formula.
 
+## Hierarchies
+
+A hierarchy orders some columns of a model table into levels, outermost first, as Power Pivot's Create Hierarchy does in Diagram View ([Hierarchies](https://learn.microsoft.com/en-us/analysis-services/tabular-models/hierarchies-ssas-tabular)): `Period` on Sales is Year, Quarter, Month. A level is a worksheet or calculated column of the table, each once.
+
+- **In PivotTable Fields.** The **Hierarchies** section lists the hierarchies of the pivot's base table and the tables it reaches. Ticking one puts its levels on Rows, outermost first, as ticking each field would; its menu also offers Columns. It shows ticked while its levels sit side by side on an axis in order, and unticking takes them out of every area.
+- **Names.** A hierarchy's name is unique ignoring case among its table's hierarchies and columns.
+- **Removed columns.** A level whose column is gone is skipped; a hierarchy left without levels doesn't show.
+
+| Store method | Result |
+| --- | --- |
+| `getHierarchies()` | Copies of the saved hierarchies |
+| `setHierarchy(hierarchy)` | Inserts `{ id, table, name, levels }`, or replaces the one with its ID |
+| `removeHierarchy(id)` | Removes it |
+
+Both are document operations: each change is one undo step, and it is saved, synchronized and restored from version history. **Hierarchies**, in the menu of **Data › Data Tools › Measures**, lists the hierarchies under their tables; its form names one, picks its table, and adds levels; each level's **Move Up**, **Move Down** and **Remove** buttons reorder and remove it before Save.
+
 ## XLSX files
 
 Relationships, measures and pivots over related tables are saved in Sheetwrite metadata, so a Sheetwrite file opens with them again.
 
 Export also writes the model as Excel's own data model: the `xl/model/item.data` part ([MS-XLDM](https://learn.microsoft.com/en-us/openspecs/office_file_formats/ms-xldm/)), a connection for each model table and the `x15:dataModel` declaration ([MS-XLSX](https://learn.microsoft.com/en-us/openspecs/office_standards/ms-xlsx/) sections 2.6.128–2.6.132). The model tables are the tables that relationships, measures, date table marks and model pivots use. Each column takes the type Excel gives it: Text, Whole Number, Decimal Number, Date (a number column whose cells have a date format) or TRUE/FALSE. A measure is written as its DAX text, so Excel lists it in its measures and calculates it. An inactive relationship is written as Excel writes one: in the model part only, outside the `x15:modelRelationships` list of active ones, so Excel shows it as inactive and a measure's `USERELATIONSHIP` turns it on there too. A date table is written as Excel marks one, so Excel opens it marked by the same column. The writer is TypeScript, so it runs the same in every browser and under Node or Bun.
+
+Export also writes hierarchies into the model as Excel writes them: each is a hierarchy of its table's dimension and cube dimension, with its members stored level by level in the table's `U$` store, so Excel's PivotTable Fields lists it and drills from Year to Quarter to Month. Saving the file in Excel keeps it, and import reads it back, its levels by column name. A hierarchy whose name, or a level's, holds a `$` keeps the model in Sheetwrite metadata, since the store lists its levels between `$` signs.
 
 Export also writes calculated columns into the model as Excel writes them: each is a column of its table whose key binds to its DAX formula, with the values Sheetwrite computed, so Excel shows them, groups pivots by them, and calculates the same values when it refreshes the model. Saving the file in Excel keeps them, and import reads them back.
 

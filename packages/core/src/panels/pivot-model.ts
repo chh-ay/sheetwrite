@@ -377,6 +377,78 @@ export function withModelField(
 }
 
 /**
+ * The field indices of `levels` in `pivot`'s source, outermost first, or
+ * null while one is not a field of it.
+ */
+function level_fields(
+  pivot: PivotDefinition,
+  tables: readonly WorkbookTable[],
+  levels: readonly TableColumnRef[],
+): number[] | null {
+  const model = model_source_of(pivot, tables);
+  if (model === null) return null;
+  const fields: number[] = [];
+  for (const level of levels) {
+    const field = model.fields.findIndex(
+      (candidate) => candidate.table === level.table && candidate.column === level.column,
+    );
+    if (field < 0) return null;
+    fields.push(field);
+  }
+  return fields;
+}
+
+/**
+ * The axis whose fields hold `levels` side by side in their order, as a
+ * hierarchy's levels sit once it is added; null when no axis does.
+ */
+export function hierarchyAxis(
+  pivot: PivotDefinition,
+  tables: readonly WorkbookTable[],
+  levels: readonly TableColumnRef[],
+): "rows" | "columns" | null {
+  const fields = level_fields(pivot, tables, levels);
+  if (fields === null || fields.length === 0) return null;
+  for (const axis of ["rows", "columns"] as const) {
+    const placed = pivot[axis];
+    const start = placed.indexOf(fields[0] ?? -1);
+    if (start >= 0 && fields.every((field, index) => placed[start + index] === field)) return axis;
+  }
+  return null;
+}
+
+/**
+ * `pivot` with a hierarchy's `levels` as the last fields of `axis`,
+ * outermost first, each placed as a ticked field is. A table source becomes
+ * a model source in the same change. Null for a range source.
+ */
+export function withHierarchyLevels(
+  pivot: PivotDefinition,
+  tables: readonly WorkbookTable[],
+  levels: readonly TableColumnRef[],
+  axis: "rows" | "columns",
+): PivotDefinition | null {
+  let next = pivot;
+  for (const level of levels) {
+    const added = withModelField(next, tables, level);
+    if (added === null) return null;
+    // An axis reads neither facts: they serve Values and Filters.
+    next = placeField(added.pivot, added.field, axis, { type: "text", distinctValues: () => [] });
+  }
+  return next;
+}
+
+/** `pivot` without the fields of a hierarchy's `levels` anywhere. */
+export function withoutHierarchyLevels(
+  pivot: PivotDefinition,
+  tables: readonly WorkbookTable[],
+  levels: readonly TableColumnRef[],
+): PivotDefinition {
+  const fields = level_fields(pivot, tables, levels) ?? [];
+  return fields.reduce((next, field) => removeFieldEverywhere(next, field), pivot);
+}
+
+/**
  * `pivot` with measure `id` added as its last value field. A table source
  * becomes a model source in the same change, as measures need one. Null for
  * a range source or a measure the pivot already shows.

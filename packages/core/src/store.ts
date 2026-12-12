@@ -5,6 +5,7 @@ import { dashboardFields } from "./dashboard.js";
 import {
   cloneColumnRef,
   cloneMeasure,
+  cloneHierarchy,
   cloneRelationship,
   cloneRelationships,
   findMeasure,
@@ -89,6 +90,7 @@ import type {
   CalculatedColumn,
   Measure,
   MeasureStatus,
+  ModelHierarchy,
   RelationshipStatus,
   TableColumnRef,
   TableRelationship,
@@ -535,6 +537,30 @@ export class SheetwriteStore implements Store {
   /** Remove the calculated column with `id`. */
   removeCalculatedColumn(id: string): ApplyTransactionResult {
     return this.applyTransaction({ patches: [{ op: "removeCalculatedColumn", id }] }, "api");
+  }
+
+  /** Detached copies of the data model's hierarchies. */
+  getHierarchies(): ModelHierarchy[] {
+    return (this.engine.getWorkbook().dataModel?.hierarchies ?? []).map(cloneHierarchy);
+  }
+
+  /**
+   * Save or replace a hierarchy of a model table: some of its columns in
+   * order, outermost first, which a pivot's field list shows under the
+   * table. Every level must be a column of the table, and its name new
+   * among the table's hierarchies and columns; otherwise the result is a
+   * no-op.
+   */
+  setHierarchy(hierarchy: ModelHierarchy): ApplyTransactionResult {
+    return this.applyTransaction(
+      { patches: [{ op: "setHierarchy", hierarchy: cloneHierarchy(hierarchy) }] },
+      "api",
+    );
+  }
+
+  /** Remove the hierarchy with `id`. */
+  removeHierarchy(id: string): ApplyTransactionResult {
+    return this.applyTransaction({ patches: [{ op: "removeHierarchy", id }] }, "api");
   }
 
   /**

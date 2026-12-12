@@ -15,7 +15,7 @@ const PAGES = [
   "/showcases/interoperability/",
   "/showcases/queries/",
   "/showcases/recalculation/",
-  "/showcases/sort/",
+  "/showcases/data-tools/#sort",
   "/showcases/spreadsheet/",
   "/showcases/version-history/",
   "/svelte/",

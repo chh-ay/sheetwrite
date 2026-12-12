@@ -449,6 +449,10 @@
   --sheetwrite-icon-x: -21;
   --sheetwrite-icon-y: -9;
 }
+.sheetwrite-icon[data-icon="hierarchy"] {
+  --sheetwrite-icon-x: -22.5;
+  --sheetwrite-icon-y: -9;
+}
 .sheetwrite-icon[data-icon="chart"] {
   --sheetwrite-icon-x: 0;
   --sheetwrite-icon-y: -10.5;
@@ -775,6 +779,14 @@
 }
 .sheetwrite-icon[data-icon="deleteSheet"] {
   --sheetwrite-icon-x: -9;
+  --sheetwrite-icon-y: -18;
+}
+.sheetwrite-icon[data-icon="moveUp"] {
+  --sheetwrite-icon-x: -10.5;
+  --sheetwrite-icon-y: -18;
+}
+.sheetwrite-icon[data-icon="moveDown"] {
+  --sheetwrite-icon-x: -12;
   --sheetwrite-icon-y: -18;
 }
 .sheetwrite-icon[data-icon="pasteVisibleRows"] {

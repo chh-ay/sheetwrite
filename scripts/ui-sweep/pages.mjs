@@ -3,9 +3,11 @@
 import { readFileSync } from "node:fs";
 
 import {
+  CAPTURE_WIDTHS,
   THEMES,
   WIDTHS,
   image_path,
+  is_touch,
   launch,
   next_frames,
   open_context,
@@ -70,7 +72,8 @@ async function settle(page) {
 /** A checks-only pass (`SWEEP_CHECKS_ONLY=1`) re-runs the layout checks without captures, under its own log. */
 const CHECKS_ONLY = process.env.SWEEP_CHECKS_ONLY === "1";
 const PHASE = CHECKS_ONLY ? "checks" : "pages";
-const widths = process.env.SWEEP_WIDTHS?.split(",") ?? Object.keys(WIDTHS);
+const widths =
+  process.env.SWEEP_WIDTHS?.split(",") ?? (CHECKS_ONLY ? Object.keys(WIDTHS) : CAPTURE_WIDTHS);
 const themes = process.env.SWEEP_THEMES?.split(",") ?? THEMES;
 
 const browser = await launch(engine);
@@ -88,7 +91,7 @@ for (const width of widths) {
         await page.goto(path, { waitUntil: "load" });
         await settle(page);
         entry.theme_applied = await page.evaluate(() => document.documentElement.dataset.theme);
-        entry.findings = await run_checks(page, { touch: width === "390", theme });
+        entry.findings = await run_checks(page, { touch: is_touch(width), theme });
         if (CHECKS_ONLY) {
           entry.status = "ok";
           entry.errors = errors.take();

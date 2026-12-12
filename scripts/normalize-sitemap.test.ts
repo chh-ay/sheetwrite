@@ -71,9 +71,9 @@ describe("sitemap lastmod", () => {
       "docs/src/routes/index.tsx",
       "docs/src/routes/index.index.tsx",
     ]);
-    expect(pageSources("/showcases/sort/", "")).toEqual([
-      "docs/src/routes/showcases.sort.tsx",
-      "docs/src/routes/showcases.sort.index.tsx",
+    expect(pageSources("/showcases/queries/", "")).toEqual([
+      "docs/src/routes/showcases.queries.tsx",
+      "docs/src/routes/showcases.queries.index.tsx",
     ]);
   });
 

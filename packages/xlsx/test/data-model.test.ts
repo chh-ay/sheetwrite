@@ -863,3 +863,71 @@ it("writes a calculated column as Excel's model keeps one, and reads it back fro
     "calculated column Orders[Double] has no values",
   );
 });
+
+it("writes a hierarchy as Excel's model keeps one, and reads it back from it", async () => {
+  // Excel keeps a hierarchy in its dimension and cube dimension, and its members, level by level,
+  // in a `U$<table>$<hierarchy>` table store of four columns (Microsoft's Human Resources sample).
+  const geography = {
+    id: "geography",
+    table: "customers",
+    name: "Geography",
+    levels: ["region", "id"],
+  };
+  const data_model = { relationships: [orders_to_customers], hierarchies: [geography] };
+  const { warnings, onWarning: on_warning } = collectWarnings();
+  const saved = await toXlsxWorkbook(authored(data_model), { onWarning: on_warning });
+
+  expect(warnings).toEqual([]);
+  expect(packageProblems(saved)).toEqual([]);
+  const item_data = unzipSync(saved)["xl/model/item.data"];
+  if (!item_data) throw new Error("the export wrote no data model");
+  const text = (pattern: RegExp) =>
+    new TextDecoder().decode(readBackupFile(item_data, (path) => pattern.test(path), 1 << 24));
+  expect(text(/\\Customers\.\d+\.dim\.xml$/u)).toMatch(
+    /<Hierarchies><Hierarchy><Name>Geography<\/Name>[\s\S]*?<Levels><Level><Name>Region<\/Name>[\s\S]*?<SourceAttributeID>Region<\/SourceAttributeID>[\s\S]*?<SourceAttributeID>ID<\/SourceAttributeID>/u,
+  );
+  expect(text(/\\Model\.\d+\.cub\.xml$/u)).toContain(
+    "<Hierarchies><Hierarchy><HierarchyID>Geography</HierarchyID>",
+  );
+  expect(text(/\\Customers\.0\.tbl\.xml$/u)).toContain(
+    "<TableStore>$Region$0$ID$2$</TableStore><TableName>U$Customers$Geography</TableName>",
+  );
+  // East and West, then customer 1 under East and customer 2 under West: each stored over its Min.
+  const column = (name: string): number[] => {
+    const file = readBackupFile(
+      item_data,
+      (path) => path.endsWith(`\\0.U$Customers$Geography.${name}.0.idf`),
+      1 << 24,
+    );
+    if (file === undefined) throw new Error(`no ${name} file`);
+    return [...new Int32Array(file.slice(8).buffer).subarray(0, 4)];
+  };
+  expect(column("MULTI_LEVEL_ID")).toEqual([3, 4, 3, 4]);
+  expect(column("PARENT_POS")).toEqual([0, 0, 1, 2]);
+  expect(column("FIRST_CHILD_POS")).toEqual([3, 4, 0, 0]);
+  expect(column("CHILD_COUNT")).toEqual([2, 2, 0, 0]);
+
+  // Without Sheetwrite's metadata, the levels name the worksheet table's columns.
+  const from_excel = await fromXlsxWorkbook(withoutSidecar(saved));
+  const customers = sheetAt(from_excel).tables?.find((entry) => entry.name === "Customers");
+  expect(
+    from_excel.workbook.dataModel?.hierarchies?.map(({ id, table, name, levels }) => ({
+      id,
+      table: table === customers?.id ? "Customers" : table,
+      name,
+      levels: levels.map(
+        (level) => customers?.columns.find((entry) => entry.id === level)?.name ?? level,
+      ),
+    })),
+  ).toEqual([
+    { id: "excel-hierarchy-1", table: "Customers", name: "Geography", levels: ["Region", "ID"] },
+  ]);
+  expect((await fromXlsxWorkbook(saved)).workbook.dataModel).toEqual(data_model);
+
+  // A name the store's level list cannot hold keeps the model in metadata.
+  const dollar = { ...data_model, hierarchies: [{ ...geography, name: "Geo$" }] };
+  await toXlsxWorkbook(authored(dollar), { onWarning: on_warning });
+  expect(warnings.map((warning) => warning.message).join("\n")).toContain(
+    "hierarchy Customers[Geo$] has a name the model cannot store",
+  );
+});

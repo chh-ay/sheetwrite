@@ -7,20 +7,22 @@
 
 import { h } from "../dom.js";
 import { dropdown } from "../dropdown.js";
+import type { IconName } from "../icons/icon-names.js";
+import { iconNode } from "../icons/resolve.js";
 import type { SheetwriteStore } from "../store.js";
 import type { DataModel, Measure, MeasureStatus } from "../types/data-model.js";
 import type { DocumentOp } from "../types/document.js";
-import type { Grid, GridPanel } from "../types/grid.js";
+import type { Grid, GridPanel, IconOverrides } from "../types/grid.js";
 import type { Store } from "../types/store.js";
 import type { WorkbookTable } from "../types/table.js";
 import {
   panelActions,
   panelButton as button,
-  panelCard,
   panelField,
-  panelList,
-  panelMeta,
+  panelIconButton,
   panelNote,
+  panelRow,
+  panelRows,
   panelSection,
   panelStatus,
   panelSubmit,
@@ -64,6 +66,8 @@ interface FormulaKind {
   /** The editor's section, its fields' focus keys and the ID prefix, in one word. */
   readonly singular: string;
   readonly key: string;
+  /** The glyph before each entry, the ribbon command's. */
+  readonly icon: IconName;
   readonly empty: string;
   readonly needs_table: string;
   readonly entries: (model: DataModel | undefined) => readonly Measure[];
@@ -79,6 +83,7 @@ const MEASURES: FormulaKind = {
   title: "Measures",
   singular: "Measure",
   key: "measure",
+  icon: "measure",
   empty: "No measures yet. Name a formula over table columns below.",
   needs_table: "Create a table first: each measure belongs to a table.",
   entries: (model) => model?.measures ?? [],
@@ -93,6 +98,7 @@ const CALCULATED_COLUMNS: FormulaKind = {
   title: "Calculated Columns",
   singular: "Calculated column",
   key: "calculated-column",
+  icon: "calculatedColumn",
   empty: "No calculated columns yet. Name a formula for each row of a table below.",
   needs_table: "Create a table first: each calculated column belongs to a table.",
   entries: (model) => model?.calculatedColumns ?? [],
@@ -155,25 +161,25 @@ function entries_by_table(
 }
 
 /** The Measures panel. Selecting Edit loads a measure into the form; New measure clears it. */
-export function measurePanel(grid: Grid): GridPanel {
-  return formula_panel(grid, MEASURES);
+export function measurePanel(grid: Grid, icons?: IconOverrides): GridPanel {
+  return formula_panel(grid, MEASURES, icons);
 }
 
 /**
  * The Calculated Columns panel: Power Pivot's calculated columns, each a
  * formula computed for every row of its table and read as `Table[Name]`.
  */
-export function calculatedColumnPanel(grid: Grid): GridPanel {
-  return formula_panel(grid, CALCULATED_COLUMNS);
+export function calculatedColumnPanel(grid: Grid, icons?: IconOverrides): GridPanel {
+  return formula_panel(grid, CALCULATED_COLUMNS, icons);
 }
 
-function formula_panel(grid: Grid, kind: FormulaKind): GridPanel {
+function formula_panel(grid: Grid, kind: FormulaKind, icons: IconOverrides | undefined): GridPanel {
   return {
     title: kind.title,
     render(body) {
       const list_section = panelSection(kind.title);
       const empty = panelNote(kind.empty);
-      const entries = panelList(kind.title);
+      const entries = panelRows(kind.title);
       list_section.append(empty, entries);
 
       const editor_section = panelSection(kind.singular);
@@ -181,7 +187,6 @@ function formula_panel(grid: Grid, kind: FormulaKind): GridPanel {
       const name = panelField("Name", text_input(), `${kind.key}-name`);
       const table = panelField("Table", dropdown([], ""), `${kind.key}-table`);
       const formula = panelField("Formula", text_input(), `${kind.key}-formula`);
-      formula.control.classList.add("sheetwrite-explain-formula");
       const save = panelSubmit(`Save ${kind.singular.toLowerCase()}`);
       form.append(
         name.element,
@@ -268,18 +273,30 @@ function formula_panel(grid: Grid, kind: FormulaKind): GridPanel {
         for (const [home, own] of groups) {
           for (const entry of own) {
             const label = kind.label(home?.name ?? "Removed table", entry);
-            const row = panelCard(label);
-            row.append(h("code", "sheetwrite-explain-formula", entry.formula));
             const status = measure_status_text(
               store?.getMeasureStatus(entry.id) ?? { status: "ok" },
             );
-            if (status !== null) row.append(panelMeta(status));
-            const change = button("Edit", () => edit(entry), `edit-${entry.id}`);
-            change.setAttribute("aria-label", `Edit ${label}`);
-            const removal = button("Remove", () => remove(entry), `remove-${entry.id}`);
-            removal.setAttribute("aria-label", `Remove ${label}`);
-            row.append(panelActions(change, removal));
-            entries.append(row);
+            const removal = panelIconButton(
+              "delete",
+              `Remove ${label}`,
+              () => remove(entry),
+              icons,
+            );
+            removal.dataset.focusKey = `remove-${entry.id}`;
+            // As the Name Manager lists names: the row edits, its icon removes.
+            entries.append(
+              panelRow({
+                lead: iconNode(kind.icon, icons),
+                name: label,
+                detail: status === null ? entry.formula : `${entry.formula} · ${status}`,
+                pick: {
+                  label: `Edit ${label}`,
+                  run: () => edit(entry),
+                  focusKey: `edit-${entry.id}`,
+                },
+                end: [removal],
+              }),
+            );
           }
         }
       };

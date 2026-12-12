@@ -29,8 +29,11 @@ export type CoreIslandName =
  * at low priority once the island is on screen and the page is idle. `use`:
  * like `interaction`, but nothing is fetched ahead, for an island whose markup
  * works on its own until then (search: lib/search-opener.ts opens its dialog).
+ * `open`: like `load`, but the page does not fetch its code ahead, for an
+ * island in a tab a reader may never open. A `load` or `open` island inside a
+ * closed tab panel waits until its tab opens.
  */
-export type IslandHydration = "load" | "visible" | "interaction" | "use";
+export type IslandHydration = "load" | "open" | "visible" | "interaction" | "use";
 
 interface IslandProps<Props extends object> {
   readonly name: IslandName;

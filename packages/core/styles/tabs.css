@@ -103,8 +103,10 @@
     color var(--sheetwrite-duration-fast) var(--sheetwrite-ease-standard);
 }
 
-.sheetwrite-tab:hover:not(.sheetwrite-tab-active) {
-  background-color: var(--sheetwrite-color-fill-hover);
+@media (hover: hover) {
+  .sheetwrite-tab:hover:not(.sheetwrite-tab-active) {
+    background-color: var(--sheetwrite-color-fill-hover);
+  }
 }
 
 /* Qualified so a hover keeps the selected look. */
@@ -180,9 +182,18 @@
   background-color: var(--sheetwrite-color-surface);
 }
 
-.sheetwrite-tab-scroll[data-variant]:not(:hover, :active),
-.sheetwrite-tab-add[data-variant]:not(:hover, :active) {
-  background-color: var(--sheetwrite-color-surface);
+@media (hover: hover) {
+  .sheetwrite-tab-scroll[data-variant]:not(:hover, :active),
+  .sheetwrite-tab-add[data-variant]:not(:hover, :active) {
+    background-color: var(--sheetwrite-color-surface);
+  }
+}
+
+@media (hover: none) {
+  .sheetwrite-tab-scroll[data-variant]:not(:active),
+  .sheetwrite-tab-add[data-variant]:not(:active) {
+    background-color: var(--sheetwrite-color-surface);
+  }
 }
 
 /* The ⋯, + and scroll glyphs centre on the labels' x-height, half an ex above

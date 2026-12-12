@@ -332,6 +332,73 @@ describe("date tables", () => {
   });
 });
 
+describe("hierarchies", () => {
+  it("saves, edits and removes a hierarchy as undo steps, and refuses levels its table lacks", () => {
+    const grid = mount_grid();
+    const apply = (operation: DocumentOp) => grid.applyTransaction({ patches: [operation] }).status;
+    const geography = {
+      id: "geo",
+      name: "Geography",
+      table: "customers",
+      levels: ["region", "id"],
+    };
+    const hierarchies = () => grid.store.getWorkbook().dataModel?.hierarchies;
+
+    // A level must be a column of the hierarchy's table, each once; the name must not be a column's.
+    expect(apply({ op: "setHierarchy", hierarchy: { ...geography, levels: ["amount"] } })).toBe(
+      "noop",
+    );
+    expect(apply({ op: "setHierarchy", hierarchy: { ...geography, levels: [] } })).toBe("rejected");
+    expect(apply({ op: "setHierarchy", hierarchy: { ...geography, name: "Region" } })).toBe("noop");
+    expect(apply({ op: "setHierarchy", hierarchy: geography })).toBe("applied");
+    expect(apply({ op: "setHierarchy", hierarchy: { ...geography, id: "again" } })).toBe("noop");
+    // A calculated column of the table is a level too.
+    const tier = { id: "tier", name: "Tier", table: "customers", formula: "=[id] * 2" };
+    expect(apply({ op: "setCalculatedColumn", column: tier })).toBe("applied");
+    expect(
+      apply({ op: "setHierarchy", hierarchy: { ...geography, levels: ["region", "tier", "id"] } }),
+    ).toBe("applied");
+    expect(hierarchies()).toEqual([{ ...geography, levels: ["region", "tier", "id"] }]);
+    grid.undo();
+    expect(hierarchies()).toEqual([geography]);
+
+    const exported = grid.store.exportSnapshot?.();
+    if (!exported) throw new Error("snapshot export is required");
+    expect(validateWorkbookSnapshot(exported).ok).toBe(true);
+    const restored = SheetwriteStore.fromSnapshot(exported);
+    try {
+      expect(restored.getHierarchies()).toEqual([geography]);
+    } finally {
+      restored.dispose();
+    }
+
+    expect(apply({ op: "removeHierarchy", id: "geo" })).toBe("applied");
+    expect(hierarchies()).toBeUndefined();
+    grid.undo();
+    expect(hierarchies()).toEqual([geography]);
+  });
+
+  it("keeps a model that holds only hierarchies through a snapshot", () => {
+    const geography = {
+      id: "geo",
+      name: "Geography",
+      table: "customers",
+      levels: ["region", "id"],
+    };
+    const saved = snapshot([]);
+    const store = SheetwriteStore.fromSnapshot({
+      ...saved,
+      workbook: { ...saved.workbook, dataModel: { relationships: [], hierarchies: [geography] } },
+    });
+    try {
+      expect(store.getHierarchies()).toEqual([geography]);
+      expect(store.exportSnapshot().workbook.dataModel?.hierarchies).toEqual([geography]);
+    } finally {
+      store.dispose();
+    }
+  });
+});
+
 describe("relationship shape", () => {
   it("refuses saved models with a cycle, a repeated table pair or a self link", () => {
     const cycle: TableRelationship = {

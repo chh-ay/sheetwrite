@@ -3,7 +3,7 @@
 // Usage: node probe.mjs <engine> <width> <theme> <path> <ready button> <steps.mjs> <out.png>
 import { pathToFileURL } from "node:url";
 
-import { launch, open_context, watch_errors } from "./common.mjs";
+import { is_touch, launch, open_context, watch_errors } from "./common.mjs";
 
 const [engine, width, theme, path, ready, steps_file, out] = process.argv.slice(2);
 const browser = await launch(engine);
@@ -16,7 +16,7 @@ await page.getByRole("button", { name: ready }).first().waitFor({ timeout: 40_00
 if (await page.locator(".sheetwrite").count())
   await page.locator(".sheetwrite canvas").first().waitFor();
 const { default: steps } = await import(pathToFileURL(steps_file).href);
-const result = await steps(page, { touch: width === "390" });
+const result = await steps(page, { touch: is_touch(width) });
 await page.waitForTimeout(400);
 // A step module may return `{ clip }` (a page box) to shoot only that part.
 await page.screenshot(result?.clip ? { path: out, clip: result.clip } : { path: out });

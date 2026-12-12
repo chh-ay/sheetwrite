@@ -7,6 +7,7 @@
 // with Excel's update options (pivot-update.ts); Defer Layout Update holds
 // the changes until Update.
 
+import { hierarchyColumns } from "../data-model.js";
 import { h } from "../dom.js";
 import { dropdown } from "../dropdown.js";
 import { isEngineFamilyLoaded } from "../engine.js";
@@ -63,8 +64,11 @@ import {
   setFilterValues,
   setSortOrder,
   valuesType,
+  hierarchyAxis,
+  withHierarchyLevels,
   withMeasureValue,
   withModelField,
+  withoutHierarchyLevels,
   type FieldFacts,
   type PivotArea,
   type PivotFieldKind,
@@ -276,6 +280,64 @@ function render_pivot_panel(body: HTMLElement, grid: Grid, sheet: SheetId, id: s
       focus_key ?? placed_key(next, area, added.field),
       `${name} added to ${area_label(area)}`,
     );
+  };
+
+  /**
+   * One section of the hierarchies of the base table and the tables it
+   * reaches, each ticked while its levels sit side by side on an axis, as
+   * Excel's Field List shows a hierarchy as one field. Ticking one puts its
+   * levels on Rows, outermost first; unticking takes them out. A level whose
+   * column is gone is skipped.
+   */
+  const append_hierarchies = (target: HTMLElement, pivot: PivotDefinition): void => {
+    const base = baseTable(pivot.source);
+    if (base === undefined) return;
+    const workbook = grid.store.getWorkbook();
+    const tables = workbook_tables();
+    const reached = [
+      base,
+      ...relatedTables(base, tables, workbook.dataModel?.relationships ?? []).map(
+        (table) => table.id,
+      ),
+    ];
+    const section = panelSection("Hierarchies");
+    const list = field_list("Hierarchies");
+    for (const hierarchy of workbook.dataModel?.hierarchies ?? []) {
+      const table = tables.find((candidate) => candidate.id === hierarchy.table);
+      if (table === undefined || !reached.includes(table.id)) continue;
+      const known = new Set(hierarchyColumns(workbook.dataModel, workbook.sheets, table.id));
+      const levels = hierarchy.levels
+        .filter((level) => known.has(level))
+        .map((column): TableColumnRef => ({ table: table.id, column }));
+      if (levels.length === 0) continue;
+      const label = `${table.name} › ${hierarchy.name}`;
+      const add = (axis: "rows" | "columns", focus_key: string): void => {
+        const next = withHierarchyLevels(pivot, tables, levels, axis);
+        if (next !== null) commit(next, focus_key, `${label} added to ${area_label(axis)}`);
+      };
+      const box_key = `hierarchy-${hierarchy.id}-box`;
+      const shown = hierarchyAxis(pivot, tables, levels) !== null;
+      const item = field_row(hierarchy.name, shown, box_key, (checked) => {
+        if (checked) add("rows", box_key);
+        else commit(withoutHierarchyLevels(pivot, tables, levels), box_key, `${label} removed`);
+      });
+      item.append(
+        menuButton(
+          `${label} hierarchy actions`,
+          `hierarchy-${hierarchy.id}-menu`,
+          () =>
+            (["rows", "columns"] as const).map((axis) => ({
+              label: `Add to ${area_label(axis)}`,
+              run: () => add(axis, `hierarchy-${hierarchy.id}-menu`),
+            })),
+          lifetime.signal,
+        ),
+      );
+      list.appendChild(item);
+    }
+    if (list.childElementCount === 0) return;
+    section.appendChild(list);
+    target.appendChild(section);
   };
 
   /**
@@ -513,6 +575,7 @@ function render_pivot_panel(body: HTMLElement, grid: Grid, sheet: SheetId, id: s
     const fields_pane = h("div", "sheetwrite-pivot-fields-pane", list);
     append_related_tables(fields_pane, pivot);
     append_measures(fields_pane, pivot);
+    append_hierarchies(fields_pane, pivot);
     target.append(field_section, fields_pane);
 
     const areas = h("div", "sheetwrite-pivot-areas");

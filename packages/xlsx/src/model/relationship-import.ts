@@ -30,12 +30,21 @@ export interface ExcelDateTableNames {
   readonly column: string;
 }
 
+/** A hierarchy of Excel's model, by model table name, its name, and its levels' column names. */
+export interface ExcelHierarchyNames {
+  readonly table: string;
+  readonly name: string;
+  /** Outermost first. */
+  readonly levels: string[];
+}
+
 /** What the table definitions of Excel's model hold beyond `workbook.xml`. */
 export interface ExcelTableDefinitions {
   readonly inactiveRelationships: ExcelRelationshipNames[];
   readonly dateTables: ExcelDateTableNames[];
   /** The calculated columns, each as a measure of its table would be: name, table and DAX. */
   readonly calculatedColumns: ExcelMeasure[];
+  readonly hierarchies: ExcelHierarchyNames[];
 }
 
 const DIMENSION = /\\[^\\]+\.\d+\.dim\.xml$/iu;
@@ -97,7 +106,30 @@ function calculated_columns(xml: string, table: string): ExcelMeasure[] {
 }
 
 /**
- * The inactive relationships, the date tables and the calculated columns of the data model in
+ * The hierarchies of a dimension, by its XML: each one's name and the
+ * columns its levels name, through their attributes' IDs.
+ */
+function hierarchies(
+  xml: string,
+  table: string,
+  attributes: ReadonlyMap<string, string>,
+): ExcelHierarchyNames[] {
+  const block = /<Hierarchies>([\s\S]*?)<\/Hierarchies>/u.exec(xml)?.[1] ?? "";
+  const found: ExcelHierarchyNames[] = [];
+  for (const [, body = ""] of block.matchAll(/<Hierarchy>([\s\S]*?)<\/Hierarchy>/gu)) {
+    const name = /^\s*<Name>([^<]*)<\/Name>/u.exec(body)?.[1];
+    const levels = [...body.matchAll(/<SourceAttributeID>([^<]*)<\/SourceAttributeID>/gu)].map(
+      (match) => attributes.get(unescape_xml(match[1] ?? "")) ?? unescape_xml(match[1] ?? ""),
+    );
+    if (name !== undefined && levels.length > 0) {
+      found.push({ table, name: unescape_xml(name), levels });
+    }
+  }
+  return found;
+}
+
+/**
+ * The inactive relationships, the date tables, the calculated columns and the hierarchies of the data model in
  * `part`, Excel's `item.data`, or undefined when its table definitions
  * cannot be read. `maxBytes` bounds the definitions' size.
  */
@@ -119,6 +151,7 @@ export function readExcelTableDefinitions(
   const relationships: { id: string; from: [string, string]; to: [string, string] }[] = [];
   const date_tables: ExcelDateTableNames[] = [];
   const calculated: ExcelMeasure[] = [];
+  const user_hierarchies: ExcelHierarchyNames[] = [];
   for (const file of dimensions) {
     const xml = DECODER.decode(file);
     const head = /<Dimension>\s*<Name>([^<]*)<\/Name>\s*<ID>([^<]*)<\/ID>/u.exec(xml);
@@ -134,6 +167,7 @@ export function readExcelTableDefinitions(
       date_tables.push({ table: unescape_xml(head[1] ?? ""), column: date_column });
     }
     calculated.push(...calculated_columns(xml, unescape_xml(head[1] ?? "")));
+    user_hierarchies.push(...hierarchies(xml, unescape_xml(head[1] ?? ""), attributes));
     for (const [element] of xml.matchAll(/<(\w+:)?Relationship>[\s\S]*?<\/\1?Relationship>/gu)) {
       const id = /<ID>([^<]*)<\/ID>/u.exec(element)?.[1];
       const from = relationship_end(element, "From");
@@ -164,5 +198,6 @@ export function readExcelTableDefinitions(
     inactiveRelationships: inactive,
     dateTables: date_tables,
     calculatedColumns: calculated,
+    hierarchies: user_hierarchies,
   };
 }

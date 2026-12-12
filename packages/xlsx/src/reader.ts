@@ -307,7 +307,7 @@ async function model_part(
     emitWarning(context, {
       code: "unsupported-feature",
       message:
-        "The inactive relationships, date tables and calculated columns of the Excel data model were not imported because its table definitions could not be read",
+        "The inactive relationships, date tables, calculated columns and hierarchies of the Excel data model were not imported because its table definitions could not be read",
     });
   }
   return {
@@ -316,6 +316,7 @@ async function model_part(
     inactiveRelationships: definitions?.inactiveRelationships ?? [],
     dateTables: definitions?.dateTables ?? [],
     calculatedColumns: definitions?.calculatedColumns ?? [],
+    hierarchies: definitions?.hierarchies ?? [],
   };
 }
 

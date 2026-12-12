@@ -454,6 +454,7 @@ export type {
   TableRelationship,
   Measure,
   MeasureStatus,
+  ModelHierarchy,
   Theme,
   Timeline,
   TimelineLevel,

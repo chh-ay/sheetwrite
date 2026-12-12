@@ -67,10 +67,15 @@
   width: var(--sheetwrite-tone-width);
 }
 
-.sheetwrite-panel-resize:hover::after,
 .sheetwrite-panel-resize[data-dragging]::after,
 .sheetwrite-panel-resize:focus-visible::after {
   background: var(--sheetwrite-color-accent);
+}
+
+@media (hover: hover) {
+  .sheetwrite-panel-resize:hover::after {
+    background: var(--sheetwrite-color-accent);
+  }
 }
 
 .sheetwrite-panel-resize:focus-visible {
@@ -191,9 +196,11 @@ button.sheetwrite-panel-control:not(.sheetwrite-select) {
   align-self: flex-start;
 }
 
-button.sheetwrite-panel-card:hover,
-.sheetwrite-panel-kind:hover {
-  background: var(--sheetwrite-color-fill-hover);
+@media (hover: hover) {
+  button.sheetwrite-panel-card:hover,
+  .sheetwrite-panel-kind:hover {
+    background: var(--sheetwrite-color-fill-hover);
+  }
 }
 
 .sheetwrite-panel-error {
@@ -417,8 +424,10 @@ button.sheetwrite-panel-card {
   cursor: grab;
 }
 
-.sheetwrite-panel-field-item:hover {
-  background-color: var(--sheetwrite-color-fill-hover);
+@media (hover: hover) {
+  .sheetwrite-panel-field-item:hover {
+    background-color: var(--sheetwrite-color-fill-hover);
+  }
 }
 
 /* A field's checkbox and name fill the row's lead and text, so the whole
@@ -770,10 +779,12 @@ button.sheetwrite-panel-card {
   }
 }
 
-.sheetwrite-keys-chip:has(.sheetwrite-keys-change:hover),
-.sheetwrite-keys-remove:hover {
-  background-color: var(--sheetwrite-color-fill-hover);
-  color: var(--sheetwrite-color-text);
+@media (hover: hover) {
+  .sheetwrite-keys-chip:has(.sheetwrite-keys-change:hover),
+  .sheetwrite-keys-remove:hover {
+    background-color: var(--sheetwrite-color-fill-hover);
+    color: var(--sheetwrite-color-text);
+  }
 }
 
 .sheetwrite-keys-chip:has([data-recording]),

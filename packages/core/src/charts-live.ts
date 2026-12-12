@@ -686,6 +686,8 @@ function classify_patch(patch: DocumentOp, context: PatchContext): void {
     case "removeDateTable":
     case "setCalculatedColumn":
     case "removeCalculatedColumn":
+    case "setHierarchy":
+    case "removeHierarchy":
       // A model change can change pivot output read by a chart.
       context.valuesChanged = true;
       return;

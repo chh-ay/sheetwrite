@@ -23,6 +23,8 @@ import {
   positionToIdFile,
   relationshipIndexFile,
   rowNumberFile,
+  userHierarchyColumnFile,
+  userHierarchyStore,
   XM_TYPE_LONG,
   XM_TYPE_REAL,
   XM_TYPE_STRING,
@@ -88,6 +90,15 @@ export interface ModelMeasure {
   readonly expression: string;
 }
 
+/** A hierarchy of a model table, as Power Pivot's: some of its columns in order. */
+export interface ModelHierarchy {
+  readonly name: string;
+  /** Its table's position. */
+  readonly table: number;
+  /** Its levels' column positions in that table, outermost first. */
+  readonly levels: readonly number[];
+}
+
 /** How an implicit measure aggregates its column, as Excel's annotation names it. */
 export type ModelAggregation = "Sum" | "Count" | "Average" | "Min" | "Max";
 
@@ -110,6 +121,7 @@ export interface Model {
   readonly relationships: readonly ModelRelationship[];
   readonly measures: readonly ModelMeasure[];
   readonly implicitMeasures?: readonly ModelImplicitMeasure[];
+  readonly hierarchies?: readonly ModelHierarchy[];
 }
 
 /** The DAX function of each implicit aggregation. */
@@ -401,6 +413,101 @@ function key_text(value: string | number | boolean): string {
   return typeof value === "string" ? `s${value.toLowerCase()}` : `${typeof value}${String(value)}`;
 }
 
+/** The columns of a user hierarchy's table store: name, settings and Min, as Excel writes them. */
+const USER_HIERARCHY_COLUMNS = [
+  { column: "MULTI_LEVEL_ID", settings: 16, min: 0 },
+  { column: "PARENT_POS", settings: 8, min: -1 },
+  { column: "FIRST_CHILD_POS", settings: 9, min: -1 },
+  { column: "CHILD_COUNT", settings: 17, min: -1 },
+] as const;
+
+/** `<Hierarchies/>`, or `elements` in `<Hierarchies>`. */
+function hierarchies_xml(elements: readonly string[]): string {
+  return elements.length === 0
+    ? "<Hierarchies/>"
+    : `<Hierarchies>${elements.join("")}</Hierarchies>`;
+}
+
+/**
+ * The files and metadata of the hierarchies of table `table_index`: each
+ * one's table store (`U$<table>$<hierarchy>`) and its four columns, its
+ * entry in the table's store, and its definition in the dimension.
+ */
+function hierarchy_parts(
+  folder: string,
+  table: string,
+  columns: readonly EncodedColumn[],
+  hierarchies: readonly ModelHierarchy[] | undefined,
+  table_index: number,
+): { files: ModelBackupFile[]; tableXml: string; dimensionXml: string } {
+  const files: ModelBackupFile[] = [];
+  const table_xml: string[] = [];
+  const dimension_xml: string[] = [];
+  for (const hierarchy of hierarchies ?? []) {
+    if (hierarchy.table !== table_index) continue;
+    const levels = hierarchy.levels.flatMap((position) => {
+      const column = columns[position];
+      return column === undefined ? [] : [column];
+    });
+    const store = userHierarchyStore(levels.map((level) => level.encoded));
+    const values = [
+      store.multiLevelIds,
+      store.parentPositions,
+      store.firstChildPositions,
+      store.childCounts,
+    ];
+    const name = `U$${table}$${hierarchy.name}`;
+    const fields = { TABLE: escape_xml(table), HIERARCHY: escape_xml(hierarchy.name) };
+    const column_xml = USER_HIERARCHY_COLUMNS.map(({ column, settings, min }, index) => {
+      files.push({
+        path: `${folder}\\0.${name}.${column}.0.idf`,
+        content: userHierarchyColumnFile(values[index] ?? new Int32Array(), min),
+      });
+      return fill_template(template.USER_HIERARCHY_COLUMN, {
+        ...fields,
+        COLUMN: column,
+        SETTINGS: settings,
+        MIN: min,
+        RECORDS: store.multiLevelIds.length,
+      });
+    });
+    files.push({
+      path: `${folder}\\${name}.0.tbl.xml`,
+      content: ENCODER.encode(
+        fill_template(template.USER_HIERARCHY_TABLE, {
+          ...fields,
+          RECORDS: store.multiLevelIds.length,
+          COLUMNS: column_xml.join(""),
+        }),
+      ),
+    });
+    const table_store = levels
+      .map((level, index) => `$${level.column.name}$${store.levelStarts[index] ?? 0}`)
+      .join("");
+    table_xml.push(
+      fill_template(template.TABLE_USER_HIERARCHY, {
+        ...fields,
+        TABLE_STORE: escape_xml(`${table_store}$`),
+      }),
+    );
+    dimension_xml.push(
+      fill_template(template.DIMENSION_HIERARCHY, {
+        HIERARCHY: escape_xml(hierarchy.name),
+        LEVELS: levels
+          .map((level) =>
+            fill_template(template.DIMENSION_LEVEL, { COLUMN: escape_xml(level.column.name) }),
+          )
+          .join(""),
+      }),
+    );
+  }
+  return {
+    files,
+    tableXml: table_xml.join(""),
+    dimensionXml: hierarchies_xml(dimension_xml),
+  };
+}
+
 function dimension_group(context: ModelContext, table_index: number): ModelBackupGroup {
   const { model, databaseFolder: database_folder } = context;
   const table = model.tables[table_index];
@@ -455,11 +562,14 @@ function dimension_group(context: ModelContext, table_index: number): ModelBacku
     dimension_relationships.push(fill_template(template.DIMENSION_RELATIONSHIP, fields));
   }
 
+  const hierarchies = hierarchy_parts(folder, name, columns, model.hierarchies, table_index);
+  data_files.push(...hierarchies.files);
   const store = fill_template(template.TABLE_STORE, {
     TABLE: escape_xml(name),
     ROW_COUNT: row_count,
     COLUMNS: column_xml.join(""),
     RELATIONSHIPS: relationship_xml.join(""),
+    USER_HIERARCHIES: hierarchies.tableXml,
   });
   data_files.push({ path: `${folder}\\${name}.0.tbl.xml`, content: ENCODER.encode(store) });
 
@@ -505,6 +615,7 @@ function dimension_group(context: ModelContext, table_index: number): ModelBacku
     DATA_FILES: escape_xml(data_files.map((file) => file.path.slice(folder.length + 1)).join(";")),
     ESTIMATED_SIZE: estimated_size,
     ATTRIBUTES: attributes.join(""),
+    HIERARCHIES: hierarchies.dimensionXml,
     RELATIONSHIPS:
       dimension_relationships.length > 0
         ? `<ddl300_300:Relationships>${dimension_relationships.join("")}</ddl300_300:Relationships>`
@@ -726,14 +837,20 @@ function database_group(context: ModelContext): ModelBackupGroup {
 function cube_group(context: ModelContext, cube_folder: string): ModelBackupGroup {
   const { model } = context;
   const object_id = context.ids.take();
-  const dimensions = model.tables.map((table) => {
+  const dimensions = model.tables.map((table, index) => {
     const attributes = table.columns.map((column) =>
       fill_template(template.CUBE_ATTRIBUTE, { COLUMN: escape_xml(column.name) }),
     );
     attributes.push(template.CUBE_ROW_NUMBER_ATTRIBUTE);
+    const hierarchies = (model.hierarchies ?? [])
+      .filter((hierarchy) => hierarchy.table === index)
+      .map((hierarchy) =>
+        fill_template(template.CUBE_HIERARCHY, { HIERARCHY: escape_xml(hierarchy.name) }),
+      );
     return fill_template(template.CUBE_DIMENSION, {
       TABLE: escape_xml(table.name),
       ATTRIBUTES: attributes.join(""),
+      HIERARCHIES: hierarchies_xml(hierarchies),
     });
   });
   const cube = fill_template(template.CUBE, {

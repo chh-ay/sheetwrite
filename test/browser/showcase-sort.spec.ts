@@ -2,7 +2,7 @@ import { expect, test } from "./fixtures.js";
 import { downloadShowcaseXlsx } from "./xlsx-parts.js";
 
 test("an in-place sort moves the cells and a view sort does not", async ({ page }) => {
-  await page.goto("/showcases/sort/");
+  await page.goto("/showcases/data-tools/#sort");
   const first_order = page.getByTestId("sort-watch-Order in row 1");
   const sort_view = page.getByRole("button", { name: /^Sort the view/ });
   await expect(sort_view).toBeEnabled({ timeout: 30_000 });
@@ -49,7 +49,7 @@ test.describe("on a phone", () => {
   test.use({ hasTouch: true, isMobile: true, viewport: { width: 390, height: 844 } });
 
   test("Download .xlsx saves a view sort as the sheet's sort state", async ({ page }) => {
-    await page.goto("/showcases/sort/");
+    await page.goto("/showcases/data-tools/#sort");
     const sort_view = page.getByRole("button", { name: /^Sort the view/ });
     await expect(sort_view).toBeEnabled({ timeout: 30_000 });
     await sort_view.tap();

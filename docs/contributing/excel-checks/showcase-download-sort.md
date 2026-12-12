@@ -7,7 +7,7 @@ result: "none; record what Excel shows"
 
 # The Sort showcase download
 
-The [Sort showcase](https://www.sheetwrite.dev/showcases/sort/) has a **Download .xlsx** button. It exports the page's live workbook, with the reader's edits, through `toXlsxWorkbook`, and the sentence under it says what Excel shows; this check confirms that sentence. Use the live site after the docs deploy that ships the button, or a local docs build (`bun run --cwd docs build`, then `bun scripts/serve-docs.ts`). Press **Download .xlsx** only after the steps below name it, so the file holds those edits. The checks workbook has no sheet for this check.
+The [Sort showcase](https://www.sheetwrite.dev/showcases/data-tools/#sort) has a **Download .xlsx** button. It exports the page's live workbook, with the reader's edits, through `toXlsxWorkbook`, and the sentence under it says what Excel shows; this check confirms that sentence. Use the live site after the docs deploy that ships the button, or a local docs build (`bun run --cwd docs build`, then `bun scripts/serve-docs.ts`). Press **Download .xlsx** only after the steps below name it, so the file holds those edits. The checks workbook has no sheet for this check.
 
 The orders have no header row in the cells: the page shows the column names as the grid's headers, and the file has none.
 
