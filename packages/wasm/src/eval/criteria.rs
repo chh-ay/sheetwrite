@@ -319,6 +319,16 @@ pub(super) struct IfExtreme {
     maximum: bool,
 }
 
+/// The larger of `current` and `number` when `maximum`, else the smaller.
+#[inline]
+const fn extreme(maximum: bool, current: f64, number: f64) -> f64 {
+    if maximum {
+        current.max(number)
+    } else {
+        current.min(number)
+    }
+}
+
 impl IfExtreme {
     pub(super) const fn new(maximum: bool) -> Self {
         Self {
@@ -332,13 +342,11 @@ impl IfExtreme {
     pub(super) fn add(&mut self, value: &Value) -> Result<(), FormulaError> {
         match value {
             Value::Number(number) if number.is_finite() => {
-                self.found = Some(self.found.map_or(*number, |current| {
-                    if self.maximum {
-                        current.max(*number)
-                    } else {
-                        current.min(*number)
-                    }
-                }));
+                let maximum = self.maximum;
+                self.found = Some(
+                    self.found
+                        .map_or(*number, |current| extreme(maximum, current, *number)),
+                );
             }
             Value::Number(_) => return Err(FormulaError::Num),
             Value::Error(error) => return Err(*error),

@@ -70,6 +70,15 @@ pub(crate) fn evaluate(function: Function, values: &FuncAccumulator) -> EvalResu
     })
 }
 
+/// `right` for the right tail, else `left`.
+const fn tail(is_right: bool, right: f64, left: f64) -> f64 {
+    if is_right {
+        right
+    } else {
+        left
+    }
+}
+
 /// The fewest and most arguments `function` takes.
 const fn arity(function: Function) -> (usize, usize) {
     match function {
@@ -500,7 +509,7 @@ fn gamma_probability_with_log(
             sum += term;
             if term.abs() <= sum.abs() * RELATIVE_TOLERANCE {
                 let lower = (factor * sum).clamp(0.0, 1.0);
-                return Ok(if is_right { 1.0 - lower } else { lower });
+                return Ok(tail(is_right, 1.0 - lower, lower));
             }
         }
     } else {
@@ -517,7 +526,7 @@ fn gamma_probability_with_log(
             fraction *= change;
             if (change - 1.0).abs() <= RELATIVE_TOLERANCE {
                 let upper = (factor * fraction).clamp(0.0, 1.0);
-                return Ok(if is_right { upper } else { 1.0 - upper });
+                return Ok(tail(is_right, upper, 1.0 - upper));
             }
         }
     }

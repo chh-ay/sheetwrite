@@ -122,12 +122,32 @@ function layout_checks({ touch, theme, scope, min_contrast, body_contrast, touch
     return `${element.tagName.toLowerCase()}${classes ? "." + classes : ""}${role ? `[role=${role}]` : ""} "${label}"`;
   };
 
+  /**
+   * The page's sticky bar `element` is in (itself or an ancestor), or null.
+   * Only the site's own: a sticky part of the spreadsheet (a tab strip's
+   * buttons) over its scrolled content is checked as any control is.
+   */
+  const sticky_of = (element) => {
+    if (element.closest(".sheetwrite, .sheetwrite-scope")) return null;
+    for (let node = element; node && node !== html; node = node.parentElement) {
+      if (getComputedStyle(node).position === "sticky") return node;
+    }
+    return null;
+  };
+
   const is_hidden_by_tree = (element) =>
     element.closest("[hidden], [aria-hidden='true'], [inert], template, noscript") !== null;
 
-  /** Whether an ancestor that clips its overflow hides `box` entirely, and whether one scrolls sideways. */
+  /**
+   * Whether an ancestor that clips its overflow hides `box` entirely, whether
+   * one scrolls sideways, and the left and right of what the clipping
+   * ancestors leave of `box` (a chart's control half out of the grid shows
+   * only its part inside).
+   */
   const ancestry = (element, box) => {
     let in_scroller = false;
+    let shown_left = box.left;
+    let shown_right = box.right;
     for (let node = element.parentElement; node && node !== html; node = node.parentElement) {
       const style = getComputedStyle(node);
       if (style.overflowX === "visible" && style.overflowY === "visible") continue;
@@ -135,9 +155,13 @@ function layout_checks({ touch, theme, scope, min_contrast, body_contrast, touch
       const clip = node.getBoundingClientRect();
       const width = Math.min(clip.right, box.right) - Math.max(clip.left, box.left);
       const height = Math.min(clip.bottom, box.bottom) - Math.max(clip.top, box.top);
-      if (width <= 1 || height <= 1) return { clipped: true, in_scroller };
+      if (width <= 1 || height <= 1) return { clipped: true, in_scroller, shown_left, shown_right };
+      if (style.overflowX !== "visible") {
+        shown_left = Math.max(shown_left, clip.left);
+        shown_right = Math.min(shown_right, clip.right);
+      }
     }
-    return { clipped: false, in_scroller };
+    return { clipped: false, in_scroller, shown_left, shown_right };
   };
 
   const is_shown = (element, box) => {
@@ -247,14 +271,24 @@ function layout_checks({ touch, theme, scope, min_contrast, body_contrast, touch
   const LAYERS =
     "[role=menu], [role=listbox], [role=dialog], dialog, [popover], .sheetwrite-dropdown, .sheetwrite-context-menu, .sheetwrite-popover, .sheetwrite-panel, .sheetwrite-ribbon-popup";
   const ROWS =
-    "li, tr, [role=row], [role=option], [role=listitem], [role=menuitem], [role=treeitem], .sheetwrite-row,   heet   te-panel-check";
+    "li, tr, [role=row], [role=option], [role=listitem], [role=menuitem], [role=treeitem], .sheetwrite-row, .sheetwrite-panel-check";
   /**
-   * Controls whose label is one line by design. A   rd that is a button is
-   * not one, and a large ribbon button breaks it   ame over two lin    as
+   * Controls whose label is one line by design. A card that is a button is
+   * not one, and a large ribbon button breaks its name over two lines, as
    * Excel's does.
    */
   const ONE_LINE =
     ":is(button, [role=tab], [role=radio], [role=switch], .sheetwrite-segment):not(.sheetwrite-ribbon-button)";
+  /**
+   * A card that is a button: a list item's whole content (a choice, a step),
+   * or a button whose label stacks parts (a name over its formula). Its
+   * label takes the lines its card gives it.
+   */
+  const is_card = (element) =>
+    element.matches("li > :only-child") ||
+    [...element.children].filter(
+      (part) => part.textContent?.trim() && getComputedStyle(part).display !== "inline",
+    ).length > 1;
   const MAX_LABEL_CHARS = 40;
   /** Rounding and a font's overshoot move a box this far without a layout fault. */
   const OVERFLOW_SLACK_PX = 1.5;
@@ -396,10 +430,12 @@ function layout_checks({ touch, theme, scope, min_contrast, body_contrast, touch
       !element.matches("img, video, canvas, picture, svg, iframe")
     ) {
       const fill = parse_rgba(style.backgroundColor);
+      // A filled control (a primary button) is not a surface.
       if (
         fill &&
         fill.a >= 0.9 &&
         luminance(fill) > 0.6 &&
+        !element.matches(CONTROLS) &&
         !element.closest("[data-theme='light'], .sheetwrite-chart, figure")
       )
         findings.push({
@@ -441,6 +477,7 @@ function layout_checks({ touch, theme, scope, min_contrast, body_contrast, touch
       }
       if (
         element.matches(ONE_LINE) &&
+        !is_card(element) &&
         (element.textContent?.trim().length ?? 0) <= MAX_LABEL_CHARS
       ) {
         const wrapped = texts.some(
@@ -530,8 +567,9 @@ function layout_checks({ touch, theme, scope, min_contrast, body_contrast, touch
           (line) =>
             line.bottom > 0 &&
             line.top < innerHeight &&
-            ((line.left < EDGE_GAP_PX && line.right > 0) ||
-              (line.right > innerWidth - EDGE_GAP_PX && line.left < innerWidth)),
+            ((Math.max(line.left, lineage.shown_left) < EDGE_GAP_PX && line.right > 0) ||
+              (Math.min(line.right, lineage.shown_right) > innerWidth - EDGE_GAP_PX &&
+                line.left < innerWidth)),
         ) &&
         !lineage.in_scroller
       )
@@ -587,7 +625,10 @@ function layout_checks({ touch, theme, scope, min_contrast, body_contrast, touch
           });
       }
       if (in_view) {
-        if (!lineage.in_scroller && (box.right > innerWidth + 1 || box.left < -1))
+        if (
+          !lineage.in_scroller &&
+          (lineage.shown_right > innerWidth + 1 || lineage.shown_left < -1)
+        )
           findings.push({
             check: "control-off-screen",
             element: describe(element),
@@ -598,12 +639,14 @@ function layout_checks({ touch, theme, scope, min_contrast, body_contrast, touch
         if (middle_x > 0 && middle_x < innerWidth && middle_y > 0 && middle_y < innerHeight) {
           const hit = document.elementFromPoint(middle_x, middle_y);
           if (hit && !element.contains(hit) && !hit.contains(element)) {
-            // A tooltip, the site's sticky header over a scrolled showcase, a
-            // modal dialog or a floating layer (an open popup, menu or dialog)
-            // covers the controls outside it by design.
-            const cover = hit.closest(
-              `.sheetwrite-tooltip, [role=tooltip], .sw-header, dialog.sheetwrite-modal, [aria-modal=true], ${LAYERS}`,
-            );
+            // A tooltip, a sticky bar over what scrolls under it (the site's
+            // header, a sidebar's brand), a modal dialog or a floating layer
+            // (an open popup, menu or dialog) covers the controls outside it
+            // by design.
+            const cover =
+              hit.closest(
+                `.sheetwrite-tooltip, [role=tooltip], dialog.sheetwrite-modal, [aria-modal=true], ${LAYERS}`,
+              ) ?? sticky_of(hit);
             if (!cover || cover.contains(element))
               findings.push({
                 check: "control-covered",
@@ -612,7 +655,7 @@ function layout_checks({ touch, theme, scope, min_contrast, body_contrast, touch
               });
           }
         }
-        seen_controls.push({ element, box });
+        seen_controls.push({ element, box, sticky: sticky_of(element) });
       }
     }
   }
@@ -622,8 +665,7 @@ function layout_checks({ touch, theme, scope, min_contrast, body_contrast, touch
     for (let second = first + 1; second < seen_controls.length; second++) {
       const b = seen_controls[second];
       if (a.element.contains(b.element) || b.element.contains(a.element)) continue;
-      if (Boolean(a.element.closest(".sw-header")) !== Boolean(b.element.closest(".sw-header")))
-        continue;
+      if (a.sticky !== b.sticky) continue;
       if (a.element.closest(LAYERS) !== b.element.closest(LAYERS)) continue;
       const width = Math.min(a.box.right, b.box.right) - Math.max(a.box.left, b.box.left);
       const height = Math.min(a.box.bottom, b.box.bottom) - Math.max(a.box.top, b.box.top);

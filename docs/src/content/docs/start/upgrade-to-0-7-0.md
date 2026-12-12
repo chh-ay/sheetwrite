@@ -14,9 +14,13 @@ this guide, follow the upgrade checklists in the
 [0.7.1](/docs/releases/0.7.1/#upgrade-checklist) and
 [0.7.2](/docs/releases/0.7.2/#upgrade-checklist) release notes.
 
-The main API changes, one per row. The sections below show each change in
-full: [Sort](#sort), [Revisions move to version history](#revisions-move-to-version-history)
-and [Add-on registration](#add-on-registration).
+The sections below show each change in full:
+
+- [Sort](#sort)
+- [Revisions move to version history](#revisions-move-to-version-history)
+- [Add-on registration](#add-on-registration)
+
+The main API changes, one per row:
 
 | 0.6 | 0.7.0 |
 | --- | --- |

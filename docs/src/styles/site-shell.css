@@ -118,10 +118,12 @@ html[data-nav-reveal="pending"] .sw-sidebar__nav {
   display: grid;
   gap: var(--sw-space-0-5);
 }
-/* Labels sit below the page rows in weight and colour: the pages lead. */
+/* Labels sit below the page rows in weight and colour: the pages lead. A
+   label's text starts where the rows' text does: a row's side padding,
+   --sw-px (0.75em), in the rows' font. */
 .sw-nav-section__label {
   margin: 0 0 var(--sw-space-2);
-  padding-inline: var(--sw-space-3);
+  padding-inline: calc(0.75 * var(--sw-text-small));
   color: var(--sw-fg-muted);
   font: var(--sw-weight-medium) var(--sw-text-eyebrow) / var(--sw-leading-ui) var(--sw-font-body);
   letter-spacing: var(--sw-tracking-eyebrow);
@@ -799,7 +801,9 @@ html:has(.sw-nav-dialog[open]) {
     flex: 1 0 100%;
     height: var(--sw-docs-tab-row-height);
     margin-inline: calc(var(--sw-page-gutter) * -1);
-    padding-inline: calc(var(--sw-page-gutter) - var(--sw-space-3));
+    /* The first tab's icon, which pulls out to sit concentric in its end,
+       starts at the gutter, under the brand's. */
+    padding-inline: calc(var(--sw-page-gutter) - var(--sw-pill) + var(--sw-lh) / 2);
     overflow-x: auto;
     scrollbar-width: none;
   }
@@ -824,6 +828,7 @@ html:has(.sw-nav-dialog[open]) {
 @media (max-width: 40rem) {
   .sw-docs-tabs {
     gap: 0;
+    padding-inline: calc(var(--sw-page-gutter) - var(--sw-space-3));
   }
   .sw-docs-tabs a {
     --sw-px: 0.5em;
@@ -964,8 +969,8 @@ html:has(.sw-nav-dialog[open]) {
     align-items: center;
   }
   /* A link that is a whole list item or paragraph ("See also", next steps,
-     "Read the notes", from markLinkRows in vite.config.ts), and a release's
-     version link: 44 px rows. */
+     "Read the notes", from mark_link_rows in lib/mdx-pipeline.ts), a release's
+     version link and an API member's alias chip: 44 px rows. */
   /* A symbol's source link is a 44 px box of its own (WebKit does not hit-test
      a pseudo-element's area outside the link); its path wraps inside it. */
   .sw-prose .api-metadata dd a {
@@ -975,7 +980,8 @@ html:has(.sw-nav-dialog[open]) {
     align-items: center;
   }
   .sw-prose .sw-link-row,
-  .sw-docs .sw-prose .sw-update__version a {
+  .sw-docs .sw-prose .sw-update__version a,
+  .sw-prose .api-member-alias a {
     display: inline-flex;
     min-width: var(--sw-target-coarse);
     min-height: var(--sw-target-coarse);

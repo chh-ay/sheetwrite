@@ -154,6 +154,8 @@ pub(crate) fn write_ast_with_names(ast: &Ast, out: &mut String, names: &WrittenN
         }
         Ast::Func(Func::Union, areas, _) => write_union(areas, out, names),
         Ast::Func(Func::Intersect, operands, _) => write_intersection(operands, out, names),
+        Ast::Func(Func::RangeOp, operands, _) => write_range_chain(operands, out, names),
+        Ast::Func(Func::TrimRef(edges), range, _) => write_trim_ref(*edges, range, out, names),
         Ast::Func(Func::Single, arguments, _) if arguments.len() == 1 => {
             write_implicit_intersection(&arguments[0], out, names);
         }
@@ -403,6 +405,56 @@ fn write_intersection(operands: &[Ast], out: &mut String, names: &WrittenNames<'
         if signed {
             out.push(')');
         }
+    }
+}
+
+/// Writes the range operator's operands separated by `:`. An operand that
+/// is not one primary keeps its parentheses (`(A1:C3 B2:D4):B5`), and so
+/// does one that would read as the end of a written range that starts with
+/// the operand before it, so `A1:(A2:A3)` is not read as `A1:A2:A3`.
+#[cold]
+fn write_range_chain(operands: &[Ast], out: &mut String, names: &WrittenNames<'_>) {
+    let mut previous: Option<&Ast> = None;
+    for operand in operands {
+        let grouped = match previous {
+            None => matches!(operand, Ast::Func(Func::Intersect | Func::Single, ..)),
+            Some(before) => {
+                out.push(':');
+                matches!(operand, Ast::Func(Func::Intersect | Func::TrimRef(_), ..))
+                    || (is_lone_cell(before) && matches!(operand, Ast::Cell(..) | Ast::Range(..)))
+            }
+        };
+        if grouped {
+            out.push('(');
+        }
+        write_ast_with_names(operand, out, names);
+        if grouped {
+            out.push(')');
+        }
+        previous = Some(operand);
+    }
+}
+
+/// Whether `operand` is written as one cell, which a `:` and a cell or a
+/// range after it would join into a written range.
+const fn is_lone_cell(operand: &Ast) -> bool {
+    matches!(
+        operand,
+        Ast::Cell(..) | Ast::AbsCell(..) | Ast::SheetCell(..)
+    )
+}
+
+/// Writes a trim reference as its range with the trim operator in place of
+/// its `:`. A range that a row or column edit deleted writes as `#REF!`.
+#[cold]
+fn write_trim_ref(edges: TrimEdges, range: &[Ast], out: &mut String, names: &WrittenNames<'_>) {
+    let start = out.len();
+    write_arguments(range, out, names);
+    // The range's own `:` is the last one: a sheet name before it can hold
+    // `:` only inside quotes.
+    if let Some(colon) = out.get(start..).and_then(|written| written.rfind(':')) {
+        let at = start + colon;
+        out.replace_range(at..=at, edges.operator());
     }
 }
 

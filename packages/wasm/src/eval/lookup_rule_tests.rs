@@ -173,6 +173,47 @@ const CASES: &[(&str, &str)] = &[
     ("=XLOOKUP(99,B1:B6,E1:E6,\"none\")", "none"),
 ];
 
+/// Excel's longest cell text, in bytes for ASCII.
+const LONGEST_CELL_TEXT: usize = 32_767;
+
+/// Rows of long text whose bytes, with the range's values, pass the 64 MiB
+/// range limit (2,100 x 32,767 bytes is about 69 MB).
+const LONG_TEXT_ROWS: usize = 2_100;
+
+/// A sheet whose column `long_column` holds [`LONG_TEXT_ROWS`] cells of the
+/// longest text, and whose column B holds `short_column` in the same rows.
+fn long_text_store(long_column: usize, short_column: &[&str]) -> (CellStore, usize) {
+    let mut store = CellStore::new();
+    let sheet = store.add_sheet(3, LONG_TEXT_ROWS);
+    let long_text = "x".repeat(LONGEST_CELL_TEXT);
+    for row in 0..LONG_TEXT_ROWS {
+        store.set_string(sheet, row, long_column, &long_text, 0);
+    }
+    for (row, text) in short_column.iter().enumerate() {
+        store.set_string(sheet, row, 1, text, 0);
+    }
+    (store, sheet)
+}
+
+/// The displayed result of `source`, written in column C of `store`.
+fn long_text_result((mut store, sheet): (CellStore, usize), source: &str) -> String {
+    store.set_formula(sheet, 0, 2, source, 0);
+    store.recompute(sheet);
+    shown(&store, sheet, 0, 2)
+}
+
+/// A lookup's range limit counts the text of its own cells: the long text
+/// of the column beside it doesn't fail the lookup, and its own long text
+/// does, as for any range read.
+#[test]
+fn lookup_range_limit_counts_the_range_own_text() {
+    let beside = long_text_store(0, &["a", "b", "c"]);
+    assert_eq!(long_text_result(beside, "=MATCH(\"c\",B1:B2100,0)"), "3");
+
+    let own = long_text_store(1, &[]);
+    assert_eq!(long_text_result(own, "=MATCH(\"c\",B1:B2100,0)"), "#NUM!");
+}
+
 #[test]
 fn lookup_results_match_the_recorded_rules() {
     let mut failures = Vec::new();

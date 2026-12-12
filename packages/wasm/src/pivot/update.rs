@@ -184,12 +184,7 @@ impl PivotCache {
             let col_leaf = self.col_leaf[index];
             self.remove_row(index);
             if keys_read {
-                // The check passed the filters and left the row's keys,
-                // free of errors, in `self.keys`: enter them without a
-                // second read.
-                if self.enter_row(index, source, true) {
-                    self.apply_row(index, true, PairLevels::Every);
-                }
+                self.enter_checked_row(index, source);
             } else {
                 self.add_row(index, source);
             }
@@ -387,24 +382,7 @@ impl PivotCache {
         let values = self.definition.values.len();
         for &row_group in &row_path {
             for &col_group in &col_path {
-                let slot = self.pair_slot(row_group, col_group, false) as usize;
-                for (index, value) in self.definition.values.iter().enumerate() {
-                    let offset = row * values + index;
-                    let old = (
-                        self.contribution_kinds[offset],
-                        self.contribution_payloads[offset],
-                    );
-                    let partial = &mut self.partials[slot * values + index];
-                    partial.update(value.aggregation, old, row as u32, false);
-                    partial.update(value.aggregation, contributions[index], row as u32, true);
-                    #[cfg(test)]
-                    {
-                        self.aggregate_updates += 2;
-                    }
-                }
-                if !self.relayout {
-                    self.changed_pairs.push((row_group, col_group));
-                }
+                self.replace_pair_contributions(row, (row_group, col_group), contributions);
             }
         }
         self.row_path = row_path;
@@ -422,6 +400,44 @@ impl PivotCache {
                 self.contribution_kinds[offset],
                 self.contribution_payloads[offset],
             ) = contributions[index];
+        }
+    }
+
+    /// [`Self::replace_contributions`] in the pair of `groups`. Inline into
+    /// its one caller, so the path loop compiles as one body.
+    #[inline(always)]
+    fn replace_pair_contributions(
+        &mut self,
+        row: usize,
+        (row_group, col_group): (u32, u32),
+        contributions: &[(u8, u64)],
+    ) {
+        let values = self.definition.values.len();
+        let slot = self.pair_slot(row_group, col_group, false) as usize;
+        for (index, value) in self.definition.values.iter().enumerate() {
+            let offset = row * values + index;
+            let old = (
+                self.contribution_kinds[offset],
+                self.contribution_payloads[offset],
+            );
+            let partial = &mut self.partials[slot * values + index];
+            partial.update(value.aggregation, old, row as u32, false);
+            partial.update(value.aggregation, contributions[index], row as u32, true);
+            #[cfg(test)]
+            {
+                self.aggregate_updates += 2;
+            }
+        }
+        if !self.relayout {
+            self.changed_pairs.push((row_group, col_group));
+        }
+    }
+
+    /// Enters `row`, whose keys the filter check left in `self.keys` free
+    /// of errors, without a second read.
+    fn enter_checked_row(&mut self, row: usize, source: &impl PivotSource) {
+        if self.enter_row(row, source, true) {
+            self.apply_row(row, true, PairLevels::Every);
         }
     }
 
@@ -468,39 +484,46 @@ impl PivotCache {
             col_path.push(self.col_leaf[row]);
         }
 
-        let values = self.definition.values.len();
         for &row_group in &row_path {
             for &col_group in &col_path {
-                let slot = self.pair_slot(row_group, col_group, adding);
-                for (index, value) in self.definition.values.iter().enumerate() {
-                    let contribution = (
-                        self.contribution_kinds[row * values + index],
-                        self.contribution_payloads[row * values + index],
-                    );
-                    self.partials[slot as usize * values + index].update(
-                        value.aggregation,
-                        contribution,
-                        row as u32,
-                        adding,
-                    );
-                    #[cfg(test)]
-                    {
-                        self.aggregate_updates += 1;
-                    }
-                }
-                if !adding {
-                    self.release_pair(row_group, col_group, slot);
-                }
-                // A relayout writes every group; retaining per-row changes
-                // during a build would otherwise grow with the source.
-                if !self.relayout {
-                    self.changed_pairs.push((row_group, col_group));
-                }
+                self.apply_pair(row, (row_group, col_group), adding);
             }
         }
 
         self.row_path = row_path;
         self.col_path = col_path;
+    }
+
+    /// [`Self::apply_row`] in the pair of `groups`. Inline into its one
+    /// caller, so the path loop compiles as one body.
+    #[inline(always)]
+    fn apply_pair(&mut self, row: usize, (row_group, col_group): (u32, u32), adding: bool) {
+        let values = self.definition.values.len();
+        let slot = self.pair_slot(row_group, col_group, adding);
+        for (index, value) in self.definition.values.iter().enumerate() {
+            let contribution = (
+                self.contribution_kinds[row * values + index],
+                self.contribution_payloads[row * values + index],
+            );
+            self.partials[slot as usize * values + index].update(
+                value.aggregation,
+                contribution,
+                row as u32,
+                adding,
+            );
+            #[cfg(test)]
+            {
+                self.aggregate_updates += 1;
+            }
+        }
+        if !adding {
+            self.release_pair(row_group, col_group, slot);
+        }
+        // A relayout writes every group; retaining per-row changes during a
+        // build would otherwise grow with the source.
+        if !self.relayout {
+            self.changed_pairs.push((row_group, col_group));
+        }
     }
 
     // Inline at both callers, as `Partial::update` is.
