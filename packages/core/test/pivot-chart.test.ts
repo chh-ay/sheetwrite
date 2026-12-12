@@ -472,7 +472,7 @@ describe("Insert › Charts › PivotChart on a worksheet", () => {
       grids.push(grid);
 
       grid.setSelection(selection);
-      expect((await loadPanels(grid)).insertChart(grid, "line")).toBe(true);
+      expect((await loadPanels(grid)).insertChart(grid, { kind: "line" })).toBe(true);
 
       const [chart] = grid.getCharts("report");
       expect(chart?.kind).toBe("line");

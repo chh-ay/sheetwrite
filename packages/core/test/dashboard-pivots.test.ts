@@ -252,7 +252,7 @@ it("charts only the chosen values of a dashboard pivot, measures included, as th
   grid.setActiveSheet("dash");
   const { insertPivotChart: insert_pivot_chart } =
     await import("../src/panels/panel-controller.js");
-  expect(insert_pivot_chart(grid, "column")).toBe(true);
+  expect(insert_pivot_chart(grid, { kind: "column" })).toBe(true);
   const chart = grid.getCharts("dash")[0];
   if (chart === undefined) throw new Error("the chart was inserted");
   const points = () =>
@@ -457,7 +457,7 @@ it("charts a dashboard pivot without its total, through the slicers, and one und
   const { insertPivotChart: insert_pivot_chart } =
     await import("../src/panels/panel-controller.js");
 
-  expect(insert_pivot_chart(grid, "column")).toBe(true);
+  expect(insert_pivot_chart(grid, { kind: "column" })).toBe(true);
   const chart = grid.getCharts("dash")[0];
   expect(chart).toMatchObject({ kind: "column", title: "By region", pivot: "on-dashboard" });
   const id = chart?.id ?? "";
@@ -537,7 +537,7 @@ it("passes each dashboard item's current values to the XLSX export", async () =>
   press("West");
   const { insertPivotChart: insert_pivot_chart } =
     await import("../src/panels/panel-controller.js");
-  insert_pivot_chart(grid, "column");
+  insert_pivot_chart(grid, { kind: "column" });
   // A backend that keeps what core passes to it.
   let passed: readonly DashboardExport[] | undefined;
   setXlsxWorkbookBackend({

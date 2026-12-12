@@ -14,6 +14,8 @@ import {
   CHART_AUTOMATIC_GAP_WIDTH,
   CHART_AUTOMATIC_HOLE_SIZE,
   CHART_AUTOMATIC_OVERLAP,
+  CHART_AUTOMATIC_STACKED_GAP_WIDTH,
+  CHART_AUTOMATIC_STACKED_OVERLAP,
   CHART_AUTOMATIC_TEXT_POINTS,
   CHART_AUTOMATIC_TITLE_POINTS,
   colToA1,
@@ -448,20 +450,25 @@ function chart_xml(
     xml.append('<c:pivotFmts><c:pivotFmt><c:idx val="0"/></c:pivotFmt></c:pivotFmts>');
   }
   xml.append(`<c:plotArea><c:layout/><c:${plot}>`);
+  // Stacked and 100% Stacked; a column or bar chart is otherwise Clustered, a line or area Standard.
+  const stacked =
+    chart.grouping !== undefined && (bar || chart.kind === "line" || chart.kind === "area");
   if (bar)
     xml.append(
-      `<c:barDir val="${chart.kind === "bar" ? "bar" : "col"}"/><c:grouping val="clustered"/>`,
+      `<c:barDir val="${chart.kind === "bar" ? "bar" : "col"}"/><c:grouping val="${stacked ? chart.grouping : "clustered"}"/>`,
     );
   else if (chart.kind === "line" || chart.kind === "area")
-    xml.append('<c:grouping val="standard"/>');
+    xml.append(`<c:grouping val="${stacked ? chart.grouping : "standard"}"/>`);
   else if (chart.kind === "scatter") xml.append('<c:scatterStyle val="lineMarker"/>');
   xml.append(`<c:varyColors val="${circular ? 1 : 0}"/>`);
   if (pivot_chart) pivot_series_xml(chart, pivot_chart.view, link, snapshot, xml);
   else series_xml(chart, snapshot, xml, cell_view);
   xml.append(labelsXml(chart.dataLabels, chart.kind, chart.text));
   if (bar) {
+    const gap = stacked ? CHART_AUTOMATIC_STACKED_GAP_WIDTH : CHART_AUTOMATIC_GAP_WIDTH;
+    const overlap = stacked ? CHART_AUTOMATIC_STACKED_OVERLAP : CHART_AUTOMATIC_OVERLAP;
     xml.append(
-      `<c:gapWidth val="${chart.gapWidth ?? CHART_AUTOMATIC_GAP_WIDTH}"/><c:overlap val="${chart.overlap ?? CHART_AUTOMATIC_OVERLAP}"/>`,
+      `<c:gapWidth val="${chart.gapWidth ?? gap}"/><c:overlap val="${chart.overlap ?? overlap}"/>`,
     );
   } else if (chart.kind === "line") {
     // Excel's save of a line chart has it; each series's `c:marker` says what it draws.
