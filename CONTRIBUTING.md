@@ -78,12 +78,14 @@ Behavior that only desktop Excel can confirm is listed in [Excel checks](docs/co
 `bun run format` before you push; CI checks it with `bun run lint`.
 
 A TypeScript source file under `packages/*/src` has at most 1,500 lines, as a
-Rust one does. The files over it when the rule came in are listed in
-`scripts/ts-file-size-ceilings.json`; each may shrink, never grow, and the list
-never gains a file (`bun scripts/check-ts-file-size.ts`, part of `bun run lint`).
-A pull request that shrinks a listed file leaves the list alone; one
-`bun scripts/check-ts-file-size.ts --update` after each merge batch records the
-lower ceilings.
+Rust one does. The files over it when the rule came in are listed under
+`ceilings` in `scripts/ts-file-size-ceilings.json`, and the list never gains a
+file (`bun scripts/check-ts-file-size.ts`, part of `bun run lint`). A listed
+file may grow only with an entry under `raises`: the file, its new ceiling and
+a one-line reason. The pull request states the raise and its reason, and the
+lead approves it; a growth without one fails. Pull requests never edit
+`ceilings`; one `bun scripts/check-ts-file-size.ts --update` after each merge
+batch sets each ceiling to the file's size then and clears the raises.
 
 Four rules the formatters cannot check:
 
