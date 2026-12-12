@@ -678,10 +678,19 @@ a.sw-showcase__call-name::after {
   min-height: var(--sw-control-min);
 }
 
-/* Phones: a bar is one row that scrolls sideways, the extra control last. A
-   bar with a select wraps instead, since a scrolling row would clip the
-   select's list. The bar scrolls with the page: stuck under the site header
-   it covered the demo's name box and formula bar. */
+/* The pager of a phone's bar (below); wider screens show every step. */
+.sw-showcase__try-pager {
+  display: none;
+}
+
+/* Phones: a bar shows one whole step at a time. The steps are a row that
+   scrolls sideways and stops on each step, every step as wide as the bar,
+   so none shows cut off; the pager under them says which step shows, and its
+   buttons are the product's icon buttons in the site's palette, each a whole
+   touch target. A bar with a select stacks its steps
+   instead, since a scrolling row would clip the select's list. The bar
+   scrolls with the page: stuck under the site header it covered the demo's
+   name box and formula bar. */
 @media (max-width: 39.99rem) {
   .sw-showcase__try {
     display: flex;
@@ -697,24 +706,45 @@ a.sw-showcase__call-name::after {
     flex-basis: 100%;
   }
 
-  .sw-showcase__try:not(:has(.sw-select)) {
+  .sw-showcase__try:not(:has(.sw-select)) .sw-showcase__try-steps {
+    flex: 1 1 100%;
     flex-wrap: nowrap;
+    gap: 0;
+    align-items: start;
     overflow-x: auto;
     overscroll-behavior-x: contain;
-    scroll-snap-type: x proximity;
+    scroll-snap-type: x mandatory;
+    scrollbar-width: none;
   }
 
-  .sw-showcase__try:not(:has(.sw-select)) .sw-showcase__try-steps {
-    flex: none;
-    flex-wrap: nowrap;
-  }
-
-  /* At most three quarters of the screen, so the next step always shows at
-     the right edge as the cue that the row scrolls. */
   .sw-showcase__try:not(:has(.sw-select)) .sw-showcase__try-step {
     flex: none;
-    max-width: 75vw;
+    width: 100%;
     scroll-snap-align: start;
+    scroll-snap-stop: always;
+  }
+
+  .sw-showcase__try:not(:has(.sw-select)) .sw-showcase__try-pager {
+    --sheetwrite-button-height: var(--sw-target-coarse);
+    --sheetwrite-surface: var(--sw-surface-1);
+    --sheetwrite-ink: var(--sw-fg);
+    --sheetwrite-line: var(--sw-border);
+    --sheetwrite-accent: var(--sw-accent);
+
+    display: flex;
+    flex: 1 1 auto;
+    gap: var(--sw-space-2);
+    align-items: center;
+    color: var(--sw-fg-muted);
+    font: var(--sw-text-caption) / var(--sw-leading-ui) var(--sw-font-mono);
+    font-variant-numeric: tabular-nums;
+  }
+
+  /* A long label wraps inside its step rather than run past a narrow screen. */
+  .sw-showcase__try-button {
+    max-width: 100%;
+    text-align: start;
+    white-space: normal;
   }
 
   .sw-showcase__try-hint {

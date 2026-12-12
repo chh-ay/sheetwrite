@@ -12,6 +12,8 @@ declare global {
 
 /** A touch screen's target, the default of --sheetwrite-target-coarse. */
 const TOUCH_TARGET = 44;
+/** The share of pixels a screenshot may differ by: antialiasing at glyph edges, never a changed layout. */
+const MAX_DIFF_PIXEL_RATIO = 0.002;
 
 interface Target {
   readonly name: string;
@@ -644,6 +646,60 @@ test.describe("on a touch screen", () => {
     });
     if (covered === null) throw new Error("No name box or try bar on the page");
     expect(covered).toBeLessThanOrEqual(0);
+  });
+
+  test("a showcase's try bar shows one whole step at a time, with a pager of 44 px buttons", async ({
+    page,
+  }) => {
+    // The site's fonts load with `font-display: optional`: the second load draws with them.
+    for (let load = 0; load < 2; load++) {
+      await page.goto("/showcases/collaboration/");
+      await page.evaluate(() => document.fonts.ready);
+    }
+    const bar = page.locator(".sw-showcase__try").first();
+    const steps = bar.getByRole("listitem");
+    const previous = bar.getByRole("button", { name: "Previous step" });
+    const next = bar.getByRole("button", { name: "Next step" });
+    await expect(next).toBeEnabled({ timeout: 30_000 });
+    await bar.scrollIntoViewIfNeeded();
+
+    // The steps the screen shows any part of: one, and all of it.
+    const shown_steps = () =>
+      bar.evaluate((element) => {
+        const list = element.querySelector("ol")?.getBoundingClientRect();
+        if (list === undefined) throw new Error("The try bar has no step list");
+        return [...element.querySelectorAll("li")].flatMap((step, index) => {
+          const box = step.getBoundingClientRect();
+          if (box.right <= list.left + 1 || box.left >= list.right - 1) return [];
+          return [
+            { step: index + 1, whole: box.left >= list.left - 1 && box.right <= list.right + 1 },
+          ];
+        });
+      });
+    const count = await steps.count();
+    expect(count).toBeGreaterThan(1);
+    expect(await shown_steps()).toEqual([{ step: 1, whole: true }]);
+    await expect(bar.getByText(`1 of ${count}`)).toBeVisible();
+    await expect(previous).toBeDisabled();
+    await expect(bar).toHaveScreenshot("try-bar-390-light.png", {
+      animations: "disabled",
+      caret: "hide",
+      maxDiffPixelRatio: MAX_DIFF_PIXEL_RATIO,
+    });
+
+    await next.tap();
+    await expect(bar.getByText(`2 of ${count}`)).toBeVisible();
+    await expect.poll(shown_steps).toEqual([{ step: 2, whole: true }]);
+    await expect(previous).toBeEnabled();
+    for (const button of [previous, next]) {
+      const box = await button.boundingBox();
+      expect(Math.min(box?.width ?? 0, box?.height ?? 0)).toBeGreaterThanOrEqual(TOUCH_TARGET);
+    }
+
+    // A swipe moves the same way, and the pager follows it.
+    await bar.locator("ol").evaluate((list) => list.scrollTo({ left: list.scrollWidth }));
+    await expect(bar.getByText(`${count} of ${count}`)).toBeVisible();
+    await expect(next).toBeDisabled();
   });
 
   test("New Note opens beside its cell, inside the screen, named for the cell", async ({
