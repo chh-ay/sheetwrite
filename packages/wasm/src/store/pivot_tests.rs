@@ -873,20 +873,19 @@ fn pivot_sums_stay_exact_through_edits_and_match_pivotby() {
         let payload = fixture_pivot(source, 12, &[aggregation]).numbers();
 
         let assert_near_pivotby = |store: &CellStore, step: &str| {
-            for row in 0..3 {
-                for column in 0..4 {
-                    let pivot = store.get_cell(output, row + 2, column + 1);
-                    let formula = store.get_cell(formula_sheet, row + 1, column + 1);
-                    let context = format!("{function}, {step}, {row}, {column}");
-                    let formula_text = formula.string().filter(|text| !text.is_empty());
-                    assert_eq!(pivot.string(), formula_text, "{context}");
-                    assert!(
-                        within_ulps(pivot.num(), formula.num(), ulps),
-                        "{context}: pivot {} PIVOTBY {}",
-                        pivot.num(),
-                        formula.num()
-                    );
-                }
+            let cells = (0..3).flat_map(|row| (0..4).map(move |column| (row, column)));
+            for (row, column) in cells {
+                let pivot = store.get_cell(output, row + 2, column + 1);
+                let formula = store.get_cell(formula_sheet, row + 1, column + 1);
+                let context = format!("{function}, {step}, {row}, {column}");
+                let formula_text = formula.string().filter(|text| !text.is_empty());
+                assert_eq!(pivot.string(), formula_text, "{context}");
+                assert!(
+                    within_ulps(pivot.num(), formula.num(), ulps),
+                    "{context}: pivot {} PIVOTBY {}",
+                    pivot.num(),
+                    formula.num()
+                );
             }
         };
         assert_near_pivotby(&store, "build");

@@ -78,6 +78,10 @@ mod sheets;
 #[cfg(test)]
 mod sparse_tests;
 mod spills;
+#[cfg(all(test, feature = "analysis"))]
+mod stored_table_tests;
+#[cfg(feature = "analysis")]
+pub(crate) mod stored_tables;
 mod structural;
 mod tables;
 mod transfer;
@@ -208,6 +212,14 @@ pub struct CellStore {
         reason = "boxed so the field stays one pointer: most workbooks have no model"
     )]
     pub(crate) relationships: Option<Box<Vec<relationships::Relationship>>>,
+    /// Read-only model tables whose rows only Excel's data model holds.
+    /// `None` until the host sends one.
+    #[cfg(feature = "analysis")]
+    #[expect(
+        clippy::box_collection,
+        reason = "boxed so the field stays one pointer: most workbooks have no stored table"
+    )]
+    pub(crate) stored_tables: Option<Box<Vec<stored_tables::StoredTable>>>,
 }
 
 /// A summary: the store holds whole workbooks.
@@ -258,6 +270,8 @@ impl CellStore {
             pivots: None,
             #[cfg(feature = "analysis")]
             relationships: None,
+            #[cfg(feature = "analysis")]
+            stored_tables: None,
         }
     }
 
@@ -1635,6 +1649,17 @@ impl CellStore {
         self.conditional_rules.add_memory_stats(&mut stats);
         if let Some(pivots) = &self.pivots {
             let bytes = pivots.retained_bytes();
+            stats
+                .owner_mut(SHEET_INDEXES_METADATA)
+                .add_payload(bytes, bytes);
+        }
+        #[cfg(feature = "analysis")]
+        {
+            let bytes: usize = self
+                .stored_table_list()
+                .iter()
+                .map(stored_tables::StoredTable::retained_bytes)
+                .sum();
             stats
                 .owner_mut(SHEET_INDEXES_METADATA)
                 .add_payload(bytes, bytes);

@@ -8,6 +8,7 @@ import {
   CHART_KIND_LABELS,
   chartPlots,
   chartSeriesKind,
+  isChartLiteral,
   isComboChart,
 } from "../chart-definition.js";
 import { CHART_KINDS, isChartType, withChartType } from "../chart-kinds.js";
@@ -16,7 +17,7 @@ import { findMeasure } from "../data-model.js";
 import { h } from "../dom.js";
 import { dropdown } from "../dropdown.js";
 import { iconNode } from "../icons/resolve.js";
-import type { ChartDefinition, ChartRange, ChartRef, ChartSeries } from "../types/chart.js";
+import type { ChartDefinition, ChartRef, ChartSeries, ChartSource } from "../types/chart.js";
 import type { Grid, GridPanel, IconOverrides } from "../types/grid.js";
 import { pivotValueCaptions, plotsPivotValue, withPivotValue } from "./chart-model.js";
 import {
@@ -176,8 +177,15 @@ function render_chart_panel(
   const read = (): ChartDefinition | null =>
     grid.getCharts(ref.sheet).find((chart) => chart.id === ref.id) ?? null;
   const sheets = () => grid.store.getWorkbook().sheets;
-  const range_text = (range: ChartRange): string =>
-    range === "#REF!" ? range : formatRangeText(range, sheets(), ref.sheet);
+  // Literal points read as Excel's Select Data shows them: an array constant.
+  const range_text = (range: ChartSource): string => {
+    if (range === "#REF!") return range;
+    if (!isChartLiteral(range)) return formatRangeText(range, sheets(), ref.sheet);
+    const points = range.map((point) =>
+      typeof point === "string" ? `"${point.replaceAll('"', '""')}"` : String(point ?? ""),
+    );
+    return `={${points.join(",")}}`;
+  };
 
   /** Commit one edit of the current chart; returns an error message or null. */
   const commit = (edit: (chart: ChartDefinition) => ChartDefinition | string): string | null => {
@@ -457,6 +465,7 @@ function render_chart_panel(
         ({ categories }) =>
           categories !== undefined &&
           categories !== "#REF!" &&
+          !isChartLiteral(categories) &&
           categories.start.row !== categories.end.row &&
           categories.start.col !== categories.end.col,
       );
@@ -552,7 +561,7 @@ function text_field(
 
 interface SeriesContext {
   readonly commit: (edit: (chart: ChartDefinition) => ChartDefinition | string) => string | null;
-  readonly rangeText: (range: ChartRange) => string;
+  readonly rangeText: (range: ChartSource) => string;
   readonly sheets: () => Parameters<typeof parseRangeText>[1];
   readonly sheet: ChartRef["sheet"];
 }

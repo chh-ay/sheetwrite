@@ -92,13 +92,21 @@ pub(crate) enum RelationshipError {
     Keys(KeyProblem),
 }
 
-/// The data rows of one table column: where they are on the sheet.
+/// The data rows of one table column: where they are on the sheet, or
+/// which stored table's column holds them.
 #[derive(Clone, Copy, Debug)]
-pub(crate) struct KeyColumn {
-    pub(crate) sheet: usize,
-    pub(crate) first_row: u32,
-    pub(crate) rows: u32,
-    pub(crate) column: u32,
+pub(crate) enum KeyColumn {
+    Cells {
+        sheet: usize,
+        first_row: u32,
+        rows: u32,
+        column: u32,
+    },
+    Stored {
+        table: usize,
+        column: u32,
+        rows: u32,
+    },
 }
 
 /// The many-side rows of a relationship mapped to their one-side rows.
@@ -110,6 +118,13 @@ pub(crate) struct RelationshipRows {
 }
 
 impl KeyColumn {
+    /// The column's data rows.
+    pub(crate) const fn rows(self) -> u32 {
+        match self {
+            Self::Cells { rows, .. } | Self::Stored { rows, .. } => rows,
+        }
+    }
+
     fn of(table: &Table, column_id: &str) -> Result<Self, RelationshipError> {
         let column = table
             .columns
@@ -123,7 +138,7 @@ impl KeyColumn {
     pub(super) fn at(table: &Table, column: &TableColumn) -> Self {
         let first_row = table.row_start + u32::from(table.header_row);
         let end = table.row_end + 1 - u32::from(table.totals_row);
-        Self {
+        Self::Cells {
             sheet: table.sheet as usize,
             first_row,
             rows: end.saturating_sub(first_row),
@@ -287,33 +302,67 @@ impl CellStore {
         self.bindings.tables.with_id(id).map(|(_, table)| table)
     }
 
-    /// The key column `column` names, if its table and column exist.
+    /// The key column `column` names, if its table and column exist: a
+    /// workbook table's, or else a stored table's.
     pub(crate) fn key_column(&self, column: &ColumnRef) -> Result<KeyColumn, RelationshipError> {
-        let table = self
-            .table_by_id(&column.table)
+        if let Some(table) = self.table_by_id(&column.table) {
+            return KeyColumn::of(table, &column.column);
+        }
+        let (index, table) = self
+            .stored_table(&column.table)
             .ok_or(RelationshipError::MissingTable)?;
-        KeyColumn::of(table, &column.column)
+        let (position, _) = table
+            .column_by_id(&column.column)
+            .ok_or(RelationshipError::MissingColumn)?;
+        Ok(KeyColumn::Stored {
+            table: index,
+            column: position,
+            rows: table.rows,
+        })
     }
 
     /// The settled value of data row `row` of `column`.
     pub(super) fn key_value(&self, column: KeyColumn, row: u32) -> crate::types::Value {
-        settled_cell_value(
-            &self.sheets[column.sheet],
-            &self.strings,
-            (column.first_row + row) as usize,
-            column.column as usize,
-            &self.formula_slots,
-        )
+        match column {
+            KeyColumn::Cells {
+                sheet,
+                first_row,
+                column: sheet_column,
+                ..
+            } => settled_cell_value(
+                &self.sheets[sheet],
+                &self.strings,
+                (first_row + row) as usize,
+                sheet_column as usize,
+                &self.formula_slots,
+            ),
+            KeyColumn::Stored {
+                table,
+                column: position,
+                ..
+            } => self
+                .stored_table_list()
+                .get(table)
+                .and_then(|found| found.columns.get(position as usize))
+                .map_or(crate::types::Value::Blank, |found| found.value(row)),
+        }
     }
 
     /// The key of data row `row` of `key_column`. Literal text is borrowed from
     /// the string pool; a settled value would copy it into a new `Rc<str>`.
+    /// A stored column's text is shared, so its value copies nothing either.
     fn key_cell(&self, key_column: KeyColumn, row: u32) -> KeyCell<'_> {
-        let cells = &self.sheets[key_column.sheet].cells;
-        let (sheet_row, column) = (
-            (key_column.first_row + row) as usize,
-            key_column.column as usize,
-        );
+        let KeyColumn::Cells {
+            sheet,
+            first_row,
+            column: sheet_column,
+            ..
+        } = key_column
+        else {
+            return KeyCell::Value(self.key_value(key_column, row));
+        };
+        let cells = &self.sheets[sheet].cells;
+        let (sheet_row, column) = ((first_row + row) as usize, sheet_column as usize);
         if cells.contains_cell(sheet_row, column) && cells.is_loaded(sheet_row, column) {
             let index = cells.index(sheet_row, column);
             if cells.source_kind_at(index) == KIND_STRING {
@@ -323,7 +372,7 @@ impl CellStore {
                 }
             }
         }
-        KeyCell::Value(self.key_value(key_column, sheet_row as u32 - key_column.first_row))
+        KeyCell::Value(self.key_value(key_column, row))
     }
 
     /// Checks both key columns of `relationship` and maps each many-side
@@ -336,9 +385,9 @@ impl CellStore {
         let one = self.key_column(&relationship.to)?;
         let many = self.key_column(&relationship.from)?;
         let keyed = KeyIndex::build(
-            one.rows,
+            one.rows(),
             |row| self.key_cell(one, row),
-            many.rows,
+            many.rows(),
             |row| self.key_cell(many, row),
         )
         .map_err(RelationshipError::Keys)?;
