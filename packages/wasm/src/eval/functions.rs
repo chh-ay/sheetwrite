@@ -270,19 +270,20 @@ pub(super) fn apply_func_inline(func: Func, values: &FuncAccumulator) -> EvalRes
                 .filter(|entry| !matches!(entry.value, Value::Blank))
                 .count() as f64,
         ),
-        Func::Sum => aggregate_numbers(values).map_or_else(Value::Error, |s| Value::number(s.sum)),
-        Func::Avg => aggregate_numbers(values).map_or_else(Value::Error, |s| {
-            if s.count == 0 {
+        Func::Sum => aggregate_numbers(values)
+            .map_or_else(Value::Error, |summary| Value::number(summary.sum)),
+        Func::Avg => aggregate_numbers(values).map_or_else(Value::Error, |summary| {
+            if summary.count == 0 {
                 Value::Error(FormulaError::DivZero)
             } else {
-                Value::number(s.sum / s.count as f64)
+                Value::number(summary.sum / summary.count as f64)
             }
         }),
-        Func::Min => aggregate_numbers(values).map_or_else(Value::Error, |s| {
-            Value::number(if s.count == 0 { 0.0 } else { s.min })
+        Func::Min => aggregate_numbers(values).map_or_else(Value::Error, |summary| {
+            Value::number(if summary.count == 0 { 0.0 } else { summary.min })
         }),
-        Func::Max => aggregate_numbers(values).map_or_else(Value::Error, |s| {
-            Value::number(if s.count == 0 { 0.0 } else { s.max })
+        Func::Max => aggregate_numbers(values).map_or_else(Value::Error, |summary| {
+            Value::number(if summary.count == 0 { 0.0 } else { summary.max })
         }),
         Func::True if values.arg_count() == 0 => Value::Bool(true),
         Func::False if values.arg_count() == 0 => Value::Bool(false),

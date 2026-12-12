@@ -79,3 +79,6 @@ bench/results/smoke/
 
 # PR screenshots go on the pr-assets branch, not here (scripts/check-local-paths.ts).
 /pr-assets/
+
+# A file deleted while open on an NFS mount lingers as .nfs<id> until it closes.
+.nfs*

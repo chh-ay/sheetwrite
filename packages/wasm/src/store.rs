@@ -775,16 +775,16 @@ impl CellStore {
         style: bool,
     ) -> bool {
         let dirty_revision = self.local_dirty_revision();
-        let Some(s) = self.sheets.get_mut(sheet) else {
+        let Some(data) = self.sheets.get_mut(sheet) else {
             return false;
         };
 
         if r0 > r1
             || c0 > c1
-            || r1 >= s.cells.row_count()
-            || c1 >= s.cells.n_cols()
+            || r1 >= data.cells.row_count()
+            || c1 >= data.cells.n_cols()
             || (dirty_revision.is_some()
-                && !s.cells.can_dirty_rect(r0, c0, r1 - r0 + 1, c1 - c0 + 1))
+                && !data.cells.can_dirty_rect(r0, c0, r1 - r0 + 1, c1 - c0 + 1))
         {
             return false;
         }
@@ -792,50 +792,51 @@ impl CellStore {
         // Reserve every write first: a write that failed part of the way
         // through would leave the rectangle half cleared.
         if let Some(revision) = dirty_revision {
-            if !s
-                .cells
-                .prepare_dirty_writes((r0, c0), (r1, c1), revision, |cells, row, column| {
-                    cells.is_loaded(row, column)
-                })
-            {
+            if !data.cells.prepare_dirty_writes(
+                (r0, c0),
+                (r1, c1),
+                revision,
+                |cells, row, column| cells.is_loaded(row, column),
+            ) {
                 return false;
             }
         }
 
         if contents {
             if let Some(rect) = DirtyRect::new(r0, c0, r1, c1) {
-                prepare_rect_write(s, rect);
+                prepare_rect_write(data, rect);
             }
         }
 
         for column in c0..=c1 {
             for row in r0..=r1 {
-                if s.cells.is_paged() && !s.cells.is_loaded(row, column) {
+                if data.cells.is_paged() && !data.cells.is_loaded(row, column) {
                     continue;
                 }
 
-                let index = s.cells.index(row, column);
+                let index = data.cells.index(row, column);
                 let kind = if contents {
                     KIND_EMPTY
                 } else {
-                    s.cells.source_kind_at(index)
+                    data.cells.source_kind_at(index)
                 };
                 let payload = if contents {
                     0
                 } else {
-                    s.cells.source_payload_at(index)
+                    data.cells.source_payload_at(index)
                 };
 
-                let next_style = if style { 0 } else { s.cells.style_at(index) };
+                let next_style = if style { 0 } else { data.cells.style_at(index) };
                 let written = if contents {
-                    s.cells.write_cell(
+                    data.cells.write_cell(
                         row,
                         column,
                         SourceCell::new(kind, payload, next_style),
                         dirty_revision,
                     )
                 } else {
-                    s.cells.write_style(row, column, next_style, dirty_revision)
+                    data.cells
+                        .write_style(row, column, next_style, dirty_revision)
                 };
 
                 if !written {
@@ -844,7 +845,7 @@ impl CellStore {
                 if contents {
                     if let Some(key) = cell_key(row, column) {
                         self.graph.replace_entry(
-                            &mut s.formulas,
+                            &mut data.formulas,
                             &mut self.formula_slots,
                             AbsCellKey::from_local(sheet, key),
                             None,
@@ -873,10 +874,10 @@ impl CellStore {
         r1: usize,
         c1: usize,
     ) -> Vec<u32> {
-        let Some(s) = self.sheets.get(sheet) else {
+        let Some(data) = self.sheets.get(sheet) else {
             return Vec::new();
         };
-        if r0 > r1 || c0 > c1 || r1 >= s.cells.row_count() || c1 >= s.cells.n_cols() {
+        if r0 > r1 || c0 > c1 || r1 >= data.cells.row_count() || c1 >= data.cells.n_cols() {
             return Vec::new();
         }
 
@@ -884,7 +885,7 @@ impl CellStore {
         // one compare instead of one hash insert per cell.
         let mut ids = FxHashSet::<u32>::default();
         for column in c0..=c1 {
-            if let Some(dense) = s.cells.dense_column(column) {
+            if let Some(dense) = data.cells.dense_column(column) {
                 let mut previous = None;
                 for &style in dense.styles(r0..=r1) {
                     if previous != Some(style) {
@@ -895,10 +896,10 @@ impl CellStore {
                 continue;
             }
 
-            let base = column * s.cells.row_count();
+            let base = column * data.cells.row_count();
             for row in r0..=r1 {
-                if s.cells.is_loaded(row, column) {
-                    ids.insert(s.cells.style_at(base + row));
+                if data.cells.is_loaded(row, column) {
+                    ids.insert(data.cells.style_at(base + row));
                 }
             }
         }
@@ -958,16 +959,16 @@ impl CellStore {
         new_ids: &[u32],
     ) -> bool {
         let dirty_revision = self.local_dirty_revision();
-        let Some(s) = self.sheets.get_mut(sheet) else {
+        let Some(data) = self.sheets.get_mut(sheet) else {
             return false;
         };
         if r0 > r1
             || c0 > c1
-            || r1 >= s.cells.row_count()
-            || c1 >= s.cells.n_cols()
+            || r1 >= data.cells.row_count()
+            || c1 >= data.cells.n_cols()
             || old_ids.len() != new_ids.len()
             || (dirty_revision.is_some()
-                && !s.cells.can_dirty_rect(r0, c0, r1 - r0 + 1, c1 - c0 + 1))
+                && !data.cells.can_dirty_rect(r0, c0, r1 - r0 + 1, c1 - c0 + 1))
         {
             return false;
         }
@@ -979,27 +980,33 @@ impl CellStore {
         // Reserve every write first: a write that failed part of the way
         // through would leave the rectangle half restyled.
         if let Some(revision) = dirty_revision {
-            let remapped =
-                s.cells
-                    .prepare_dirty_writes((r0, c0), (r1, c1), revision, |cells, row, column| {
-                        cells.is_loaded(row, column)
-                            && mapping.contains_key(&cells.style_at(cells.index(row, column)))
-                    });
+            let remapped = data.cells.prepare_dirty_writes(
+                (r0, c0),
+                (r1, c1),
+                revision,
+                |cells, row, column| {
+                    cells.is_loaded(row, column)
+                        && mapping.contains_key(&cells.style_at(cells.index(row, column)))
+                },
+            );
             if !remapped {
                 return false;
             }
         }
         for column in c0..=c1 {
             for row in r0..=r1 {
-                if !s.cells.is_loaded(row, column) {
+                if !data.cells.is_loaded(row, column) {
                     continue;
                 }
-                let index = s.cells.index(row, column);
-                let old_style = s.cells.style_at(index);
+                let index = data.cells.index(row, column);
+                let old_style = data.cells.style_at(index);
                 let Some(&new_style) = mapping.get(&old_style) else {
                     continue;
                 };
-                if !s.cells.write_style(row, column, new_style, dirty_revision) {
+                if !data
+                    .cells
+                    .write_style(row, column, new_style, dirty_revision)
+                {
                     return false;
                 }
             }
@@ -1029,13 +1036,13 @@ impl CellStore {
     /// Single-cell read for interactions/tests — never the render hot path.
     #[wasm_bindgen(js_name = getCell)]
     pub fn get_cell(&self, sheet: usize, row: usize, column: usize) -> CellOut {
-        let Some(s) = self.sheets.get(sheet) else {
+        let Some(data) = self.sheets.get(sheet) else {
             return CellOut::empty();
         };
-        if !s.cells.contains_cell(row, column) {
+        if !data.cells.contains_cell(row, column) {
             return CellOut::empty();
         }
-        if !s.cells.is_loaded(row, column) {
+        if !data.cells.is_loaded(row, column) {
             return CellOut {
                 kind: KIND_STRING,
                 num: 0.0,
@@ -1044,16 +1051,16 @@ impl CellStore {
             };
         }
 
-        let index = s.cells.index(row, column);
-        let source_kind = s.cells.source_kind_at(index);
+        let index = data.cells.index(row, column);
+        let source_kind = data.cells.source_kind_at(index);
 
         // Separate kind and payload accessors would each walk the chunk directory.
         let (kind, payload) = if source_kind == KIND_EMPTY || source_kind == KIND_FORMULA {
-            s.cells
+            data.cells
                 .calculated_cell_at(index)
-                .unwrap_or_else(|| (source_kind, s.cells.source_payload_at(index)))
+                .unwrap_or_else(|| (source_kind, data.cells.source_payload_at(index)))
         } else {
-            (source_kind, s.cells.source_payload_at(index))
+            (source_kind, data.cells.source_payload_at(index))
         };
         let key = cell_key(row, column);
 
@@ -1061,7 +1068,7 @@ impl CellStore {
         let shown_error = if kind == KIND_ERROR {
             FormulaError::from_slot(payload)
         } else if source_kind == KIND_FORMULA {
-            key.and_then(|cell| formula_error_at(s, cell, &self.formula_slots))
+            key.and_then(|cell| formula_error_at(data, cell, &self.formula_slots))
         } else {
             None
         };
@@ -1076,12 +1083,12 @@ impl CellStore {
                 },
                 num: 0.0,
                 string: Some(error.sentinel().to_owned()),
-                style: s.cells.style_at(index),
+                style: data.cells.style_at(index),
             };
         }
 
         let has_formula =
-            source_kind == KIND_FORMULA && key.is_some_and(|cell| s.formulas.contains(cell));
+            source_kind == KIND_FORMULA && key.is_some_and(|cell| data.formulas.contains(cell));
 
         // The scalar read contract keeps the formula kind for numeric anchors.
         let output_kind = if source_kind == KIND_FORMULA && (!has_formula || kind == KIND_NUMBER) {
@@ -1102,7 +1109,7 @@ impl CellStore {
             } else {
                 None
             },
-            style: s.cells.style_at(index),
+            style: data.cells.style_at(index),
         }
     }
 
@@ -1185,11 +1192,11 @@ impl CellStore {
             return f64::NAN;
         };
         let dirty_revision = self.local_dirty_revision();
-        let Some(s) = self.sheets.get(sheet) else {
+        let Some(data) = self.sheets.get(sheet) else {
             return f64::NAN;
         };
-        if !s.cells.contains_cell(row, column)
-            || (dirty_revision.is_some() && !s.cells.can_dirty_cell(row, column))
+        if !data.cells.contains_cell(row, column)
+            || (dirty_revision.is_some() && !data.cells.can_dirty_cell(row, column))
         {
             return f64::NAN;
         }
@@ -1666,8 +1673,8 @@ impl CellStore {
         self.spill_owner_cell_limit = cells.min(MAX_SPILL_OWNER_CELLS);
     }
 
-    pub(crate) fn intern(&mut self, s: &str) -> u32 {
-        self.strings.intern(s)
+    pub(crate) fn intern(&mut self, text: &str) -> u32 {
+        self.strings.intern(text)
     }
 }
 

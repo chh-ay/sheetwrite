@@ -144,7 +144,7 @@ const FEATURES: readonly Feature[] = [
   {
     kind: "database",
     label: "Database & documents",
-    href: "/showcases/database/",
+    href: "/showcases/collaboration/#database",
     summary:
       "Snapshots and append-only commits in your storage. Pending edits survive a reload and drain in order.",
   },

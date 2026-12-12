@@ -54,15 +54,17 @@ it.each([
 });
 
 it("rejects a capability whose owner or owner route file is gone", () => {
-  const owners = CAPABILITY_OWNERS.filter((owner) => owner.id !== "database");
+  const owners = CAPABILITY_OWNERS.filter((owner) => owner.id !== "interoperability");
   expect(collectCapabilityIssues(CAPABILITY_INVENTORY, owners).join("\n")).toContain(
-    '"database" is not a registered showcase',
+    '"interoperability" is not a registered showcase',
   );
   expect(
     collectMissingCapabilityFiles(
       CAPABILITY_INVENTORY,
       CAPABILITY_OWNERS,
-      (path) => path !== "docs/src/routes/showcases.database.tsx",
+      (path) => path !== "docs/src/routes/showcases.interoperability.tsx",
     ),
-  ).toContain("owner database: route file docs/src/routes/showcases.database.tsx does not exist");
+  ).toContain(
+    "owner interoperability: route file docs/src/routes/showcases.interoperability.tsx does not exist",
+  );
 });

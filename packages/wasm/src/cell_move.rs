@@ -597,8 +597,10 @@ impl CellStore {
                 .checked_add(columns)
                 .is_some_and(|end| end <= sheet_cols);
         let loaded = !data.cells.is_paged()
-            || (row..row + rows)
-                .all(|r| (column..column + columns).all(|c| data.cells.is_loaded(r, c)));
+            || (row..row + rows).all(|source_row| {
+                (column..column + columns)
+                    .all(|source_column| data.cells.is_loaded(source_row, source_column))
+            });
         fits && loaded
     }
 
