@@ -1425,6 +1425,106 @@ function dax_model_axis_check(): BuiltCheck {
   };
 }
 
+/** Orders for the calculated-column check: customer, quantity and price. */
+const CALC_ORDERS: Input[][] = [
+  ["c1", 2, 10],
+  ["c2", 1, 20],
+  ["c1", 3, 5],
+  ["c3", 4, 7],
+  ["c9", 5, 1],
+];
+/** The calculated columns of `Orders1446c`; Excel's rows are in the steps file. */
+const CALC_COLUMNS = [
+  { id: "revenue", name: "Revenue", formula: "=Orders1446c[Qty] * [Price]" },
+  { id: "size", name: "Size", formula: '=IF([Qty] > 2, "big", "small")' },
+].map((column) => ({ ...column, table: "orders1446c" }));
+/** The calculated-column check's measures; Excel's values are in its steps file. */
+const CALC_MEASURES = [
+  { id: "calc-units", name: "Calc Units", formula: "=SUM(Orders1446c[Qty])" },
+  { id: "calc-takings", name: "Calc Takings", formula: "=SUM(Orders1446c[Revenue])" },
+].map((measure) => ({ ...measure, table: "orders1446c" }));
+/** The pivot's label rows: its header, the two sizes and the grand total. */
+const CALC_PIVOT_ROWS = 3;
+
+/**
+ * Check dax-calculated-columns: a model pivot grouped by a calculated column,
+ * with a measure over another, against Excel's PivotTable over its data
+ * model with the same calculated columns.
+ */
+function dax_calculated_columns_check(): BuiltCheck {
+  const sheet = new CheckSheet("c1446c", "dax-calculated-columns");
+  sheet.grid(INPUT_ROW, 0, [["Customer", "Qty", "Price"], ...CALC_ORDERS]);
+  sheet.grid(INPUT_ROW, 4, [
+    ["Column", "Formula"],
+    ...CALC_COLUMNS.map((column) => [column.name, column.formula.slice(1)]),
+  ]);
+  sheet.grid(INPUT_ROW, DAX_MEASURES_COL, [
+    ["Measure", "Formula"],
+    ...CALC_MEASURES.map((measure) => [measure.name, measure.formula.slice(1)]),
+  ]);
+  sheet.tables = [
+    {
+      id: "orders1446c",
+      name: "Orders1446c",
+      range: range(sheet.id, INPUT_ROW, 0, INPUT_ROW + CALC_ORDERS.length, 2),
+      columns: [
+        { id: "customer", name: "Customer" },
+        { id: "qty", name: "Qty" },
+        { id: "price", name: "Price" },
+      ],
+      headerRow: true,
+      totalsRow: false,
+    },
+  ];
+  sheet.pivots = [
+    {
+      id: "calc-by-size",
+      name: "Orders by size",
+      source: {
+        model: { table: "orders1446c", fields: [{ table: "orders1446c", column: "size" }] },
+      },
+      anchor: { row: DAX_PIVOT_ROW, col: 0 },
+      rows: [0],
+      columns: [],
+      values: CALC_MEASURES.map((measure) => ({ measure: measure.id })),
+    },
+  ];
+  sheet.results(
+    INPUT_ROW,
+    DAX_RESULTS_COL,
+    model_result_rows({
+      measures: CALC_MEASURES,
+      pivotRow: DAX_PIVOT_ROW,
+      pivotRows: CALC_PIVOT_ROWS,
+      field: "[Orders1446c].[Size]",
+      items: [
+        ["big", "big"],
+        ["small", "small"],
+        [null, "Grand Total"],
+      ],
+    }),
+  );
+  sheet.intro(
+    "dax-calculated-columns (#1446): calculated columns against Excel's data model",
+    `Excel for Windows only; on a Mac, skip it. Sheetwrite's pivot at A${DAX_PIVOT_ROW + 1} is written as plain values; the steps build the same model in Excel, so the Excel column shows Excel's own values.`,
+    [
+      "Select Orders1446c, then Power Pivot › Add to Data Model. In the Power Pivot window, on the Orders1446c tab, double-click Add Column for each column in E10:F11: type its name, then its formula, with the =, in the formula bar.",
+      "Close the Power Pivot window. Select Insert › PivotTable › From Data Model. Choose Existing Worksheet, location dax-calculated-columns!$Q$9, then OK.",
+      "In PivotTable Fields, right-click Orders1446c › Add Measure for each measure in I10:J11: its name, and its formula after the =.",
+      "Tick Orders1446c › Size, which goes to Rows, and the two measures, which go to Values. Every Same cell should be TRUE.",
+    ],
+  );
+  return {
+    info: {
+      sheet: sheet.name,
+      check: "Calculated columns against Excel's data model",
+      issues: "#1446",
+      seconds: 240,
+    },
+    sheet,
+  };
+}
+
 const ORDERS_EDIT_ROW = INPUT_ROW + 1;
 const ORDERS_EDITED_AMOUNT = 125;
 
@@ -2466,6 +2566,7 @@ async function layout(sheetwrite: Sheetwrite, after_steps: boolean): Promise<Lay
     dax_userelationship_check(),
     dax_time_intelligence_check(),
     dax_model_axis_check(),
+    dax_calculated_columns_check(),
     dashboard_check(),
     chart_levels_check(after_steps),
     chart_split_check(after_steps),
@@ -2630,7 +2731,9 @@ function workbook_snapshot(built: Layout, start: CheckSheet): WorkbookSnapshot {
           ...SHIP_MEASURES,
           ...TIME_MEASURES,
           ...AXIS_MEASURES,
+          ...CALC_MEASURES,
         ],
+        calculatedColumns: CALC_COLUMNS,
       },
       queries: [built.query],
       namedRanges: [LAMBDA_SUBTOTAL_NAME],

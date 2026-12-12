@@ -41,9 +41,13 @@ export type ModelColumnType = "text" | "wholeNumber" | "decimalNumber" | "date" 
 /** One column of a model table. */
 export interface ModelColumn {
   readonly name: string;
+  /** The stable ID of its worksheet table column or calculated column, by which pivots name it. */
+  readonly id?: string;
   readonly type: ModelColumnType;
   /** One value per row; a date is its serial number. */
   readonly values: readonly ModelValue[];
+  /** A calculated column's DAX formula, without a leading `=`; its values are the formula's. */
+  readonly expression?: string;
 }
 
 /** One table of the model, loaded from a worksheet table of the same name. */
@@ -248,6 +252,26 @@ function dictionary_metadata(column: EncodedColumn): { className: string; flags:
   };
 }
 
+/**
+ * The data type, null processing and source of an attribute's key. A
+ * calculated column's key is its expression, as Excel writes one: of type
+ * `Empty`, which the model sets when it calculates the column.
+ */
+function key_fields(
+  column: EncodedColumn,
+  null_processing: string,
+): { DATA_TYPE: string; NULL_PROCESSING: string; SOURCE: string } {
+  const expression = column.column.expression;
+  if (expression === undefined) {
+    return { DATA_TYPE: column.storage.dataType, NULL_PROCESSING: null_processing, SOURCE: "" };
+  }
+  return {
+    DATA_TYPE: "Empty",
+    NULL_PROCESSING: "Automatic",
+    SOURCE: `<Source xsi:type="ddl200_200:ExpressionBinding"><Expression>${escape_xml(expression)}</Expression></Source>`,
+  };
+}
+
 /** The `XMRawColumn` of a column in its table store (2.5.2.3). */
 function table_column_xml(
   table: string,
@@ -261,6 +285,8 @@ function table_column_xml(
   return fill_template(template.TABLE_COLUMN, {
     TABLE: escape_xml(table),
     COLUMN: escape_xml(column.column.name),
+    // Excel's settings: 3073 for a calculated column, 1025 for another.
+    SETTINGS: column.column.expression === undefined ? 1025 : 3073,
     // Excel's flags: 8 for a column, 11 for a relationship's key column.
     COLUMN_FLAGS: role === "key" ? 11 : 8,
     POSITIONS: encoded.sortedIds.length,
@@ -445,8 +471,8 @@ function dimension_group(context: ModelContext, table_index: number): ModelBacku
       COLUMN: escape_xml(column.column.name),
       SHORT_ID: short_column_id(index),
       ATTRIBUTE_TYPE: index === date_column ? "Date" : "Regular",
-      DATA_TYPE: column.storage.dataType,
-      NULL_PROCESSING: column.role === "key" ? "Error" : "Preserve",
+      ...key_fields(column, column.role === "key" ? "Error" : "Preserve"),
+      NAME_NULL_PROCESSING: column.column.expression === undefined ? "ZeroOrBlank" : "Automatic",
     }),
   );
   const attribute_relationships = columns.map((column) =>
@@ -558,8 +584,7 @@ function reference_dimension_xml(
     return fill_template(template.GROUP_REFERENCE_ATTRIBUTE, {
       COLUMN: escape_xml(column.column.name),
       ATTRIBUTE_TYPE: granularity ? "Granularity" : "Regular",
-      DATA_TYPE: column.storage.dataType,
-      NULL_PROCESSING: granularity || column.role === "key" ? "Error" : "Preserve",
+      ...key_fields(column, granularity || column.role === "key" ? "Error" : "Preserve"),
     });
   });
   attributes.push(template.GROUP_REFERENCE_ROW_NUMBER);
@@ -583,8 +608,7 @@ function measure_group_xml(context: ModelContext, table_index: number, object_id
   const own = (context.encoded[table_index] ?? []).map((column) =>
     fill_template(template.GROUP_OWN_ATTRIBUTE, {
       COLUMN: escape_xml(column.column.name),
-      DATA_TYPE: column.storage.dataType,
-      NULL_PROCESSING: column.role === "key" ? "Error" : "Preserve",
+      ...key_fields(column, column.role === "key" ? "Error" : "Preserve"),
     }),
   );
   own.push(fill_template(template.GROUP_OWN_ROW_NUMBER, { TABLE: escape_xml(name) }));

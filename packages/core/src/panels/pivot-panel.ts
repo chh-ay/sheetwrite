@@ -335,21 +335,33 @@ function render_pivot_panel(body: HTMLElement, grid: Grid, sheet: SheetId, id: s
 
   /**
    * One section per table that the pivot's base table reaches through
-   * relationships, with the columns the pivot does not read yet.
+   * relationships, with the columns the pivot does not read yet, calculated
+   * ones included, and one before them for the base table's calculated
+   * columns, which its own fields omit.
    */
   const append_related_tables = (target: HTMLElement, pivot: PivotDefinition): void => {
     const base = baseTable(pivot.source);
     if (base === undefined) return;
     const workbook = grid.store.getWorkbook();
+    const tables = workbook_tables();
     const reads = "model" in pivot.source ? pivot.source.model.fields : [];
-    for (const table of relatedTables(
-      base,
-      workbook_tables(),
-      workbook.dataModel?.relationships ?? [],
-    )) {
-      const section = panelSection(`Related: ${table.name}`);
+    const calculated = workbook.dataModel?.calculatedColumns ?? [];
+    const base_table = tables.find((candidate) => candidate.id === base);
+    const sections = [
+      ...(base_table === undefined
+        ? []
+        : [{ title: `Calculated columns: ${base_table.name}`, table: base_table, columns: [] }]),
+      ...relatedTables(base, tables, workbook.dataModel?.relationships ?? []).map((table) => ({
+        title: `Related: ${table.name}`,
+        table,
+        columns: table.columns,
+      })),
+    ];
+    for (const { title, table, columns } of sections) {
+      const section = panelSection(title);
       const list = field_list(`${table.name} fields`);
-      for (const column of table.columns) {
+      const entries = [...columns, ...calculated.filter((column) => column.table === table.id)];
+      for (const column of entries) {
         const ref = { table: table.id, column: column.id };
         if (reads.some((field) => field.table === ref.table && field.column === ref.column))
           continue;

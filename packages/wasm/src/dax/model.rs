@@ -31,12 +31,39 @@ pub(crate) struct ColumnId {
     pub(crate) column: u32,
 }
 
-/// One column of a model table: a worksheet column of the table's range.
+/// One column of a model table: a worksheet column of the table's range,
+/// or a calculated column of the data model.
 #[derive(Debug)]
 pub(crate) struct ModelColumn {
     pub(crate) id: Box<str>,
     pub(crate) name: Box<str>,
-    column: u32,
+    source: ColumnSource,
+}
+
+/// Where a column's values come from.
+#[derive(Clone, Copy, Debug)]
+enum ColumnSource {
+    /// The worksheet column of the table's range.
+    Sheet(u32),
+    /// Entry `n` of [`Model::calculated`].
+    Calculated(u32),
+}
+
+/// A calculated column: a DAX formula evaluated once per row of its table,
+/// in that row's context and no filter.
+#[derive(Debug)]
+pub(crate) struct CalculatedColumn {
+    pub(crate) table: TableIndex,
+    pub(crate) formula: Rc<str>,
+}
+
+/// The values of a calculated column in one pass.
+#[derive(Debug)]
+enum CalculatedValues {
+    Pending,
+    /// Being computed; a formula that reaches its own column is a cycle.
+    Computing,
+    Done(Rc<[Value]>),
 }
 
 /// One table of the model, over the data rows of a workbook table.
@@ -76,6 +103,8 @@ pub(crate) struct Model<'s> {
     /// is entry `n - 1`.
     activations: RefCell<Vec<ActiveRelationships>>,
     routes: RefCell<RouteCache>,
+    pub(crate) calculated: Vec<CalculatedColumn>,
+    calculated_values: RefCell<Vec<CalculatedValues>>,
     /// The date columns of date tables: a filter on one replaces every
     /// filter on its table.
     date_columns: Vec<ColumnId>,
@@ -127,8 +156,11 @@ struct RouteKey {
 
 impl<'s> Model<'s> {
     /// The model of `store`'s tables and its relationships whose tables and
-    /// columns exist, and the date columns among `relationships`. Measures
-    /// among them are skipped.
+    /// columns exist, with each calculated column among `relationships`
+    /// added to its table, and the date columns among them. Measures are
+    /// skipped. A relationship joins worksheet columns only, so calculated
+    /// columns join their tables after the relationships resolve, and date
+    /// columns, which may be calculated, after them.
     pub(crate) fn build(store: &'s CellStore, relationships: &[Relationship]) -> Self {
         let tables: Vec<ModelTable> = store
             .bindings
@@ -149,7 +181,7 @@ impl<'s> Model<'s> {
                         .map(|column| ModelColumn {
                             id: column.id.as_str().into(),
                             name: column.name.as_str().into(),
-                            column: column.column,
+                            source: ColumnSource::Sheet(column.column),
                         })
                         .collect(),
                 }
@@ -162,18 +194,11 @@ impl<'s> Model<'s> {
             maps: RefCell::new(Vec::new()),
             activations: RefCell::new(Vec::new()),
             routes: RefCell::new(RouteCache::default()),
+            calculated: Vec::new(),
+            calculated_values: RefCell::new(Vec::new()),
             date_columns: Vec::new(),
         };
-        for relationship in relationships {
-            if relationship.is_date_column() {
-                model
-                    .date_columns
-                    .extend(model.column_by_ref(&relationship.from));
-                continue;
-            }
-            if relationship.is_measure() {
-                continue;
-            }
+        for relationship in relationships.iter().filter(|record| record.is_link()) {
             if let (Some(many), Some(one)) = (
                 model.column_by_ref(&relationship.from),
                 model.column_by_ref(&relationship.to),
@@ -187,7 +212,48 @@ impl<'s> Model<'s> {
             }
         }
         model.maps = RefCell::new(vec![None; model.relationships.len()]);
+        for record in relationships
+            .iter()
+            .filter(|record| record.is_calculated_column())
+        {
+            model.add_calculated(record);
+        }
+        model.calculated_values = RefCell::new(
+            model
+                .calculated
+                .iter()
+                .map(|_| CalculatedValues::Pending)
+                .collect(),
+        );
+        model.date_columns = relationships
+            .iter()
+            .filter(|record| record.is_date_column())
+            .filter_map(|record| model.column_by_ref(&record.from))
+            .collect();
         model
+    }
+
+    /// Adds the calculated column `record` defines to its home table,
+    /// unless the table is gone or already has a column of that name.
+    fn add_calculated(&mut self, record: &Relationship) {
+        let Some(table) = self.table_by_id(&record.from.table) else {
+            return;
+        };
+        if self.column_by_name(table, &record.to.column).is_some() {
+            return;
+        }
+        let source = ColumnSource::Calculated(u32_from_usize(self.calculated.len()));
+        self.calculated.push(CalculatedColumn {
+            table,
+            formula: record.from.column.as_str().into(),
+        });
+        self.tables[usize_from_u32(table)]
+            .columns
+            .push(ModelColumn {
+                id: record.id.as_str().into(),
+                name: record.to.column.as_str().into(),
+                source,
+            });
     }
 
     /// The store the model reads.
@@ -263,20 +329,91 @@ impl<'s> Model<'s> {
 
     /// The value of data row `row` of `column`; BLANK for the blank row and
     /// for rows a removed table no longer has.
+    #[inline]
     pub(crate) fn value(&self, column: ColumnId, row: u32) -> Value {
-        self.column_cells(column).value(row)
+        match self.column(column).source {
+            ColumnSource::Sheet(sheet_column) => {
+                self.sheet_cells(column.table, sheet_column).value(row)
+            }
+            ColumnSource::Calculated(index) => self.calculated_value(index, row),
+        }
     }
 
-    /// The cells of `column`, resolved once for a scan of its rows.
-    pub(crate) fn column_cells(&self, column: ColumnId) -> ColumnCells<'s> {
-        let table = self.table(column.table);
+    /// Row `row` of calculated column `index`. Out of line, so the reads of
+    /// worksheet columns, which scans repeat for every row, stay small.
+    #[cold]
+    #[inline(never)]
+    fn calculated_value(&self, index: u32, row: u32) -> Value {
+        computed_value(&self.calculated_column_values(index), row)
+    }
+
+    /// How a scan reads the rows of `column`. A calculated column's values
+    /// are computed the first time a pass reads them.
+    pub(crate) fn column_cells(&self, column: ColumnId) -> ColumnRead<'s> {
+        match self.column(column).source {
+            ColumnSource::Sheet(sheet_column) => {
+                ColumnRead::Sheet(self.sheet_cells(column.table, sheet_column))
+            }
+            ColumnSource::Calculated(index) => {
+                ColumnRead::Calculated(self.calculated_column_values(index))
+            }
+        }
+    }
+
+    /// The cells of worksheet column `sheet_column` of `table_index`'s range.
+    fn sheet_cells(&self, table_index: TableIndex, sheet_column: u32) -> ColumnCells<'s> {
+        let table = self.table(table_index);
         ColumnCells {
             sheet: &self.store.sheets[table.sheet],
             strings: &self.store.strings,
             slots: &self.store.formula_slots,
             first_row: usize_from_u32(table.first_row),
-            column: usize_from_u32(self.column(column).column),
+            column: usize_from_u32(sheet_column),
             rows: table.rows,
+        }
+    }
+
+    /// The values of `column`, one per data row of its table, when it is a
+    /// calculated column; `None` for a worksheet column.
+    pub(crate) fn calculated_values(&self, column: ColumnId) -> Option<Rc<[Value]>> {
+        match self.column(column).source {
+            ColumnSource::Sheet(_) => None,
+            ColumnSource::Calculated(index) => Some(self.calculated_column_values(index)),
+        }
+    }
+
+    /// The values of calculated column `index`, one per data row of its
+    /// table. A formula that reaches its own column, through other
+    /// calculated columns or measures, gives `#VALUE!` in every row, as a
+    /// circular dependency does in Excel's data model.
+    fn calculated_column_values(&self, index: u32) -> Rc<[Value]> {
+        let position = usize_from_u32(index);
+        let state = self
+            .calculated_values
+            .borrow()
+            .get(position)
+            .map(|state| match state {
+                CalculatedValues::Done(values) => Ok(Rc::clone(values)),
+                CalculatedValues::Computing => Err(true),
+                CalculatedValues::Pending => Err(false),
+            });
+        let rows = self.table(self.calculated[position].table).rows;
+        match state {
+            Some(Ok(values)) => return values,
+            Some(Err(true)) | None => {
+                return repeated(Value::Error(FormulaError::Value), rows);
+            }
+            Some(Err(false)) => {}
+        }
+        self.set_calculated(position, CalculatedValues::Computing);
+        let values = super::calculated::column_values(self, &self.calculated[position]);
+        self.set_calculated(position, CalculatedValues::Done(Rc::clone(&values)));
+        values
+    }
+
+    fn set_calculated(&self, position: usize, state: CalculatedValues) {
+        if let Some(slot) = self.calculated_values.borrow_mut().get_mut(position) {
+            *slot = state;
         }
     }
 
@@ -476,8 +613,33 @@ impl<'s> Model<'s> {
     }
 }
 
-/// The cells of one model column, with the sheet and offsets that a scan
-/// of its rows would otherwise look up for every row.
+/// How a scan reads one model column's rows: the cells of a worksheet
+/// column, or a calculated column's values, one per data row.
+pub(crate) enum ColumnRead<'s> {
+    Sheet(ColumnCells<'s>),
+    Calculated(Rc<[Value]>),
+}
+
+impl ColumnRead<'_> {
+    /// The value of data row `row`; BLANK for the blank row.
+    pub(crate) fn value(&self, row: u32) -> Value {
+        match self {
+            Self::Sheet(cells) => cells.value(row),
+            Self::Calculated(values) => computed_value(values, row),
+        }
+    }
+}
+
+/// Row `row` of a calculated column's `values`; BLANK past them.
+fn computed_value(values: &[Value], row: u32) -> Value {
+    values
+        .get(usize_from_u32(row))
+        .cloned()
+        .unwrap_or(Value::Blank)
+}
+
+/// The cells of one worksheet column of a model table, with the sheet and
+/// offsets that a scan of its rows would otherwise look up for every row.
 pub(crate) struct ColumnCells<'s> {
     sheet: &'s SheetData,
     strings: &'s StringStorage,
@@ -490,11 +652,18 @@ pub(crate) struct ColumnCells<'s> {
     rows: u32,
 }
 
+/// `value` in each of `rows` rows.
+pub(crate) fn repeated(value: Value, rows: u32) -> Rc<[Value]> {
+    (0..rows).map(|_| value.clone()).collect()
+}
+
 impl ColumnCells<'_> {
     /// The number data row `row` holds as a literal, read from its payload
     /// without building a value; `None` for every other cell, which
-    /// [`ColumnCells::value`] reads.
-    #[inline]
+    /// [`ColumnCells::value`] reads. Always inlined: a fold calls it for
+    /// every row, and the evaluator's second instance (for calculated
+    /// columns) would otherwise leave it a call.
+    #[inline(always)]
     pub(crate) fn literal_number(&self, row: u32) -> Option<f64> {
         if row >= self.rows {
             return None;

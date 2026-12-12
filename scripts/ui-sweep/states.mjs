@@ -39,6 +39,28 @@ async function press_box(page, locator, offset_y) {
   await page.waitForTimeout(SETTLE_MS);
 }
 
+/**
+ * Scrolls the page, then the sheet, until the floating object that holds
+ * `locator` is wholly in the grid's object pane, or its top is when it is
+ * taller: an anchor cell on screen can still leave a tall slicer under the
+ * grid's lower edge.
+ */
+async function show_in_grid(page, locator) {
+  await locator.scrollIntoViewIfNeeded();
+  await locator.evaluate((element) => {
+    const pane = element.closest(".sheetwrite-object-pane");
+    const object = element.closest(".sheetwrite-object");
+    const scroller = element.closest(".sheetwrite")?.querySelector(".sheetwrite-scroller");
+    if (!pane || !object || !scroller) throw new Error("the target is not a grid object");
+    const view = pane.getBoundingClientRect();
+    const box = object.getBoundingClientRect();
+    const overhang = Math.min(box.bottom - view.bottom, box.top - view.top);
+    if (overhang > 0) scroller.scrollTop += overhang;
+  });
+  await page.waitForTimeout(SETTLE_MS);
+  await locator.scrollIntoViewIfNeeded();
+}
+
 async function open_showcase(page, path, ready) {
   await page.goto(path);
   await page.getByRole("button", { name: ready }).first().waitFor({ timeout: READY_TIMEOUT_MS });
@@ -85,8 +107,15 @@ async function ribbon_button(page, name, group) {
     const folded = page.getByRole("button", { name: group, exact: true }).locator("visible=true");
     if (await folded.count()) await press(folded.first());
   }
+  const before = await shown().count();
   await press(shown().first());
   await page.waitForTimeout(SETTLE_MS);
+  // A folded group named as its only button (PivotTable Styles at 768)
+  // opens a popup that holds the button itself.
+  if ((await shown().count()) > before) {
+    await press(shown().last());
+    await page.waitForTimeout(SETTLE_MS);
+  }
 }
 
 async function menu_item(page, name) {
@@ -748,7 +777,7 @@ const FLOWS = {
         "slicer-filtered",
         async () => {
           // A narrow grid stacks the slicer under the pivot, below the anchor cell.
-          await items.first().scrollIntoViewIfNeeded();
+          await show_in_grid(page, items.first());
           await press(items.first());
         },
       ],
@@ -769,7 +798,7 @@ const FLOWS = {
         "timeline-tab",
         async () => {
           const timeline = page.locator(".sheetwrite-timeline").first();
-          await timeline.scrollIntoViewIfNeeded();
+          await show_in_grid(page, timeline);
           await press_box(page, timeline, 8);
           await ribbon_tab(page, "Timeline");
         },
