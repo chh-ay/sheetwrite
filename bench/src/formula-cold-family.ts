@@ -17,13 +17,28 @@ import { CellStore, engine, ENGINE_SCENARIO } from "./formula-engine.js";
 import { assert, createFormulaFixture, expectedFormulaOutput } from "./formula-fixtures.js";
 import { now } from "./stats.js";
 
+/** A value written to the sheet before the formula, at a zero-based position. */
+interface SeedCell {
+  readonly row: number;
+  readonly column: number;
+  readonly value: string | number;
+}
+
 interface FormulaCase {
   readonly kind: "formula";
   readonly formula: string;
   readonly expected: number;
   /** The families the formula loads, with the ones they require. */
   readonly families: readonly EngineFamily[];
+  /** Inputs the formula reads, which sit left of {@link FORMULA_CELL}. */
+  readonly cells?: readonly SeedCell[];
 }
+
+/** Where a formula case's formula goes: E1, clear of the seeded inputs in A:D. */
+const FORMULA_CELL = { row: 0, column: 4 } as const;
+/** The sheet's size: columns A to E, rows 1 to 3. */
+const SHEET_COLUMNS = 5;
+const SHEET_ROWS = 3;
 
 interface CallCase {
   readonly kind: "pivot" | "xlsx" | "memory";
@@ -114,9 +129,17 @@ export const COLD_FAMILY_CASES: Readonly<Record<string, ColdFamilyCase>> = {
   },
   database: {
     kind: "formula",
-    formula: '=DCOUNTA({"x";1;2},1,{"x";1})',
+    // Excel refuses an array constant as the database, so the inputs are cells.
+    formula: "=DCOUNTA(A1:A3,1,C1:C2)",
     expected: 1,
     families: ["database"],
+    cells: [
+      { row: 0, column: 0, value: "x" },
+      { row: 1, column: 0, value: 1 },
+      { row: 2, column: 0, value: 2 },
+      { row: 0, column: 2, value: "x" },
+      { row: 1, column: 2, value: 1 },
+    ],
   },
   pivot: { kind: "pivot", families: ["pivot", "lambda"] },
   xlsx: { kind: "xlsx", families: ["xlsx"] },
@@ -160,8 +183,8 @@ function refusal(call: () => unknown): string {
   throw new Error("The engine ran a call whose family is not loaded");
 }
 
-function cell_text(store: CellStore, sheet: number): string {
-  const cell = store.getCell(sheet, 0, 0);
+function cell_text(store: CellStore, sheet: number, row = 0, column = 0): string {
+  const cell = store.getCell(sheet, row, column);
   const value = cell.string ?? cell.num;
   cell.free();
   return String(value);
@@ -169,17 +192,22 @@ function cell_text(store: CellStore, sheet: number): string {
 
 function start_formula(cold: FormulaCase): ColdStart {
   const store = new CellStore();
-  const sheet = store.addSheet(1, 1);
+  const sheet = store.addSheet(SHEET_COLUMNS, SHEET_ROWS);
+  for (const { row, column, value } of cold.cells ?? []) {
+    if (typeof value === "number") store.setNumber(sheet, row, column, value, 0);
+    else store.setString(sheet, row, column, value, 0);
+  }
+  const { row, column } = FORMULA_CELL;
   const stop = engine.families.onResident((mask) => store.recalculateFamilies(mask));
   const started = now();
-  store.setFormula(sheet, 0, 0, cold.formula, 0);
+  store.setFormula(sheet, row, column, cold.formula, 0);
   store.recompute(sheet);
   return {
     started,
-    before: cell_text(store, sheet),
+    before: cell_text(store, sheet, row, column),
     loaded: engine.families.loadPending(),
     finish: () => {
-      const value = cell_text(store, sheet);
+      const value = cell_text(store, sheet, row, column);
       stop();
       store.free();
       return { value, expected: String(cold.expected) };
