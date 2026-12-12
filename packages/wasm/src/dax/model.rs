@@ -15,6 +15,7 @@ use crate::eval::settled_cell_value;
 use crate::formula_slots::FormulaStore;
 use crate::sheet::SheetData;
 use crate::store::relationships::{ColumnRef, Relationship};
+use crate::store::stored_tables::StoredColumn;
 use crate::store::CellStore;
 use crate::types::{FormulaError, StringStorage, Value, KIND_NUMBER};
 
@@ -32,7 +33,7 @@ pub(crate) struct ColumnId {
 }
 
 /// One column of a model table: a worksheet column of the table's range,
-/// or a calculated column of the data model.
+/// a column of a stored table, or a calculated column of the data model.
 #[derive(Debug)]
 pub(crate) struct ModelColumn {
     pub(crate) id: Box<str>,
@@ -43,8 +44,15 @@ pub(crate) struct ModelColumn {
 /// Where a column's values come from.
 #[derive(Clone, Copy, Debug)]
 enum ColumnSource {
-    /// The worksheet column of the table's range.
-    Sheet(u32),
+    /// Worksheet column `column` of the table's range, whose data rows start
+    /// at sheet row `first_row` of sheet `sheet`.
+    Sheet {
+        sheet: u32,
+        first_row: u32,
+        column: u32,
+    },
+    /// Column `column` of the store's stored table `table`.
+    Stored { table: u32, column: u32 },
     /// Entry `n` of [`Model::calculated`].
     Calculated(u32),
 }
@@ -66,13 +74,12 @@ enum CalculatedValues {
     Done(Rc<[Value]>),
 }
 
-/// One table of the model, over the data rows of a workbook table.
+/// One table of the model, over the data rows of a workbook table or of a
+/// stored table.
 #[derive(Debug)]
 pub(crate) struct ModelTable {
     pub(crate) id: Box<str>,
     pub(crate) name: Box<str>,
-    sheet: usize,
-    first_row: u32,
     pub(crate) rows: u32,
     pub(crate) columns: Vec<ModelColumn>,
 }
@@ -162,31 +169,51 @@ impl<'s> Model<'s> {
     /// columns join their tables after the relationships resolve, and date
     /// columns, which may be calculated, after them.
     pub(crate) fn build(store: &'s CellStore, relationships: &[Relationship]) -> Self {
-        let tables: Vec<ModelTable> = store
-            .bindings
-            .tables
+        let workbook_tables = store.bindings.tables.iter().map(|(_, table)| {
+            let first_row = table.row_start + u32::from(table.header_row);
+            let end = table.row_end + 1 - u32::from(table.totals_row);
+            ModelTable {
+                id: table.id.as_str().into(),
+                name: table.name.as_str().into(),
+                rows: end.saturating_sub(first_row),
+                columns: table
+                    .columns
+                    .iter()
+                    .map(|column| ModelColumn {
+                        id: column.id.as_str().into(),
+                        name: column.name.as_str().into(),
+                        source: ColumnSource::Sheet {
+                            sheet: table.sheet,
+                            first_row,
+                            column: column.column,
+                        },
+                    })
+                    .collect(),
+            }
+        });
+        let stored_tables = store
+            .stored_table_list()
             .iter()
-            .map(|(_, table)| {
-                let first_row = table.row_start + u32::from(table.header_row);
-                let end = table.row_end + 1 - u32::from(table.totals_row);
-                ModelTable {
-                    id: table.id.as_str().into(),
-                    name: table.name.as_str().into(),
-                    sheet: usize_from_u32(table.sheet),
-                    first_row,
-                    rows: end.saturating_sub(first_row),
-                    columns: table
-                        .columns
-                        .iter()
-                        .map(|column| ModelColumn {
-                            id: column.id.as_str().into(),
-                            name: column.name.as_str().into(),
-                            source: ColumnSource::Sheet(column.column),
-                        })
-                        .collect(),
-                }
-            })
-            .collect();
+            .enumerate()
+            .map(|(index, table)| ModelTable {
+                id: table.id.clone(),
+                name: table.name.clone(),
+                rows: table.rows,
+                columns: table
+                    .columns
+                    .iter()
+                    .enumerate()
+                    .map(|(column, definition)| ModelColumn {
+                        id: definition.id.clone(),
+                        name: definition.id.clone(),
+                        source: ColumnSource::Stored {
+                            table: u32_from_usize(index),
+                            column: u32_from_usize(column),
+                        },
+                    })
+                    .collect(),
+            });
+        let tables: Vec<ModelTable> = workbook_tables.chain(stored_tables).collect();
         let mut model = Self {
             store,
             tables,
@@ -332,11 +359,34 @@ impl<'s> Model<'s> {
     #[inline]
     pub(crate) fn value(&self, column: ColumnId, row: u32) -> Value {
         match self.column(column).source {
-            ColumnSource::Sheet(sheet_column) => {
-                self.sheet_cells(column.table, sheet_column).value(row)
-            }
+            ColumnSource::Sheet {
+                sheet,
+                first_row,
+                column: sheet_column,
+            } => self
+                .sheet_cells(column.table, sheet, first_row, sheet_column)
+                .value(row),
+            ColumnSource::Stored {
+                table,
+                column: position,
+            } => self.stored_value(table, position, row),
             ColumnSource::Calculated(index) => self.calculated_value(index, row),
         }
+    }
+
+    /// The column of a stored table that `table` and `column` index.
+    fn stored_column(&self, table: u32, column: u32) -> Option<&'s StoredColumn> {
+        self.store
+            .stored_table_list()
+            .get(usize_from_u32(table))?
+            .columns
+            .get(usize_from_u32(column))
+    }
+
+    /// Row `row` of a stored table's column; BLANK for the blank row.
+    fn stored_value(&self, table: u32, column: u32, row: u32) -> Value {
+        self.stored_column(table, column)
+            .map_or(Value::Blank, |found| found.value(row))
     }
 
     /// Row `row` of calculated column `index`. Out of line, so the reads of
@@ -351,25 +401,37 @@ impl<'s> Model<'s> {
     /// are computed the first time a pass reads them.
     pub(crate) fn column_cells(&self, column: ColumnId) -> ColumnRead<'s> {
         match self.column(column).source {
-            ColumnSource::Sheet(sheet_column) => {
-                ColumnRead::Sheet(self.sheet_cells(column.table, sheet_column))
-            }
+            ColumnSource::Sheet {
+                sheet,
+                first_row,
+                column: sheet_column,
+            } => ColumnRead::Sheet(self.sheet_cells(column.table, sheet, first_row, sheet_column)),
+            ColumnSource::Stored {
+                table,
+                column: position,
+            } => ColumnRead::Stored(self.stored_column(table, position)),
             ColumnSource::Calculated(index) => {
                 ColumnRead::Calculated(self.calculated_column_values(index))
             }
         }
     }
 
-    /// The cells of worksheet column `sheet_column` of `table_index`'s range.
-    fn sheet_cells(&self, table_index: TableIndex, sheet_column: u32) -> ColumnCells<'s> {
-        let table = self.table(table_index);
+    /// The cells of worksheet column `sheet_column` of `table_index`'s range,
+    /// whose data rows start at row `first_row` of `sheet`.
+    fn sheet_cells(
+        &self,
+        table_index: TableIndex,
+        sheet: u32,
+        first_row: u32,
+        sheet_column: u32,
+    ) -> ColumnCells<'s> {
         ColumnCells {
-            sheet: &self.store.sheets[table.sheet],
+            sheet: &self.store.sheets[usize_from_u32(sheet)],
             strings: &self.store.strings,
             slots: &self.store.formula_slots,
-            first_row: usize_from_u32(table.first_row),
+            first_row: usize_from_u32(first_row),
             column: usize_from_u32(sheet_column),
-            rows: table.rows,
+            rows: self.table(table_index).rows,
         }
     }
 
@@ -377,7 +439,7 @@ impl<'s> Model<'s> {
     /// calculated column; `None` for a worksheet column.
     pub(crate) fn calculated_values(&self, column: ColumnId) -> Option<Rc<[Value]>> {
         match self.column(column).source {
-            ColumnSource::Sheet(_) => None,
+            ColumnSource::Sheet { .. } | ColumnSource::Stored { .. } => None,
             ColumnSource::Calculated(index) => Some(self.calculated_column_values(index)),
         }
     }
@@ -614,9 +676,11 @@ impl<'s> Model<'s> {
 }
 
 /// How a scan reads one model column's rows: the cells of a worksheet
-/// column, or a calculated column's values, one per data row.
+/// column, a stored table's column (`None` once the store no longer has
+/// it), or a calculated column's values, one per data row.
 pub(crate) enum ColumnRead<'s> {
     Sheet(ColumnCells<'s>),
+    Stored(Option<&'s StoredColumn>),
     Calculated(Rc<[Value]>),
 }
 
@@ -625,6 +689,7 @@ impl ColumnRead<'_> {
     pub(crate) fn value(&self, row: u32) -> Value {
         match self {
             Self::Sheet(cells) => cells.value(row),
+            Self::Stored(column) => column.map_or(Value::Blank, |found| found.value(row)),
             Self::Calculated(values) => computed_value(values, row),
         }
     }
