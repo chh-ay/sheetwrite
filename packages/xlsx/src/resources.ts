@@ -260,8 +260,8 @@ export function validateReadSnapshot(snapshot: WorkbookSnapshot, context: XlsxCo
 /**
  * `validateReadSnapshot` for the file the grid's File > Open reads: the
  * accepted snapshot comes back as core's check of it, which the store that
- * loads it takes in place of its own validation. The snapshot must reach
- * that store with no other code between.
+ * loads it takes in place of its own validation. Core calls this as the
+ * read's last step and admits the check in the same synchronous run.
  */
 export function checkReadSnapshot(
   snapshot: WorkbookSnapshot,

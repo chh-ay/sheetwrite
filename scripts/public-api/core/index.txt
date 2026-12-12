@@ -5269,7 +5269,7 @@ interface XlsxWorkbookBackend
     toXlsxWorkbookStream?( snapshot: WorkbookSnapshot, options?: XlsxWorkbookOptions, context?: XlsxWorkbookExportContext, ): AsyncIterable<Uint8Array>;
     fromXlsxWorkbookFile?(file: Blob, options?: XlsxWorkbookOptions): Promise<WorkbookSnapshot>;
     verifySource?(snapshot: WorkbookSnapshot): WorkbookSnapshot["workbook"]["xlsxSource"];
-    readCheckedFile?(file: Blob, options?: XlsxWorkbookOptions): Promise<CheckedSnapshot>;
+    readCheckedFile?(file: Blob, options?: XlsxWorkbookOptions): Promise<() => CheckedSnapshot>;
   }
 
 interface XlsxWorkbookExportContext

@@ -60,13 +60,13 @@ function check(snapshot: WorkbookSnapshot): CheckedSnapshot {
   return read.checked;
 }
 
-/** A backend that reads every file as `read` gives it. */
-function backend(read: Pick<XlsxWorkbookBackend, "readCheckedFile">): XlsxWorkbookBackend {
+/** A backend whose read of every file ends in `last_step`. */
+function backend(last_step: () => CheckedSnapshot): XlsxWorkbookBackend {
   return {
     name: "open-test",
     fromXlsxWorkbook: async () => workbook(0),
     toXlsxWorkbook: async () => new Uint8Array(),
-    ...read,
+    readCheckedFile: async () => last_step,
   };
 }
 
@@ -131,9 +131,7 @@ afterEach(() => {
 });
 
 it("opens the snapshot its backend checked without proving the cells a second time", async () => {
-  setXlsxWorkbookBackend(
-    backend({ readCheckedFile: async () => check(workbook_through_getter(7)) }),
-  );
+  setXlsxWorkbookBackend(backend(() => check(workbook_through_getter(7))));
 
   await open_file();
 
@@ -142,7 +140,7 @@ it("opens the snapshot its backend checked without proving the cells a second ti
 
 it("proves in full the snapshot of a check returned to a second File > Open", async () => {
   const checked = check(workbook_through_getter(7));
-  setXlsxWorkbookBackend(backend({ readCheckedFile: async () => checked }));
+  setXlsxWorkbookBackend(backend(() => checked));
   await open_file();
 
   expect(await open_file().catch((error: unknown) => error)).toMatchObject(REFUSED);
@@ -160,7 +158,7 @@ it.each([
   ],
 ])("proves in full the snapshot of %s", async (_name, forge) => {
   const forged = forge(workbook_through_getter(7));
-  setXlsxWorkbookBackend(backend({ readCheckedFile: async () => forged as CheckedSnapshot }));
+  setXlsxWorkbookBackend(backend(() => forged as CheckedSnapshot));
 
   expect(await open_file().catch((error: unknown) => error)).toMatchObject(REFUSED);
 });
@@ -170,7 +168,7 @@ it.each(HOST_LOADS)(
   async (_name, load) => {
     const unopened = check(workbook_through_getter(7));
     const opened = check(workbook_through_getter(7));
-    setXlsxWorkbookBackend(backend({ readCheckedFile: async () => opened }));
+    setXlsxWorkbookBackend(backend(() => opened));
     await open_file();
 
     for (const checked of [unopened, opened]) {

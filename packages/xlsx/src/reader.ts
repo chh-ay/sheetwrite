@@ -426,16 +426,21 @@ export async function readWorkbook(
 }
 
 /**
- * `readWorkbook` for the grid's File > Open: the snapshot as core's check of
- * it. The caller hands it to core without reading or keeping the snapshot.
+ * `readWorkbook` for the grid's File > Open, up to its last step: calling
+ * the result validates the snapshot and returns core's check of it. Core
+ * calls it and admits the check in one synchronous step, so nothing runs
+ * between the validation and the admission.
  */
 export async function readCheckedWorkbook(
   data: Blob,
   context: XlsxCodecContext,
-): Promise<CheckedSnapshot> {
-  const read = checkReadSnapshot(await assemble_workbook(data, context, {}), context);
-  if (!read.ok) throw invalid_import(read.errors);
-  return read.checked;
+): Promise<() => CheckedSnapshot> {
+  const snapshot = await assemble_workbook(data, context, {});
+  return () => {
+    const read = checkReadSnapshot(snapshot, context);
+    if (!read.ok) throw invalid_import(read.errors);
+    return read.checked;
+  };
 }
 
 function invalid_import(errors: readonly { readonly message: string }[]): TypeError {

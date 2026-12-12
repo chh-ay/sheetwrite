@@ -88,7 +88,14 @@ export const sheetwriteWorkbookBackend: XlsxWorkbookBackend &
   },
   async readCheckedFile(file, options) {
     try {
-      return await readCheckedWorkbook(file, createCodecContext("import", options));
+      const check = await readCheckedWorkbook(file, createCodecContext("import", options));
+      return () => {
+        try {
+          return check();
+        } catch (error) {
+          throw xlsxFailure(error, "import", "sheetwrite-ooxml", options?.signal);
+        }
+      };
     } catch (error) {
       throw xlsxFailure(error, "import", "sheetwrite-ooxml", options?.signal);
     }

@@ -278,12 +278,15 @@ export interface XlsxWorkbookBackend {
    */
   verifySource?(snapshot: WorkbookSnapshot): WorkbookSnapshot["workbook"]["xlsxSource"];
   /**
-   * `fromXlsxWorkbookFile` for the grid's own File > Open: the snapshot as
-   * the check `checkBuiltWorkbookSnapshot` made of it, so the store that
-   * loads it next does not validate every cell a second time. Sheetwrite
-   * calls it; implementing it in your own backend is not supported.
+   * `fromXlsxWorkbookFile` for the grid's own File > Open, up to its last
+   * step. It resolves once the file is read; calling the result validates
+   * the snapshot the reader built (`checkBuiltWorkbookSnapshot`) and returns
+   * the check, so the store that loads the snapshot next does not validate
+   * every cell a second time. File > Open calls it and admits the check in
+   * one synchronous step. Sheetwrite calls this method; implementing it in
+   * your own backend is not supported.
    *
    * @internal
    */
-  readCheckedFile?(file: Blob, options?: XlsxWorkbookOptions): Promise<CheckedSnapshot>;
+  readCheckedFile?(file: Blob, options?: XlsxWorkbookOptions): Promise<() => CheckedSnapshot>;
 }
