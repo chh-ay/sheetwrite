@@ -142,6 +142,8 @@ describe("re-export documentation", () => {
       "   * @see https://example.com/run",
       "   */",
       "  run(): void;",
+      "  /** Stop the service. */",
+      "  [Symbol.dispose](): void;",
       "}",
     ].join("\n");
     const { manifest } = await analyzePublicApi(
@@ -163,6 +165,12 @@ describe("re-export documentation", () => {
     expect(service?.memberDocs).toContainEqual({
       name: "constructor",
       documentation: "Make a service for `name`.",
+    });
+    // A symbol-keyed member keeps the name its declaration writes.
+    expect(service?.signature).toContain("[Symbol.dispose]: () => void");
+    expect(service?.memberDocs).toContainEqual({
+      name: "[Symbol.dispose]",
+      documentation: "Stop the service.",
     });
   });
 
@@ -192,7 +200,7 @@ describe("re-export documentation", () => {
     const documentation = (name: string) =>
       exports.find((candidate) => candidate.name === name)?.documentation;
     expect(documentation("mount")).toBe(
-      "Mounts a widget.\n@param host - Element the widget mounts into.\n@returns The widget's id.\n@throws `TypeError` when `host` is detached.\n@throws {@link RangeError} when `size` is negative, or too large.\n@throws SheetwriteError with code `aborted` when cancelled.",
+      "Mounts a widget.\n@param host - Element the widget mounts into.\n@returns The widget's id.\n@throws `TypeError` when `host` is detached.\n@throws {@link RangeError} when `size` is negative,\nor too large.\n@throws SheetwriteError with code `aborted` when cancelled.",
     );
     expect(documentation("nothing")).toBe("Reads nothing.");
   });
