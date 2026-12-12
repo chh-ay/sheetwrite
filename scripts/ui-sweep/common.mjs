@@ -175,6 +175,9 @@ function layout_checks({ touch, theme, scope, min_contrast, body_contrast, touch
         shown_top = Math.max(shown_top, clip.top);
         shown_bottom = Math.min(shown_bottom, clip.bottom);
       }
+      // A modal dialog or an open popover is in the top layer, which its
+      // ancestors' overflow does not clip.
+      if (node.matches(":modal, :popover-open")) break;
     }
     return { clipped: false, in_scroller, shown_left, shown_right, shown_top, shown_bottom };
   };
@@ -286,10 +289,10 @@ function layout_checks({ touch, theme, scope, min_contrast, body_contrast, touch
   const LAYERS =
     "[role=menu], [role=listbox], [role=dialog], dialog, [popover], .sheetwrite-dropdown, .sheetwrite-context-menu, .sheetwrite-popover, .sheetwrite-panel, .sheetwrite-ribbon-popup";
   const ROWS =
-    "li, tr, [role=row], [role=option], [role=listitem], [role=menuitem], [role=treeitem], .sheetwrite-row,   heet   te-panel-check";
+    "li, tr, [role=row], [role=option], [role=listitem], [role=menuitem], [role=treeitem], .sheetwrite-row, .sheetwrite-panel-check";
   /**
-   * Controls whose label is one line by design. A   rd that is a button is
-   * not one, and a large ribbon button breaks it   ame over two lin    as
+   * Controls whose label is one line by design. A card that is a button is
+   * not one, and a large ribbon button breaks its name over two lines, as
    * Excel's does.
    */
   const ONE_LINE =
@@ -646,11 +649,12 @@ function layout_checks({ touch, theme, scope, min_contrast, body_contrast, touch
             // A tooltip, a sticky bar over what scrolls under it (the site's
             // header, a sidebar's brand), a modal dialog or a floating layer
             // (an open popup, menu or dialog) covers the controls outside it
-            // by design.
-            const cover =
-              hit.closest(
-                `.sheetwrite-tooltip, [role=tooltip], dialog.sheetwrite-modal, [aria-modal=true], ${LAYERS}`,
-              ) ?? sticky_of(hit);
+            // by design. Inside its own layer, only a sticky bar does (a
+            // panel's OK band over the list scrolling under it).
+            const layer = hit.closest(
+              `.sheetwrite-tooltip, [role=tooltip], dialog.sheetwrite-modal, [aria-modal=true], ${LAYERS}`,
+            );
+            const cover = layer && !layer.contains(element) ? layer : sticky_of(hit);
             if (!cover || cover.contains(element))
               findings.push({
                 check: "control-covered",
@@ -659,7 +663,15 @@ function layout_checks({ touch, theme, scope, min_contrast, body_contrast, touch
               });
           }
         }
-        seen_controls.push({ element, box, sticky: sticky_of(element) });
+        // Overlaps count the shown parts: a control scrolled half under a
+        // dialog's foot does not overlap the foot's buttons.
+        const shown = {
+          left: lineage.shown_left,
+          right: lineage.shown_right,
+          top: lineage.shown_top,
+          bottom: lineage.shown_bottom,
+        };
+        seen_controls.push({ element, shown, sticky: sticky_of(element) });
       }
     }
   }
@@ -671,8 +683,8 @@ function layout_checks({ touch, theme, scope, min_contrast, body_contrast, touch
       if (a.element.contains(b.element) || b.element.contains(a.element)) continue;
       if (a.sticky !== b.sticky) continue;
       if (a.element.closest(LAYERS) !== b.element.closest(LAYERS)) continue;
-      const width = Math.min(a.box.right, b.box.right) - Math.max(a.box.left, b.box.left);
-      const height = Math.min(a.box.bottom, b.box.bottom) - Math.max(a.box.top, b.box.top);
+      const width = Math.min(a.shown.right, b.shown.right) - Math.max(a.shown.left, b.shown.left);
+      const height = Math.min(a.shown.bottom, b.shown.bottom) - Math.max(a.shown.top, b.shown.top);
       if (width > 2 && height > 2)
         findings.push({
           check: "controls-overlap",

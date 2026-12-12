@@ -36,36 +36,6 @@
     "why": "Found on develop when the gate began; not triaged yet."
   },
   {
-    "where": "pivots/fields-items-sets",
-    "check": "control-covered",
-    "element": "button.sheetwrite-button.sheetwrite-ribbon-button \"Change Data Source\"",
-    "why": "Found on develop when the gate began; not triaged yet."
-  },
-  {
-    "where": "*",
-    "check": "control-covered",
-    "element": "button.sheetwrite-button.sheetwrite-ribbon-button \"Wrap Text\"",
-    "why": "Found on develop when the gate began; not triaged yet."
-  },
-  {
-    "where": "*",
-    "check": "control-covered",
-    "element": "button.sheetwrite-button.sheetwrite-ribbon-minimize \"Collapse the ribbon\"",
-    "why": "Found on develop when the gate began; not triaged yet."
-  },
-  {
-    "where": "*",
-    "check": "control-covered",
-    "element": "button.sheetwrite-button.sheetwrite-ribbon-mode \"Compact ribbon\"",
-    "why": "Found on develop when the gate began; not triaged yet."
-  },
-  {
-    "where": "*",
-    "check": "control-covered",
-    "element": "button.sheetwrite-button.sheetwrite-ribbon-settings \"Keyboard shortcuts\"",
-    "why": "Found on develop when the gate began; not triaged yet."
-  },
-  {
     "where": "*",
     "check": "control-covered",
     "element": "button.sheetwrite-button.sheetwrite-tab[role=tab] \"Orders sheet\"",
@@ -96,112 +66,10 @@
     "why": "The sheet tab strip lays its add, scroll and options buttons over the ends of the tabs."
   },
   {
-    "where": "lists/name-manager",
-    "check": "control-covered",
-    "element": "button.sheetwrite-icon-button \"Delete Name_6 (Workbook)\"",
-    "why": "Found on develop when the gate began; not triaged yet."
-  },
-  {
     "where": "*",
     "check": "control-covered",
     "element": "button.sheetwrite-icon-button.sheetwrite-tab-options-button \"Options for Sales sheet\"",
     "why": "The sheet tab strip lays its add, scroll and options buttons over the ends of the tabs."
-  },
-  {
-    "where": "lists/name-manager-selected",
-    "check": "control-covered",
-    "element": "button.sheetwrite-list-pick \"Edit Name_2 (Workbook)\"",
-    "why": "Found on develop when the gate began; not triaged yet."
-  },
-  {
-    "where": "lists/name-manager",
-    "check": "control-covered",
-    "element": "button.sheetwrite-list-pick \"Edit Name_6 (Workbook)\"",
-    "why": "Found on develop when the gate began; not triaged yet."
-  },
-  {
-    "where": "lists/pivot-fields",
-    "check": "control-covered",
-    "element": "button.sheetwrite-panel-menu-button.sheetwrite-icon-button \"Product field actions\"",
-    "why": "Found on develop when the gate began; not triaged yet."
-  },
-  {
-    "where": "slicers/slicer-and-timeline",
-    "check": "control-covered",
-    "element": "button.sheetwrite-slicer-tool \"Multi-Select (Alt+S)\"",
-    "why": "Found on develop when the gate began; not triaged yet."
-  },
-  {
-    "where": "lists/formula-help",
-    "check": "control-covered",
-    "element": "div.sheetwrite-row[role=option] \"SUMPRODUCT\"",
-    "why": "Found on develop when the gate began; not triaged yet."
-  },
-  {
-    "where": "lists/pivot-fields",
-    "check": "control-covered",
-    "element": "input.sheetwrite-check \"\"",
-    "why": "Found on develop when the gate began; not triaged yet."
-  },
-  {
-    "where": "*",
-    "check": "control-covered",
-    "element": "input.sheetwrite-input.sheetwrite-shell-namebox \"Cell reference\"",
-    "why": "Found on develop when the gate began; not triaged yet."
-  },
-  {
-    "where": "*",
-    "check": "control-covered",
-    "element": "textarea.sheetwrite-textarea.sheetwrite-shell-formula \"Formula bar\"",
-    "why": "Found on develop when the gate began; not triaged yet."
-  },
-  {
-    "where": "pivots/fields-items-sets",
-    "check": "controls-overlap",
-    "element": "button.sheetwrite-button.sheetwrite-ribbon-button \"Active Field\" / button.sheetwrite-button.sheetwrite-ribbon-button \"Change Data Source\"",
-    "why": "A folded ribbon group lays its buttons over its neighbours at this width."
-  },
-  {
-    "where": "*",
-    "check": "controls-overlap",
-    "element": "button.sheetwrite-button.sheetwrite-ribbon-button \"Clipboard\" / button.sheetwrite-button.sheetwrite-ribbon-button \"Bottom Align\"",
-    "why": "A folded ribbon group lays its buttons over its neighbours at this width."
-  },
-  {
-    "where": "*",
-    "check": "controls-overlap",
-    "element": "button.sheetwrite-button.sheetwrite-ribbon-button \"Clipboard\" / button.sheetwrite-button.sheetwrite-ribbon-button \"Orientation\"",
-    "why": "A folded ribbon group lays its buttons over its neighbours at this width."
-  },
-  {
-    "where": "*",
-    "check": "controls-overlap",
-    "element": "button.sheetwrite-button.sheetwrite-ribbon-button \"Clipboard\" / button.sheetwrite-button.sheetwrite-ribbon-button \"Wrap Text\"",
-    "why": "A folded ribbon group lays its buttons over its neighbours at this width."
-  },
-  {
-    "where": "pivots/fields-items-sets",
-    "check": "controls-overlap",
-    "element": "button.sheetwrite-button.sheetwrite-ribbon-button \"More groups\" / button.sheetwrite-button.sheetwrite-ribbon-button \"Change Data Source\"",
-    "why": "A folded ribbon group lays its buttons over its neighbours at this width."
-  },
-  {
-    "where": "*",
-    "check": "controls-overlap",
-    "element": "button.sheetwrite-button.sheetwrite-ribbon-button \"More groups\" / button.sheetwrite-button.sheetwrite-ribbon-button \"Wrap Text\"",
-    "why": "A folded ribbon group lays its buttons over its neighbours at this width."
-  },
-  {
-    "where": "*",
-    "check": "controls-overlap",
-    "element": "button.sheetwrite-button.sheetwrite-ribbon-button \"Undo\" / button.sheetwrite-button.sheetwrite-ribbon-button \"Middle Align\"",
-    "why": "A folded ribbon group lays its buttons over its neighbours at this width."
-  },
-  {
-    "where": "*",
-    "check": "controls-overlap",
-    "element": "button.sheetwrite-button.sheetwrite-ribbon-button \"Undo\" / button.sheetwrite-button.sheetwrite-ribbon-button \"Top Align\"",
-    "why": "A folded ribbon group lays its buttons over its neighbours at this width."
   },
   {
     "where": "*",
@@ -219,12 +87,6 @@
     "where": "/vanilla/",
     "check": "controls-overlap",
     "element": "button.sheetwrite-button.sheetwrite-tab[role=tab] \"Revenue pipeline sheet\" / button.sheetwrite-icon-button.sheetwrite-tab-options-button \"Options for Revenue pipeline sheet\"",
-    "why": "The sheet tab strip lays its add, scroll and options buttons over the ends of the tabs."
-  },
-  {
-    "where": "*",
-    "check": "controls-overlap",
-    "element": "button.sheetwrite-button.sheetwrite-tab[role=tab] \"Sales sheet\" / button.sheetwrite-icon-button.sheetwrite-tab-add \"Add sheet\"",
     "why": "The sheet tab strip lays its add, scroll and options buttons over the ends of the tabs."
   },
   {
@@ -266,12 +128,6 @@
   {
     "where": "*",
     "check": "controls-overlap",
-    "element": "button.sheetwrite-icon-button.sheetwrite-tab-options-button \"Options for Sales sheet\" / button.sheetwrite-icon-button.sheetwrite-tab-add \"Add sheet\"",
-    "why": "The sheet tab strip lays its add, scroll and options buttons over the ends of the tabs."
-  },
-  {
-    "where": "*",
-    "check": "controls-overlap",
     "element": "button.sheetwrite-icon-button.sheetwrite-tab-options-button \"Options for Sales sheet\" / button.sheetwrite-icon-button.sheetwrite-tab-scroll \"Show later sheets\"",
     "why": "The sheet tab strip lays its add, scroll and options buttons over the ends of the tabs."
   },
@@ -280,78 +136,6 @@
     "check": "controls-overlap",
     "element": "button.sheetwrite-icon-button.sheetwrite-tab-scroll \"Show earlier sheets\" / button.sheetwrite-button.sheetwrite-tab[role=tab] \"Orders sheet\"",
     "why": "The sheet tab strip lays its add, scroll and options buttons over the ends of the tabs."
-  },
-  {
-    "where": "*",
-    "check": "controls-overlap",
-    "element": "button.sheetwrite-list-pick \"Edit Name_1 (Workbook)\" / button.sheetwrite-icon-button \"Delete Name_1 (Workbook)\"",
-    "why": "A Name Manager row's edit button spans the row under its delete button and the open form."
-  },
-  {
-    "where": "*",
-    "check": "controls-overlap",
-    "element": "button.sheetwrite-list-pick \"Edit Name_2 (Workbook)\" / button.sheetwrite-icon-button \"Delete Name_2 (Workbook)\"",
-    "why": "A Name Manager row's edit button spans the row under its delete button and the open form."
-  },
-  {
-    "where": "lists/name-manager-selected",
-    "check": "controls-overlap",
-    "element": "button.sheetwrite-list-pick \"Edit Name_2 (Workbook)\" / button.sheetwrite-panel-control.sheetwrite-button \"New name\"",
-    "why": "A Name Manager row's edit button spans the row under its delete button and the open form."
-  },
-  {
-    "where": "lists/name-manager-selected",
-    "check": "controls-overlap",
-    "element": "button.sheetwrite-list-pick \"Edit Name_2 (Workbook)\" / button.sheetwrite-panel-control.sheetwrite-button \"Save\"",
-    "why": "A Name Manager row's edit button spans the row under its delete button and the open form."
-  },
-  {
-    "where": "lists/name-manager-selected",
-    "check": "controls-overlap",
-    "element": "button.sheetwrite-list-pick \"Edit Name_2 (Workbook)\" / button.sheetwrite-select.sheetwrite-panel-control[role=combobox] \"Workbook\"",
-    "why": "A Name Manager row's edit button spans the row under its delete button and the open form."
-  },
-  {
-    "where": "lists/name-manager-selected",
-    "check": "controls-overlap",
-    "element": "button.sheetwrite-list-pick \"Edit Name_2 (Workbook)\" / input.sheetwrite-panel-control.sheetwrite-input \"\"",
-    "why": "A Name Manager row's edit button spans the row under its delete button and the open form."
-  },
-  {
-    "where": "*",
-    "check": "controls-overlap",
-    "element": "button.sheetwrite-list-pick \"Edit Name_3 (Workbook)\" / button.sheetwrite-icon-button \"Delete Name_3 (Workbook)\"",
-    "why": "A Name Manager row's edit button spans the row under its delete button and the open form."
-  },
-  {
-    "where": "lists/name-manager",
-    "check": "controls-overlap",
-    "element": "button.sheetwrite-list-pick \"Edit Name_4 (Workbook)\" / button.sheetwrite-icon-button \"Delete Name_4 (Workbook)\"",
-    "why": "A Name Manager row's edit button spans the row under its delete button and the open form."
-  },
-  {
-    "where": "lists/name-manager",
-    "check": "controls-overlap",
-    "element": "button.sheetwrite-list-pick \"Edit Name_5 (Workbook)\" / button.sheetwrite-icon-button \"Delete Name_5 (Workbook)\"",
-    "why": "A Name Manager row's edit button spans the row under its delete button and the open form."
-  },
-  {
-    "where": "lists/name-manager",
-    "check": "controls-overlap",
-    "element": "button.sheetwrite-list-pick \"Edit Name_6 (Workbook)\" / button.sheetwrite-icon-button \"Delete Name_6 (Workbook)\"",
-    "why": "A Name Manager row's edit button spans the row under its delete button and the open form."
-  },
-  {
-    "where": "slicers/slicer-and-timeline",
-    "check": "controls-overlap",
-    "element": "button.sheetwrite-slicer-tool \"Multi-Select (Alt+S)\" / button.sheetwrite-button.sheetwrite-tab[role=tab] \"Summary sheet\"",
-    "why": "A slicer's header tools lie over the sheet tab strip."
-  },
-  {
-    "where": "slicers/slicer-and-timeline",
-    "check": "controls-overlap",
-    "element": "button.sheetwrite-slicer-tool \"Multi-Select (Alt+S)\" / button.sheetwrite-icon-button.sheetwrite-tab-options-button \"Options for Summary sheet\"",
-    "why": "A slicer's header tools lie over the sheet tab strip."
   },
   {
     "where": "/showcases/interoperability/",

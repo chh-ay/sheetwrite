@@ -231,7 +231,8 @@ async function overlapping_controls(page: Page, surface: string): Promise<string
           if (a.element.contains(b.element) || b.element.contains(a.element)) continue;
           const across = Math.min(a.box.right, b.box.right) - Math.max(a.box.left, b.box.left);
           const down = Math.min(a.box.bottom, b.box.bottom) - Math.max(a.box.top, b.box.top);
-          if (across > 1 && down > 1) found.push(`"${name(a.element)}" crosses "${name(b.element)}"`);
+          if (across > 1 && down > 1)
+            found.push(`"${name(a.element)}" crosses "${name(b.element)}"`);
         }
       }
       return found;
@@ -348,7 +349,10 @@ test("a side panel's OK and Cancel stay whole in view while its form scrolls @po
     if (!body) throw new Error("the OK button is outside the panel body");
     const view = body.getBoundingClientRect();
     const box = button.getBoundingClientRect();
-    return { scrolls: body.scrollHeight > body.clientHeight, hidden: Math.max(0, box.bottom - view.bottom) };
+    return {
+      scrolls: body.scrollHeight > body.clientHeight,
+      hidden: Math.max(0, box.bottom - view.bottom),
+    };
   });
   // The Insert Slicers list is longer than the panel, so the body scrolls.
   expect(fit.scrolls).toBe(true);

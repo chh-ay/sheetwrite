@@ -859,7 +859,8 @@ jobs:
   ui-sweep:
     # The geometry gate for the chrome (scripts/ui-sweep/README.md): the
     # sweep's states and the checks of the showcases and workbench pages, in
-    # Chromium at 390 and 1440, light and dark. A finding that
+    # Chromium at 390 and 1440, light and dark, and the states at 390 in
+    # WebKit too, for Safari's phone layout. A finding that
     # scripts/ui-sweep/known-findings.json does not list fails the job.
     name: UI Sweep (${{ matrix.part }})
     needs: [artifact-build, docs-build]
@@ -874,13 +875,20 @@ jobs:
         include:
           - part: states 390
             phase: states
+            engine: chromium
             widths: "390"
           - part: states 1440
             phase: states
+            engine: chromium
             widths: "1440"
           - part: page checks
             phase: checks
+            engine: chromium
             widths: "390,1440"
+          - part: states 390 webkit
+            phase: states
+            engine: webkit
+            widths: "390"
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -906,7 +914,7 @@ jobs:
           DOCS_OUTPUT_DIR: .vercel/output/static
           SWEEP_CHECKS_ONLY: "1"
         run: >-
-          node scripts/ui-sweep/run.mjs ${{ matrix.phase }} --engines chromium
+          node scripts/ui-sweep/run.mjs ${{ matrix.phase }} --engines ${{ matrix.engine }}
           --widths ${{ matrix.widths }} --workers 2 --pages scripts/ui-sweep/ci-pages.txt
       - name: Gate on known findings
         run: node scripts/ui-sweep/gate.mjs ${{ matrix.phase }}

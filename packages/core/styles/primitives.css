@@ -1290,6 +1290,11 @@ tr.sheetwrite-row > th {
     min-height: var(--sheetwrite-size-touch);
     padding-block: var(--sheetwrite-space-md);
   }
+
+  /* The pick still spans the row's whole height, a whole target. */
+  .sheetwrite-list-pick {
+    margin-block: calc(-1 * var(--sheetwrite-space-md));
+  }
 }
 
 .sheetwrite-separator {
