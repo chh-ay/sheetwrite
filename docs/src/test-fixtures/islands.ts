@@ -50,6 +50,13 @@ export const TEST_FIXTURE_ISLANDS = {
         ({ CalculatedColumnsFixture }) => with_props(CalculatedColumnsFixture),
       ),
   },
+  "test-hierarchies": {
+    source: "src/test-fixtures/hierarchies/HierarchiesFixture.tsx",
+    load: () =>
+      import("./hierarchies/HierarchiesFixture.js").then(({ HierarchiesFixture }) =>
+        with_props(HierarchiesFixture),
+      ),
+  },
   "test-data-model": {
     source: "src/test-fixtures/data-model/DataModelFixture.tsx",
     load: () =>

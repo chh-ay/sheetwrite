@@ -16,6 +16,7 @@ import type { CellAddress, MergeRange, Range, SheetId } from "./coordinates.js";
 import type { Dashboard, DashboardItem, SheetKind } from "./dashboard.js";
 import type {
   CalculatedColumn,
+  ModelHierarchy,
   DataModel,
   Measure,
   TableColumnRef,
@@ -972,6 +973,10 @@ export type DocumentOp =
   | { op: "setCalculatedColumn"; column: CalculatedColumn }
   /** Remove a calculated column of the data model. */
   | { op: "removeCalculatedColumn"; id: string }
+  /** Insert or replace a hierarchy of a model table by its stable identity. */
+  | { op: "setHierarchy"; hierarchy: ModelHierarchy }
+  /** Remove a hierarchy of a model table. */
+  | { op: "removeHierarchy"; id: string }
   /** Insert or replace the saved query with `query.id`. */
   | { op: "setQuery"; query: SavedQuery }
   /** Remove a saved query; its output table and values stay. */
