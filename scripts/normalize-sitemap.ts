@@ -131,7 +131,7 @@ export function normalizeSitemap(xml: string): { xml: string; kept: number; drop
  * file its edit link names; an API page the declaration or entry file its
  * Source row names (an API listing or asset page has none); a generated
  * reference page its data; any other page its route module
- * (`/showcases/sort/` is `docs/src/routes/showcases.sort.tsx`) and the
+ * (`/showcases/queries/` is `docs/src/routes/showcases.queries.tsx`) and the
  * repository files it links.
  */
 export function pageSources(pathname: string, html: string): string[] {

@@ -33,7 +33,6 @@ import { Route as ShowcasesInteroperabilityRouteImport } from './routes/showcase
 import { Route as ShowcasesPerformanceRouteImport } from './routes/showcases.performance'
 import { Route as ShowcasesQueriesRouteImport } from './routes/showcases.queries'
 import { Route as ShowcasesRecalculationRouteImport } from './routes/showcases.recalculation'
-import { Route as ShowcasesSortRouteImport } from './routes/showcases.sort'
 import { Route as ShowcasesSpreadsheetRouteImport } from './routes/showcases.spreadsheet'
 import { Route as ShowcasesVersionHistoryRouteImport } from './routes/showcases.version-history'
 import { Route as TestCollaborationRouteImport } from './routes/test.collaboration'
@@ -169,11 +168,6 @@ const ShowcasesRecalculationRoute = ShowcasesRecalculationRouteImport.update({
   path: '/showcases/recalculation',
   getParentRoute: () => rootRouteImport,
 } as any)
-const ShowcasesSortRoute = ShowcasesSortRouteImport.update({
-  id: '/showcases/sort',
-  path: '/showcases/sort',
-  getParentRoute: () => rootRouteImport,
-} as any)
 const ShowcasesSpreadsheetRoute = ShowcasesSpreadsheetRouteImport.update({
   id: '/showcases/spreadsheet',
   path: '/showcases/spreadsheet',
@@ -264,7 +258,6 @@ export interface FileRoutesByFullPath {
   '/showcases/performance': typeof ShowcasesPerformanceRoute
   '/showcases/queries': typeof ShowcasesQueriesRoute
   '/showcases/recalculation': typeof ShowcasesRecalculationRoute
-  '/showcases/sort': typeof ShowcasesSortRoute
   '/showcases/spreadsheet': typeof ShowcasesSpreadsheetRoute
   '/showcases/version-history': typeof ShowcasesVersionHistoryRoute
   '/test/collaboration': typeof TestCollaborationRoute
@@ -304,7 +297,6 @@ export interface FileRoutesByTo {
   '/showcases/performance': typeof ShowcasesPerformanceRoute
   '/showcases/queries': typeof ShowcasesQueriesRoute
   '/showcases/recalculation': typeof ShowcasesRecalculationRoute
-  '/showcases/sort': typeof ShowcasesSortRoute
   '/showcases/spreadsheet': typeof ShowcasesSpreadsheetRoute
   '/showcases/version-history': typeof ShowcasesVersionHistoryRoute
   '/test/collaboration': typeof TestCollaborationRoute
@@ -345,7 +337,6 @@ export interface FileRoutesById {
   '/showcases/performance': typeof ShowcasesPerformanceRoute
   '/showcases/queries': typeof ShowcasesQueriesRoute
   '/showcases/recalculation': typeof ShowcasesRecalculationRoute
-  '/showcases/sort': typeof ShowcasesSortRoute
   '/showcases/spreadsheet': typeof ShowcasesSpreadsheetRoute
   '/showcases/version-history': typeof ShowcasesVersionHistoryRoute
   '/test/collaboration': typeof TestCollaborationRoute
@@ -387,7 +378,6 @@ export interface FileRouteTypes {
     | '/showcases/performance'
     | '/showcases/queries'
     | '/showcases/recalculation'
-    | '/showcases/sort'
     | '/showcases/spreadsheet'
     | '/showcases/version-history'
     | '/test/collaboration'
@@ -427,7 +417,6 @@ export interface FileRouteTypes {
     | '/showcases/performance'
     | '/showcases/queries'
     | '/showcases/recalculation'
-    | '/showcases/sort'
     | '/showcases/spreadsheet'
     | '/showcases/version-history'
     | '/test/collaboration'
@@ -467,7 +456,6 @@ export interface FileRouteTypes {
     | '/showcases/performance'
     | '/showcases/queries'
     | '/showcases/recalculation'
-    | '/showcases/sort'
     | '/showcases/spreadsheet'
     | '/showcases/version-history'
     | '/test/collaboration'
@@ -508,7 +496,6 @@ export interface RootRouteChildren {
   ShowcasesPerformanceRoute: typeof ShowcasesPerformanceRoute
   ShowcasesQueriesRoute: typeof ShowcasesQueriesRoute
   ShowcasesRecalculationRoute: typeof ShowcasesRecalculationRoute
-  ShowcasesSortRoute: typeof ShowcasesSortRoute
   ShowcasesSpreadsheetRoute: typeof ShowcasesSpreadsheetRoute
   ShowcasesVersionHistoryRoute: typeof ShowcasesVersionHistoryRoute
   TestCollaborationRoute: typeof TestCollaborationRoute
@@ -696,13 +683,6 @@ declare module '@tanstack/solid-router' {
       preLoaderRoute: typeof ShowcasesRecalculationRouteImport
       parentRoute: typeof rootRouteImport
     }
-    '/showcases/sort': {
-      id: '/showcases/sort'
-      path: '/showcases/sort'
-      fullPath: '/showcases/sort'
-      preLoaderRoute: typeof ShowcasesSortRouteImport
-      parentRoute: typeof rootRouteImport
-    }
     '/showcases/spreadsheet': {
       id: '/showcases/spreadsheet'
       path: '/showcases/spreadsheet'
@@ -820,7 +800,6 @@ const rootRouteChildren: RootRouteChildren = {
   ShowcasesPerformanceRoute: ShowcasesPerformanceRoute,
   ShowcasesQueriesRoute: ShowcasesQueriesRoute,
   ShowcasesRecalculationRoute: ShowcasesRecalculationRoute,
-  ShowcasesSortRoute: ShowcasesSortRoute,
   ShowcasesSpreadsheetRoute: ShowcasesSpreadsheetRoute,
   ShowcasesVersionHistoryRoute: ShowcasesVersionHistoryRoute,
   TestCollaborationRoute: TestCollaborationRoute,
