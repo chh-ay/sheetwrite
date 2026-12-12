@@ -2,9 +2,18 @@
 // starts the docs server, runs the phases' shards in parallel and stops the
 // server it started.
 //
-// Usage: node scripts/ui-sweep/run.mjs [pages|states|checks]… [--workers N] [--engines chromium,webkit]
+// Usage: node scripts/ui-sweep/run.mjs [pages|states|checks]… [--workers N]
+//   [--engines chromium,webkit] [--widths 390,1440] [--pages <list file>]
 import { spawn } from "node:child_process";
-import { existsSync, mkdirSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
+import {
+  copyFileSync,
+  existsSync,
+  mkdirSync,
+  readdirSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+} from "node:fs";
 import { join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -26,6 +35,10 @@ const phases = args.filter(
 const selected = phases.length ? phases : ["pages", "states"];
 const workers = Number(option("workers", 4));
 const engines = option("engines", ENGINES.join(",")).split(",");
+/** The widths the phases run at; the `pages` and `checks` defaults are their own. */
+const widths = option("widths", undefined)?.split(",");
+/** A list of page addresses, one per line, instead of every built page. */
+const page_list = option("pages", undefined);
 
 /** Every built page's address, from the `index.html` files of the docs build. */
 function built_pages(directory = SITE_DIR) {
@@ -74,12 +87,12 @@ async function start_server() {
   throw new Error(`the docs server did not answer at ${SITE}`);
 }
 
-if (!existsSync(join(SITE_DIR, "index.html")))
-  throw new Error("No docs build: run `bun run build:packages`, then `bun run build` in docs/.");
-
 mkdirSync(OUT, { recursive: true });
 const pages_file = join(OUT, "pages.txt");
-writeFileSync(pages_file, built_pages().sort().join("\n") + "\n");
+if (page_list) copyFileSync(page_list, pages_file);
+else if (existsSync(join(SITE_DIR, "index.html")))
+  writeFileSync(pages_file, built_pages().sort().join("\n") + "\n");
+else throw new Error("No docs build: run `bun run build:packages`, then `bun run build` in docs/.");
 
 const server = await start_server();
 try {
@@ -87,7 +100,10 @@ try {
     rmSync(join(OUT, `${phase}.jsonl`), { force: true });
     const jobs = [];
     if (phase === "pages" || phase === "checks") {
-      const env = phase === "checks" ? { SWEEP_CHECKS_ONLY: "1" } : {};
+      const env = {
+        ...(phase === "checks" ? { SWEEP_CHECKS_ONLY: "1" } : {}),
+        ...(widths ? { SWEEP_WIDTHS: widths.join(",") } : {}),
+      };
       const phase_engines = phase === "checks" ? ["chromium"] : engines;
       const shards = Math.max(1, Math.floor(workers / phase_engines.length));
       for (const engine of phase_engines)
@@ -97,7 +113,8 @@ try {
           );
     } else if (phase === "states") {
       for (const engine of engines)
-        for (const width of CAPTURE_WIDTHS) jobs.push(run_node("states.mjs", [engine, width]));
+        for (const width of widths ?? CAPTURE_WIDTHS)
+          jobs.push(run_node("states.mjs", [engine, width]));
     } else throw new Error(`unknown phase ${phase}: pages, states or checks`);
     await Promise.all(jobs);
     process.stdout.write(`${phase}: ${join(OUT, `${phase}.jsonl`)}\n`);

@@ -31,7 +31,7 @@ page captures, roughly 30 minutes with 8 workers.
 | Phase | Script | What it captures |
 |---|---|---|
 | `pages` | `pages.mjs` | every built page, scrolled through so islands load, as a full-page JPEG up to 8,000 px |
-| `states` | `states.mjs` | the flows in `FLOWS`: Conditional Formatting, tables, charts, alignment, right-to-left, Split, zoom, KeyTips, the touch dialogs, pivots, slicers and timelines, and `lists`: every panel and dialog that holds a list, with more rows than it shows; a PNG of the window and a crop of the open dialog, menu or panel |
+| `states` | `states.mjs` | the flows in `FLOWS`: Conditional Formatting, tables, charts, alignment (with a Format Cells dropdown open), the cell's context menu, right-to-left, Split, zoom, KeyTips, the touch dialogs, pivots, slicers and timelines, and `lists`: every panel and dialog that holds a list, with more rows than it shows; a PNG of the window and a crop of the open dialog, menu or panel |
 | `checks` | `pages.mjs` with `SWEEP_CHECKS_ONLY=1` | the checks again on every page in Chromium, without captures, at the capture widths and at 320 px, the narrowest phone |
 
 A state flow stops at its first step that fails and records it; the shot of
@@ -42,6 +42,30 @@ Every flow reaches every state on both engines at the three widths.
 `report.mjs` lists every step that failed or did not reach its state, so a new
 gap shows there first; capture such a step by hand with `probe.mjs` until the
 flow or the product is fixed.
+
+## In CI
+
+The `UI Sweep` job of `ci.yml` runs the `states` phase and the `checks` phase
+on the pages in `ci-pages.txt` (the showcases, the workbenches and the home
+page), in Chromium at 390 and 1440, light and dark, with
+`SWEEP_CHECKS_ONLY=1`, which records the checks without images. Then
+`gate.mjs` fails the job on any finding, failed step or state not reached
+that `known-findings.json` does not list. Run the same on a machine:
+
+```sh
+export SWEEP_CHECKS_ONLY=1
+node scripts/ui-sweep/run.mjs states checks --engines chromium --widths 390,1440 --pages scripts/ui-sweep/ci-pages.txt
+node scripts/ui-sweep/gate.mjs
+```
+
+Each entry of `known-findings.json` is a fault the sweep finds on `develop`
+today: `where` (a page's address or `flow/state`, or `*` for every one),
+`check`, `element` as the log names it, and `why`, one line on why it is
+known. The entries are what CI's Chromium on Linux finds; another system's
+fonts move a few labels, so a run there lists some findings of its own. The
+job uploads its logs as `ui-sweep-*` artifacts. Remove an entry with the fix
+that clears it; `gate.mjs` names the entries no longer found. A new entry needs a reason a reviewer accepts, never
+a way to pass a regression.
 
 ## Checks
 
