@@ -343,3 +343,54 @@ test.describe("panels look", () => {
     });
   }
 });
+
+/** A docs page with a live grid, its webfont cached as open_showcase does. */
+async function open_docs_page(browser: Browser, look: Look, path: string): Promise<Page> {
+  const touch = look.width < 600;
+  const context = await browser.newContext({
+    baseURL: siteUrl(),
+    viewport: { width: look.width, height: look.height },
+    colorScheme: look.theme,
+    hasTouch: touch,
+    isMobile: touch,
+  });
+  await context.addInitScript(
+    (theme) => localStorage.setItem("sheetwrite-theme", theme),
+    look.theme,
+  );
+  const page = await context.newPage();
+  for (let load = 0; load < 2; load++) {
+    await page.goto(path);
+    await page.evaluate((font) => document.fonts.load(font), SHOWCASE_FONT);
+  }
+  await expect(page.locator(".sheetwrite canvas").first()).toBeVisible({
+    timeout: BOOT_TIMEOUT_MS,
+  });
+  return page;
+}
+
+// The docs workbenches set only the theme inputs, so their chrome is the
+// UI system's in the docs palette: the shell's toolbar, fields and tabs.
+test.describe("docs workbenches look", () => {
+  test.skip(process.platform !== "linux", "screenshot baselines are rendered on Linux");
+
+  for (const look of LOOKS) {
+    const tag = `${look.width}-${look.theme}`;
+
+    test(`vanilla and interoperability workbenches, ${tag}`, async ({ browser }) => {
+      const page = await open_docs_page(browser, look, "/vanilla/");
+      await shoot(
+        page,
+        page.locator(".sw-vw .sheetwrite-shell").first(),
+        `vanilla-shell-${tag}.png`,
+      );
+      await page.goto("/showcases/interoperability/");
+      await expect(page.locator(".sw-si-workbench .sheetwrite canvas").first()).toBeVisible({
+        timeout: BOOT_TIMEOUT_MS,
+      });
+      const shell = page.locator(".sw-si-workbench .sheetwrite-shell").first();
+      await shoot(page, shell, `interoperability-shell-${tag}.png`);
+      await page.context().close();
+    });
+  }
+});
