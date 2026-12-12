@@ -1,7 +1,6 @@
 import type {
   ChartAxis,
   ChartDefinition,
-  ChartKind,
   ChartRange,
   ChartSeries,
   ChartSeriesView,
@@ -19,8 +18,8 @@ import {
   CHART_AUTOMATIC_STACKED_OVERLAP,
   CHART_AUTOMATIC_TEXT_POINTS,
   CHART_AUTOMATIC_TITLE_POINTS,
+  chartPlots,
   chartSeriesKind,
-  chartSeriesOnSecondaryAxis,
   colToA1,
   numberFormatDateKind,
 } from "@sheetwrite/core/codec";
@@ -63,34 +62,9 @@ import type { ZipPart } from "./zip.js";
 /** Axis ids are local to one chart part; each axis names the other as its crossing axis. */
 const CATEGORY_AXIS_ID = 1;
 const VALUE_AXIS_ID = 2;
-/** The secondary axes of a combo chart: a deleted category axis and a value axis at the right. */
+/** The secondary axes of a combo chart: its category axis and its value axis at the right. */
 const SECONDARY_CATEGORY_AXIS_ID = 3;
 const SECONDARY_VALUE_AXIS_ID = 4;
-
-/** One `c:*Chart` of a plot area: the series of one kind on one axis, by index. */
-interface ChartPlot {
-  readonly kind: ChartKind;
-  readonly secondary: boolean;
-  readonly members: number[];
-}
-
-/**
- * The plots `chart` writes: one, or a plot per kind and axis for a combo
- * chart, the primary axis's first, as Excel writes them.
- */
-function chart_plots(chart: ChartDefinition): ChartPlot[] {
-  const plots: ChartPlot[] = [];
-  for (const secondary of [false, true]) {
-    for (const index of chart.series.keys()) {
-      if (chartSeriesOnSecondaryAxis(chart, index) !== secondary) continue;
-      const kind = chartSeriesKind(chart, index);
-      const plot = plots.find((entry) => entry.kind === kind && entry.secondary === secondary);
-      if (plot) plot.members.push(index);
-      else plots.push({ kind, secondary, members: [index] });
-    }
-  }
-  return plots.length > 0 ? plots : [{ kind: chart.kind, secondary: false, members: [] }];
-}
 
 /**
  * `c:smooth` of a line or scatter series: Smoothed line. It is written either
@@ -487,26 +461,22 @@ function chart_xml(
     xml.append('<c:pivotFmts><c:pivotFmt><c:idx val="0"/></c:pivotFmt></c:pivotFmts>');
   }
   xml.append("<c:plotArea><c:layout/>");
-  // A chart over a pivot is one plot; a combo chart writes a plot per kind and axis.
-  const plots: ChartPlot[] = pivot_chart
-    ? [{ kind: chart.kind, secondary: false, members: [] }]
-    : chart_plots(chart);
-  for (const { kind, secondary, members } of plots) {
+  // A chart over a pivot is one plot; a combo chart writes a plot per kind and
+  // axis, in Excel's order.
+  const plots = chartPlots(chart);
+  for (const { kind, grouping, secondary, members } of plots) {
     const bar = kind === "column" || kind === "bar";
     const plot = bar ? "barChart" : `${kind}Chart`;
     xml.append(`<c:${plot}>`);
     // Stacked and 100% Stacked; a column or bar chart is otherwise Clustered, a
-    // line or area Standard. A combo chart's plots do not stack.
-    const stacked =
-      plots.length === 1 &&
-      chart.grouping !== undefined &&
-      (bar || kind === "line" || kind === "area");
+    // line or area Standard.
+    const stacked = grouping !== undefined && (bar || kind === "line" || kind === "area");
     if (bar)
       xml.append(
-        `<c:barDir val="${kind === "bar" ? "bar" : "col"}"/><c:grouping val="${stacked ? chart.grouping : "clustered"}"/>`,
+        `<c:barDir val="${kind === "bar" ? "bar" : "col"}"/><c:grouping val="${stacked ? grouping : "clustered"}"/>`,
       );
     else if (kind === "line" || kind === "area")
-      xml.append(`<c:grouping val="${stacked ? chart.grouping : "standard"}"/>`);
+      xml.append(`<c:grouping val="${stacked ? grouping : "standard"}"/>`);
     else if (kind === "scatter") xml.append('<c:scatterStyle val="lineMarker"/>');
     xml.append(`<c:varyColors val="${circular ? 1 : 0}"/>`);
     if (pivot_chart) pivot_series_xml(chart, pivot_chart.view, link, snapshot, xml);
@@ -576,18 +546,21 @@ function chart_xml(
         chartText: chart.text,
       }),
     );
-    // A combo chart's secondary value axis at the right, with no gridlines,
-    // and its category axis, deleted, as Excel writes them.
+    // A combo chart's secondary value axis, at the right and without
+    // gridlines unless it has them, then its category axis, which Excel
+    // deletes until Secondary Horizontal is checked and then draws over the
+    // plot. Each crosses the other at its far end, as Excel writes them.
     if (plots.some(({ secondary }) => secondary)) {
+      const shown_top = axes?.x2?.hidden === false;
       xml.append(
         axis_xml({
           tag: "valAx",
           id: SECONDARY_VALUE_AXIS_ID,
           crossAxis: SECONDARY_CATEGORY_AXIS_ID,
           position: "r",
-          title: undefined,
+          title: axes?.y2Title,
           value: true,
-          format: { majorGridlines: false },
+          format: { ...axes?.y2, majorGridlines: axes?.y2?.majorGridlines === true },
           crosses: "max",
           chartText: chart.text,
         }),
@@ -597,10 +570,11 @@ function chart_xml(
           tag: "catAx",
           id: SECONDARY_CATEGORY_AXIS_ID,
           crossAxis: SECONDARY_VALUE_AXIS_ID,
-          position: "b",
-          title: undefined,
+          position: shown_top ? "t" : "b",
+          title: axes?.x2Title,
           value: false,
-          format: { hidden: true },
+          format: { ...axes?.x2, hidden: !shown_top },
+          crosses: shown_top ? "max" : "autoZero",
           chartText: chart.text,
         }),
       );

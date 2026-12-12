@@ -62,14 +62,103 @@ export function chartSeriesKind(
   return (COMBO_KINDS[chart.kind] ? chart.series[index]?.kind : undefined) ?? chart.kind;
 }
 
-/** Whether series `index` of `chart` reads its values on the secondary axis of a column, line or area chart. */
-export function chartSeriesOnSecondaryAxis(
-  chart: Pick<ChartDefinition, "kind"> & {
-    readonly series: readonly Pick<ChartSeries, "secondaryAxis">[];
+/**
+ * One plot of a chart, as Excel's chart groups (`c:barChart`, `c:lineChart`
+ * …): the series of one kind on one value axis, by index, and their Stacked
+ * or 100% Stacked type.
+ */
+export interface ChartPlot {
+  readonly kind: ChartKind;
+  readonly grouping: ChartDefinition["grouping"];
+  /** Whether the plot reads the secondary axes of a combo chart. */
+  readonly secondary: boolean;
+  readonly members: readonly number[];
+}
+
+/** The order Excel draws, lists in the legend and saves a combo chart's plots in. */
+const PLOT_ORDER: Readonly<Partial<Record<ChartKind, number>>> = { area: 0, column: 1, line: 2 };
+
+/**
+ * The plots of `chart`: one with every series, or for a combo chart one per
+ * kind and axis. Excel draws them areas first, then columns, then lines, the
+ * primary axis's before the secondary's of each kind, and lists the legend
+ * and saves the plots in that order. A plot's grouping is its first series's.
+ */
+export function chartPlots(
+  chart: Pick<ChartDefinition, "kind" | "grouping"> & {
+    readonly series: readonly Pick<ChartSeries, "kind" | "grouping" | "secondaryAxis">[];
   },
-  index: number,
-): boolean {
-  return COMBO_KINDS[chart.kind] === true && chart.series[index]?.secondaryAxis === true;
+): ChartPlot[] {
+  if (!COMBO_KINDS[chart.kind]) {
+    return [
+      {
+        kind: chart.kind,
+        grouping: chart.grouping,
+        secondary: false,
+        members: chart.series.map((_, index) => index),
+      },
+    ];
+  }
+  const plots: {
+    kind: ChartKind;
+    grouping: ChartPlot["grouping"];
+    secondary: boolean;
+    members: number[];
+  }[] = [];
+  chart.series.forEach((series, index) => {
+    const kind = series.kind ?? chart.kind;
+    const secondary = series.secondaryAxis === true;
+    const plot = plots.find((entry) => entry.kind === kind && entry.secondary === secondary);
+    if (plot) plot.members.push(index);
+    else {
+      const grouping = series.kind === undefined ? chart.grouping : series.grouping;
+      plots.push({ kind, grouping, secondary, members: [index] });
+    }
+  });
+  if (plots.length === 0) {
+    return [{ kind: chart.kind, grouping: chart.grouping, secondary: false, members: [] }];
+  }
+  return plots.toSorted(
+    (left, right) =>
+      (PLOT_ORDER[left.kind] ?? 0) - (PLOT_ORDER[right.kind] ?? 0) ||
+      Number(left.secondary) - Number(right.secondary),
+  );
+}
+
+/**
+ * The series of a column, bar, line, area or scatter chart with `count`
+ * series in the order its legend lists them, as Excel 16.0.20625 lists them.
+ * A clustered bar chart without Categories in reverse order lists them
+ * bottom up, as its bars run. A stacked column, line or area plot lists its
+ * series bottom up in a legend at the side, as they stack; a stacked bar
+ * chart's run left to right. A combo chart lists its plots in their order.
+ */
+export function chartLegendOrder(
+  chart: Pick<ChartDefinition, "kind" | "grouping" | "legend" | "axes"> & {
+    readonly series: readonly Pick<ChartSeries, "kind" | "grouping" | "secondaryAxis">[];
+  },
+  count: number,
+): number[] {
+  const side = chart.legend === "right" || chart.legend === "left" || chart.legend === "topRight";
+  const plots = chartPlots({
+    ...chart,
+    series: Array.from({ length: count }, (_, index) => chart.series[index] ?? {}),
+  });
+  return plots.flatMap(({ kind, grouping, members }) => {
+    const stacked = grouping !== undefined && kind !== "scatter";
+    const bottom_up = stacked
+      ? side && kind !== "bar"
+      : kind === "bar" && chart.axes?.y?.reverse !== true;
+    return bottom_up ? members.toReversed() : members;
+  });
+}
+
+/** Whether `chart` is a combo chart: a series of its own kind, or one on the secondary axis. */
+export function isComboChart(chart: Parameters<typeof chartPlots>[0]): boolean {
+  return (
+    COMBO_KINDS[chart.kind] === true &&
+    chart.series.some((series) => series.kind !== undefined || series.secondaryAxis === true)
+  );
 }
 
 /** Copies a valid field value, or returns null when it is invalid. */
@@ -239,6 +328,7 @@ const SERIES_FORMAT_CHECKS: FieldChecks = {
   smooth: flag,
   dataLabels: data_labels,
   kind: one_of(["column", "line", "area"]),
+  grouping: one_of(["stacked", "percentStacked"]),
   secondaryAxis: flag,
 };
 const CHART_FORMAT_CHECKS: FieldChecks = {
@@ -299,7 +389,18 @@ const CHART_KEYS = new Set([
   "pivotValues",
   ...Object.keys(CHART_FORMAT_CHECKS),
 ]);
-const AXES_KEYS = new Set(["xTitle", "yTitle", "multiLevelLabels", "x", "y"]);
+const AXES_KEYS = new Set([
+  "xTitle",
+  "yTitle",
+  "x2Title",
+  "y2Title",
+  "multiLevelLabels",
+  "x",
+  "y",
+  "x2",
+  "y2",
+]);
+const AXIS_TITLE_KEYS = ["xTitle", "yTitle", "x2Title", "y2Title"] as const;
 const ANCHOR_KEYS = new Set(["row", "col", "offsetX", "offsetY", "width", "height"]);
 const SERIES_KEYS = new Set([
   "name",
@@ -415,19 +516,20 @@ function sanitize_axes(value: unknown): ChartDefinition["axes"] | null {
   const axes = dataProperties(value, AXES_KEYS);
   if (
     !axes ||
-    (axes.xTitle !== undefined && !valid_chart_text(axes.xTitle)) ||
-    (axes.yTitle !== undefined && !valid_chart_text(axes.yTitle)) ||
+    AXIS_TITLE_KEYS.some((key) => axes[key] !== undefined && !valid_chart_text(axes[key])) ||
     (axes.multiLevelLabels !== undefined && typeof axes.multiLevelLabels !== "boolean")
   ) {
     return null;
   }
 
-  const copy = {
-    ...(axes.xTitle !== undefined ? { xTitle: axes.xTitle } : {}),
-    ...(axes.yTitle !== undefined ? { yTitle: axes.yTitle } : {}),
+  const copy: NonNullable<ChartDefinition["axes"]> = {
     ...(axes.multiLevelLabels !== undefined ? { multiLevelLabels: axes.multiLevelLabels } : {}),
   };
-  return copy_fields(axes, { x: axis, y: axis }, copy) ? copy : null;
+  for (const key of AXIS_TITLE_KEYS) {
+    const title = axes[key];
+    if (typeof title === "string") copy[key] = title;
+  }
+  return copy_fields(axes, { x: axis, y: axis, x2: axis, y2: axis }, copy) ? copy : null;
 }
 
 /**

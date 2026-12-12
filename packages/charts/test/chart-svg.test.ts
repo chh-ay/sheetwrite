@@ -1053,6 +1053,111 @@ describe("combo charts", () => {
       expect(line[index]?.[0]).toBeCloseTo(center);
     });
   });
+
+  // Excel's Format Axis on the secondary vertical axis: its own bounds, number format and
+  // title; Chart Elements › Axes › Secondary Horizontal puts the categories over the plot.
+  it("draws the secondary axes with their own format and title", () => {
+    const share = seriesView("Share", [0.12, 0.18, 0.15, 0.25], {
+      categories: ["Q1", "Q2", "Q3", "Q4"],
+    });
+    const svg = render(
+      chartView("column", [NORTH, share], {
+        series: [{ values }, { values, kind: "line", secondaryAxis: true }],
+        axes: { y2: { max: 0.5, numberFormat: "0%" }, y2Title: "Share", x2: { hidden: false } },
+      }),
+    );
+    const secondary = [...svg.querySelectorAll(".sheetwrite-chart-value-axis")][1];
+    const labels = [...(secondary?.querySelectorAll("text") ?? [])].map((node) => node.textContent);
+    expect([labels[0], labels.at(-1)]).toEqual(["0%", "50%"]);
+    const title = svg.querySelector('.sheetwrite-chart-axis-title[data-axis="y2"]');
+    expect(title?.textContent).toBe("Share");
+    expect(number_attribute(title, "x")).toBeGreaterThan(
+      Math.max(
+        ...[...(secondary?.querySelectorAll("text") ?? [])].map((node) =>
+          number_attribute(node, "x"),
+        ),
+      ),
+    );
+    const top = Math.min(
+      ...[...svg.querySelectorAll(".sheetwrite-chart-bar")].map((bar) =>
+        number_attribute(bar, "y"),
+      ),
+    );
+    const category_rows = [...svg.querySelectorAll(".sheetwrite-chart-category-axis")].map(
+      (group) => number_attribute(group.querySelector("text"), "y"),
+    );
+    expect(category_rows.some((y) => y < top)).toBe(true);
+  });
+
+  // Excel 16.0.20625 draws, lists and saves a combo chart's plots areas first, then columns,
+  // then lines, whichever axis each is on.
+  it("draws and lists the plots areas first, then columns, then lines", () => {
+    const share = seriesView("Share", [3, 4, 2, 5], { categories: ["Q1", "Q2", "Q3", "Q4"] });
+    const svg = render(
+      chartView("line", [NORTH, SOUTH, share], {
+        legend: "right",
+        series: [
+          { values },
+          { values, kind: "column" },
+          { values, kind: "area", secondaryAxis: true },
+        ],
+      }),
+    );
+    const groups = [...svg.querySelectorAll(".sheetwrite-chart-series")];
+    expect(groups[0]?.querySelector(".sheetwrite-chart-area")).not.toBeNull();
+    expect(groups[1]?.querySelector(".sheetwrite-chart-bar")).not.toBeNull();
+    expect(texts(svg, ".sheetwrite-chart-legend text")).toEqual(["Share", "South", "North"]);
+
+    // A stacked plot lists its series bottom up in a legend at the side, as they stack.
+    const stacked = render(
+      chartView("column", [NORTH, SOUTH, share], {
+        legend: "right",
+        series: [
+          { values },
+          { values, kind: "line", grouping: "stacked" },
+          { values, kind: "line", grouping: "stacked" },
+        ],
+      }),
+    );
+    expect(texts(stacked, ".sheetwrite-chart-legend text")).toEqual(["North", "Share", "South"]);
+  });
+
+  // Excel 16.0.20625 plots the secondary series on the primary axis once the secondary
+  // vertical axis is deleted, and the primary axis then spans their values.
+  it("plots on the primary axis without the secondary one", () => {
+    const deleted = render(
+      chartView("column", [NORTH, SOUTH], {
+        series: [{ values }, { values, kind: "line", secondaryAxis: true }],
+        axes: { y2: { hidden: true } },
+      }),
+    );
+    expect(deleted.querySelectorAll(".sheetwrite-chart-value-axis")).toHaveLength(1);
+    expect(texts(deleted, ".sheetwrite-chart-value-axis text").at(-1)).toBe("80");
+  });
+
+  // Excel's Stacked Area - Clustered Column: the areas stack, the columns do not.
+  it("stacks a Stacked plot of a combo chart and leaves its other plots", () => {
+    const svg = render(
+      chartView(
+        "area",
+        [NORTH, seriesView("South", [3, 5, 7, 6]), seriesView("East", [2, 9, 3, 4])],
+        {
+          grouping: "stacked",
+          series: [{ values }, { values }, { values, kind: "column" }],
+        },
+      ),
+    );
+    // Q4's stack of 14 sets the axis, to 16; East's columns stand alone on zero.
+    expect(texts(svg, ".sheetwrite-chart-value-axis text").at(-1)).toBe("16");
+    const bars = [...svg.querySelectorAll(".sheetwrite-chart-bar")];
+    expect(bars).toHaveLength(4);
+    const zero = Math.max(
+      ...bars.map((bar) => number_attribute(bar, "y") + number_attribute(bar, "height")),
+    );
+    for (const bar of bars) {
+      expect(number_attribute(bar, "y") + number_attribute(bar, "height")).toBeCloseTo(zero);
+    }
+  });
 });
 
 function text_half(node: Element | undefined): number {

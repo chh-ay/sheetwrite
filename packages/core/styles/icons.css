@@ -753,8 +753,20 @@
   --sheetwrite-icon-x: -15;
   --sheetwrite-icon-y: -16.5;
 }
-.sheetwrite-icon[data-icon="chartCombo"] {
+.sheetwrite-icon[data-icon="chartComboColumnLine"] {
   --sheetwrite-icon-x: -16.5;
+  --sheetwrite-icon-y: -16.5;
+}
+.sheetwrite-icon[data-icon="chartComboColumnLineSecondary"] {
+  --sheetwrite-icon-x: -18;
+  --sheetwrite-icon-y: -16.5;
+}
+.sheetwrite-icon[data-icon="chartComboAreaColumn"] {
+  --sheetwrite-icon-x: -19.5;
+  --sheetwrite-icon-y: -16.5;
+}
+.sheetwrite-icon[data-icon="chartComboCustom"] {
+  --sheetwrite-icon-x: -21;
   --sheetwrite-icon-y: -16.5;
 }
 .sheetwrite-icon[data-icon="insertSheet"] {

@@ -25,8 +25,10 @@ import {
   CHART_AUTOMATIC_TEXT_POINTS as TEXT_POINTS,
   CHART_AUTOMATIC_TITLE_POINTS as TITLE_POINTS,
   chartCssColor,
+  type ChartPlot,
+  chartPlots,
+  chartLegendOrder,
   chartSeriesKind,
-  chartSeriesOnSecondaryAxis,
   setChartThemeColors,
 } from "@sheetwrite/core/codec";
 
@@ -130,6 +132,19 @@ const INSIDE_END_SHARE = 0.8;
 const MIN_LABELED_SLICE_ANGLE = 0.3;
 /** A 100% stacked chart's value axis reads as percentages. */
 const PERCENT_FORMAT = "0%";
+/** The kinds with Stacked and 100% Stacked types. */
+const STACKING_KINDS: Readonly<Partial<Record<ChartKind, true>>> = {
+  column: true,
+  bar: true,
+  line: true,
+  area: true,
+};
+/** Bars and areas grow from zero, so the value axis they read always contains it. */
+const GROWS_FROM_ZERO: Readonly<Partial<Record<ChartKind, true>>> = {
+  column: true,
+  bar: true,
+  area: true,
+};
 
 // Excel's legend, measured from its pictures: 7 px square keys, 28 px line
 // keys, entries 10 px apart, and rows 22 px apart for 9 pt text; rows grow
@@ -404,6 +419,77 @@ function stack_values(
   return stacks;
 }
 
+/** A plot of a cartesian chart, as `chartPlots` gives it, with its stacked values. */
+interface DrawnPlot extends ChartPlot {
+  /** Each member's stacked values, in the order of `members`; null when the plot does not stack. */
+  readonly stacks: Stacks | null;
+}
+
+/**
+ * The plots of `view`'s chart, each stacked when it is Stacked or 100%
+ * Stacked. A pivot chart's series, which the chart does not list, are all
+ * in its one plot. With the secondary vertical axis deleted, Excel plots
+ * the secondary plots on the primary axis, which then spans their values too.
+ */
+function drawn_plots(view: ChartView): DrawnPlot[] {
+  const { chart, series } = view;
+  const plots = chartPlots({
+    kind: chart.kind,
+    grouping: chart.grouping,
+    series: series.map((_, index) => chart.series[index] ?? {}),
+  });
+  const secondary_deleted = chart.axes?.y2?.hidden === true;
+  return plots.map((plot) => {
+    const stacked = plot.grouping !== undefined && STACKING_KINDS[plot.kind] === true;
+    const members = plot.members.flatMap((index) => series[index] ?? []);
+    const percent = plot.grouping === "percentStacked";
+    return {
+      ...plot,
+      secondary: plot.secondary && !secondary_deleted,
+      stacks: stacked ? stack_values(members, plot.kind, percent) : null,
+    };
+  });
+}
+
+/** A value axis's automatic extent and format, from the plots that read it. */
+interface ValueScale {
+  min: number;
+  max: number;
+  bounds: Readonly<ChartAxis>;
+  label: (tick: number) => string;
+}
+
+/**
+ * The value axis that `plots` read, under its Format Axis options `format`.
+ * Bars and areas grow from zero, so their axis always contains it. A 100%
+ * Stacked plot's axis reads percentages and ends at 100%; its minimum stays
+ * automatic, below zero with negative values, as in Excel.
+ */
+function value_scale(
+  plots: readonly DrawnPlot[],
+  series: readonly ChartSeriesView[],
+  format: Readonly<ChartAxis>,
+): ValueScale {
+  const plotted = plots.flatMap((plot) =>
+    plot.stacks
+      ? plot.stacks.tops.map((values) => ({ values }))
+      : plot.members.flatMap((index) => series[index] ?? []),
+  );
+  const range = value_range(plotted);
+  const from_zero = plots.some((plot) => GROWS_FROM_ZERO[plot.kind] === true);
+  const percent = plots.some((plot) => plot.stacks !== null && plot.grouping === "percentStacked");
+  const source = value_axis_format(
+    plots.flatMap((plot) => plot.members.flatMap((index) => series[index] ?? [])),
+  );
+  const code = format.numberFormat ?? (percent ? PERCENT_FORMAT : source.format);
+  return {
+    min: from_zero ? Math.min(0, range.min) : range.min,
+    max: from_zero ? Math.max(0, range.max) : range.max,
+    bounds: percent && range.max > 0 ? { ...format, max: format.max ?? 1 } : format,
+    label: (tick) => format_value(tick, code, source.locale),
+  };
+}
+
 /** The tick count that keeps ticks at least `spacing` pixels apart. */
 function max_tick_count(length: number, spacing: number): number {
   return Math.max(1, Math.floor(length / spacing));
@@ -511,17 +597,13 @@ function legend_entries(view: ChartView): LegendEntry[] {
   const { chart } = view;
   const deleted = new Set(chart.deletedLegendEntries);
   if (!is_round(chart.kind)) {
-    const entries = view.series
-      .map((entry, index) => ({ label: entry.name, color: swatch_color(chart, index), index }))
+    return chartLegendOrder(chart, view.series.length)
+      .map((index) => ({
+        label: view.series[index]?.name ?? "",
+        color: swatch_color(chart, index),
+        index,
+      }))
       .filter((entry) => !deleted.has(entry.index));
-    // With Categories in reverse order the bars run top down, and so does the
-    // legend; a stacked bar chart's series run left to right, in series order.
-    const side = chart.legend === "right" || chart.legend === "left" || chart.legend === "topRight";
-    const bottom_up =
-      chart.grouping !== undefined && chart.kind !== "scatter"
-        ? side && chart.kind !== "bar"
-        : chart.kind === "bar" && chart.axes?.y?.reverse !== true;
-    return bottom_up ? entries.toReversed() : entries;
   }
 
   // A pie shows one series, so its legend names the slices.
@@ -833,6 +915,42 @@ function draw_axis_titles(context: DrawContext, box: Box): Box {
     region.left += style.line;
   }
 
+  // A combo chart's secondary axes have their titles at the right and over the plot.
+  if (axes?.y2Title) {
+    // Turned as the vertical title is, its baseline sits as far into its band.
+    const center_x = region.right - style.line + style.size;
+    const center_y = (region.top + region.bottom) / 2;
+    context.svg.text(
+      fit_text(axes.y2Title, region.bottom - region.top, style.size),
+      {
+        class: "sheetwrite-chart-axis-title",
+        "data-axis": "y2",
+        x: center_x,
+        y: center_y,
+        "text-anchor": "middle",
+        transform: `rotate(-90 ${center_x} ${center_y})`,
+        ...style.attributes,
+      },
+      context.root,
+    );
+    region.right -= style.line;
+  }
+  if (axes?.x2Title) {
+    context.svg.text(
+      fit_text(axes.x2Title, region.right - region.left, style.size),
+      {
+        class: "sheetwrite-chart-axis-title",
+        "data-axis": "x2",
+        x: (region.left + region.right) / 2,
+        y: region.top + style.size,
+        "text-anchor": "middle",
+        ...style.attributes,
+      },
+      context.root,
+    );
+    region.top += style.line;
+  }
+
   return region;
 }
 
@@ -868,7 +986,8 @@ function draw_minor_gridlines(
  * Value labels plus a grid line at each tick; `vertical` axes run from bottom
  * to top. Each label takes `label_extent` pixels along the axis; on an axis
  * too short for all of them, every n-th label is drawn, as on category axes.
- * `format` can leave out the major gridlines and add minor ones.
+ * `format` can leave out the major gridlines and add minor ones. The labels
+ * are in `style`, the value axis's font unless given.
  */
 function draw_value_axis(
   context: DrawContext,
@@ -879,9 +998,9 @@ function draw_value_axis(
   label_extent: number,
   format?: { readonly majorGridlines?: boolean; readonly minorGridlines?: boolean },
   far = false,
+  style = context.text.value,
 ): void {
   if (format?.minorGridlines) draw_minor_gridlines(context, axis, plot, vertical);
-  const style = context.text.value;
   const group = context.svg.element(
     "g",
     { class: "sheetwrite-chart-value-axis", ...style.attributes },
@@ -1561,8 +1680,7 @@ function draw_bars(
   horizontal: boolean,
   categories: readonly string[],
   flip: boolean,
-  stacks: Stacks | null,
-  members: readonly number[],
+  { stacks, members }: DrawnPlot,
   slots?: Pick<DateSlots, "positions" | "count">,
 ): void {
   const { series, chart } = context.view;
@@ -1610,11 +1728,11 @@ function draw_bars(
     let path = "";
 
     entry.values.forEach((value, index) => {
-      const top = stacks ? (stacks.tops[series_index]?.[index] ?? null) : value;
+      const top = stacks ? (stacks.tops[member]?.[index] ?? null) : value;
       if (top === null) return;
 
       const value_pixel = axis_pixel(axis, top);
-      const bottom = stacks?.bases[series_index]?.[index];
+      const bottom = stacks?.bases[member]?.[index];
       const baseline = bottom === undefined || bottom === null ? zero : axis_pixel(axis, bottom);
       // `flip` runs the categories, and the bars in each, from the far end of the axis.
       const slot_index = slots?.positions[index] ?? index;
@@ -2063,39 +2181,14 @@ function draw_cartesian(context: DrawContext, box: Box): void {
   const value_format = valueAxisFormat(chart) ?? {};
   const category_format = categoryAxisFormat(chart);
 
-  // A combo chart (Change Chart Type › Combo) draws each series as its own
-  // kind, and a series on the secondary axis against a value axis at the right.
-  const series_kinds = series.map((_, index) => chartSeriesKind(chart, index));
-  const secondary = series.map((_, index) => chartSeriesOnSecondaryAxis(chart, index));
-  const combo = secondary.includes(true) || series_kinds.some((entry) => entry !== kind);
-  // Bars and areas grow from zero, so the axis they read always contains it.
-  const grows_from_zero = (second: boolean) =>
-    series_kinds.some(
-      (entry, index) =>
-        secondary[index] === second && (entry === "column" || entry === "bar" || entry === "area"),
-    );
-  // A Stacked type plots each series on the ones before it, and 100% Stacked
-  // scales each category to 100%, read as percentages on an axis from 0 to 100%.
-  const stacked =
-    !combo &&
-    chart.grouping !== undefined &&
-    (kind === "column" || kind === "bar" || kind === "line" || kind === "area");
-  const percent = stacked && chart.grouping === "percentStacked";
-  const stacks = stacked ? stack_values(series, kind, percent) : null;
-  const range = value_range(
-    stacks
-      ? stacks.tops.map((values) => ({ values }))
-      : series.filter((_, index) => !secondary[index]),
+  // Each plot: one with every series, or a combo chart's per kind and axis.
+  const plots = drawn_plots(context.view);
+  const primary = value_scale(
+    plots.filter((plot) => !plot.secondary),
+    series,
+    value_format,
   );
-  const from_zero = grows_from_zero(false);
-  const value_min = from_zero ? Math.min(0, range.min) : range.min;
-  const value_max = from_zero ? Math.max(0, range.max) : range.max;
-  // Excel's 100% axis ends at 100%; its minimum stays automatic, below zero with negative values.
-  const bounds =
-    percent && range.max > 0 ? { ...value_format, max: value_format.max ?? 1 } : value_format;
-  const source_format = value_axis_format(series);
-  const format = value_format.numberFormat ?? (percent ? PERCENT_FORMAT : source_format.format);
-  const value_label = (tick: number) => format_value(tick, format, source_format.locale);
+  const { min: value_min, max: value_max, bounds, label: value_label } = primary;
 
   const count = point_count(series);
   const labels = kind === "scatter" ? [] : category_labels(series, count);
@@ -2185,17 +2278,10 @@ function draw_cartesian(context: DrawContext, box: Box): void {
       value_format,
       value_far,
     );
-    draw_bars(
-      context,
-      axis,
-      plot,
-      true,
-      labels,
-      flip,
-      stacks,
-      series.map((_, index) => index),
-      dates ?? undefined,
-    );
+    const [bars] = plots;
+    if (bars) {
+      draw_bars(context, axis, plot, true, labels, flip, bars, dates ?? undefined);
+    }
     const zero = baseline_pixel(axis);
     if (!category_hidden) draw_baseline(context, plot, zero, true);
     // A deleted category axis draws no labels.
@@ -2225,24 +2311,28 @@ function draw_cartesian(context: DrawContext, box: Box): void {
     bounds,
     value_text.size,
   );
-  // The secondary axis's own ticks, from the values of the series on it.
-  const secondary_series = series.filter((_, index) => secondary[index]);
+  // A combo chart's secondary value axis, at the right: the scale and format
+  // of the series on it, under its own Format Axis options.
+  const secondary_plots = plots.filter((plot) => plot.secondary);
+  const secondary_format = chart.axes?.y2 ?? {};
+  const secondary_text = text_style(TEXT_POINTS, secondary_format.text, chart.text);
+  const secondary_hidden =
+    secondary_format.hidden === true || secondary_format.labelPosition === "none";
   let secondary_ticks: ValueTicks | null = null;
-  if (secondary_series.length > 0) {
-    const second_range = value_range(secondary_series);
-    const second_zero = grows_from_zero(true);
-    const second_format = value_axis_format(secondary_series);
-    secondary_ticks = value_ticks(
-      tickScale(
-        second_zero ? Math.min(0, second_range.min) : second_range.min,
-        second_zero ? Math.max(0, second_range.max) : second_range.max,
-        value_count,
-        true,
-      ),
-      (tick) => format_value(tick, second_format.format, second_format.locale),
-      value_text.size,
+  if (secondary_plots.length > 0) {
+    const scale = value_scale(secondary_plots, series, secondary_format);
+    secondary_ticks = value_axis_ticks(
+      scale.min,
+      scale.max,
+      scale.label,
+      () => region.bottom - region.top,
+      false,
+      scale.bounds,
+      secondary_text.size,
     );
   }
+  // Chart Elements › Axes › Secondary Horizontal: the categories again, over the plot.
+  const top_categories = secondary_plots.length > 0 && chart.axes?.x2?.hidden === false;
   // Categories in reverse order runs them from the right, and the value axis crosses there.
   const reverse = kind !== "scatter" && category_format?.reverse === true;
   // A deleted axis (Chart Elements › Axes cleared) draws no labels and takes
@@ -2255,15 +2345,15 @@ function draw_cartesian(context: DrawContext, box: Box): void {
   const category_far = category_position === "high";
   // Label Position › High puts the value labels at the far end of the categories.
   const value_far = value_format.labelPosition === "high" ? !reverse : reverse;
-  // Axis position › On tick marks; Excel's area charts have it by default.
+  // Axis position › On tick marks; Excel's area charts have it by default,
   // and columns keep their categories between the tick marks.
   const on_ticks =
-    !series_kinds.includes("column") &&
+    plots.every((entry) => entry.kind !== "column") &&
     (kind === "line" || kind === "area") &&
     (category_format?.onTickMarks ?? kind === "area");
   const value_room = value_hidden ? 0 : value.widest + AXIS_LABEL_GAP;
   const secondary_room =
-    secondary_ticks === null || value_hidden ? 0 : secondary_ticks.widest + AXIS_LABEL_GAP;
+    secondary_ticks === null || secondary_hidden ? 0 : secondary_ticks.widest + AXIS_LABEL_GAP;
   const drawn_labels = reverse ? axis_labels.toReversed() : axis_labels;
   const drawn_tiers = tiers && reverse ? reversed_tiers(tiers, count) : tiers;
   const left = Math.max(region.left + (value_far ? 0 : value_room), names_right);
@@ -2295,8 +2385,10 @@ function draw_cartesian(context: DrawContext, box: Box): void {
   const plot = {
     left,
     right,
-    // High category labels sit over the plot.
-    top: region.top + Math.max(value_text.size / 2, category_far && !layout ? label_room : 0),
+    // High category labels sit over the plot, and so does a secondary horizontal axis.
+    top:
+      region.top +
+      Math.max(value_text.size / 2, (category_far && !layout) || top_categories ? label_room : 0),
     bottom: region.bottom - below,
   };
   if (plot.right - plot.left < MIN_PLOT_SIZE || plot.bottom - plot.top < MIN_PLOT_SIZE) return;
@@ -2322,17 +2414,18 @@ function draw_cartesian(context: DrawContext, box: Box): void {
     value_format,
     value_far,
   );
-  // Excel's secondary axis has its labels at the right and no gridlines.
+  // Excel's secondary axis has its labels at the right and no gridlines by default.
   if (secondary_axis && secondary_ticks) {
     draw_value_axis(
       context,
       secondary_axis,
       plot,
       true,
-      value_hidden ? [] : secondary_ticks.labels,
-      value_text.line,
-      { majorGridlines: false },
+      secondary_hidden ? [] : secondary_ticks.labels,
+      secondary_text.line,
+      { ...secondary_format, majorGridlines: secondary_format.majorGridlines === true },
       true,
+      secondary_text,
     );
   }
 
@@ -2344,44 +2437,35 @@ function draw_cartesian(context: DrawContext, box: Box): void {
     const x_of = (position: number) =>
       plot.left + (on_ticks ? position * tick_step : (position + 0.5) * band);
     const slot_of = (index: number) => dates?.positions[index] ?? index;
-    const plotted = (members: readonly number[]) =>
-      members.map((series_index) => {
+    // The plots in Excel's order: areas behind columns behind lines.
+    for (const entry of plots) {
+      const plot_axis = (entry.secondary ? secondary_axis : null) ?? axis;
+      if (entry.kind === "column") {
+        draw_bars(context, plot_axis, plot, false, labels, reverse, entry, dates ?? undefined);
+        continue;
+      }
+      const plotted = entry.members.map((series_index, member) => {
         const values = series[series_index]?.values ?? [];
         return {
           index: series_index,
           xs: values.map((_, index) =>
             x_of(reverse ? slot_count - 1 - slot_of(index) : slot_of(index)),
           ),
-          values: stacks?.tops[series_index] ?? values,
-          ...(stacks && kind === "area" ? { bases: stacks.bases[series_index] } : {}),
+          values: entry.stacks?.tops[member] ?? values,
+          ...(entry.stacks && entry.kind === "area" ? { bases: entry.stacks.bases[member] } : {}),
         };
       });
-    // Each axis's series in Excel's order: areas behind columns behind lines,
-    // and the secondary axis's over the primary's.
-    for (const second of [false, true]) {
-      const group_axis = second ? secondary_axis : axis;
-      if (group_axis === null) continue;
-      const members = (wanted: ChartKind) =>
-        series_kinds.flatMap((entry, index) =>
-          entry === wanted && secondary[index] === second ? [index] : [],
-        );
-      draw_lines(context, group_axis, plot, plotted(members("area")), true, labels);
-      const columns = members("column");
-      draw_bars(
-        context,
-        group_axis,
-        plot,
-        false,
-        labels,
-        reverse,
-        stacks,
-        columns,
-        dates ?? undefined,
-      );
-      draw_lines(context, group_axis, plot, plotted(members("line")), false, labels);
+      draw_lines(context, plot_axis, plot, plotted, entry.kind === "area", labels);
     }
   }
 
+  if (top_categories) {
+    draw_category_labels(context, drawn_labels, plot, false, 0, {
+      onTicks: on_ticks,
+      axisLine: plot.top,
+      far: true,
+    });
+  }
   const zero = baseline_pixel(axis);
   if (!category_hidden) draw_baseline(context, plot, zero, false);
   if (table) draw_data_table(context, table, plot, plot.bottom, labels, reverse);

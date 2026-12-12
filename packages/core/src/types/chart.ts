@@ -264,9 +264,17 @@ export interface ChartSeries extends ChartShape {
   /**
    * Change Chart Type › Combo: this series's own chart type in a column, line
    * or area chart, so the chart combines columns, lines and areas. Absent is
-   * the chart's `kind`. Other kinds ignore it.
+   * the chart's `kind` and `grouping`. Other kinds ignore it. A line series
+   * with a `marker` is Line with Markers.
    */
   kind?: "column" | "line" | "area";
+  /**
+   * The Stacked or 100% Stacked type of a series with its own `kind`; absent
+   * is Clustered Column, Line or Area. The series of one kind on one axis
+   * form one plot, as Excel's chart groups do, and share its first series's
+   * grouping.
+   */
+  grouping?: "stacked" | "percentStacked";
   /**
    * Change Chart Type › Combo › Secondary Axis, or Format Data Series › Series
    * Options › Plot Series On › Secondary Axis: the series reads its values on
@@ -301,6 +309,21 @@ export interface ChartDefinition {
     x?: ChartAxis;
     /** The vertical axis: the value axis, or the category axis of a bar chart. */
     y?: ChartAxis;
+    /**
+     * The secondary vertical axis of a combo chart: the value axis of the
+     * series on the secondary axis, at the right of the plot.
+     */
+    y2?: ChartAxis;
+    /**
+     * The secondary horizontal axis of a combo chart, a category axis over the
+     * plot. Excel deletes it until Chart Elements › Axes › Secondary
+     * Horizontal is checked, so it draws only with `hidden: false`.
+     */
+    x2?: ChartAxis;
+    /** The title of the secondary vertical axis, at the right. */
+    y2Title?: string;
+    /** The title of the secondary horizontal axis, over the plot. */
+    x2Title?: string;
   };
   /** Data labels of every series; absent shows none. */
   dataLabels?: ChartDataLabels;

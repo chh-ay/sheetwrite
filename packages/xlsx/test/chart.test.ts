@@ -361,33 +361,79 @@ describe("native XLSX charts", () => {
     expect(restored.find((chart) => chart.kind === "line")).not.toHaveProperty("grouping");
   });
 
-  // Excel 16.0.20625 saves Clustered Column - Line on Secondary Axis as a `c:barChart` and a
-  // `c:lineChart` on a second pair of axes: a value axis at the right that crosses at the
-  // maximum, and a deleted category axis.
-  it("round trips a combo chart's series kinds and secondary axis as Excel's plots", async () => {
+  // Excel 16.0.20625 saves a combo chart as a plot per kind and axis, areas first, then
+  // columns, then lines, whatever their axis. The secondary plots read a second pair of
+  // axes: a value axis at the right that crosses at the maximum, and a category axis that
+  // is deleted until Secondary Horizontal is checked, then over the plot.
+  it("round trips combo charts as Excel's plots and secondary axes", async () => {
     const snapshot = authored();
-    const column = (sheetAt(snapshot).charts ?? []).find((chart) => chart.kind === "column");
-    if (!column) throw new Error("authored workbook has no column chart");
-    const last = column.series.length - 1;
-    column.series = column.series.map((series, index) =>
-      index === last ? { ...series, kind: "line", secondaryAxis: true } : series,
-    );
+    const charts = sheetAt(snapshot).charts ?? [];
+    const of_kind = (kind: ChartKind) => {
+      const chart = charts.find((entry) => entry.kind === kind);
+      if (!chart) throw new Error(`authored workbook has no ${kind} chart`);
+      return chart;
+    };
+    const with_second = (chart: ChartDefinition, second: Partial<ChartSeries>) => {
+      chart.series = chart.series.map((series, index) =>
+        index === 1 ? { ...series, ...second } : series,
+      );
+    };
+    // Clustered Column - Line on Secondary Axis, its secondary axes formatted and titled.
+    const column = of_kind("column");
+    with_second(column, { kind: "line", secondaryAxis: true });
+    column.axes = {
+      ...column.axes,
+      y2: { max: 0.5, numberFormat: "0%", majorGridlines: true },
+      y2Title: "Share",
+      x2: { hidden: false },
+      x2Title: "Period",
+    };
+    // Stacked Area - Clustered Column.
+    const area = of_kind("area");
+    area.grouping = "stacked";
+    with_second(area, { kind: "column" });
+    // A line chart whose secondary plot, an area, Excel saves and lists first, so its line's
+    // deleted legend entry is the second.
+    const line = of_kind("line");
+    with_second(line, { kind: "area", grouping: "stacked", secondaryAxis: true });
+    line.deletedLegendEntries = [0];
+    const part = (kind: ChartKind) => `xl/charts/sheetwrite-chart1-${KINDS.indexOf(kind) + 1}.xml`;
+
     const bytes = await toXlsxWorkbook(snapshot);
-    const xml = partText(bytes, `xl/charts/sheetwrite-chart1-${KINDS.indexOf("column") + 1}.xml`);
-    expect(xml).toMatch(
-      /<c:barChart>.*<\/c:barChart><c:lineChart>.*<c:axId val="3"\/><c:axId val="4"\/><\/c:lineChart>/,
+    expect(partText(bytes, part("column"))).toMatch(
+      /<c:barChart>.*<c:axId val="1"\/><c:axId val="2"\/><\/c:barChart><c:lineChart>.*<c:axId val="3"\/><c:axId val="4"\/><\/c:lineChart>.*<c:valAx><c:axId val="4"\/>.*?<c:axPos val="r"\/>.*?<c:crosses val="max"\/>.*?<\/c:valAx><c:catAx><c:axId val="3"\/>.*?<c:delete val="0"\/><c:axPos val="t"\/>/,
     );
-    expect(xml).toMatch(
-      /<c:valAx><c:axId val="4"\/>.*?<c:axPos val="r"\/>.*?<c:crosses val="max"\/>.*?<\/c:valAx><c:catAx><c:axId val="3"\/>.*?<c:delete val="1"\/>/,
+    expect(partText(bytes, part("area"))).toMatch(
+      /<c:areaChart><c:grouping val="stacked"\/>.*<\/c:areaChart><c:barChart><c:barDir val="col"\/><c:grouping val="clustered"\/>/,
+    );
+    expect(partText(bytes, part("line"))).toMatch(
+      /<c:areaChart><c:grouping val="stacked"\/>.*<c:axId val="4"\/><\/c:areaChart><c:lineChart>.*<c:legendEntry><c:idx val="1"\/><c:delete val="1"\/>/,
     );
 
-    const restored = (sheetAt(await fromXlsxWorkbook(withoutSidecar(bytes))).charts ?? []).find(
-      (chart) => chart.series.some((series) => series.secondaryAxis === true),
-    );
-    expect(restored?.kind).toBe("column");
-    expect(restored?.series[last]).toMatchObject({ kind: "line", secondaryAxis: true });
-    expect(restored?.series[0]).not.toHaveProperty("kind");
-    expect(restored?.series[0]).not.toHaveProperty("secondaryAxis");
+    const restored = sheetAt(await fromXlsxWorkbook(withoutSidecar(bytes))).charts ?? [];
+    // Without the sidecar the charts get new IDs; they keep their order.
+    const read = (kind: ChartKind) => restored[KINDS.indexOf(kind)];
+    expect(read("column")?.kind).toBe("column");
+    expect(read("column")?.series[1]).toMatchObject({ kind: "line", secondaryAxis: true });
+    expect(read("column")?.series[0]).not.toHaveProperty("kind");
+    expect(read("column")?.series[0]).not.toHaveProperty("secondaryAxis");
+    expect(read("column")?.axes).toMatchObject({
+      y2: { max: 0.5, numberFormat: "0%", majorGridlines: true },
+      y2Title: "Share",
+      x2: { hidden: false },
+      x2Title: "Period",
+    });
+    expect(read("area")).toMatchObject({ kind: "area", grouping: "stacked" });
+    expect(read("area")?.series[1]).toMatchObject({ kind: "column" });
+    expect(read("area")?.series[1]).not.toHaveProperty("grouping");
+    expect(read("line")?.kind).toBe("line");
+    expect(read("line")?.series[1]).toMatchObject({
+      kind: "area",
+      grouping: "stacked",
+      secondaryAxis: true,
+    });
+    expect(read("line")?.axes).not.toHaveProperty("x2");
+    expect(read("line")?.deletedLegendEntries).toEqual([0]);
   });
 
   // Excel colors automatic series with the theme part's accents; a workbook without a kept

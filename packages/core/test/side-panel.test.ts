@@ -215,7 +215,10 @@ it("lists the chart types under Insert › Chart and inserts the picked type in 
     "Pie",
     "Doughnut",
     "Scatter",
-    "Combo",
+    "Clustered Column - Line",
+    "Clustered Column - Line on Secondary Axis",
+    "Stacked Area - Clustered Column",
+    "Custom Combination",
   ]);
   expect(items.map((item) => item.querySelector<HTMLElement>("[data-icon]")?.dataset.icon)).toEqual(
     [
@@ -234,7 +237,10 @@ it("lists the chart types under Insert › Chart and inserts the picked type in 
       "chartPie",
       "chartDoughnut",
       "chartScatter",
-      "chartCombo",
+      "chartComboColumnLine",
+      "chartComboColumnLineSecondary",
+      "chartComboAreaColumn",
+      "chartComboCustom",
     ],
   );
 
@@ -449,28 +455,41 @@ it("switches a chart to Stacked and 100% Stacked types and back", async () => {
   expect(grid.getCharts("s1")[0]).not.toHaveProperty("grouping");
 });
 
-// Excel's Change Chart Type › Combo: Clustered Column - Line on Secondary Axis, then each
+// Excel 16.0.20625's Insert › Combo Chart presets give the second half of the series their
+// own type, at a gap width of 150% and no overlap; Change Chart Type › Combo then sets each
 // series's Chart Type and Secondary Axis.
 it("makes a combo chart and sets each series's chart type and axis", async () => {
   const { grid, host, press } = await inserted_chart();
   const chart = () => grid.getCharts("s1")[0];
-  const combo = host.querySelector<HTMLElement>('[role="radio"][data-combo="true"]');
-  if (combo === null) throw new Error("no Combo type");
-  press(combo);
-  const last = (chart()?.series.length ?? 0) - 1;
-  expect(last).toBeGreaterThan(0);
-  expect(chart()?.kind).toBe("column");
-  expect(chart()?.series[last]).toMatchObject({ kind: "line", secondaryAxis: true });
-  expect(combo.getAttribute("aria-checked")).toBe("true");
+  const radio = (combo: string) => {
+    const found = host.querySelector<HTMLElement>(`[role="radio"][data-combo="${combo}"]`);
+    if (found === null) throw new Error(`no ${combo} type`);
+    return found;
+  };
+  const secondary = radio("columnLineSecondary");
+  press(secondary);
+  expect(chart()).toMatchObject({ kind: "column", gapWidth: 150, overlap: 0 });
+  expect(chart()?.series[0]).not.toHaveProperty("kind");
+  expect(chart()?.series[1]).toMatchObject({ kind: "line", secondaryAxis: true });
+  expect(secondary.getAttribute("aria-checked")).toBe("true");
 
   // A Chart Type and a Secondary Axis per series.
-  const first_type = host.querySelector<HTMLSelectElement>('[data-focus-key="combo-kind-0"]');
-  const last_axis = host.querySelector<HTMLInputElement>(`[data-focus-key="combo-axis-${last}"]`);
-  if (first_type === null || last_axis === null) throw new Error("no series chart types");
-  expect(last_axis.checked).toBe(true);
-  first_type.value = "area";
-  first_type.dispatchEvent(new Event("change", { bubbles: true }));
-  expect(chart()?.series[0]?.kind).toBe("area");
+  const type_of = (index: number) => {
+    const found = host.querySelector<HTMLSelectElement>(`[data-focus-key="combo-kind-${index}"]`);
+    if (found === null) throw new Error("no series chart types");
+    return found;
+  };
+  const second_axis = host.querySelector<HTMLInputElement>('[data-focus-key="combo-axis-1"]');
+  expect(second_axis?.checked).toBe(true);
+  expect(type_of(1).value).toBe("line");
+  type_of(0).value = "area-stacked";
+  type_of(0).dispatchEvent(new Event("change", { bubbles: true }));
+  expect(chart()?.series[0]).toMatchObject({ kind: "area", grouping: "stacked" });
+  type_of(1).value = "lineMarkers";
+  type_of(1).dispatchEvent(new Event("change", { bubbles: true }));
+  expect(chart()?.series[1]).toMatchObject({ kind: "line", marker: {}, secondaryAxis: true });
+  expect(radio("custom").getAttribute("aria-checked")).toBe("true");
+  const combo = radio("custom");
 
   // Clustered Column clears the series' own kinds and axes.
   press(

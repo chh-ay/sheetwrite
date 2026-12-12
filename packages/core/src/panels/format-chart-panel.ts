@@ -5,7 +5,7 @@
 // change is ONE `grid.setChart`, so one undo step.
 
 import { CHART_AUTOMATIC_MARKER_POINTS } from "../chart-automatic.js";
-import { chartSeriesKind } from "../chart-definition.js";
+import { chartSeriesKind, isComboChart } from "../chart-definition.js";
 import { resolveChartView } from "../charts-live.js";
 import { h } from "../dom.js";
 import { dropdown, type DropdownOption } from "../dropdown.js";
@@ -38,6 +38,8 @@ export type ChartFormatElement =
   | "plotArea"
   | "x"
   | "y"
+  | "x2"
+  | "y2"
   | "dataLabels"
   | "legend"
   | `series-${number}`;
@@ -162,6 +164,8 @@ function positions_of(chart: ChartDefinition): ChartLabelPosition[] {
 function element_options(chart: ChartDefinition, names: readonly string[]): DropdownOption[] {
   const round = chart.kind === "pie" || chart.kind === "doughnut";
   const bar = chart.kind === "bar";
+  // A combo chart's secondary axes, once a series reads them; the horizontal one once it is drawn.
+  const secondary = isComboChart(chart) && chart.series.some((series) => series.secondaryAxis);
   return [
     ["chartArea", "Chart Area"],
     ...(chart.title === undefined ? [] : ([["title", "Chart Title"]] as DropdownOption[])),
@@ -172,6 +176,10 @@ function element_options(chart: ChartDefinition, names: readonly string[]): Drop
           ["x", bar ? "Horizontal (Value) Axis" : "Horizontal (Category) Axis"],
           ["y", bar ? "Vertical (Category) Axis" : "Vertical (Value) Axis"],
         ] as DropdownOption[])),
+    ...(secondary && chart.axes?.x2?.hidden === false
+      ? ([["x2", "Secondary Horizontal (Category) Axis"]] as DropdownOption[])
+      : []),
+    ...(secondary ? ([["y2", "Secondary Vertical (Value) Axis"]] as DropdownOption[]) : []),
     ["dataLabels", "Data Labels"],
     ...(chart.legend === "none" ? [] : ([["legend", "Legend"]] as DropdownOption[])),
     ...chart.series.map((series, index): DropdownOption => [
@@ -188,7 +196,9 @@ function pane_title(element: ChartFormatElement): string {
   if (element === "plotArea") return "Format Plot Area";
   if (element === "dataLabels") return "Format Data Labels";
   if (element === "legend") return "Format Legend";
-  if (element === "x" || element === "y") return "Format Axis";
+  if (element === "x" || element === "y" || element === "x2" || element === "y2") {
+    return "Format Axis";
+  }
   return "Format Data Series";
 }
 
@@ -277,7 +287,7 @@ function element_sections(
     }
     return [options, ...sections];
   }
-  if (element === "x" || element === "y") {
+  if (element === "x" || element === "y" || element === "x2" || element === "y2") {
     const font = font_section(chart.axes?.[element]?.text, (text) =>
       commit((target) =>
         with_key(
@@ -397,7 +407,7 @@ function element_sections(
     );
   }
   sections.push(
-    ...label_sections(chart, series.dataLabels, (labels) =>
+    ...label_sections({ ...chart, kind: series_kind }, series.dataLabels, (labels) =>
       edit_series((entry) => with_key(entry, "dataLabels", labels)),
     ),
   );
@@ -843,7 +853,11 @@ function format_section(
 }
 
 /** Axis Options: Bounds and Units on a value axis, the gridlines, and Number. */
-function axis_sections(chart: ChartDefinition, key: "x" | "y", commit: Commit): HTMLElement[] {
+function axis_sections(
+  chart: ChartDefinition,
+  key: "x" | "y" | "x2" | "y2",
+  commit: Commit,
+): HTMLElement[] {
   const axis = chart.axes?.[key];
   const apply = (next: ChartAxis | undefined): string | null => {
     if (next?.min !== undefined && next.max !== undefined && next.min >= next.max)
@@ -856,7 +870,9 @@ function axis_sections(chart: ChartDefinition, key: "x" | "y", commit: Commit): 
   const set = <K extends keyof ChartAxis>(name: K, value: ChartAxis[K] | undefined) =>
     apply(compact(with_key({ ...axis }, name, value)));
   const sections: HTMLElement[] = [];
-  const value_axis = chart.kind === "scatter" || (chart.kind === "bar") === (key === "x");
+  const value_axis =
+    key === "y2" ||
+    (key !== "x2" && (chart.kind === "scatter" || (chart.kind === "bar") === (key === "x")));
   if (value_axis) {
     const bounds = panelSection("Axis Options");
     bounds.append(
@@ -876,7 +892,7 @@ function axis_sections(chart: ChartDefinition, key: "x" | "y", commit: Commit): 
     );
     reverse.box.addEventListener("change", () => set("reverse", reverse.box.checked || undefined));
     options.append(reverse.element);
-    if (chart.kind === "line" || chart.kind === "area") {
+    if (key === "x" && (chart.kind === "line" || chart.kind === "area")) {
       // Axis position › On tick marks; Excel's area charts have it by default.
       const automatic = chart.kind === "area";
       const ticks = panelCheckbox(
@@ -892,7 +908,8 @@ function axis_sections(chart: ChartDefinition, key: "x" | "y", commit: Commit): 
     sections.push(options);
   }
   const gridlines = panelSection("Gridlines");
-  const value_role = chart.kind !== "scatter" && value_axis;
+  // The value axis draws major gridlines by default, but Excel's secondary one does not.
+  const value_role = chart.kind !== "scatter" && value_axis && key !== "y2";
   const major = panelCheckbox(
     "Major Gridlines",
     axis?.majorGridlines ?? value_role,
@@ -908,9 +925,13 @@ function axis_sections(chart: ChartDefinition, key: "x" | "y", commit: Commit): 
   // Labels › Label Position; a scatter chart's X axis keeps its labels next to the axis.
   if (chart.kind !== "scatter" || key === "y") {
     const labels = panelSection("Labels");
+    const secondary = key === "x2" || key === "y2";
     const position = panelField(
       "Label Position",
-      dropdown(AXIS_LABEL_POSITION_OPTIONS, axis?.labelPosition ?? NEXT_TO_AXIS),
+      dropdown(
+        secondary ? SECONDARY_LABEL_POSITION_OPTIONS : AXIS_LABEL_POSITION_OPTIONS,
+        axis?.labelPosition ?? NEXT_TO_AXIS,
+      ),
       "axis-label-position",
     );
     position.control.addEventListener("change", () => {
@@ -935,5 +956,10 @@ const AXIS_LABEL_POSITION_OPTIONS: readonly DropdownOption[] = [
   [NEXT_TO_AXIS, "Next to Axis"],
   ["high", "High"],
   ["low", "Low"],
+  ["none", "None"],
+];
+/** A secondary axis's labels sit next to it or are hidden. */
+const SECONDARY_LABEL_POSITION_OPTIONS: readonly DropdownOption[] = [
+  [NEXT_TO_AXIS, "Next to Axis"],
   ["none", "None"],
 ];

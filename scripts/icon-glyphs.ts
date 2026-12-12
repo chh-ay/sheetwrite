@@ -1155,14 +1155,46 @@ export const ICON_ROWS: readonly (readonly Glyph[])[] = [
       "chartAreaPercent",
       [AXES, tint("M4 20v-7l5-3 4 3 7-4v11Z"), "m4 13 5-3 4 3 7-4", "M4 13V5h16v4"],
     ],
-    // Combo: Clustered Column - Line, a line running over the columns.
+    // Insert › Combo Chart: Clustered Column - Line runs a line over the
+    // columns; on Secondary Axis adds the axis at the right; Stacked Area -
+    // Clustered Column stands outlined columns in a tinted area; Custom
+    // Combination mixes all three kinds.
     [
-      "chartCombo",
+      "chartComboColumnLine",
       [
         AXES,
         tint("M7 14h2.5v6H7ZM11.5 11H14v9h-2.5ZM16 15h2.5v5H16Z"),
         "M7 20v-6h2.5v6M11.5 20v-9H14v9M16 20v-5h2.5v5",
         "m5.5 10 6-4.5 5 3L20 5",
+      ],
+    ],
+    [
+      "chartComboColumnLineSecondary",
+      [
+        AXES,
+        "M20 4v16",
+        tint("M6.5 14H9v6H6.5ZM11 11h2.5v9H11Z"),
+        "M6.5 20v-6H9v6M11 20v-9h2.5v9",
+        "m5.5 10 5-4 5 3 2.5-2",
+      ],
+    ],
+    [
+      "chartComboAreaColumn",
+      [
+        AXES,
+        tint("M4 20v-8l5-3 4 3 7-5v13Z"),
+        "m4 12 5-3 4 3 7-5",
+        "M7 20v-5h2.5v5M15 20v-7h2.5v7",
+      ],
+    ],
+    [
+      "chartComboCustom",
+      [
+        AXES,
+        tint("M4 20v-4l6-2 10 1v5Z"),
+        "m4 16 6-2 10 1",
+        "M12 20v-9h2.5v9",
+        "m5.5 9 5-3.5 4 2L20 5",
       ],
     ],
   ],

@@ -284,23 +284,9 @@ function read_axes(
   kind: ChartKind,
   points: number,
 ): ChartDefinition["axes"] {
-  const axis_of = (axis_id: XmlElement | undefined) => {
-    const id = axis_id && xmlAttribute(axis_id, "val");
-    return plot_area.children.find(
-      (entry) =>
-        ["catAx", "dateAx", "valAx"].includes(xmlLocalName(entry.name)) &&
-        value_of(entry, "axId") === id,
-    );
-  };
-  const format_of = (axis: XmlElement | undefined, value: boolean): ChartAxis | undefined => {
-    const format = readAxis(axis, value);
-    const text = readText(axis && xmlChild(axis, "txPr"), points);
-    return text ? { ...format, text } : format;
-  };
-
-  const [first, second] = xmlChildren(plot, "axId");
-  const category_axis = axis_of(first);
-  const value_axis = axis_of(second);
+  const [category_axis, value_axis] = plot_axes(plot_area, plot);
+  const format_of = (axis: XmlElement | undefined, value: boolean) =>
+    axis_format(axis, value, points);
   const category: { title: string | undefined; format: ChartAxis | undefined } = {
     title: title_text(category_axis && xmlChild(category_axis, "title"), AXIS_TITLE_TEXT),
     format: format_of(category_axis, false),
@@ -330,6 +316,61 @@ function read_axes(
   return Object.keys(axes).length === 0 ? undefined : axes;
 }
 
+/** The category and value axes a plot's `c:axId` pair names. */
+function plot_axes(
+  plot_area: XmlElement,
+  plot: XmlElement,
+): [XmlElement | undefined, XmlElement | undefined] {
+  const axis_of = (axis_id: XmlElement | undefined) => {
+    const id = axis_id && xmlAttribute(axis_id, "val");
+    return plot_area.children.find(
+      (entry) =>
+        ["catAx", "dateAx", "valAx"].includes(xmlLocalName(entry.name)) &&
+        value_of(entry, "axId") === id,
+    );
+  };
+  const [first, second] = xmlChildren(plot, "axId");
+  return [axis_of(first), axis_of(second)];
+}
+
+/** An axis's Format Axis options and font; labels at `points`, the chart's text size, have no size of their own. */
+function axis_format(
+  axis: XmlElement | undefined,
+  value: boolean,
+  points: number,
+): ChartAxis | undefined {
+  const format = readAxis(axis, value);
+  const text = readText(axis && xmlChild(axis, "txPr"), points);
+  return text ? { ...format, text } : format;
+}
+
+/**
+ * A combo chart's secondary axes, which `plot` reads: the value axis, whose
+ * gridlines are off unless the file has them, and the category axis, kept
+ * only when it is drawn, as Excel deletes it by default.
+ */
+function read_secondary_axes(
+  plot_area: XmlElement,
+  plot: XmlElement,
+  points: number,
+): Pick<NonNullable<ChartDefinition["axes"]>, "x2" | "y2" | "x2Title" | "y2Title"> {
+  const [category_axis, value_axis] = plot_axes(plot_area, plot);
+  const value_title = title_text(value_axis && xmlChild(value_axis, "title"), AXIS_TITLE_TEXT);
+  const category_title = title_text(
+    category_axis && xmlChild(category_axis, "title"),
+    AXIS_TITLE_TEXT,
+  );
+  const value = axis_format(value_axis, false, points);
+  const { hidden, ...shown } = axis_format(category_axis, false, points) ?? {};
+  const drawn = category_axis !== undefined && hidden !== true;
+  return {
+    ...(value === undefined ? {} : { y2: value }),
+    ...(drawn ? { x2: { ...shown, hidden: false } } : {}),
+    ...(value_title === undefined ? {} : { y2Title: value_title }),
+    ...(drawn && category_title !== undefined ? { x2Title: category_title } : {}),
+  };
+}
+
 /**
  * The chart before model validation, or undefined when its DrawingML has no
  * model equivalent. A chart over a pivot that Sheetwrite wrote (`pivot` from
@@ -350,27 +391,31 @@ function read_definition(
   const pivot_chart = xmlChild(root, "pivotSource") !== undefined;
   if (!chart || !plot_area || (pivot_chart && pivot?.pivot === undefined)) return undefined;
 
-  // A combo chart holds several plots: columns, lines and areas that do not
-  // stack, each on the primary axes or on the secondary ones. The first plot
-  // gives the chart's kind, and each series of another kind keeps its own.
+  // A combo chart holds several plots of columns, lines and areas, each on
+  // the primary axes or on the secondary ones. Excel saves them areas first,
+  // then columns, then lines, whatever their axis, and saves the primary axes
+  // first. The first plot on the primary axes gives the chart's kind and
+  // Stacked type, and each series of another plot keeps its own.
   const plots = plot_area.children.filter((node) => xmlLocalName(node.name).endsWith("Chart"));
-  const plot = plots[0];
   const kinds = plots.map(chart_kind);
-  const kind = kinds[0];
-  if (!plot || !kind) return undefined;
-  const combo =
-    plots.length > 1 &&
-    plots.every(
-      (entry, index) =>
-        (kinds[index] === "column" || kinds[index] === "line" || kinds[index] === "area") &&
-        GROUPINGS[value_of(entry, "grouping") ?? "standard"] === null,
-    );
-  if (plots.length > 1 && !combo) return undefined;
-  // Each plot's value axis: a plot on another one than the first plot's is on the secondary axes.
-  const value_axes = plots.map((entry) => {
-    const node = xmlChildren(entry, "axId")[1];
-    return node && xmlAttribute(node, "val");
+  const combo = plots.length > 1;
+  if (
+    combo &&
+    !kinds.every((entry) => entry === "column" || entry === "line" || entry === "area")
+  ) {
+    return undefined;
+  }
+  const primary_axis = plot_area.children.find((node) => xmlLocalName(node.name) === "valAx");
+  const primary_id = primary_axis && value_of(primary_axis, "axId");
+  const on_secondary = plots.map((entry) => {
+    const value_axis = xmlChildren(entry, "axId")[1];
+    return combo && (value_axis && xmlAttribute(value_axis, "val")) !== primary_id;
   });
+  const main = Math.max(0, on_secondary.indexOf(false));
+  const plot = plots[main];
+  const kind = kinds[main];
+  if (!plot || !kind || kinds.includes(undefined)) return undefined;
+  const secondary_plot = plots.find((_, index) => on_secondary[index]);
 
   const data_labels = readChartLabels(plot);
   const legacy_style = read_legacy_style(root);
@@ -412,28 +457,31 @@ function read_definition(
     ...(stacked ? { grouping } : {}),
   };
   const series: ChartSeries[] = [];
-  // Series read in their `c:order` across the plots, each with its plot's kind and axis.
+  // Series read in their `c:order` across the plots, each with its plot's
+  // kind, Stacked type and axis.
   const entries =
     pivot?.pivot === undefined
       ? plots
-          .flatMap((entry, index) =>
-            xmlChildren(entry, "ser").map((ser) => ({
+          .flatMap((entry, index) => {
+            const plot_grouping = GROUPINGS[value_of(entry, "grouping") ?? "standard"] ?? null;
+            return xmlChildren(entry, "ser").map((ser) => ({
               ser,
               kind: kinds[index] ?? kind,
-              secondary: value_axes[index] !== value_axes[0],
+              grouping: plot_grouping,
+              secondary: on_secondary[index] === true,
               order: Number(value_of(ser, "order") ?? Number.NaN),
-            })),
-          )
+            }));
+          })
           .toSorted((left, right) => left.order - right.order)
       : [];
   for (const [index, entry] of entries.entries()) {
     const read = read_series(entry.ser, index, { ...format, kind: entry.kind }, snapshot);
     if (!read) return undefined;
+    const own = combo && (entry.kind !== kind || entry.grouping !== grouping);
     series.push({
       ...read,
-      ...(entry.kind !== kind &&
-      (entry.kind === "column" || entry.kind === "line" || entry.kind === "area")
-        ? { kind: entry.kind }
+      ...(own && (entry.kind === "column" || entry.kind === "line" || entry.kind === "area")
+        ? { kind: entry.kind, ...(entry.grouping === null ? {} : { grouping: entry.grouping }) }
         : {}),
       ...(entry.secondary ? { secondaryAxis: true } : {}),
     });
@@ -457,11 +505,18 @@ function read_definition(
   // Slices are not counted here; only a bar chart's entries are numbered from the end.
   const legend_count =
     kind === "pie" || kind === "doughnut" ? Number.MAX_SAFE_INTEGER : series.length;
-  const axes = read_axes(plot_area, plot, kind, points);
+  const primary_axes = read_axes(plot_area, plot, kind, points);
+  const secondary_axes = secondary_plot
+    ? read_secondary_axes(plot_area, secondary_plot, points)
+    : {};
+  const axes =
+    primary_axes === undefined && Object.keys(secondary_axes).length === 0
+      ? undefined
+      : { ...primary_axes, ...secondary_axes };
   const legend = legend_node
     ? readLegend(
         legend_node,
-        { kind, ...(axes ? { axes } : {}), ...(stacked ? { grouping } : {}) },
+        { kind, series, ...(axes ? { axes } : {}), ...(stacked ? { grouping } : {}) },
         legend_count,
       )
     : { legend: "none" as const };
