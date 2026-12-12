@@ -1,5 +1,5 @@
 {
-  "reason": "Develop's sizes from CI's Delivery Size at 887d0e3f3 (first load 421,527 B, primary 409,519 B), each plus a fixed headroom of 2,048 B that pull requests share. Reset after the merge batch with #1712, #1720, #1721, #1725, #1726 and #1733, together with that batch's lint baseline and shape ceiling update. A pull request doesn't edit this file; after each merge batch that used headroom, one pull request resets every budget to develop's measured size plus the headroom and rewrites this reason. The dax budget is the new family's first budget, CI's measured size (43,209 B at 62d251649, the branch merged with develop) plus the headroom: the DAX evaluator, loaded only when a workbook has measures; #1446. Time intelligence and date tables, #1755; lead-approved: the dax budget is CI's measured size with them (49,937 B) plus the headroom.",
+  "reason": "Develop's sizes from CI's Delivery Size at 887d0e3f3 (first load 421,527 B, primary 409,519 B), each plus a fixed headroom of 2,048 B that pull requests share. Reset after the merge batch with #1712, #1720, #1721, #1725, #1726 and #1733, together with that batch's lint baseline and shape ceiling update. A pull request doesn't edit this file; after each merge batch that used headroom, one pull request resets every budget to develop's measured size plus the headroom and rewrites this reason. The dax budget is the new family's first budget, CI's measured size (43,209 B at 62d251649, the branch merged with develop) plus the headroom: the DAX evaluator, loaded only when a workbook has measures; #1446. Time intelligence and date tables, #1755; lead-approved: the dax budget is CI's measured size with them (49,937 B) plus the headroom. Calculated columns, #1763; lead-approved: the dax budget is CI's measured size with them (53,005 B at a2e81deeb) plus the headroom: the column pass, column binding and the export's value query.",
   "engine": {
     "firstLoadBrotliBytes": 423575,
     "modules": {
@@ -17,7 +17,7 @@
       "xlsx": 13388,
       "memory": 27434,
       "functions": 4289,
-      "dax": 51985
+      "dax": 55053
     }
   }
 }
