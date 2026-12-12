@@ -1,0 +1,200 @@
+//! The writer through the reader: what is written reads back as it was given.
+
+use std::io::Cursor;
+
+use sheetwrite_xlsx::{
+    Cell, CellAddress, CellRange, DefinedName, ErrorKind, FormatFault, Formula, FormulaKind,
+    Limits, Row, Seekable, SheetEvent, SheetInfo, SheetSink, SheetSource, StringTable, Value,
+    Visibility, Workbook, WorkbookReader, WorkbookWriter, WriteOptions,
+};
+
+fn cell(row: u32, column: u32, value: Value<'_>) -> Cell<'_> {
+    Cell {
+        address: CellAddress { row, column },
+        style: None,
+        value,
+        formula: None,
+        cell_metadata: 0,
+        value_metadata: 0,
+    }
+}
+
+fn sheet(name: &str, visibility: Visibility) -> SheetInfo {
+    SheetInfo {
+        name: name.to_owned(),
+        visibility,
+    }
+}
+
+/// Writes one sheet holding `events` and returns the package.
+fn write(events: &[SheetEvent<'_>]) -> sheetwrite_xlsx::Result<Vec<u8>> {
+    let mut writer = WorkbookWriter::new(Vec::new(), &WriteOptions::DEFAULT);
+    let mut sink = writer.sheet(sheet("Data", Visibility::Visible))?;
+    for event in events {
+        match event {
+            SheetEvent::Row(row) => sink.row(row)?,
+            SheetEvent::Cell(cell) => sink.cell(cell)?,
+        }
+    }
+    sink.finish()?;
+    writer.finish()
+}
+
+/// Asserts that the first sheet of `package` reads as exactly `expected`.
+fn assert_reads(package: &[u8], expected: &[SheetEvent<'_>]) {
+    let mut reader = WorkbookReader::open(package, Limits::DEFAULT).unwrap();
+    let mut source = reader.sheet(0).unwrap().unwrap();
+    let mut next = 0;
+    while let Some(event) = source.next_event().unwrap() {
+        assert_eq!(Some(&event), expected.get(next), "event {next}");
+        next += 1;
+    }
+    assert_eq!(next, expected.len());
+}
+
+/// Every kind of value, with the text and numbers that are hardest to write,
+/// reads back as it was written: markup characters, characters XML cannot
+/// hold, text that looks like an escape, and numbers at the edges of `f64`.
+#[test]
+fn every_value_reads_back_as_written() {
+    let range = CellRange {
+        first: CellAddress { row: 2, column: 0 },
+        last: CellAddress { row: 3, column: 1 },
+    };
+    let formula = |text, kind, range| Some(Formula { text, kind, range });
+    let numbers = [
+        0.1,
+        -2.5,
+        1e21,
+        1.5e-7,
+        f64::MAX,
+        5e-324,
+        123_456_789_012_345_680.0,
+        -0.0,
+    ];
+    let mut events = vec![
+        SheetEvent::Row(Row {
+            height: Some(22.5),
+            custom_height: true,
+            hidden: true,
+            ..Row::plain(0)
+        }),
+        SheetEvent::Cell(cell(
+            0,
+            0,
+            Value::InlineString(" <a> & \"b\" \u{1}_x0041_ \u{1f600} "),
+        )),
+        SheetEvent::Cell(cell(0, 1, Value::Boolean(false))),
+        SheetEvent::Cell(cell(0, 16_383, Value::Error("#DIV/0!"))),
+        SheetEvent::Row(Row::plain(2)),
+        SheetEvent::Cell(Cell {
+            formula: formula("SEQUENCE(2,2)&\"<\"", FormulaKind::Array, Some(range)),
+            style: Some(0),
+            cell_metadata: 1,
+            ..cell(2, 0, Value::Text("1<"))
+        }),
+        SheetEvent::Cell(Cell {
+            formula: formula("A1", FormulaKind::Shared(4), Some(range)),
+            ..cell(2, 1, Value::Blank)
+        }),
+        SheetEvent::Cell(Cell {
+            formula: formula("", FormulaKind::Shared(4), None),
+            value_metadata: 2,
+            ..cell(2, 2, Value::Date("2024-02-29"))
+        }),
+        SheetEvent::Row(Row::plain(1_048_575)),
+    ];
+    for (column, number) in (0..).zip(numbers) {
+        events.push(SheetEvent::Cell(cell(
+            1_048_575,
+            column,
+            Value::Number(number),
+        )));
+    }
+    assert_reads(&write(&events).unwrap(), &events);
+}
+
+/// The workbook part keeps the sheets' names and visibility, the defined
+/// names and the date system, and a string table built by interning gives
+/// equal strings one index. The package is read through a seekable file.
+#[test]
+fn workbook_parts_read_back_as_written() {
+    let mut table = StringTable::default();
+    let indexes = ["x", "y & z", "x"].map(|text| table.intern(text));
+    assert_eq!(indexes, [0, 1, 0]);
+
+    let names = [
+        DefinedName {
+            name: "Rates".to_owned(),
+            formula: "'Q&A'!$A$1:$B$2".to_owned(),
+            sheet: None,
+            hidden: false,
+        },
+        DefinedName {
+            name: "_xlnm.Print_Area".to_owned(),
+            formula: "Hidden!$A$1".to_owned(),
+            sheet: Some(1),
+            hidden: true,
+        },
+    ];
+    let sheets = [
+        sheet("Q&A", Visibility::Visible),
+        sheet("Hidden", Visibility::Hidden),
+        sheet("Deep", Visibility::VeryHidden),
+    ];
+    let mut writer = WorkbookWriter::new(Vec::new(), &WriteOptions::DEFAULT);
+    for info in &sheets {
+        let mut sink = writer.sheet(info.clone()).unwrap();
+        sink.cell(&cell(0, 0, Value::SharedString(indexes[1])))
+            .unwrap();
+        sink.finish().unwrap();
+    }
+    writer.shared_strings(table.strings()).unwrap();
+    for name in &names {
+        writer.defined_name(name.clone());
+    }
+    writer.set_date_1904(true);
+    let package = writer.finish().unwrap();
+
+    let file = Seekable::new(Cursor::new(package)).unwrap();
+    let mut reader = WorkbookReader::open(file, Limits::DEFAULT).unwrap();
+    let expected = Workbook {
+        sheets: sheets.to_vec(),
+        defined_names: names.to_vec(),
+        date_1904: true,
+    };
+    assert_eq!(reader.workbook(), &expected);
+    let strings = reader.shared_strings().unwrap();
+    assert_eq!(
+        [strings.get(0), strings.get(1), strings.get(2)],
+        [Some("x"), Some("y & z"), None]
+    );
+}
+
+/// A writer refuses what it cannot write as a valid sheet: a row or a cell
+/// before the one written last, and a number that is not finite.
+#[test]
+fn invalid_input_is_refused() {
+    let backwards_row = [
+        SheetEvent::Row(Row::plain(3)),
+        SheetEvent::Row(Row::plain(3)),
+    ];
+    let backwards_cell = [
+        SheetEvent::Cell(cell(0, 2, Value::Blank)),
+        SheetEvent::Cell(cell(0, 2, Value::Blank)),
+    ];
+    let cell_above = [
+        SheetEvent::Cell(cell(5, 0, Value::Blank)),
+        SheetEvent::Cell(cell(4, 0, Value::Blank)),
+    ];
+    for events in [&backwards_row[..], &backwards_cell, &cell_above] {
+        let kind = write(events).unwrap_err().kind();
+        assert_eq!(kind, ErrorKind::Format(FormatFault::Order));
+    }
+    for number in [f64::NAN, f64::INFINITY] {
+        let kind = write(&[SheetEvent::Cell(cell(0, 0, Value::Number(number)))])
+            .unwrap_err()
+            .kind();
+        assert_eq!(kind, ErrorKind::Format(FormatFault::Number));
+    }
+}

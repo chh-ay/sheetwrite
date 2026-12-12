@@ -3,7 +3,9 @@
 These rules cover the three Rust crates: the engine (`packages/wasm`), the
 version-history kernel (`packages/wasm/history`) and the query steps
 (`packages/queries/engine`). They all compile to WebAssembly and run on one
-thread inside a page or a Node process. The engine is the reason people pick
+thread inside a page or a Node process. The XLSX reader and writer
+(`crates/xlsx`), which no package ships yet, follows the same rules with no
+baseline: every lint count is zero. The engine is the reason people pick
 Sheetwrite, so speed, code size and predictable failure come before
 convenience. The decision behind them is on #325.
 

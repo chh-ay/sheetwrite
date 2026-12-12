@@ -1,0 +1,423 @@
+//! Reads a ZIP archive entry by entry. Opening reads the central directory;
+//! an entry is then inflated on demand through a 64 KiB staging buffer, so
+//! memory does not grow with the file or with the entry.
+
+use miniz_oxide::inflate::stream::{inflate, InflateState};
+use miniz_oxide::{DataFormat, MZFlush, MZStatus};
+
+use super::{
+    part_name, u16_at, u32_at, CENTRAL_HEADER_BYTES, CENTRAL_SIGNATURE, END_RECORD_BYTES,
+    END_SIGNATURE, FLAG_DESCRIPTOR, FLAG_ENCRYPTED, LOCAL_HEADER_BYTES, LOCAL_SIGNATURE,
+    METHOD_DEFLATED, METHOD_STORED, ZIP64_U16, ZIP64_U32,
+};
+use crate::convert::{u64_from_usize, usize_from_u32, usize_from_u64};
+use crate::crc32::Crc32;
+use crate::error::{Limit, Result, ZipFault};
+use crate::io::{Input, RandomAccess};
+use crate::limits::Limits;
+
+/// The end record sits in the last 22 bytes plus a comment of at most 65,535.
+const END_SEARCH_BYTES_MAX: u64 = 65_557;
+/// Compressed bytes read from the file per step.
+const STAGING_BYTES: usize = 64 * 1024;
+
+/// One file of the archive, as its central directory entry describes it.
+#[derive(Debug, Clone)]
+pub struct Entry {
+    name: Box<str>,
+    /// Where the entry's raw name lies in the directory, to compare with the local header.
+    raw_name_start: usize,
+    raw_name_bytes: usize,
+    deflated: bool,
+    flags: u16,
+    crc32: u32,
+    compressed_bytes: u32,
+    inflated_bytes: u32,
+    local_offset: u32,
+}
+
+impl Entry {
+    /// The part name: no leading slash, percent escapes decoded.
+    #[must_use]
+    pub fn name(&self) -> &str {
+        &self.name
+    }
+
+    /// The inflated size the archive declares; reading fails unless it is exact.
+    #[must_use]
+    pub fn inflated_bytes(&self) -> u64 {
+        u64::from(self.inflated_bytes)
+    }
+}
+
+/// An open archive: its directory, and the buffers one entry needs at a time.
+pub struct Archive<R> {
+    file: R,
+    directory: Vec<u8>,
+    directory_offset: u64,
+    entries: Vec<Entry>,
+    inflater: Box<InflateState>,
+    staging: Vec<u8>,
+    crc32: Crc32,
+}
+
+impl<R> std::fmt::Debug for Archive<R> {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter
+            .debug_struct("Archive")
+            .field("entries", &self.entries)
+            .finish_non_exhaustive()
+    }
+}
+
+impl<R: RandomAccess> Archive<R> {
+    /// Reads the directory of `file` and checks every entry against `limits`
+    /// before any byte is inflated.
+    pub fn open(mut file: R, limits: &Limits) -> Result<Self> {
+        let size = file.size();
+        let mut tail = vec![0; usize_from_u64(size.min(END_SEARCH_BYTES_MAX))];
+        let tail_offset = size - u64_from_usize(tail.len());
+        file.read_at(tail_offset, &mut tail)?;
+        let end_index = tail
+            .windows(END_RECORD_BYTES)
+            .rposition(|window| window.starts_with(&END_SIGNATURE.to_le_bytes()))
+            .ok_or(ZipFault::Truncated)?;
+        let end = EndRecord::parse(&tail[end_index..])?;
+        if end.entry_count > limits.archive_entries_max {
+            return Err(Limit::ArchiveEntries.into());
+        }
+        let end_offset = tail_offset + u64_from_usize(end_index);
+        if end_offset + u64_from_usize(END_RECORD_BYTES) + u64::from(end.comment_bytes) != size
+            || u64::from(end.directory_offset) + u64::from(end.directory_bytes) != end_offset
+        {
+            return Err(ZipFault::Header.into());
+        }
+
+        let mut directory = vec![0; usize_from_u32(end.directory_bytes)];
+        file.read_at(u64::from(end.directory_offset), &mut directory)?;
+        let entries = parse_directory(&directory, end.entry_count, limits)?;
+        check_names_distinct(&entries)?;
+        check_records_disjoint(&entries, end.directory_offset)?;
+        Ok(Self {
+            file,
+            directory,
+            directory_offset: u64::from(end.directory_offset),
+            entries,
+            inflater: InflateState::new_boxed(DataFormat::Raw),
+            staging: vec![0; STAGING_BYTES],
+            crc32: Crc32::new(),
+        })
+    }
+
+    /// The archive's files, in directory order; folders are left out.
+    #[must_use]
+    pub fn entries(&self) -> &[Entry] {
+        &self.entries
+    }
+
+    /// The index of the entry named `name`. Part names compare without ASCII case.
+    #[must_use]
+    pub fn find(&self, name: &str) -> Option<usize> {
+        self.entries
+            .iter()
+            .position(|entry| entry.name.eq_ignore_ascii_case(name))
+    }
+
+    /// Starts reading the entry at `index`, after checking its local header
+    /// against the directory.
+    pub fn read(&mut self, index: usize) -> Result<EntryReader<'_, R>> {
+        let entry = self.entries.get(index).ok_or(ZipFault::MissingPart)?;
+        let raw_name =
+            &self.directory[entry.raw_name_start..entry.raw_name_start + entry.raw_name_bytes];
+        let mut header = vec![0; LOCAL_HEADER_BYTES + raw_name.len()];
+        self.file
+            .read_at(u64::from(entry.local_offset), &mut header)?;
+        let data_offset = local_data_offset(&header, entry, raw_name)?;
+        if data_offset + u64::from(entry.compressed_bytes) > self.directory_offset {
+            return Err(ZipFault::Header.into());
+        }
+        self.inflater.reset(DataFormat::Raw);
+        self.crc32.reset();
+        Ok(EntryReader {
+            file: &mut self.file,
+            inflater: &mut self.inflater,
+            staging: &mut self.staging,
+            crc32: &mut self.crc32,
+            deflated: entry.deflated,
+            expected_crc32: entry.crc32,
+            expected_bytes: u64::from(entry.inflated_bytes),
+            file_offset: data_offset,
+            compressed_left: u64::from(entry.compressed_bytes),
+            staged_start: 0,
+            staged_end: 0,
+            produced_bytes: 0,
+            ended: false,
+        })
+    }
+}
+
+/// The end-of-central-directory record.
+struct EndRecord {
+    entry_count: u32,
+    directory_bytes: u32,
+    directory_offset: u32,
+    comment_bytes: u16,
+}
+
+impl EndRecord {
+    fn parse(record: &[u8]) -> Result<Self> {
+        let disk = u16_at(record, 4)?;
+        let directory_disk = u16_at(record, 6)?;
+        let disk_entry_count = u16_at(record, 8)?;
+        let entry_count = u16_at(record, 10)?;
+        let directory_bytes = u32_at(record, 12)?;
+        let directory_offset = u32_at(record, 16)?;
+        if disk != 0
+            || directory_disk != 0
+            || disk_entry_count != entry_count
+            || entry_count == ZIP64_U16
+            || directory_bytes == ZIP64_U32
+            || directory_offset == ZIP64_U32
+        {
+            return Err(ZipFault::Unsupported.into());
+        }
+        Ok(Self {
+            entry_count: u32::from(entry_count),
+            directory_bytes,
+            directory_offset,
+            comment_bytes: u16_at(record, 20)?,
+        })
+    }
+}
+
+fn parse_directory(directory: &[u8], entry_count: u32, limits: &Limits) -> Result<Vec<Entry>> {
+    let mut entries = Vec::with_capacity(usize_from_u32(entry_count));
+    let mut offset = 0;
+    let mut total_bytes = 0_u64;
+    for _ in 0..entry_count {
+        let record = directory.get(offset..).ok_or(ZipFault::Truncated)?;
+        let name_start = offset + CENTRAL_HEADER_BYTES;
+        let (entry, record_bytes) = parse_entry(record, name_start)?;
+        offset += record_bytes;
+        check_expansion(&entry, limits)?;
+        total_bytes += u64::from(entry.inflated_bytes);
+        if total_bytes > limits.total_bytes_max {
+            return Err(Limit::TotalBytes.into());
+        }
+        if !entry.name.ends_with('/') {
+            entries.push(entry);
+        }
+    }
+    if offset == directory.len() {
+        Ok(entries)
+    } else {
+        Err(ZipFault::Header.into())
+    }
+}
+
+/// One central directory entry and the bytes its record takes.
+fn parse_entry(record: &[u8], raw_name_start: usize) -> Result<(Entry, usize)> {
+    if u32_at(record, 0)? != CENTRAL_SIGNATURE {
+        return Err(ZipFault::Header.into());
+    }
+    let flags = u16_at(record, 8)?;
+    let method = u16_at(record, 10)?;
+    let compressed_bytes = u32_at(record, 20)?;
+    let inflated_bytes = u32_at(record, 24)?;
+    let raw_name_bytes = usize::from(u16_at(record, 28)?);
+    let trailing_bytes = usize::from(u16_at(record, 30)?) + usize::from(u16_at(record, 32)?);
+    let local_offset = u32_at(record, 42)?;
+    if flags & FLAG_ENCRYPTED != 0 || (method != METHOD_STORED && method != METHOD_DEFLATED) {
+        return Err(ZipFault::Method.into());
+    }
+    if u16_at(record, 34)? != 0
+        || compressed_bytes == ZIP64_U32
+        || inflated_bytes == ZIP64_U32
+        || local_offset == ZIP64_U32
+    {
+        return Err(ZipFault::Unsupported.into());
+    }
+
+    let raw_name = record
+        .get(CENTRAL_HEADER_BYTES..CENTRAL_HEADER_BYTES + raw_name_bytes)
+        .ok_or(ZipFault::Truncated)?;
+    let (file_name, folder_mark) = match raw_name.split_last() {
+        Some((b'/', folder)) => (folder, "/"),
+        Some(_) | None => (raw_name, ""),
+    };
+    let name = part_name(file_name)? + folder_mark;
+    let entry = Entry {
+        name: name.into(),
+        raw_name_start,
+        raw_name_bytes,
+        deflated: method == METHOD_DEFLATED,
+        flags,
+        crc32: u32_at(record, 16)?,
+        compressed_bytes,
+        inflated_bytes,
+        local_offset,
+    };
+    Ok((
+        entry,
+        CENTRAL_HEADER_BYTES + raw_name_bytes + trailing_bytes,
+    ))
+}
+
+/// Refuses an entry whose declared expansion passes a limit, before anything is inflated.
+fn check_expansion(entry: &Entry, limits: &Limits) -> Result<()> {
+    if u64::from(entry.inflated_bytes) > limits.entry_bytes_max {
+        return Err(Limit::EntryBytes.into());
+    }
+    let ratio = f64::from(entry.inflated_bytes) / f64::from(entry.compressed_bytes);
+    if entry.inflated_bytes > 0 && ratio > limits.compression_ratio_max {
+        return Err(Limit::CompressionRatio.into());
+    }
+    if !entry.deflated && entry.compressed_bytes != entry.inflated_bytes {
+        return Err(ZipFault::Header.into());
+    }
+    Ok(())
+}
+
+/// Two entries must not name one part: readers would disagree on which one it is.
+fn check_names_distinct(entries: &[Entry]) -> Result<()> {
+    let folded = |entry: &Entry| entry.name.to_ascii_lowercase();
+    let mut names: Vec<String> = entries.iter().map(folded).collect();
+    names.sort_unstable();
+    if names.windows(2).any(|pair| pair[0] == pair[1]) {
+        return Err(ZipFault::Name.into());
+    }
+    Ok(())
+}
+
+/// Local records must not overlap each other or the directory: overlapping
+/// entries are how a small archive declares a huge expansion.
+fn check_records_disjoint(entries: &[Entry], directory_offset: u32) -> Result<()> {
+    let record_end = |entry: &Entry| {
+        u64::from(entry.local_offset)
+            + u64_from_usize(LOCAL_HEADER_BYTES + entry.raw_name_bytes)
+            + u64::from(entry.compressed_bytes)
+    };
+    let mut spans: Vec<(u64, u64)> = entries
+        .iter()
+        .map(|entry| (u64::from(entry.local_offset), record_end(entry)))
+        .collect();
+    spans.sort_unstable();
+    let overlapping = spans.windows(2).any(|pair| pair[0].1 > pair[1].0);
+    let past_directory = spans
+        .last()
+        .is_some_and(|last| last.1 > u64::from(directory_offset));
+    if overlapping || past_directory {
+        return Err(ZipFault::Header.into());
+    }
+    Ok(())
+}
+
+/// Where an entry's data starts, once its local header agrees with the directory.
+fn local_data_offset(header: &[u8], entry: &Entry, raw_name: &[u8]) -> Result<u64> {
+    let agrees = u32_at(header, 0)? == LOCAL_SIGNATURE
+        && u16_at(header, 6)? == entry.flags
+        && (u16_at(header, 8)? == METHOD_DEFLATED) == entry.deflated
+        && usize::from(u16_at(header, 26)?) == raw_name.len()
+        && header.get(LOCAL_HEADER_BYTES..) == Some(raw_name);
+    // With a data descriptor the local sizes may be zero; else they are the directory's.
+    let descriptor = entry.flags & FLAG_DESCRIPTOR != 0;
+    let field_agrees = |local: u32, central: u32| local == central || (descriptor && local == 0);
+    let sizes_agree = field_agrees(u32_at(header, 14)?, entry.crc32)
+        && field_agrees(u32_at(header, 18)?, entry.compressed_bytes)
+        && field_agrees(u32_at(header, 22)?, entry.inflated_bytes);
+    if !agrees || !sizes_agree {
+        return Err(ZipFault::Header.into());
+    }
+    let extra_bytes = u64::from(u16_at(header, 28)?);
+    Ok(u64::from(entry.local_offset) + u64_from_usize(header.len()) + extra_bytes)
+}
+
+/// The inflated bytes of one entry, as an [`Input`]. Its last read checks the
+/// declared size and CRC-32, so a consumer that reads to the end has read
+/// exactly what the archive promised.
+pub struct EntryReader<'a, R> {
+    file: &'a mut R,
+    inflater: &'a mut InflateState,
+    staging: &'a mut Vec<u8>,
+    crc32: &'a mut Crc32,
+    deflated: bool,
+    expected_crc32: u32,
+    expected_bytes: u64,
+    file_offset: u64,
+    compressed_left: u64,
+    staged_start: usize,
+    staged_end: usize,
+    produced_bytes: u64,
+    ended: bool,
+}
+
+impl<R> std::fmt::Debug for EntryReader<'_, R> {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter
+            .debug_struct("EntryReader")
+            .field("produced_bytes", &self.produced_bytes)
+            .field("expected_bytes", &self.expected_bytes)
+            .finish_non_exhaustive()
+    }
+}
+
+impl<R: RandomAccess> EntryReader<'_, R> {
+    /// Reads the next compressed bytes of the entry into the staging buffer.
+    fn stage(&mut self) -> Result<()> {
+        let count = usize_from_u64(self.compressed_left).min(self.staging.len());
+        self.file
+            .read_at(self.file_offset, &mut self.staging[..count])?;
+        self.file_offset += u64_from_usize(count);
+        self.compressed_left -= u64_from_usize(count);
+        self.staged_start = 0;
+        self.staged_end = count;
+        Ok(())
+    }
+
+    /// Moves staged bytes into `target`; returns the bytes written and whether the entry ended.
+    fn decode(&mut self, target: &mut [u8]) -> Result<(usize, bool)> {
+        let staged = &self.staging[self.staged_start..self.staged_end];
+        if !self.deflated {
+            let count = staged.len().min(target.len());
+            target[..count].copy_from_slice(&staged[..count]);
+            self.staged_start += count;
+            return Ok((count, count == 0 && self.compressed_left == 0));
+        }
+        let step = inflate(self.inflater, staged, target, MZFlush::None);
+        self.staged_start += step.bytes_consumed;
+        let stream_ended = step.status == Ok(MZStatus::StreamEnd);
+        // The caller stages input whenever the entry has more, so a step that
+        // moves nothing is a stream cut short: it waits for bytes that never come.
+        let stalled = step.bytes_consumed == 0 && step.bytes_written == 0;
+        if !stream_ended && (stalled || step.status.is_err()) {
+            return Err(ZipFault::Deflate.into());
+        }
+        Ok((step.bytes_written, stream_ended))
+    }
+}
+
+impl<R: RandomAccess> Input for EntryReader<'_, R> {
+    fn read(&mut self, target: &mut [u8]) -> Result<usize> {
+        while !self.ended && !target.is_empty() {
+            if self.staged_start == self.staged_end && self.compressed_left > 0 {
+                self.stage()?;
+            }
+            let (count, ended) = self.decode(target)?;
+            self.crc32.update(&target[..count]);
+            self.produced_bytes += u64_from_usize(count);
+            if self.produced_bytes > self.expected_bytes {
+                return Err(ZipFault::Checksum.into());
+            }
+            self.ended = ended;
+            let exact = self.produced_bytes == self.expected_bytes
+                && self.crc32.value() == self.expected_crc32;
+            if ended && !exact {
+                return Err(ZipFault::Checksum.into());
+            }
+            if count > 0 {
+                return Ok(count);
+            }
+        }
+        Ok(0)
+    }
+}

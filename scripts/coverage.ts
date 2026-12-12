@@ -47,6 +47,11 @@ const RUST_CRATES = [
     directory: "packages/queries/engine",
     testArguments: [],
   },
+  {
+    name: "xlsx",
+    directory: "crates/xlsx",
+    testArguments: [],
+  },
 ] as const;
 
 async function files_recursively(root: string): Promise<string[]> {

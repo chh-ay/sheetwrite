@@ -124,6 +124,9 @@ jobs:
       - name: Query dependency audit
         working-directory: packages/queries/engine
         run: cargo audit
+      - name: XLSX dependency audit
+        working-directory: crates/xlsx
+        run: cargo audit
       - name: Rust lint
         run: bun run lint:rust
       - name: Lint

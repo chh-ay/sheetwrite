@@ -280,6 +280,10 @@ const PRE_BUILD_VERIFICATION_NODES: readonly CommandNode[] = [
     command: ["cargo", "test", "--manifest-path", "packages/queries/engine/Cargo.toml"],
   },
   {
+    id: "test:rust:xlsx",
+    command: ["cargo", "test", "--manifest-path", "crates/xlsx/Cargo.toml"],
+  },
+  {
     id: "lint:rust",
     command: ["bun", "run", "lint:rust"],
   },
@@ -297,6 +301,11 @@ const PRE_BUILD_VERIFICATION_NODES: readonly CommandNode[] = [
     id: "audit:rust:queries",
     command: ["cargo", "audit"],
     cwd: "packages/queries/engine",
+  },
+  {
+    id: "audit:rust:xlsx",
+    command: ["cargo", "audit"],
+    cwd: "crates/xlsx",
   },
 ];
 

@@ -14,7 +14,7 @@ Single-context: one root `GLOSSARY.md`. Design decisions are tracked as GitHub i
 
 ### Rust code
 
-Before changing any Rust crate (`packages/wasm`, `packages/wasm/history`, `packages/queries/engine`), read `docs/contributing/rust.md`: the lint policy and the performance conventions. Check with `bun run lint:rust`.
+Before changing any Rust crate (`packages/wasm`, `packages/wasm/history`, `packages/queries/engine`, `crates/xlsx`), read `docs/contributing/rust.md`: the lint policy and the performance conventions. Check with `bun run lint:rust`.
 
 ### Naming
 

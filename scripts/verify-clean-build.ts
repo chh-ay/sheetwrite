@@ -26,6 +26,7 @@ const GENERATED_OUTPUTS = [
   "packages/wasm/history/target",
   "packages/queries/pkg",
   "packages/queries/engine/target",
+  "crates/xlsx/target",
   "packages/queries/dist",
   "packages/core/dist",
   "packages/xlsx/dist",

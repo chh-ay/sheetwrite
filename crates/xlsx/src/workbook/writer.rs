@@ -1,0 +1,242 @@
+//! Writes a workbook package front to back: each sheet is deflated while its
+//! cells arrive, and the small parts that describe the package (the workbook
+//! part, the relationships and the content types) come last, once every part
+//! is known.
+
+use super::{CopiedPart, DefinedName, SheetInfo, Visibility, Workbook};
+use crate::error::{Limit, Result};
+use crate::io::{Input, Output};
+use crate::number::push_whole;
+use crate::opc::{push_content_types, push_relationships, relationships_part};
+use crate::schema::{
+    MAIN_NAMESPACE, RELATIONSHIPS, SHARED_STRINGS_CONTENT, SHARED_STRINGS_PART, STYLES_CONTENT,
+    THEME_CONTENT, WORKBOOK_CONTENT, WORKBOOK_PART, WORKSHEET_CONTENT, XML_DECLARATION,
+};
+use crate::sheet::writer::SheetWriter;
+use crate::strings::SharedStrings;
+use crate::xml::text::push_escaped;
+use crate::zip::writer::ZipWriter;
+
+/// Bytes of a copied part handed to the deflater at a time.
+const COPY_BYTES: usize = 64 * 1024;
+
+/// How a workbook is written.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct WriteOptions {
+    /// The deflate level, 0 to 10. Level 4 deflates a million-cell sheet in
+    /// a quarter of the time level 6 takes, for a file 4 % larger.
+    pub compression_level: u8,
+}
+
+impl WriteOptions {
+    /// Level 4: the measured balance of speed and size.
+    pub const DEFAULT: Self = Self {
+        compression_level: 4,
+    };
+}
+
+/// A part written beside the sheets, which the workbook part relates to.
+#[derive(Clone, Copy)]
+struct Related {
+    /// The relationship type's last segment, such as `styles`.
+    kind: &'static str,
+    /// The part, relative to the workbook part's folder.
+    target: &'static str,
+    part: &'static str,
+    content_type: &'static str,
+}
+
+const SHARED_STRINGS: Related = Related {
+    kind: "sharedStrings",
+    target: "sharedStrings.xml",
+    part: SHARED_STRINGS_PART,
+    content_type: SHARED_STRINGS_CONTENT,
+};
+const STYLES: Related = Related {
+    kind: "styles",
+    target: "styles.xml",
+    part: "xl/styles.xml",
+    content_type: STYLES_CONTENT,
+};
+const THEME: Related = Related {
+    kind: "theme",
+    target: "theme/theme1.xml",
+    part: "xl/theme/theme1.xml",
+    content_type: THEME_CONTENT,
+};
+
+/// A workbook package being written to an [`Output`].
+pub struct WorkbookWriter<O> {
+    zip: ZipWriter<O>,
+    workbook: Workbook,
+    related: Vec<Related>,
+}
+
+impl<O> std::fmt::Debug for WorkbookWriter<O> {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter
+            .debug_struct("WorkbookWriter")
+            .field("workbook", &self.workbook)
+            .finish_non_exhaustive()
+    }
+}
+
+impl<O: Output> WorkbookWriter<O> {
+    /// Starts a package on `output`.
+    pub fn new(output: O, options: &WriteOptions) -> Self {
+        Self {
+            zip: ZipWriter::new(output, options.compression_level),
+            workbook: Workbook::default(),
+            related: Vec::new(),
+        }
+    }
+
+    /// Starts the next sheet, in tab order; finish its writer before the next call.
+    pub fn sheet(&mut self, info: SheetInfo) -> Result<SheetWriter<'_, O>> {
+        self.workbook.sheets.push(info);
+        let part = sheet_part(self.workbook.sheets.len());
+        self.zip.begin(&part)?;
+        Ok(SheetWriter::new(&mut self.zip))
+    }
+
+    /// Writes the table that the cells' shared string indexes point into.
+    pub fn shared_strings(&mut self, strings: &SharedStrings) -> Result<()> {
+        self.zip.begin(SHARED_STRINGS.part)?;
+        strings.write(&mut self.zip)?;
+        self.zip.end()?;
+        self.related.push(SHARED_STRINGS);
+        Ok(())
+    }
+
+    /// Copies a part from `input` as it is.
+    pub fn copy_part<I: Input>(&mut self, part: CopiedPart, input: &mut I) -> Result<()> {
+        let related = match part {
+            CopiedPart::Styles => STYLES,
+            CopiedPart::Theme => THEME,
+        };
+        self.zip.begin(related.part)?;
+        let mut bytes = vec![0; COPY_BYTES];
+        loop {
+            let count = input.read(&mut bytes)?;
+            if count == 0 {
+                break;
+            }
+            self.zip.write(&bytes[..count])?;
+        }
+        self.zip.end()?;
+        self.related.push(related);
+        Ok(())
+    }
+
+    /// Adds a defined name to the workbook part.
+    pub fn defined_name(&mut self, name: DefinedName) {
+        self.workbook.defined_names.push(name);
+    }
+
+    /// Sets whether the workbook counts dates from 1904.
+    pub const fn set_date_1904(&mut self, date_1904: bool) {
+        self.workbook.date_1904 = date_1904;
+    }
+
+    /// Writes the workbook part, the relationships, the content types and
+    /// the archive's directory, and returns the output.
+    pub fn finish(mut self) -> Result<O> {
+        let sheet_count = self.workbook.sheets.len();
+        if sheet_count == 0 {
+            return Err(Limit::Sheets.into());
+        }
+        let mut xml = Vec::new();
+        push_workbook(&mut xml, &self.workbook);
+        self.write_part(WORKBOOK_PART, &mut xml)?;
+
+        let sheet_targets: Vec<String> = (1..=sheet_count)
+            .map(|number| format!("worksheets/sheet{number}.xml"))
+            .collect();
+        let mut relationships: Vec<(&str, &str)> = sheet_targets
+            .iter()
+            .map(|target| ("worksheet", target.as_str()))
+            .collect();
+        let related_parts = self.related.iter();
+        relationships.extend(related_parts.map(|related| (related.kind, related.target)));
+        push_relationships(&mut xml, &relationships);
+        self.write_part(&relationships_part(WORKBOOK_PART), &mut xml)?;
+
+        push_relationships(&mut xml, &[("officeDocument", WORKBOOK_PART)]);
+        self.write_part(&relationships_part(""), &mut xml)?;
+
+        let mut parts = vec![(WORKBOOK_PART.to_owned(), WORKBOOK_CONTENT)];
+        parts.extend((1..=sheet_count).map(|number| (sheet_part(number), WORKSHEET_CONTENT)));
+        let related_parts = self.related.iter();
+        parts.extend(related_parts.map(|related| (related.part.to_owned(), related.content_type)));
+        push_content_types(&mut xml, &parts);
+        self.write_part("[Content_Types].xml", &mut xml)?;
+        self.zip.finish()
+    }
+
+    /// Writes `xml` as the entry `name` and empties it for the next part.
+    fn write_part(&mut self, name: &str, xml: &mut Vec<u8>) -> Result<()> {
+        self.zip.begin(name)?;
+        self.zip.write(xml)?;
+        xml.clear();
+        self.zip.end()
+    }
+}
+
+/// The part of the sheet that is `number`th in tab order, counted from 1.
+fn sheet_part(number: usize) -> String {
+    format!("xl/worksheets/sheet{number}.xml")
+}
+
+fn push_workbook(xml: &mut Vec<u8>, workbook: &Workbook) {
+    xml.extend_from_slice(XML_DECLARATION.as_bytes());
+    xml.extend_from_slice(b"<workbook xmlns=\"");
+    xml.extend_from_slice(MAIN_NAMESPACE.as_bytes());
+    xml.extend_from_slice(b"\" xmlns:r=\"");
+    xml.extend_from_slice(RELATIONSHIPS.as_bytes());
+    xml.extend_from_slice(b"\">");
+    if workbook.date_1904 {
+        xml.extend_from_slice(b"<workbookPr date1904=\"1\"/>");
+    }
+    xml.extend_from_slice(b"<sheets>");
+    for (number, sheet) in (1_u64..).zip(&workbook.sheets) {
+        xml.extend_from_slice(b"<sheet name=\"");
+        push_escaped(xml, &sheet.name);
+        xml.extend_from_slice(b"\" sheetId=\"");
+        push_whole(xml, number);
+        let state: &[u8] = match sheet.visibility {
+            Visibility::Visible => b"",
+            Visibility::Hidden => b"\" state=\"hidden",
+            Visibility::VeryHidden => b"\" state=\"veryHidden",
+        };
+        xml.extend_from_slice(state);
+        xml.extend_from_slice(b"\" r:id=\"rId");
+        push_whole(xml, number);
+        xml.extend_from_slice(b"\"/>");
+    }
+    xml.extend_from_slice(b"</sheets>");
+    if !workbook.defined_names.is_empty() {
+        xml.extend_from_slice(b"<definedNames>");
+        for defined in &workbook.defined_names {
+            push_defined_name(xml, defined);
+        }
+        xml.extend_from_slice(b"</definedNames>");
+    }
+    xml.extend_from_slice(b"</workbook>");
+}
+
+fn push_defined_name(xml: &mut Vec<u8>, defined: &DefinedName) {
+    xml.extend_from_slice(b"<definedName name=\"");
+    push_escaped(xml, &defined.name);
+    xml.push(b'"');
+    if let Some(sheet) = defined.sheet {
+        xml.extend_from_slice(b" localSheetId=\"");
+        push_whole(xml, u64::from(sheet));
+        xml.push(b'"');
+    }
+    if defined.hidden {
+        xml.extend_from_slice(b" hidden=\"1\"");
+    }
+    xml.push(b'>');
+    push_escaped(xml, &defined.formula);
+    xml.extend_from_slice(b"</definedName>");
+}
