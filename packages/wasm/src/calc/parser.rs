@@ -87,6 +87,7 @@ const fn binary_operator(tok: &Tok<'_>) -> Option<(u8, BinaryOperator)> {
         | Tok::LBrace
         | Tok::RBrace
         | Tok::Colon
+        | Tok::TrimColon(_)
         | Tok::Bang
         | Tok::Error(_)
         | Tok::Hash
@@ -282,14 +283,61 @@ impl<'a> Parser<'a, '_> {
         self.reference_at(depth)
     }
 
-    /// A primary and the primaries it intersects with. Intersection binds
-    /// tighter than every operator except `:`.
+    /// A range and the ranges it intersects with. Intersection binds
+    /// tighter than every operator except `:`. Almost every operand is one
+    /// primary, which one look at the token after it tells.
     fn reference_at(&mut self, depth: usize) -> Result<Ast, String> {
         let value = self.primary_at(depth)?;
+        match self.peek() {
+            Some(Tok::Colon) => self.chained_reference_at(value, depth),
+            Some(Tok::Intersect) => self.intersection_at(value, depth),
+            _ => Ok(value),
+        }
+    }
+
+    /// The range operator after `first`, and the ranges the result
+    /// intersects with.
+    #[cold]
+    fn chained_reference_at(&mut self, first: Ast, depth: usize) -> Result<Ast, String> {
+        let range = self.range_chain_at(first, depth)?;
         if matches!(self.peek(), Some(Tok::Intersect)) {
-            return self.intersection_at(value, depth);
+            return self.intersection_at(range, depth);
+        }
+        Ok(range)
+    }
+
+    /// A primary and the references that `:` joins to it, as in `A1:A2:A3`
+    /// or `A1:INDEX(B1:B9,3)`. The two ends of a written range, such as
+    /// `A1:A2`, are one primary already.
+    fn range_at(&mut self, depth: usize) -> Result<Ast, String> {
+        let value = self.primary_at(depth)?;
+        if matches!(self.peek(), Some(Tok::Colon)) {
+            return self.range_chain_at(value, depth);
         }
         Ok(value)
+    }
+
+    /// The rest of `A1:A2:A3` after its first operand. Excel refuses an
+    /// operand that can never be a reference, such as `5` or `SUM(A1)`.
+    #[cold]
+    fn range_chain_at(&mut self, first: Ast, depth: usize) -> Result<Ast, String> {
+        let mut operands = vec![first];
+        while matches!(self.peek(), Some(Tok::Colon)) {
+            let _ = self.next();
+            let operand = match self.peek() {
+                None | Some(Tok::End) => {
+                    let _ = self.next();
+                    return Err(missing_area_end(":"));
+                }
+                Some(Tok::Op('@')) => self.single_at(depth + 1)?,
+                Some(_) => self.primary_at(depth + 1)?,
+            };
+            operands.push(operand);
+        }
+        if operands.iter().any(signatures::cannot_be_reference) {
+            return Err(RANGE_OF_VALUE.into());
+        }
+        Ok(Ast::call(Func::RangeOp, operands.into()))
     }
 
     /// The rest of `A1:C3 B2:D4` after its first operand. A chain keeps one
@@ -300,7 +348,7 @@ impl<'a> Parser<'a, '_> {
         let mut operands = vec![first];
         while matches!(self.peek(), Some(Tok::Intersect)) {
             let _ = self.next();
-            operands.push(self.primary_at(depth)?);
+            operands.push(self.range_at(depth)?);
         }
         Ok(Ast::call(Func::Intersect, operands.into()))
     }
@@ -318,20 +366,87 @@ impl<'a> Parser<'a, '_> {
 
     /// A number, or the first row of a whole-row range such as `1:3`.
     fn number_or_rows_at(&mut self, number: f64) -> Result<Ast, String> {
-        if matches!(self.peek(), Some(Tok::Colon)) {
-            if let Some(start) = AreaEnd::of(&Tok::Num(number)) {
-                let _ = self.next();
-                let AreaRef {
-                    first_row: r0,
-                    first_column: c0,
-                    last_row: r1,
-                    last_column: c1,
-                    flags: range_flags,
-                } = self.area_after_colon(start)?;
-                return Ok(Ast::Range(r0, c0, r1, c1, range_flags));
-            }
+        if matches!(self.peek(), Some(Tok::Colon | Tok::TrimColon(_))) {
+            let rows = self.written_range_at(AreaEnd::of(&Tok::Num(number)))?;
+            return Ok(rows.unwrap_or(Ast::Num(number)));
         }
         Ok(Ast::Num(number))
+    }
+
+    /// The written range that starts with the end `first_end`, when the
+    /// operator after it ends one: `:` before a cell, column or row that
+    /// forms a range with it and that no `(`, `!` or `[` makes a call, a
+    /// sheet or a table, as in `A1:B2`, `A:C` and `1:3`; or a trim operator,
+    /// whose end must be one (`A1.:.B9`). `None` leaves `:` to the range
+    /// operator.
+    fn written_range_at(&mut self, first_end: Option<AreaEnd>) -> Result<Option<Ast>, String> {
+        let edges = match self.peek() {
+            Some(Tok::Colon) => None,
+            Some(Tok::TrimColon(edges)) => Some(*edges),
+            _ => return Ok(None),
+        };
+        let Some(start) = first_end else {
+            return Ok(None);
+        };
+        let written = if edges.is_some() {
+            let _ = self.next();
+            self.area_after_colon(start)?
+        } else {
+            let Some(written) = self.area_after_next_colon(start) else {
+                return Ok(None);
+            };
+            written
+        };
+        let AreaRef {
+            first_row,
+            first_column,
+            last_row,
+            last_column,
+            flags,
+        } = written;
+        let range = Ast::Range(first_row, first_column, last_row, last_column, flags);
+        Ok(Some(match edges {
+            Some(trim) => trimmed(trim, range),
+            None => range,
+        }))
+    }
+
+    /// The range from `start` to the end after the `:` that comes next,
+    /// read only when that end forms one with `start` and is not a call, a
+    /// sheet or a table (`A1:LOG10(2)`, `A1:C1!A3`, `A1:T1[Col]`).
+    fn area_after_next_colon(&mut self, start: AreaEnd) -> Option<AreaRef> {
+        let end = self.cursor.peek_at(1).and_then(AreaEnd::of)?;
+        if matches!(
+            self.cursor.peek_at(2),
+            Some(Tok::LParen | Tok::Bang | Tok::Structured(_))
+        ) {
+            return None;
+        }
+        let range = area(start, end)?;
+        let _ = self.next();
+        let _ = self.next();
+        Some(range)
+    }
+
+    /// Whether the `:` that comes next ends a written range on one sheet
+    /// that starts with `start`: as [`Self::area_after_next_colon`] reads
+    /// it, or with the sheet written again, as in `Sheet1!A1:Sheet1!B2`.
+    fn sheet_area_follows(&mut self, start: AreaEnd) -> bool {
+        let names_sheet = matches!(self.cursor.peek_at(1), Some(Tok::Ident(..)));
+        let after_end = self.cursor.peek_at(2);
+        if names_sheet && matches!(after_end, Some(Tok::Bang)) {
+            return true;
+        }
+        if matches!(
+            after_end,
+            Some(Tok::LParen | Tok::Bang | Tok::Structured(_))
+        ) {
+            return false;
+        }
+        self.cursor
+            .peek_at(1)
+            .and_then(AreaEnd::of)
+            .is_some_and(|end| area(start, end).is_some())
     }
 
     fn primary_at(&mut self, depth: usize) -> Result<Ast, String> {
@@ -481,8 +596,11 @@ impl<'a> Parser<'a, '_> {
                 return self.structured_ref(&raw, Some(&name));
             }
             Some(Tok::Colon) => {
+                // A cell such as `A1` names no sheet: `A1:Sheet2!A3` is the
+                // range operator between two references.
                 let spans_sheets = matches!(self.cursor.peek_at(1), Some(Tok::Ident(..)))
-                    && matches!(self.cursor.peek_at(2), Some(Tok::Bang));
+                    && matches!(self.cursor.peek_at(2), Some(Tok::Bang))
+                    && (quoted || parse_a1(&name).is_none());
                 if spans_sheets {
                     let _ = self.next();
                     let Some(Tok::Ident(last, last_quoted)) = self.next() else {
@@ -515,17 +633,9 @@ impl<'a> Parser<'a, '_> {
             return Ok(Ast::Bool(false));
         }
 
-        if matches!(self.peek(), Some(Tok::Colon)) {
-            if let Some(start) = AreaEnd::of_name(name.as_ref()) {
-                let _ = self.next();
-                let AreaRef {
-                    first_row: r0,
-                    first_column: c0,
-                    last_row: r1,
-                    last_column: c1,
-                    flags: range_flags,
-                } = self.area_after_colon(start)?;
-                return Ok(Ast::Range(r0, c0, r1, c1, range_flags));
+        if matches!(self.peek(), Some(Tok::Colon | Tok::TrimColon(_))) {
+            if let Some(range) = self.written_range_at(AreaEnd::of_name(name.as_ref()))? {
+                return Ok(range);
             }
         }
         if let Some(CellRef { row, column, flags }) = parse_a1(name.as_ref()) {
@@ -633,8 +743,19 @@ impl<'a> Parser<'a, '_> {
             .sheets
             .and_then(|binding| (binding.resolve)(&sheet_name));
         self.features.detached_sheets |= bound.is_none();
-        if matches!(self.peek(), Some(Tok::Colon)) {
-            let _ = self.next();
+        let trim = match self.peek() {
+            Some(Tok::TrimColon(edges)) => Some(*edges),
+            Some(Tok::Colon) => None,
+            _ => return self.sheet_cell_at(sheet_name, quoted, start, bound),
+        };
+        if trim.is_none() && !self.sheet_area_follows(start) {
+            return self.sheet_cell_at(sheet_name, quoted, start, bound);
+        }
+        let _ = self.next();
+        // A trim reference names its sheet once, before its first end.
+        let end = if trim.is_some() {
+            self.area_end(":")?
+        } else {
             let SheetAreaEnd {
                 sheet: end_sheet,
                 end,
@@ -642,29 +763,45 @@ impl<'a> Parser<'a, '_> {
             if sheet_name_key(&end_sheet) != sheet_name_key(&sheet_name) {
                 return Err("A range must stay on one sheet.".into());
             }
-            let AreaRef {
-                first_row: r0,
-                first_column: c0,
-                last_row: r1,
-                last_column: c1,
-                mut flags,
-            } = area(start, end).ok_or(MIXED_AREA)?;
-            flags.start = flags.start.with_quoted(quoted);
-            return Ok(match bound {
-                Some(handle) => Ast::AbsRange(SheetRef { handle }, r0, c0, r1, c1, flags),
-                None => Ast::SheetRange(Box::new(DetachedRangeRef {
-                    sheet: UnresolvedSheetRef {
-                        name: sheet_name.into_owned(),
-                        quoted,
-                    },
-                    row_start: r0,
-                    col_start: c0,
-                    row_end: r1,
-                    col_end: c1,
-                    flags,
-                })),
-            });
-        }
+            end
+        };
+        let AreaRef {
+            first_row: r0,
+            first_column: c0,
+            last_row: r1,
+            last_column: c1,
+            mut flags,
+        } = area(start, end).ok_or(MIXED_AREA)?;
+        flags.start = flags.start.with_quoted(quoted);
+        let range = match bound {
+            Some(handle) => Ast::AbsRange(SheetRef { handle }, r0, c0, r1, c1, flags),
+            None => Ast::SheetRange(Box::new(DetachedRangeRef {
+                sheet: UnresolvedSheetRef {
+                    name: sheet_name.into_owned(),
+                    quoted,
+                },
+                row_start: r0,
+                col_start: c0,
+                row_end: r1,
+                col_end: c1,
+                flags,
+            })),
+        };
+        Ok(match trim {
+            Some(edges) => trimmed(edges, range),
+            None => range,
+        })
+    }
+
+    /// The cell `start` after `sheet_name!`, which is no written range, and
+    /// its spill `#`; on a sheet of this workbook when it is `bound`.
+    fn sheet_cell_at(
+        &mut self,
+        sheet_name: Cow<'a, str>,
+        quoted: bool,
+        start: AreaEnd,
+        bound: Option<u32>,
+    ) -> Result<Ast, String> {
         let AreaEnd::Cell(CellRef {
             row,
             column,
@@ -820,10 +957,17 @@ struct SheetAreaEnd {
 }
 
 const MIXED_AREA: &str = "A range joins two cells, two columns or two rows.";
+const RANGE_OF_VALUE: &str = "A range needs a reference on each side of :, not a value.";
 const LONE_AXIS: &str = "A column or row needs a range such as A:A or 1:1.";
 const NOT_EXPECTED: &str = "This is not expected here.";
 const MISSING_CLOSE_PAREN: &str = "Add ) to close the (.";
 const TOO_MANY_ARGUMENTS: &str = "A function takes at most 255 arguments.";
+
+/// `range` without the blank edges `edges` names: a trim reference.
+fn trimmed(edges: TrimEdges, range: Ast) -> Ast {
+    let arguments: Box<[Ast]> = Box::new([range]);
+    Ast::call(Func::TrimRef(edges), arguments)
+}
 
 fn missing_area_end(after: &str) -> String {
     format!("Enter a cell, column or row after {after}.")

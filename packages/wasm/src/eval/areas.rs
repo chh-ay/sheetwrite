@@ -17,6 +17,7 @@ use crate::types::{CellRange, FormulaError, FormulaResult, Value, FORMULA_RECURS
 use super::functions::FuncAccumulator;
 use super::lookup::positive_index;
 use super::matrix::{intersection_range, range_from_ast, EvalMatrix};
+use super::reference::is_runtime_reference;
 use super::shape::Extent;
 use super::{current_formula_origin, placed_range, EvalAt, EvalPass};
 
@@ -104,7 +105,7 @@ const fn accepts_union(func: Func) -> bool {
 /// The cell of `range` that implicit intersection reads for a formula at
 /// `origin`: on each axis the range spans, the formula's row or column, which
 /// must lie inside it. `None` gives `#VALUE!`, as in Excel.
-fn intersected_cell(range: CellRange, origin: Option<(u32, u32)>) -> Option<(u32, u32)> {
+pub(super) fn intersected_cell(range: CellRange, origin: Option<(u32, u32)>) -> Option<(u32, u32)> {
     let axis = |start: u32, end: u32, formula: Option<u32>| {
         if start == end {
             Some(start)
@@ -150,6 +151,10 @@ impl CellStore {
     /// intersection](https://support.microsoft.com/en-us/office/implicit-intersection-operator-ce3be07b-0101-4450-a24e-c1c999be2b34)):
     /// a reference reads its cell in the formula's row or column, an array
     /// its top-left value, and a single value is itself.
+    #[expect(
+        clippy::wildcard_enum_match_arm,
+        reason = "every other node is a written reference or a value, which range_from_ast tells apart"
+    )]
     pub(super) fn eval_implicit_intersection(
         &self,
         arguments: &[Ast],
@@ -161,17 +166,18 @@ impl CellStore {
             return Value::Error(FormulaError::Value);
         };
 
-        let reference =
-            if let Ast::Func(func @ (Func::Offset | Func::Indirect), call_args, _) = operand {
+        let reference = match operand {
+            Ast::Func(func, call_args, _) if is_runtime_reference(*func) => {
                 match self.runtime_range(*func, call_args, EvalAt::new(sheet, depth + 1), pass) {
                     Ok(range) => Some(range),
                     Err(error) => return Value::Error(error),
                 }
-            } else if let Ast::Func(Func::AnchorArray, anchor, _) = operand {
+            }
+            Ast::Func(Func::AnchorArray, anchor, _) => {
                 range_from_ast(&self.spill_reference(anchor, sheet), self.name_scope(sheet))
-            } else {
-                range_from_ast(operand, self.name_scope(sheet))
-            };
+            }
+            _ => range_from_ast(operand, self.name_scope(sheet)),
+        };
         if let Some(range) = reference {
             return match intersected_cell(range, current_formula_origin()) {
                 Some((row, column)) => self.eval_at(
@@ -234,7 +240,7 @@ impl CellStore {
                 intersection_range(operands, self.name_scope(sheet)).map(|_| 1)
             }
             // Inside LET and LAMBDA these calls are still unresolved here.
-            Ast::Func(func @ (Func::Offset | Func::Indirect), arguments, _) => self
+            Ast::Func(func, arguments, _) if is_runtime_reference(*func) => self
                 .runtime_range(*func, arguments, EvalAt::new(sheet, depth + 1), pass)
                 .map(|_| 1),
             Ast::InvalidRef => Err(FormulaError::Ref),
@@ -304,6 +310,30 @@ impl CellStore {
         })
     }
 
+    /// [`Self::area_ranges`] of each part of a union, in order, up to and
+    /// including the first error.
+    fn union_area_ranges(
+        &self,
+        func: Func,
+        areas: &[Ast],
+        sheet: usize,
+        depth: usize,
+    ) -> Vec<AreaRange> {
+        let mut ranges = Vec::new();
+        for area in areas {
+            if let Some(range) = range_from_ast(area, self.name_scope(sheet)) {
+                ranges.push(Ok((range, depth + 1)));
+                continue;
+            }
+
+            ranges.extend(self.area_ranges(func, area, sheet, depth + 1));
+            if ranges.last().is_some_and(Result::is_err) {
+                break;
+            }
+        }
+        ranges
+    }
+
     /// The ranges of a union or 3-D reference that `func` reads, in order,
     /// each with the depth to read it at. A part that `func` can't read ends
     /// the list with its error, so the ranges before it are still read first.
@@ -320,19 +350,7 @@ impl CellStore {
 
         match reference {
             Ast::Func(Func::Union, areas, _) if accepts_union(func) => {
-                let mut ranges = Vec::new();
-                for area in areas {
-                    if let Some(range) = range_from_ast(area, self.name_scope(sheet)) {
-                        ranges.push(Ok((range, depth + 1)));
-                        continue;
-                    }
-
-                    ranges.extend(self.area_ranges(func, area, sheet, depth + 1));
-                    if ranges.last().is_some_and(Result::is_err) {
-                        break;
-                    }
-                }
-                ranges
+                self.union_area_ranges(func, areas, sheet, depth)
             }
             Ast::SheetSpan(span) if accepts_sheet_span(func) => self.sheet_span_ranges(span, depth),
             Ast::DefinedName(id, _) => self.name_area_ranges(func, *id, sheet, depth),

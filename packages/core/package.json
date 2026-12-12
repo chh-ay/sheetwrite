@@ -112,7 +112,7 @@
       "node": "./dist/bundled/testing.js",
       "default": "./dist/testing.js"
     },
-    "./styles.css": "./styles.css",
+    "./styles.css": "./dist/styles.css",
     "./styles/tokens.css": "./styles/tokens.css",
     "./styles/primitives.css": "./styles/primitives.css",
     "./styles/grid.css": "./styles/grid.css",
@@ -134,6 +134,7 @@
   "files": [
     "dist/**/*.js",
     "dist/**/*.d.ts",
+    "dist/styles.css",
     "styles.css",
     "styles/*.css",
     "styles/icons.svg",
@@ -146,7 +147,7 @@
   },
   "scripts": {
     "generate": "bun ../../scripts/function-metadata.ts",
-    "build": "bun run generate && rm -rf dist && tsc -p tsconfig.build.json && tsc -p tsconfig.types.json && rm -f dist/types/*.js dist/types/*.js.map && bun ../../scripts/bundle-dist.ts . && bun ../../scripts/package-dist.ts . && cp src/icons/icons.json dist/icons.json",
+    "build": "bun run generate && rm -rf dist && tsc -p tsconfig.build.json && tsc -p tsconfig.types.json && rm -f dist/types/*.js dist/types/*.js.map && bun ../../scripts/bundle-dist.ts . && bun ../../scripts/package-dist.ts . && cp src/icons/icons.json dist/icons.json && bun ../../scripts/flatten-styles.ts .",
     "prepublishOnly": "bun run build",
     "typecheck": "bun run generate && tsc --noEmit -p tsconfig.json"
   },

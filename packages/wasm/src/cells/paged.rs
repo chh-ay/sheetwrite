@@ -1038,14 +1038,15 @@ impl PagedStorage {
 
         for index in 0..length {
             let (row, kind, payload, style) = cell(index);
-            if let Some(slot) = self.dirty_slot(row, column) {
-                if dirty == DirtyRowWrite::Update {
-                    let cell = &mut self.slots[slot];
-                    cell.kind = kind;
-                    cell.payload = payload;
-                    cell.style = style;
-                    self.remove_calculated(row, column);
-                }
+            let dirty_slot = self.dirty_slot(row, column);
+            if let Some(slot) = dirty_slot.filter(|_| dirty == DirtyRowWrite::Update) {
+                let cell = &mut self.slots[slot];
+                cell.kind = kind;
+                cell.payload = payload;
+                cell.style = style;
+                self.remove_calculated(row, column);
+            }
+            if dirty_slot.is_some() {
                 continue;
             }
 
@@ -1085,23 +1086,14 @@ impl PagedStorage {
             return true;
         }
 
-        let mut additional = 0usize;
-
-        for column in c0..c0 + columns {
-            for row in r0..r0 + rows {
-                if self.is_dirty(row, column) {
-                    continue;
-                }
-
-                additional += 1;
-
-                if self.dirty_cells() + additional > self.max_dirty_cells {
-                    return false;
-                }
-            }
-        }
-
-        true
+        // The rectangle fits while its clean cells number at most the slots
+        // left; the scan stops at the first one past them.
+        let room = self.max_dirty_cells.saturating_sub(self.dirty_cells());
+        (c0..c0 + columns)
+            .flat_map(|column| (r0..r0 + rows).map(move |row| (row, column)))
+            .filter(|&(row, column)| !self.is_dirty(row, column))
+            .nth(room)
+            .is_none()
     }
 
     /// Reserves slot and revision-list room for `additional` new dirty cells
@@ -1290,6 +1282,24 @@ impl PagedStorage {
         self.free_slots.push(slot);
     }
 
+    /// The revision list index of dirty `slot`, holding `cell`, once it is
+    /// written under `revision`: its own index when the revision stays, else
+    /// a new entry in `revision`'s list, its old entry removed. `None` when
+    /// the list has no room.
+    fn slot_revision_index(
+        &mut self,
+        slot: SlabId<DirtySlot>,
+        cell: DirtySlot,
+        revision: u64,
+    ) -> Option<u32> {
+        if cell.revision == revision {
+            return Some(cell.revision_index);
+        }
+        let index = self.reserve_revision_slot(revision, slot)?;
+        self.remove_revision_slot(cell.revision, cell.revision_index);
+        Some(index)
+    }
+
     fn write_dirty(
         &mut self,
         row: usize,
@@ -1310,14 +1320,8 @@ impl PagedStorage {
         if let Some(slot) = self.dirty_slot(row, column) {
             let cell = self.slots[slot];
 
-            let revision_index = if cell.revision == revision {
-                cell.revision_index
-            } else {
-                let Some(index) = self.reserve_revision_slot(revision, slot) else {
-                    return false;
-                };
-                self.remove_revision_slot(cell.revision, cell.revision_index);
-                index
+            let Some(revision_index) = self.slot_revision_index(slot, cell, revision) else {
+                return false;
             };
 
             self.slots[slot] = DirtySlot {
@@ -1482,18 +1486,24 @@ impl PagedStorage {
     ) {
         let mut next = std::mem::take(&mut self.scratch);
 
-        for &column in columns {
-            if rows.is_empty() {
-                if start < end {
-                    for page in start >> self.page_shift..=(end - 1) >> self.page_shift {
-                        self.collect_pin(column as usize, page, &mut next);
-                    }
-                }
-            } else {
-                for &row in rows {
-                    self.collect_pin(column as usize, row as usize >> self.page_shift, &mut next);
-                }
+        // Column by column: the window's pages, or the listed rows' pages.
+        if rows.is_empty() && start < end {
+            let pages = start >> self.page_shift..=(end - 1) >> self.page_shift;
+            let pins = columns
+                .iter()
+                .flat_map(|&column| pages.clone().map(move |page| (column as usize, page)));
+            for (column, page) in pins {
+                self.collect_pin(column, page, &mut next);
             }
+        } else if !rows.is_empty() {
+            let pins = columns
+                .iter()
+                .flat_map(|&column| rows.iter().map(move |&row| (column as usize, row as usize)));
+            for (column, row) in pins {
+                self.collect_pin(column, row >> self.page_shift, &mut next);
+            }
+        } else {
+            // An empty window pins no page.
         }
 
         let access = self.next_access();
@@ -1523,10 +1533,11 @@ impl PagedStorage {
                 continue;
             }
 
-            for column in first_col..end_col {
-                for page in first_row >> self.page_shift..=(end_row - 1) >> self.page_shift {
-                    self.collect_pin(column, page, &mut next);
-                }
+            let pages = first_row >> self.page_shift..=(end_row - 1) >> self.page_shift;
+            let pins = (first_col..end_col)
+                .flat_map(|column| pages.clone().map(move |page| (column, page)));
+            for (column, page) in pins {
+                self.collect_pin(column, page, &mut next);
             }
         }
 
@@ -1677,15 +1688,10 @@ impl PagedStorage {
         r1: usize,
         c1: usize,
     ) -> bool {
-        for column in c0..=c1 {
-            for index in r0 >> self.calculated_shift..=r1 >> self.calculated_shift {
-                if self.calculated_block_or_insert(column, index).is_none() {
-                    return false;
-                }
-            }
-        }
-
-        true
+        let blocks = r0 >> self.calculated_shift..=r1 >> self.calculated_shift;
+        (c0..=c1)
+            .flat_map(|column| blocks.clone().map(move |index| (column, index)))
+            .all(|(column, index)| self.calculated_block_or_insert(column, index).is_some())
     }
 
     #[inline(never)]
@@ -1746,20 +1752,18 @@ impl PagedStorage {
     /// Visits every physical payload: clean pages, including rows a dirty
     /// slot shadows, dirty slots and calculated results.
     pub(super) fn visit_payloads(&self, mut visit: impl FnMut(u64)) {
-        for record in self.live_records() {
-            if record.clean.is_some() {
-                for &payload in &self.clean[record.clean].payload {
-                    visit(payload);
-                }
+        for record in self.live_records().filter(|record| record.clean.is_some()) {
+            for &payload in &self.clean[record.clean].payload {
+                visit(payload);
             }
         }
 
-        for block in self.live_calculated() {
-            for &value in &block.values {
-                if value != ABSENT_TAG {
-                    visit(value);
-                }
-            }
+        let results = self
+            .live_calculated()
+            .flat_map(|block| block.values.iter().copied())
+            .filter(|&value| value != ABSENT_TAG);
+        for value in results {
+            visit(value);
         }
 
         for slot in self.live_slots() {
@@ -1778,16 +1782,14 @@ impl PagedStorage {
             }
         }
 
-        for block in self
+        let results = self
             .calculated_blocks
             .iter_mut()
             .filter(|block| block.column != FREE_ENTRY)
-        {
-            for value in &mut block.values {
-                if *value != ABSENT_TAG {
-                    remap(value);
-                }
-            }
+            .flat_map(|block| block.values.iter_mut())
+            .filter(|value| **value != ABSENT_TAG);
+        for value in results {
+            remap(value);
         }
 
         for slot in self
@@ -2315,22 +2317,7 @@ mod tests {
             }
 
             // Evicts until the new page fits or no unpinned page is left.
-            while self
-                .columns
-                .iter()
-                .flatten()
-                .filter(|page| page.resident)
-                .count()
-                >= self.resident_limit
-            {
-                let oldest = self
-                    .pages()
-                    .filter(|(_, _, page)| page.is_evictable())
-                    .min_by_key(|&(column, page, ref state)| (state.access, column, page))
-                    .map(|(column, page, _)| (column, page));
-                let Some((column, page)) = oldest else {
-                    break;
-                };
+            while let Some((column, page)) = self.page_to_evict() {
                 self.columns[column][page].resident = false;
             }
 
@@ -2338,6 +2325,19 @@ mod tests {
             let loaded = &mut self.columns[column][page];
             loaded.resident = true;
             loaded.access = access;
+        }
+
+        /// The oldest unpinned resident page while the resident pages are
+        /// at the limit.
+        fn page_to_evict(&mut self) -> Option<(usize, usize)> {
+            let resident = self.columns.iter().flatten().filter(|page| page.resident);
+            if resident.count() < self.resident_limit {
+                return None;
+            }
+            self.pages()
+                .filter(|(_, _, page)| page.is_evictable())
+                .min_by_key(|&(column, page, ref state)| (state.access, column, page))
+                .map(|(column, page, _)| (column, page))
         }
 
         fn read(&mut self, page: usize, column: usize) {
@@ -2353,9 +2353,12 @@ mod tests {
             let access = self.access();
             for (pinned_col, page, state) in self.pages() {
                 state.read_pinned = pinned_col == column && pages.contains(&page);
-                if state.read_pinned && state.resident {
-                    state.access = access;
-                }
+            }
+            let touched = self
+                .pages()
+                .filter(|(_, _, state)| state.read_pinned && state.resident);
+            for (_, _, state) in touched {
+                state.access = access;
             }
         }
 
@@ -2395,40 +2398,56 @@ mod tests {
             };
 
             for step in 0..STEPS {
-                let column = next_random(&mut seed, COLS);
-                let page = next_random(&mut seed, PAGES);
-                let pages = page..(page + next_random(&mut seed, 3)).min(PAGES);
-                match next_random(&mut seed, 10) {
-                    0..=3 => {
-                        load(&mut storage, page, column, step as u64);
-                        model.load(page, column);
-                    }
-                    4..=6 => {
-                        storage.read(page * ROWS + next_random(&mut seed, ROWS), column);
-                        model.read(page, column);
-                    }
-                    7 => {
-                        let rows = pages.start * ROWS..pages.end * ROWS;
-                        storage.pin_read_window(rows.start, rows.end, &[], &[column as u32]);
-                        model.pin_read_window(column, pages);
-                    }
-                    8 => {
-                        let [first, end] =
-                            [pages.start, pages.end].map(|page| (page * ROWS) as u32);
-                        storage.pin_viewport_bands(&[first, end, column as u32, column as u32 + 1]);
-                        model.pin_viewport(column, pages);
-                    }
-                    _ => storage = transferred(&storage),
-                }
-
-                for (column, page, state) in model.pages() {
-                    assert_eq!(
-                        is_resident(&storage, page, column),
-                        state.resident,
-                        "sheet {sheet}, step {step}, page {page}, col {column}"
-                    );
-                }
+                random_eviction_step(&mut storage, &mut model, &mut seed, step);
+                let context = format!("sheet {sheet}, step {step}");
+                assert_model_residents(&storage, &mut model, &context);
             }
+        }
+    }
+
+    /// `storage` holds the resident pages `model` holds.
+    fn assert_model_residents(storage: &PagedStorage, model: &mut EvictionModel, context: &str) {
+        for (column, page, state) in model.pages() {
+            assert_eq!(
+                is_resident(storage, page, column),
+                state.resident,
+                "{context}, page {page}, col {column}"
+            );
+        }
+    }
+
+    /// One random load, read, pin or transfer, on `storage` and on `model`.
+    fn random_eviction_step(
+        storage: &mut PagedStorage,
+        model: &mut EvictionModel,
+        seed: &mut u32,
+        step: usize,
+    ) {
+        const COLS: usize = 3;
+        const PAGES: usize = 12;
+        let column = next_random(seed, COLS);
+        let page = next_random(seed, PAGES);
+        let pages = page..(page + next_random(seed, 3)).min(PAGES);
+        match next_random(seed, 10) {
+            0..=3 => {
+                load(storage, page, column, step as u64);
+                model.load(page, column);
+            }
+            4..=6 => {
+                storage.read(page * ROWS + next_random(seed, ROWS), column);
+                model.read(page, column);
+            }
+            7 => {
+                let rows = pages.start * ROWS..pages.end * ROWS;
+                storage.pin_read_window(rows.start, rows.end, &[], &[column as u32]);
+                model.pin_read_window(column, pages);
+            }
+            8 => {
+                let [first, end] = [pages.start, pages.end].map(|page| (page * ROWS) as u32);
+                storage.pin_viewport_bands(&[first, end, column as u32, column as u32 + 1]);
+                model.pin_viewport(column, pages);
+            }
+            _ => *storage = transferred(storage),
         }
     }
 
@@ -2467,58 +2486,71 @@ mod tests {
     #[test]
     fn column_writes_match_cell_writes() {
         const SHEETS: u32 = 400;
-        const PAGES: usize = 16;
-
         for sheet in 0..SHEETS {
-            let mut seed = 0x2545_f491 ^ (sheet + 1).wrapping_mul(0x9e37_79b9);
-            let mut random = |bound: usize| next_random(&mut seed, bound);
-            let budget = budget_for(1 + random(PAGES));
-            let mut cells = PagedStorage::new(ROWS, budget, 64).unwrap();
-            let mut columns = PagedStorage::new(ROWS, budget, 64).unwrap();
-            for _ in 0..random(12) {
-                let (row, column) = (random(PAGES * ROWS), random(2));
-                let payload = random(100) as u64;
-                let calculated_row = random(PAGES * ROWS);
-                for storage in [&mut cells, &mut columns] {
-                    let number = SourceCell::new(KIND_NUMBER, payload, 1);
-                    assert!(storage.write(row, column, number, Some(7)));
-                    assert!(storage.set_calculated(calculated_row, column, KIND_NUMBER, 3));
-                }
-            }
-
-            for load in 0..8 {
-                let column = random(2);
-                let start = random(PAGES * ROWS);
-                let length = 1 + random(3 * ROWS);
-                let dirty = if random(2) == 0 {
-                    DirtyRowWrite::Keep
-                } else {
-                    DirtyRowWrite::Update
-                };
-                let rows: Vec<usize> = if random(4) == 0 {
-                    (start..start + length).rev().collect()
-                } else {
-                    (start..start + length).collect()
-                };
-                let value = |row: usize| (row, KIND_NUMBER, (load * 1000 + row) as u64, 2);
-
-                for &row in &rows {
-                    write_one_cell(&mut cells, column, value(row), dirty);
-                }
-                columns.write_column(column, rows.len(), &|index| value(rows[index]), dirty);
-
-                for (column, page) in
-                    (0..2).flat_map(|column| (0..PAGES + 4).map(move |page| (column, page)))
-                {
-                    assert_eq!(
-                        is_resident(&columns, page, column),
-                        is_resident(&cells, page, column),
-                        "sheet {sheet}, load {load}, page {page}, col {column}"
-                    );
-                }
-            }
-
-            assert_same_cells(&columns, &cells, (PAGES + 4) * ROWS);
+            column_writes_match_on_sheet(sheet);
         }
+    }
+
+    /// One random sheet of [`column_writes_match_cell_writes`].
+    fn column_writes_match_on_sheet(sheet: u32) {
+        const PAGES: usize = 16;
+        let mut seed = 0x2545_f491 ^ (sheet + 1).wrapping_mul(0x9e37_79b9);
+        let mut random = |bound: usize| next_random(&mut seed, bound);
+        let budget = budget_for(1 + random(PAGES));
+        let mut cells = PagedStorage::new(ROWS, budget, 64).unwrap();
+        let mut columns = PagedStorage::new(ROWS, budget, 64).unwrap();
+        for _ in 0..random(12) {
+            let (row, column) = (random(PAGES * ROWS), random(2));
+            let number = SourceCell::new(KIND_NUMBER, random(100) as u64, 1);
+            let calculated_row = random(PAGES * ROWS);
+            for storage in [&mut cells, &mut columns] {
+                assert!(storage.write(row, column, number, Some(7)));
+                assert!(storage.set_calculated(calculated_row, column, KIND_NUMBER, 3));
+            }
+        }
+
+        for load in 0..8 {
+            write_random_column(&mut cells, &mut columns, &mut random, load);
+            let pages = (0..2).flat_map(|column| (0..PAGES + 4).map(move |page| (column, page)));
+            for (column, page) in pages {
+                assert_eq!(
+                    is_resident(&columns, page, column),
+                    is_resident(&cells, page, column),
+                    "sheet {sheet}, load {load}, page {page}, col {column}"
+                );
+            }
+        }
+
+        assert_same_cells(&columns, &cells, (PAGES + 4) * ROWS);
+    }
+
+    /// One random run of rows written cell by cell to `cells` and as one
+    /// column write to `columns`.
+    fn write_random_column(
+        cells: &mut PagedStorage,
+        columns: &mut PagedStorage,
+        random: &mut dyn FnMut(usize) -> usize,
+        load: usize,
+    ) {
+        const PAGES: usize = 16;
+        let column = random(2);
+        let start = random(PAGES * ROWS);
+        let length = 1 + random(3 * ROWS);
+        let dirty = if random(2) == 0 {
+            DirtyRowWrite::Keep
+        } else {
+            DirtyRowWrite::Update
+        };
+        let rows: Vec<usize> = if random(4) == 0 {
+            (start..start + length).rev().collect()
+        } else {
+            (start..start + length).collect()
+        };
+        let value = |row: usize| (row, KIND_NUMBER, (load * 1000 + row) as u64, 2);
+
+        for &row in &rows {
+            write_one_cell(cells, column, value(row), dirty);
+        }
+        columns.write_column(column, rows.len(), &|index| value(rows[index]), dirty);
     }
 }

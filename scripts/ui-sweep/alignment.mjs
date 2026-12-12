@@ -26,6 +26,9 @@ export function alignment_checks({ scope, slack_px, max_stray_indent_px, max_inl
   /** Controls whose height one group shares: buttons, selects and one-line fields. */
   const SIZED_CONTROLS =
     "button, select, input:not([type=checkbox], [type=radio], [type=range], [type=color]), [role=button], [role=tab], [role=combobox]";
+  /** Menu and list rows: they fill their frame on hover and selection, so their frame is their edge. */
+  const MENU_ROWS =
+    ".sheetwrite-row, [role=menuitem], [role=menuitemcheckbox], [role=menuitemradio], [role=option]";
 
   const describe = (element) => {
     if (!(element instanceof Element)) return element.label;
@@ -46,18 +49,26 @@ export function alignment_checks({ scope, slack_px, max_stray_indent_px, max_inl
     element.closest("[hidden], [aria-hidden='true'], [inert]") === null;
 
   const transparent = (colour) => /^(transparent|rgba\(0, 0, 0, 0\))$/.test(colour);
-  const draws_border = (style) =>
-    ["Top", "Right", "Bottom", "Left"].some(
+  /** The sides on which a box draws a visible border. */
+  const bordered_sides = (style) =>
+    ["Top", "Right", "Bottom", "Left"].filter(
       (side) =>
         parseFloat(style[`border${side}Width`]) > 0 &&
         style[`border${side}Style`] !== "none" &&
         !transparent(style[`border${side}Color`]),
     );
-  const paints = (style) =>
-    draws_border(style) ||
+  const fills = (style) =>
     !transparent(style.backgroundColor) ||
     style.backgroundImage !== "none" ||
     (style.maskImage ?? style.webkitMaskImage ?? "none") !== "none";
+  const paints = (style) => fills(style) || bordered_sides(style).length > 0;
+  /**
+   * A decoration: a box that paints only one side's border, with no fill (a
+   * rail beside the current entry, a divider under a row). Inside an item it
+   * frames nothing, so it is measured by what it holds; as an item it is a
+   * frame, which like-with-like keeps from the text beside it.
+   */
+  const decorates_only = (style) => !fills(style) && bordered_sides(style).length === 1;
   const is_drawing = (element) =>
     element instanceof SVGSVGElement ||
     element.matches("img, canvas, video, input, select, textarea");
@@ -100,7 +111,12 @@ export function alignment_checks({ scope, slack_px, max_stray_indent_px, max_inl
         const laid_out = node.getBoundingClientRect();
         if (child_style.display !== "contents" && (laid_out.width <= 1 || laid_out.height <= 1))
           continue;
-        box = union(box, visible_box(node, child_style));
+        // A decoration inside an item (the rail of a list's current entry)
+        // is not part of the item's edge: what it holds is.
+        box = union(
+          box,
+          decorates_only(child_style) ? contents_box(node) : visible_box(node, child_style),
+        );
         if (holds_text.has(node)) holds_text.add(element);
       }
     }
@@ -347,23 +363,57 @@ export function alignment_checks({ scope, slack_px, max_stray_indent_px, max_inl
         const spans = (item) =>
           Math.abs(item.layout.left - inner_left) <= slack_px &&
           Math.abs(item.layout.right - inner_right) <= slack_px;
-        const starts = lines_of(items_of(container))
-          .map((line) => spread(line, left).low)
-          .filter(
-            (item) =>
-              !placed_off_start(item, box) &&
-              !(
-                item.element instanceof Element &&
-                (item.element.matches(`table, :has(> table), ${ART}`) ||
-                  (item.painted && !is_drawing(item.element) && spans(item)))
-              ),
-          );
-        if (starts.length >= 2) {
+        // Like with like: frames line up with frames, and text with text. A
+        // painted box, a drawing and a menu row are frames; a ghost control
+        // is both, its box with the frames and its text with the text; any
+        // other unpainted item is text where it holds glyphs. So a divider
+        // or rail, which paints, is never held against the text beside it.
+        const frames = [];
+        const texts = [];
+        for (const item of items_of(container)) {
+          const element = item.element instanceof Element ? item.element : null;
+          if (element?.matches(MENU_ROWS)) frames.push({ ...item, box: item.layout });
+          else if (item.painted) frames.push(item);
+          else if (element?.matches(SIZED_CONTROLS)) {
+            frames.push({ ...item, box: item.layout });
+            if (holds_text.has(element)) texts.push(item);
+          } else if (element && !holds_text.has(element)) frames.push(item);
+          else texts.push(item);
+        }
+        for (const kind of [frames, texts]) {
+          const starts = lines_of(kind)
+            .map((line) => spread(line, left).low)
+            .filter(
+              (item) =>
+                !placed_off_start(item, box) &&
+                !(
+                  item.element instanceof Element &&
+                  (item.element.matches(`table, :has(> table), ${ART}`) ||
+                    (item.painted && !is_drawing(item.element) && spans(item)))
+                ),
+            );
+          if (starts.length < 2) continue;
           const edge = Math.min(...starts.map(left));
           const first = starts.find((item) => left(item) === edge);
+          // A list entry set in by its own margin, or its text by its own
+          // padding, is a nested entry (a contents list's subsection).
+          const own_inset = (item) =>
+            item.element instanceof Element && item.element.matches("ul > li, ol > li")
+              ? parseFloat(item.style.marginLeft) +
+                (kind === texts ? parseFloat(item.style.paddingLeft) : 0)
+              : 0;
+          // A list set in under the text before it indents its entries by
+          // design, as a list does; a heading set in from its list does not.
+          const nested_list = (item) =>
+            item.element instanceof Element && item.element.matches("ul, ol");
           for (const item of starts) {
             const indent = left(item) - edge;
-            if (indent > slack_px && indent <= max_stray_indent_px)
+            if (
+              indent > slack_px &&
+              indent <= max_stray_indent_px &&
+              !nested_list(item) &&
+              own_inset(item) - own_inset(first) < indent - slack_px
+            )
               findings.push({
                 check: "misaligned-in-column",
                 element: `${describe(first.element)} / ${describe(item.element)}`,

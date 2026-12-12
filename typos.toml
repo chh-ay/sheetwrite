@@ -6,6 +6,8 @@
 AVERAGEIFS = "AVERAGEIFS"
 PERMUT = "PERMUT"
 TTEST = "TTEST"
+# Excel's names for the trim references: `_xlfn._TRO_ALL` and its kin.
+TRO = "TRO"
 # Wildcard and text-comparison test inputs.
 Abd = "Abd"
 CAF = "CAF"
