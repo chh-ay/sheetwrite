@@ -14,6 +14,8 @@
       .sw-link-arrow,
       input:not([type="checkbox"], [type="radio"], [type="file"], [type="hidden"])
     ):not([class*="sheetwrite"], [class*="sheetwrite"] *) {
+    /* The box is the hit area, so its content is centred in it. */
+    align-content: center;
     min-height: var(--sw-target-coarse);
   }
 

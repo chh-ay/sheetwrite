@@ -564,16 +564,6 @@
   align-items: center;
 }
 
-.sw-rwb-toolgroup--runtime .sw-demo-radio-group {
-  width: auto;
-  min-height: calc(var(--sw-space-4) * 2);
-  grid-template-columns: repeat(2, minmax(max-content, 1fr));
-}
-
-.sw-rwb-toolgroup--runtime .sw-demo-radio-item {
-  padding-inline: var(--sw-space-2);
-}
-
 @media (max-width: 48rem) {
   .sw-rwb__main {
     height: auto;

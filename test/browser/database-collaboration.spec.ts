@@ -135,7 +135,7 @@ function log_entry(page: Page, text: string): Locator {
 test.describe("database proof", () => {
   test("keeps durable pending work across a real page reload", async ({ page }) => {
     await open_database(page);
-    await page.getByRole("checkbox", { name: "Autosave" }).uncheck();
+    await page.getByRole("switch", { name: "Autosave" }).uncheck();
     const commit = page.getByRole("button", { name: "Add one seat" });
     await commit.click();
     await commit.click();

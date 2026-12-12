@@ -24,10 +24,10 @@ export interface VanillaWorkbenchProps {
   readonly rows: number;
 }
 
-const WORKBENCH_SCENARIOS: readonly { id: WorkbenchScenario; label: string; kicker: string }[] = [
-  { id: "lifecycle", label: "Main / Worker", kicker: "Renderer ownership" },
-  { id: "paged", label: "Paged source", kicker: "Datasource ownership" },
-  { id: "xlsx", label: "XLSX", kicker: "Workbook ownership" },
+const WORKBENCH_SCENARIOS: readonly { id: WorkbenchScenario; label: string }[] = [
+  { id: "lifecycle", label: "Main / Worker" },
+  { id: "paged", label: "Paged source" },
+  { id: "xlsx", label: "XLSX" },
 ];
 
 const DATA_PATHS: readonly { value: WorkbenchDataMode; label: string }[] = [
@@ -318,7 +318,12 @@ export function VanillaWorkbench(props: VanillaWorkbenchProps) {
           <span>Grid ownership</span>
           <strong>Inspect the renderer, source, or workbook.</strong>
         </div>
-        <div aria-label="Vanilla Grid scenarios" class="sw-vw-tabs" role="tablist">
+        <div
+          aria-label="Vanilla Grid scenarios"
+          class="sheetwrite-scope sheetwrite-segmented"
+          data-width="full"
+          role="tablist"
+        >
           <For each={WORKBENCH_SCENARIOS}>
             {(item, index) => {
               const selected = () => scenario() === item.id;
@@ -326,9 +331,7 @@ export function VanillaWorkbench(props: VanillaWorkbenchProps) {
                 <button
                   aria-controls={`sw-vw-panel-${item.id}`}
                   aria-selected={selected()}
-                  class="sw-vw-tab"
-                  data-pending={selected() && phase() === "booting" ? "" : undefined}
-                  data-selected={selected() ? "" : undefined}
+                  class="sheetwrite-segment"
                   id={`sw-vw-tab-${item.id}`}
                   onClick={() => select_scenario(item.id)}
                   onKeyDown={(event) => on_scenario_key_down(event, index())}
@@ -339,8 +342,7 @@ export function VanillaWorkbench(props: VanillaWorkbenchProps) {
                   tabIndex={selected() ? 0 : -1}
                   type="button"
                 >
-                  <span>{item.kicker}</span>
-                  <strong>{item.label}</strong>
+                  {item.label}
                 </button>
               );
             }}
@@ -684,13 +686,14 @@ export function VanillaWorkbench(props: VanillaWorkbenchProps) {
                 <span aria-hidden="true" class="sw-vw-field__label">
                   Live option
                 </span>
-                <label class="sw-vw-toggle">
+                <label class="sheetwrite-scope sheetwrite-choice">
                   <input
                     checked={read_only()}
+                    class="sheetwrite-switch"
                     onChange={(event) => toggle_read_only(event.currentTarget.checked)}
+                    role="switch"
                     type="checkbox"
                   />
-                  <span aria-hidden="true" class="sw-vw-toggle__track" />
                   Read-only
                 </label>
               </div>

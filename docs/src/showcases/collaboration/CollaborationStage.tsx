@@ -272,9 +272,10 @@ function ClientPanel(props: Readonly<ClientPanelProps>) {
         >
           {connection()}
         </span>
-        <label class="sw-proofs-switch" data-state={props.view.online ? "on" : "paused"}>
+        <label class="sheetwrite-scope sheetwrite-choice sw-proofs-switch">
           <input
             aria-label={`${props.actor.displayName} online`}
+            class="sheetwrite-switch"
             checked={props.view.online}
             disabled={!props.view.ready}
             onChange={(event) => engine()?.toggleOnline(props.slug, event.currentTarget.checked)}
@@ -282,14 +283,10 @@ function ClientPanel(props: Readonly<ClientPanelProps>) {
               // The second click of a double-click must not undo the first.
               if (isRepeatClick(event)) event.preventDefault();
             }}
+            role="switch"
             type="checkbox"
           />
-          <span aria-hidden="true" class="sw-proofs-switch-track">
-            <span class="sw-proofs-switch-thumb" />
-          </span>
-          <span aria-hidden="true" class="sw-proofs-switch-copy">
-            <span class="sw-proofs-switch-state">{props.view.online ? "Online" : "Offline"}</span>
-          </span>
+          <span aria-hidden="true">Online</span>
         </label>
       </header>
 

@@ -1195,41 +1195,6 @@
   font-size: var(--sw-text-small);
 }
 
-.sw-vault-segments {
-  display: inline-flex;
-  margin: 0;
-  padding: 0;
-  overflow: hidden;
-  border: var(--sw-hairline) solid var(--sw-border-strong);
-  border-radius: var(--sw-radius);
-}
-
-.sw-vault-segments button {
-  min-height: 2.75rem;
-  padding: 0 var(--sw-space-3);
-  border: 0;
-  border-right: var(--sw-hairline) solid var(--sw-border);
-  background: var(--sw-surface-1);
-  color: var(--sw-fg);
-  font: var(--sw-weight-medium) var(--sw-text-small) / 1 var(--sw-font-body);
-  white-space: nowrap;
-  cursor: pointer;
-}
-
-.sw-vault-segments button:last-child {
-  border-right: 0;
-}
-
-.sw-vault-segments button[aria-pressed="true"] {
-  background: var(--sw-accent);
-  color: var(--sw-accent-ink);
-}
-
-.sw-vault-segments button:focus-visible {
-  outline: 2px solid color-mix(in srgb, var(--sw-accent) 45%, transparent);
-  outline-offset: -2px;
-}
-
 .sw-vault-browser {
   display: grid;
   grid-template-columns: minmax(0, 1fr) 23rem;

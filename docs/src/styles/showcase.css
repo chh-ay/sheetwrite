@@ -391,56 +391,6 @@
     text-transform: uppercase;
   }
 
-  .sw-demo-radio-group {
-    display: grid;
-    width: 100%;
-    min-height: 2.15rem;
-    grid-auto-columns: minmax(0, 1fr);
-    grid-auto-flow: column;
-    gap: var(--sw-space-1);
-    padding: var(--sw-space-1);
-    border: 1px solid var(--sw-border);
-    border-radius: var(--sw-radius);
-    outline: 0;
-    background: var(--sw-surface-1);
-  }
-
-  .sw-demo-radio-group:hover {
-    border-color: color-mix(in srgb, var(--demo-accent) 58%, var(--sw-border));
-  }
-
-  .sw-demo-radio-item:focus-visible {
-    outline-offset: calc(-1 * var(--sw-focus-width));
-  }
-
-  .sw-demo-radio-item {
-    display: flex;
-    min-height: 1.6rem;
-    align-items: center;
-    justify-content: center;
-    border-radius: var(--sw-radius-inner);
-    padding: 0;
-    border: 0;
-    color: var(--sw-fg-muted);
-    font: var(--sw-weight-semibold) var(--sw-text-caption) var(--font-sans);
-    background: transparent;
-    cursor: pointer;
-    transition:
-      background var(--sw-motion-fast) var(--sw-motion-standard),
-      color var(--sw-motion-fast) var(--sw-motion-standard);
-  }
-
-  .sw-demo-radio-item:hover:not([data-checked]) {
-    background: color-mix(in srgb, var(--demo-accent) 10%, transparent);
-    color: var(--sw-fg);
-  }
-
-  .sw-demo-radio-item[data-checked] {
-    background: var(--demo-accent);
-    color: var(--sw-accent-ink);
-    box-shadow: 0 0.2rem 0.75rem color-mix(in srgb, var(--demo-accent) 18%, transparent);
-  }
-
   .sw-demo-commandbar button:disabled {
     opacity: 0.42;
     cursor: default;
@@ -1328,15 +1278,12 @@
 
 /* Showcase controls sit inside clipped workbench chrome, so keyboard focus is
    inset and radius-following rather than bleeding around a neighboring edge. */
-.sw-demo-app :focus-visible:not(.sheetwrite),
-.sw-vanilla-app :focus-visible:not(.sheetwrite) {
+.sw-demo-app :focus-visible:not([class*="sheetwrite"]),
+.sw-vanilla-app :focus-visible:not([class*="sheetwrite"]) {
   outline-offset: calc(-1 * var(--sw-focus-width));
 }
 
-:is(
-  .sw-demo-heading__actions button[data-primary="true"],
-  .sw-demo-radio-item[data-checked]
-):focus-visible {
+.sw-demo-heading__actions button[data-primary="true"]:focus-visible {
   outline-offset: calc(-1 * var(--sw-focus-width));
   outline-color: var(--sw-accent-ink);
 }
@@ -1346,9 +1293,11 @@
    chrome's surface, ink, line and accent), so every control, tab and field
    derives its states from the UI system as a host's would, with no rule of
    its own. Core declares its own defaults on the grid root, so the palette
-   is also declared on that root at a more specific selector. The type is
-   the system's: regular body text, medium labels from the type tokens. */
-:is(.sw-demo-app, .sw-vanilla-app),
+   is also declared on that root at a more specific selector. A showcase
+   page declares it too, for the product's controls beside its grid. The
+   type is the system's: regular body text, medium labels from the type
+   tokens. */
+:is(.sw-demo-app, .sw-vanilla-app, .sw-showcase, .sw-showcase-page),
 .sw-showcase-stage__viewport :is(.sw-demo-app, .sw-vanilla-app) .sheetwrite {
   --demo-accent: var(--sw-accent);
   --sheetwrite-font: 400 13px / 1.4 var(--sw-font-body);
@@ -1563,10 +1512,6 @@
     white-space: nowrap;
   }
 
-  .sw-demo-controlbar__controls .sw-demo-radio-group {
-    min-height: 2rem;
-  }
-
   .sw-demo-controlbar__state {
     display: inline-flex;
     flex: none;
@@ -1676,16 +1621,8 @@
   --demo-accent: var(--sw-accent);
 }
 
-.sw-demo-select__trigger,
-.sw-demo-radio-group {
+.sw-demo-select__trigger {
   border-radius: var(--sw-radius);
-}
-
-.sw-demo-radio-item {
-  padding-inline: var(--sw-space-2);
-}
-
-:is(.sw-demo-app, .sw-vanilla-app) {
 }
 
 @media (max-width: 42rem) {
