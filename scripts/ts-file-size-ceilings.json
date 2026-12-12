@@ -18,5 +18,44 @@
     "packages/core/src/types/grid.ts": 2066,
     "packages/xlsx/src/pivot.ts": 2994
   },
-  "raises": []
+  "raises": [
+    {
+      "file": "packages/core/src/canvas-paint.ts",
+      "lines": 2657,
+      "reason": "module header (#1363)"
+    },
+    {
+      "file": "packages/core/src/clipboard-controller.ts",
+      "lines": 2432,
+      "reason": "module header (#1363)"
+    },
+    {
+      "file": "packages/core/src/document-controller.ts",
+      "lines": 1982,
+      "reason": "module header (#1363)"
+    },
+    {
+      "file": "packages/core/src/document-protocol.ts",
+      "lines": 4152,
+      "reason": "module header (#1363)"
+    },
+    { "file": "packages/core/src/grid.ts", "lines": 6917, "reason": "module header (#1363)" },
+    {
+      "file": "packages/core/src/interaction-sessions.ts",
+      "lines": 2891,
+      "reason": "module header (#1363)"
+    },
+    {
+      "file": "packages/core/src/overlay-painter.ts",
+      "lines": 2220,
+      "reason": "module header (#1363)"
+    },
+    { "file": "packages/core/src/store.ts", "lines": 1603, "reason": "module header (#1363)" },
+    { "file": "packages/core/src/sync.ts", "lines": 2284, "reason": "module header (#1363)" },
+    {
+      "file": "packages/core/src/store/data-engine.ts",
+      "lines": 6500,
+      "reason": "module header (#1363)"
+    }
+  ]
 }

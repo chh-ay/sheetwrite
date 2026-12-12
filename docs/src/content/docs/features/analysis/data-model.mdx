@@ -291,7 +291,7 @@ Import reads the active relationships of an Excel data model between worksheet t
 
 ## Data model on Mac
 
-Excel's Power Pivot and data model run only in Excel for Windows. Sheetwrite's data model runs wherever Sheetwrite does: in any browser on a Mac, an iPad or Linux, and in Node or Bun. Relationships, measures, `CALCULATE` and pivots over related tables work there as this page describes, and only the full engine computes model pivots and measures.
+Excel's Power Pivot and data model run only in Excel for Windows. Sheetwrite's data model runs wherever Sheetwrite does: in any browser on a Mac, an iPad or Linux, and in Node or Bun. Relationships, measures, `CALCULATE` and pivots over related tables work there as this page describes. Model pivots compute once the engine's `pivot` family has loaded, and measures once `dax` has; see [Engine families](/docs/start/engine-families/).
 
 What each Excel sees in a file that Sheetwrite exported with a data model:
 

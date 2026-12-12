@@ -1,24 +1,24 @@
 {
-  "reason": "Develop's sizes from CI's Delivery Size at 887d0e3f3 (first load 421,527 B, primary 409,519 B), each plus a fixed headroom of 2,048 B that pull requests share. Reset after the merge batch with #1712, #1720, #1721, #1725, #1726 and #1733, together with that batch's lint baseline and shape ceiling update. A pull request doesn't edit this file; after each merge batch that used headroom, one pull request resets every budget to develop's measured size plus the headroom and rewrites this reason. The dax budget is the new family's first budget, CI's measured size (43,209 B at 62d251649, the branch merged with develop) plus the headroom: the DAX evaluator, loaded only when a workbook has measures; #1446. Time intelligence and date tables, #1755; lead-approved: the dax budget is CI's measured size with them (49,937 B) plus the headroom. The forecast budget is that family's first budget, CI's measured size (20,226 B at 227e6430b, the branch merged with develop) plus the headroom: FORECAST.ETS and its interval, seasonality and statistics, with Excel's seasonality detection, loaded only when a formula calls them; #384. Calculated columns, #1763; lead-approved: the dax budget is CI's measured size with them (53,005 B at a2e81deeb) plus the headroom: the column pass, column binding and the export's value query.",
+  "reason": "Develop's sizes from CI's Delivery Size at 8241d8850 (first load 423,305 B, primary 410,880 B), each plus a fixed headroom of 2,048 B that pull requests share. Reset after the merge batch with the engine's stored model tables (#1819), the paged storage's typed slab ids (#1829) and the nesting refactors of #1636 (#1795, #1799, #1817, #1827, #1832). A pull request doesn't edit this file; after each merge batch that used headroom, one pull request resets every budget to develop's measured size plus the headroom and rewrites this reason.",
   "engine": {
-    "firstLoadBrotliBytes": 423575,
+    "firstLoadBrotliBytes": 425353,
     "modules": {
-      "primary": 411567,
-      "stats": 26842,
-      "finance": 15880,
-      "engineering": 15112,
-      "math": 16176,
-      "array": 22283,
-      "lambda": 10040,
-      "text": 34798,
-      "dates": 4872,
-      "database": 4881,
-      "pivot": 111774,
-      "xlsx": 13388,
-      "memory": 27434,
-      "functions": 4289,
-      "dax": 55053,
-      "forecast": 22274
+      "primary": 412928,
+      "stats": 27212,
+      "finance": 15855,
+      "engineering": 15128,
+      "math": 16134,
+      "array": 22692,
+      "lambda": 9905,
+      "text": 34719,
+      "dates": 4876,
+      "database": 4878,
+      "pivot": 108337,
+      "xlsx": 13313,
+      "memory": 28013,
+      "functions": 4298,
+      "dax": 55889,
+      "forecast": 22291
     }
   }
 }

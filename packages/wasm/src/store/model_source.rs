@@ -8,7 +8,8 @@
 use std::rc::Rc;
 
 use super::model_items::{model_items, ItemField, ItemSource, MappedRelationship, ModelItems};
-use super::pivots::{PivotOutput, SourceRect};
+use super::pivots::source::SourceRect;
+use super::pivots::PivotOutput;
 use super::relationships::{
     ColumnRef, KeyColumn, Relationship, RelationshipError, RelationshipRows,
 };

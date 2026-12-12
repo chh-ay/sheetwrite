@@ -112,16 +112,14 @@ impl VacatedSpill {
         );
         let mut cleared = Vec::new();
         let mut push_owned = |row: u32, first_col: u32| {
-            for column in first_col..=range.col_end {
-                let cell = (row, column);
-                if self
-                    .values
-                    .get(Self::offset(range, cell))
-                    .is_some_and(|&value| value != NOT_OWNED)
-                {
-                    cleared.push(cell);
-                }
-            }
+            let owned = (first_col..=range.col_end)
+                .map(|column| (row, column))
+                .filter(|&cell| {
+                    self.values
+                        .get(Self::offset(range, cell))
+                        .is_some_and(|&value| value != NOT_OWNED)
+                });
+            cleared.extend(owned);
         };
         // Both ranges start at the anchor, so the installed one covers the
         // leading rows and columns of the vacated one.
@@ -130,12 +128,13 @@ impl VacatedSpill {
             None => (range.anchor.0, range.anchor.1),
         };
         for row in range.anchor.0..=range.row_end {
-            if installed.is_some() && row <= kept_rows_end {
-                if kept_cols_end < range.col_end {
-                    push_owned(row, kept_cols_end + 1);
-                }
-            } else {
+            let in_kept_rows = installed.is_some() && row <= kept_rows_end;
+            if !in_kept_rows {
                 push_owned(row, range.anchor.1);
+            } else if kept_cols_end < range.col_end {
+                push_owned(row, kept_cols_end + 1);
+            } else {
+                // The installed range covers the whole row.
             }
         }
         cleared
@@ -274,29 +273,28 @@ impl OwnerRuns {
 
     /// Room for one more run in each column from `col_start` to `col_end`.
     fn reserve_runs(&mut self, col_start: u32, col_end: u32) -> bool {
-        for column in col_start..=col_end {
-            match self
+        (col_start..=col_end).all(|column| self.reserve_column_run(column))
+    }
+
+    /// Room for one more run in column `column`, adding the column if needed.
+    fn reserve_column_run(&mut self, column: u32) -> bool {
+        match self
+            .columns
+            .binary_search_by_key(&column, |spill_column| spill_column.column)
+        {
+            Ok(at) => self
                 .columns
-                .binary_search_by_key(&column, |spill_column| spill_column.column)
-            {
-                Ok(at) => {
-                    let Some(spill_column) = self.columns.get_mut(at) else {
-                        return false;
-                    };
-                    if spill_column.runs.try_reserve(1).is_err() {
-                        return false;
-                    }
+                .get_mut(at)
+                .is_some_and(|spill_column| spill_column.runs.try_reserve(1).is_ok()),
+            Err(at) => {
+                let mut runs = Vec::new();
+                if runs.try_reserve(1).is_err() || self.columns.try_reserve(1).is_err() {
+                    return false;
                 }
-                Err(at) => {
-                    let mut runs = Vec::new();
-                    if runs.try_reserve(1).is_err() || self.columns.try_reserve(1).is_err() {
-                        return false;
-                    }
-                    self.columns.insert(at, ColumnRuns { column, runs });
-                }
+                self.columns.insert(at, ColumnRuns { column, runs });
+                true
             }
         }
-        true
     }
 
     /// Gives `anchor` the rows from its own row to `row_end` in column `column`.
@@ -519,10 +517,9 @@ impl SpillState {
 
         for &cell in cells {
             for (range_index, range) in self.ranges.values().enumerate() {
-                if !hit[range_index] && range.contains(cell) {
-                    hit[range_index] = true;
-                    unhit_ranges -= 1;
-                }
+                let newly_hit = !hit[range_index] && range.contains(cell);
+                hit[range_index] |= newly_hit;
+                unhit_ranges -= usize::from(newly_hit);
             }
 
             if unhit_ranges == 0 {
@@ -607,21 +604,14 @@ impl SpillState {
             return true;
         }
 
-        for column in c0..=c1 {
-            for row in r0..=r1 {
-                if let Some((owner_row, owner_col)) = self.owner((row as u32, column as u32)) {
-                    if (owner_row as usize) < r0
-                        || (owner_row as usize) > r1
-                        || (owner_col as usize) < c0
-                        || (owner_col as usize) > c1
-                    {
-                        return false;
-                    }
-                }
-            }
-        }
-
-        true
+        // Column by column, as before: the first owner outside answers.
+        let cells = (c0..=c1).flat_map(|column| (r0..=r1).map(move |row| (row, column)));
+        cells
+            .filter_map(|(row, column)| self.owner((row as u32, column as u32)))
+            .all(|(owner_row, owner_col)| {
+                (r0..=r1).contains(&(owner_row as usize))
+                    && (c0..=c1).contains(&(owner_col as usize))
+            })
     }
 
     /// Replaces the host blockers, reporting whether they changed.
@@ -694,22 +684,25 @@ impl SpillState {
             // also the row-major order its cells were written in.
             Some(owners) if range.anchor.1 == range.col_end => {
                 let column = range.anchor.1;
-                for run in owners.runs_meeting(column, range.anchor.0, range.row_end) {
-                    if run.anchor != anchor {
-                        continue;
-                    }
-                    for row in run.row_start.max(range.anchor.0)..=run.row_end.min(range.row_end) {
-                        remove((row, column));
-                    }
+                let rows = owners
+                    .runs_meeting(column, range.anchor.0, range.row_end)
+                    .iter()
+                    .filter(|run| run.anchor == anchor)
+                    .flat_map(|run| {
+                        run.row_start.max(range.anchor.0)..=run.row_end.min(range.row_end)
+                    });
+                for row in rows {
+                    remove((row, column));
                 }
             }
             _ => {
-                for row in range.anchor.0..=range.row_end {
-                    for column in range.anchor.1..=range.col_end {
-                        if self.owner((row, column)) == Some(anchor) {
-                            remove((row, column));
-                        }
-                    }
+                let owned = (range.anchor.0..=range.row_end)
+                    .flat_map(|row| {
+                        (range.anchor.1..=range.col_end).map(move |column| (row, column))
+                    })
+                    .filter(|&cell| self.owner(cell) == Some(anchor));
+                for cell in owned {
+                    remove(cell);
                 }
             }
         }
@@ -813,25 +806,20 @@ impl SpillState {
             .owners
             .as_deref()
             .is_some_and(|owners| owners.owns_any_of(range));
-        for row in range.anchor.0..=range.row_end {
-            for column in range.anchor.1..=range.col_end {
-                let cell = (row, column);
+        let targets = (range.anchor.0..=range.row_end)
+            .flat_map(|row| (range.anchor.1..=range.col_end).map(move |column| (row, column)))
+            .filter(|&cell| cell != range.anchor);
+        for (row, column) in targets {
+            if !cells.is_loaded(row as usize, column as usize) {
+                return Err(FormulaError::Loading);
+            }
 
-                if cell == range.anchor {
-                    continue;
-                }
-
-                if !cells.is_loaded(row as usize, column as usize) {
-                    return Err(FormulaError::Loading);
-                }
-
-                let index = cells.index(row as usize, column as usize);
-                if (owned && self.owner(cell).is_some())
-                    || formulas.contains(cell)
-                    || cells.source_kind_at(index) != KIND_EMPTY
-                {
-                    return Err(FormulaError::Spill);
-                }
+            let index = cells.index(row as usize, column as usize);
+            if (owned && self.owner((row, column)).is_some())
+                || formulas.contains((row, column))
+                || cells.source_kind_at(index) != KIND_EMPTY
+            {
+                return Err(FormulaError::Spill);
             }
         }
         Ok(())
@@ -884,12 +872,10 @@ impl SpillState {
             owners.own(column, anchor, range.row_end);
         }
         for row_offset in 0..rows {
-            for col_offset in 0..columns {
+            // The anchor, first in the range, holds the formula's own result.
+            let first_col = usize::from(row_offset == 0);
+            for col_offset in first_col..columns {
                 let cell = (anchor.0 + row_offset as u32, anchor.1 + col_offset as u32);
-                if cell == anchor {
-                    continue;
-                }
-
                 let (kind, payload) = value_at(row_offset * columns + col_offset);
                 let index = cells.index(cell.0 as usize, cell.1 as usize);
                 cells.set_derived(index, kind, payload);
@@ -924,12 +910,10 @@ impl SpillState {
         }
         for row_offset in 0..rows {
             let previous = vacated.row(anchor, row_offset);
-            for col_offset in 0..columns {
+            // The anchor, first in the range, holds the formula's own result.
+            let first_col = usize::from(row_offset == 0);
+            for col_offset in first_col..columns {
                 let cell = (anchor.0 + row_offset as u32, anchor.1 + col_offset as u32);
-                if cell == anchor {
-                    continue;
-                }
-
                 let value = value_at(row_offset * columns + col_offset);
                 let index = cells.index(cell.0 as usize, cell.1 as usize);
                 cells.set_derived(index, value.0, value.1);
@@ -940,9 +924,8 @@ impl SpillState {
                     Some(value),
                     "a calculated slot reads back the value written to it"
                 );
-                if previous.get(col_offset) != Some(&value) {
-                    changed.push(cell);
-                }
+                let unchanged = previous.get(col_offset) == Some(&value);
+                changed.extend((!unchanged).then_some(cell));
             }
         }
 
@@ -1106,15 +1089,16 @@ mod tests {
 
     /// Each of the stacked spills owns exactly its first `height` rows.
     fn assert_stacked_heights(store: &CellStore, sheet: usize, height: u32) {
-        for anchor_row in [0u32, 5, 10, 15] {
-            for row in anchor_row..anchor_row + 4 {
-                let expected = if row < anchor_row + height {
-                    (anchor_row, 0)
-                } else {
-                    NONE
-                };
-                assert_eq!(anchor(store, sheet, row as usize, 0), expected);
-            }
+        let rows = [0u32, 5, 10, 15]
+            .into_iter()
+            .flat_map(|anchor_row| (anchor_row..anchor_row + 4).map(move |row| (anchor_row, row)));
+        for (anchor_row, row) in rows {
+            let expected = if row < anchor_row + height {
+                (anchor_row, 0)
+            } else {
+                NONE
+            };
+            assert_eq!(anchor(store, sheet, row as usize, 0), expected);
         }
     }
 
@@ -1257,16 +1241,16 @@ mod tests {
             store.recompute(sheet);
 
             let (fresh, fresh_sheet) = oracle_sheet(&values, &kept);
-            for shown_row in 0..ORACLE_ROWS + 2 {
-                for column in 2..8 {
-                    let incremental = store.get_cell(sheet, shown_row, column);
-                    let expected = fresh.get_cell(fresh_sheet, shown_row, column);
-                    assert_eq!(
-                        (incremental.kind(), incremental.num(), incremental.string()),
-                        (expected.kind(), expected.num(), expected.string()),
-                        "step {step}, cell {shown_row},{column}"
-                    );
-                }
+            let shown =
+                (0..ORACLE_ROWS + 2).flat_map(|row| (2..8).map(move |column| (row, column)));
+            for (shown_row, column) in shown {
+                let incremental = store.get_cell(sheet, shown_row, column);
+                let expected = fresh.get_cell(fresh_sheet, shown_row, column);
+                assert_eq!(
+                    (incremental.kind(), incremental.num(), incremental.string()),
+                    (expected.kind(), expected.num(), expected.string()),
+                    "step {step}, cell {shown_row},{column}"
+                );
             }
         }
     }

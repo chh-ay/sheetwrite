@@ -1,3 +1,10 @@
+// Painting one window of cells onto a canvas: `paintFrame` and the cell
+// layout it shares with hit-testing (text lines, alignment, padding, filter and
+// pivot buttons, merges, frozen-pane clips, scroll blits). Stateless apart from
+// the installed Excel text layout. Callers: `CanvasRenderer` on the main thread
+// and the paint worker (worker.ts), which run the same code; the overlay,
+// editor, ARIA mirror and read-window controller use its layout helpers.
+
 import { paintGradientFill, paintPatternFill } from "./cell-fill-paint.js";
 import { EMPTY_STYLE } from "./cell-style-fields.js";
 import { automaticTextColor } from "./color-contrast.js";
