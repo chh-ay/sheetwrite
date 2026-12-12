@@ -231,8 +231,61 @@ pub(crate) enum Func {
     /// Only `@` makes it; XLSX files write it as `_xlfn.SINGLE`, and the name
     /// is not in the function table.
     Single,
+    /// `A1:A2:A3` or `A1:INDEX(B1:B9,3)`: the range operator between
+    /// references that are not the two ends of one written range, giving the
+    /// smallest range that covers them all. Its operands are listed flat,
+    /// since the bounding range does not depend on their grouping. Only `:`
+    /// makes it; XLSX files write it as it is typed, and the name is not in
+    /// the function table.
+    RangeOp,
+    /// `A1:.B9`, `A1.:B9` or `A1.:.B9`: a written range without its blank
+    /// edges. Only those operators make it; XLSX files write it as
+    /// `_xlfn._TRO_TRAILING`, `_xlfn._TRO_LEADING` or `_xlfn._TRO_ALL`, and
+    /// the name is not in the function table.
+    TrimRef(TrimEdges),
     #[cfg(feature = "analysis")]
     Analysis(u16),
+}
+
+/// Which blank edges a trim reference leaves out of its range: the rows and
+/// columns before the first value, after the last one, or both.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum TrimEdges {
+    /// `A1.:B9`, stored as `_xlfn._TRO_LEADING(A1:B9)`.
+    Leading,
+    /// `A1:.B9`, stored as `_xlfn._TRO_TRAILING(A1:B9)`.
+    Trailing,
+    /// `A1.:.B9`, stored as `_xlfn._TRO_ALL(A1:B9)`.
+    Both,
+}
+
+impl TrimEdges {
+    pub(crate) const fn leading(self) -> bool {
+        matches!(self, Self::Leading | Self::Both)
+    }
+
+    pub(crate) const fn trailing(self) -> bool {
+        matches!(self, Self::Trailing | Self::Both)
+    }
+
+    /// The operator as a formula writes it between the range's two ends.
+    pub(crate) const fn operator(self) -> &'static str {
+        match self {
+            Self::Leading => ".:",
+            Self::Trailing => ":.",
+            Self::Both => ".:.",
+        }
+    }
+
+    /// The name of the function XLSX files store the reference as, without
+    /// its `_xlfn.` prefix.
+    pub(crate) const fn excel_name(self) -> &'static str {
+        match self {
+            Self::Leading => "_TRO_LEADING",
+            Self::Trailing => "_TRO_TRAILING",
+            Self::Both => "_TRO_ALL",
+        }
+    }
 }
 
 const fn ascii_upper(byte: u8) -> u8 {
@@ -313,6 +366,8 @@ macro_rules! define_function_registry {
                 Func::Union => "UNION",
                 Func::Intersect => "INTERSECT",
                 Func::Single => "SINGLE",
+                Func::RangeOp => "RANGE",
+                Func::TrimRef(edges) => edges.excel_name(),
                 #[cfg(feature = "analysis")]
                 Func::Analysis(id) => crate::eval::analysis::name(id),
             }
@@ -330,7 +385,12 @@ macro_rules! define_function_registry {
         pub(super) fn func_profile(func: Func) -> u8 {
             match func {
                 $(Func::$variant => const { super::signatures::profile_of($canonical) },)+
-                Func::AnchorArray | Func::Union | Func::Intersect | Func::Single => 0,
+                Func::AnchorArray
+                | Func::Union
+                | Func::Intersect
+                | Func::Single
+                | Func::RangeOp
+                | Func::TrimRef(_) => 0,
                 #[cfg(feature = "analysis")]
                 Func::Analysis(id) => crate::eval::analysis::profile(id),
             }

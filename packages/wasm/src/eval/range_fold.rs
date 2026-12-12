@@ -82,17 +82,7 @@ impl CellStore {
                 SumArg::Range(range) => self.fold_range(range, &mut fold, pass, depth).map(|_| ()),
                 SumArg::Scalar { reference } => {
                     let value = self.eval_ast(argument, sheet, pass, depth);
-                    if let Value::Error(error) = value {
-                        return Some(Value::Error(error));
-                    }
-                    match aggregate_number(&value, reference) {
-                        Ok(Some(number)) => fold.push_number(number),
-                        Ok(None) => {}
-                        Err(error) => {
-                            deferred.get_or_insert(error);
-                        }
-                    }
-                    Ok(())
+                    push_sum_scalar(&value, reference, &mut fold, &mut deferred)
                 }
             };
             if let Err(error) = result {
@@ -215,39 +205,68 @@ impl CellStore {
             }
         }
 
+        // Whether the cell was a literal or empty source.
+        let mut fold_cell = |row: usize, column: usize| -> Result<bool, FormulaError> {
+            let index = data.cells.index(row, column);
+            match kinds[index] {
+                KIND_EMPTY => {}
+                KIND_NUMBER => {
+                    let number = payload_num(payloads[index]);
+                    let finite = Some(number).filter(|value| value.is_finite());
+                    fold.push_number(finite.ok_or(FormulaError::Num)?);
+                }
+                kind @ (KIND_STRING | KIND_BOOL | KIND_ERROR) => {
+                    push_cell(
+                        fold,
+                        &literal_cell_value(&self.strings, kind, payloads[index]),
+                    )?;
+                }
+                _ => {
+                    push_cell(fold, &reader.dense_value_at(row, column, pass))?;
+                    return Ok(false);
+                }
+            }
+            Ok(true)
+        };
         let mut literal_only = true;
         for row in row_start..row_start + rows {
             for column in col_start..col_start + columns {
-                let index = data.cells.index(row, column);
-                match kinds[index] {
-                    KIND_EMPTY => {}
-                    KIND_NUMBER => {
-                        let number = payload_num(payloads[index]);
-                        if !number.is_finite() {
-                            return Err(FormulaError::Num);
-                        }
-                        fold.push_number(number);
-                    }
-                    kind @ (KIND_STRING | KIND_BOOL | KIND_ERROR) => {
-                        let value = literal_cell_value(&self.strings, kind, payloads[index]);
-                        if let (Value::Error(error), false) = (&value, fold.counts_errors()) {
-                            return Err(*error);
-                        }
-                        fold.push(&value)?;
-                    }
-                    _ => {
-                        literal_only = false;
-                        let value = reader.dense_value_at(row, column, pass);
-                        if let (Value::Error(error), false) = (&value, fold.counts_errors()) {
-                            return Err(*error);
-                        }
-                        fold.push(&value)?;
-                    }
-                }
+                literal_only &= fold_cell(row, column)?;
             }
         }
         Ok(literal_only)
     }
+}
+
+/// Pushes `value` into `fold`. An error stops the fold unless it counts
+/// errors.
+#[inline]
+fn push_cell(fold: &mut ReductionFold, value: &Value) -> Result<(), FormulaError> {
+    if let (Value::Error(error), false) = (value, fold.counts_errors()) {
+        return Err(*error);
+    }
+    fold.push(value)
+}
+
+/// Pushes one scalar argument of a mixed `SUM` into `fold`. An error value
+/// stops the sum; an error from a number conversion waits in `deferred`.
+fn push_sum_scalar(
+    value: &Value,
+    reference: bool,
+    fold: &mut ReductionFold,
+    deferred: &mut Option<FormulaError>,
+) -> Result<(), FormulaError> {
+    if let Value::Error(error) = value {
+        return Err(*error);
+    }
+    match aggregate_number(value, reference) {
+        Ok(Some(number)) => fold.push_number(number),
+        Ok(None) => {}
+        Err(error) => {
+            deferred.get_or_insert(error);
+        }
+    }
+    Ok(())
 }
 
 /// Folds one paged column of numbers and empty cells from its clean pages, as

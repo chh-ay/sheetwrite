@@ -192,26 +192,23 @@ impl Asset {
     fn switching_total(&self, cost: f64, life_left: f64, periods: f64) -> f64 {
         let whole_periods = periods.ceil();
         let mut left_to_depreciate = cost - self.salvage;
-        let mut straight_line = 0.0;
-        let mut is_straight_line = false;
+        // The straight-line amount from the period it passes the declining
+        // balance on: it holds for every later period.
+        let mut switched: Option<f64> = None;
         let mut total = 0.0;
 
         for step in 0..whole_steps(1.0, whole_periods) {
             let period = 1.0 + step as f64;
-            let mut term = if is_straight_line {
+            let mut term = if let Some(straight_line) = switched {
                 straight_line
             } else {
                 let declining = self.declining_balance(cost, period);
-
-                straight_line = left_to_depreciate / (life_left - (period - 1.0));
-
-                if straight_line > declining {
-                    is_straight_line = true;
-                    straight_line
-                } else {
-                    left_to_depreciate -= declining;
-                    declining
-                }
+                let straight_line = left_to_depreciate / (life_left - (period - 1.0));
+                switched = (straight_line > declining).then_some(straight_line);
+                // Once switched, what is left is not read again.
+                let term = switched.unwrap_or(declining);
+                left_to_depreciate -= term;
+                term
             };
 
             if period == whole_periods {

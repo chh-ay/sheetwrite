@@ -16,8 +16,10 @@ use wasm_bindgen::prelude::wasm_bindgen;
 const TOO_MANY_SOURCES: &str = "XLSX formula batch has too many sources";
 
 mod prefixes;
+mod trim_refs;
 
 use prefixes::{future_prefix, is_eta_lambda, strip_prefix};
+use trim_refs::{trim_ref_from_xlsx, trim_ref_to_xlsx, Respelled};
 
 fn identifier<'a>(token: &'a Spanned<'_>) -> Option<&'a str> {
     match &token.tok {
@@ -186,8 +188,19 @@ impl<'t, 's> TokenView<'t, 's> {
 
     /// The index after the primary at `start`: a group, an array constant, a
     /// call, text, or a run of reference tokens such as `'Q1'!A1:B2` or
-    /// `A1#`. `None` when no primary starts there.
+    /// `A1#`, and the ones that the range operator joins to it, as in
+    /// `A1:INDEX(B1:B9,3)`. `None` when no primary starts there.
     fn primary_end(&self, start: usize) -> Option<usize> {
+        let mut end = self.part_end(start)?;
+        while matches!(self.tok(end), Some(Tok::Colon | Tok::TrimColon(_))) {
+            end = self.part_end(end + 1)?;
+        }
+        Some(end)
+    }
+
+    /// The index after one operand of the range operator at `start`; see
+    /// [`Self::primary_end`].
+    fn part_end(&self, start: usize) -> Option<usize> {
         let tok = self.tok(start)?;
         if matches!(tok, Tok::LParen | Tok::LBrace) {
             return Some(self.close(start)? + 1);
@@ -212,20 +225,13 @@ impl<'t, 's> TokenView<'t, 's> {
     }
 
     /// Whether the token at `index` continues the reference before it, as
-    /// `!`, `:`, `#` and the names, numbers and brackets between them do.
+    /// `!`, `#` and the names, numbers and brackets between them do.
     fn continues_reference(&self, index: usize) -> bool {
         match self.tok(index) {
             Some(Tok::Ident(..)) => !matches!(self.tok(index + 1), Some(Tok::LParen)),
             token => matches!(
                 token,
-                Some(
-                    Tok::Bang
-                        | Tok::Colon
-                        | Tok::Hash
-                        | Tok::Num(_)
-                        | Tok::Error(_)
-                        | Tok::Structured(_)
-                )
+                Some(Tok::Bang | Tok::Hash | Tok::Num(_) | Tok::Error(_) | Tok::Structured(_))
             ),
         }
     }
@@ -602,14 +608,17 @@ impl LegacyWalk<'_, '_> {
 
     fn primary(&mut self, start: usize, end: usize, position: Position) -> Option<()> {
         let tok = self.view.tok(start)?;
-        if matches!(tok, Tok::LParen) {
+        // A group or a call that the range operator joins to another
+        // reference, as in `(A1):A3`, is read as the whole range below.
+        let whole = |open: usize| self.view.close(open) == Some(end - 1);
+        if matches!(tok, Tok::LParen) && whole(start) {
             // `(A1:B2,D1)`, a union, is one reference of several areas.
             return match self.view.arguments(start + 1, end - 1)?.as_slice() {
                 &[(first, last)] => self.expression(first, last, position),
                 _ => Some(()),
             };
         }
-        if let Some(name) = self.view.called_name(start) {
+        if let Some(name) = self.view.called_name(start).filter(|_| whole(start + 1)) {
             return self.call(&name, start, end, position);
         }
         if position == Position::Value && self.intersects(start, end) {
@@ -765,6 +774,11 @@ fn changed_names_from_xlsx(source: &str) -> Option<String> {
                 previous = anchor.call_end;
                 continue;
             }
+        }
+        if let Some(Respelled { start, end, text }) = trim_ref_from_xlsx(source, &tokens, index) {
+            changed_output(&mut result, source, previous, start).push_str(&text);
+            previous = end;
+            continue;
         }
         let bare = strip_prefix(name);
         if bare.len() == name.len() {
@@ -967,6 +981,11 @@ fn changed_names_in(source: &str, tokens: &[Spanned<'_>]) -> Option<String> {
     let mut previous = 0;
     for (index, token) in tokens.iter().enumerate() {
         if token.start < previous {
+            continue;
+        }
+        if let Some(Respelled { start, end, text }) = trim_ref_to_xlsx(source, tokens, index + 1) {
+            changed_output(&mut result, source, previous, start).push_str(&text);
+            previous = end;
             continue;
         }
         if matches!(
@@ -1437,6 +1456,62 @@ mod tests {
         let xlsx = "=ROWS(_xlfn.TRIMRANGE({1;2}))";
         assert_eq!(formula_to_xlsx("=ROWS(TRIMRANGE({1;2}))"), xlsx);
         assert_eq!(formula_from_xlsx(xlsx), "=ROWS(TRIMRANGE({1;2}))");
+    }
+
+    /// Excel 16.0.20625 stores a trim reference as a `_xlfn._TRO_*` call
+    /// around its range, and the range operator as it is typed. A result
+    /// that covers cells is a dynamic array, as Excel marks it.
+    #[test]
+    fn trim_references_are_calls_and_range_chains_stay_as_typed() {
+        let cases = [
+            ("=C1:.C8", "=_xlfn._TRO_TRAILING(C1:C8)"),
+            ("=C1.:C8", "=_xlfn._TRO_LEADING(C1:C8)"),
+            ("=ROWS(C.:.C)", "=ROWS(_xlfn._TRO_ALL(C:C))"),
+            ("=ROWS(1:.8)", "=ROWS(_xlfn._TRO_TRAILING(1:8))"),
+            (
+                "=ROWS('Q1 Data'!$C$1.:.C8)",
+                "=ROWS(_xlfn._TRO_ALL('Q1 Data'!$C$1:C8))",
+            ),
+            (
+                "=ROWS([1]Sheet1!C1:.C8)",
+                "=ROWS(_xlfn._TRO_TRAILING([1]Sheet1!C1:C8))",
+            ),
+            ("=ROWS(C1:.C4:C8)", "=ROWS(_xlfn._TRO_TRAILING(C1:C4):C8)"),
+            (
+                "=COUNTIF(C1:.C8,\">1\")",
+                "=COUNTIF(_xlfn._TRO_TRAILING(C1:C8),\">1\")",
+            ),
+            ("=SUM(A1:A2:A3)", "=SUM(A1:A2:A3)"),
+            (
+                "=SUM(A1:XLOOKUP(3,A1:A5,A1:A5))",
+                "=SUM(A1:_xlfn.XLOOKUP(3,A1:A5,A1:A5))",
+            ),
+        ];
+        for (plain, xlsx) in cases {
+            assert_eq!(formula_to_xlsx(plain), xlsx, "{plain}");
+            assert_eq!(formula_from_xlsx(xlsx), plain, "{xlsx}");
+        }
+        assert_eq!(
+            formula_to_xlsx("=ROWS(C1 .:. C8)"),
+            "=ROWS(_xlfn._TRO_ALL(C1:C8))"
+        );
+        without_workbook(|shapes| {
+            for formula in ["=A1:A2:A3", "=C1:.C8", "=A1:INDEX(A1:A5,3)", "=ROW(C1.:C8)"] {
+                assert!(is_dynamic_array(formula, shapes), "{formula}");
+            }
+            for formula in ["=SUM(A1:A2:A3)", "=ROWS(C1:.C8)", "=SUM(A1:INDEX(A1:A5,3))"] {
+                assert!(!is_dynamic_array(formula, shapes), "{formula}");
+            }
+            for (xlsx, shown) in [
+                ("=ROWS(_xlfn._TRO_TRAILING(C1:C8))", "=ROWS(C1:.C8)"),
+                ("=SUM(A1:A2:A3)", "=SUM(A1:A2:A3)"),
+                ("=_xlfn.SINGLE((A1:A2:A3))", "=@(A1:A2:A3)"),
+            ] {
+                let read = changed_formula_from_legacy_xlsx(xlsx, shapes)
+                    .unwrap_or_else(|| xlsx.to_owned());
+                assert_eq!(read, shown, "{xlsx}");
+            }
+        });
     }
 
     #[test]

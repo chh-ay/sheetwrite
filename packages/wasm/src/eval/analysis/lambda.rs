@@ -1215,13 +1215,13 @@ impl Context<'_, '_> {
             {
                 self.bind(argument)?
             } else if ast_produces_array(argument, self.shapes()) {
-                let Some(Extent { rows, columns }) = self.written_shape(argument, 0) else {
-                    return Ok(None);
-                };
-                Slot::Shaped {
-                    rows,
-                    columns,
-                    is_array: true,
+                match self.written_shape(argument, 0) {
+                    Some(Extent { rows, columns }) => Slot::Shaped {
+                        rows,
+                        columns,
+                        is_array: true,
+                    },
+                    None => return Ok(None),
                 }
             } else {
                 Slot::Shaped {
@@ -1440,16 +1440,15 @@ mod tests {
         ];
         for (formula, rows, columns, expected) in examples {
             let (store, sheet) = calculate(formula);
-            for row in 0..rows {
-                for column in 0..columns {
-                    let cell = store.get_cell(sheet, 4 + row, 4 + column);
-                    assert_eq!(cell.string(), None, "{formula}: {:?}", cell.string());
-                    assert_eq!(
-                        cell.num(),
-                        expected[row * columns + column],
-                        "{formula} at {row},{column}"
-                    );
-                }
+            let positions = (0..rows).flat_map(|row| (0..columns).map(move |column| (row, column)));
+            for (row, column) in positions {
+                let cell = store.get_cell(sheet, 4 + row, 4 + column);
+                assert_eq!(cell.string(), None, "{formula}: {:?}", cell.string());
+                assert_eq!(
+                    cell.num(),
+                    expected[row * columns + column],
+                    "{formula} at {row},{column}"
+                );
             }
         }
     }

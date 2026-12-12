@@ -301,15 +301,7 @@ impl SubtotalReader<'_> {
             {
                 let matrix = result?;
                 matrix.validate_copies(2)?;
-                for value in &matrix.values {
-                    if let Value::Error(error) = value {
-                        return Err(*error);
-                    }
-                    self.count(1)?;
-                    if self.folding {
-                        self.fold.push(value, true);
-                    }
-                }
+                self.fold_array(&matrix.values)?;
                 return Ok(matrix.values.first().map_or(Value::Blank, Clone::clone));
             }
         }
@@ -323,6 +315,21 @@ impl SubtotalReader<'_> {
             self.fold.push(&value, false);
         }
         Ok(value)
+    }
+
+    /// Counts and folds the values of an array argument, in order; the
+    /// first error among them is the result.
+    fn fold_array(&mut self, values: &[Value]) -> Result<(), FormulaError> {
+        for value in values {
+            if let Value::Error(error) = value {
+                return Err(*error);
+            }
+            self.count(1)?;
+            if self.folding {
+                self.fold.push(value, true);
+            }
+        }
+        Ok(())
     }
 
     /// `cells` more cells, against the accumulator's limit.

@@ -283,18 +283,26 @@ fn span_in(body: &str, text: &str) -> Option<TokenSpan> {
 /// the reference after it, a name before `(` is a call, `TRUE` and `FALSE`
 /// are values, a name or a number before `:` starts a range whose end is
 /// the token after it, and any other name is a cell. `false` for a name that
-/// is none of these, which such a formula does not hold, and for a 3-D
-/// reference or a range whose end names a sheet again.
+/// is none of these, which such a formula does not hold, for a 3-D
+/// reference or a range whose end names a sheet again, and for the range
+/// operator after a range or a cell and the trim references, which the
+/// parser reads in a few formulas only.
 fn scan_sites(body: &str, sites: &mut Vec<RefSite>, sheet_names: &mut Vec<String>) -> bool {
     sites.clear();
     sheet_names.clear();
     let mut cursor = Cursor::over_text(body);
     while let Some(tok) = cursor.next() {
         let followed_by_colon = matches!(cursor.peek_at(0), Some(Tok::Colon));
+        if matches!(cursor.peek_at(0), Some(Tok::TrimColon(_))) {
+            return false;
+        }
         if let Tok::Num(_) = tok {
             if followed_by_colon {
                 let _ = cursor.next();
                 let _ = cursor.next();
+                if matches!(cursor.peek_at(0), Some(Tok::Colon)) {
+                    return false;
+                }
                 sites.push(RefSite::Fixed);
             }
             continue;
@@ -330,15 +338,21 @@ fn scan_sites(body: &str, sites: &mut Vec<RefSite>, sheet_names: &mut Vec<String
 }
 
 /// The site of the range that starts with `name`, read from the `:` at the
-/// cursor through the range's end. `None` when `name` cannot start a range
-/// and when the end names a sheet again, as in `Data!A1:Data!B2`.
+/// cursor through the range's end. `None` when `name` and the token after
+/// `:` make no range, when the end names a sheet again, as in
+/// `Data!A1:Data!B2`, or is a call or a table, and when another `:` joins
+/// the range to a reference after it.
 fn range_site(body: &str, name: &str, cursor: &mut Cursor<'_>) -> Option<RefSite> {
     let _ = cursor.next();
     let end_tok = cursor.next();
-    if matches!(cursor.peek_at(0), Some(Tok::Bang)) {
+    if matches!(
+        cursor.peek_at(0),
+        Some(Tok::Bang | Tok::LParen | Tok::Structured(_) | Tok::Colon)
+    ) {
         return None;
     }
     let start = AreaEnd::of_name(name)?;
+    area(start, end_tok.as_ref().and_then(AreaEnd::of)?)?;
     let end_span = if let Some(Tok::Ident(end_name, _)) = &end_tok {
         span_in(body, end_name)
     } else {

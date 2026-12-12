@@ -867,13 +867,7 @@ impl QrFactor {
                 std::mem::take(column)
             };
             for _ in 0..2 {
-                for (basis_index, basis) in orthogonal.iter().enumerate() {
-                    let projection = dot(&residual, basis);
-                    triangular[basis_index][predictor] += projection;
-                    for (number, basis_value) in residual.iter_mut().zip(basis) {
-                        *number -= projection * basis_value;
-                    }
-                }
+                project_out(&mut residual, &orthogonal, &mut triangular, predictor);
             }
             let norm = dot(&residual, &residual).sqrt();
             if norm <= original_norm * f64::EPSILON * count as f64 * QR_DEPENDENCE_FACTOR
@@ -923,11 +917,29 @@ impl QrFactor {
                 let remainder: f64 = ((row + 1)..=column)
                     .map(|next| self.triangular[row][self.active[next]] * inverse[next])
                     .sum();
-                let identity = if row == column { 1.0 } else { 0.0 };
+                let identity = f64::from(row == column);
                 inverse[row] = (identity - remainder) / self.triangular[row][self.active[row]];
             }
         }
         inverse_columns
+    }
+}
+
+/// Removes from `residual` its projection on each of the `orthogonal`
+/// columns, adding each projection to row `basis` of column `predictor` of
+/// `triangular`.
+fn project_out(
+    residual: &mut [f64],
+    orthogonal: &[Vec<f64>],
+    triangular: &mut [Vec<f64>],
+    predictor: usize,
+) {
+    for (basis_index, basis) in orthogonal.iter().enumerate() {
+        let projection = dot(residual, basis);
+        triangular[basis_index][predictor] += projection;
+        for (number, basis_value) in residual.iter_mut().zip(basis) {
+            *number -= projection * basis_value;
+        }
     }
 }
 

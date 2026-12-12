@@ -91,9 +91,16 @@ for (const [, entry] of stale)
   process.stdout.write(
     `not found, remove from known-findings.json once no width finds it: ${entry.where} | ${entry.check} | ${entry.element}\n`,
   );
-for (const { fault, where, at } of unknown.values())
-  process.stdout.write(
-    `new finding: ${where} | ${fault.check} | ${fault.element} | ${fault.detail ?? ""} (${at.join(", ")})\n`,
-  );
+// In GitHub Actions each new finding is also an error annotation, so the
+// run's summary names it.
+const annotate = process.env.GITHUB_ACTIONS === "true";
+for (const { fault, where, at } of unknown.values()) {
+  const line = `${where} | ${fault.check} | ${fault.element} | ${fault.detail ?? ""} (${at.join(", ")})`;
+  process.stdout.write(`new finding: ${line}\n`);
+  if (annotate)
+    process.stdout.write(
+      `::error title=UI Sweep new finding::${line.replaceAll("%", "%25").replaceAll("\n", "%0A")}\n`,
+    );
+}
 process.stdout.write(`${unknown.size} new, ${stale.length} listed but not found\n`);
 if (unknown.size > 0) process.exitCode = 1;
