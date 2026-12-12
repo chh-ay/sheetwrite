@@ -198,19 +198,41 @@ async function seed_data(page: Page): Promise<void> {
   );
 }
 
+/** The id of the host that holds the copy of the chart being shot. */
+const SHOT_HOST = "chart-look-shot";
+
 /**
- * Moves `chart` by the fraction of a pixel that the page around it puts it
- * off the pixel grid, so its picture does not depend on where it sits: a
- * change above the grid that moves it by part of a pixel changes the
- * antialiasing of every edge. The CSS `translate` property composes with
- * the `transform` the object layer places the chart with.
+ * A copy of `chart` in a host fixed at the top left of the window, above
+ * everything else, so its picture does not depend on where the chart sits on
+ * the page: a change above the grid that moves the chart by part of a pixel
+ * changes the antialiasing of every edge and glyph. The host takes the grid
+ * root's classes and the chart's custom properties, font and colour, so the
+ * copy draws with the same rules and tokens.
  */
-async function snap_to_pixels(chart: Locator): Promise<void> {
-  await chart.evaluate((element: HTMLElement) => {
-    element.style.translate = "";
-    const { left, top } = element.getBoundingClientRect();
-    element.style.translate = `${Math.round(left) - left}px ${Math.round(top) - top}px`;
-  });
+async function fixed_copy(page: Page, chart: Locator): Promise<Locator> {
+  await chart.evaluate((frame: HTMLElement, id: string) => {
+    document.getElementById(id)?.remove();
+    const host = document.createElement("div");
+    host.id = id;
+    host.className = frame.closest(".sheetwrite")?.className ?? "";
+    const style = getComputedStyle(frame);
+    for (const name of Array.from(style).filter((property) => property.startsWith("--"))) {
+      host.style.setProperty(name, style.getPropertyValue(name));
+    }
+    Object.assign(host.style, {
+      position: "fixed",
+      inset: "0 auto auto 0",
+      zIndex: "2147483647",
+      font: style.font,
+      color: style.color,
+    });
+    const copy = frame.cloneNode(true) as HTMLElement;
+    copy.style.transform = "none";
+    copy.style.position = "static";
+    host.append(copy);
+    document.body.append(host);
+  }, SHOT_HOST);
+  return page.locator(`#${SHOT_HOST} > .sheetwrite-object`);
 }
 
 /**
@@ -260,13 +282,19 @@ async function shoot_charts(
     const chart = page.locator(`.sheetwrite-object[data-chart-id="${id}"]`);
     await expect(chart.locator("svg")).toBeVisible();
     await nextFrames(page);
-    await snap_to_pixels(chart);
+    const shot = await fixed_copy(page, chart);
     await nextFrames(page);
-    await expect(chart).toHaveScreenshot(`${id}-${tag}.png`, {
+    await expect(shot).toHaveScreenshot(`${id}-${tag}.png`, {
       animations: "disabled",
       maxDiffPixelRatio: MAX_DIFF_PIXEL_RATIO,
     });
-    await page.evaluate((id) => window.__sheetwriteSpreadsheetGrid?.removeChart(id), id);
+    await page.evaluate(
+      ({ id, host }) => {
+        document.getElementById(host)?.remove();
+        window.__sheetwriteSpreadsheetGrid?.removeChart(id);
+      },
+      { id, host: SHOT_HOST },
+    );
   }
 }
 
