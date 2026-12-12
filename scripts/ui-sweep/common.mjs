@@ -440,7 +440,13 @@ function layout_checks({ touch, theme, scope, min_contrast, body_contrast, touch
             element: describe(element),
             detail: `${Math.round(box.width)}x${Math.round(box.height)}`,
           });
-        else if (texts.length === 1 && box.height > TALL_CONTROL_PX)
+        // A label in a vertical writing mode runs down its control, so the
+        // control is as tall as its line, not taller than its label.
+        else if (
+          texts.length === 1 &&
+          box.height > TALL_CONTROL_PX &&
+          style.writingMode.startsWith("horizontal")
+        )
           findings.push({
             check: "control-taller-than-label",
             element: describe(element),
@@ -533,24 +539,31 @@ function layout_checks({ touch, theme, scope, min_contrast, body_contrast, touch
         let { left, top, right, bottom } = label ? label.getBoundingClientRect() : box;
         // A transparent positioned pseudo-element extends the hit area: a
         // button's ::before, or a lone check's ::after (its ::before draws the mark).
+        // Its insets are against its containing block: the element when it is
+        // positioned, else the nearest positioned ancestor (a key chip for its
+        // keys button).
         for (const pseudo of label ? [] : ["::before", "::after"]) {
           const extension = getComputedStyle(element, pseudo);
           if (extension.content === "none" || extension.position !== "absolute") continue;
+          const holder = style.position === "static" ? element.offsetParent : element;
+          if (!holder) continue;
+          const frame = holder === element ? box : holder.getBoundingClientRect();
+          const frame_style = holder === element ? style : getComputedStyle(holder);
           left = Math.min(
             left,
-            box.left + parseFloat(style.borderLeftWidth) + parseFloat(extension.left),
+            frame.left + parseFloat(frame_style.borderLeftWidth) + parseFloat(extension.left),
           );
           top = Math.min(
             top,
-            box.top + parseFloat(style.borderTopWidth) + parseFloat(extension.top),
+            frame.top + parseFloat(frame_style.borderTopWidth) + parseFloat(extension.top),
           );
           right = Math.max(
             right,
-            box.right - parseFloat(style.borderRightWidth) - parseFloat(extension.right),
+            frame.right - parseFloat(frame_style.borderRightWidth) - parseFloat(extension.right),
           );
           bottom = Math.max(
             bottom,
-            box.bottom - parseFloat(style.borderBottomWidth) - parseFloat(extension.bottom),
+            frame.bottom - parseFloat(frame_style.borderBottomWidth) - parseFloat(extension.bottom),
           );
         }
         const width = right - left;

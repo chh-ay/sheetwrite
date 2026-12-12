@@ -1,23 +1,5 @@
 [
   {
-    "where": "*",
-    "check": "clipped-text-vertical",
-    "element": "span.sheetwrite-label \"Chart\"",
-    "why": "Found on develop when the gate began; not triaged yet."
-  },
-  {
-    "where": "*",
-    "check": "clipped-text-vertical",
-    "element": "span.sheetwrite-label \"Paste\"",
-    "why": "Found on develop when the gate began; not triaged yet."
-  },
-  {
-    "where": "*",
-    "check": "clipped-text-vertical",
-    "element": "span.sheetwrite-label \"PivotChart\"",
-    "why": "Found on develop when the gate began; not triaged yet."
-  },
-  {
     "where": "lists/shortcuts",
     "check": "contrast<4.5",
     "element": "button.sheetwrite-icon-slot.sheetwrite-keys-remove \"Remove Ctrl+Alt+V from Paste Special\"",
@@ -202,12 +184,6 @@
     "check": "control-covered",
     "element": "textarea.sheetwrite-textarea.sheetwrite-shell-formula \"Formula bar\"",
     "why": "Found on develop when the gate began; not triaged yet."
-  },
-  {
-    "where": "*",
-    "check": "control-taller-than-label",
-    "element": "button.sheetwrite-button.sheetwrite-format-cells-stacked \"Vertical text\"",
-    "why": "A long label breaks over two lines at this width."
   },
   {
     "where": "*",
@@ -531,42 +507,6 @@
     "where": "slicers/timeline-tab",
     "check": "scroller-cuts-control",
     "element": "button.sheetwrite-timeline-period[role=option] \"Q2\"",
-    "why": "Found on develop when the gate began; not triaged yet."
-  },
-  {
-    "where": "lists/shortcuts",
-    "check": "touch-target<44",
-    "element": "button.sheetwrite-label.sheetwrite-keys-change \"Change Ctrl+Alt+V for Paste Special\"",
-    "why": "The Keyboard shortcuts list's key buttons are smaller than a finger on a phone."
-  },
-  {
-    "where": "lists/shortcuts",
-    "check": "touch-target<44",
-    "element": "button.sheetwrite-label.sheetwrite-keys-change \"Change Ctrl+Shift+V for Paste Values\"",
-    "why": "The Keyboard shortcuts list's key buttons are smaller than a finger on a phone."
-  },
-  {
-    "where": "lists/shortcuts",
-    "check": "touch-target<44",
-    "element": "button.sheetwrite-label.sheetwrite-keys-change \"Change Ctrl+V for Paste\"",
-    "why": "The Keyboard shortcuts list's key buttons are smaller than a finger on a phone."
-  },
-  {
-    "where": "lists/shortcuts",
-    "check": "touch-target<44",
-    "element": "button.sheetwrite-label.sheetwrite-keys-change \"Change Ctrl+X for Cut\"",
-    "why": "The Keyboard shortcuts list's key buttons are smaller than a finger on a phone."
-  },
-  {
-    "where": "lists/shortcuts",
-    "check": "touch-target<44",
-    "element": "button.sheetwrite-label.sheetwrite-keys-change \"Change Ctrl+Z for Undo\"",
-    "why": "The Keyboard shortcuts list's key buttons are smaller than a finger on a phone."
-  },
-  {
-    "where": "slicers/insert-timeline-panel",
-    "check": "touch-target<44",
-    "element": "button.sheetwrite-panel-control.sheetwrite-button \"OK\"",
     "why": "Found on develop when the gate began; not triaged yet."
   },
   {
