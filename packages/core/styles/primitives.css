@@ -1167,7 +1167,7 @@ tr.sheetwrite-row > th {
     ". editor editor" auto / auto minmax(0, 1fr) auto;
   align-items: center;
   gap: 0 var(--sheetwrite-space-md);
-  height: 12px;
+  height: var(--sheetwrite-space-md);
   min-height: 0;
   overflow: hidden;
   padding: var(--sheetwrite-list-cell-block) var(--sheetwrite-list-cell-inline);
