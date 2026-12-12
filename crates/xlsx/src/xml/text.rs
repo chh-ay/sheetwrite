@@ -11,7 +11,19 @@ const UNDERSCORE_UNIT: u16 = 0x5f;
 
 /// Appends the text of `raw` character data to `target`, with the five
 /// predefined entities and character references resolved.
+#[inline]
 pub(crate) fn decode_text(raw: &[u8], target: &mut String) -> Result<(), XmlFault> {
+    if raw.contains(&b'&') {
+        decode_references(raw, target)
+    } else {
+        push_utf8(raw, target)
+    }
+}
+
+/// The body of [`decode_text`] for text that holds a reference: most text holds none.
+#[cold]
+#[inline(never)]
+fn decode_references(raw: &[u8], target: &mut String) -> Result<(), XmlFault> {
     let mut rest = raw;
     while let Some(ampersand) = rest.iter().position(|byte| *byte == b'&') {
         push_utf8(&rest[..ampersand], target)?;
@@ -58,13 +70,18 @@ fn code_point(digits: &[u8], radix: u32) -> Option<char> {
 /// Decodes the `_xHHHH_` escapes in `text[from..]` in place. Each stands for
 /// one UTF-16 unit; `_x005F_` before text that looks like an escape keeps
 /// that text literal. A surrogate without its pair becomes U+FFFD.
+#[inline]
 pub(crate) fn decode_escapes(text: &mut String, from: usize) {
-    if !text.as_bytes()[from..]
-        .windows(2)
-        .any(|pair| pair[0] == b'_' && pair[1].eq_ignore_ascii_case(&b'x'))
-    {
-        return;
+    let escaped = |pair: &[u8]| pair[0] == b'_' && pair[1].eq_ignore_ascii_case(&b'x');
+    if text.as_bytes()[from..].windows(2).any(escaped) {
+        decode_escapes_from(text, from);
     }
+}
+
+/// The body of [`decode_escapes`] for text that may hold an escape: most text holds none.
+#[cold]
+#[inline(never)]
+fn decode_escapes_from(text: &mut String, from: usize) {
     let source = text.split_off(from);
     let bytes = source.as_bytes();
     let mut copied = 0;

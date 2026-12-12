@@ -31,10 +31,7 @@ fn write(events: &[SheetEvent<'_>]) -> sheetwrite_xlsx::Result<Vec<u8>> {
     let mut writer = WorkbookWriter::new(Vec::new(), &WriteOptions::DEFAULT);
     let mut sink = writer.sheet(sheet("Data", Visibility::Visible))?;
     for event in events {
-        match event {
-            SheetEvent::Row(row) => sink.row(row)?,
-            SheetEvent::Cell(cell) => sink.cell(cell)?,
-        }
+        sink.event(event)?;
     }
     sink.finish()?;
     writer.finish()
@@ -73,6 +70,13 @@ fn every_value_reads_back_as_written() {
         -0.0,
     ];
     let mut events = vec![
+        SheetEvent::Dimension(CellRange {
+            first: CellAddress { row: 0, column: 0 },
+            last: CellAddress {
+                row: 1_048_575,
+                column: 16_383,
+            },
+        }),
         SheetEvent::Row(Row {
             height: Some(22.5),
             custom_height: true,
@@ -145,8 +149,8 @@ fn workbook_parts_read_back_as_written() {
     let mut writer = WorkbookWriter::new(Vec::new(), &WriteOptions::DEFAULT);
     for info in &sheets {
         let mut sink = writer.sheet(info.clone()).unwrap();
-        sink.cell(&cell(0, 0, Value::SharedString(indexes[1])))
-            .unwrap();
+        let shared = cell(0, 0, Value::SharedString(indexes[1]));
+        sink.event(&SheetEvent::Cell(shared)).unwrap();
         sink.finish().unwrap();
     }
     writer.shared_strings(table.strings()).unwrap();

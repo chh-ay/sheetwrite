@@ -2,11 +2,11 @@
 //! one buffer that is handed to the deflater every 64 KiB, so a sheet of any
 //! size is written in constant memory.
 
-use super::{Cell, Formula, FormulaKind, Row, SheetSink, Value};
+use super::{Cell, Formula, FormulaKind, Row, SheetEvent, SheetSink, Value};
 use crate::error::{FormatFault, Result};
 use crate::io::Output;
 use crate::number::{push_number, push_whole};
-use crate::reference::{push_cell, push_range};
+use crate::reference::{push_cell, push_range, CellRange};
 use crate::schema::{MAIN_NAMESPACE, XML_DECLARATION};
 use crate::xml::text::push_escaped;
 use crate::zip::writer::ZipWriter;
@@ -18,6 +18,8 @@ const FLUSH_BYTES: usize = 64 * 1024;
 pub struct SheetWriter<'a, O> {
     zip: &'a mut ZipWriter<O>,
     xml: Vec<u8>,
+    /// Whether `<sheetData>` is open: what precedes it can no longer be written.
+    in_sheet_data: bool,
     /// The index of the open `<row>`.
     open_row: Option<u32>,
     /// The first row and, in the open row, the first column still to write.
@@ -41,10 +43,11 @@ impl<'a, O: Output> SheetWriter<'a, O> {
         xml.extend_from_slice(XML_DECLARATION.as_bytes());
         xml.extend_from_slice(b"<worksheet xmlns=\"");
         xml.extend_from_slice(MAIN_NAMESPACE.as_bytes());
-        xml.extend_from_slice(b"\"><sheetData>");
+        xml.extend_from_slice(b"\">");
         Self {
             zip,
             xml,
+            in_sheet_data: false,
             open_row: None,
             next_row: 0,
             next_column: 0,
@@ -54,9 +57,27 @@ impl<'a, O: Output> SheetWriter<'a, O> {
     /// Ends the worksheet and its entry.
     pub fn finish(mut self) -> Result<()> {
         self.close_row();
+        self.open_sheet_data();
         self.xml.extend_from_slice(b"</sheetData></worksheet>");
         self.zip.write(&self.xml)?;
         self.zip.end()
+    }
+
+    fn open_sheet_data(&mut self) {
+        if !self.in_sheet_data {
+            self.in_sheet_data = true;
+            self.xml.extend_from_slice(b"<sheetData>");
+        }
+    }
+
+    /// Writes `<dimension>`, which the format places before the rows; a
+    /// range that arrives after the first row is left out.
+    fn write_dimension(&mut self, range: CellRange) {
+        if !self.in_sheet_data {
+            self.xml.extend_from_slice(b"<dimension ref=\"");
+            push_range(&mut self.xml, range);
+            self.xml.extend_from_slice(b"\"/>");
+        }
     }
 
     fn close_row(&mut self) {
@@ -70,6 +91,7 @@ impl<'a, O: Output> SheetWriter<'a, O> {
             return Err(FormatFault::Order.into());
         }
         self.close_row();
+        self.open_sheet_data();
         if self.xml.len() >= FLUSH_BYTES {
             self.zip.write(&self.xml)?;
             self.xml.clear();
@@ -82,11 +104,20 @@ impl<'a, O: Output> SheetWriter<'a, O> {
 }
 
 impl<O: Output> SheetSink for SheetWriter<'_, O> {
-    fn row(&mut self, row: &Row) -> Result<()> {
-        self.open_row(row)
+    fn event(&mut self, event: &SheetEvent<'_>) -> Result<()> {
+        match event {
+            SheetEvent::Dimension(range) => {
+                self.write_dimension(*range);
+                Ok(())
+            }
+            SheetEvent::Row(row) => self.open_row(row),
+            SheetEvent::Cell(cell) => self.write_cell(cell),
+        }
     }
+}
 
-    fn cell(&mut self, cell: &Cell<'_>) -> Result<()> {
+impl<O: Output> SheetWriter<'_, O> {
+    fn write_cell(&mut self, cell: &Cell<'_>) -> Result<()> {
         if self.open_row != Some(cell.address.row) {
             self.open_row(&Row::plain(cell.address.row))?;
         }

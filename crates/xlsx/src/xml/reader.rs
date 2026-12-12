@@ -137,7 +137,10 @@ impl<I: Input> XmlReader<I> {
         }
     }
 
-    /// Slides the window to its unread bytes and reads more input behind them.
+    /// Slides the window to its unread bytes and reads more input behind
+    /// them. Out of line: it runs once per window, not once per token.
+    #[cold]
+    #[inline(never)]
     fn fill(&mut self) -> Result<()> {
         if self.input_ended {
             return Err(XmlFault::Truncated.into());
@@ -249,6 +252,8 @@ impl<I: Input> XmlReader<I> {
     }
 
     /// A comment, a `CDATA` section or a document type declaration.
+    #[cold]
+    #[inline(never)]
     fn scan_declaration(&mut self) -> Result<Scan> {
         let unread = &self.window[self.start..self.end];
         if unread.starts_with(COMMENT_OPEN) {

@@ -124,9 +124,13 @@ pub enum FormulaKind {
     Unknown,
 }
 
-/// One step of a sheet's data, in file order.
+/// One step of a sheet's data, in file order. A sink matches on it, so a new
+/// kind of event is a compile error in every sink until each one handles it.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum SheetEvent<'a> {
+    /// The range the file says its cells lie in (`dimension`), before the
+    /// first row. A hint to size a store with: files may omit it or get it wrong.
+    Dimension(CellRange),
     /// A row starts. A row without attributes and without cells may be left out.
     Row(Row),
     /// A cell of the row that started last.
@@ -137,11 +141,9 @@ assert_size!(SheetEvent<'_>, wasm32: 80, native: 96);
 
 /// Takes a sheet's rows and cells, top to bottom and left to right.
 pub trait SheetSink {
-    /// A row starts. Optional before the row's cells unless it has attributes.
-    fn row(&mut self, row: &Row) -> Result<()>;
-
-    /// The next cell. The borrowed text is valid only during the call.
-    fn cell(&mut self, cell: &Cell<'_>) -> Result<()>;
+    /// The next event. Its borrowed text is valid only during the call. A
+    /// row event is optional before the row's cells unless it has attributes.
+    fn event(&mut self, event: &SheetEvent<'_>) -> Result<()>;
 }
 
 /// Gives a sheet's rows and cells, top to bottom and left to right.
@@ -156,10 +158,7 @@ pub trait SheetSource {
         Self: Sized,
     {
         while let Some(event) = self.next_event()? {
-            match event {
-                SheetEvent::Row(row) => sink.row(&row)?,
-                SheetEvent::Cell(cell) => sink.cell(&cell)?,
-            }
+            sink.event(&event)?;
         }
         Ok(())
     }

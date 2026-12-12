@@ -13,7 +13,9 @@ use crate::number::{parse_index, parse_number};
 use crate::problem::{report, Problem, ProblemCode};
 use crate::reference::{parse_cell, parse_range, CellAddress, CellRange};
 use crate::schema::MAIN_NAMESPACES;
-use crate::xml::reader::{attributes, declares_namespace, local_name, Span, Token, XmlReader};
+use crate::xml::reader::{
+    attributes as xml_attributes, declares_namespace, local_name, Span, Token, XmlReader,
+};
 use crate::xml::text::{decode_escapes, decode_text, push_utf8};
 
 /// The element the reader is inside.
@@ -98,6 +100,7 @@ type Decode = fn(&[u8], &mut String) -> Result<(), XmlFault>;
 
 /// Which event the tokens read so far completed.
 enum Emit {
+    Dimension(CellRange),
     Row,
     Cell,
 }
@@ -167,6 +170,7 @@ impl<I: Input> SheetReader<I> {
             (Place::Document, b"worksheet") => Place::Worksheet,
             (Place::Document, _) => return Err(FormatFault::Root.into()),
             (Place::Worksheet, b"sheetData") => Place::SheetData,
+            (Place::Worksheet, b"dimension") => return self.read_dimension(attributes),
             (Place::SheetData, b"row") => Place::Row,
             (Place::Row, b"c") => Place::Cell,
             (Place::Cell, b"v") if !pending.has_value => Place::Value,
@@ -184,6 +188,21 @@ impl<I: Input> SheetReader<I> {
         };
         self.place = place;
         self.enter(place, name, attributes)
+    }
+
+    /// The range of a `<dimension>`, when it has a valid one.
+    #[cold]
+    #[inline(never)]
+    fn read_dimension(&mut self, attributes: Span) -> Result<Option<Emit>> {
+        let mut range = None;
+        for attribute in xml_attributes(self.xml.bytes(attributes)) {
+            let (name, value) = attribute?;
+            if name == b"ref" {
+                range = parse_range(value);
+            }
+        }
+        self.xml.skip_element()?;
+        Ok(range.map(Emit::Dimension))
     }
 
     /// Reads the attributes of the element just opened.
@@ -297,19 +316,28 @@ impl<I: Input> SheetReader<I> {
         Ok(None)
     }
 
-    /// Ends a `<v>` whose text came in pieces, or is text.
+    /// Ends a `<v>`: text gets its escapes decoded, and a scalar that the
+    /// one-token path did not parse is parsed from its collected pieces.
+    #[inline]
     fn close_value(&mut self) -> Result<()> {
         if self.pending.kind == CellType::Text {
             decode_escapes(&mut self.value_text, 0);
         }
         if self.pending.scalar() && !self.pending.scalar_parsed {
-            if self.value_text.trim_ascii().is_empty() {
-                self.pending.has_value = false;
-            } else {
-                parse_scalar(self.value_text.as_bytes(), &mut self.pending)?;
-            }
+            return self.close_scalar_pieces();
         }
         Ok(())
+    }
+
+    /// A scalar whose `<v>` was empty, or was cut by a comment or a `CDATA` section.
+    #[cold]
+    #[inline(never)]
+    fn close_scalar_pieces(&mut self) -> Result<()> {
+        if self.value_text.trim_ascii().is_empty() {
+            self.pending.has_value = false;
+            return Ok(());
+        }
+        parse_scalar(self.value_text.as_bytes(), &mut self.pending)
     }
 
     #[inline]
@@ -371,6 +399,7 @@ impl<I: Input> SheetReader<I> {
 impl<I: Input> SheetSource for SheetReader<I> {
     fn next_event(&mut self) -> Result<Option<SheetEvent<'_>>> {
         match self.advance() {
+            Ok(Some(Emit::Dimension(range))) => Ok(Some(SheetEvent::Dimension(range))),
             Ok(Some(Emit::Row)) => Ok(Some(SheetEvent::Row(self.row))),
             Ok(Some(Emit::Cell)) => Ok(Some(SheetEvent::Cell(self.cell()))),
             Ok(None) => Ok(None),
@@ -386,7 +415,7 @@ fn xml_true(value: &[u8]) -> bool {
 
 fn parse_row(raw: &[u8], next_row: u32) -> Result<Row> {
     let mut row = Row::plain(next_row);
-    for attribute in attributes(raw) {
+    for attribute in xml_attributes(raw) {
         let (name, value) = attribute?;
         match name {
             b"r" => {
@@ -410,7 +439,7 @@ fn parse_row(raw: &[u8], next_row: u32) -> Result<Row> {
 }
 
 fn parse_cell_tag(raw: &[u8], pending: &mut Pending) -> Result<()> {
-    for attribute in attributes(raw) {
+    for attribute in xml_attributes(raw) {
         let (name, value) = attribute?;
         match name {
             b"r" => pending.address = parse_cell(value).ok_or(FormatFault::Reference)?,
@@ -439,7 +468,7 @@ fn parse_cell_type(value: &[u8]) -> Result<CellType> {
 
 fn parse_formula_tag(raw: &[u8], pending: &mut Pending) -> Result<()> {
     let mut shared_index = None;
-    for attribute in attributes(raw) {
+    for attribute in xml_attributes(raw) {
         let (name, value) = attribute?;
         match name {
             b"t" => {

@@ -18,7 +18,7 @@ use std::io::{BufWriter, Write};
 use std::time::Instant;
 
 use sheetwrite_xlsx::{
-    copy_workbook, Archive, Cell, CellAddress, Formula, FormulaKind, Input, Limits, Result, Row,
+    copy_workbook, Archive, Cell, CellAddress, Formula, FormulaKind, Input, Limits, Result,
     Seekable, SharedStrings, SheetEvent, SheetInfo, SheetSink, SheetSource, StringTable, Value,
     WorkbookReader, WorkbookWriter, WriteOptions,
 };
@@ -26,6 +26,8 @@ use sheetwrite_xlsx::{
 const DEFAULT_ROUNDS: usize = 5;
 const MILLISECONDS_PER_SECOND: f64 = 1e3;
 const INFLATED_BYTES: usize = 64 * 1024;
+/// Cells a sheet's declared range may reserve room for before any is read.
+const RESERVED_CELLS_MAX: u64 = 4 * 1024 * 1024;
 /// `Stored::style` of a cell without a style of its own.
 const NO_STYLE: u32 = u32::MAX;
 
@@ -81,11 +83,21 @@ struct Loading<'a> {
 }
 
 impl SheetSink for Loading<'_> {
-    fn row(&mut self, _row: &Row) -> Result<()> {
-        Ok(())
-    }
-
-    fn cell(&mut self, cell: &Cell<'_>) -> Result<()> {
+    fn event(&mut self, event: &SheetEvent<'_>) -> Result<()> {
+        let cell = match event {
+            SheetEvent::Dimension(range) => {
+                let rows = range.last.row.saturating_sub(range.first.row);
+                let columns = range.last.column.saturating_sub(range.first.column);
+                let cells = u64::from(rows + 1) * u64::from(columns + 1);
+                // The file's own count sizes the store once; a wrong one only costs a regrow.
+                self.store
+                    .cells
+                    .reserve(usize::try_from(cells.min(RESERVED_CELLS_MAX)).unwrap_or(0));
+                return Ok(());
+            }
+            SheetEvent::Row(_) => return Ok(()),
+            SheetEvent::Cell(cell) => cell,
+        };
         let store = &mut self.store;
         let mut string = 0;
         let (kind, number) = match cell.value {
@@ -180,14 +192,12 @@ struct Tally {
 }
 
 impl SheetSink for Tally {
-    fn row(&mut self, _row: &Row) -> Result<()> {
-        Ok(())
-    }
-
-    fn cell(&mut self, cell: &Cell<'_>) -> Result<()> {
-        self.cells += 1;
-        if let Value::Number(number) = cell.value {
-            self.sum += number;
+    fn event(&mut self, event: &SheetEvent<'_>) -> Result<()> {
+        if let SheetEvent::Cell(cell) = event {
+            self.cells += 1;
+            if let Value::Number(number) = cell.value {
+                self.sum += number;
+            }
         }
         Ok(())
     }

@@ -190,20 +190,30 @@ fn unusual_but_valid_markup_reads_the_same() {
     );
 }
 
-/// A row reports the attributes Excel keeps on it, before its cells.
+/// A row reports the attributes Excel keeps on it, before its cells, and the
+/// sheet's declared range is reported before the first row.
 #[test]
-fn rows_report_their_attributes() {
-    let xml = worksheet(concat!(
+fn rows_and_the_dimension_are_reported() {
+    let rows_xml = concat!(
         r#"<row r="5" s="2" customFormat="1" ht="30.5" customHeight="1" hidden="true" "#,
         r#"outlineLevel="2" collapsed="1"><c r="A5"/></row><row r="9"/>"#,
-    ));
+    );
+    let xml = format!(
+        "<worksheet xmlns=\"{MAIN}\"><dimension ref=\"A5:A9\"/><sheetData>{rows_xml}</sheetData></worksheet>"
+    );
     let mut rows = Vec::new();
-    read(&xml, usize::MAX, |event| {
-        if let SheetEvent::Row(row) = event {
-            rows.push(row);
-        }
+    let mut dimensions = Vec::new();
+    read(&xml, usize::MAX, |event| match event {
+        SheetEvent::Dimension(range) => dimensions.push((range, rows.len())),
+        SheetEvent::Row(row) => rows.push(row),
+        SheetEvent::Cell(_) => {}
     })
     .unwrap();
+    let declared = CellRange {
+        first: CellAddress { row: 4, column: 0 },
+        last: CellAddress { row: 8, column: 0 },
+    };
+    assert_eq!(dimensions, [(declared, 0)]);
     let styled = Row {
         index: 4,
         style: Some(2),

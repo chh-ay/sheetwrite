@@ -3,14 +3,16 @@
 use std::path::{Path, PathBuf};
 
 use sheetwrite_xlsx::{
-    copy_workbook, CellAddress, ErrorKind, Formula, FormulaKind, Limit, Limits, Row, SharedStrings,
-    SheetEvent, SheetSource, Value, Workbook, WorkbookReader, WriteOptions, XmlFault, ZipFault,
+    copy_workbook, CellAddress, CellRange, ErrorKind, Formula, FormulaKind, Limit, Limits, Row,
+    SharedStrings, SheetEvent, SheetSource, Value, Workbook, WorkbookReader, WriteOptions,
+    XmlFault, ZipFault,
 };
 
 /// A cell with its text owned and its shared string resolved, so that two
 /// files with different string tables compare equal when they show the same.
 #[derive(Debug, Clone, PartialEq)]
 enum Read {
+    Dimension(CellRange),
     Row(Row),
     Cell {
         address: CellAddress,
@@ -62,6 +64,7 @@ struct Contents {
 
 fn owned(event: SheetEvent<'_>, strings: &SharedStrings) -> Read {
     let cell = match event {
+        SheetEvent::Dimension(range) => return Read::Dimension(range),
         SheetEvent::Row(row) => return Read::Row(row),
         SheetEvent::Cell(cell) => cell,
     };
