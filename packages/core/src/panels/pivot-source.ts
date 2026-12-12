@@ -4,6 +4,7 @@
 // free of the panel chunk, so the ribbon form can fill its box without it.
 
 import { colToA1 } from "../a1.js";
+import type { ModelTableColumns } from "../data-model.js";
 import { sheetNameKey } from "../name-key.js";
 import { currentRegion } from "../sort-target.js";
 import type { Range, Selection } from "../types/coordinates.js";
@@ -11,6 +12,7 @@ import type { TableRelationship } from "../types/data-model.js";
 import type { Grid } from "../types/grid.js";
 import type { PivotSource } from "../types/pivot.js";
 import type { WorkbookTable } from "../types/table.js";
+import { modelTableEntries } from "./model-tables.js";
 import { parseRangeText } from "./range-text.js";
 
 /** What the Create PivotTable dialog chose to analyze. */
@@ -92,11 +94,11 @@ export function pivotSourceText(grid: Grid): string {
  * is; else the first table. Undefined without tables.
  */
 function model_base_table(
-  tables: readonly WorkbookTable[],
+  tables: readonly ModelTableColumns[],
   relationships: readonly TableRelationship[],
-): WorkbookTable | undefined {
+): ModelTableColumns | undefined {
   const lookups = new Set(relationships.map((relationship) => relationship.to.table));
-  let base: WorkbookTable | undefined;
+  let base: ModelTableColumns | undefined;
   let most = -1;
   for (const table of tables) {
     if (lookups.has(table.id)) continue;
@@ -112,7 +114,7 @@ function model_base_table(
 }
 
 /** A model source over `table`, its columns as the fields in order. */
-function model_source(table: WorkbookTable): PivotSource {
+function model_source(table: ModelTableColumns): PivotSource {
   return {
     model: {
       table: table.id,
@@ -130,7 +132,10 @@ export function resolvePivotSource(grid: Grid, choice: PivotSourceChoice): Pivot
   const workbook = grid.store.getWorkbook();
   const tables = workbook.sheets.flatMap((sheet) => sheet.tables ?? []);
   if (choice.data.kind === "model") {
-    const base = model_base_table(tables, workbook.dataModel?.relationships ?? []);
+    const base = model_base_table(
+      modelTableEntries(workbook),
+      workbook.dataModel?.relationships ?? [],
+    );
     return base === undefined ? PIVOT_MODEL_EMPTY : model_source(base);
   }
 

@@ -11,7 +11,7 @@ use std::ops::Range;
 
 use crate::calc::Ast;
 use crate::store::CellStore;
-use crate::types::{EvalResult, FormulaError, FormulaResult, Value};
+use crate::types::{CellRange, EvalResult, FormulaError, FormulaResult, Value};
 
 use super::areas::IndexArea;
 use super::array::static_integer;
@@ -159,6 +159,44 @@ impl CellStore {
             }
         }
         value
+    }
+
+    /// INDEX where a reference must be, as in `A1:INDEX(B1:B9,3)`: the cells
+    /// it selects in its reference area, counted over the whole written
+    /// area. An area that is no reference is `#VALUE!`, and a position
+    /// outside the area `#REF!`.
+    pub(super) fn index_reference(
+        &self,
+        arguments: &[Ast],
+        at: EvalAt,
+        pass: &mut EvalPass<'_>,
+    ) -> FormulaResult<CellRange> {
+        let IndexArea::Range(area) =
+            self.index_area(&arguments[0], arguments.get(AREA_ARG), at.deeper(), pass)?
+        else {
+            return Err(FormulaError::Value);
+        };
+        let rows = area.row_end - area.row_start + 1;
+        let columns = area.col_end - area.col_start + 1;
+        let mut position_of =
+            |argument: &Ast| position(&self.eval_ast(argument, at.sheet, pass, at.depth + 1));
+        let first = position_of(&arguments[ROW_ARG])?;
+        let (row, column) = match col_arg(arguments) {
+            None if rows == 1 => (1, first),
+            None if columns == 1 => (first, 1),
+            None => return Err(FormulaError::Value),
+            Some(column) => (first, position_of(column)?),
+        };
+        let axis = |position: usize, start: u32, count: u32| match u32::try_from(position) {
+            Ok(0) => Ok((start, start + count - 1)),
+            Ok(chosen) if chosen <= count => Ok((start + chosen - 1, start + chosen - 1)),
+            _ => Err(FormulaError::Ref),
+        };
+        let (row_start, row_end) = axis(row, area.row_start, rows)?;
+        let (col_start, col_end) = axis(column, area.col_start, columns)?;
+        Ok(CellRange::new(
+            area.sheet, row_start, col_start, row_end, col_end,
+        ))
     }
 
     /// INDEX as an array expression: every selected cell.

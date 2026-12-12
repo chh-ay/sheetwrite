@@ -1276,12 +1276,11 @@ mod tests {
 
         /// Any finite double: random sign, exponent and mantissa bits.
         fn finite_bits(&mut self) -> f64 {
-            loop {
-                let number = f64::from_bits(self.next());
-                if number.is_finite() {
-                    return number;
-                }
+            let mut number = f64::from_bits(self.next());
+            while !number.is_finite() {
+                number = f64::from_bits(self.next());
             }
+            number
         }
 
         /// Up to 17 random digits at a random scale and sign, sometimes
@@ -1327,14 +1326,17 @@ mod tests {
                 shown.to_bits(),
                 "significant({number:e})"
             );
-            for &place in &places {
-                for (name, rounding) in ROUNDINGS {
-                    assert_eq!(
-                        round_decimal(number, place, rounding).to_bits(),
-                        text_path_round(decimal.as_ref(), number, place, rounding).to_bits(),
-                        "round {name} ({number:e}, {place})"
-                    );
-                }
+            let cases = places.iter().flat_map(|&place| {
+                ROUNDINGS
+                    .into_iter()
+                    .map(move |(name, rounding)| (place, name, rounding))
+            });
+            for (place, name, rounding) in cases {
+                assert_eq!(
+                    round_decimal(number, place, rounding).to_bits(),
+                    text_path_round(decimal.as_ref(), number, place, rounding).to_bits(),
+                    "round {name} ({number:e}, {place})"
+                );
             }
         }
     }

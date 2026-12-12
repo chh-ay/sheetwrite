@@ -309,11 +309,22 @@ function model_extension(model: XlsxSourceDataModel): string {
   );
 }
 
+/** A kept PivotTable part: a pivot Sheetwrite cannot represent, such as one over Excel's data model. */
+const PIVOT_TABLE_PART = /^xl\/pivotTables\/pivotTable\d+\.xml$/u;
+
+/**
+ * Report a kept graph the export drops. Dropping a kept PivotTable loses a
+ * live pivot of the opened file, so the warning names it for the confirm
+ * before the file is written; its last values stay as cells.
+ */
 function drop_warning(context: XlsxCodecContext, part: string, reason: string): void {
   emitWarning(context, {
     code: "unsupported-feature",
     message: `Preserved XLSX part graph ${part} was dropped: ${reason}`,
     part,
+    ...(PIVOT_TABLE_PART.test(part)
+      ? { lost: "PivotTable from Excel (its last values stay as cells)" }
+      : {}),
   });
 }
 
