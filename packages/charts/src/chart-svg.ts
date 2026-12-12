@@ -933,7 +933,8 @@ function draw_axis_titles(context: DrawContext, box: Box): Box {
       },
       context.root,
     );
-    region.right -= style.line;
+    // The secondary labels end at the band, so a gap keeps them clear of the title, as in Excel.
+    region.right -= style.line + AXIS_LABEL_GAP;
   }
   if (axes?.x2Title) {
     context.svg.text(
