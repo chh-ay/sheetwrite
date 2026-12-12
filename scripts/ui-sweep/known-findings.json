@@ -366,18 +366,6 @@
     "why": "Found on develop when the gate began; not triaged yet."
   },
   {
-    "where": "context-menu/cell",
-    "check": "misaligned-in-column",
-    "element": "div \"\" / div.sheetwrite-heading \"Paste Options:\"",
-    "why": "The cell context menu's Paste Options heading and its buttons start 2 to 6 px apart."
-  },
-  {
-    "where": "context-menu/cell",
-    "check": "misaligned-in-column",
-    "element": "div.sheetwrite-heading \"Paste Options:\" / div \"\"",
-    "why": "The cell context menu's Paste Options heading and its buttons start 2 to 6 px apart."
-  },
-  {
     "where": "slicers/timeline-tab",
     "check": "scroller-cuts-control",
     "element": "button.sheetwrite-timeline-period[role=option] \"Q2\"",
