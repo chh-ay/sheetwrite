@@ -72,7 +72,7 @@ import { renderChartSvg } from "@sheetwrite/charts/svg";
 host.replaceChildren(renderChartSvg(view, { width: 320, height: 200 }));
 ```
 
-- Value axes use rounded steps (1, 2, 2.5 or 5 × 10ⁿ), and their labels use the number format of the source cells.
+- Value axes use Excel's automatic steps (1, 2 or 5 × 10ⁿ, at most 12 of them), and their labels use the number format of the source cells.
 - Empty, text and error cells are gaps. Negative values go below the zero line.
 - The chart shows a note when a source was truncated or refers to a deleted range (`#REF!`).
 - Column, bar, line and area charts with `grouping` stack each series on the ones before it (`stacked`), or scale each category to 100% (`percentStacked`), as Excel's Stacked and 100% Stacked types do.
