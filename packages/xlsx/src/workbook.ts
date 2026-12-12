@@ -1,14 +1,18 @@
 import type { WorkbookSnapshot, XlsxWorkbookBackend } from "@sheetwrite/core";
 
-import { admitPreserved, preparePreserved } from "./preservation.js";
+import { admitPreserved, keptDataModelFresh, preparePreserved } from "./preservation.js";
 import { readWorkbook } from "./reader.js";
 import { createCodecContext, type XlsxCodecContext, xlsxFailure } from "./resources.js";
 import { streamWorkbook, type WorkbookWriteHookResolver, writeWorkbook } from "./writer.js";
 
-/** Whether the workbook has a data model to write: relationships, measures or a model pivot. */
+/**
+ * Whether the workbook has a data model to write: relationships, measures,
+ * a model pivot, or tables only Excel's model holds.
+ */
 function has_data_model(snapshot: WorkbookSnapshot): boolean {
   const model = snapshot.workbook.dataModel;
   if ((model?.relationships.length ?? 0) > 0 || (model?.measures?.length ?? 0) > 0) return true;
+  if ((model?.storedTables?.length ?? 0) > 0) return true;
   return snapshot.sheets.some((sheet) => sheet.pivots?.some((pivot) => "model" in pivot.source));
 }
 
@@ -18,7 +22,9 @@ function has_data_model(snapshot: WorkbookSnapshot): boolean {
  * Those modules load only for such workbooks, so the XLSX chunk every import
  * and export loads stays small. When the model is written as Excel's own,
  * it writes the queries' connections, and the queries that fill its tables
- * load them.
+ * load them. When Excel's model part no longer fits the workbook, the rows
+ * of the tables only that part holds are read from it first, to be written
+ * back with Sheetwrite's model.
  */
 async function write_hook(
   snapshot: WorkbookSnapshot,
@@ -29,13 +35,19 @@ async function write_hook(
     ? await import("./power-query.js")
     : undefined;
   const data_model = has_data_model(snapshot) ? await import("./model/model-export.js") : undefined;
+  const stored =
+    data_model && snapshot.workbook.dataModel?.storedTables?.length && !keptDataModelFresh(snapshot)
+      ? await import("./model/stored-table-write.js").then(({ readStoredWrites: read }) =>
+          read(snapshot, context),
+        )
+      : undefined;
 
   return (validated, content) => {
     const preserved = preparePreserved(validated, context, source_tracked);
     // Excel's own model part, kept from the file, holds what Sheetwrite's model cannot.
     const model = preserved?.keptDataModel
       ? undefined
-      : data_model?.prepareDataModel(validated, content, context);
+      : data_model?.prepareDataModel(validated, content, context, stored);
     const queried = power_query
       ? power_query.withPowerQuery(preserved, validated, context, model?.queryTables)
       : preserved;

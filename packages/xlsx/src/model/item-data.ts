@@ -75,7 +75,7 @@ export function heldValues(column: ModelColumn): readonly ModelValue[] {
 }
 
 /** The Power Query query that loads a model table, and the connection that names it. */
-interface ModelQuery {
+export interface ModelQuery {
   /** The query's name in the workbook's mashup, which the connection string's `Location=` names. */
   readonly name: string;
   /** The workbook connection of the query, `Query - <name>`, which the data source is named after. */
@@ -204,6 +204,10 @@ const RESERVED_PROPERTY_NAMES: Readonly<Record<string, true>> = {
   member_value: true,
 };
 
+/** `OriginalMinSegmentDataID` of a column's statistics: the blank's identifier. */
+const BLANK_SEGMENT_DATA_ID = 2;
+/** `OriginalMinSegmentDataID` of a column of blanks only, which has no value (Excel's INT_MIN). */
+const NO_SEGMENT_DATA_ID = -2147483648;
 /** Creation and processing time written into every object: fixed, so an export is reproducible. */
 const MODEL_TIME = "2026-01-01T00:00:00";
 /**
@@ -395,7 +399,11 @@ function key_fields(
   };
 }
 
-/** The `XMRawColumn` of a column in its table store (2.5.2.3), with the segments of its data file. */
+/**
+ * The `XMRawColumn` of a column in its table store (2.5.2.3), with the
+ * segments of its data file. A column of blanks only has no dictionary file,
+ * and Excel marks its statistics as having no value.
+ */
 function table_column_xml(
   table: string,
   column: EncodedColumn,
@@ -404,6 +412,8 @@ function table_column_xml(
   const { encoded, role } = column;
   const dictionary = dictionary_metadata(column);
   const text = column.storage.dictionary === XM_TYPE_STRING;
+  const blank_only = encoded.values.length === 0;
+  const original_min_id = blank_only ? NO_SEGMENT_DATA_ID : BLANK_SEGMENT_DATA_ID;
   return fill_template(template.TABLE_COLUMN, {
     TABLE: escape_xml(table),
     COLUMN: escape_xml(column.column.name),
@@ -418,6 +428,8 @@ function table_column_xml(
     // Excel marks a non-text key column hash-encoded and unique; a text key is hash-encoded anyway.
     ENCODING_HINT: role === "key" && !text ? 1 : 0,
     MAX_ID: maxDataId(encoded),
+    MIN_ID: blank_only ? BLANK_SEGMENT_DATA_ID : FIRST_DATA_ID,
+    ORIGINAL_MIN_ID: original_min_id,
     HAS_BLANKS: String(encoded.hasBlanks),
     UNIQUE: String(role === "key" && !text),
     ROW_COUNT: encoded.rowIds.length,
@@ -426,14 +438,19 @@ function table_column_xml(
       .map((segment) =>
         fill_template(template.COLUMN_SEGMENT, {
           ROW_COUNT: segment.rows,
+          MASK: blank_only ? 1 : 0,
           WIDTH: segment.width,
           MIN: segment.min,
-          MIN_ID: segment.minId,
+          MIN_ID: blank_only ? BLANK_SEGMENT_DATA_ID : segment.minId,
           MAX_ID: segment.maxId,
+          ORIGINAL_MIN_ID: original_min_id,
           HAS_BLANKS: String(segment.hasBlanks),
         }),
       )
       .join(""),
+    DICTIONARY_NAME: blank_only
+      ? ""
+      : ` name="0.${escape_xml(table)}.${escape_xml(column.column.name)}.dictionary"`,
     DICTIONARY_CLASS: dictionary.className,
     DICTIONARY_FLAGS: dictionary.flags,
   });
@@ -467,13 +484,20 @@ function column_files(
     SEGMENTS: segments.join(""),
   });
   const store = `H$${table}$${name}`;
+  // A column of blanks only has no dictionary file, as Excel writes one.
+  const dictionary =
+    column.encoded.values.length === 0
+      ? []
+      : [
+        {
+          path: `${folder}\\0.${table}.${name}.dictionary`,
+          content: dictionaryFile(column.storage.dictionary, stored_values(column)),
+        },
+      ];
   return {
     files: [
       { path: `${folder}\\0.${table}.${name}.0.idf`, content: packed.file },
-      {
-        path: `${folder}\\0.${table}.${name}.dictionary`,
-        content: dictionaryFile(column.storage.dictionary, stored_values(column)),
-      },
+      ...dictionary,
       { path: `${folder}\\${store}.0.tbl.xml`, content: ENCODER.encode(hierarchy) },
       {
         path: `${folder}\\0.${store}.POS_TO_ID.0.idf`,

@@ -12,6 +12,10 @@
  * connection, and the worksheet table is filled from the model. This writer
  * then writes `connections.xml` for the queries too.
  *
+ * A table only Excel's model held (a stored table) is written back as its
+ * query loads it, with the rows Excel stored (stored-table-write.ts); one
+ * that cannot be is reported as lost.
+ *
  * A model this writer cannot represent is not written at all, and the
  * export says why: the workbook then keeps its model in Sheetwrite metadata,
  * as before, rather than risk a part Excel rejects.
@@ -25,6 +29,7 @@ import type {
   DataModel,
   PivotDefinition,
   SheetSnapshot,
+  StoredTable,
   TableRelationship,
   WorkbookSnapshot,
   WorkbookTable,
@@ -57,6 +62,7 @@ import { modelNamesFormula, type PivotFormulaTarget } from "./model-formula.js";
 import { type ModelPivotPlan, planModelPivots } from "./model-pivot-plan.js";
 import { type ModelPivotParts, modelPivotParts } from "./model-pivot.js";
 import { type RetainedModelConnections, retainedModelConnections } from "./retained-connections.js";
+import type { StoredWrite, StoredWrites } from "./stored-table-write.js";
 
 const MAIN_NS = "http://schemas.openxmlformats.org/spreadsheetml/2006/main";
 const X15_NS = "http://schemas.microsoft.com/office/spreadsheetml/2010/11/main";
@@ -214,24 +220,62 @@ function model_table(
     }
     return { ...model_column(column.name, raw, dated), id: column.id };
   });
-  // A calculated column follows the table's columns, with the values the engine computed.
-  for (const calculated of model?.calculatedColumns ?? []) {
-    if (calculated.table !== table.id) continue;
-    const described = `calculated column ${table.name}[${calculated.name}]`;
+  columns.push(...calculated_columns(table.id, table.name, last - first + 1, content, model));
+  return { name: table.name, columns };
+}
+
+/** The calculated columns of table `id`, each with the values the engine computed for its `rows` rows. */
+function calculated_columns(
+  id: string,
+  name: string,
+  rows: number,
+  content: EngineContent,
+  model: DataModel | undefined,
+): ModelColumn[] {
+  return (model?.calculatedColumns ?? []).flatMap((calculated) => {
+    if (calculated.table !== id) return [];
+    const described = `calculated column ${name}[${calculated.name}]`;
     if (is_unsafe_name(calculated.name)) {
       throw new ModelRefusal(`${described} has a name the model cannot store`);
     }
     const computed = content.calculatedColumns?.get(calculated.id);
-    if (computed?.length !== last - first + 1) {
-      throw new ModelRefusal(`${described} has no values`);
+    if (computed?.length !== rows) throw new ModelRefusal(`${described} has no values`);
+    return [
+      {
+        ...model_column(calculated.name, computed, false),
+        id: calculated.id,
+        expression: calculated.formula.replace(/^=/, ""),
+      },
+    ];
+  });
+}
+
+/**
+ * A stored table as the model loads it: by its query, with the columns Excel
+ * stored, then its calculated columns.
+ */
+function stored_model_table(
+  table: StoredTable,
+  written: StoredWrite,
+  content: EngineContent,
+  model: DataModel | undefined,
+): ModelTable {
+  for (const name of [table.name, ...table.columns.map((column) => column.name)]) {
+    if (is_unsafe_name(name)) {
+      throw new ModelRefusal(
+        `Excel data model table ${table.name} has a name the model cannot store`,
+      );
     }
-    columns.push({
-      ...model_column(calculated.name, computed, false),
-      id: calculated.id,
-      expression: calculated.formula.replace(/^=/, ""),
-    });
   }
-  return { name: table.name, columns };
+  const { query, connection } = written.binding;
+  return {
+    name: table.name,
+    columns: [
+      ...written.columns,
+      ...calculated_columns(table.id, table.name, table.rows, content, model),
+    ],
+    query: { name: query, connection, dataSourceId: derived_guid(`data source ${query}`) },
+  };
 }
 
 /** 32-bit FNV-1a of `text` from `seed`, for identifiers derived from names. */
@@ -257,8 +301,20 @@ function key_of(value: string | number | boolean): string {
 }
 
 function check_keys(model: ModelTable, column: number, described: string): void {
+  const found = model.columns[column];
+  const encoded = found?.encoded;
+  if (encoded !== undefined) {
+    // A stored column's dictionary holds each value once, so a repeat is a repeated identifier.
+    if (encoded.hasBlanks) throw new ModelRefusal(`the key column of ${described} has blanks`);
+    const seen = new Uint8Array(encoded.values.length + 3);
+    for (const id of encoded.rowIds) {
+      if (seen[id] === 1) throw new ModelRefusal(`the key column of ${described} repeats a value`);
+      seen[id] = 1;
+    }
+    return;
+  }
   const seen = new Set<string>();
-  for (const value of model.columns[column]?.values ?? []) {
+  for (const value of found?.values ?? []) {
     if (value === null) throw new ModelRefusal(`the key column of ${described} has blanks`);
     const key = key_of(value);
     if (seen.has(key)) throw new ModelRefusal(`the key column of ${described} repeats a value`);
@@ -266,19 +322,22 @@ function check_keys(model: ModelTable, column: number, described: string): void 
   }
 }
 
+/** The position of column `id` of a model table, among the columns it has before its calculated ones. */
+function column_position(table: ModelTable | undefined, id: string): number {
+  return (
+    table?.columns.findIndex((column) => column.expression === undefined && column.id === id) ?? -1
+  );
+}
+
 /**
  * `table` with the date column its date table mark names, checked as Excel's
  * Mark as Date Table checks it: a column of dates, each once, without blanks.
  */
-function marked_table(
-  table: ModelTable,
-  source: SourceTable,
-  model: DataModel | undefined,
-): ModelTable {
-  const mark = model?.dateTables?.find((candidate) => candidate.table === source.table.id);
+function marked_table(table: ModelTable, id: string, model: DataModel | undefined): ModelTable {
+  const mark = model?.dateTables?.find((candidate) => candidate.table === id);
   if (!mark) return table;
   const described = `date table ${table.name}`;
-  const column = source.table.columns.findIndex((candidate) => candidate.id === mark.column);
+  const column = column_position(table, mark.column);
   if (column < 0) throw new ModelRefusal(`${described} names a removed column`);
   if (table.columns[column]?.type !== "date") {
     throw new ModelRefusal(`the date column of ${described} does not hold dates`);
@@ -291,15 +350,11 @@ function marked_table(
 function model_relationship(
   relationship: TableRelationship,
   positions: ReadonlyMap<string, number>,
-  sources: readonly SourceTable[],
   tables: readonly ModelTable[],
 ): ModelRelationship {
   const end = (side: TableRelationship["from"]) => {
     const table = positions.get(side.table);
-    const column =
-      table === undefined
-        ? -1
-        : (sources[table]?.table.columns.findIndex((entry) => entry.id === side.column) ?? -1);
+    const column = table === undefined ? -1 : column_position(tables[table], side.column);
     if (table === undefined || column < 0)
       throw new ModelRefusal(`relationship ${relationship.id} names a missing table or column`);
     return { table, column };
@@ -457,7 +512,10 @@ function model_hierarchy(
   return levels.length === 0 ? [] : [{ name: hierarchy.name, table, levels }];
 }
 
-/** The model and how the workbook's tables map onto it. */
+/**
+ * The model and how the workbook's tables map onto it: its worksheet tables
+ * first, by position (`sources`), then the stored tables it writes back.
+ */
 interface BuiltModel {
   readonly model: Model;
   readonly sources: readonly SourceTable[];
@@ -470,17 +528,30 @@ function build_model(
   snapshot: WorkbookSnapshot,
   content: EngineContent,
   retained_tables: ReadonlySet<string>,
+  stored: StoredWrites,
 ): BuiltModel | ModelRefusal {
   try {
     const sources = source_tables(snapshot, retained_tables);
-    if (sources.length === 0) return new ModelRefusal("it has no model tables");
     const data_model = snapshot.workbook.dataModel;
-    const tables = sources.map((source) =>
-      marked_table(model_table(source, content, data_model), source, data_model),
-    );
-    const positions = new Map(sources.map((source, index) => [source.table.id, index]));
+    const stored_tables = (data_model?.storedTables ?? []).flatMap((table) => {
+      const written = stored.get(table.id);
+      return written === undefined || typeof written === "string"
+        ? []
+        : [{ id: table.id, table: stored_model_table(table, written, content, data_model) }];
+    });
+    if (sources.length + stored_tables.length === 0)
+      return new ModelRefusal("it has no model tables");
+    const ids = [
+      ...sources.map((source) => source.table.id),
+      ...stored_tables.map((entry) => entry.id),
+    ];
+    const tables = [
+      ...sources.map((source) => model_table(source, content, data_model)),
+      ...stored_tables.map((entry) => entry.table),
+    ].map((table, index) => marked_table(table, ids[index] ?? "", data_model));
+    const positions = new Map(ids.map((id, index) => [id, index]));
     const relationships = (data_model?.relationships ?? []).map((relationship) =>
-      model_relationship(relationship, positions, sources, tables),
+      model_relationship(relationship, positions, tables),
     );
     const table_names = new Set(tables.map((table) => table.name.toLowerCase()));
     const column_names = new Set(
@@ -576,10 +647,10 @@ function connections_xml(
     connections.push(
       `<connection id="${next_id++}" name="${escapeXml(query_connection)}" description="${escapeXml(queryConnectionDescription(query.name))}" type="100" refreshedVersion="8" minRefreshableVersion="5">${extension(`<x15:connection id="${query.dataSourceId}"/>`)}</connection>`,
     );
+    // A table only the model holds (a stored table) fills no worksheet table.
     const table_id = sources[index]?.table.id;
-    if (table_id !== undefined) {
-      bindings.set(table_id, { connectionId: next_id, sourceDataName: query_connection });
-    }
+    if (table_id === undefined) continue;
+    bindings.set(table_id, { connectionId: next_id, sourceDataName: query_connection });
     connections.push(
       `<connection id="${next_id++}" keepAlive="1" name="ModelConnection_${name}" description="Data Model" type="5" refreshedVersion="8" minRefreshableVersion="5" saveData="1"><dbPr connection="Data Model Connection" command="${name}" commandType="3"/>${extension('<x15:connection id="" model="1"/>')}</connection>`,
     );
@@ -618,21 +689,41 @@ function extension_xml(model: Model): string {
   );
 }
 
+/** Report a stored table the export does not write back, and so loses. */
+function stored_loss(context: XlsxCodecContext, name: string, reason: string): void {
+  emitWarning(context, {
+    code: "model-loss",
+    message: `Excel data model table ${name} was not written because ${reason}`,
+    lost: `Data Model table from Excel: ${name}`,
+    part: "xl/model/item.data",
+  });
+}
+
 /**
  * The model of `snapshot` when it can be written as Excel's own, or
  * undefined with a warning when it cannot. A workbook kept from a file with
- * connections other than the model's keeps its model in metadata.
+ * connections other than the model's keeps its model in metadata. `stored`
+ * holds the rows of its stored tables (`readStoredWrites`); each one that
+ * is not written is reported as lost.
  */
 export function prepareDataModel(
   snapshot: WorkbookSnapshot,
   content: EngineContent,
   context: XlsxCodecContext,
+  stored: StoredWrites = new Map(),
 ): DataModelPlan | undefined {
   const retained = retainedModelConnections(snapshot, context);
   const built =
     retained === "other"
       ? new ModelRefusal("the workbook has other data connections")
-      : build_model(snapshot, content, retained?.tableNames ?? new Set());
+      : build_model(snapshot, content, retained?.tableNames ?? new Set(), stored);
+  for (const table of snapshot.workbook.dataModel?.storedTables ?? []) {
+    const written = stored.get(table.id) ?? "its rows were not read";
+    if (typeof written === "string") stored_loss(context, table.name, written);
+    else if (built instanceof ModelRefusal) {
+      stored_loss(context, table.name, `the data model was not written (${built.reason})`);
+    }
+  }
   if (built instanceof ModelRefusal) {
     emitWarning(context, {
       code: "unsupported-feature",

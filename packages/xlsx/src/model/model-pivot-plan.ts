@@ -7,7 +7,12 @@
 
 import type { CellScalar, PivotDefinition, WorkbookSnapshot } from "@sheetwrite/core";
 
-import { heldValues, type Model, type ModelAggregation, type ModelImplicitMeasure } from "./item-data.js";
+import {
+  heldValues,
+  type Model,
+  type ModelAggregation,
+  type ModelImplicitMeasure,
+} from "./item-data.js";
 import type { ModelPivot, ModelPivotField, ModelPivotValue } from "./model-pivot.js";
 
 /** Definition properties an OLAP model pivot writes; any other one keeps the pivot in metadata. */

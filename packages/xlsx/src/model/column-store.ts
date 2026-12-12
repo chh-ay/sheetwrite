@@ -119,7 +119,10 @@ function compare_values(left: string | number | boolean, right: string | number 
 }
 
 /** Data identifiers of `values` (`FIRST_DATA_ID` first) in sort order, the blank first when `has_blanks`. */
-function sorted_ids(values: readonly (string | number | boolean)[], has_blanks: boolean): Int32Array {
+function sorted_ids(
+  values: readonly (string | number | boolean)[],
+  has_blanks: boolean,
+): Int32Array {
   const offset = has_blanks ? 1 : 0;
   const sorted = new Int32Array(values.length + offset);
   if (has_blanks) sorted[0] = BLANK_DATA_ID;
