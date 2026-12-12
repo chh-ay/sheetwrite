@@ -635,29 +635,29 @@ impl CellStore {
         row_end: usize,
         columns: &[u32],
     ) -> WindowView {
-        let Some(s) = self.sheets.get(sheet) else {
+        let Some(data) = self.sheets.get(sheet) else {
             return WindowView::empty(self.strings.epoch);
         };
-        let clamped_row_start = row_start.min(s.cells.row_count());
-        let clamped_row_end = row_end.min(s.cells.row_count());
+        let clamped_row_start = row_start.min(data.cells.row_count());
+        let clamped_row_end = row_end.min(data.cells.row_count());
         let n_rows = clamped_row_end.saturating_sub(clamped_row_start);
         let n_cols = columns.len();
         let Some(mut cells) = WindowCells::new(n_rows, n_cols) else {
             return WindowView::empty(self.strings.epoch);
         };
         let source = WindowSource {
-            sheet: s,
+            sheet: data,
             slots: &self.formula_slots,
         };
 
         for (col_index, &col_u) in columns.iter().enumerate() {
             let column = col_u as usize;
-            if column >= s.cells.n_cols() {
+            if column >= data.cells.n_cols() {
                 continue;
             }
 
             visit_column_cells(
-                s,
+                data,
                 clamped_row_start..clamped_row_end,
                 column,
                 |row, resolved| {
@@ -682,7 +682,7 @@ impl CellStore {
     /// shape as `get_window`, rows taken from `rows` rather than a range.
     #[wasm_bindgen(js_name = getWindowRows)]
     pub fn get_window_rows(&self, sheet: usize, rows: &[u32], columns: &[u32]) -> WindowView {
-        let Some(s) = self.sheets.get(sheet) else {
+        let Some(data) = self.sheets.get(sheet) else {
             return WindowView::empty(self.strings.epoch);
         };
         let n_cols = columns.len();
@@ -690,20 +690,20 @@ impl CellStore {
             return WindowView::empty(self.strings.epoch);
         };
         let source = WindowSource {
-            sheet: s,
+            sheet: data,
             slots: &self.formula_slots,
         };
 
         for (col_index, &col_u) in columns.iter().enumerate() {
             let column = col_u as usize;
-            if column >= s.cells.n_cols() {
+            if column >= data.cells.n_cols() {
                 continue;
             }
 
-            if let Some(dense) = s.cells.dense_column(column) {
+            if let Some(dense) = data.cells.dense_column(column) {
                 for (row_index, &row) in rows.iter().enumerate() {
                     let sheet_row = row as usize;
-                    if sheet_row < s.cells.row_count() {
+                    if sheet_row < data.cells.row_count() {
                         let at = WindowCell {
                             row: sheet_row,
                             column,
@@ -715,7 +715,7 @@ impl CellStore {
                 continue;
             }
 
-            s.cells
+            data.cells
                 .visit_paged_rows(rows, column, |row_index, row, resolved| {
                     let slot = row_index * n_cols + col_index;
                     cells.fill(source, WindowCell { row, column, slot }, resolved);
@@ -1012,7 +1012,7 @@ impl WindowCells {
 /// visible window holds a handful of distinct styles, so a scan beats a
 /// per-frame `HashMap` allocation and hashing on the 60Hz render path.
 fn local_style_index(style_id: u32, style_dict: &mut Vec<u32>) -> u32 {
-    if let Some(local_index) = style_dict.iter().position(|&s| s == style_id) {
+    if let Some(local_index) = style_dict.iter().position(|&known| known == style_id) {
         return local_index as u32;
     }
     style_dict.push(style_id);

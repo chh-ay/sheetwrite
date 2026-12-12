@@ -65,21 +65,21 @@ impl CellStore {
     /// 4, or any other op, counts.
     #[wasm_bindgen(js_name = aggregate)]
     pub fn aggregate(&self, sheet: usize, column: usize, op: u8) -> f64 {
-        let Some(s) = self.sheets.get(sheet) else {
+        let Some(data) = self.sheets.get(sheet) else {
             return 0.0;
         };
-        if column >= s.cells.n_cols() {
+        if column >= data.cells.n_cols() {
             return 0.0;
         }
 
-        let row_count = s.cells.row_count();
+        let row_count = data.cells.row_count();
         let base = column * row_count;
         let mut accumulator = NumericAccumulator::new();
 
         // Dense columns scan their slices directly. A run read per cell adds a
         // dirty-overlay probe, a payload load and bounds checks for cells that
         // are not numbers, which makes the scan 2.6 to 6 times slower.
-        if let Some(dense) = s.cells.dense_column(column) {
+        if let Some(dense) = data.cells.dense_column(column) {
             let RawCells { kinds, payloads } = dense.raw_slices();
             for (row, &raw) in kinds.iter().enumerate() {
                 // The kind byte decides first, so text, booleans and blanks
@@ -94,7 +94,7 @@ impl CellStore {
                         let (kind, payload) = dense_resolved(raw, payloads[row]);
                         (!matches!(kind, KIND_STRING | KIND_BOOL | KIND_EMPTY)
                             && cell_key(row, column).is_some_and(|key| {
-                                formula_error_at(s, key, &self.formula_slots).is_none()
+                                formula_error_at(data, key, &self.formula_slots).is_none()
                             }))
                         .then(|| payload_num(payload))
                     }
@@ -115,9 +115,9 @@ impl CellStore {
             let end = base + row_count;
             let mut start = base;
             while start < end {
-                let run = s.cells.run(start, end);
+                let run = data.cells.run(start, end);
                 for index in run.start..run.end {
-                    if let Some(value) = numeric_cell_value(s, index, &self.formula_slots) {
+                    if let Some(value) = numeric_cell_value(data, index, &self.formula_slots) {
                         accumulator.add(value, op);
                     }
                 }
