@@ -1,3 +1,9 @@
+// `formatNumber`: a number shown with an Excel number-format code, as the
+// grid paints it and the input parser, dialogs, filters and exports show it.
+// Its only state is the caches of parsed codes, which the grid's `trimMemory`
+// empties. The engine's own formatter (TEXT, `eval/number_format.rs`)
+// implements the same codes.
+
 import { FICTIONAL_LEAP_DAY_SERIAL, serialToDate, serialToWeekdayDate } from "./date-serial.js";
 import { formatGeneral, GENERAL_WIDTH, isGeneralCode } from "./general-format.js";
 

@@ -1,3 +1,9 @@
+// A1 references: column letters and indices, cell and range labels, and
+// formula text moved by an offset or through a row, column or block edit. The
+// formula rewrites ask the engine (`getEngine`), so they need
+// `initSheetwrite()` first. No state. Used across core wherever a reference is
+// shown or a formula is moved.
+
 import { getEngine } from "./engine.js";
 import type { CellRef } from "./selection.js";
 
