@@ -741,6 +741,8 @@
   > .sheetwrite-label {
   --sheetwrite-edge: 0;
   display: block;
+  /* As a large button's label: whole, never cut to its line box. */
+  overflow: visible;
   white-space: pre-line;
 }
 
