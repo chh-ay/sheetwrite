@@ -113,7 +113,7 @@ fn irr(values: &FuncAccumulator) -> Result<f64, FormulaError> {
     }
 
     let guess = number_arg(values, 1, Some(0.1))?;
-    solve_root(guess, |x| irr_sample(&cashflows, x))
+    solve_root(guess, |log_growth| irr_sample(&cashflows, log_growth))
 }
 
 fn rate(values: &FuncAccumulator) -> Result<f64, FormulaError> {
@@ -131,7 +131,7 @@ fn rate(values: &FuncAccumulator) -> Result<f64, FormulaError> {
     {
         return Err(FormulaError::Num);
     }
-    solve_root(guess, |x| rate_sample(terms, x))
+    solve_root(guess, |log_growth| rate_sample(terms, log_growth))
 }
 
 fn ipmt(values: &FuncAccumulator) -> Result<f64, FormulaError> {
@@ -355,8 +355,8 @@ impl RootSample {
     }
 }
 
-fn irr_sample(cashflows: &[f64], x: f64) -> Result<RootSample, FormulaError> {
-    let inverse_growth = (-x).exp();
+fn irr_sample(cashflows: &[f64], log_growth: f64) -> Result<RootSample, FormulaError> {
+    let inverse_growth = (-log_growth).exp();
     let mut value = 0.0;
     let mut scale = 0.0;
     for &cashflow in cashflows.iter().rev() {
@@ -366,7 +366,7 @@ fn irr_sample(cashflows: &[f64], x: f64) -> Result<RootSample, FormulaError> {
     RootSample::new(value, scale)
 }
 
-fn rate_sample(terms: RateTerms, x: f64) -> Result<RootSample, FormulaError> {
+fn rate_sample(terms: RateTerms, log_growth: f64) -> Result<RootSample, FormulaError> {
     let RateTerms {
         periods,
         payment,
@@ -374,26 +374,26 @@ fn rate_sample(terms: RateTerms, x: f64) -> Result<RootSample, FormulaError> {
         future_value,
         timing,
     } = terms;
-    if x == 0.0 {
+    if log_growth == 0.0 {
         let payment_term = payment * periods;
         let value = present_value + future_value + payment_term;
         let scale = present_value.abs() + future_value.abs() + payment_term.abs();
         return RootSample::new(value, scale);
     }
 
-    let rate = x.exp_m1();
-    let exponent = periods * x;
+    let rate = log_growth.exp_m1();
+    let exponent = periods * log_growth;
     let (present_term, future_term, annuity) = if exponent > 0.0 {
         let numerator = -(-exponent).exp_m1();
         let annuity = if timing {
-            numerator / -(-x).exp_m1()
+            numerator / -(-log_growth).exp_m1()
         } else {
             numerator / rate
         };
         (present_value, future_value * (-exponent).exp(), annuity)
     } else {
         let annuity = if timing {
-            exponent.exp_m1() / -(-x).exp_m1()
+            exponent.exp_m1() / -(-log_growth).exp_m1()
         } else {
             exponent.exp_m1() / rate
         };
@@ -571,8 +571,8 @@ const fn opposite_signs(left: RootSample, right: RootSample) -> bool {
     left.value.is_sign_positive() != right.value.is_sign_positive()
 }
 
-fn rate_from_x(x: f64) -> Result<f64, FormulaError> {
-    let rate = x.exp_m1();
+fn rate_from_x(log_growth: f64) -> Result<f64, FormulaError> {
+    let rate = log_growth.exp_m1();
     if rate.is_finite() && rate > -1.0 {
         Ok(rate)
     } else {

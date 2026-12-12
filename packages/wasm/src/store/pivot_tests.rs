@@ -702,8 +702,12 @@ fn pivot_source_edit_reports_each_changed_output_cell_once() {
             && (rect[3]..rect[4]).contains(&cell_col)),
         "the changed output cell is reported: {report:?}"
     );
-    let overlap = |a: &[u32; 5], b: &[u32; 5]| {
-        a[0] == b[0] && a[1] < b[2] && b[1] < a[2] && a[3] < b[4] && b[3] < a[4]
+    let overlap = |left: &[u32; 5], right: &[u32; 5]| {
+        left[0] == right[0]
+            && left[1] < right[2]
+            && right[1] < left[2]
+            && left[3] < right[4]
+            && right[3] < left[4]
     };
     for (index, first) in rects.iter().enumerate() {
         for second in &rects[index + 1..] {
@@ -811,9 +815,10 @@ fn pivot_structural_edits_shift_and_clamp_the_anchor() {
     );
 }
 
-/// Whether `a` and `b` are at most `ulps` adjacent numbers apart.
-fn within_ulps(a: f64, b: f64, ulps: u64) -> bool {
-    a == b || (a.signum() == b.signum() && a.to_bits().abs_diff(b.to_bits()) <= ulps)
+/// Whether `left` and `right` are at most `ulps` adjacent numbers apart.
+fn within_ulps(left: f64, right: f64, ulps: u64) -> bool {
+    left == right
+        || (left.signum() == right.signum() && left.to_bits().abs_diff(right.to_bits()) <= ulps)
 }
 
 /// A new sheet with `PIVOTBY` over the first `rows` data rows of the

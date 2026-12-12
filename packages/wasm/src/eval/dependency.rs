@@ -92,7 +92,8 @@ struct ExactBand {
 impl ExactBand {
     /// Stores sorted `(row, reader)` edges with no spare capacity.
     fn from_edges(band: u32, edges: &[(u32, FormulaId)]) -> Self {
-        let mut sources = Vec::with_capacity(edges.chunk_by(|a, b| a.0 == b.0).count());
+        let mut sources =
+            Vec::with_capacity(edges.chunk_by(|left, right| left.0 == right.0).count());
         let mut readers = Vec::with_capacity(edges.len());
         for &(row, reader) in edges {
             readers.push(reader);
@@ -509,15 +510,15 @@ impl DepIndex {
             key96(change.source.sheet, change.source.column, change.source.row)
         });
         let mut edges = Vec::new();
-        for run in changes.chunk_by(|a, b| {
+        for run in changes.chunk_by(|left, right| {
             (
-                a.source.sheet,
-                a.source.column,
-                a.source.row.div_euclid(FORMULA_INDEX_PAGE_ROWS),
+                left.source.sheet,
+                left.source.column,
+                left.source.row.div_euclid(FORMULA_INDEX_PAGE_ROWS),
             ) == (
-                b.source.sheet,
-                b.source.column,
-                b.source.row.div_euclid(FORMULA_INDEX_PAGE_ROWS),
+                right.source.sheet,
+                right.source.column,
+                right.source.row.div_euclid(FORMULA_INDEX_PAGE_ROWS),
             )
         }) {
             let first = run[0].source;
@@ -683,8 +684,12 @@ impl DepIndex {
         let mut readers = Vec::with_capacity(previous_readers.len() + additions.len());
         let mut remap = Vec::with_capacity(previous.len());
         let mut added_ids = Vec::new();
-        let mut removed = removals.chunk_by(|a, b| a.0 == b.0).peekable();
-        let mut added = additions.chunk_by(|a, b| a.0 == b.0).peekable();
+        let mut removed = removals
+            .chunk_by(|left, right| left.0 == right.0)
+            .peekable();
+        let mut added = additions
+            .chunk_by(|left, right| left.0 == right.0)
+            .peekable();
         let mut push_added = |run: &[(CellRange, FormulaId)],
                               groups: &mut Vec<RangeGroup>,
                               readers: &mut Vec<FormulaId>| {
@@ -757,7 +762,9 @@ impl DepIndex {
     /// which are in sheet order, into each sheet's interval lists.
     fn insert_intervals(&mut self, added_ids: &[usize]) {
         let groups = &self.range_groups;
-        for ids in added_ids.chunk_by(|&a, &b| groups[a].range.sheet == groups[b].range.sheet) {
+        for ids in added_ids
+            .chunk_by(|&left, &right| groups[left].range.sheet == groups[right].range.sheet)
+        {
             let Some(sheet) = self
                 .range_sheets
                 .get_mut(groups[ids[0]].range.sheet as usize)
@@ -1006,11 +1013,13 @@ pub(crate) fn build_dep_index(sheets: &[SheetData], slots: &FormulaStore) -> Dep
 fn exact_columns(edges: &[(AbsCellKey, FormulaId)]) -> Vec<ExactColumn> {
     let mut exact = Vec::new();
     let mut band_edges = Vec::new();
-    for column in edges.chunk_by(|a, b| (a.0.sheet, a.0.column) == (b.0.sheet, b.0.column)) {
+    for column in edges
+        .chunk_by(|left, right| (left.0.sheet, left.0.column) == (right.0.sheet, right.0.column))
+    {
         let bands = column
-            .chunk_by(|a, b| {
-                a.0.row.div_euclid(FORMULA_INDEX_PAGE_ROWS)
-                    == b.0.row.div_euclid(FORMULA_INDEX_PAGE_ROWS)
+            .chunk_by(|left, right| {
+                left.0.row.div_euclid(FORMULA_INDEX_PAGE_ROWS)
+                    == right.0.row.div_euclid(FORMULA_INDEX_PAGE_ROWS)
             })
             .map(|run| {
                 band_edges.clear();
@@ -1033,9 +1042,9 @@ fn exact_columns(edges: &[(AbsCellKey, FormulaId)]) -> Vec<ExactColumn> {
 /// One group per distinct range of the sorted `edges`, each ending where its
 /// readers end in the reader list.
 fn range_groups(edges: &[(CellRange, FormulaId)]) -> Vec<RangeGroup> {
-    let mut groups = Vec::with_capacity(edges.chunk_by(|a, b| a.0 == b.0).count());
+    let mut groups = Vec::with_capacity(edges.chunk_by(|left, right| left.0 == right.0).count());
     let mut end = 0;
-    for run in edges.chunk_by(|a, b| a.0 == b.0) {
+    for run in edges.chunk_by(|left, right| left.0 == right.0) {
         end += run.len() as u32;
         groups.push(RangeGroup {
             range: run[0].0,
@@ -1071,8 +1080,8 @@ fn prepare_interval_index(intervals: &mut [RangeInterval]) {
     accumulate_max_end(intervals);
 }
 
-fn interval_order(a: &RangeInterval, b: &RangeInterval) -> Ordering {
-    (a.start, a.end, a.group).cmp(&(b.start, b.end, b.group))
+fn interval_order(left: &RangeInterval, right: &RangeInterval) -> Ordering {
+    (left.start, left.end, left.group).cmp(&(right.start, right.end, right.group))
 }
 
 fn accumulate_max_end(intervals: &mut [RangeInterval]) {
