@@ -178,6 +178,7 @@ const axis = record(
     hidden: flag,
     onTickMarks: flag,
     type: one_of(["text", "date"]),
+    labelPosition: one_of(["low", "high", "none"]),
     text,
   },
   ({ min, max }) => min === undefined || max === undefined || min < max,

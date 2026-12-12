@@ -518,11 +518,12 @@ describe("native XLSX charts", () => {
     });
   });
 
-  // Excel 16.0.20625 saves a deleted axis as `c:delete val="1"`, an area chart's
+  // Excel 16.0.20625 saves a deleted axis as `c:delete val="1"`, Label Position
+  // as `c:tickLblPos` (`low`, `high` or `none`), an area chart's
   // points on the tick marks as the value axis's `crossBetween midCat`, Gap Width and
   // Series Overlap on the plot, and dates as a `c:dateAx`; a bar chart without
   // `c:gapWidth` and `c:overlap` draws at 150 and 0.
-  it("round trips deleted axes, axis position, gap width, overlap and date axes", async () => {
+  it("round trips deleted axes, label and axis position, gap width, overlap and date axes", async () => {
     const snapshot = authored();
     const charts = sheetAt(snapshot).charts ?? [];
     const by_kind = (kind: ChartKind) => {
@@ -531,13 +532,23 @@ describe("native XLSX charts", () => {
       return found;
     };
     const column = by_kind("column");
-    column.axes = { ...column.axes, y: { ...column.axes?.y, hidden: true } };
+    column.axes = {
+      ...column.axes,
+      x: { ...column.axes?.x, labelPosition: "low" },
+      y: { ...column.axes?.y, hidden: true, labelPosition: "high" },
+    };
     Object.assign(column, { gapWidth: 0, overlap: 50 });
     const line = by_kind("line");
-    line.axes = { ...line.axes, x: { ...line.axes?.x, onTickMarks: true, type: "text" } };
+    line.axes = {
+      ...line.axes,
+      x: { ...line.axes?.x, onTickMarks: true, type: "text", labelPosition: "none" },
+    };
     const bytes = await toXlsxWorkbook(snapshot);
     const column_xml = partText(bytes, "xl/charts/sheetwrite-chart1-1.xml");
     expect(column_xml).toMatch(/<c:valAx>.*?<c:delete val="1"\/>/);
+    expect(column_xml).toMatch(
+      /<c:catAx>.*?<c:tickLblPos val="low"\/>.*?<c:valAx>.*?<c:tickLblPos val="high"\/>/,
+    );
     expect(column_xml).toContain('<c:gapWidth val="0"/><c:overlap val="50"/>');
     const line_xml = partText(bytes, "xl/charts/sheetwrite-chart1-3.xml");
     expect(line_xml).toContain('<c:crossBetween val="midCat"/>');
@@ -550,11 +561,12 @@ describe("native XLSX charts", () => {
     expect(restored_column).toMatchObject({
       gapWidth: 0,
       overlap: 50,
-      axes: { y: { hidden: true } },
+      axes: { x: { labelPosition: "low" }, y: { hidden: true, labelPosition: "high" } },
     });
     expect(restored.find((chart) => chart.kind === "line")?.axes?.x).toMatchObject({
       onTickMarks: true,
       type: "text",
+      labelPosition: "none",
     });
     // An area chart's default, on the tick marks, reads back as the default.
     expect(restored.find((chart) => chart.kind === "area")?.axes?.x?.onTickMarks).toBeUndefined();

@@ -996,9 +996,9 @@ function draw_category_labels(
       context.svg.text(
         fit_text(label, label_width, style.size),
         {
-          x: axis_line - AXIS_LABEL_GAP,
+          x: placement.far ? axis_line + AXIS_LABEL_GAP : axis_line - AXIS_LABEL_GAP,
           y: plot.top + center,
-          "text-anchor": "end",
+          "text-anchor": placement.far ? "start" : "end",
           "dominant-baseline": "central",
         },
         group,
@@ -1015,7 +1015,11 @@ function draw_category_labels(
       drawn_right = x + half;
       context.svg.text(
         text,
-        { x, y: axis_line + AXIS_LABEL_GAP + style.size, "text-anchor": "middle" },
+        {
+          x,
+          y: placement.far ? axis_line - AXIS_LABEL_GAP : axis_line + AXIS_LABEL_GAP + style.size,
+          "text-anchor": "middle",
+        },
         group,
       );
     }
@@ -1028,6 +1032,24 @@ interface CategoryLabelPlacement {
   readonly onTicks?: boolean;
   /** The pixel of the category axis line across the value axis; the plot's edge without it. */
   readonly axisLine?: number;
+  /** Label Position › High: the labels sit right of `axisLine`, or over it, instead of left or under. */
+  readonly far?: boolean;
+}
+
+/**
+ * The pixel category labels follow across the value axis: Label Position ›
+ * Low and High put them at the plot's `low` and `high` edges, and Next to
+ * Axis at the axis line, which crosses at `zero`.
+ */
+function category_label_line(
+  position: ChartAxis["labelPosition"],
+  zero: number,
+  low: number,
+  high: number,
+): number {
+  if (position === "low") return low;
+  if (position === "high") return high;
+  return Math.min(Math.max(zero, Math.min(low, high)), Math.max(low, high));
 }
 
 /** Pixels between a data table cell's text and its borders. */
@@ -2083,10 +2105,16 @@ function draw_cartesian(context: DrawContext, box: Box): void {
     const flip = !reverse;
     const drawn_labels = flip ? axis_labels.toReversed() : axis_labels;
     const drawn_tiers = tiers && flip ? reversed_tiers(tiers, count) : tiers;
-    const value_hidden = value_format.hidden === true;
+    // A deleted axis draws no labels and takes no room; so does Label Position › None.
+    const value_hidden = value_format.hidden === true || value_format.labelPosition === "none";
     const category_hidden = category_format?.hidden === true;
+    const category_position = category_format?.labelPosition;
+    const category_labeled = !category_hidden && category_position !== "none";
+    // Label Position › High puts the value labels at the far end of the categories.
+    const value_far = value_format.labelPosition === "high" ? !reverse : reverse;
+    const category_far = category_position === "high";
     const value_room = value_hidden ? 0 : value_text.line + AXIS_LABEL_GAP;
-    const category_width = category_hidden
+    const category_width = !category_labeled
       ? 0
       : Math.min(
           Math.max(
@@ -2096,23 +2124,27 @@ function draw_cartesian(context: DrawContext, box: Box): void {
           (region.right - region.left) * CATEGORY_LABEL_MAX_SHARE,
         );
     const outer_width = (tiers?.outer.length ?? 0) * (category_text_style.line + AXIS_LABEL_GAP);
-    const left = Math.max(region.left + outer_width + category_width + AXIS_LABEL_GAP, names_right);
-    // The last label is centered on the plot's right edge, so half of it is past the plot.
+    const label_room = outer_width + category_width + AXIS_LABEL_GAP;
+    const left = Math.max(region.left + (category_far ? AXIS_LABEL_GAP : label_room), names_right);
+    // The last value label is centered on the plot's right edge, so half of it
+    // is past the plot; High category labels take their room there instead.
+    const right_of = (widest: number) =>
+      region.right - Math.max(widest / 2, category_far ? label_room : 0);
     const value = value_axis_ticks(
       value_min,
       value_max,
       value_label,
-      (widest) => region.right - widest / 2 - left,
+      (widest) => right_of(widest) - left,
       true,
       bounds,
       value_text.size,
     );
     const plot = {
       left,
-      right: region.right - value.widest / 2,
-      top: region.top + (reverse ? value_room : 0),
+      right: right_of(value.widest),
+      top: region.top + (value_far ? value_room : 0),
       // The data table keeps its place under the plot when the value labels move to the top.
-      bottom: region.bottom - (reverse && !table ? 0 : value_room) - (table?.height ?? 0),
+      bottom: region.bottom - (value_far && !table ? 0 : value_room) - (table?.height ?? 0),
     };
     if (plot.right - plot.left < MIN_PLOT_SIZE || plot.bottom - plot.top < MIN_PLOT_SIZE) return;
 
@@ -2127,19 +2159,20 @@ function draw_cartesian(context: DrawContext, box: Box): void {
       value_hidden ? [] : value.labels,
       value.widest + AXIS_LABEL_GAP,
       value_format,
-      reverse,
+      value_far,
     );
     draw_bars(context, axis, plot, true, labels, flip, stacks, dates ?? undefined);
     const zero = baseline_pixel(axis);
     if (!category_hidden) draw_baseline(context, plot, zero, true);
     // A deleted category axis draws no labels.
-    if (!category_hidden && drawn_tiers) {
+    if (category_labeled && drawn_tiers) {
       const band = (plot.bottom - plot.top) / count;
       const layout = tier_layout(drawn_tiers, band, true, category_width, category_text_style);
       draw_category_tiers(context, drawn_tiers, layout, plot, true);
-    } else if (!category_hidden) {
+    } else if (category_labeled) {
       draw_category_labels(context, drawn_labels, plot, true, category_width, {
-        axisLine: Math.min(Math.max(zero, plot.left), plot.right),
+        axisLine: category_label_line(category_position, zero, plot.left, plot.right),
+        far: category_far,
       });
     }
     if (table) {
@@ -2160,39 +2193,50 @@ function draw_cartesian(context: DrawContext, box: Box): void {
   );
   // Categories in reverse order runs them from the right, and the value axis crosses there.
   const reverse = kind !== "scatter" && category_format?.reverse === true;
-  // A deleted axis (Chart Elements › Axes cleared) draws no labels and takes no room.
-  const value_hidden = value_format.hidden === true;
+  // A deleted axis (Chart Elements › Axes cleared) draws no labels and takes
+  // no room; so does Label Position › None.
+  const value_hidden = value_format.hidden === true || value_format.labelPosition === "none";
   const category_hidden = category_format?.hidden === true;
+  // A scatter chart's X axis is a value axis, which keeps its labels next to the axis.
+  const category_position = kind === "scatter" ? undefined : category_format?.labelPosition;
+  const category_labeled = !category_hidden && category_position !== "none";
+  const category_far = category_position === "high";
+  // Label Position › High puts the value labels at the far end of the categories.
+  const value_far = value_format.labelPosition === "high" ? !reverse : reverse;
   // Axis position › On tick marks; Excel's area charts have it by default.
   const on_ticks =
     (kind === "line" || kind === "area") && (category_format?.onTickMarks ?? kind === "area");
   const value_room = value_hidden ? 0 : value.widest + AXIS_LABEL_GAP;
   const drawn_labels = reverse ? axis_labels.toReversed() : axis_labels;
   const drawn_tiers = tiers && reverse ? reversed_tiers(tiers, count) : tiers;
-  const left = Math.max(region.left + (reverse ? 0 : value_room), names_right);
+  const left = Math.max(region.left + (value_far ? 0 : value_room), names_right);
   // A scatter chart's x axis is a value axis too: its last label is centered on the plot's right edge.
   const scatter =
     kind === "scatter"
       ? scatter_x_ticks(series, region.right, left, category_format ?? {}, category_text_style.size)
       : null;
-  const right = region.right - (scatter ? scatter.ticks.widest / 2 : reverse ? value_room : 0);
+  const right = region.right - (scatter ? scatter.ticks.widest / 2 : value_far ? value_room : 0);
   const max_rotated = (region.bottom - region.top) * CATEGORY_LABEL_MAX_SHARE;
   // A data table's category row takes the place of the category labels.
   const layout =
     drawn_tiers && !table
       ? tier_layout(drawn_tiers, (right - left) / count, false, max_rotated, category_text_style)
       : null;
+  const label_room = category_text_style.line + AXIS_LABEL_GAP;
   const below = table
     ? table.height
-    : category_hidden
+    : !category_labeled
       ? 0
       : layout
         ? tier_extent(layout)
-        : category_text_style.line + AXIS_LABEL_GAP;
+        : category_far
+          ? 0
+          : label_room;
   const plot = {
     left,
     right,
-    top: region.top + value_text.size / 2,
+    // High category labels sit over the plot.
+    top: region.top + Math.max(value_text.size / 2, category_far && !layout ? label_room : 0),
     bottom: region.bottom - below,
   };
   if (plot.right - plot.left < MIN_PLOT_SIZE || plot.bottom - plot.top < MIN_PLOT_SIZE) return;
@@ -2203,7 +2247,16 @@ function draw_cartesian(context: DrawContext, box: Box): void {
     draw_category_gridlines(context, plot, slot_count, false);
   }
   const value_labels = value_hidden ? [] : value.labels;
-  draw_value_axis(context, axis, plot, true, value_labels, value_text.line, value_format, reverse);
+  draw_value_axis(
+    context,
+    axis,
+    plot,
+    true,
+    value_labels,
+    value_text.line,
+    value_format,
+    value_far,
+  );
 
   if (kind === "column") {
     draw_bars(context, axis, plot, false, labels, reverse, stacks, dates ?? undefined);
@@ -2228,12 +2281,13 @@ function draw_cartesian(context: DrawContext, box: Box): void {
   const zero = baseline_pixel(axis);
   if (!category_hidden) draw_baseline(context, plot, zero, false);
   if (table) draw_data_table(context, table, plot, plot.bottom, labels, reverse);
-  else if (category_hidden) return;
+  else if (!category_labeled) return;
   else if (drawn_tiers && layout) draw_category_tiers(context, drawn_tiers, layout, plot, false);
   else {
     draw_category_labels(context, drawn_labels, plot, false, 0, {
       onTicks: on_ticks,
-      axisLine: Math.min(Math.max(zero, plot.top), plot.bottom),
+      axisLine: category_label_line(category_position, zero, plot.bottom, plot.top),
+      far: category_far,
     });
   }
 }
