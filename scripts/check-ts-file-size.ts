@@ -6,16 +6,16 @@ import { fileURLToPath } from "node:url";
  * `scripts/rust-lint.ts`: a source file under `packages/*\/src` has at most
  * FILE_LINES_CAP lines. The files that were over it when the rule came in are
  * listed in `ts-file-size-ceilings.json` under `ceilings`, with their size
- * then, and the list never gains a file. Tests and declaration files ar  not
+ * then, and the list never gains a file. Tests and declaration files are not
  * counted.
  *
- * A listed file  ay grow past its ceiling only with an entry in `raises`
- * (the file, its new ceilin  and a one-line reason), which the pull request
- * states and the lead approves, as f r  he delivery-size budgets. Pull
+ * A listed file may grow past its ceiling only with an entry in `raises`
+ * (the file, its new ceiling and a one-line reason), which the pull request
+ * states and the lead approves, as for the delivery-size budgets. Pull
  * requests never edit `ceilings`.
  *
  *   bun scripts/check-ts-file-size.ts            fail on a file over its ceiling
- *   bun scripts/check-ts-file-size.ts --update   s t each ceiling to today's size
+ *   bun scripts/check-ts-file-size.ts --update   set each ceiling to today's size
  *                                                and clear the raises
  *
  * One `--update` after each merge batch records the lower ceilings and folds
