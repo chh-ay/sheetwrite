@@ -83,7 +83,7 @@ function RoundTripPrompt() {
         Source library.
       </p>
       <button
-        class="sw-button"
+        class="sheetwrite-button"
         data-variant="primary"
         {...pendingProps(actionPending())}
         disabled={!gridReady() || actionPending()}
