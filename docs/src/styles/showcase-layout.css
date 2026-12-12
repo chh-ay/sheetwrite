@@ -541,9 +541,9 @@ a.sw-showcase__call-name::after {
    title, the steps (wrapping onto more lines as needed), then the extra
    control, which keeps the right edge rather than take a row of its own. */
 .sw-showcase__try {
-  /* The step number's side, a step of the spacing scale: the pager's arrows
-     line up with the text beside it. */
-  --sw-try-number: var(--sw-space-6);
+  /* The step number's side: one line of its digits, so wide screens fit as
+     many steps on a row as the tile before it did. Phones make it larger. */
+  --sw-try-number: calc(var(--sw-leading-control) * var(--sw-text-caption));
 
   display: grid;
   grid-template-columns: auto minmax(0, 1fr) auto;
@@ -736,6 +736,10 @@ a.sw-showcase__call-name::after {
    name box and formula bar. */
 @media (max-width: 39.99rem) {
   .sw-showcase__try {
+    /* A step of the spacing scale on the one step that shows; the pager's
+       arrows line up with the text beside it. */
+    --sw-try-number: var(--sw-space-6);
+
     display: flex;
     flex-wrap: wrap;
     padding-inline: var(--sw-space-3);
