@@ -336,16 +336,20 @@ fn calculated_values_family(store: &CellStore, column: &ColumnRef, rows: u32) ->
 }
 
 impl CellStore {
-    /// The DAX family's body of [`CellStore::calculated_column_values`].
-    #[inline(never)]
-    pub(super) fn calculated_column_values_family(&self, id: &str) -> PivotOutput {
+    /// The values of calculated column `position`, counted among the
+    /// calculated columns in the order `setRelationships` received them,
+    /// one per data row of its table: what the XLSX export writes into
+    /// Excel's model. No cells for another position; `#GETTING_DATA` in
+    /// each row while the DAX family loads.
+    pub(super) fn calculated_column_output(&self, position: usize) -> PivotOutput {
         let mut output = PivotOutput::default();
         let Some(record) = self
             .relationships
             .as_deref()
             .into_iter()
             .flatten()
-            .find(|candidate| candidate.is_calculated_column() && candidate.id == id)
+            .filter(|candidate| candidate.is_calculated_column())
+            .nth(position)
         else {
             return output;
         };
@@ -356,7 +360,7 @@ impl CellStore {
             table: record.from.table.clone(),
             column: record.id.clone(),
         };
-        for value in calculated_values_family(self, &column, data_rows(table)).iter() {
+        for value in calculated_values(self, &column, data_rows(table)).iter() {
             output.push(value);
         }
         output

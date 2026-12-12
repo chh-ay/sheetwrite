@@ -4,7 +4,6 @@
 
 use wasm_bindgen::prelude::wasm_bindgen;
 
-use super::pivots::PivotOutput;
 use super::CellStore;
 use crate::cells::payload_str_id;
 use crate::convert::u32_from_usize;
@@ -215,19 +214,6 @@ impl CellStore {
             return Vec::new();
         }
         self.relationship_key_status_family(from_table, from_column, to_table, to_column)
-    }
-
-    /// The values of the calculated column with `id`, one per data row of
-    /// its table, as the XLSX export writes them into Excel's model. None
-    /// for an unknown ID, or while the pivot or DAX family is not loaded.
-    #[wasm_bindgen(js_name = calculatedColumnValues)]
-    pub fn calculated_column_values(&self, id: &str) -> PivotOutput {
-        if self.relationships.is_none()
-            || !crate::families::is_resident(crate::families::Module::Dax)
-        {
-            return PivotOutput::default();
-        }
-        self.calculated_column_values_family(id)
     }
 }
 

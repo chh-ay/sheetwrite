@@ -151,17 +151,19 @@ fn pivots_group_by_calculated_columns() {
     );
 }
 
-/// The export reads a calculated column's values, Excel's rows above, one
-/// per data row of its table; an unknown ID has none.
+/// The export reads a calculated column's values through `pivotQuery`,
+/// Excel's rows above, one per data row of its table; a position past the
+/// calculated columns has none.
 #[test]
 fn calculated_column_values_list_each_row() {
     let fixture = Fixture::new(&[], &COLUMNS);
-    let mut revenue = fixture.store.calculated_column_values("c0");
+    let values = |position: u32| fixture.store.pivot_query(0, 0, 3, &[position, 0]);
+    let mut revenue = values(0);
     assert_eq!(revenue.take_kinds(), [1; 5]);
     assert_eq!(revenue.take_numbers(), [20.0, 20.0, 15.0, 28.0, 5.0]);
-    let mut big = fixture.store.calculated_column_values("c2");
+    let mut big = values(2);
     assert_eq!(big.take_kinds(), [2; 5]);
     assert_eq!(big.take_texts(), ["small", "small", "big", "big", "big"]);
-    let mut unknown = fixture.store.calculated_column_values("missing");
+    let mut unknown = values(9);
     assert!(unknown.take_kinds().is_empty());
 }

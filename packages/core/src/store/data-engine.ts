@@ -329,6 +329,7 @@ const PIVOT_FIELD_TYPES: readonly PivotFieldType[] = [
 const QUERY_CELL_PATH = 0;
 const QUERY_DETAIL_ROWS = 1;
 const QUERY_EXPAND_BUTTONS = 2;
+const QUERY_CALCULATED_COLUMN = 3;
 /** Info words of a cell path before the item fields: area, slot, axis, depth, page, item counts. */
 const CELL_PATH_HEADER = 7;
 /** Words per +/- button from `pivotExpandButtons`: row, column, collapsed, depth. */
@@ -1414,10 +1415,15 @@ export class StoreDataEngine {
   /**
    * The values of the calculated column with `id`, one per data row of its
    * table, as the XLSX export writes them into Excel's model; undefined for
-   * an unknown ID, or before the pivot and DAX families load.
+   * an unknown ID, or before the pivot and DAX families load. The engine
+   * knows a calculated column by its position among those
+   * `sync_relationships` sent, which follow the model's order.
    */
   calculatedColumnValues(id: string): CellScalar[] | undefined {
-    const output = this.wasm.calculatedColumnValues(id);
+    const position =
+      this.workbook.dataModel?.calculatedColumns?.findIndex((column) => column.id === id) ?? -1;
+    if (position < 0) return undefined;
+    const output = this.wasm.pivotQuery(0, 0, QUERY_CALCULATED_COLUMN, Uint32Array.of(position, 0));
     try {
       const kinds = output.takeKinds();
       if (kinds.length === 0) return undefined;

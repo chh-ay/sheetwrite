@@ -77,9 +77,7 @@
   },
   "dax": {
     "paths": ["dax::", "store::measures::"],
-    "entries": [
-      "(dax_syntax|dax_rename|dax_measure_cells|calculated_values|calculated_column_values)_family$"
-    ],
+    "entries": ["(dax_syntax|dax_rename|dax_measure_cells|calculated_values)_family$"],
     "requires": ["pivot", "lambda"],
     "bit": 13
   },
