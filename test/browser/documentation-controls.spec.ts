@@ -277,6 +277,8 @@ for (const { scrolled, ...viewport } of [
       `[id="${await trigger.getAttribute("data-sw-code-popover-trigger")}"]`,
     );
     if (scrolled) {
+      // The hit test below needs the symbol on screen, wherever the page puts it.
+      await trigger.scrollIntoViewIfNeeded();
       const scroll = await trigger.evaluate((symbol, inset) => {
         const code = symbol.closest("pre");
         if (code === null) throw new Error("The symbol is not in a code panel.");
