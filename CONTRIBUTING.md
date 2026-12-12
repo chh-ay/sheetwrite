@@ -75,8 +75,17 @@ Behavior that only desktop Excel can confirm is listed in [Excel checks](docs/co
 ## Code style
 
 `bun fmt` (configured by `.oxfmtrc.json`) and rustfmt own formatting. Run
-`bun run format` before you push; CI checks it with `bun run lint`. Four rules
-they cannot check:
+`bun run format` before you push; CI checks it with `bun run lint`.
+
+A TypeScript source file under `packages/*/src` has at most 1,500 lines, as a
+Rust one does. The files over it when the rule came in are listed in
+`scripts/ts-file-size-ceilings.json`; each may shrink, never grow, and the list
+never gains a file (`bun scripts/check-ts-file-size.ts`, part of `bun run lint`).
+A pull request that shrinks a listed file leaves the list alone; one
+`bun scripts/check-ts-file-size.ts --update` after each merge batch records the
+lower ceilings.
+
+Four rules the formatters cannot check:
 
 - **Keep explanations, not narration.** Keep comments that explain design, data
   layout, invariants, safety arguments, non-obvious trade-offs, or why an

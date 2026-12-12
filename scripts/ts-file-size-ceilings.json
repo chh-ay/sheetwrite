@@ -1,0 +1,19 @@
+{
+  "packages/charts/src/chart-svg.ts": 2848,
+  "packages/core/src/autofilter-menu.ts": 1540,
+  "packages/core/src/canvas-paint.ts": 2650,
+  "packages/core/src/clipboard-controller.ts": 2426,
+  "packages/core/src/datasource-controller.ts": 1862,
+  "packages/core/src/document-controller.ts": 1976,
+  "packages/core/src/document-protocol.ts": 4141,
+  "packages/core/src/grid.ts": 6905,
+  "packages/core/src/history-archive.ts": 1521,
+  "packages/core/src/interaction-sessions.ts": 2885,
+  "packages/core/src/overlay-painter.ts": 2213,
+  "packages/core/src/pivot.ts": 1920,
+  "packages/core/src/store.ts": 1596,
+  "packages/core/src/store/data-engine.ts": 6492,
+  "packages/core/src/sync.ts": 2274,
+  "packages/core/src/types/grid.ts": 2066,
+  "packages/xlsx/src/pivot.ts": 2994
+}
