@@ -701,11 +701,30 @@
   height: auto;
   min-height: var(--sheetwrite-target, var(--sheetwrite-size-compact));
   margin: calc(-1 * var(--sheetwrite-hairline)) 0 0;
-  padding: var(--sheetwrite-space-xs) var(--sheetwrite-space-sm);
+  /* The label's line and the caret's line fit the half the face leaves
+     (36 px of a 72 px button) with the thin inset; a block inset of a
+     space-xs needed 38 px and squeezed the label to 12 px. */
+  padding: var(--sheetwrite-space-2xs) var(--sheetwrite-space-sm);
   border-radius: 0 0 var(--sheetwrite-radius-control, var(--sheetwrite-radius-sm))
     var(--sheetwrite-radius-control, var(--sheetwrite-radius-sm));
   line-height: 1.15;
   text-align: center;
+}
+
+.sheetwrite-ribbon-split[data-large]:not(
+    :is(
+        .sheetwrite-ribbon-group[data-size="medium"],
+        .sheetwrite-ribbon-group-popup,
+        .sheetwrite-command-toolbar,
+        .sheetwrite-command-toolbar-overflow,
+        .sheetwrite-ribbon[data-mode="compact"]
+      )
+      *
+  )
+  > .sheetwrite-ribbon-split-arrow
+  > :is(.sheetwrite-label, .sheetwrite-chevron) {
+  /* Never squeezed: a label or caret that does not fit shows it. */
+  flex: none;
 }
 
 .sheetwrite-ribbon-split[data-large]:not(

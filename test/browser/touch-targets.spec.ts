@@ -331,6 +331,69 @@ test.describe("on a touch screen", () => {
     await expect(more).toBeHidden();
   });
 
+  test("Keyboard shortcuts' key chips and their remove buttons, and a panel's OK, are 44 px targets", async ({
+    page,
+  }) => {
+    await page.goto("/showcases/spreadsheet/");
+    await expect(page.getByRole("button", { name: "Narrow" })).toBeEnabled({ timeout: 30_000 });
+    await page.evaluate(() => window.__sheetwriteSpreadsheetGrid?.openKeyboardSettings());
+    const shortcuts = page.getByRole("dialog", { name: /Keyboard shortcuts/ });
+    await expect(shortcuts).toBeVisible();
+    // The chip paints a compact pill; a tap half a target above or below
+    // its middle, or beside its remove icon, still reaches the button.
+    const reach = await shortcuts
+      .locator(".sheetwrite-keys-chip")
+      .first()
+      .evaluate((chip) => {
+        const half = 21;
+        const change = chip.querySelector(".sheetwrite-keys-change");
+        const remove = chip.querySelector(".sheetwrite-keys-remove");
+        if (!change || !remove) throw new Error("a key chip without its buttons");
+        const hits = (target: Element, x: number, y: number) =>
+          target.contains(document.elementFromPoint(x, y));
+        const box = chip.getBoundingClientRect();
+        const keys = change.getBoundingClientRect();
+        const icon = remove.getBoundingClientRect();
+        const middle_y = box.y + box.height / 2;
+        // Away from the chip's rounded ends, whose curve the target follows.
+        const keys_x = keys.x + keys.width / 2;
+        const icon_x = icon.x + icon.width / 2;
+        return {
+          change: hits(change, keys_x, middle_y - half) && hits(change, keys_x, middle_y + half),
+          remove:
+            hits(remove, icon_x, middle_y - half) &&
+            hits(remove, icon_x, middle_y + half) &&
+            hits(remove, icon_x + half, middle_y),
+        };
+      });
+    expect(reach).toEqual({ change: true, remove: true });
+    await page.keyboard.press("Escape");
+
+    // A panel button with a short label is a whole target wide too.
+    await page.goto("/showcases/analysis/");
+    await expect
+      .poll(() => page.evaluate(() => Boolean(window.__sheetwriteAnalysisGrid)), {
+        timeout: 30_000,
+      })
+      .toBe(true);
+    await page.getByRole("tab", { name: "Summary sheet", exact: true }).tap();
+    await page.evaluate(() => {
+      const grid = window.__sheetwriteAnalysisGrid;
+      grid?.setSelection({ kind: "cell", addr: { sheet: "summary", row: 2, col: 1 } });
+      grid?.actions.showPivotFields();
+    });
+    const panel = page.locator(".sheetwrite-panel-host:not([hidden])");
+    await panel
+      .getByRole("button", { name: / in Rows actions$/ })
+      .first()
+      .tap();
+    await page.getByRole("menuitem", { name: "Field Settings…", exact: true }).tap();
+    await expect(panel.getByRole("button", { name: "OK", exact: true })).toBeVisible();
+    const ok = await hit_areas(page, ".sheetwrite-panel-host:not([hidden]) button[type=submit]");
+    expect(ok.length).toBeGreaterThan(0);
+    expect(too_small_for_touch(ok)).toEqual([]);
+  });
+
   test("the ribbon's More popup stays on the screen, and Font Color opens from it", async ({
     page,
   }) => {

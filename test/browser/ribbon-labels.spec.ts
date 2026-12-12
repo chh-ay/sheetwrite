@@ -78,6 +78,13 @@ function label_problems_on_every_tab(page: Page): Promise<string[]> {
         const box = range.getBoundingClientRect();
         if (box.width <= 2) continue;
         if (parent.scrollWidth > parent.clientWidth + 1) return text.textContent ?? "";
+        // A label box shorter than its line clips the glyphs' tops and tails.
+        if (
+          getComputedStyle(parent).overflowY !== "visible" &&
+          parent.scrollHeight > parent.clientHeight + 1
+        ) {
+          return text.textContent ?? "";
+        }
         if (outside(box)) return text.textContent ?? "";
       }
       for (const chevron of button.querySelectorAll(":scope > .sheetwrite-chevron")) {
