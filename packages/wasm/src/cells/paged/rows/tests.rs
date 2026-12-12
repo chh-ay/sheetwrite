@@ -17,9 +17,9 @@ type ModelColumns = [Vec<Option<ModelCell>>];
 type ModelGrid = Vec<Vec<Option<ModelCell>>>;
 
 fn check(storage: &PagedStorage, columns: &ModelColumns) {
-    for (col, cells) in columns.iter().enumerate() {
+    for (column, cells) in columns.iter().enumerate() {
         for (row, expected) in cells.iter().enumerate() {
-            let actual = storage.read(row, col);
+            let actual = storage.read(row, column);
             match expected {
                 Some(cell) => assert_eq!(
                     actual,
@@ -29,18 +29,18 @@ fn check(storage: &PagedStorage, columns: &ModelColumns) {
                         cell.style,
                         Residency::loaded(cell.revision.is_some())
                     ),
-                    "row {row}, col {col}"
+                    "row {row}, col {column}"
                 ),
-                None => assert!(!actual.loaded, "row {row}, col {col} should be unloaded"),
+                None => assert!(!actual.loaded, "row {row}, col {column} should be unloaded"),
             }
         }
         for (start, end) in [
             (0, cells.len() - 1),
             (0, 0),
-            (cells.len() / 2, cells.len() - 1),
+            (cells.len().div_euclid(2), cells.len() - 1),
         ] {
             assert_eq!(
-                storage.range_loaded(start, col, end, col),
+                storage.range_loaded(start, column, end, column),
                 cells[start..=end].iter().all(Option::is_some)
             );
         }
@@ -55,17 +55,17 @@ fn check(storage: &PagedStorage, columns: &ModelColumns) {
     let mut dirty: Vec<(usize, usize)> = columns
         .iter()
         .enumerate()
-        .flat_map(|(col, cells)| {
+        .flat_map(|(column, cells)| {
             cells.iter().enumerate().filter_map(move |(row, cell)| {
                 cell.is_some_and(|value| value.revision.is_some())
-                    .then_some((row, col))
+                    .then_some((row, column))
             })
         })
         .collect();
     dirty.sort_unstable();
     let coordinates: Vec<f64> = dirty
         .into_iter()
-        .flat_map(|(row, col)| [row as f64, col as f64])
+        .flat_map(|(row, column)| [row as f64, column as f64])
         .collect();
     assert_eq!(storage.dirty_coordinates(), coordinates);
     assert_eq!(
@@ -122,7 +122,7 @@ fn row_and_column_edits_keep_loaded_cells_styles_and_revision_ownership() {
             let rows = 129 + next(&mut seed, 200);
             let mut columns = vec![vec![None; rows]; 3];
             let mut storage = PagedStorage::new(chunk, 0, rows * columns.len()).unwrap();
-            for (col, cells) in columns.iter_mut().enumerate() {
+            for (column, cells) in columns.iter_mut().enumerate() {
                 for (row, expected) in cells.iter_mut().enumerate() {
                     if next(&mut seed, 3) == 0 {
                         continue;
@@ -134,7 +134,7 @@ fn row_and_column_edits_keep_loaded_cells_styles_and_revision_ownership() {
                         revision,
                     };
                     let source = SourceCell::new(KIND_NUMBER, cell.payload, cell.style);
-                    assert!(storage.write(row, col, source, revision));
+                    assert!(storage.write(row, column, source, revision));
                     *expected = Some(cell);
                 }
             }

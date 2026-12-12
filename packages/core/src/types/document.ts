@@ -14,7 +14,7 @@ import type {
 import type { ChartDefinition } from "./chart.js";
 import type { CellAddress, MergeRange, Range, SheetId } from "./coordinates.js";
 import type { Dashboard, DashboardItem, SheetKind } from "./dashboard.js";
-import type { DataModel, Measure, TableRelationship } from "./data-model.js";
+import type { DataModel, Measure, TableColumnRef, TableRelationship } from "./data-model.js";
 import type { ExternalLink } from "./external-link.js";
 import type { PivotDefinition } from "./pivot.js";
 import type { SavedQuery } from "./query.js";
@@ -222,6 +222,30 @@ export interface WorkbookFont {
   fontSize: number;
 }
 
+/**
+ * The workbook theme's colors (Page Layout › Colors in Excel), each
+ * `#rrggbb`. Charts draw their automatic series colors from the accents,
+ * as Excel does. A workbook without them uses Excel's default Office theme.
+ */
+export interface WorkbookThemeColors {
+  /** Text/Background - Dark 1. */
+  dark1: string;
+  /** Text/Background - Light 1. */
+  light1: string;
+  /** Text/Background - Dark 2. */
+  dark2: string;
+  /** Text/Background - Light 2. */
+  light2: string;
+  accent1: string;
+  accent2: string;
+  accent3: string;
+  accent4: string;
+  accent5: string;
+  accent6: string;
+  hyperlink: string;
+  followedHyperlink: string;
+}
+
 /** Live workbook schema containing ordered sheets and the active sheet ID. */
 export interface Workbook {
   /** Sheets in display/tab order. */
@@ -236,6 +260,8 @@ export interface Workbook {
   calculation?: CalculationSettings;
   /** Font of cells without their own family or size; absent means `Theme.font`. */
   defaultFont?: WorkbookFont;
+  /** Colors of the workbook theme; absent means Excel's default Office theme. */
+  themeColors?: WorkbookThemeColors;
   /** Relationships between workbook tables; absent means none. */
   dataModel?: DataModel;
   /** Saved refreshable queries; absent means none. */
@@ -821,6 +847,8 @@ export interface WorkbookSnapshot {
     calculation?: CalculationSettings;
     /** Font of cells without their own family or size; omitted when the workbook has none. */
     defaultFont?: WorkbookFont;
+    /** Colors of the workbook theme; omitted when the workbook has none of its own. */
+    themeColors?: WorkbookThemeColors;
     /** Relationships between workbook tables; omitted when there are none. */
     dataModel?: DataModel;
     /** Saved refreshable queries; omitted when there are none. */
@@ -930,6 +958,10 @@ export type DocumentOp =
   | { op: "setMeasure"; measure: Measure }
   /** Remove a measure while keeping pivot references for undo. */
   | { op: "removeMeasure"; id: string }
+  /** Mark `dateTable.table` as a date table with its date column, replacing its mark. */
+  | { op: "setDateTable"; dateTable: TableColumnRef }
+  /** Remove the date table mark of `table`. */
+  | { op: "removeDateTable"; table: string }
   /** Insert or replace the saved query with `query.id`. */
   | { op: "setQuery"; query: SavedQuery }
   /** Remove a saved query; its output table and values stay. */

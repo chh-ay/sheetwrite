@@ -16,11 +16,14 @@ import type {
   ChartMarkerSymbol,
   ChartSeries,
   ChartShape,
+  ChartText,
 } from "@sheetwrite/core";
 import {
   CHART_AUTOMATIC_LEGEND,
+  CHART_AUTOMATIC_TEXT_POINTS,
   CHART_AUTOMATIC_LINE_POINTS,
   CHART_AUTOMATIC_MARKER_POINTS,
+  CHART_AUTOMATIC_SLICE_BORDER_POINTS,
   CHART_PALETTES,
   type ChartPaletteColor,
   chartPaletteColor,
@@ -142,8 +145,39 @@ function automatic_color(
 
 // Writing
 
-function color_xml(color: ChartColor | ChartPaletteColor): string {
+/** A color of Excel's Colorful Palette 1: an accent and its variation's `lumMod`/`lumOff`. */
+interface DefaultPaletteColor {
+  readonly theme: string;
+  readonly modifiers: string;
+}
+
+type WrittenColor = ChartColor | ChartPaletteColor | DefaultPaletteColor;
+
+/**
+ * The automatic color series or slice `index` is written with: its palette's
+ * color, or Excel's Colorful Palette 1 color, as Excel's own save writes each
+ * series's color. Without it Excel colors the series by its legacy rules,
+ * which differ past the sixth series.
+ */
+function written_color(
+  chart: Pick<ChartDefinition, "colors">,
+  index: number,
+): ChartPaletteColor | DefaultPaletteColor {
+  if (chart.colors !== undefined) return chartPaletteColor(chart.colors, index);
+  return {
+    theme: `accent${(index % ACCENT_COUNT) + 1}`,
+    modifiers:
+      DEFAULT_VARIATIONS[Math.floor(index / ACCENT_COUNT) % DEFAULT_VARIATIONS.length] ?? "",
+  };
+}
+
+function color_xml(color: WrittenColor): string {
   if (typeof color !== "string") {
+    if ("modifiers" in color) {
+      return color.modifiers === ""
+        ? `<a:schemeClr val="${color.theme}"/>`
+        : `<a:schemeClr val="${color.theme}">${color.modifiers}</a:schemeClr>`;
+    }
     const { theme, mix } = color;
     if (mix === 0) return `<a:schemeClr val="${theme}"/>`;
     const [name, amount] = modifier_of(mix);
@@ -154,15 +188,12 @@ function color_xml(color: ChartColor | ChartPaletteColor): string {
     : `<a:schemeClr val="${escapeXml(color)}"/>`;
 }
 
-function fill_xml(fill: ChartColor | ChartPaletteColor | undefined): string {
+function fill_xml(fill: WrittenColor | undefined): string {
   if (fill === undefined) return "";
   return fill === "none" ? "<a:noFill/>" : `<a:solidFill>${color_xml(fill)}</a:solidFill>`;
 }
 
-function line_xml(
-  line: ChartLine | undefined,
-  color: ChartColor | ChartPaletteColor | undefined,
-): string {
+function line_xml(line: ChartLine | undefined, color: WrittenColor | undefined): string {
   const dash = line?.dash === undefined ? "" : `<a:prstDash val="${DASH_CODES[line.dash]}"/>`;
   const join = line?.join === undefined ? "" : JOIN_XML[line.join];
   const attributes =
@@ -211,7 +242,7 @@ function join_of(outline: XmlElement): ChartLineJoin | undefined {
  */
 export function shapeXml(
   shape: ChartShape | undefined,
-  automatic?: ChartPaletteColor,
+  automatic?: ChartPaletteColor | DefaultPaletteColor,
   line = false,
 ): string {
   const content =
@@ -239,7 +270,7 @@ export function drawnMarker(kind: ChartKind, marker: ChartMarker | undefined): C
 }
 
 /** A `c:marker`; its `c:spPr` holds the Fill and Border, or the palette's automatic color. */
-function marker_xml(marker: ChartMarker, automatic: ChartPaletteColor | undefined): string {
+function marker_xml(marker: ChartMarker, automatic: WrittenColor | undefined): string {
   const size = marker.size === undefined ? "" : `<c:size val="${marker.size}"/>`;
   const shape =
     marker.symbol === "none"
@@ -260,8 +291,15 @@ export function drawnLine(kind: ChartKind, line: ChartLine | undefined): ChartLi
   return { width: CHART_AUTOMATIC_LINE_POINTS, cap: "round", join: "round", ...line };
 }
 
-/** A `c:dLbls` for `labels`, or nothing without labels. */
-export function labelsXml(labels: ChartDataLabels | undefined, kind: ChartKind): string {
+/**
+ * A `c:dLbls` for `labels`, or nothing without labels. `fonts` are the
+ * fonts the labels inherit: the chart's labels' and the chart's.
+ */
+export function labelsXml(
+  labels: ChartDataLabels | undefined,
+  kind: ChartKind,
+  ...fonts: (ChartText | undefined)[]
+): string {
   if (labels === undefined) return "";
   const format =
     labels.numberFormat === undefined
@@ -273,7 +311,77 @@ export function labelsXml(labels: ChartDataLabels | undefined, kind: ChartKind):
       : "";
   const flag = (on: boolean | undefined) => `val="${on ? 1 : 0}"`;
   const percent = kind === "pie" || kind === "doughnut" ? labels.percent : false;
-  return `<c:dLbls>${format}${position}<c:showLegendKey val="0"/><c:showVal ${flag(labels.value)}/><c:showCatName ${flag(labels.category)}/><c:showSerName ${flag(labels.seriesName)}/><c:showPercent ${flag(percent)}/><c:showBubbleSize val="0"/></c:dLbls>`;
+  const text = textXml(CHART_AUTOMATIC_TEXT_POINTS, labels.text, ...fonts);
+  return `<c:dLbls>${format}${text}${position}<c:showLegendKey val="0"/><c:showVal ${flag(labels.value)}/><c:showCatName ${flag(labels.category)}/><c:showSerName ${flag(labels.seriesName)}/><c:showPercent ${flag(percent)}/><c:showBubbleSize val="0"/></c:dLbls>`;
+}
+
+/** Excel's chart text color, Text 1 at 65%: #595959 on white. */
+const TEXT_FILL_XML =
+  '<a:solidFill><a:schemeClr val="tx1"><a:lumMod val="65000"/><a:lumOff val="35000"/></a:schemeClr></a:solidFill>';
+/** DrawingML font sizes are in hundredths of a point. */
+const FONT_SIZE_UNITS = 100;
+
+/**
+ * An `a:defRPr` for text in `fonts`, the first that sets each field winning:
+ * `points` without a size, and Excel's grey without a color. Every field is
+ * written, so Excel draws the text as the renderer does whatever its chart
+ * style says.
+ */
+export function textRunXml(points: number, ...fonts: (ChartText | undefined)[]): string {
+  const size = fonts.find((font) => font?.size !== undefined)?.size ?? points;
+  const color = fonts.find((font) => font?.color !== undefined)?.color;
+  const bold = fonts.find((font) => font?.bold !== undefined)?.bold === true;
+  const italic = fonts.find((font) => font?.italic !== undefined)?.italic === true;
+  const fill = color === undefined ? TEXT_FILL_XML : fill_xml(color);
+  return `<a:defRPr sz="${Math.round(size * FONT_SIZE_UNITS)}" b="${bold ? 1 : 0}" i="${italic ? 1 : 0}">${fill}</a:defRPr>`;
+}
+
+/** A `c:txPr` for text in `fonts`, as `textRunXml` resolves them. */
+export function textXml(points: number, ...fonts: (ChartText | undefined)[]): string {
+  return `<c:txPr><a:bodyPr/><a:lstStyle/><a:p><a:pPr>${textRunXml(points, ...fonts)}</a:pPr><a:endParaRPr lang="en-US"/></a:p></c:txPr>`;
+}
+
+/** Text 1 at 15%, #D9D9D9 on white: Excel's gridlines, category axis line and chart area border. */
+const GRID_FILL_XML =
+  '<a:solidFill><a:schemeClr val="tx1"><a:lumMod val="15000"/><a:lumOff val="85000"/></a:schemeClr></a:solidFill>';
+/** Text 1 at 5%, #F2F2F2 on white: Excel's minor gridlines. */
+const MINOR_GRID_FILL_XML =
+  '<a:solidFill><a:schemeClr val="tx1"><a:lumMod val="5000"/><a:lumOff val="95000"/></a:schemeClr></a:solidFill>';
+/** Excel's gridlines, axis line and chart area border: 0.75 pt. */
+const GRID_LINE_POINTS = 0.75;
+const GRID_LINE_XML = `<a:ln w="${GRID_LINE_POINTS * EMU_PER_POINT}">${GRID_FILL_XML}</a:ln>`;
+/** Excel's border between pie slices: Background 1, so it reads as a gap. */
+const SLICE_BORDER_XML = `<a:ln w="${CHART_AUTOMATIC_SLICE_BORDER_POINTS * EMU_PER_POINT}"><a:solidFill><a:schemeClr val="lt1"/></a:solidFill></a:ln>`;
+
+/** The `c:spPr` of an axis: no value axis line, and the category axis line in the gridlines' grey. */
+export function axisLineXml(value: boolean): string {
+  return `<c:spPr><a:noFill/>${value ? "<a:ln><a:noFill/></a:ln>" : GRID_LINE_XML}</c:spPr>`;
+}
+
+/**
+ * The chart area's `c:spPr`: Excel's white chart with a thin grey border, or
+ * `shape`'s fill and line where it sets them. A line without a color is the
+ * grey border at the line's width.
+ */
+export function chartAreaXml(shape: ChartShape | undefined): string {
+  const fill = fill_xml(shape?.fill) || '<a:solidFill><a:schemeClr val="bg1"/></a:solidFill>';
+  const line = shape?.line;
+  const outline =
+    line?.color === undefined
+      ? `<a:ln w="${Math.round((line?.width ?? GRID_LINE_POINTS) * EMU_PER_POINT)}">${GRID_FILL_XML}</a:ln>`
+      : line_xml(line, line.color);
+  return `<c:spPr>${fill}${outline}</c:spPr>`;
+}
+
+/**
+ * The chart area of a file: `shape` without a colorless border of Excel's
+ * 0.75 pt, which is the border the renderer draws for a chart area without one.
+ */
+export function chartAreaOf(shape: ChartShape | undefined): ChartShape | undefined {
+  const line = shape?.line;
+  if (!shape || !line || line.color !== undefined || line.dash !== undefined) return shape;
+  if (line.width !== GRID_LINE_POINTS) return shape;
+  return shape.fill === undefined ? undefined : { fill: shape.fill };
 }
 
 /**
@@ -290,19 +398,21 @@ export function seriesFormatXml(
   const { kind } = chart;
   const round = kind === "pie" || kind === "doughnut";
   const line = LINE_KINDS.has(kind);
-  const automatic = automatic_color(chart, index);
+  const automatic = written_color(chart, index);
   const shape = line ? { ...series, line: drawnLine(kind, series?.line) } : series;
   let xml = shapeXml(shape, round ? undefined : automatic, line);
   if (line) xml += marker_xml(drawnMarker(kind, series?.marker), automatic);
   // Excel draws a negative bar without its fill unless told otherwise.
   else if (kind === "column" || kind === "bar") xml += '<c:invertIfNegative val="0"/>';
-  // A pie's palette colors its slices.
-  if (round && chart.colors !== undefined) {
+  // A pie's slices each take the palette's next color, as Excel writes them,
+  // with Excel's white border unless the series sets its own.
+  if (round) {
+    const slice_border = series?.line === undefined ? SLICE_BORDER_XML : "";
     for (let point = 0; point < points; point++) {
-      xml += `<c:dPt><c:idx val="${point}"/><c:bubble3D val="0"/><c:spPr>${fill_xml(automatic_color(chart, point))}</c:spPr></c:dPt>`;
+      xml += `<c:dPt><c:idx val="${point}"/><c:bubble3D val="0"/><c:spPr>${fill_xml(written_color(chart, point))}${slice_border}</c:spPr></c:dPt>`;
     }
   }
-  return xml + labelsXml(series?.dataLabels, kind);
+  return xml + labelsXml(series?.dataLabels, kind, chart.dataLabels?.text, chart.text);
 }
 
 /** `c:scaling` of an axis; bounds apply to value axes only. */
@@ -313,11 +423,15 @@ export function scalingXml(axis: ChartAxis | undefined, value: boolean): string 
   return `<c:scaling><c:orientation val="${orientation}"/>${max}${min}</c:scaling>`;
 }
 
-/** The gridlines of an axis: by default, major gridlines on the value axis only. */
+/** The gridlines of an axis, in Excel's greys: by default, major gridlines on the value axis only. */
 export function gridlinesXml(axis: ChartAxis | undefined, value: boolean): string {
   return (
-    ((axis?.majorGridlines ?? value) ? "<c:majorGridlines/>" : "") +
-    (axis?.minorGridlines ? "<c:minorGridlines/>" : "")
+    ((axis?.majorGridlines ?? value)
+      ? `<c:majorGridlines><c:spPr>${GRID_LINE_XML}</c:spPr></c:majorGridlines>`
+      : "") +
+    (axis?.minorGridlines
+      ? `<c:minorGridlines><c:spPr><a:ln w="${GRID_LINE_POINTS * EMU_PER_POINT}">${MINOR_GRID_FILL_XML}</a:ln></c:spPr></c:minorGridlines>`
+      : "")
   );
 }
 
@@ -372,14 +486,48 @@ export function legendXml(chart: ChartDefinition, count: number): string {
     .toSorted((left, right) => left - right)
     .map((place) => `<c:legendEntry><c:idx val="${place}"/><c:delete val="1"/></c:legendEntry>`)
     .join("");
-  return `<c:legend><c:legendPos val="${position}"/>${deleted}<c:overlay val="${chart.legendOverlay ? 1 : 0}"/></c:legend>`;
+  const text = textXml(CHART_AUTOMATIC_TEXT_POINTS, chart.legendText, chart.text);
+  return `<c:legend><c:legendPos val="${position}"/>${deleted}<c:overlay val="${chart.legendOverlay ? 1 : 0}"/>${text}</c:legend>`;
 }
 
-/** The Chart Colors part of a chart whose palette is `colors`. */
-export function chartColorsXml(colors: ChartColors): string {
+/**
+ * The `cs:variation` steps of Excel's Colorful Palette 1, which colors the
+ * series after the sixth: darker and lighter variations of the accents.
+ */
+const DEFAULT_VARIATIONS = [
+  "",
+  '<a:lumMod val="60000"/>',
+  '<a:lumMod val="80000"/><a:lumOff val="20000"/>',
+  '<a:lumMod val="80000"/>',
+  '<a:lumMod val="60000"/><a:lumOff val="40000"/>',
+  '<a:lumMod val="50000"/>',
+  '<a:lumMod val="70000"/><a:lumOff val="30000"/>',
+  '<a:lumMod val="70000"/>',
+  '<a:lumMod val="50000"/><a:lumOff val="50000"/>',
+];
+const DEFAULT_VARIATIONS_XML = DEFAULT_VARIATIONS.map(
+  (modifiers) => `<cs:variation>${modifiers}</cs:variation>`,
+).join("");
+/** The six accents of Colorful Palette 1, in order. */
+const DEFAULT_ACCENTS_XML = Array.from(
+  { length: ACCENT_COUNT },
+  (_, index) => `<a:schemeClr val="accent${index + 1}"/>`,
+).join("");
+
+/**
+ * The Chart Colors part of a chart whose palette is `colors`, or Excel's
+ * Colorful Palette 1 without one. Excel colors a chart without the part by
+ * its legacy rules, which shade the accents once a chart has more than six
+ * series, so every chart gets one.
+ */
+export function chartColorsXml(colors: ChartColors | undefined): string {
+  const head = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><cs:colorStyle xmlns:cs="${CHART_STYLE_NS}" xmlns:a="${DRAWINGML_NS}"`;
+  if (colors === undefined) {
+    return `${head} meth="cycle" id="10">${DEFAULT_ACCENTS_XML}${DEFAULT_VARIATIONS_XML}</cs:colorStyle>`;
+  }
   const { method, colors: themes } = chartPaletteStyle(colors);
   const entries = themes.map((theme) => `<a:schemeClr val="${theme}"/>`).join("");
-  return `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><cs:colorStyle xmlns:cs="${CHART_STYLE_NS}" xmlns:a="${DRAWINGML_NS}" meth="${method}">${entries}</cs:colorStyle>`;
+  return `${head} meth="${method}">${entries}</cs:colorStyle>`;
 }
 
 /**
@@ -538,6 +686,39 @@ export function readShape(
   });
 }
 
+/** Excel's font sizes, in points. */
+const MIN_FONT_POINTS = 1;
+const MAX_FONT_POINTS = 400;
+
+/**
+ * The font of a `c:txPr` or `c:rich`: its first paragraph's default run, or
+ * its first run. Only what differs from the text it inherits is kept: a size
+ * other than `points`, a model color (Excel's grey is no color), bold and
+ * italic.
+ */
+export function readText(
+  properties: XmlElement | undefined,
+  points: number,
+): ChartText | undefined {
+  const paragraph = properties && xmlChild(properties, "p");
+  if (!paragraph) return undefined;
+  const paragraph_properties = xmlChild(paragraph, "pPr");
+  const first_run = xmlChild(paragraph, "r");
+  const run =
+    (paragraph_properties && xmlChild(paragraph_properties, "defRPr")) ??
+    (first_run && xmlChild(first_run, "rPr"));
+  if (!run) return undefined;
+  const size = Number(xmlAttribute(run, "sz")) / FONT_SIZE_UNITS;
+  const color = color_key(xmlChild(run, "solidFill"));
+  const on = (name: string) => ["1", "true"].includes(xmlAttribute(run, name) ?? "");
+  return defined<ChartText>({
+    size: size >= MIN_FONT_POINTS && size <= MAX_FONT_POINTS && size !== points ? size : undefined,
+    color: color !== undefined && CHART_COLOR.test(color) ? color : undefined,
+    bold: on("b") ? true : undefined,
+    italic: on("i") ? true : undefined,
+  });
+}
+
 /**
  * The data labels of a `c:dLbls`, with only their shown parts. Labels that
  * show nothing are `{}` where `empty` holds, so they hide the chart's labels,
@@ -558,6 +739,7 @@ function read_labels(labels: XmlElement | undefined, empty: boolean): ChartDataL
     ...defined<ChartDataLabels>({
       position: code_name(POSITION_CODES, value_of(labels, "dLblPos")),
       numberFormat: format_of(labels),
+      text: readText(xmlChild(labels, "txPr"), CHART_AUTOMATIC_TEXT_POINTS),
     }),
   };
 }

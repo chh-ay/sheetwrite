@@ -141,7 +141,7 @@ export function DataModelDiagram(): JSX.Element {
   return (
     <BlueprintDiagram
       narrow={data_model_narrow()}
-      note="Average order is a measure: `=SUM(Orders[Amount])/COUNT(Orders[Amount])`."
+      note="Average order is a DAX measure: `=DIVIDE(SUM(Orders[Amount]), COUNTROWS(Orders))`."
       text={DATA_MODEL_TEXT}
       wide={data_model_wide()}
     />

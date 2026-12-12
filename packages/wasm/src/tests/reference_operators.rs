@@ -8,26 +8,26 @@ use super::*;
 fn grid_sheet(store: &mut CellStore, formula_rows: usize) -> usize {
     let sheet = store.add_sheet(7, 4.max(formula_rows));
     for row in 0..4 {
-        for col in 0..5 {
-            store.set_number(sheet, row, col, ((row + 1) * 10 + col + 1) as f64, 0);
+        for column in 0..5 {
+            store.set_number(sheet, row, column, ((row + 1) * 10 + column + 1) as f64, 0);
         }
     }
     sheet
 }
 
-fn assert_results(store: &CellStore, sheet: usize, col: usize, cases: &[(&str, &str)]) {
+fn assert_results(store: &CellStore, sheet: usize, column: usize, cases: &[(&str, &str)]) {
     for (row, (formula, expected)) in cases.iter().enumerate() {
-        let actual = match string(store, sheet, row, col) {
+        let actual = match string(store, sheet, row, column) {
             Some(text) => text,
-            None => number(store, sheet, row, col).to_string(),
+            None => number(store, sheet, row, column).to_string(),
         };
         assert_eq!(&actual, expected, "{formula}");
     }
 }
 
-fn set_formulas(store: &mut CellStore, sheet: usize, col: usize, cases: &[(&str, &str)]) {
+fn set_formulas(store: &mut CellStore, sheet: usize, column: usize, cases: &[(&str, &str)]) {
     for (row, (formula, _)) in cases.iter().enumerate() {
-        store.set_formula(sheet, row, col, formula, 0);
+        store.set_formula(sheet, row, column, formula, 0);
     }
     store.recompute(sheet);
 }
@@ -191,13 +191,13 @@ fn a_three_d_reference_aggregates_the_same_cells_on_every_sheet_of_the_span() {
         ("=SUM(First:Missing!A1)", "#REF!"),
     ];
     for (row, (formula, _)) in cases.iter().enumerate() {
-        store.set_formula(summary, row % 3, row / 3, formula, 0);
+        store.set_formula(summary, row % 3, row.div_euclid(3), formula, 0);
     }
     store.recompute(summary);
     for (index, (formula, expected)) in cases.iter().enumerate() {
-        let (row, col) = (index % 3, index / 3);
-        let actual = string(&store, summary, row, col)
-            .unwrap_or_else(|| number(&store, summary, row, col).to_string());
+        let (row, column) = (index % 3, index.div_euclid(3));
+        let actual = string(&store, summary, row, column)
+            .unwrap_or_else(|| number(&store, summary, row, column).to_string());
         assert_eq!(&actual, expected, "{formula}");
     }
 

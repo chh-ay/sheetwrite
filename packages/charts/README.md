@@ -75,13 +75,13 @@ host.replaceChildren(renderChartSvg(view, { width: 320, height: 200 }));
 - Value axes use rounded steps (1, 2, 2.5 or 5 × 10ⁿ), and their labels use the number format of the source cells.
 - Empty, text and error cells are gaps. Negative values go below the zero line.
 - The chart shows a note when a source was truncated or refers to a deleted range (`#REF!`).
-- Pie and doughnut charts use the first series only.
+- Pie charts use the first series; doughnut charts draw a ring per series, the first innermost, around a hole of `holeSize` (Excel's 75% by default). Slices show labels only with `dataLabels`.
 - Scatter charts use the categories as x values when they are numbers.
 - Categories with levels (`categoryLevels`) draw one row of labels per level: each outer label once, centered under its group, with lines between categories and groups, as Excel's multi-level category labels. Crowded inner labels turn to read upward. `axes.multiLevelLabels: false` draws one row of labels, each the text of its levels from the outside in.
 - Line, area and scatter series with more points than the plot has pixels keep only the lowest and highest point of each pixel column.
 - The element has `role="img"`, a `<title>` with the chart title and kind, and a `<desc>` with the series names and point counts.
 
-Series colors come from the CSS variables `--sheetwrite-chart-1` to `--sheetwrite-chart-8`, and text uses `--sheetwrite-fg`. `@sheetwrite/core/styles/charts.css`, which `@sheetwrite/core/styles.css` includes, sets these variables for the light and dark themes. Set them on the grid or the page to change the colors.
+Series colors are Excel's: the workbook theme's accents (`ChartSvgOptions.themeColors`), or Excel's default Office theme from `--sheetwrite-chart-default-1` to `-6`, which `@sheetwrite/core/styles.css` sets for the light and dark themes. Set `--sheetwrite-chart-1` to `-6` on the grid or the page to use your own colors. Text is Excel's 9 pt grey, `--sheetwrite-color-text-secondary`.
 
 The chart's format draws as Excel's Format pane sets it:
 

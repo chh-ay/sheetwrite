@@ -47,10 +47,12 @@ export function decodeWorkbookSnapshot(
     // The engine copies non-default settings and drops defaults, so re-encoding never grows the snapshot.
     calculation: snapshot.workbook.calculation,
     defaultFont: snapshot.workbook.defaultFont && { ...snapshot.workbook.defaultFont },
+    themeColors: snapshot.workbook.themeColors && { ...snapshot.workbook.themeColors },
     // An empty model and no model are the same document, so only a non-empty one is kept.
     dataModel:
       snapshot.workbook.dataModel?.relationships.length ||
-      snapshot.workbook.dataModel?.measures?.length
+      snapshot.workbook.dataModel?.measures?.length ||
+      snapshot.workbook.dataModel?.dateTables?.length
         ? cloneJsonValue(snapshot.workbook.dataModel)
         : undefined,
     // No queries and an empty list are the same document, so only a non-empty list is kept.
@@ -248,6 +250,7 @@ export class StoreSnapshotCodec {
         ...(this.workbook.xlsxSource ? { xlsxSource: this.workbook.xlsxSource } : {}),
         ...(this.workbook.calculation ? { calculation: { ...this.workbook.calculation } } : {}),
         ...(this.workbook.defaultFont ? { defaultFont: { ...this.workbook.defaultFont } } : {}),
+        ...(this.workbook.themeColors ? { themeColors: { ...this.workbook.themeColors } } : {}),
         ...(this.workbook.dataModel ? { dataModel: cloneJsonValue(this.workbook.dataModel) } : {}),
         ...(this.workbook.queries ? { queries: cloneJsonValue(this.workbook.queries) } : {}),
         ...(this.workbook.externalLinks?.length

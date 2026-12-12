@@ -23,8 +23,11 @@ const MAX_REFERENCE_ID_LENGTH = 255;
 const MAX_MEASURES = 1_024;
 /** Longest measure formula; matches the cell formula bound. */
 const MAX_MEASURE_FORMULA_LENGTH = 8_192;
+/** Most date tables one workbook may mark; matches the relationship bound. */
+const MAX_DATE_TABLES = 1_024;
 
-function validate_column_ref_shape(
+/** Shape checks for one untrusted table column reference, such as a date table mark. */
+export function validateColumnRefShape(
   value: unknown,
   path: string,
   issues: ValidationIssueSink,
@@ -61,8 +64,12 @@ export function validateRelationshipShape(
     );
   }
 
-  validate_column_ref_shape(ownValue(value, "from"), `${path}.from`, issues);
-  validate_column_ref_shape(ownValue(value, "to"), `${path}.to`, issues);
+  validateColumnRefShape(ownValue(value, "from"), `${path}.from`, issues);
+  validateColumnRefShape(ownValue(value, "to"), `${path}.to`, issues);
+  const active = ownValue(value, "active");
+  if (active !== undefined && typeof active !== "boolean") {
+    invalid(issues, `${path}.active`, "active must be a boolean");
+  }
 }
 
 /** Key of the unordered pair of tables that a relationship joins. */
@@ -86,11 +93,19 @@ function find_root(parents: Map<string, string>, table: string): string {
   return current;
 }
 
+/** Key of the columns a relationship joins, many side first. */
+function column_pair_key(relationship: TableRelationship): string {
+  const { from, to } = relationship;
+  return JSON.stringify([from.table, from.column, to.table, to.column]);
+}
+
 /**
  * Structural checks for shape-valid relationships: unique IDs, two different
- * tables, at most one relationship per pair of tables, and no cycle when
- * direction is ignored. The last rule gives one path between two related
- * tables, so a pivot never chooses between paths.
+ * tables, no two relationships between the same columns, and, among the
+ * active ones, at most one per pair of tables and no cycle when direction is
+ * ignored. The last rule is Excel's: one active path between two related
+ * tables, so a pivot never chooses between paths. An inactive relationship
+ * takes part only through `USERELATIONSHIP`.
  */
 function validate_relationship_structure(
   relationships: readonly TableRelationship[],
@@ -108,6 +123,7 @@ function validate_relationship_structure(
   }
 
   const ids = new Set<string>();
+  const columns = new Set<string>();
   const pairs = new Set<string>();
   const parents = new Map<string, string>();
   relationships.forEach((relationship, index) => {
@@ -126,10 +142,17 @@ function validate_relationship_structure(
       invalid(issues, item_path, "A relationship must join two different tables");
       return;
     }
+    const joined = column_pair_key(relationship);
+    if (columns.has(joined)) {
+      invalid(issues, item_path, "Two relationships must not join the same columns");
+      return;
+    }
+    columns.add(joined);
+    if (relationship.active === false) return;
 
     const pair = table_pair_key(relationship);
     if (pairs.has(pair)) {
-      invalid(issues, item_path, "At most one relationship may join two tables");
+      invalid(issues, item_path, "At most one active relationship may join two tables");
       return;
     }
     pairs.add(pair);
@@ -137,7 +160,7 @@ function validate_relationship_structure(
     const from_root = find_root(parents, relationship.from.table);
     const to_root = find_root(parents, relationship.to.table);
     if (from_root === to_root) {
-      invalid(issues, item_path, "Relationships must not form a cycle between tables");
+      invalid(issues, item_path, "Active relationships must not form a cycle between tables");
       return;
     }
     parents.set(from_root, to_root);
@@ -158,6 +181,11 @@ export function validateDataModelShape(
   const measures = ownValue(value, "measures");
   if (measures !== undefined) {
     validate_measures(measures, `${path}.measures`, issues);
+  }
+
+  const date_tables = ownValue(value, "dateTables");
+  if (date_tables !== undefined) {
+    validate_date_tables(date_tables, `${path}.dateTables`, issues);
   }
 
   const relationships_path = `${path}.relationships`;
@@ -235,6 +263,7 @@ export function cloneRelationship(relationship: TableRelationship): TableRelatio
     id: relationship.id,
     from: { table: relationship.from.table, column: relationship.from.column },
     to: { table: relationship.to.table, column: relationship.to.column },
+    ...(relationship.active === false ? { active: false } : {}),
   };
 }
 
@@ -264,9 +293,36 @@ export function withoutRelationship(
   id: string,
 ): DataModel | undefined {
   const relationships = cloneRelationships(model).filter((candidate) => candidate.id !== id);
-  return relationships.length > 0 || model?.measures?.length
-    ? { ...model, relationships }
-    : undefined;
+  return model_of(relationships, model?.measures, model?.dateTables);
+}
+
+/**
+ * Whether `model` has a relationship, a measure or a date table; an empty
+ * model and no model are the same document.
+ */
+export function dataModelHasMembers(model: DataModel | undefined): boolean {
+  return (
+    (model?.relationships.length ?? 0) > 0 ||
+    (model?.measures?.length ?? 0) > 0 ||
+    (model?.dateTables?.length ?? 0) > 0
+  );
+}
+
+/**
+ * The model of these parts, with no empty optional list; `undefined`, the
+ * canonical form of an empty model, when every part is empty.
+ */
+function model_of(
+  relationships: TableRelationship[],
+  measures: readonly Measure[] | undefined,
+  date_tables: readonly TableColumnRef[] | undefined,
+): DataModel | undefined {
+  const model: DataModel = {
+    relationships,
+    ...(measures?.length ? { measures: measures.map(cloneMeasure) } : {}),
+    ...(date_tables?.length ? { dateTables: date_tables.map(cloneColumnRef) } : {}),
+  };
+  return dataModelHasMembers(model) ? model : undefined;
 }
 
 /** The relationship with `id`, if the model has one. */
@@ -348,15 +404,13 @@ export function withMeasure(model: DataModel | undefined, measure: Measure): Dat
     cloneMeasure(candidate.id === measure.id ? measure : candidate),
   );
   if (!findMeasure(model, measure.id)) measures.push(cloneMeasure(measure));
-  return { relationships: cloneRelationships(model), measures };
+  return { relationships: cloneRelationships(model), measures, ...date_tables_of(model) };
 }
 
 /** Remove a measure, omitting the model only when it has no members. */
 export function withoutMeasure(model: DataModel | undefined, id: string): DataModel | undefined {
-  const relationships = cloneRelationships(model);
-  const measures = (model?.measures ?? []).filter((measure) => measure.id !== id).map(cloneMeasure);
-  if (measures.length > 0) return { relationships, measures };
-  return relationships.length > 0 ? { relationships } : undefined;
+  const measures = (model?.measures ?? []).filter((measure) => measure.id !== id);
+  return model_of(cloneRelationships(model), measures, model?.dateTables);
 }
 
 /** Check identities and the home table when inserting or replacing a measure. */
@@ -371,5 +425,74 @@ export function validateMeasureAdmission(
   const table = findTable(sheets, measure.table);
   if (!table || table.columns.some((column) => column.name.toLowerCase() === name)) {
     invalid(issues, "measure.table", "Invalid measure table", "missing-reference");
+  }
+}
+
+/** A detached copy of a column reference. */
+export function cloneColumnRef(ref: TableColumnRef): TableColumnRef {
+  return { table: ref.table, column: ref.column };
+}
+
+/** `{ dateTables }` with copies of the model's date tables, or nothing without any. */
+function date_tables_of(model: DataModel | undefined): Pick<DataModel, "dateTables"> {
+  return model?.dateTables?.length ? { dateTables: model.dateTables.map(cloneColumnRef) } : {};
+}
+
+function validate_date_tables(value: unknown, path: string, issues: ValidationIssueSink): void {
+  if (!Array.isArray(value) || value.length > MAX_DATE_TABLES) {
+    invalid(issues, path, "Invalid date table list", "resource-limit");
+    return;
+  }
+
+  const tables = new Set<string>();
+  value.forEach((entry, index) => {
+    const item_path = `${path}[${index}]`;
+    validateColumnRefShape(entry, item_path, issues);
+    if (!isPlainRecord(entry)) return;
+    const table = String(ownValue(entry, "table"));
+    if (tables.has(table)) invalid(issues, item_path, "Duplicate date table", "duplicate-id");
+    tables.add(table);
+  });
+}
+
+/** The date table mark of `table`, if the model has one. */
+export function findDateTable(
+  model: DataModel | undefined,
+  table: string,
+): TableColumnRef | undefined {
+  return model?.dateTables?.find((candidate) => candidate.table === table);
+}
+
+/** A copy of `model` with `dateTable` marked, replacing its table's mark. */
+export function withDateTable(model: DataModel | undefined, dateTable: TableColumnRef): DataModel {
+  const date_tables = (model?.dateTables ?? []).map((candidate) =>
+    cloneColumnRef(candidate.table === dateTable.table ? dateTable : candidate),
+  );
+  if (!findDateTable(model, dateTable.table)) date_tables.push(cloneColumnRef(dateTable));
+  return { ...model, relationships: cloneRelationships(model), dateTables: date_tables };
+}
+
+/** A copy of `model` without the date table mark of `table`. */
+export function withoutDateTable(
+  model: DataModel | undefined,
+  table: string,
+): DataModel | undefined {
+  const date_tables = (model?.dateTables ?? []).filter((candidate) => candidate.table !== table);
+  return model_of(cloneRelationships(model), model?.measures, date_tables);
+}
+
+/** A new mark names an existing table and one of its columns. */
+export function validateDateTableAdmission(
+  dateTable: TableColumnRef,
+  sheets: readonly Sheet[],
+  issues: ValidationIssueSink,
+): void {
+  if (!column_exists(sheets, dateTable)) {
+    invalid(
+      issues,
+      "dateTable",
+      "dateTable must name an existing table column",
+      "missing-reference",
+    );
   }
 }

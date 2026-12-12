@@ -29,6 +29,7 @@ import {
 } from "./conditional-format.js";
 import { cloneDashboard, validateDashboardItemShape, validateSheetKindShape } from "./dashboard.js";
 import {
+  validateColumnRefShape,
   validateDataModelShape,
   validateMeasureShape,
   validateRelationshipShape,
@@ -2346,6 +2347,38 @@ function validate_default_font_shape(
   }
 }
 
+const THEME_COLOR_KEYS = [
+  "dark1",
+  "light1",
+  "dark2",
+  "light2",
+  "accent1",
+  "accent2",
+  "accent3",
+  "accent4",
+  "accent5",
+  "accent6",
+  "hyperlink",
+  "followedHyperlink",
+] as const;
+
+/** Workbook theme colors name all twelve theme slots, each `#rrggbb`. */
+function validate_theme_colors_shape(
+  value: unknown,
+  path: string,
+  errors: DocumentValidationError[],
+): void {
+  const colors = recordAt(value, path, errors);
+  if (!colors) return;
+
+  for (const key of THEME_COLOR_KEYS) {
+    const color = ownValue(colors, key);
+    if (!(typeof color === "string" && TAB_COLOR.test(color))) {
+      invalid(errors, `${path}.${key}`, `${key} must be a #rrggbb color`);
+    }
+  }
+}
+
 function validate_named_range_shape(
   entry: unknown,
   path: string,
@@ -2468,6 +2501,8 @@ const OPERATION_SCHEMAS: Readonly<Record<DocumentOp["op"], OperationSchema>> = {
   setExternalLinks: { payload: ["links", validateExternalLinksShape] },
   setMeasure: { payload: ["measure", validateMeasureShape] },
   removeMeasure: ITEM_ID,
+  setDateTable: { payload: ["dateTable", validateColumnRefShape] },
+  removeDateTable: { fields: fieldRules({ table: "id" }) },
   setRelationship: { payload: ["relationship", validateRelationshipShape] },
   removeRelationship: ITEM_ID,
   setQuery: { payload: ["query", validateSavedQueryShape] },
@@ -3477,6 +3512,11 @@ function validate_json_safe_snapshot(
       validate_default_font_shape(default_font, "workbook.defaultFont", errors);
     }
 
+    const theme_colors = ownValue(workbook, "themeColors");
+    if (theme_colors !== undefined) {
+      validate_theme_colors_shape(theme_colors, "workbook.themeColors", errors);
+    }
+
     const data_model = ownValue(workbook, "dataModel");
     if (data_model !== undefined) {
       validateDataModelShape(data_model, "workbook.dataModel", errors);
@@ -4010,6 +4050,12 @@ export function documentOpTarget(operation: DocumentOp): string {
 
     case "removeMeasure":
       return `measure:${operation.id}`;
+
+    case "setDateTable":
+      return `date-table:${operation.dateTable.table}`;
+
+    case "removeDateTable":
+      return `date-table:${operation.table}`;
 
     case "setRelationship":
       return `relationship:${operation.relationship.id}`;

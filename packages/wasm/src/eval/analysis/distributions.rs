@@ -5,6 +5,11 @@ use super::arguments::{bool_arg, number_arg};
 use crate::types::{EvalResult, FormulaError, FormulaResult, Value};
 
 family_functions! {
+    #[expect(
+        non_camel_case_types,
+        clippy::upper_case_acronyms,
+        reason = "variants spell the Excel names, with `_` for `.`"
+    )]
     BETA_DIST = "BETA.DIST",
     BETA_INV = "BETA.INV",
     BINOM_DIST = "BINOM.DIST",
@@ -369,13 +374,14 @@ fn weibull(input: f64, values: &FuncAccumulator) -> FormulaResult<f64> {
     }
 }
 
-/// CONFIDENCE.NORM and CONFIDENCE.T at significance `input`.
+/// CONFIDENCE.NORM and CONFIDENCE.T at significance `input`. Excel takes
+/// CONFIDENCE.NORM's critical value as the quantile of `1 - input/2`.
 fn confidence(function: Function, input: f64, values: &FuncAccumulator) -> FormulaResult<f64> {
     let deviation = number_arg(values, 1, None)?;
     let size = number_arg(values, 2, None)?.trunc();
     ensure(input > 0.0 && input < 1.0 && deviation > 0.0 && size >= 1.0)?;
     let critical = if function == Function::CONFIDENCE_NORM {
-        -normal_inverse(input * HALF)?
+        normal_inverse(1.0 - input * HALF)?
     } else {
         if size == 1.0 {
             return Err(FormulaError::DivZero);
@@ -597,21 +603,108 @@ pub(super) fn normal_cdf(input: f64) -> FormulaResult<f64> {
     Ok(if input < 0.0 { tail } else { 1.0 - tail })
 }
 
-fn normal_inverse(probability: f64) -> FormulaResult<f64> {
+/// The rational approximations of Wichura's algorithm AS 241 (Applied
+/// Statistics 37, 1988) for the standard normal quantile, highest power
+/// first.
+const CENTRAL_NUMERATOR: [f64; 8] = [
+    2509.0809287301227,
+    33430.57558358813,
+    67265.7709270087,
+    45921.95393154987,
+    13731.69376550946,
+    1971.5909503065513,
+    133.14166789178438,
+    3.3871328727963665,
+];
+const CENTRAL_DENOMINATOR: [f64; 8] = [
+    5226.495278852854,
+    28729.085735721943,
+    39307.89580009271,
+    21213.794301586597,
+    5394.196021424751,
+    687.1870074920579,
+    42.31333070160091,
+    1.0,
+];
+const NEAR_NUMERATOR: [f64; 8] = [
+    0.0007745450142783414,
+    0.022723844989269184,
+    0.2417807251774506,
+    1.2704582524523684,
+    3.6478483247632045,
+    5.769497221460691,
+    4.630337846156546,
+    1.4234371107496835,
+];
+const NEAR_DENOMINATOR: [f64; 8] = [
+    1.0507500716444169e-9,
+    0.0005475938084995345,
+    0.015198666563616457,
+    0.14810397642748008,
+    0.6897673349851,
+    1.6763848301838038,
+    2.053191626637759,
+    1.0,
+];
+const FAR_NUMERATOR: [f64; 8] = [
+    2.0103343992922881e-7,
+    2.7115555687434876e-5,
+    0.0012426609473880784,
+    0.026532189526576124,
+    0.29656057182850487,
+    1.7848265399172913,
+    5.463784911164114,
+    6.657904643501103,
+];
+const FAR_DENOMINATOR: [f64; 8] = [
+    2.0442631033899397e-15,
+    1.421511758316446e-7,
+    1.8463183175100548e-5,
+    0.0007868691311456133,
+    0.014875361290850615,
+    0.1369298809227358,
+    0.599832206555888,
+    1.0,
+];
+
+/// AS 241's split points: the central region `|p - ½| ≤ 0.425`, its
+/// shifted square, and the tail variable's shifts.
+const CENTRAL_HALF_WIDTH: f64 = 0.425;
+const CENTRAL_SHIFT: f64 = 0.180625;
+const NEAR_TAIL_SHIFT: f64 = 1.6;
+const FAR_TAIL_START: f64 = 5.0;
+
+fn polynomial(coefficients: &[f64], input: f64) -> f64 {
+    coefficients
+        .iter()
+        .fold(0.0, |sum, coefficient| sum * input + coefficient)
+}
+
+/// The standard normal quantile of `probability` in (0, 1), by AS 241. Excel's
+/// NORM.S.INV uses its own method: AS 241 gives Excel's value bit for bit in
+/// about 30% of cases and is otherwise within a few units in the last place.
+pub(super) fn normal_inverse(probability: f64) -> FormulaResult<f64> {
     ensure(probability > 0.0 && probability < 1.0)?;
-    let is_negative = probability < HALF;
-    let tail = if is_negative {
+    let offset = probability - HALF;
+    if offset.abs() <= CENTRAL_HALF_WIDTH {
+        let input = CENTRAL_SHIFT - offset * offset;
+        return Ok(polynomial(&CENTRAL_NUMERATOR, input) * offset
+            / polynomial(&CENTRAL_DENOMINATOR, input));
+    }
+    let tail = if offset <= 0.0 {
         probability
     } else {
         1.0 - probability
     };
-    let log_shape = log_gamma(HALF);
-    let quantile = positive_inverse(
-        tail,
-        |point| Ok(HALF * gamma_probability_with_log(HALF, point * point * HALF, true, log_shape)?),
-        true,
-    )?;
-    Ok(if is_negative { -quantile } else { quantile })
+    let distance = (-tail.ln()).sqrt();
+    let quantile = if distance <= FAR_TAIL_START {
+        let input = distance - NEAR_TAIL_SHIFT;
+        polynomial(&NEAR_NUMERATOR, input) / polynomial(&NEAR_DENOMINATOR, input)
+    } else {
+        let input = distance - FAR_TAIL_START;
+        polynomial(&FAR_NUMERATOR, input) / polynomial(&FAR_DENOMINATOR, input)
+    };
+    Ok(if offset < 0.0 { -quantile } else { quantile })
 }
 
 pub(super) fn student_tail(input: f64, degrees: f64) -> FormulaResult<f64> {

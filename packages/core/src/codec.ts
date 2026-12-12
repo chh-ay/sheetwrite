@@ -16,12 +16,17 @@ export {
   sanitizeGradientFill,
 } from "./cell-style-fields.js";
 export {
+  CHART_AUTOMATIC_AXIS_TITLE_POINTS,
   CHART_AUTOMATIC_GAP_WIDTH,
+  CHART_AUTOMATIC_HOLE_SIZE,
   CHART_AUTOMATIC_LEGEND,
   CHART_AUTOMATIC_LINE_POINTS,
   CHART_AUTOMATIC_MARKER_BORDER_POINTS,
   CHART_AUTOMATIC_MARKER_POINTS,
   CHART_AUTOMATIC_OVERLAP,
+  CHART_AUTOMATIC_SLICE_BORDER_POINTS,
+  CHART_AUTOMATIC_TEXT_POINTS,
+  CHART_AUTOMATIC_TITLE_POINTS,
 } from "./chart-automatic.js";
 export { CHART_PALETTES } from "./chart-definition.js";
 export {
@@ -30,6 +35,7 @@ export {
   chartPaletteColor,
   chartPaletteCss,
   chartPaletteStyle,
+  setChartThemeColors,
 } from "./chart-palette.js";
 export {
   conditionalPredicateProblem,

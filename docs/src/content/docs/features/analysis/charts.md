@@ -119,7 +119,9 @@ step and returns the transaction result, so a rejected chart reports why.
 | `pivotValues` | With `pivot`, the value fields to plot, by position in the pivot's `values`. Without it, the chart plots every value field. |
 | `dataLabels`, `colors`, `style`, `legacyStyle`, `chartArea`, `plotArea` | The chart's format. See [Format a chart](#format-a-chart). |
 
-Ranges can be on any sheet. Pie and doughnut charts draw the first series.
+Ranges can be on any sheet. A pie chart draws the first series, and a
+doughnut chart a ring per series, the first innermost, as in Excel. Neither
+shows labels unless the chart has data labels.
 Scatter charts use numeric categories as x values.
 
 - `getCharts(sheet?)` returns copies of the definitions.
@@ -144,6 +146,7 @@ automatic format. The names follow Excel's Format pane.
 | `gapWidth`, `overlap` | Format Data Series › Series Options › Gap Width, Series Overlap | Percentages of a bar's width for column and bar charts: 0 to 500, and -100 to 100. Absent is Excel's 219 and -27. |
 | `legendOverlay` | Format Legend › Show the legend without overlapping the chart, cleared | `true` draws the legend over the plot area, which keeps its size. XLSX writes it as `c:overlay`. |
 | `deletedLegendEntries` | Select a legend entry, then Delete | Series indices (slice indices on a pie) whose entries the legend leaves out. The Format Legend pane lists a check box per series. XLSX writes `c:legendEntry` with `c:delete`, numbered by place in the legend as Excel does: bottom up on a bar chart. |
+| `holeSize` | Format Data Series › Series Options › Doughnut Hole Size | 1 to 90% of a doughnut's radius; absent is Excel's 75%. XLSX writes it as `c:holeSize`. |
 | `chartArea`, `plotArea` | Format Chart Area, Format Plot Area | `{ fill, line }`: the Fill and the Border. |
 | `axes.x`, `axes.y` | Format Axis, Gridlines | `{ min, max, majorUnit, numberFormat, majorGridlines, minorGridlines, reverse, hidden, onTickMarks, type }`. `reverse` is Categories in reverse order, on the category axis; `hidden` deletes the axis (Chart Elements › Axes); `onTickMarks` is Axis position › On tick marks, the default for area charts; `type` is Axis Type, `text` or `date`, absent Automatic, which makes dates a date axis. A bar chart's categories run from the bottom up, as in Excel. |
 | `series[n].fill`, `series[n].line` | Format Data Series › Fill and Border (or Line) | A fill color; `{ color, width, dash, compound, cap, join }` for the line. Compound types are `single`, `double`, `thickThin`, `thinThick` and `triple`; caps `flat`, `square` and `round`; joins `round`, `bevel` and `miter`. A line series draws 2.25 pt with round caps and joins by default, as in Excel. |
@@ -185,9 +188,16 @@ grid.setChart({
 ```
 
 The chart draws each format. Palettes and the theme colors `accent1` to
-`accent6` read `--sheetwrite-chart-1` to `--sheetwrite-chart-6`, so they follow
-the light and dark themes. Data labels join their parts with commas, as Excel
-does; a series with more points than the plot has pixels draws no labels.
+`accent6` follow the workbook theme, as in Excel (see [Colors](#colors)). Data
+labels join their parts with commas, as Excel does; a series with more points
+than the plot has pixels draws no labels.
+
+Chart text is Excel's: 9 pt grey labels, legend and data labels, a 14 pt title
+and 10 pt axis titles. `text` sets the font of all of the chart's text, and
+`titleText`, `legendText`, an axis's `text` and the data labels' `text` set
+one element's, as Home › Font does on a selected element in Excel. Each
+`ChartText` has a `size` in points, a `color`, `bold` and `italic`; the Format
+pane's Font section edits them.
 
 XLSX export writes these as Excel's own chart XML, with a Chart Colors part for
 the palette, and the import reads them back.
@@ -417,18 +427,26 @@ Import reads each chart part once per drawing. Repeated frames for that part
 stay opaque and emit the same warning. Once a sheet reaches its chart limit,
 further chart frames also stay opaque instead of being parsed into charts.
 
-Excel files do not store colors, fonts or styles from Sheetwrite. A chart that
-Sheetwrite exports has Excel's default style.
+Export writes each chart's text, gridlines, axis lines and chart area border
+as Excel saves them, so Excel draws them as Sheetwrite does. Import reads each
+element's font from its `c:txPr`.
 
 ## Styles
 
-Charts need `@sheetwrite/core/styles/charts.css`. The series colors, `--sheetwrite-chart-1` to `--sheetwrite-chart-8`, are in `tokens.css`, which `grid.css` imports. The Chart panel needs `@sheetwrite/core/styles/panels.css` and `@sheetwrite/core/styles/icons.css`. `@sheetwrite/core/styles.css` includes every part; see [Stylesheet parts](/docs/features/formatting/styles/#stylesheet-parts).
+Charts need `@sheetwrite/core/styles/charts.css`. The default series colors, `--sheetwrite-chart-default-1` to `--sheetwrite-chart-default-6`, are in `tokens.css`, which `grid.css` imports. The Chart panel needs `@sheetwrite/core/styles/panels.css` and `@sheetwrite/core/styles/icons.css`. `@sheetwrite/core/styles.css` includes every part; see [Stylesheet parts](/docs/features/formatting/styles/#stylesheet-parts).
 
 ## Colors
 
-Series take their colors in order from `--sheetwrite-chart-1` to
-`--sheetwrite-chart-8`. The defaults have enough contrast on light and dark
-themes. Set the variables on the grid's host element to use your palette.
+As in Excel, series take the workbook theme's six accents in order, then
+darker and lighter variations of them. An imported workbook keeps its theme's
+colors in `workbook.themeColors`; a workbook without them uses Excel's default
+Office theme, whose accents are `--sheetwrite-chart-default-1` to `-6`. In the
+dark theme those defaults are Excel's Lighter 40% tints, so they keep their
+contrast. Export writes `themeColors` as the file's theme when the workbook
+kept no theme part of its own.
+
+To use your own palette whatever the workbook's theme, set
+`--sheetwrite-chart-1` to `--sheetwrite-chart-6` on the grid's host element.
 
 ## Live data without a grid
 

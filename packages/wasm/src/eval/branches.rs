@@ -287,19 +287,19 @@ impl CellStore {
         let implicit_false = matches!(kind, Branching::If) && arguments.len() == 2;
         let mut first = implicit_false.then_some(ArrayShape::CELL);
         let mut same = true;
-        let (mut rows, mut cols) = (1, 1);
+        let (mut rows, mut columns) = (1, 1);
         for (index, argument) in arguments.iter().enumerate() {
             if lifted || kind.returns_argument(index, arguments.len()) {
                 let shape = self.argument_shape(argument, formula_sheet, pass)?;
                 same &= *first.get_or_insert(shape) == shape;
                 rows = rows.max(shape.rows);
-                cols = cols.max(shape.cols);
+                columns = columns.max(shape.columns);
             }
         }
         if !lifted && !same {
             return Err(FormulaError::Value);
         }
-        ArrayShape::of(rows, cols)
+        ArrayShape::of(rows, columns)
     }
 
     /// The shape of one argument before evaluation; a value is one cell.
@@ -372,27 +372,27 @@ impl CellStore {
             depth,
         } = call;
         let mut operands = Vec::with_capacity(arguments.len());
-        let (mut rows, mut cols, mut operand_bytes) = (1, 1, 0_usize);
+        let (mut rows, mut columns, mut operand_bytes) = (1, 1, 0_usize);
         for argument in arguments {
             let operand = self.branch_operand(argument, sheet, pass, depth);
             let (operand_rows, operand_cols) = operand.shape();
             rows = rows.max(operand_rows);
-            cols = cols.max(operand_cols);
+            columns = columns.max(operand_cols);
             operand_bytes = operand_bytes
                 .checked_add(operand.bytes())
                 .ok_or(FormulaError::Num)?;
             operands.push(operand);
         }
 
-        let cells = EvalMatrix::validate_shape(rows, cols, 1, operand_bytes)?;
+        let cells = EvalMatrix::validate_shape(rows, columns, 1, operand_bytes)?;
         let mut bytes = operand_bytes + cells * size_of::<Value>();
         let mut values = Vec::with_capacity(cells);
         for row in 0..rows {
-            for col in 0..cols {
+            for column in 0..columns {
                 let element = |index: usize| {
                     operands
                         .get(index)
-                        .and_then(|operand| operand.at(row, col))
+                        .and_then(|operand| operand.at(row, column))
                         .cloned()
                         .unwrap_or(Value::Error(FormulaError::Na))
                 };
@@ -409,6 +409,6 @@ impl CellStore {
                 values.push(value);
             }
         }
-        Ok(EvalMatrix::new(rows, cols, values))
+        Ok(EvalMatrix::new(rows, columns, values))
     }
 }

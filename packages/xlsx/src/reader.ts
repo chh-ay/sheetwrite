@@ -8,7 +8,7 @@ import type {
 import { cellA1, mapPredicateFormulas, withXlsxFormulaEngine } from "@sheetwrite/core/codec";
 
 import { readCharts } from "./chart-read.js";
-import { type ExcelModelMeasures, hasExcelDataModel, readExcelDataModel } from "./data-model.js";
+import { type ExcelModelPart, hasExcelDataModel, readExcelDataModel } from "./data-model.js";
 import { FALLBACK_DEFAULT_FONT } from "./format.js";
 import { convertFormulaSources, ruleFormulaSpelling, workbookFormulaSources } from "./formula.js";
 import { OpcPackage, relationshipTypeMatches } from "./opc.js";
@@ -265,28 +265,35 @@ async function workbook_data_model(
   if (readable) await package_file.load([connections_part]);
   const connections = readable ? package_file.readXml(connections_part) : undefined;
   if (readable) package_file.release([connections_part]);
-  const excel_measures = await model_measures(loaded, context);
-  return readExcelDataModel(workbook_root, connections, sheets, saved, context, excel_measures);
+  const excel_part = await model_part(loaded, context);
+  return readExcelDataModel(workbook_root, connections, sheets, saved, context, excel_part);
 }
 
 /**
- * The measures of the workbook's `item.data`, read by a module loaded only
- * when the file has one; undefined, and reported, when it cannot be read.
+ * The measures, inactive relationships and date tables of the workbook's
+ * `item.data`, read by modules loaded only when the file has one;
+ * undefined, and reported, when its measures cannot be read.
  */
-async function model_measures(
+async function model_part(
   loaded: LoadedWorkbookPackage,
   context: XlsxCodecContext,
-): Promise<ExcelModelMeasures | undefined> {
+): Promise<ExcelModelPart | undefined> {
   const { packageFile: package_file, workbookRelationships: workbook_relationships } = loaded;
   const part = workbook_relationships.find(
     (relationship) =>
       relationshipTypeMatches(relationship.type, "powerPivotData") && !relationship.external,
   )?.target;
   if (part === undefined || package_file.contentType(part) === undefined) return undefined;
-  const { measureFormula: measure_formula, readExcelMeasures: read_excel_measures } =
-    await import("./model/measure-import.js");
+  const [
+    { measureFormula: measure_formula, readExcelMeasures: read_excel_measures },
+    { readExcelTableDefinitions: read_table_definitions },
+  ] = await Promise.all([
+    import("./model/measure-import.js"),
+    import("./model/relationship-import.js"),
+  ]);
   const bytes = await package_file.readBytes(part);
-  const measures = read_excel_measures(bytes, context.limits.maxEntryUncompressedBytes);
+  const limit = context.limits.maxEntryUncompressedBytes;
+  const measures = read_excel_measures(bytes, limit);
   if (measures === undefined) {
     emitWarning(context, {
       code: "unsupported-feature",
@@ -295,7 +302,20 @@ async function model_measures(
     });
     return undefined;
   }
-  return { measures, formula: measure_formula };
+  const definitions = read_table_definitions(bytes, limit);
+  if (definitions === undefined) {
+    emitWarning(context, {
+      code: "unsupported-feature",
+      message:
+        "The inactive relationships and date tables of the Excel data model were not imported because its table definitions could not be read",
+    });
+  }
+  return {
+    measures,
+    formula: measure_formula,
+    inactiveRelationships: definitions?.inactiveRelationships ?? [],
+    dateTables: definitions?.dateTables ?? [],
+  };
 }
 
 async function load_workbook_objects(
@@ -408,6 +428,7 @@ export async function readWorkbook(
       ...(named_ranges?.length ? { namedRanges: structuredClone(named_ranges) } : {}),
       ...(calculation ? { calculation } : {}),
       ...(default_font ? { defaultFont: default_font } : {}),
+      ...(loaded.styles.themeColors ? { themeColors: loaded.styles.themeColors } : {}),
       // A model with only measures is still a model.
       ...(data_model?.relationships.length || data_model?.measures?.length
         ? { dataModel: structuredClone(data_model) }

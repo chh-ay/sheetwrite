@@ -3,10 +3,10 @@
 
 use super::*;
 
-fn put_number(sheet: &mut SheetData, row: usize, col: usize, value: f64) {
+fn put_number(sheet: &mut SheetData, row: usize, column: usize, value: f64) {
     let number = cells::SourceCell::new(KIND_NUMBER, encode_num(value), 0);
     assert!(
-        sheet.write_cell(row, col, number, None),
+        sheet.write_cell(row, column, number, None),
         "the number is written"
     );
 }
@@ -21,7 +21,10 @@ fn dense_grids_refuse_overflowing_and_oversized_cell_counts() {
     );
     assert_eq!(checked_dense_cell_count(1, MAX_DENSE_CELLS + 1), None);
     assert_eq!(checked_dense_cell_count(usize::MAX, 2), None);
-    assert_eq!(checked_dense_cell_count(usize::MAX / 2 + 1, 2), None);
+    assert_eq!(
+        checked_dense_cell_count(usize::MAX.div_euclid(2) + 1, 2),
+        None
+    );
     assert!(SheetData::try_new(usize::MAX, 2).is_err());
 
     // Clearing forgets a large set of dirty cells.
@@ -167,7 +170,7 @@ fn nan_box_canonicalizes_hostile_string_tag_patterns() {
         let value = f64::from_bits(bits);
         assert!(value.is_nan());
         put_number(&mut sheet, row, 0, value);
-        let index = sheet.cells.idx(row, 0);
+        let index = sheet.cells.index(row, 0);
         let payload = sheet.cells.source_payload_at(index);
         assert_eq!(payload, encode_num(f64::NAN));
         assert!(!payload_is_str(payload));

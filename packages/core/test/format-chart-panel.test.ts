@@ -167,6 +167,36 @@ describe("Format pane", () => {
     format.choose("format-element", "plotArea");
     expect(picked).toEqual(["plotArea"]);
   });
+
+  it("sets the font of the chart, its title and an axis, and refuses a size past 400 points", () => {
+    const grid = grid_with("column");
+    grid.setChart({ ...chart("column"), title: "Sales" }, "s");
+
+    const title = pane(grid, "title");
+    title.type("font-size", "20");
+    title.check("font-bold", true);
+    expect(read(grid)?.titleText).toEqual({ size: 20, bold: true });
+
+    const area = pane(grid, "chartArea");
+    area.choose("font-color", "accent2");
+    expect(read(grid)?.text).toEqual({ color: "accent2" });
+
+    const axis = pane(grid, "y");
+    axis.type("font-size", "500");
+    expect(axis.error("font-size")).toBe("Enter a size from 1 to 400 points.");
+    axis.check("font-italic", true);
+    expect(read(grid)?.axes?.y).toEqual({ text: { italic: true } });
+  });
+
+  it("sets a doughnut's Doughnut Hole Size and refuses one past 90%", () => {
+    const grid = grid_with("doughnut");
+    const format = pane(grid, "series-0");
+
+    format.type("series-holeSize", "95");
+    expect(format.error("series-holeSize")).toBe("Enter a whole number from 1 to 90.");
+    format.type("series-holeSize", "50");
+    expect(read(grid)?.holeSize).toBe(50);
+  });
 });
 
 describe("Chart Elements", () => {

@@ -59,9 +59,9 @@ impl CellStore {
             ranges.push(reader.literal_columns()?);
         }
 
-        let (rows, cols) = shape?;
+        let (rows, columns) = shape?;
         // One cell may be empty, which is #VALUE!; the general path says so.
-        if (rows, cols) == (1, 1) {
+        if (rows, columns) == (1, 1) {
             return None;
         }
 
@@ -72,7 +72,7 @@ impl CellStore {
         // Its only errors are a non-finite input, product or total, and each of
         // them leaves the total non-finite (an infinity stays infinite or
         // turns into NaN), which `Value::number` reads as `#NUM!`.
-        if cols == 1 {
+        if columns == 1 {
             if let Some(total) = number_columns_total(&ranges, rows) {
                 return Some(Value::number(total));
             }
@@ -80,10 +80,10 @@ impl CellStore {
 
         let mut total = 0.0;
         for row in 0..rows {
-            for col in 0..cols {
+            for column in 0..columns {
                 let mut product = 1.0;
                 for range in &ranges {
-                    let LiteralColumn { kinds, payloads } = range.columns[col];
+                    let LiteralColumn { kinds, payloads } = range.columns[column];
                     let factor = match kinds[row] {
                         KIND_NUMBER => {
                             let number = payload_num(payloads[row]);
@@ -146,8 +146,8 @@ impl CellStore {
             }
             readers.push(reader);
         }
-        let (rows, cols) = readers.first()?.shape();
-        if (rows, cols) == (1, 1) {
+        let (rows, columns) = readers.first()?.shape();
+        if (rows, columns) == (1, 1) {
             return None;
         }
 
@@ -157,7 +157,7 @@ impl CellStore {
         first_errors.try_reserve_exact(readers.len()).ok()?;
         first_errors.resize(readers.len(), None);
         let mut total = 0.0;
-        for _ in 0..rows * cols {
+        for _ in 0..rows * columns {
             let mut product = 1.0;
             for (reader, first_error) in readers.iter_mut().zip(&mut first_errors) {
                 let value = match reader.next_allow_errors(pass) {
@@ -257,16 +257,17 @@ mod tests {
         let mut store = CellStore::new();
         let sheet = store.add_sheet(12, ROWS + 2);
         for row in 0..ROWS {
-            for col in 0..5 {
-                match (row * 5 + col * 3) % 5 {
-                    0 => store.set_string(sheet, row, col, ["7", "x", ""][(row + col) % 3], 0),
-                    1 => store.set_bool(sheet, row, col, row % 2 == 0, 0),
+            for column in 0..5 {
+                let text = ["7", "x", ""][(row + column) % 3];
+                match (row * 5 + column * 3) % 5 {
+                    0 => store.set_string(sheet, row, column, text, 0),
+                    1 => store.set_bool(sheet, row, column, row % 2 == 0, 0),
                     2 => {}
                     _ => store.set_number(
                         sheet,
                         row,
-                        col,
-                        (row as f64 - 11.5) * (col as f64 + 0.25),
+                        column,
+                        (row as f64 - 11.5) * (column as f64 + 0.25),
                         0,
                     ),
                 }
@@ -286,7 +287,7 @@ mod tests {
 
     fn formulas() -> Vec<String> {
         let last = ROWS;
-        let half = ROWS / 2;
+        let half = ROWS.div_euclid(2);
         vec![
             format!("=SUMPRODUCT(A1:A{last})"),
             format!("=SUMPRODUCT(A1:A{last},C1:C{last})"),

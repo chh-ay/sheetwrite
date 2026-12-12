@@ -27,3 +27,18 @@ export const CHART_AUTOMATIC_OVERLAP = -27;
 
 /** Where a chart without a legend position draws its legend. */
 export const CHART_AUTOMATIC_LEGEND = "bottom";
+
+/** Size in points of chart text without its own size: axis labels, legend, data labels. */
+export const CHART_AUTOMATIC_TEXT_POINTS = 9;
+
+/** Size in points of a chart title without its own size. */
+export const CHART_AUTOMATIC_TITLE_POINTS = 14;
+
+/** Size in points of an axis title. */
+export const CHART_AUTOMATIC_AXIS_TITLE_POINTS = 10;
+
+/** Doughnut Hole Size of a doughnut chart without one, as a percentage of its radius. */
+export const CHART_AUTOMATIC_HOLE_SIZE = 75;
+
+/** Width in points of the border between pie and doughnut slices, in the background color. */
+export const CHART_AUTOMATIC_SLICE_BORDER_POINTS = 1.5;

@@ -97,6 +97,20 @@ export interface ChartMarker {
 }
 
 /**
+ * The font of a chart element's text, as Home › Font sets it on a selected
+ * element (XLSX `c:txPr`). Absent fields come from the chart's own text, then
+ * from Excel's defaults: 9 pt grey text, a 14 pt title and 10 pt axis titles.
+ */
+export interface ChartText {
+  /** Font Size in points, 1 to 400. */
+  size?: number;
+  /** Font Color. */
+  color?: ChartColor;
+  bold?: boolean;
+  italic?: boolean;
+}
+
+/**
  * Format Data Labels › Label Position. Columns and bars take `center`,
  * `insideEnd`, `insideBase` and `outsideEnd`; lines and scatter `center`,
  * `left`, `right`, `above` and `below`; pies `center`, `insideEnd`,
@@ -127,6 +141,8 @@ export interface ChartDataLabels {
   position?: ChartLabelPosition;
   /** Number format code; absent is Linked to source. */
   numberFormat?: string;
+  /** The labels' font. */
+  text?: ChartText;
 }
 
 /**
@@ -184,6 +200,8 @@ export interface ChartAxis {
    * every category is a date, as in Excel.
    */
   type?: "text" | "date";
+  /** The font of the axis labels. */
+  text?: ChartText;
 }
 
 /**
@@ -275,6 +293,12 @@ export interface ChartDefinition {
   style?: number;
   /** The chart's ECMA-376 `c:style`, 1 to 48, which XLSX keeps as it is. */
   legacyStyle?: number;
+  /** The font of every text in the chart, as Home › Font sets it on the chart area. */
+  text?: ChartText;
+  /** The chart title's font. */
+  titleText?: ChartText;
+  /** The legend's font. */
+  legendText?: ChartText;
   /** Format Chart Area: the fill and border behind the whole chart. */
   chartArea?: ChartShape;
   /** Format Plot Area: the fill and border behind the plotted data. */
@@ -302,6 +326,11 @@ export interface ChartDefinition {
    * chart, -100 to 100% of a bar's width. Absent is Excel's -27%.
    */
   overlap?: number;
+  /**
+   * Format Data Series › Series Options › Doughnut Hole Size of a doughnut
+   * chart, 1 to 90% of its radius. Absent is Excel's 75%.
+   */
+  holeSize?: number;
   /** The data table under the plot area; column, bar, line and area charts only, as in Excel. */
   dataTable?: ChartDataTable;
   /** Where the chart sits on the sheet, and its size. */

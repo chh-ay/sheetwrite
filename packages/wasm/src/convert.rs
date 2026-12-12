@@ -65,6 +65,20 @@ pub(crate) const fn f64_from_usize(value: usize) -> f64 {
     number
 }
 
+/// Widens a day serial or a whole number of days to `f64`: exact for every
+/// value below 2^53, far past any date.
+#[cfg(feature = "analysis")]
+#[inline(always)]
+pub(crate) const fn f64_from_i64(value: i64) -> f64 {
+    #[expect(
+        clippy::as_conversions,
+        clippy::cast_precision_loss,
+        reason = "day counts stay far below 2^53, where every i64 is exact"
+    )]
+    let number = value as f64;
+    number
+}
+
 /// Excel's rule for a number argument that must be a whole number: drop the
 /// fraction toward zero, and answer `#NUM!` for a value outside `i64`, an
 /// infinity or NaN.

@@ -35,7 +35,7 @@ impl PagedStorage {
             !self.has_calculated(),
             "column edits drop calculated results first"
         );
-        self.renumber_columns(|col| if col >= at { col + count } else { col });
+        self.renumber_columns(|column| if column >= at { column + count } else { column });
         for directory in [&mut self.pages, &mut self.dirty, &mut self.calculated] {
             directory.insert_columns(at, count);
         }
@@ -52,7 +52,13 @@ impl PagedStorage {
         let deleted = at..at + count;
         self.drop_column_pages(&deleted);
         self.drop_column_edits(&deleted);
-        self.renumber_columns(|col| if col >= deleted.end { col - count } else { col });
+        self.renumber_columns(|column| {
+            if column >= deleted.end {
+                column - count
+            } else {
+                column
+            }
+        });
         for directory in [&mut self.pages, &mut self.dirty, &mut self.calculated] {
             directory.remove_columns(at, count);
         }
@@ -61,13 +67,13 @@ impl PagedStorage {
     /// Frees the page records of `deleted` columns with their clean pages and pins.
     fn drop_column_pages(&mut self, deleted: &std::ops::Range<usize>) {
         let records = &self.records;
-        let kept = |id: &u32| !deleted.contains(&(records[*id as usize].col as usize));
+        let kept = |id: &u32| !deleted.contains(&(records[*id as usize].column as usize));
         self.read_pins.retain(kept);
         self.viewport_pins.retain(kept);
 
         for id in 0..self.records.len() as u32 {
             let record = &mut self.records[id as usize];
-            if record.state == PageState::Free || !deleted.contains(&(record.col as usize)) {
+            if record.state == PageState::Free || !deleted.contains(&(record.column as usize)) {
                 continue;
             }
             let (was_evictable, resident) =
@@ -99,15 +105,15 @@ impl PagedStorage {
         }
         for id in 0..self.dirty_blocks.len() as u32 {
             let block = &mut self.dirty_blocks[id as usize];
-            if block.col != FREE_ENTRY && deleted.contains(&(block.col as usize)) {
+            if block.column != FREE_ENTRY && deleted.contains(&(block.column as usize)) {
                 block.offsets.clear();
                 block.slots.clear();
                 self.release_dirty_block(id);
             }
         }
         for id in 0..self.single_blocks.len() as u32 {
-            let col = self.single_blocks[id as usize].col;
-            if col != FREE_ENTRY && deleted.contains(&(col as usize)) {
+            let column = self.single_blocks[id as usize].column;
+            if column != FREE_ENTRY && deleted.contains(&(column as usize)) {
                 self.release_dirty_block(SINGLE | id);
             }
         }
@@ -117,17 +123,17 @@ impl PagedStorage {
     fn renumber_columns(&mut self, renumber: impl Fn(usize) -> usize) {
         for record in &mut self.records {
             if record.state != PageState::Free {
-                record.col = renumber(record.col as usize) as u32;
+                record.column = renumber(record.column as usize) as u32;
             }
         }
         for block in &mut self.dirty_blocks {
-            if block.col != FREE_ENTRY {
-                block.col = renumber(block.col as usize) as u32;
+            if block.column != FREE_ENTRY {
+                block.column = renumber(block.column as usize) as u32;
             }
         }
         for single in &mut self.single_blocks {
-            if single.col != FREE_ENTRY {
-                single.col = renumber(single.col as usize) as u32;
+            if single.column != FREE_ENTRY {
+                single.column = renumber(single.column as usize) as u32;
             }
         }
     }

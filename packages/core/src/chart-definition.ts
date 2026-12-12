@@ -61,6 +61,10 @@ const MAX_LEGACY_STYLE = 48;
 const MAX_GAP_WIDTH = 500;
 /** Excel's Series Overlap runs from -100 to 100%. */
 const MAX_OVERLAP = 100;
+/** Excel's Doughnut Hole Size runs from 1 to 90%. */
+const MAX_HOLE_SIZE = 90;
+/** Excel's font sizes run from 1 to 400 points. */
+const MAX_FONT_POINTS = 400;
 const CHART_COLOR = /^(?:#[\da-f]{6}|accent[1-6])$/i;
 /** Every `ChartColors` palette, in the order of Chart Design › Change Colors. */
 export const CHART_PALETTES: readonly ChartColors[] = [
@@ -78,6 +82,13 @@ const flag: FieldCheck = (value) => (typeof value === "boolean" ? value : null);
 const color: FieldCheck = (value) =>
   value === "none" || (typeof value === "string" && CHART_COLOR.test(value)) ? value : null;
 const format_code: FieldCheck = (value) => (valid_chart_text(value) && value !== "" ? value : null);
+const text = record({
+  size: (value) =>
+    typeof value === "number" && value >= 1 && value <= MAX_FONT_POINTS ? value : null,
+  color: (value) => (value !== "none" ? color(value) : null),
+  bold: flag,
+  italic: flag,
+});
 /** Deleted legend entries: ascending indices of series or slices, a fresh copy. */
 const legend_entries: FieldCheck = (value) => {
   if (!Array.isArray(value) || value.length > MAX_CHART_POINTS) return null;
@@ -152,6 +163,7 @@ const data_labels = record({
     "bestFit",
   ]),
   numberFormat: format_code,
+  text,
 });
 const axis = record(
   {
@@ -166,6 +178,7 @@ const axis = record(
     hidden: flag,
     onTickMarks: flag,
     type: one_of(["text", "date"]),
+    text,
   },
   ({ min, max }) => min === undefined || max === undefined || min < max,
 );
@@ -215,6 +228,9 @@ const CHART_FORMAT_CHECKS: FieldChecks = {
     Number.isInteger(value) && (value as number) >= 1 && (value as number) <= MAX_LEGACY_STYLE
       ? value
       : null,
+  text,
+  titleText: text,
+  legendText: text,
   chartArea: shape,
   legendOverlay: flag,
   gapWidth: (value) =>
@@ -223,6 +239,10 @@ const CHART_FORMAT_CHECKS: FieldChecks = {
       : null,
   overlap: (value) =>
     Number.isInteger(value) && Math.abs(value as number) <= MAX_OVERLAP ? value : null,
+  holeSize: (value) =>
+    Number.isInteger(value) && (value as number) >= 1 && (value as number) <= MAX_HOLE_SIZE
+      ? value
+      : null,
   deletedLegendEntries: legend_entries,
   plotArea: shape,
 };

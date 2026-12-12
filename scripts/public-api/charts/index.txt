@@ -36,6 +36,9 @@ interface ChartDefinition
     colors?: ChartColors;
     style?: number;
     legacyStyle?: number;
+    text?: ChartText;
+    titleText?: ChartText;
+    legendText?: ChartText;
     chartArea?: ChartShape;
     plotArea?: ChartShape;
     legend?: "none"
@@ -48,6 +51,7 @@ interface ChartDefinition
     deletedLegendEntries?: number[];
     gapWidth?: number;
     overlap?: number;
+    holeSize?: number;
     dataTable?: ChartDataTable;
     anchor: ChartAnchor;
     series: ChartSeries[];

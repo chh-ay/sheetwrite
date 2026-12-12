@@ -434,7 +434,7 @@ fn a_table_slot_freed_by_removing_its_cells_does_not_rebind_old_users() {
         let stale = AbsCellKey {
             sheet: u32_from_usize(report),
             row: 0,
-            col: 0,
+            column: 0,
         };
         assert!(
             store

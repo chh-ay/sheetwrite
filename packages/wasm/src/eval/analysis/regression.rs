@@ -17,6 +17,11 @@ use crate::types::{EvalResult, FormulaError, FormulaResult, Value, MAX_FUNCTION_
 use std::cmp::Ordering;
 
 family_functions! {
+    #[expect(
+        non_camel_case_types,
+        clippy::upper_case_acronyms,
+        reason = "variants spell the Excel names, with `_` for `.`"
+    )]
     FREQUENCY,
     GROWTH,
     LINEST,
@@ -178,7 +183,7 @@ pub(crate) fn shape(
     sheet: usize,
     pass: &mut EvalPass<'_>,
 ) -> FormulaResult<ArrayShape> {
-    let (rows, cols) = if function == Function::FREQUENCY {
+    let (rows, columns) = if function == Function::FREQUENCY {
         if arguments.len() != FREQUENCY_ARGS {
             return Err(FormulaError::Value);
         }
@@ -197,7 +202,7 @@ pub(crate) fn shape(
         }
         validate_mode_resources(cells)?;
         // A mode occurs at least twice, so at most half of the values are modes.
-        ((cells / 2).max(1), 1)
+        (cells.div_euclid(2).max(1), 1)
     } else {
         if arguments.is_empty() || arguments.len() > LINEST_MAX_ARGS {
             return Err(FormulaError::Value);
@@ -205,25 +210,26 @@ pub(crate) fn shape(
         let known_y = argument_shape(store, &arguments[0], sheet, pass)?;
         let known_x = optional_ast(arguments, 1)
             .map_or(Ok(known_y), |ast| argument_shape(store, ast, sheet, pass))?;
-        let predictors = predictor_count(known_y.rows, known_y.cols, known_x.rows, known_x.cols)?;
+        let predictors =
+            predictor_count(known_y.rows, known_y.columns, known_x.rows, known_x.columns)?;
         validate_fit_resources(known_y.cells, predictors)?;
         if function == Function::LINEST || function == Function::LOGEST {
             (statistics_rows_bound(arguments), predictors + 1)
         } else if let Some(ast) = optional_ast(arguments, 2) {
             let new = argument_shape(store, ast, sheet, pass)?;
-            let output = prediction_shape(predictors, known_y.cols == 1, new.rows, new.cols)?;
+            let output = prediction_shape(predictors, known_y.columns == 1, new.rows, new.columns)?;
             validate_prediction_resources(
                 known_y.cells + known_x.cells,
                 new.rows,
-                new.cols,
+                new.columns,
                 new.cells,
             )?;
-            (output.rows, output.cols)
+            (output.rows, output.columns)
         } else {
-            (known_y.rows, known_y.cols)
+            (known_y.rows, known_y.columns)
         }
     };
-    ArrayShape::of(rows, cols)
+    ArrayShape::of(rows, columns)
 }
 
 pub(crate) fn bound(
@@ -255,13 +261,13 @@ const fn prediction_shape(
     if predictors == 1 {
         Ok(Extent {
             rows: new_rows,
-            cols: new_cols,
+            columns: new_cols,
         })
     } else if is_vertical {
         if new_cols == predictors {
             Ok(Extent {
                 rows: new_rows,
-                cols: 1,
+                columns: 1,
             })
         } else {
             Err(FormulaError::Ref)
@@ -269,7 +275,7 @@ const fn prediction_shape(
     } else if new_rows == predictors {
         Ok(Extent {
             rows: 1,
-            cols: new_cols,
+            columns: new_cols,
         })
     } else {
         Err(FormulaError::Ref)
@@ -303,7 +309,7 @@ fn validate_mode_resources(cells: usize) -> Result<(), FormulaError> {
     let workspace = cells
         .checked_mul(size_of::<(u64, usize)>())
         .ok_or(FormulaError::Num)?;
-    EvalMatrix::validate_shape((cells / 2).max(1), 1, 1, workspace)?;
+    EvalMatrix::validate_shape(cells.div_euclid(2).max(1), 1, 1, workspace)?;
     Ok(())
 }
 
@@ -387,13 +393,13 @@ pub(crate) fn evaluate_array(
     } else {
         EvalMatrix::new(
             y_matrix.rows,
-            y_matrix.cols,
+            y_matrix.columns,
             (1..=y_matrix.values.len())
                 .map(|index| Value::number(index as f64))
                 .collect(),
         )
     };
-    let is_vertical = y_matrix.cols == 1;
+    let is_vertical = y_matrix.columns == 1;
     let is_exponential = function == Function::LOGEST || function == Function::GROWTH;
     let is_prediction = function == Function::TREND || function == Function::GROWTH;
     let has_intercept = evaluation.boolean(arguments, if is_prediction { 3 } else { 2 }, true)?;
@@ -667,8 +673,12 @@ fn fit(
     options: FitOptions,
 ) -> Result<Fit, FormulaError> {
     let observation_count = y_matrix.values.len();
-    let predictor_count =
-        predictor_count(y_matrix.rows, y_matrix.cols, x_matrix.rows, x_matrix.cols)?;
+    let predictor_count = predictor_count(
+        y_matrix.rows,
+        y_matrix.columns,
+        x_matrix.rows,
+        x_matrix.columns,
+    )?;
     validate_fit_resources(observation_count, predictor_count)?;
     let layout = PredictorLayout {
         predictors: predictor_count,
@@ -937,13 +947,13 @@ impl Fit {
         options: FitOptions,
     ) -> Result<EvalMatrix, FormulaError> {
         let predictor_count = self.coefficients.len();
-        let Extent { rows, cols } = prediction_shape(
+        let Extent { rows, columns } = prediction_shape(
             predictor_count,
             options.is_vertical,
             predictions.rows,
-            predictions.cols,
+            predictions.columns,
         )?;
-        let output_count = rows * cols;
+        let output_count = rows * columns;
         let layout = PredictorLayout {
             predictors: predictor_count,
             observations: output_count,
@@ -966,12 +976,12 @@ impl Fit {
             }
             values.push(Value::number(result));
         }
-        Ok(EvalMatrix::new(rows, cols, values))
+        Ok(EvalMatrix::new(rows, columns, values))
     }
 
     fn statistics(self, rows: usize, is_exponential: bool) -> Result<EvalMatrix, FormulaError> {
-        let cols = self.coefficients.len() + 1;
-        let mut values = vec![Value::Error(FormulaError::Na); rows * cols];
+        let columns = self.coefficients.len() + 1;
+        let mut values = vec![Value::Error(FormulaError::Na); rows * columns];
         for (index, stored) in self
             .coefficients
             .iter()
@@ -991,21 +1001,21 @@ impl Fit {
         }
         if let Some(statistics) = self.statistics {
             for (index, error) in statistics.errors.iter().rev().enumerate() {
-                values[cols + index] = Value::number(*error);
+                values[columns + index] = Value::number(*error);
             }
-            values[2 * cols - 1] = statistics.intercept_error;
+            values[2 * columns - 1] = statistics.intercept_error;
             let explained = (statistics.total_ss - statistics.residual_ss).max(0.0);
-            values[2 * cols] = if statistics.total_ss == 0.0 {
+            values[2 * columns] = if statistics.total_ss == 0.0 {
                 Value::Error(FormulaError::DivZero)
             } else {
                 Value::number(explained / statistics.total_ss)
             };
-            values[2 * cols + 1] = if statistics.degrees == 0 {
+            values[2 * columns + 1] = if statistics.degrees == 0 {
                 Value::Error(FormulaError::DivZero)
             } else {
                 Value::number((statistics.residual_ss / statistics.degrees as f64).sqrt())
             };
-            values[3 * cols] =
+            values[3 * columns] =
                 if statistics.rank == 0 || statistics.residual_ss == 0.0 || statistics.degrees == 0
                 {
                     Value::Error(FormulaError::DivZero)
@@ -1016,10 +1026,10 @@ impl Fit {
                             / (statistics.residual_ss / statistics.degrees as f64),
                     )
                 };
-            values[3 * cols + 1] = Value::number(statistics.degrees as f64);
-            values[4 * cols] = Value::number(explained);
-            values[4 * cols + 1] = Value::number(statistics.residual_ss);
+            values[3 * columns + 1] = Value::number(statistics.degrees as f64);
+            values[4 * columns] = Value::number(explained);
+            values[4 * columns + 1] = Value::number(statistics.residual_ss);
         }
-        Ok(EvalMatrix::new(rows, cols, values))
+        Ok(EvalMatrix::new(rows, columns, values))
     }
 }

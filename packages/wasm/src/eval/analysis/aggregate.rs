@@ -13,6 +13,7 @@ use super::super::value::number_from_value;
 use super::super::{EvalAt, EvalPass};
 
 family_functions! {
+    #[expect(clippy::upper_case_acronyms, reason = "variants spell the Excel names")]
     AGGREGATE,
 }
 
@@ -38,7 +39,7 @@ impl Options {
         (0..=7).contains(&code).then_some(Self {
             ignores_errors: matches!(code, 2 | 3 | 6 | 7),
             skipped: SkippedCells {
-                rows: (code % 2 == 1).then_some(SkippedRows::Hidden),
+                rows: (code.rem_euclid(2) == 1).then_some(SkippedRows::Hidden),
                 nested_subtotals: code <= 3,
             },
         })
@@ -195,12 +196,12 @@ fn push_data(
     let mut hidden = source.map(|(_, sheet)| options.skipped.hidden_rows(sheet));
     for (index, value) in matrix.values.iter().enumerate() {
         let is_skipped = source.is_some_and(|(range, sheet)| {
-            let row = range.row_start + (index / matrix.cols) as u32;
-            let col = range.col_start + (index % matrix.cols) as u32;
+            let row = range.row_start + index.div_euclid(matrix.columns) as u32;
+            let column = range.col_start + (index % matrix.columns) as u32;
             hidden.as_mut().is_some_and(|rows| rows.skips(row))
                 || options
                     .skipped
-                    .skips_cell(sheet, row, col, &context.store.formula_slots)
+                    .skips_cell(sheet, row, column, &context.store.formula_slots)
         });
         let is_ignored_error = options.ignores_errors && matches!(value, Value::Error(_));
         values.push_range(if is_skipped || is_ignored_error {
@@ -209,5 +210,5 @@ fn push_data(
             value.clone()
         })?;
     }
-    values.finish_arg_with_missing(matrix.rows, matrix.cols, false)
+    values.finish_arg_with_missing(matrix.rows, matrix.columns, false)
 }

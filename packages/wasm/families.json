@@ -65,7 +65,6 @@
       "pivot::",
       "store::pivots::",
       "data_model::",
-      "store::measures::",
       "store::relationships::",
       "store::model_source::"
     ],
@@ -75,6 +74,12 @@
     ],
     "requires": ["lambda"],
     "bit": 9
+  },
+  "dax": {
+    "paths": ["dax::", "store::measures::"],
+    "entries": ["(dax_syntax|dax_rename|dax_measure_cells)_family$"],
+    "requires": ["pivot", "lambda"],
+    "bit": 13
   },
   "xlsx": {
     "paths": ["formula_xlsx::"],

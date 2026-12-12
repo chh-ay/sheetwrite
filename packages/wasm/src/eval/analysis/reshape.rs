@@ -23,6 +23,7 @@ use crate::store::CellStore;
 use crate::types::{FormulaError, FormulaResult, Value, MAX_FUNCTION_ARGS};
 
 family_functions! {
+    #[expect(clippy::upper_case_acronyms, reason = "variants spell the Excel names")]
     EXPAND,
     HSTACK,
     SORTBY,
@@ -120,11 +121,11 @@ fn static_argument(arguments: &[Ast], index: usize) -> StaticArgument {
 
 enum Estimate {
     /// `evaluate` returns this size or a source error.
-    Exact { rows: usize, cols: usize },
+    Exact { rows: usize, columns: usize },
     /// A size inside the spill limits, and an upper bound of result cells.
     Approximate {
         rows: usize,
-        cols: usize,
+        columns: usize,
         max_cells: usize,
     },
     /// A source has no static shape.
@@ -153,7 +154,7 @@ fn source_extent(
     if let Ast::Func(Func::Analysis(id), arguments, _) = ast {
         if let Some(function) = reshape_function(*id) {
             return Ok(match estimate(store, function, arguments, sheet, pass)? {
-                Estimate::Exact { rows, cols } => Some(Extent { rows, cols }),
+                Estimate::Exact { rows, columns } => Some(Extent { rows, columns }),
                 Estimate::Approximate { .. } | Estimate::Unknown => None,
             });
         }
@@ -161,7 +162,7 @@ fn source_extent(
     match store.matrix_shape(ast, sheet, pass) {
         Ok(shape) => Ok(Some(Extent {
             rows: shape.rows,
-            cols: shape.cols,
+            columns: shape.columns,
         })),
         Err(error) if range_from_ast(ast, store.name_scope(sheet)).is_some() => Err(error),
         Err(_) => match store.dynamic_array_bound(ast, sheet, pass) {
@@ -204,13 +205,13 @@ fn stack_extent(
     let mut joined = 0usize;
     let mut widest = 0usize;
     for extent in extents {
-        let Some(Extent { rows, cols }) = extent? else {
+        let Some(Extent { rows, columns }) = extent? else {
             return Ok(None);
         };
         let (along, across) = if is_horizontal {
-            (cols, rows)
+            (columns, rows)
         } else {
-            (rows, cols)
+            (rows, columns)
         };
         joined = joined.checked_add(along).ok_or(FormulaError::Num)?;
         widest = widest.max(across);
@@ -218,12 +219,12 @@ fn stack_extent(
     Ok(Some(if is_horizontal {
         Extent {
             rows: widest,
-            cols: joined,
+            columns: joined,
         }
     } else {
         Extent {
             rows: joined,
-            cols: widest,
+            columns: widest,
         }
     }))
 }
@@ -244,14 +245,14 @@ fn estimate(
                     .iter()
                     .map(|ast| source_extent(store, ast, sheet, pass)),
             )? {
-                Some(Extent { rows, cols }) => Estimate::Exact { rows, cols },
+                Some(Extent { rows, columns }) => Estimate::Exact { rows, columns },
                 None => Estimate::Unknown,
             },
         );
     }
     let Some(Extent {
         rows: source_rows,
-        cols: source_cols,
+        columns: source_cols,
     }) = source_extent(store, &arguments[0], sheet, pass)?
     else {
         return Ok(Estimate::Unknown);
@@ -269,14 +270,14 @@ fn estimate(
             literal_expand_size(static_argument(arguments, 1), source_rows),
             literal_expand_size(static_argument(arguments, 2), source_cols),
         ) {
-            (Some(rows), Some(cols)) => Estimate::Exact { rows, cols },
+            (Some(rows), Some(columns)) => Estimate::Exact { rows, columns },
             // A computed size is known only after evaluation, and so is the error for a
             // literal below the source size.
             _ => Estimate::Unknown,
         },
         Function::SORTBY => Estimate::Exact {
             rows: source_rows,
-            cols: source_cols,
+            columns: source_cols,
         },
         // Unreachable: the stacks return above, sized from their sources.
         Function::HSTACK | Function::VSTACK => return Err(FormulaError::Value),
@@ -296,20 +297,20 @@ fn to_vector_estimate(function: Function, arguments: &[Ast], cells: usize) -> Es
     match (is_column, keeps_all && scan_is_static) {
         (true, true) => Estimate::Exact {
             rows: cells,
-            cols: 1,
+            columns: 1,
         },
         (true, false) => Estimate::Approximate {
             rows: cells,
-            cols: 1,
+            columns: 1,
             max_cells: cells,
         },
         (false, true) => Estimate::Exact {
             rows: 1,
-            cols: cells,
+            columns: cells,
         },
         (false, false) => Estimate::Approximate {
             rows: 1,
-            cols: cells.min(SPILL_MAX_COLS),
+            columns: cells.min(SPILL_MAX_COLS),
             max_cells: cells,
         },
     }
@@ -321,18 +322,18 @@ fn wrap_estimate(function: Function, arguments: &[Ast], is_vector: bool, cells: 
     match static_argument(arguments, 1) {
         StaticArgument::Literal(wrap_count) if is_vector && wrap_count.trunc() >= 1.0 => {
             let (wrap, length) = wrap_extent(cells, wrap_count.trunc());
-            let (rows, cols) = if function == Function::WRAPROWS {
+            let (rows, columns) = if function == Function::WRAPROWS {
                 (length, wrap)
             } else {
                 (wrap, length)
             };
-            Estimate::Exact { rows, cols }
+            Estimate::Exact { rows, columns }
         }
         // Any wrap gives fewer than twice the source cells.
         StaticArgument::Omitted | StaticArgument::Literal(_) | StaticArgument::Computed => {
             Estimate::Approximate {
                 rows: cells,
-                cols: 1,
+                columns: 1,
                 max_cells: cells.saturating_mul(2).saturating_sub(1),
             }
         }
@@ -350,22 +351,22 @@ pub(super) fn shape(
     sheet: usize,
     pass: &mut EvalPass<'_>,
 ) -> FormulaResult<ArrayShape> {
-    let (rows, cols) = match estimate(store, function, arguments, sheet, pass)? {
-        Estimate::Exact { rows, cols } => (rows, cols),
+    let (rows, columns) = match estimate(store, function, arguments, sheet, pass)? {
+        Estimate::Exact { rows, columns } => (rows, columns),
         Estimate::Approximate {
             rows,
-            cols,
+            columns,
             max_cells,
         } => {
             if matches!(function, Function::TOCOL | Function::TOROW) {
-                (rows, cols)
+                (rows, columns)
             } else {
                 (max_cells.min(SPILL_MAX_CELLS), 1)
             }
         }
         Estimate::Unknown => (SPILL_MAX_CELLS, 1),
     };
-    ArrayShape::of(rows, cols)
+    ArrayShape::of(rows, columns)
 }
 
 pub(super) fn bound(
@@ -376,7 +377,7 @@ pub(super) fn bound(
     pass: &mut EvalPass<'_>,
 ) -> Result<usize, FormulaError> {
     match estimate(store, function, arguments, sheet, pass)? {
-        Estimate::Exact { rows, cols } => EvalMatrix::validate_shape(rows, cols, 1, 0),
+        Estimate::Exact { rows, columns } => EvalMatrix::validate_shape(rows, columns, 1, 0),
         Estimate::Approximate { max_cells, .. } => Ok(max_cells.min(SPILL_MAX_CELLS)),
         Estimate::Unknown => Ok(UNKNOWN_SIZE_PRECHARGE),
     }
@@ -465,8 +466,8 @@ impl Inputs {
 
     /// Checks the result size against the spill and work limits, and reserves
     /// its values.
-    fn reserve(&self, rows: usize, cols: usize) -> Result<Output, FormulaError> {
-        let cells = EvalMatrix::validate_shape(rows, cols, 1, self.bytes)?;
+    fn reserve(&self, rows: usize, columns: usize) -> Result<Output, FormulaError> {
+        let cells = EvalMatrix::validate_shape(rows, columns, 1, self.bytes)?;
         if self
             .cells
             .checked_add(cells)
@@ -552,7 +553,7 @@ fn flatten(
     let mut values = inputs.reserve(source.values.len(), 1)?;
     for index in 0..source.values.len() {
         let position = if scan_by_column {
-            (index % source.rows) * source.cols + index / source.rows
+            (index % source.rows) * source.columns + index.div_euclid(source.rows)
         } else {
             index
         };
@@ -569,13 +570,13 @@ fn flatten(
     if values.values.is_empty() {
         return Err(CalcReason::EmptyArray.error());
     }
-    let (rows, cols) = if function == Function::TOCOL {
+    let (rows, columns) = if function == Function::TOCOL {
         (values.values.len(), 1)
     } else {
         (1, values.values.len())
     };
-    EvalMatrix::validate_shape(rows, cols, 1, inputs.bytes)?;
-    Ok(EvalMatrix::new(rows, cols, values.values))
+    EvalMatrix::validate_shape(rows, columns, 1, inputs.bytes)?;
+    Ok(EvalMatrix::new(rows, columns, values.values))
 }
 
 /// One SORTBY key: a row or column of values with one value per sorted item.
@@ -595,12 +596,12 @@ fn sort_by(
     let source = &inputs.matrices[0];
     let arguments = evaluation.args;
     let mut agreed_sorts_rows = None;
-    let mut keys = Vec::with_capacity(arguments.len() / 2);
+    let mut keys = Vec::with_capacity(arguments.len().div_euclid(2));
     let mut work = inputs.cells;
     for by_index in (1..arguments.len()).step_by(2) {
         let by = evaluation.source(&arguments[by_index])?;
-        let is_column_key = by.cols == 1 && by.rows == source.rows;
-        let is_row_key = by.rows == 1 && by.cols == source.cols;
+        let is_column_key = by.columns == 1 && by.rows == source.rows;
+        let is_row_key = by.rows == 1 && by.columns == source.columns;
         let key_sorts_rows = match (is_column_key, is_row_key) {
             (true, _) => true,
             (false, true) => false,
@@ -623,7 +624,11 @@ fn sort_by(
         });
     }
     let sorts_rows = agreed_sorts_rows.unwrap_or(true);
-    let item_count = if sorts_rows { source.rows } else { source.cols };
+    let item_count = if sorts_rows {
+        source.rows
+    } else {
+        source.columns
+    };
     // A comparison sort reads about n·log2(n) pairs per key.
     let comparisons = item_count
         .checked_mul(item_count.max(2).ilog2() as usize)
@@ -652,18 +657,18 @@ fn sort_by(
         return Err(first_error);
     }
 
-    let mut output = inputs.reserve(source.rows, source.cols)?;
+    let mut output = inputs.reserve(source.rows, source.columns)?;
     for row in 0..source.rows {
-        for col in 0..source.cols {
+        for column in 0..source.columns {
             let (from_row, from_col) = if sorts_rows {
-                (order[row], col)
+                (order[row], column)
             } else {
-                (row, order[col])
+                (row, order[column])
             };
-            output.push(&source.values[from_row * source.cols + from_col])?;
+            output.push(&source.values[from_row * source.columns + from_col])?;
         }
     }
-    Ok(EvalMatrix::new(source.rows, source.cols, output.values))
+    Ok(EvalMatrix::new(source.rows, source.columns, output.values))
 }
 
 fn wrap(
@@ -675,7 +680,7 @@ fn wrap(
     // An empty cell given alone is #VALUE!: `WRAPCOLS(A1,3)` of an empty A1
     // (verified in Excel 16.0.20625).
     let is_lone_empty_cell = matches!(source.values.as_slice(), [Value::Blank]);
-    if (source.rows != 1 && source.cols != 1) || is_lone_empty_cell {
+    if (source.rows != 1 && source.columns != 1) || is_lone_empty_cell {
         return Err(FormulaError::Value);
     }
     let wrap_count = match evaluation.scalar(1) {
@@ -688,23 +693,23 @@ fn wrap(
     let pad = evaluation.pad(2);
     let (wrap, length) = wrap_extent(source.values.len(), wrap_count);
     let is_by_row = function == Function::WRAPROWS;
-    let (rows, cols) = if is_by_row {
+    let (rows, columns) = if is_by_row {
         (length, wrap)
     } else {
         (wrap, length)
     };
-    let mut values = inputs.reserve(rows, cols)?;
+    let mut values = inputs.reserve(rows, columns)?;
     for row in 0..rows {
-        for col in 0..cols {
+        for column in 0..columns {
             let position = if is_by_row {
-                row * cols + col
+                row * columns + column
             } else {
-                col * rows + row
+                column * rows + row
             };
             values.push(source.values.get(position).unwrap_or(&pad))?;
         }
     }
-    Ok(EvalMatrix::new(rows, cols, values.values))
+    Ok(EvalMatrix::new(rows, columns, values.values))
 }
 
 /// EXPAND size: the source size when omitted or blank, `#VALUE!` below it.
@@ -732,40 +737,40 @@ fn expand(
 ) -> Result<EvalMatrix, FormulaError> {
     let source = &inputs.matrices[0];
     let rows = expand_size(evaluation.scalar(1), source.rows)?;
-    let cols = expand_size(evaluation.scalar(2), source.cols)?;
-    let mut values = inputs.reserve(rows, cols)?;
+    let columns = expand_size(evaluation.scalar(2), source.columns)?;
+    let mut values = inputs.reserve(rows, columns)?;
     let pad = evaluation.pad(3);
     for row in 0..rows {
-        for col in 0..cols {
-            values.push(source.get(row, col).unwrap_or(&pad))?;
+        for column in 0..columns {
+            values.push(source.get(row, column).unwrap_or(&pad))?;
         }
     }
-    Ok(EvalMatrix::new(rows, cols, values.values))
+    Ok(EvalMatrix::new(rows, columns, values.values))
 }
 
 fn stack(function: Function, inputs: &Inputs) -> Result<EvalMatrix, FormulaError> {
-    let Extent { rows, cols } = stack_extent(
+    let Extent { rows, columns } = stack_extent(
         function,
         inputs.matrices.iter().map(|matrix| {
             Ok(Some(Extent {
                 rows: matrix.rows,
-                cols: matrix.cols,
+                columns: matrix.columns,
             }))
         }),
     )?
     .ok_or(FormulaError::Value)?;
-    let mut values = inputs.reserve(rows, cols)?;
+    let mut values = inputs.reserve(rows, columns)?;
     let pad = Value::Error(FormulaError::Na);
     if function == Function::HSTACK {
         for row in 0..rows {
             for matrix in &inputs.matrices {
                 if row < matrix.rows {
-                    let start = row * matrix.cols;
-                    for value in &matrix.values[start..start + matrix.cols] {
+                    let start = row * matrix.columns;
+                    for value in &matrix.values[start..start + matrix.columns] {
                         values.push(value)?;
                     }
                 } else {
-                    for _ in 0..matrix.cols {
+                    for _ in 0..matrix.columns {
                         values.push(&pad)?;
                     }
                 }
@@ -773,17 +778,17 @@ fn stack(function: Function, inputs: &Inputs) -> Result<EvalMatrix, FormulaError
         }
     } else {
         for matrix in &inputs.matrices {
-            for row in matrix.values.chunks(matrix.cols) {
+            for row in matrix.values.chunks(matrix.columns) {
                 for value in row {
                     values.push(value)?;
                 }
-                for _ in 0..cols - matrix.cols {
+                for _ in 0..columns - matrix.columns {
                     values.push(&pad)?;
                 }
             }
         }
     }
-    Ok(EvalMatrix::new(rows, cols, values.values))
+    Ok(EvalMatrix::new(rows, columns, values.values))
 }
 
 #[cfg(test)]

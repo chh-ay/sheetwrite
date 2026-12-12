@@ -14,7 +14,7 @@ fn legacy_statistics_names() {
         ("=BINOMDIST(6,10,0.5,0)", "~0.2050781"),
         ("=CHIDIST(18.307,10)", "~0.0500006"),
         ("=CHIINV(0.050001,10)", "~18.306973"),
-        ("=CONFIDENCE(0.05,2.5,50)", "~0.692951912"),
+        ("=CONFIDENCE(0.05,2.5,50)", "0.6929519121748386"),
         ("=CRITBINOM(6,0.5,0.75)", "4"),
         ("=EXPONDIST(0.2,10,1)", "~0.86466472"),
         ("=EXPONDIST(0.2,10,0)", "~1.35335283"),
@@ -24,14 +24,14 @@ fn legacy_statistics_names() {
         ("=GAMMADIST(10.00001131,9,2,1)", "~0.068094"),
         ("=GAMMAINV(0.068094,9,2)", "~10.0000112"),
         ("=HYPGEOMDIST(1,4,8,20)", "~0.3633"),
-        ("=LOGINV(0.039084,3.5,1.2)", "~4.0000252"),
+        ("=LOGINV(0.039084,3.5,1.2)", "4.000025218680638"),
         ("=LOGNORMDIST(4,3.5,1.2)", "~0.0390836"),
         ("=NEGBINOMDIST(10,5,0.25)", "~0.05504866"),
         ("=NORMDIST(42,40,1.5,1)", "~0.9087888"),
         ("=NORMDIST(42,40,1.5,0)", "~0.10934"),
-        ("=NORMINV(0.908789,40,1.5)", "~42.000002"),
+        ("=NORMINV(0.908789,40,1.5)", "42.00000200956616"),
         ("=NORMSDIST(1.333333)", "~0.908788726"),
-        ("=NORMSINV(0.908789)", "~1.3333347"),
+        ("=NORMSINV(0.908789)", "1.3333346730441071"),
         ("=POISSON(2,5,1)", "~0.124652"),
         ("=POISSON(2,5,0)", "~0.084224"),
         ("=TDIST(1.959999998,60,2)", "~0.054645"),
@@ -173,7 +173,7 @@ pub(in crate::eval) const DISTRIBUTION_EXAMPLES: &[(&str, &str)] = &[
     ("=CHISQ.INV(0.93,1)", "~3.283020286"),
     ("=CHISQ.INV(0.6,2)", "~1.832581464"),
     ("=CHISQ.INV.RT(0.050001,10)", "~18.306973"),
-    ("=CONFIDENCE.NORM(0.05,2.5,50)", "~0.692952"),
+    ("=CONFIDENCE.NORM(0.05,2.5,50)", "0.6929519121748386"),
     ("=CONFIDENCE.T(0.05,1,50)", "~0.284196855"),
     ("=EXPON.DIST(0.2,10,1)", "~0.86466472"),
     ("=EXPON.DIST(0.2,10,0)", "~1.35335283"),
@@ -194,13 +194,13 @@ pub(in crate::eval) const DISTRIBUTION_EXAMPLES: &[(&str, &str)] = &[
     ("=GAUSS(2)", "~0.47725"),
     ("=LOGNORM.DIST(4,3.5,1.2,1)", "~0.0390836"),
     ("=LOGNORM.DIST(4,3.5,1.2,0)", "~0.0176176"),
-    ("=LOGNORM.INV(0.039084,3.5,1.2)", "~4.0000252"),
+    ("=LOGNORM.INV(0.039084,3.5,1.2)", "4.000025218680638"),
     ("=NORM.DIST(42,40,1.5,1)", "~0.9087888"),
     ("=NORM.DIST(42,40,1.5,0)", "~0.10934"),
-    ("=NORM.INV(0.908789,40,1.5)", "~42.000002"),
+    ("=NORM.INV(0.908789,40,1.5)", "42.00000200956616"),
     ("=NORM.S.DIST(1.333333,1)", "~0.908788726"),
     ("=NORM.S.DIST(1.333333,0)", "~0.164010148"),
-    ("=NORM.S.INV(0.908789)", "~1.3333347"),
+    ("=NORM.S.INV(0.908789)", "1.3333346730441071"),
     ("=PHI(0.75)", "~0.301137432"),
     ("=POISSON.DIST(2,5,1)", "~0.124652"),
     ("=POISSON.DIST(2,5,0)", "~0.084224"),
@@ -275,6 +275,33 @@ fn distribution_functions() {
         ("=NORM.S.INV(0)", "#NUM!"),
         // Verified in Excel 16.0.20625: a probability of 1 is refused.
         ("=BETA.INV(1,8,10,1,3)", "#NUM!"),
+    ]);
+}
+
+/// The normal quantile is Wichura's AS 241, which gives Excel's NORM.S.INV bit
+/// for bit at these probabilities: both tails (where it agrees with Excel on
+/// 99% of 1,018 measured probabilities, the rest within 3 units in the last
+/// place), both sides of the switch to the central formula at 0.075 and
+/// 0.925, near 0.5, and the usual confidence levels. In the central region
+/// Excel uses its own method; AS 241 agrees there on 20% of 4,687 measured
+/// probabilities and is otherwise within 28 units in the last place.
+#[cfg(feature = "analysis")]
+#[test]
+fn normal_quantile_matches_excel() {
+    assert_results(&[
+        ("=NORM.S.INV(1E-15)", "-7.941345326170995"),
+        ("=NORM.S.INV(1E-12)", "-7.034483825301132"),
+        ("=NORM.S.INV(0.0001)", "-3.71901648545568"),
+        ("=NORM.S.INV(0.00011)", "-3.694869212332253"),
+        ("=NORM.S.INV(0.025)", "-1.9599639845400538"),
+        ("=NORM.S.INV(0.0701)", "-1.4750466575465173"),
+        ("=NORM.S.INV(0.4509)", "-0.12338782202522477"),
+        ("=NORM.S.INV(0.923)", "1.4255440370804517"),
+        ("=NORM.S.INV(0.95)", "1.6448536269514715"),
+        ("=NORM.S.INV(0.975)", "1.9599639845400536"),
+        ("=NORM.S.INV(0.99)", "2.3263478740408408"),
+        ("=NORM.INV(0.975,10,2)", "13.919927969080106"),
+        ("=CONFIDENCE.NORM(0.1,1,4)", "0.8224268134757358"),
     ]);
 }
 

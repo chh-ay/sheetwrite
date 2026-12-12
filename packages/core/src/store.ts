@@ -3,6 +3,7 @@ import { readBlockArraysOnce } from "./block-ingress.js";
 import { chartSourceRanges } from "./chart-definition.js";
 import { dashboardFields } from "./dashboard.js";
 import {
+  cloneColumnRef,
   cloneMeasure,
   cloneRelationship,
   cloneRelationships,
@@ -88,6 +89,7 @@ import type {
   Measure,
   MeasureStatus,
   RelationshipStatus,
+  TableColumnRef,
   TableRelationship,
 } from "./types/data-model.js";
 import type { AggregateOp, ColumnarData, DataSourceColumnBand, RowData } from "./types/data.js";
@@ -494,8 +496,26 @@ export class SheetwriteStore implements Store {
   }
 
   /**
-   * Checks a measure from the saved model on every engine: its home table,
-   * then its formula syntax with the engine's parser. References are
+   * Mark a table as a date table with its date column, as Excel's Mark as
+   * Date Table, replacing the table's mark: a filter on that column replaces
+   * every filter on the table. The column must exist; otherwise the result
+   * is a no-op.
+   */
+  setDateTable(dateTable: TableColumnRef): ApplyTransactionResult {
+    return this.applyTransaction(
+      { patches: [{ op: "setDateTable", dateTable: cloneColumnRef(dateTable) }] },
+      "api",
+    );
+  }
+
+  /** Remove the date table mark of the table with ID `table`. */
+  removeDateTable(table: string): ApplyTransactionResult {
+    return this.applyTransaction({ patches: [{ op: "removeDateTable", table }] }, "api");
+  }
+
+  /**
+   * Checks a measure from the saved model: its home table, then its DAX
+   * syntax once the engine's pivot family has loaded. References are
    * checked where the measure is calculated, so pivot cells show those.
    */
   getMeasureStatus(id: string): MeasureStatus {
@@ -503,7 +523,7 @@ export class SheetwriteStore implements Store {
     const measure = findMeasure(workbook.dataModel, id);
     if (!measure) return { status: "unavailable" };
     if (!findTable(workbook.sheets, measure.table)) return { status: "missingTable" };
-    if (getEngine().checkFormulaSyntax(measure.formula) !== undefined) return { status: "syntax" };
+    if (getEngine().checkDaxSyntax(measure.formula) === false) return { status: "syntax" };
     return { status: "ok" };
   }
 

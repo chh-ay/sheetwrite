@@ -9,9 +9,9 @@ use crate::store::CellStore;
 const SHEET: u32 = 0;
 
 #[expect(clippy::panic, reason = "a test helper: a failure fails the test")]
-fn copied(source: &str, rows: i64, cols: i64) -> String {
+fn copied(source: &str, rows: i64, columns: i64) -> String {
     let mut ast = parse(source).unwrap_or_else(|error| panic!("{source}: {error}"));
-    translate_relative_refs(&mut ast, rows, cols);
+    translate_relative_refs(&mut ast, rows, columns);
     serialize(&ast)
 }
 
@@ -35,9 +35,9 @@ fn copies_move_relative_external_references_and_edits_do_not() {
         shift_rows(&mut rows, 0, 3, SHEET, SHEET);
         assert_eq!(serialize(&rows), source);
 
-        let mut cols = parse(source).unwrap();
-        shift_cols(&mut cols, 0, 3, SHEET, SHEET);
-        assert_eq!(serialize(&cols), source);
+        let mut columns = parse(source).unwrap();
+        shift_cols(&mut columns, 0, 3, SHEET, SHEET);
+        assert_eq!(serialize(&columns), source);
     }
 }
 

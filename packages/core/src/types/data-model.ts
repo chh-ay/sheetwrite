@@ -26,9 +26,15 @@ export interface TableRelationship {
   from: TableColumnRef;
   /** One side: the key column, whose non-blank values must be unique. */
   to: TableColumnRef;
+  /**
+   * Whether filters follow the relationship; absent means active. Between
+   * two tables there is one active path, as in Excel. An inactive one takes
+   * part only where a measure's `USERELATIONSHIP` turns it on.
+   */
+  active?: boolean;
 }
 
-/** A model formula evaluated separately in each pivot cell's filter context. */
+/** A DAX formula evaluated separately in each pivot cell's filter context. */
 export interface Measure {
   /** Stable identity, unique in the workbook. */
   id: string;
@@ -36,13 +42,14 @@ export interface Measure {
   name: string;
   /** Home table, used to organize the field list. */
   table: WorkbookTableId;
-  /** Formula with its leading `=` and qualified model-column references. */
+  /** DAX formula with its leading `=`, as Excel's Power Pivot writes it. */
   formula: string;
 }
 
 /**
  * Status of a saved measure, checked from the saved model. It is `missingTable`
- * when its home table is gone, `syntax` when the formula does not parse,
+ * when its home table is gone, `syntax` when the formula is not DAX syntax
+ * (checked once the engine's pivot family has loaded), and
  * `unavailable` for an unknown ID. A reference that does not resolve shows its
  * error in the pivot cells that calculate the measure.
  */
@@ -57,6 +64,14 @@ export interface DataModel {
   relationships: TableRelationship[];
   /** Saved model formulas; absent means none. */
   measures?: Measure[];
+  /**
+   * The tables marked as date tables, each with its date column, as Excel's
+   * Mark as Date Table: a filter on that column, such as the dates a
+   * `TOTALYTD` computes, replaces every filter on its table. At most one per
+   * table; absent means none. A relationship's key column of dates acts so
+   * without a mark, as in Excel.
+   */
+  dateTables?: TableColumnRef[];
 }
 
 /**

@@ -38,7 +38,11 @@ fn location_capacity_after(length: usize) -> usize {
 
     let mut capacity = length;
     while capacity < target {
-        capacity = capacity.saturating_add((capacity / SLOT_GROWTH_DIVISOR).max(MIN_SLOT_GROWTH));
+        capacity = capacity.saturating_add(
+            capacity
+                .div_euclid(SLOT_GROWTH_DIVISOR)
+                .max(MIN_SLOT_GROWTH),
+        );
     }
     capacity
 }
@@ -89,7 +93,7 @@ impl FormulaBits {
     #[inline]
     pub(crate) fn insert(&mut self, id: FormulaId) -> bool {
         let index = id.index();
-        let word = index / BITS_PER_WORD;
+        let word = index.div_euclid(BITS_PER_WORD);
         if self.words.len() <= word {
             self.grow_to(word);
         }
@@ -119,7 +123,7 @@ impl FormulaBits {
     #[inline]
     pub(crate) fn remove(&mut self, id: FormulaId) -> bool {
         let index = id.index();
-        let Some(word) = self.words.get_mut(index / BITS_PER_WORD) else {
+        let Some(word) = self.words.get_mut(index.div_euclid(BITS_PER_WORD)) else {
             return false;
         };
         let mask = 1u64 << (index % BITS_PER_WORD);
@@ -359,7 +363,7 @@ impl ReferenceUsers {
 fn slot_in(entries: &[Vec<FormulaSlot>], id: FormulaId) -> Option<&FormulaSlot> {
     let index = id.index();
     entries
-        .get(index / SLOT_PAGE_LEN)?
+        .get(index.div_euclid(SLOT_PAGE_LEN))?
         .get(index % SLOT_PAGE_LEN)
 }
 
@@ -371,7 +375,7 @@ impl FormulaStore {
     fn slot_mut(&mut self, id: FormulaId) -> Option<&mut FormulaSlot> {
         let index = id.index();
         self.entries
-            .get_mut(index / SLOT_PAGE_LEN)?
+            .get_mut(index.div_euclid(SLOT_PAGE_LEN))?
             .get_mut(index % SLOT_PAGE_LEN)
     }
 
@@ -569,7 +573,7 @@ impl FormulaStore {
         let location_slot = self.locations.get_mut(index)?;
         let entry_slot = self
             .entries
-            .get_mut(index / SLOT_PAGE_LEN)?
+            .get_mut(index.div_euclid(SLOT_PAGE_LEN))?
             .get_mut(index % SLOT_PAGE_LEN)?;
         let FormulaSlot::Vacant(next) = entry_slot else {
             return None;

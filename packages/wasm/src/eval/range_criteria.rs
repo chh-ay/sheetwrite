@@ -37,16 +37,16 @@ impl CriteriaRead<'_, '_, '_> {
         let Some((first, _)) = self.criteria.first() else {
             return Value::Error(FormulaError::Value);
         };
-        let (rows, cols) = first.shape();
+        let (rows, columns) = first.shape();
 
-        if cols == 1 {
-            let columns: Option<Vec<_>> = self
+        if columns == 1 {
+            let criteria_columns: Option<Vec<_>> = self
                 .criteria
                 .iter()
                 .map(|(range, criterion)| Some((range.literal_columns()?, *criterion)))
                 .collect();
             let value_columns = self.values.as_ref().map(|range| range.literal_columns());
-            if let (Some(criteria), None | Some(Some(_))) = (columns, &value_columns) {
+            if let (Some(criteria), None | Some(Some(_))) = (criteria_columns, &value_columns) {
                 let values = value_columns.as_ref().and_then(Option::as_ref);
                 if let Some(result) = store.criteria_literals_family(self.fold, values, &criteria) {
                     return result;
@@ -58,7 +58,7 @@ impl CriteriaRead<'_, '_, '_> {
         let mut sums = IfSum::new();
         let mut extremes =
             IfExtreme::new(matches!(self.fold, CriteriaFold::Extreme { maximum: true }));
-        for _ in 0..rows * cols {
+        for _ in 0..rows * columns {
             let mut value = None;
             if self.value_first {
                 match self.read_value(pass) {
@@ -455,14 +455,15 @@ mod tests {
         ];
 
         for row in 0..ROWS {
-            for col in 0..5 {
-                match (row * 7 + col * 3) % 6 {
-                    0 => store.set_number(sheet, row, col, row as f64 - 4.5 + col as f64, 0),
-                    1 => store.set_string(sheet, row, col, texts[(row + col) % texts.len()], 0),
-                    2 => store.set_bool(sheet, row, col, (row + col) % 2 == 0, 0),
-                    3 => store.set_number(sheet, row, col, ((row * 3 + col) % 12) as f64, 0),
+            for column in 0..5 {
+                let text = texts[(row + column) % texts.len()];
+                match (row * 7 + column * 3) % 6 {
+                    0 => store.set_number(sheet, row, column, row as f64 - 4.5 + column as f64, 0),
+                    1 => store.set_string(sheet, row, column, text, 0),
+                    2 => store.set_bool(sheet, row, column, (row + column) % 2 == 0, 0),
+                    3 => store.set_number(sheet, row, column, ((row * 3 + column) % 12) as f64, 0),
                     4 => {}
-                    _ => store.set_number(sheet, row, col, 10.0, 0),
+                    _ => store.set_number(sheet, row, column, 10.0, 0),
                 }
             }
         }
@@ -502,13 +503,15 @@ mod tests {
         let sources = formulas();
 
         for (index, source) in sources.iter().enumerate() {
-            store.set_formula(sheet, index % ROWS, 6 + index / ROWS, source, 0);
+            store.set_formula(sheet, index % ROWS, 6 + index.div_euclid(ROWS), source, 0);
         }
         store.recompute(sheet);
         LITERAL_COLUMNS_OFF.with(|off| off.set(false));
 
         (0..sources.len())
-            .map(|index| CellResult::from(store.get_cell(sheet, index % ROWS, 6 + index / ROWS)))
+            .map(|index| {
+                CellResult::from(store.get_cell(sheet, index % ROWS, 6 + index.div_euclid(ROWS)))
+            })
             .collect()
     }
 

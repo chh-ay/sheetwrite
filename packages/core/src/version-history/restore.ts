@@ -798,6 +798,15 @@ function plan_workbook(
     }
   }
 
+  // A date table mark names a table, so it goes before tables and comes back after them.
+  const historical_date_tables = historical.workbook.dataModel?.dateTables ?? [];
+  const marked_tables = new Set(historical_date_tables.map((date_table) => date_table.table));
+  for (const date_table of current.dataModel?.dateTables ?? []) {
+    if (!marked_tables.has(date_table.table)) {
+      plan.removals.push({ op: "removeDateTable", table: date_table.table });
+    }
+  }
+
   // A current sheet holding a name that another sheet takes back moves to a free name first.
   let free = 1;
   const taken = new Set([
@@ -886,6 +895,15 @@ function plan_workbook(
   for (const measure of historical_measures) {
     if (!same(current_measures.get(measure.id), measure)) {
       plan.additions.push({ op: "setMeasure", measure });
+    }
+  }
+
+  const current_date_tables = new Map(
+    (current.dataModel?.dateTables ?? []).map((date_table) => [date_table.table, date_table]),
+  );
+  for (const date_table of historical_date_tables) {
+    if (!same(current_date_tables.get(date_table.table), date_table)) {
+      plan.additions.push({ op: "setDateTable", dateTable: date_table });
     }
   }
 

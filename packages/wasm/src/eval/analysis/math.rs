@@ -15,6 +15,11 @@ use super::arguments::number_arg;
 use crate::types::{EvalResult, FormulaError, FormulaResult, Value};
 
 family_functions! {
+    #[expect(
+        non_camel_case_types,
+        clippy::upper_case_acronyms,
+        reason = "variants spell the Excel names, with `_` for `.`"
+    )]
     CEILING_MATH = "CEILING.MATH",
     COMBIN,
     COMBINA,
@@ -91,13 +96,13 @@ pub(in crate::eval) fn streamed_sum_squares(
         if depth > FORMULA_RECURSION_LIMIT {
             return Err(FormulaError::Num);
         }
-        let (rows, cols) = RangeReader::numbers(store, range, depth)?.shape();
+        let (rows, columns) = RangeReader::numbers(store, range, depth)?.shape();
         let source_sheet = &store.sheets[range.sheet as usize];
         let mut context = RangeContext { store, pass, depth };
         let mut sum = 0.0;
         for row in range.row_start as usize..range.row_start as usize + rows {
-            for col in range.col_start as usize..range.col_start as usize + cols {
-                let found = context.number(source_sheet, range.sheet as usize, row, col)?;
+            for column in range.col_start as usize..range.col_start as usize + columns {
+                let found = context.number(source_sheet, range.sheet as usize, row, column)?;
                 if let Some(number) = found {
                     sum += number * number;
                 }
@@ -121,12 +126,12 @@ impl RangeContext<'_, '_> {
         source: &SheetData,
         sheet: usize,
         row: usize,
-        col: usize,
+        column: usize,
     ) -> Result<Option<f64>, FormulaError> {
-        if !source.cells.is_loaded(row, col) {
+        if !source.cells.is_loaded(row, column) {
             return Err(FormulaError::Loading);
         }
-        let index = source.cells.idx(row, col);
+        let index = source.cells.index(row, column);
         match source.cells.kind_at(index) {
             KIND_EMPTY => Ok(None),
             KIND_NUMBER => {
@@ -139,7 +144,7 @@ impl RangeContext<'_, '_> {
             _ => aggregate_number(
                 &self
                     .store
-                    .eval_at(EvalAt::new(sheet, self.depth + 1), row, col, self.pass),
+                    .eval_at(EvalAt::new(sheet, self.depth + 1), row, column, self.pass),
                 true,
             ),
         }
@@ -152,28 +157,28 @@ struct NumberCursor<'a> {
     source: &'a SheetData,
     sheet: usize,
     row: usize,
-    col: usize,
+    column: usize,
     col_start: usize,
     col_end: usize,
 }
 
 impl<'a> NumberCursor<'a> {
-    fn new(store: &'a CellStore, range: CellRange, cols: usize) -> Self {
+    fn new(store: &'a CellStore, range: CellRange, columns: usize) -> Self {
         Self {
             source: &store.sheets[range.sheet as usize],
             sheet: range.sheet as usize,
             row: range.row_start as usize,
-            col: range.col_start as usize,
+            column: range.col_start as usize,
             col_start: range.col_start as usize,
-            col_end: range.col_start as usize + cols - 1,
+            col_end: range.col_start as usize + columns - 1,
         }
     }
 
     fn number(&mut self, context: &mut RangeContext<'_, '_>) -> Result<Option<f64>, FormulaError> {
-        let number = context.number(self.source, self.sheet, self.row, self.col)?;
-        self.col += 1;
-        if self.col > self.col_end {
-            self.col = self.col_start;
+        let number = context.number(self.source, self.sheet, self.row, self.column)?;
+        self.column += 1;
+        if self.column > self.col_end {
+            self.column = self.col_start;
             self.row += 1;
         }
         Ok(number)
@@ -210,7 +215,9 @@ pub(in crate::eval) fn streamed_paired_squares(
     };
     let right_shape = RangeReader::numbers(store, right_range, depth).map(|reader| reader.shape());
     let left_length = left_rows * left_cols;
-    let right_length = right_shape.as_ref().map_or(0, |&(rows, cols)| rows * cols);
+    let right_length = right_shape
+        .as_ref()
+        .map_or(0, |&(rows, columns)| rows * columns);
     if left_length.saturating_add(right_length) > crate::types::RANGE_CELL_LIMIT as usize {
         return None;
     }
@@ -220,7 +227,7 @@ pub(in crate::eval) fn streamed_paired_squares(
         let mut right_cursor = right_shape
             .as_ref()
             .ok()
-            .map(|&(_, cols)| NumberCursor::new(store, right_range, cols));
+            .map(|&(_, columns)| NumberCursor::new(store, right_range, columns));
         let mut right_error = right_shape.as_ref().err().copied();
         let mut sum = 0.0;
         for index in 0..left_length {

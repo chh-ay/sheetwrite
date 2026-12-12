@@ -144,11 +144,11 @@ pub(super) enum RangeRead {
 pub(super) fn range(
     data: &SheetData,
     (row_start, col_start): (usize, usize),
-    (rows, cols): (usize, usize),
+    (rows, columns): (usize, usize),
     read: RangeRead,
 ) -> Result<(), FormulaError> {
     if active() {
-        charge_range(data, (row_start, col_start), (rows, cols), read)
+        charge_range(data, (row_start, col_start), (rows, columns), read)
     } else {
         Ok(())
     }
@@ -159,10 +159,10 @@ pub(super) fn range(
 fn charge_range(
     data: &SheetData,
     (row_start, col_start): (usize, usize),
-    (rows, cols): (usize, usize),
+    (rows, columns): (usize, usize),
     read: RangeRead,
 ) -> Result<(), FormulaError> {
-    let cells = rows.saturating_mul(cols);
+    let cells = rows.saturating_mul(columns);
     let dense = data.cells.dense_sources();
     let Some(sources) = dense.filter(|_| read != RangeRead::Cells) else {
         return charge(|budget| add(&mut budget.cells, cells, PREVIEW_CELL_READS));
@@ -176,10 +176,10 @@ fn charge_range(
     // Formula and spill cells are read one by one even in a typed scan.
     let kinds = sources.raw().kinds;
     let mut computed = 0usize;
-    for col in col_start..col_start + cols {
-        let start = data.cells.idx(row_start, col);
-        let column = kinds.get(start..start + rows).unwrap_or_default();
-        computed += column
+    for column in col_start..col_start + columns {
+        let start = data.cells.index(row_start, column);
+        let column_kinds = kinds.get(start..start + rows).unwrap_or_default();
+        computed += column_kinds
             .iter()
             .filter(|&&kind| match read {
                 RangeRead::Typed => kind & !LITERAL_KIND_BITS != 0,
@@ -216,7 +216,7 @@ pub(super) fn array(cells: usize) -> Result<(), FormulaError> {
 /// Charges `steps` LAMBDA calls.
 #[cfg_attr(
     not(feature = "analysis"),
-    allow(
+    expect(
         dead_code,
         reason = "only the full engine's LAMBDA helpers charge calls"
     )

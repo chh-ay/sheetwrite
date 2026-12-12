@@ -164,6 +164,19 @@ export function readBackupFile(
   wanted: (path: string) => boolean,
   maxBytes: number,
 ): Uint8Array | undefined {
+  return readBackupFiles(part, wanted, maxBytes)?.[0];
+}
+
+/**
+ * The contents of every file of the backup in `part` whose path, with `\`
+ * separators, `wanted` accepts, in the backup log's order; undefined when
+ * the part cannot be read. `maxBytes` bounds their total size.
+ */
+export function readBackupFiles(
+  part: Uint8Array,
+  wanted: (path: string) => boolean,
+  maxBytes: number,
+): Uint8Array[] | undefined {
   try {
     check(part.length >= HEADER_SIZE);
     const header = UTF16.decode(part.subarray(0, HEADER_SIZE));
@@ -183,16 +196,19 @@ export function readBackupFile(
     const log = stored.get("LOG");
     check(log !== undefined);
     const log_text = UTF16.decode(part.subarray(log.offset, log.offset + log.size - CRC_SIZE));
+    const contents: Uint8Array[] = [];
+    let total = 0;
     for (const [entry] of log_text.matchAll(/<BackupFile>.*?<\/BackupFile>/gsu)) {
       const path = unescape_text(element_text(entry, "Path") ?? "");
       if (!wanted(path)) continue;
       const file = stored.get(element_text(entry, "StoragePath") ?? "");
       check(file !== undefined);
       const content = unpack_blocks(part.subarray(file.offset, file.offset + file.size - CRC_SIZE));
-      check(content.length <= maxBytes);
-      return content;
+      total += content.length;
+      check(total <= maxBytes);
+      contents.push(content);
     }
-    return undefined;
+    return contents;
   } catch (error) {
     // A part this reader cannot follow is reported by the caller, like a part without the file.
     if (error instanceof UnreadableBackup || error instanceof RangeError) return undefined;

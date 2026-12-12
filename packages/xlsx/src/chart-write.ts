@@ -4,24 +4,31 @@ import type {
   ChartRange,
   ChartSeries,
   ChartSeriesView,
+  ChartText,
   ChartView,
   SheetSnapshot,
   WorkbookSnapshot,
 } from "@sheetwrite/core";
 import {
+  CHART_AUTOMATIC_AXIS_TITLE_POINTS,
   CHART_AUTOMATIC_GAP_WIDTH,
+  CHART_AUTOMATIC_HOLE_SIZE,
   CHART_AUTOMATIC_OVERLAP,
+  CHART_AUTOMATIC_TEXT_POINTS,
+  CHART_AUTOMATIC_TITLE_POINTS,
   colToA1,
   numberFormatDateKind,
 } from "@sheetwrite/core/codec";
 
 import { locatePoints, type PivotCells, type PointCells } from "./chart-cells.js";
 import {
+  axisLineXml,
   axisNumberFormatXml,
   CHART_COLORS_CONTENT,
   CHART_COLORS_REL,
   CHART_STYLE_CONTENT,
   CHART_STYLE_REL,
+  chartAreaXml,
   chartColorsXml,
   chartStyleXml,
   dataTableXml,
@@ -31,6 +38,8 @@ import {
   scalingXml,
   seriesFormatXml,
   shapeXml,
+  textRunXml,
+  textXml,
 } from "./chart-format-xml.js";
 import {
   CHART_CONTENT,
@@ -49,8 +58,6 @@ import type { ZipPart } from "./zip.js";
 /** Axis ids are local to one chart part; each axis names the other as its crossing axis. */
 const CATEGORY_AXIS_ID = 1;
 const VALUE_AXIS_ID = 2;
-/** Excel's default doughnut hole, as a percentage of the radius. */
-const DOUGHNUT_HOLE_PERCENT = 50;
 
 /**
  * `c:smooth` of a line or scatter series: Smoothed line. It is written either
@@ -105,9 +112,10 @@ function formula(reference: ChartRange, snapshot: WorkbookSnapshot): string {
   return `'${sheet.name.replaceAll("'", "''")}'!${start}:${end}`;
 }
 
-function rich_title(title: string | undefined): string {
+/** A `c:title` of `title`, its text drawn as `run`, an `a:defRPr`. */
+function rich_title(title: string | undefined, run: string): string {
   if (title === undefined) return "";
-  return `<c:title><c:tx><c:rich><a:bodyPr/><a:lstStyle/><a:p><a:r><a:t>${chart_text(title)}</a:t></a:r></a:p></c:rich></c:tx><c:overlay val="0"/></c:title>`;
+  return `<c:title><c:tx><c:rich><a:bodyPr/><a:lstStyle/><a:p><a:pPr>${run}</a:pPr><a:r><a:rPr lang="en-US"/><a:t>${chart_text(title)}</a:t></a:r></a:p></c:rich></c:tx><c:overlay val="0"/></c:title>`;
 }
 
 type ReferenceType = "numRef" | "strRef" | "multiLvlStrRef";
@@ -368,6 +376,8 @@ interface AxisXml {
   readonly flatLabels?: boolean;
   /** On a value axis: whether the category axis puts its points on the tick marks (`midCat`). */
   readonly onTickMarks?: boolean;
+  /** The chart's own font, which the axis labels and title inherit. */
+  readonly chartText: ChartText | undefined;
 }
 
 function axis_xml({
@@ -380,6 +390,7 @@ function axis_xml({
   format,
   flatLabels: flat_labels,
   onTickMarks: on_tick_marks,
+  chartText: chart_text_font,
 }: AxisXml): string {
   // Excel's Format Axis › Multi-level Category Labels. Excel draws one row of
   // labels without the element, so it is written either way, as Excel does.
@@ -396,7 +407,9 @@ function axis_xml({
   const tail =
     tag === "valAx" ? `<c:crossBetween val="${between}"/>${major_unit}` : category_fields;
   const deleted = format?.hidden ? 1 : 0;
-  return `<c:${tag}><c:axId val="${id}"/>${scalingXml(format, tag === "valAx")}<c:delete val="${deleted}"/><c:axPos val="${position}"/>${gridlinesXml(format, value)}${rich_title(title)}${axisNumberFormatXml(format)}<c:majorTickMark val="out"/><c:minorTickMark val="none"/><c:tickLblPos val="nextTo"/><c:crossAx val="${cross_axis}"/><c:crosses val="autoZero"/>${tail}</c:${tag}>`;
+  const title_run = textRunXml(CHART_AUTOMATIC_AXIS_TITLE_POINTS, chart_text_font);
+  const labels = textXml(CHART_AUTOMATIC_TEXT_POINTS, format?.text, chart_text_font);
+  return `<c:${tag}><c:axId val="${id}"/>${scalingXml(format, tag === "valAx")}<c:delete val="${deleted}"/><c:axPos val="${position}"/>${gridlinesXml(format, value)}${rich_title(title, title_run)}${axisNumberFormatXml(format)}<c:majorTickMark val="out"/><c:minorTickMark val="none"/><c:tickLblPos val="nextTo"/>${axisLineXml(value)}${labels}<c:crossAx val="${cross_axis}"/><c:crosses val="autoZero"/>${tail}</c:${tag}>`;
 }
 
 /**
@@ -427,8 +440,9 @@ function chart_xml(
     const name = chart_text(`[]${sheet.name}!${link.pivotTable}`);
     xml.append(`<c:pivotSource><c:name>${name}</c:name><c:fmtId val="0"/></c:pivotSource>`);
   }
+  const title_run = textRunXml(CHART_AUTOMATIC_TITLE_POINTS, chart.titleText, chart.text);
   xml.append(
-    `<c:chart>${rich_title(chart.title)}<c:autoTitleDeleted val="${chart.title === undefined ? 1 : 0}"/>`,
+    `<c:chart>${rich_title(chart.title, title_run)}<c:autoTitleDeleted val="${chart.title === undefined ? 1 : 0}"/>`,
   );
   if (link?.pivotTable !== undefined) {
     xml.append('<c:pivotFmts><c:pivotFmt><c:idx val="0"/></c:pivotFmt></c:pivotFmts>');
@@ -444,7 +458,7 @@ function chart_xml(
   xml.append(`<c:varyColors val="${circular ? 1 : 0}"/>`);
   if (pivot_chart) pivot_series_xml(chart, pivot_chart.view, link, snapshot, xml);
   else series_xml(chart, snapshot, xml, cell_view);
-  xml.append(labelsXml(chart.dataLabels, chart.kind));
+  xml.append(labelsXml(chart.dataLabels, chart.kind, chart.text));
   if (bar) {
     xml.append(
       `<c:gapWidth val="${chart.gapWidth ?? CHART_AUTOMATIC_GAP_WIDTH}"/><c:overlap val="${chart.overlap ?? CHART_AUTOMATIC_OVERLAP}"/>`,
@@ -453,8 +467,11 @@ function chart_xml(
     // Excel's save of a line chart has it; each series's `c:marker` says what it draws.
     xml.append('<c:marker val="1"/>');
   }
-  if (chart.kind === "doughnut")
-    xml.append(`<c:firstSliceAng val="0"/><c:holeSize val="${DOUGHNUT_HOLE_PERCENT}"/>`);
+  if (chart.kind === "doughnut") {
+    xml.append(
+      `<c:firstSliceAng val="0"/><c:holeSize val="${chart.holeSize ?? CHART_AUTOMATIC_HOLE_SIZE}"/>`,
+    );
+  }
   if (!circular) xml.append(`<c:axId val="${CATEGORY_AXIS_ID}"/><c:axId val="${VALUE_AXIS_ID}"/>`);
   xml.append(`</c:${plot}>`);
 
@@ -474,6 +491,7 @@ function chart_xml(
         value: false,
         format: horizontal_bar ? axes?.y : axes?.x,
         flatLabels: axes?.multiLevelLabels === false,
+        chartText: chart.text,
       }),
     );
     xml.append(
@@ -491,6 +509,7 @@ function chart_xml(
           chart.kind === "scatter" ||
           ((chart.kind === "line" || chart.kind === "area") &&
             (axes?.x?.onTickMarks ?? chart.kind === "area")),
+        chartText: chart.text,
       }),
     );
     // After the axes, as Excel writes it; a scatter chart has no data table.
@@ -508,8 +527,10 @@ function chart_xml(
         : point_count(first.values);
     xml.append(legendXml(chart, circular ? slices : series));
   }
+  // The chart area and the chart's text in full, so Excel draws them as the renderer does.
+  const text = textXml(CHART_AUTOMATIC_TEXT_POINTS, chart.text);
   xml.append(
-    `<c:plotVisOnly val="1"/><c:dispBlanksAs val="gap"/></c:chart>${shapeXml(chart.chartArea)}</c:chartSpace>`,
+    `<c:plotVisOnly val="1"/><c:dispBlanksAs val="gap"/></c:chart>${chartAreaXml(chart.chartArea)}${text}</c:chartSpace>`,
   );
   return xml.finish();
 }
@@ -565,10 +586,9 @@ export function writeCharts(
     overrides.push({ part, contentType: CHART_CONTENT });
     // Office's Chart Colors and Chart Style parts name the palette and the
     // Chart Styles entry, so Excel and the import keep them.
-    const styles: Array<[stem: string, xml: string, type: string, content: string]> = [];
-    if (chart.colors !== undefined) {
-      styles.push(["colors", chartColorsXml(chart.colors), CHART_COLORS_REL, CHART_COLORS_CONTENT]);
-    }
+    const styles: Array<[stem: string, xml: string, type: string, content: string]> = [
+      ["colors", chartColorsXml(chart.colors), CHART_COLORS_REL, CHART_COLORS_CONTENT],
+    ];
     if (chart.style !== undefined) {
       styles.push(["style", chartStyleXml(chart.style), CHART_STYLE_REL, CHART_STYLE_CONTENT]);
     }
