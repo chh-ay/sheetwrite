@@ -9,9 +9,13 @@ import { iconNode } from "./icons/resolve.js";
 import { checkIconStyles, checkStylePart } from "./style-parts.js";
 import type { GridPanel, IconOverrides } from "./types/grid.js";
 
-/** Controls that take keyboard focus when the panel opens. */
+/**
+ * Controls that take keyboard focus when the panel opens. A control with
+ * `tabindex="-1"` is not a tab stop, such as an unchecked radio of a group
+ * whose one stop is its checked radio.
+ */
 const FOCUSABLE =
-  'button:not(:disabled), input:not(:disabled), select:not(:disabled), textarea:not(:disabled), [tabindex="0"]';
+  ':is(button, input, select, textarea):not(:disabled):not([tabindex="-1"]), [tabindex="0"]';
 
 /** The width a panel opens at until the user resizes one, in CSS pixels. */
 const DEFAULT_WIDTH = 320;

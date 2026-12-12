@@ -215,6 +215,9 @@ it("lists the chart types under Insert › Chart and inserts the picked type in 
     "Pie",
     "Doughnut",
     "Scatter",
+    "Radar",
+    "Radar with Markers",
+    "Filled Radar",
     "Clustered Column - Line",
     "Clustered Column - Line on Secondary Axis",
     "Stacked Area - Clustered Column",
@@ -237,6 +240,9 @@ it("lists the chart types under Insert › Chart and inserts the picked type in 
       "chartPie",
       "chartDoughnut",
       "chartScatter",
+      "chartRadar",
+      "chartRadarMarkers",
+      "chartRadarFilled",
       "chartComboColumnLine",
       "chartComboColumnLineSecondary",
       "chartComboAreaColumn",
@@ -453,6 +459,58 @@ it("switches a chart to Stacked and 100% Stacked types and back", async () => {
   press(radio('[data-kind="area"]:not([data-grouping])'));
   expect(grid.getCharts("s1")[0]?.kind).toBe("area");
   expect(grid.getCharts("s1")[0]).not.toHaveProperty("grouping");
+});
+
+// Excel 16.0.20625's Insert › Radar puts the legend at the top; Radar with Markers gives each
+// series its automatic marker, Filled Radar fills the series and Radar draws lines alone.
+it("inserts a radar with its legend at the top and switches between the radar types", async () => {
+  const {
+    grid,
+    host,
+    control,
+    openTab: open_tab,
+    press,
+    selectRange: select_range,
+  } = await setup();
+  open_tab("Insert");
+  select_range(0, 0, 2, 2);
+  press(control("Chart options"));
+  const item = [
+    ...host.querySelectorAll<HTMLElement>('.sheetwrite-ribbon-popup [role="menuitem"]'),
+  ].find((entry) => entry.textContent === "Radar with Markers");
+  if (item === undefined) throw new Error("no Radar with Markers item");
+  press(item);
+  await loadPanels(grid);
+  await Promise.resolve();
+  const chart = () => grid.getCharts("s1")[0];
+  expect(chart()).toMatchObject({ kind: "radar", legend: "top" });
+  expect(chart()?.series.map((series) => series.marker)).toEqual([{}, {}]);
+
+  const radio = (style: string | null): HTMLElement => {
+    const selector =
+      style === null
+        ? '[data-kind="radar"]:not([data-radar-style])'
+        : `[data-kind="radar"][data-radar-style="${style}"]`;
+    const found = host.querySelector<HTMLElement>(`[role="radio"]${selector}`);
+    if (found === null) throw new Error(`no radar ${style} type`);
+    return found;
+  };
+  expect(radio("markers").getAttribute("aria-checked")).toBe("true");
+  // The panel opens on the checked type, the group's one tab stop, not on the first tile.
+  expect((document.activeElement as HTMLElement | null)?.dataset.focusKey).toBe(
+    "kind-radar-markers",
+  );
+  press(radio("filled"));
+  expect(chart()).toMatchObject({ kind: "radar", radarFilled: true });
+  expect(radio("filled").getAttribute("aria-checked")).toBe("true");
+  // Each type is an icon named as in Excel, and the checked type's name shows under them.
+  expect(radio("filled").getAttribute("aria-label")).toBe("Filled Radar");
+  expect(host.querySelector(".sheetwrite-panel-kind-name")?.textContent).toBe("Filled Radar");
+  press(radio(null));
+  expect(chart()).not.toHaveProperty("radarFilled");
+  for (const series of chart()?.series ?? []) expect(series).not.toHaveProperty("marker");
+  expect(radio(null).getAttribute("aria-checked")).toBe("true");
+  expect(radio("markers").getAttribute("aria-checked")).toBe("false");
 });
 
 // Excel 16.0.20625's Insert › Combo Chart presets give the second half of the series their
