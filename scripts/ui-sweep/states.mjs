@@ -529,6 +529,47 @@ const FLOWS = {
         },
         dialog(page, "Format Cells"),
       ],
+      [
+        "format-cells-alignment-dropdown",
+        () =>
+          press(
+            page
+              .getByRole("dialog", { name: "Format Cells" })
+              .locator(".sheetwrite-select")
+              .locator("visible=true")
+              .first(),
+          ),
+        () =>
+          page
+            .locator(".sheetwrite-dropdown")
+            .locator("visible=true")
+            .first()
+            .waitFor({ timeout: STEP_TIMEOUT_MS }),
+      ],
+    ]);
+  },
+
+  async "context-menu"(info, page) {
+    await open_showcase(page, ...SPREADSHEET);
+    await flow(info, page, "context-menu", [
+      [
+        "cell",
+        async () => {
+          const scroller = page.locator(".sheetwrite-scroller").first();
+          await scroller.scrollIntoViewIfNeeded();
+          const box = await scroller.boundingBox();
+          if (!box) throw new Error("the grid has no box");
+          await page.mouse.click(box.x + box.width * 0.3, box.y + box.height * 0.3, {
+            button: "right",
+          });
+        },
+        () =>
+          page
+            .locator(".sheetwrite-context-menu")
+            .locator("visible=true")
+            .first()
+            .waitFor({ timeout: STEP_TIMEOUT_MS }),
+      ],
     ]);
   },
 

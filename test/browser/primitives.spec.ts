@@ -62,7 +62,8 @@ async function set_input(page: Page, name: string, value: string): Promise<void>
   await page.evaluate(
     ({ name, value }) => {
       const control = document.querySelector(`#inputs [name="${name}"]`);
-      if (!(control instanceof HTMLInputElement)) throw new Error(`no input ${name}`);
+      if (!(control instanceof HTMLInputElement || control instanceof HTMLSelectElement))
+        throw new Error(`no input ${name}`);
       control.value = value;
       control.dispatchEvent(new Event("input", { bubbles: true }));
     },
@@ -103,6 +104,12 @@ test.describe("CSS primitives @portability", () => {
       aspect: "background",
       unaffected: ["sheetwrite-swatch", "sheetwrite-row"],
     },
+    {
+      input: "theme",
+      value: "dark",
+      aspect: "background",
+      unaffected: ["sheetwrite-swatch", "sheetwrite-row"],
+    },
   ];
 
   for (const { input, value, aspect, unaffected } of cases) {
@@ -118,6 +125,62 @@ test.describe("CSS primitives @portability", () => {
       expect(changed(before, after, aspect)).toEqual(
         PRIMITIVES.filter((name) => !unaffected.includes(name)),
       );
+    });
+  }
+});
+
+/** Each `[data-force]` element's name and the colours it paints with. */
+function state_paints(page: Page): Promise<string[]> {
+  return page.evaluate(async () => {
+    const elements = [...document.querySelectorAll("[data-force]")];
+    await Promise.all(
+      elements.flatMap((element) => element.getAnimations().map((a) => a.finished)),
+    );
+    return elements.map((element) => {
+      const style = getComputedStyle(element);
+      const name =
+        element.getAttribute("aria-label") ||
+        element.textContent?.trim() ||
+        element.getAttribute("value");
+      return `${name}: ${style.backgroundColor} ${style.borderTopColor} ${style.color} ${style.outlineStyle} ${style.outlineColor} ${style.boxShadow}`;
+    });
+  });
+}
+
+// In each theme a hovered, pressed or focused primitive paints differently
+// from its resting self. Each `[data-force]` element's pseudo-classes are
+// forced through the DevTools protocol, so no pointer is needed.
+test.describe("CSS primitive states", () => {
+  for (const theme of ["light", "dark"] as const) {
+    test(`${theme}: hover, pressed and focus each change what a primitive paints`, async ({
+      page,
+    }) => {
+      await page.route(`${ORIGIN}/**`, (route) =>
+        route.fulfill({ path: `${ROOT}${new URL(route.request().url()).pathname.slice(1)}` }),
+      );
+      await page.goto(PAGE);
+      await set_input(page, "theme", theme);
+      const resting = await state_paints(page);
+
+      const session = await page.context().newCDPSession(page);
+      await session.send("DOM.enable");
+      await session.send("CSS.enable");
+      const { root } = await session.send("DOM.getDocument", { depth: -1 });
+      const { nodeIds: node_ids } = await session.send("DOM.querySelectorAll", {
+        nodeId: root.nodeId,
+        selector: "[data-force]",
+      });
+      for (const node_id of node_ids) {
+        const { attributes } = await session.send("DOM.getAttributes", { nodeId: node_id });
+        const forced = attributes[attributes.indexOf("data-force") + 1] ?? "";
+        await session.send("CSS.forcePseudoState", {
+          nodeId: node_id,
+          forcedPseudoClasses: forced.split(" "),
+        });
+      }
+      const forced = await state_paints(page);
+
+      expect(forced.filter((paint, index) => paint === resting[index])).toEqual([]);
     });
   }
 });
