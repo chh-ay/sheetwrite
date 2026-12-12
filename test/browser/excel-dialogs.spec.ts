@@ -189,6 +189,25 @@ test("a dropdown lists over its scroll box and closes when the box scrolls", asy
   await expect(field).toHaveAttribute("aria-expanded", "false");
 });
 
+test.describe("by touch", () => {
+  test.use({ hasTouch: true });
+
+  test("a tap on a dropdown's option chooses it and leaves the field focused @portability", async ({
+    page,
+  }) => {
+    await open(page);
+    await page.evaluate(() => window.__sheetwriteVueWorkbench?.grid.actions.customSort());
+    const field = page
+      .getByRole("dialog", { name: "Sort" })
+      .getByRole("combobox", { name: "Sort by Column" });
+    await field.tap();
+    await page.getByRole("option", { name: "Column A", exact: true }).tap();
+    await expect(field).toHaveText("Column A");
+    await expect(field).toHaveAttribute("aria-expanded", "false");
+    await expect(field).toBeFocused();
+  });
+});
+
 test("a dialog is centred in the window, whatever the page's scroll bar", async ({ page }) => {
   await open(page);
   await page.evaluate(() => window.__sheetwriteVueWorkbench?.grid.actions.formatCells());

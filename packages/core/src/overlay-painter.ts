@@ -1791,8 +1791,9 @@ export class OverlayPainter {
         },
         iconNode("autoFillOptions", this.deps.icons()),
       );
-      // The grid keeps the focus, so the menu's choice acts on the filled cells.
-      button.addEventListener("pointerdown", (event) => event.preventDefault());
+      // The grid keeps the focus, so the menu's choice acts on the filled cells
+      // (mousedown: WebKit drops a tap's click when its pointerdown is prevented).
+      button.addEventListener("mousedown", (event) => event.preventDefault());
       button.addEventListener("click", () => {
         const box = button?.getBoundingClientRect();
         if (box) this.deps.openAutoFillOptions(box.left, box.bottom);
