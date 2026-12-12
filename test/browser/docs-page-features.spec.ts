@@ -66,6 +66,86 @@ test("Try it runs the example, reruns an edit, reports an error at its line, and
   await expect(frame.locator("#grid canvas").first()).toBeAttached();
 });
 
+/** TypeScript (about 53 MB uncompressed from the local server) downloads and compiles once. */
+const TYPES_TIMEOUT_MS = 60_000;
+const COMPILER_REQUEST = /tsc[^/]*\.wasm$|type-check/;
+
+test("Check types loads TypeScript only on request, after the run, lists real errors, and is remembered", async ({
+  page,
+}) => {
+  const requests: string[] = [];
+  page.on("request", (request) => requests.push(new URL(request.url()).pathname));
+  const compiler = () => requests.filter((path) => COMPILER_REQUEST.test(path));
+  // The run's status at the moment TypeScript is fetched.
+  const status_at_fetch: string[] = [];
+  await page.route("**/*tsc*.wasm", async (route) => {
+    status_at_fetch.push(
+      (await page.locator(".sw-playground__label [role=status]").textContent()) ?? "",
+    );
+    await route.continue();
+  });
+
+  await page.goto("/docs/");
+  await waitForHydration(page);
+  await page.goto("/docs/start/first-grid/");
+  await waitForHydration(page);
+  await page.getByRole("button", { name: "Try it" }).first().click();
+  const playground = page.getByRole("region", { name: "Complete first grid" });
+  const run_status = playground.locator(".sw-playground__label [role=status]");
+  await expect(run_status).toHaveText(/^Ran in \d+ ms/, { timeout: RUN_TIMEOUT_MS });
+  // Other pages, the page itself and the run load nothing of the type checker.
+  expect(compiler()).toEqual([]);
+
+  const toggle = playground.getByRole("button", { name: /^Check types/ });
+  await expect(toggle).toHaveAttribute("aria-pressed", "false");
+  await toggle.click();
+  await expect(toggle).toHaveAttribute("aria-pressed", "true");
+  const types = playground.getByRole("region", { name: "Type check" });
+  await expect(types.getByRole("status")).toHaveText("No type errors", {
+    timeout: TYPES_TIMEOUT_MS,
+  });
+  expect(compiler().some((path) => /tsc[^/]*\.wasm$/.test(path))).toBe(true);
+
+  const editor = playground.getByRole("textbox", { name: "Code of Complete first grid" });
+  const original = await editor.inputValue();
+  await editor.fill(
+    original.replace(
+      "createGrid(host, { workbook, data })",
+      "createGrid(host, { workbook, data, rows: 3 })",
+    ),
+  );
+  await expect(types.getByRole("status")).toHaveText("1 type error", { timeout: TYPES_TIMEOUT_MS });
+  const error = types.getByRole("button", { name: /^Line \d+/ });
+  await expect(error).toContainText("Object literal may only specify known properties");
+  const line = Number(/Line (\d+)/.exec((await error.textContent()) ?? "")?.[1]);
+  await error.focus();
+  await page.keyboard.press("Enter");
+  await expect(editor).toBeFocused();
+  await expect(error).toHaveAttribute("aria-current", "true");
+  await expect(playground.locator(".sw-playground__line").nth(line - 1)).toHaveAttribute(
+    "data-error",
+    "",
+  );
+
+  // The choice is kept: the next visit checks types after the run, without a click.
+  requests.length = 0;
+  status_at_fetch.length = 0;
+  await page.reload();
+  await waitForHydration(page);
+  expect(compiler()).toEqual([]);
+  await page.getByRole("button", { name: "Try it" }).first().click();
+  await expect(types.getByRole("status")).toHaveText("No type errors", {
+    timeout: TYPES_TIMEOUT_MS,
+  });
+  await expect(toggle).toHaveAttribute("aria-pressed", "true");
+  expect(status_at_fetch.length).toBeGreaterThan(0);
+  for (const status of status_at_fetch) expect(status).toMatch(/^Ran in \d+ ms/);
+
+  await toggle.click();
+  await expect(types).toBeHidden();
+  expect(await page.evaluate(() => localStorage.getItem("sheetwrite-playground-types"))).toBeNull();
+});
+
 test("on a phone the editor wraps long lines in both layers, like the page's code block", async ({
   page,
 }) => {
