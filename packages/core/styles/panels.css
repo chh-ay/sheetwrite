@@ -233,7 +233,7 @@ button.sheetwrite-panel-control:not(.sheetwrite-select) {
 .sheetwrite-panel-body > .sheetwrite-panel-form > .sheetwrite-panel-actions:last-child {
   position: sticky;
   bottom: calc(-1 * var(--sheetwrite-space-lg));
-  z-index: 1;
+  z-index: var(--sheetwrite-z-overlay);
   margin-inline: calc(-1 * var(--sheetwrite-space-lg));
   margin-block-end: calc(-1 * var(--sheetwrite-space-lg));
   padding: var(--sheetwrite-space-sm) var(--sheetwrite-space-lg) var(--sheetwrite-space-lg);
