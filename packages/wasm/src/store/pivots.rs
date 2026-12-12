@@ -18,7 +18,7 @@ use wasm_bindgen::prelude::*;
 
 use super::measures::MeasureValue;
 use super::model_layout::LaidOutPivot;
-use super::model_source::{model_column_items, ModelSource};
+use super::model_source::ModelSource;
 use super::pivot_output::{attempt_cut, shift_anchor, OutputPlacement, ShiftAxis};
 use super::relationships::ColumnRef;
 use super::CellStore;
@@ -894,29 +894,6 @@ impl CellStore {
         self.pivot_cache_layout(sheet, index)
             .map(|(cache, layout)| cache.expand_buttons(layout, start..end))
             .unwrap_or_default()
-    }
-
-    /// The distinct values of source field `field` of model pivot `index` on
-    /// `sheet`, at most `limit` (see [`model_column_items`]). No cells for
-    /// another source or field.
-    fn pivot_field_items(
-        &self,
-        sheet: usize,
-        index: usize,
-        field: usize,
-        limit: usize,
-    ) -> PivotOutput {
-        let column = self
-            .pivots
-            .as_deref()
-            .and_then(|registry| registry.sheets.get(&sheet)?.get(index))
-            .and_then(|pivot| match &pivot.saved.source {
-                SourceRef::Model { fields, .. } => fields.get(field),
-                SourceRef::Range { .. } | SourceRef::Table(_) | SourceRef::Invalid => None,
-            });
-        column.map_or_else(PivotOutput::default, |found| {
-            model_column_items(self, found, limit)
-        })
     }
 
     /// The cache and layout of pivot `index` on `sheet`, while it has both.
