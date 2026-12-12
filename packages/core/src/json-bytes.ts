@@ -74,38 +74,38 @@ export const CANONICAL_ARRAY_INDEX = /^(0|[1-9]\d*)$/;
 
 /** Thrown inside the walk to unwind to `measureJson`; never escapes it. */
 class JsonWalkStop {
-  constructor(readonly issue: JsonIssue) {}
+  constructor(readonly issue: JsonIssue) { }
 }
 
 /**
- * Thrown by a walk that keeps no path or ancestors: a built walk nested deeper
- * than `UNTRACKED_DEPTH_LIMIT`, or the quick exact walk at its first issue.
+ * Thrown by a quick walk, which keeps no path or ancestors, at its first
+ * issue or when the value nests deeper than `UNTRACKED_DEPTH_LIMIT`.
  * `measureJson` then walks again with tracking, which reports the issue.
  */
-class JsonWalkRetry {}
+class JsonWalkRetry { }
 
 /** The quick exact walk carries no report, so one instance serves every throw. */
 const RETRY_WITH_TRACKING = new JsonWalkRetry();
 
 /**
- * Nesting a built walk allows before it looks for cycles. A workbook snapshot
- * nests about ten levels (a border colour of a cell style); a cycle nests
- * without end and passes this limit.
+ * Nesting a quick walk allows before the tracked walk looks for cycles. A
+ * workbook snapshot nests about ten levels (a border colour of a cell style);
+ * a cycle nests without end and passes this limit.
  */
 const UNTRACKED_DEPTH_LIMIT = 64;
 
+/**
+ * The tracked walk: it keeps the path and the ancestors a report needs. The
+ * quick walks run first without them: the path stack and a Set entry added
+ * and removed per object cost about a quarter of the time to measure an
+ * imported workbook.
+ */
 interface JsonWalk {
   readonly limit: number;
   readonly options: JsonMeasureOptions;
   readonly segments: JsonPathSegments;
-  /**
-   * The objects and arrays above the current value, kept when `trackAncestors`
-   * is set. A built walk first runs without them: a Set entry added and
-   * removed per object costs about a fifth of the time to measure an imported
-   * workbook.
-   */
+  /** The objects and arrays above the current value. */
   readonly ancestors: Set<object>;
-  readonly trackAncestors: boolean;
   bytes: number;
 }
 
@@ -123,35 +123,23 @@ export function measureJson(
   options: JsonMeasureOptions = {},
 ): JsonMeasure {
   try {
-    if (!options.builtByCaller) {
-      return {
-        bytes: quick_exact_json_bytes(value, limit, options.omitUndefinedProperties === true, 0),
-      };
-    }
-    const untracked = run_walk(value, limit, options, false);
-    if (untracked.issue === undefined) return untracked;
+    const omit_undefined = options.omitUndefinedProperties === true;
+    const bytes = options.builtByCaller
+      ? quick_built_json_bytes(value, limit, omit_undefined, 0)
+      : quick_exact_json_bytes(value, limit, omit_undefined, 0);
+    // A quick walk compares a total with its budget after each child, so the
+    // root's own total, such as a lone number or `[]`, is compared here.
+    if (bytes <= limit) return { bytes };
   } catch (retry) {
     if (!(retry instanceof JsonWalkRetry)) throw retry;
   }
   // A deep, cyclic or refused value: the tracked walk reports the issue with
   // its path, and a cycle as a cycle even when going round it passed the limit.
-  return run_walk(value, limit, options, true);
+  return run_walk(value, limit, options);
 }
 
-function run_walk(
-  value: unknown,
-  limit: number,
-  options: JsonMeasureOptions,
-  track_ancestors: boolean,
-): JsonMeasure {
-  const walk: JsonWalk = {
-    limit,
-    options,
-    segments: [],
-    ancestors: new Set(),
-    trackAncestors: track_ancestors,
-    bytes: 0,
-  };
+function run_walk(value: unknown, limit: number, options: JsonMeasureOptions): JsonMeasure {
+  const walk: JsonWalk = { limit, options, segments: [], ancestors: new Set(), bytes: 0 };
   try {
     if (options.builtByCaller) visit_built_json(walk, value);
     else visit_json(walk, value);
@@ -247,6 +235,32 @@ function json_string_bytes(text: string, budget: number): number {
     const code_point_bytes = encoded_code_point_bytes(text, index);
     bytes += code_point_bytes;
     index += utf8CodePointUnits(code_point_bytes);
+  }
+  return bytes;
+}
+
+/** Distinct keys whose size is remembered; a snapshot has a few dozen field names. */
+const REMEMBERED_KEYS_MAX = 256;
+/** Longest key remembered, in UTF-16 units, so the keys kept stay small. */
+const REMEMBERED_KEY_UNITS_MAX = 64;
+/** Encoded bytes of object keys measured before; see `json_key_bytes`. */
+const remembered_key_bytes = new Map<string, number>();
+
+/**
+ * `json_string_bytes` of an object key of a built value. A snapshot repeats
+ * the same few keys in every cell, so a short key is scanned once and then
+ * looked up. The exact walk measures small operations, where a scan is as
+ * cheap, and keeps it.
+ */
+function json_key_bytes(key: string, budget: number): number {
+  if (key.length > REMEMBERED_KEY_UNITS_MAX) return json_string_bytes(key, budget);
+  const remembered = remembered_key_bytes.get(key);
+  if (remembered !== undefined) return remembered;
+
+  const bytes = json_string_bytes(key, budget);
+  // A count past the budget stopped early, so it is not the key's size.
+  if (bytes <= budget && remembered_key_bytes.size < REMEMBERED_KEYS_MAX) {
+    remembered_key_bytes.set(key, bytes);
   }
   return bytes;
 }
@@ -353,12 +367,8 @@ function visit_json_array(walk: JsonWalk, array: unknown[]): void {
 function visit_built_json(walk: JsonWalk, value: unknown): void {
   if (add_json_scalar(walk, value)) return;
   const record = value as object;
-  if (walk.trackAncestors) {
-    if (walk.ancestors.has(record)) stop_invalid(walk, "JSON values cannot contain cycles");
-    walk.ancestors.add(record);
-  } else if (walk.segments.length > UNTRACKED_DEPTH_LIMIT) {
-    throw RETRY_WITH_TRACKING;
-  }
+  if (walk.ancestors.has(record)) stop_invalid(walk, "JSON values cannot contain cycles");
+  walk.ancestors.add(record);
   if (Array.isArray(record)) {
     if (Object.getPrototypeOf(record) !== Array.prototype) {
       stop_invalid(walk, "Arrays with custom prototypes are not JSON-safe");
@@ -390,7 +400,7 @@ function visit_built_json(walk: JsonWalk, value: unknown): void {
       walk.segments.pop();
     }
   }
-  if (walk.trackAncestors) walk.ancestors.delete(record);
+  walk.ancestors.delete(record);
 }
 
 /** Arrays Sheetwrite built itself from values it read once, by the generation they were built in. */
@@ -578,6 +588,81 @@ function quick_object_bytes(
     // The key's quotes and the colon after it.
     bytes += json_string_bytes(key, budget - bytes) + 1;
     bytes += quick_exact_json_bytes(field, budget - bytes, omit_undefined, depth + 1);
+    if (bytes > budget) throw RETRY_WITH_TRACKING;
+  }
+  return bytes;
+}
+
+/**
+ * `quick_exact_json_bytes` for a value the caller built (`builtByCaller`):
+ * the checks of `visit_built_json` without the path and ancestors it keeps
+ * for its report. It does not share functions with the exact quick walk, so
+ * neither makes the other's property reads polymorphic.
+ */
+function quick_built_json_bytes(
+  value: unknown,
+  budget: number,
+  omit_undefined: boolean,
+  depth: number,
+): number {
+  switch (typeof value) {
+    case "string": {
+      const bytes = json_string_bytes(value, budget);
+      if (bytes > budget) throw RETRY_WITH_TRACKING;
+      return bytes;
+    }
+    case "number":
+      if (!Number.isFinite(value)) throw RETRY_WITH_TRACKING;
+      return jsonNumberLength(value);
+    case "boolean":
+      return value ? FOUR_LETTER_LITERAL_BYTES : FALSE_BYTES;
+    case "object":
+      if (value === null) return FOUR_LETTER_LITERAL_BYTES;
+      if (depth > UNTRACKED_DEPTH_LIMIT) throw RETRY_WITH_TRACKING;
+      return Array.isArray(value)
+        ? quick_built_array_bytes(value, budget, omit_undefined, depth)
+        : quick_built_object_bytes(value, budget, omit_undefined, depth);
+    default:
+      throw RETRY_WITH_TRACKING;
+  }
+}
+
+function quick_built_array_bytes(
+  array: unknown[],
+  budget: number,
+  omit_undefined: boolean,
+  depth: number,
+): number {
+  if (Object.getPrototypeOf(array) !== Array.prototype) throw RETRY_WITH_TRACKING;
+
+  let bytes = DELIMITER_PAIR_BYTES + Math.max(0, array.length - 1);
+  for (let index = 0; index < array.length; index++) {
+    // A hole reads as undefined, which the walk refuses.
+    bytes += quick_built_json_bytes(array[index], budget - bytes, omit_undefined, depth + 1);
+    if (bytes > budget) throw RETRY_WITH_TRACKING;
+  }
+  return bytes;
+}
+
+function quick_built_object_bytes(
+  record: object,
+  budget: number,
+  omit_undefined: boolean,
+  depth: number,
+): number {
+  if (Object.getPrototypeOf(record) !== Object.prototype) throw RETRY_WITH_TRACKING;
+
+  let bytes = DELIMITER_PAIR_BYTES;
+  let is_first_field = true;
+  for (const key in record) {
+    if (!Object.hasOwn(record, key)) continue;
+    const field: unknown = record[key as keyof object];
+    if (field === undefined && omit_undefined) continue;
+    if (!is_first_field) bytes += 1;
+    is_first_field = false;
+    // The key's quotes and the colon after it.
+    bytes += json_key_bytes(key, budget - bytes) + 1;
+    bytes += quick_built_json_bytes(field, budget - bytes, omit_undefined, depth + 1);
     if (bytes > budget) throw RETRY_WITH_TRACKING;
   }
   return bytes;
