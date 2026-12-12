@@ -88,11 +88,13 @@ if (broken.length > 0) {
   process.exit(1);
 }
 
-const measured = Object.fromEntries(
+const measured: Record<string, number> = Object.fromEntries(
   Object.keys(ceilings)
-    .filter((path) => sizes[path] !== undefined)
     .sort()
-    .map((path) => [path, sizes[path]]),
+    .flatMap((path) => {
+      const lines = sizes[path];
+      return lines === undefined ? [] : [[path, lines] as const];
+    }),
 );
 const stale = Object.entries(ceilings).flatMap(([path, ceiling]) =>
   measured[path] === ceiling ? [] : [`${path}: ${ceiling} -> ${measured[path] ?? "under the cap"}`],
