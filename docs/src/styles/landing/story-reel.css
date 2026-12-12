@@ -66,7 +66,7 @@
    its label's width and the row scrolls sideways. StoryReel.tsx brings the
    selected tab into view; site-shell.css fades an edge that hides tabs. The
    sliding indicator is a share of the row's width, so it stays with the grid. */
-@media (max-width: 40rem) {
+@media (max-width: 32rem) {
   .sw-reel__tabs {
     display: flex;
     overflow-x: auto;
