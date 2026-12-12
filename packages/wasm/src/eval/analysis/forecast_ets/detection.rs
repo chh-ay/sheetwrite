@@ -329,6 +329,24 @@ impl Periodogram {
             period
         })
     }
+
+    /// The power a period found in the long stage carries: that of the bin
+    /// whose frequency `bin / count` is nearest `1 / period`, the lower bin on
+    /// an exact tie.
+    fn period_power(&self, period: usize) -> f64 {
+        let frequency = 1.0 / f64_from_usize(period);
+        let size = f64_from_usize(self.count);
+        let mut nearest = 0.0;
+        let mut nearest_gap = f64::INFINITY;
+        for (index, &power) in self.powers.iter().enumerate() {
+            let gap = (f64_from_usize(index + 1) / size - frequency).abs();
+            if gap < nearest_gap {
+                nearest = power;
+                nearest_gap = gap;
+            }
+        }
+        nearest
+    }
 }
 
 /// The autocorrelation of `standardized` at lags 0 to `count - 1`, each lag's
@@ -694,8 +712,10 @@ fn long_candidates(periodogram: &Periodogram) -> Vec<Entry> {
 }
 
 /// The autocorrelation peaks found around the candidates' periods (or twice
-/// them), one entry per period with its highest autocorrelation.
-fn scored_pool(acf: &[f64], count: usize, candidates: &[Entry]) -> Vec<Entry> {
+/// them), one entry per period with its highest autocorrelation and the power
+/// of its own bin.
+fn scored_pool(periodogram: &Periodogram, acf: &[f64], candidates: &[Entry]) -> Vec<Entry> {
+    let count = periodogram.count;
     let mut pool: Vec<Entry> = Vec::new();
     for candidate in candidates {
         let range = lag_range(candidate.period, count);
@@ -715,14 +735,10 @@ fn scored_pool(acf: &[f64], count: usize, candidates: &[Entry]) -> Vec<Entry> {
             continue;
         }
         match pool.iter_mut().find(|entry| entry.period == period) {
-            Some(entry) if correlation > entry.correlation => {
-                entry.correlation = correlation;
-                entry.power = candidate.power;
-            }
-            Some(_) => {}
+            Some(entry) => entry.correlation = entry.correlation.max(correlation),
             None => pool.push(Entry {
                 period,
-                power: candidate.power,
+                power: periodogram.period_power(period),
                 correlation,
             }),
         }
@@ -731,7 +747,7 @@ fn scored_pool(acf: &[f64], count: usize, candidates: &[Entry]) -> Vec<Entry> {
 }
 
 fn long_stage(periodogram: &Periodogram, acf: &[f64], short: Short) -> usize {
-    let mut pool = scored_pool(acf, periodogram.count, &long_candidates(periodogram));
+    let mut pool = scored_pool(periodogram, acf, &long_candidates(periodogram));
     if pool.len() <= 1 {
         return pool.first().map_or(1, |entry| entry.period);
     }
