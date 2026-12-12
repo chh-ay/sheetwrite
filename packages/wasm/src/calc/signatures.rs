@@ -15,8 +15,31 @@ use crate::convert::rem_floor;
 const NO_INDEX: u8 = u8::MAX;
 /// `max` of a function whose arguments repeat without a limit of their own.
 const UNBOUNDED: u8 = u8::MAX;
-/// Nesting of operators on constants past which an argument is not checked.
-const VALUE_DEPTH_LIMIT: usize = 64;
+/// The functions whose result can be a reference, so Excel takes a call of
+/// one where an argument must be a reference, with the reference operators'
+/// own calls. Verified in Excel 16.0.20625 with COUNTIF's range and DSUM's
+/// database: calls of these are taken, and calls of SUM, SEQUENCE, IFERROR,
+/// FILTER, SORT, UNIQUE, CHOOSEROWS, VSTACK, HSTACK, EXPAND, TRANSPOSE, MAP
+/// and HYPERLINK are refused. Sorted, for a binary search.
+const REFERENCE_RESULTS: [&str; 17] = [
+    "ANCHORARRAY",
+    "CHOOSE",
+    "DROP",
+    "IF",
+    "IFS",
+    "INDEX",
+    "INDIRECT",
+    "INTERSECT",
+    "LAMBDA",
+    "LET",
+    "OFFSET",
+    "SINGLE",
+    "SWITCH",
+    "TAKE",
+    "TRIMRANGE",
+    "UNION",
+    "XLOOKUP",
+];
 
 /// The arguments one built-in function takes, as Excel checks them at entry.
 #[derive(Clone, Copy, Debug)]
@@ -94,24 +117,28 @@ impl Signature {
     }
 }
 
-/// Whether `ast` is a value written in the formula: a constant, an array
-/// constant, or an operator on them, with no reference, name or call.
+/// Whether `ast` can never be a reference, so Excel refuses it where an
+/// argument must be one: a constant, an array constant, an arithmetic, text
+/// or comparison operator, even on references (`A1:A3+0`), or a call of a
+/// function whose result is never a reference (`SEQUENCE(3)`). References,
+/// names, the reference operators and calls of [`REFERENCE_RESULTS`] may be.
 #[expect(
     clippy::wildcard_enum_match_arm,
-    reason = "every other node is or holds a reference, a name or a call"
+    reason = "every other node is a reference, a name or a call whose result is not known"
 )]
-fn is_written_value(ast: &Ast, depth: usize) -> bool {
-    if depth > VALUE_DEPTH_LIMIT {
-        return false;
-    }
+fn cannot_be_reference(ast: &Ast) -> bool {
     match ast {
-        Ast::Num(_) | Ast::Str(_) | Ast::Bool(_) | Ast::Error(_) | Ast::Array(_) => true,
-        Ast::Neg(operand, _) | Ast::Pos(operand, _) | Ast::Percent(operand, _) => {
-            is_written_value(operand, depth + 1)
-        }
-        Ast::Bin(_, left, right, _) | Ast::Cmp(_, left, right, _) => {
-            is_written_value(left, depth + 1) && is_written_value(right, depth + 1)
-        }
+        Ast::Num(_)
+        | Ast::Str(_)
+        | Ast::Bool(_)
+        | Ast::Error(_)
+        | Ast::Array(_)
+        | Ast::Neg(..)
+        | Ast::Pos(..)
+        | Ast::Percent(..)
+        | Ast::Bin(..)
+        | Ast::Cmp(..) => true,
+        Ast::Func(func, _, _) => REFERENCE_RESULTS.binary_search(&func_name(*func)).is_err(),
         _ => false,
     }
 }
@@ -134,7 +161,7 @@ pub(super) fn entry_refusal(func: Func, arguments: &[Ast]) -> Option<String> {
         .iter()
         .enumerate()
         .position(|(position, argument)| {
-            signature.refuses_value(position) && is_written_value(argument, 0)
+            signature.refuses_value(position) && cannot_be_reference(argument)
         });
     if count >= usize::from(signature.min) && !too_many && !pairs_broken && value_at.is_none() {
         return None;
