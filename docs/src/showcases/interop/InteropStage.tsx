@@ -240,7 +240,7 @@ function ExchangeActions() {
           </Show>
         }
       >
-        <label class="sw-button sw-si-file" data-variant="default">
+        <label class="sheetwrite-button sw-si-file">
           <Icon name="upload" />
           {actionPending() ? "Importing file…" : "Choose .xlsx or .csv"}
           <input
