@@ -17,11 +17,13 @@ const NO_INDEX: u8 = u8::MAX;
 const UNBOUNDED: u8 = u8::MAX;
 /// The functions whose result can be a reference, so Excel takes a call of
 /// one where an argument must be a reference, with the reference operators'
-/// own calls. Verified in Excel 16.0.20625 with COUNTIF's range and DSUM's
-/// database: calls of these are taken, and calls of SUM, SEQUENCE, IFERROR,
-/// FILTER, SORT, UNIQUE, CHOOSEROWS, VSTACK, HSTACK, EXPAND, TRANSPOSE, MAP
-/// and HYPERLINK are refused. Sorted, for a binary search.
-const REFERENCE_RESULTS: [&str; 17] = [
+/// own calls. Verified in Excel 16.0.20625 for every argument the signature
+/// table marks, COUNTIF's range, DSUM's database and OFFSET's reference
+/// among them: calls of these are taken, and calls of SUM, SEQUENCE,
+/// IFERROR, IFNA, FILTER, SORT, UNIQUE, CHOOSEROWS, VSTACK, EXPAND, MAP,
+/// SCAN, VLOOKUP, LOOKUP and HYPERLINK are refused. Sorted, for a binary
+/// search.
+const REFERENCE_RESULTS: [&str; 18] = [
     "ANCHORARRAY",
     "CHOOSE",
     "DROP",
@@ -33,6 +35,7 @@ const REFERENCE_RESULTS: [&str; 17] = [
     "LAMBDA",
     "LET",
     "OFFSET",
+    "REDUCE",
     "SINGLE",
     "SWITCH",
     "TAKE",
