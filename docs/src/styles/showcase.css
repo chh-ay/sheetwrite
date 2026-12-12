@@ -632,7 +632,7 @@
 :is(.sw-showcase, .sw-showcase-page)
   :is(
     .sheetwrite-scope:is(.sheetwrite-segmented, .sheetwrite-choice, .sheetwrite-dialog-tabs),
-    .sheetwrite-button:not(.sheetwrite *, .sheetwrite-scope *)
+    .sheetwrite-button:not([class*="sheetwrite"] *)
   ),
 .sw-showcase-stage__viewport :is(.sw-demo-app, .sw-vanilla-app) .sheetwrite {
   --demo-accent: var(--sw-accent);

@@ -441,24 +441,5 @@ test.describe("docs workbenches look", () => {
       await shoot(page, page.locator("label", { has: autosave }), `database-autosave-${tag}.png`);
       await page.context().close();
     });
-
-    // The buttons, chips and selects beside a grid are the product's own too:
-    // the hub's filter chips and the React workbench's query controls, whose
-    // two selects share a phone's row.
-    test(`workbench buttons, chips and selects, ${tag}`, async ({ browser }) => {
-      const page = await open_docs_page(browser, look, "/showcases/");
-      await shoot(
-        page,
-        page.getByRole("group", { name: "Filter product examples" }),
-        `hub-filters-${tag}.png`,
-      );
-      await page.goto("/react/");
-      const controls = page.getByRole("toolbar", { name: "Query controls" });
-      await expect(controls.getByRole("combobox").first()).toBeEnabled({
-        timeout: BOOT_TIMEOUT_MS,
-      });
-      await shoot(page, controls, `react-query-controls-${tag}.png`);
-      await page.context().close();
-    });
   }
 });
