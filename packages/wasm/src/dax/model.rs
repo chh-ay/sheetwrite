@@ -329,15 +329,22 @@ impl<'s> Model<'s> {
 
     /// The value of data row `row` of `column`; BLANK for the blank row and
     /// for rows a removed table no longer has.
+    #[inline]
     pub(crate) fn value(&self, column: ColumnId, row: u32) -> Value {
         match self.column(column).source {
             ColumnSource::Sheet(sheet_column) => {
                 self.sheet_cells(column.table, sheet_column).value(row)
             }
-            ColumnSource::Calculated(index) => {
-                computed_value(&self.calculated_column_values(index), row)
-            }
+            ColumnSource::Calculated(index) => self.calculated_value(index, row),
         }
+    }
+
+    /// Row `row` of calculated column `index`. Out of line, so the reads of
+    /// worksheet columns, which scans repeat for every row, stay small.
+    #[cold]
+    #[inline(never)]
+    fn calculated_value(&self, index: u32, row: u32) -> Value {
+        computed_value(&self.calculated_column_values(index), row)
     }
 
     /// How a scan reads the rows of `column`. A calculated column's values
