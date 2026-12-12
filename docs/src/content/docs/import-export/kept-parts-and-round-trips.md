@@ -68,7 +68,7 @@ The payload is base64-encoded for JSON-safe persistence: about four thirds of it
 | Excel slicers and timelines, with their caches | What they filter is still kept, and so is their sheet's drawing. See [Excel slicers and timelines](#excel-slicers-and-timelines). |
 | Query tables | Their table still has the columns the query fills, and the data connections are kept. See [Query tables](#query-tables). |
 
-Shared parts such as a pivot and its cache form one graph: they are kept or dropped together.
+Shared parts such as a pivot and its cache form one graph: they are kept or dropped together. A kept PivotTable that the export drops, such as Excel's own PivotTable over its data model, is lost from the file, and its last values stay as cells; its warning carries `lost`, so `grid.confirmXlsxExport(warnings)` lists it before the file is written ([Export to XLSX](/docs/import-export/xlsx-export/)).
 
 A drawing that holds both charts that Sheetwrite reads and other objects is split. The charts go to `Sheet.charts`, and the kept drawing keeps only the other anchors. On export, Sheetwrite charts go into the sheet's kept drawing, because a worksheet has only one drawing.
 

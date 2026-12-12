@@ -146,11 +146,12 @@ impl CellStore {
                         .then_some(key)
                 })
                 .collect();
-            if !keys.is_empty() {
-                sheet.formulas.mark_cells_dirty(keys);
-                if !seeds.contains(&index) {
-                    seeds.push(index);
-                }
+            if keys.is_empty() {
+                continue;
+            }
+            sheet.formulas.mark_cells_dirty(keys);
+            if !seeds.contains(&index) {
+                seeds.push(index);
             }
         }
 
@@ -378,16 +379,21 @@ mod javascript {
                 text_ends: Vec::new(),
             };
             for argument in arguments {
-                flat.shapes.extend([
-                    u32_from_usize(argument.rows()),
-                    u32_from_usize(argument.columns()),
-                ]);
-                for value in argument.values() {
-                    flat.push(value);
-                }
+                flat.push_argument(argument);
             }
 
             flat
+        }
+
+        /// Appends `argument`'s shape and its values.
+        fn push_argument(&mut self, argument: &CustomArgument) {
+            self.shapes.extend([
+                u32_from_usize(argument.rows()),
+                u32_from_usize(argument.columns()),
+            ]);
+            for value in argument.values() {
+                self.push(value);
+            }
         }
 
         fn push(&mut self, value: &Value) {

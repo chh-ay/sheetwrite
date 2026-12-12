@@ -23,7 +23,8 @@ use crate::calc::Ast;
 use crate::cells::{payload_num, payload_str_id};
 use crate::store::CellStore;
 use crate::types::{
-    string_from_pool_ref, EvalResult, FormulaError, Value, KIND_EMPTY, KIND_NUMBER, KIND_STRING,
+    string_from_pool_ref, EvalResult, FormulaError, StringStorage, Value, KIND_EMPTY, KIND_NUMBER,
+    KIND_STRING,
 };
 
 #[cfg(test)]
@@ -78,44 +79,8 @@ impl CellStore {
             }
         }
 
-        let mut total = 0.0;
-        for row in 0..rows {
-            for column in 0..columns {
-                let mut product = 1.0;
-                for range in &ranges {
-                    let LiteralColumn { kinds, payloads } = range.columns[column];
-                    let factor = match kinds[row] {
-                        KIND_NUMBER => {
-                            let number = payload_num(payloads[row]);
-                            if !number.is_finite() {
-                                return Some(Value::Error(FormulaError::Num));
-                            }
-                            number
-                        }
-                        KIND_STRING
-                            if string_from_pool_ref(
-                                &self.strings,
-                                payload_str_id(payloads[row]),
-                            )
-                            .is_none() =>
-                        {
-                            return Some(Value::Error(FormulaError::Ref));
-                        }
-                        _ => 0.0,
-                    };
-                    product *= factor;
-                    if !product.is_finite() {
-                        return Some(Value::Error(FormulaError::Num));
-                    }
-                }
-                total += product;
-                if !total.is_finite() {
-                    return Some(Value::Error(FormulaError::Num));
-                }
-            }
-        }
-
-        Some(Value::number(total))
+        let total = literal_products_total(&self.strings, &ranges, rows, columns);
+        Some(total.map_or_else(Value::Error, Value::number))
     }
 
     /// `SUMPRODUCT` of `args` when each one is a written range and all have
@@ -165,18 +130,7 @@ impl CellStore {
                     Ok(None) => Value::Blank,
                     Err(error) => return Some(Value::Error(error)),
                 };
-                product *= match value {
-                    Value::Error(error) => {
-                        first_error.get_or_insert(error);
-                        0.0
-                    }
-                    // Only a non-finite number fails here; it makes the
-                    // total non-finite, as the accumulator's `#NUM!`.
-                    Value::Number(_) | Value::Text(_) | Value::Bool(_) | Value::Blank => {
-                        aggregate_number(&value, true)
-                            .map_or(f64::NAN, |number| number.unwrap_or(0.0))
-                    }
-                };
+                product *= streamed_factor(&value, first_error);
             }
             // A non-finite product keeps the total non-finite, which
             // `Value::number` reads as `#NUM!`.
@@ -187,6 +141,76 @@ impl CellStore {
             Some(error) => Value::Error(error),
             None => Value::number(total),
         })
+    }
+}
+
+/// The `SUMPRODUCT` total of literal ranges of `rows` by `columns` cells,
+/// item by item. `#NUM!` for a non-finite number, product or total, and
+/// `#REF!` for text whose pool entry is gone.
+fn literal_products_total(
+    strings: &StringStorage,
+    ranges: &[LiteralColumns<'_>],
+    rows: usize,
+    columns: usize,
+) -> Result<f64, FormulaError> {
+    let mut total = 0.0;
+    for row in 0..rows {
+        for column in 0..columns {
+            total += literal_product(strings, ranges, row, column)?;
+            if !total.is_finite() {
+                return Err(FormulaError::Num);
+            }
+        }
+    }
+    Ok(total)
+}
+
+/// The product of the cells at `row` of column `column` of `ranges`, for
+/// [`literal_products_total`].
+fn literal_product(
+    strings: &StringStorage,
+    ranges: &[LiteralColumns<'_>],
+    row: usize,
+    column: usize,
+) -> Result<f64, FormulaError> {
+    let mut product = 1.0;
+    for range in ranges {
+        let LiteralColumn { kinds, payloads } = range.columns[column];
+        product *= literal_factor(strings, kinds[row], payloads[row])?;
+        if !product.is_finite() {
+            return Err(FormulaError::Num);
+        }
+    }
+    Ok(product)
+}
+
+/// A literal cell's factor: its number, or zero for anything else.
+fn literal_factor(strings: &StringStorage, kind: u8, payload: u64) -> Result<f64, FormulaError> {
+    match kind {
+        KIND_NUMBER => Some(payload_num(payload))
+            .filter(|number| number.is_finite())
+            .ok_or(FormulaError::Num),
+        KIND_STRING if string_from_pool_ref(strings, payload_str_id(payload)).is_none() => {
+            Err(FormulaError::Ref)
+        }
+        _ => Ok(0.0),
+    }
+}
+
+/// One argument's factor for [`CellStore::sum_product_streamed_family`]. An
+/// error value counts as zero and is kept in `first_error` when it is the
+/// argument's first.
+fn streamed_factor(value: &Value, first_error: &mut Option<FormulaError>) -> f64 {
+    match value {
+        Value::Error(error) => {
+            first_error.get_or_insert(*error);
+            0.0
+        }
+        // Only a non-finite number fails here; it makes the total
+        // non-finite, as the accumulator's `#NUM!`.
+        Value::Number(_) | Value::Text(_) | Value::Bool(_) | Value::Blank => {
+            aggregate_number(value, true).map_or(f64::NAN, |number| number.unwrap_or(0.0))
+        }
     }
 }
 
@@ -249,6 +273,23 @@ mod tests {
 
     const ROWS: usize = 40;
 
+    /// Text, a logical value, a blank or a number, by position.
+    fn set_mixed_cell(store: &mut CellStore, sheet: usize, row: usize, column: usize) {
+        let text = ["7", "x", ""][(row + column) % 3];
+        match (row * 5 + column * 3) % 5 {
+            0 => store.set_string(sheet, row, column, text, 0),
+            1 => store.set_bool(sheet, row, column, row.is_multiple_of(2), 0),
+            2 => {}
+            _ => store.set_number(
+                sheet,
+                row,
+                column,
+                (row as f64 - 11.5) * (column as f64 + 0.25),
+                0,
+            ),
+        }
+    }
+
     /// Columns A–E mix numbers, text, booleans and blanks; B also holds a
     /// non-finite number. F holds numbers large enough to overflow a
     /// product. G and H hold only numbers and blanks, with a non-finite
@@ -258,19 +299,7 @@ mod tests {
         let sheet = store.add_sheet(12, ROWS + 2);
         for row in 0..ROWS {
             for column in 0..5 {
-                let text = ["7", "x", ""][(row + column) % 3];
-                match (row * 5 + column * 3) % 5 {
-                    0 => store.set_string(sheet, row, column, text, 0),
-                    1 => store.set_bool(sheet, row, column, row % 2 == 0, 0),
-                    2 => {}
-                    _ => store.set_number(
-                        sheet,
-                        row,
-                        column,
-                        (row as f64 - 11.5) * (column as f64 + 0.25),
-                        0,
-                    ),
-                }
+                set_mixed_cell(&mut store, sheet, row, column);
             }
             store.set_number(sheet, row, 5, 1e200, 0);
             if row % 4 != 1 {

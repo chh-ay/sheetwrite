@@ -36,6 +36,7 @@ import {
   withoutGroup,
 } from "./pivot-group-model.js";
 import { movedPivotItem } from "./pivot-item-order.js";
+import { engineFieldItems } from "./pivot-items.js";
 import {
   type PivotPlacement,
   placeField,
@@ -101,9 +102,9 @@ function field_values(grid: Grid, pivot: PivotDefinition, field: number): CellSc
   const engine = storeEngine(grid.store);
   const tables = grid.store.getWorkbook().sheets.flatMap((sheet) => sheet.tables ?? []);
   const span = sourceFieldSpan(pivot.source, field, tables);
-  if (!engine || span === null || engine.queryCapability(span.sheet).status !== "complete") {
-    return [];
-  }
+  // A stored table's or a calculated column's field has no cells: the engine reads it.
+  if (span === null) return engineFieldItems(grid, pivot, field, ITEM_LIMIT) ?? [];
+  if (!engine || engine.queryCapability(span.sheet).status !== "complete") return [];
   const rows = { start: span.startRow, end: span.endRow + 1 };
   return engine.distinctEntries(span.sheet, span.col, ITEM_LIMIT, rows).values;
 }

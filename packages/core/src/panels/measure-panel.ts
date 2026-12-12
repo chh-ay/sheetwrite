@@ -14,7 +14,7 @@ import type { DataModel, Measure, MeasureStatus } from "../types/data-model.js";
 import type { DocumentOp } from "../types/document.js";
 import type { Grid, GridPanel, IconOverrides } from "../types/grid.js";
 import type { Store } from "../types/store.js";
-import type { WorkbookTable } from "../types/table.js";
+import { modelTableEntries, type ModelTableEntry, modelTableLabel } from "./model-tables.js";
 import {
   panelActions,
   panelButton as button,
@@ -41,16 +41,14 @@ const NAME_TAKEN = "A column of this table, a measure or a calculated column has
  */
 function name_taken(
   model: DataModel | undefined,
-  sheets: readonly { readonly tables?: readonly WorkbookTable[] }[],
+  tables: readonly ModelTableEntry[],
   entry: { readonly table: string; readonly name: string; readonly isMeasure: boolean },
   editing: string | null,
 ): boolean {
   const key = entry.name.toLowerCase();
   const named = (candidate: { readonly id: string; readonly name: string }) =>
     candidate.id !== editing && candidate.name.toLowerCase() === key;
-  const columns = sheets
-    .flatMap((sheet) => sheet.tables ?? [])
-    .find((candidate) => candidate.id === entry.table)?.columns;
+  const columns = tables.find((candidate) => candidate.id === entry.table)?.columns;
   return (
     (columns ?? []).some((column) => column.name.toLowerCase() === key) ||
     (model?.measures ?? []).some(named) ||
@@ -148,9 +146,9 @@ function next_id(entries: readonly Measure[], prefix: string): string {
  */
 function entries_by_table(
   entries: readonly Measure[],
-  tables: readonly WorkbookTable[],
-): Array<[WorkbookTable | null, Measure[]]> {
-  const groups: Array<[WorkbookTable | null, Measure[]]> = [];
+  tables: readonly ModelTableEntry[],
+): Array<[ModelTableEntry | null, Measure[]]> {
+  const groups: Array<[ModelTableEntry | null, Measure[]]> = [];
   for (const table of tables) {
     const own = entries.filter((entry) => entry.table === table.id);
     if (own.length > 0) groups.push([table, own]);
@@ -242,7 +240,7 @@ function formula_panel(grid: Grid, kind: FormulaKind, icons: IconOverrides | und
           name: next_name,
           isMeasure: kind.key === MEASURES.key,
         };
-        if (name_taken(workbook.dataModel, workbook.sheets, wanted, editing)) {
+        if (name_taken(workbook.dataModel, modelTableEntries(workbook), wanted, editing)) {
           name.setError(NAME_TAKEN);
           return;
         }
@@ -260,10 +258,10 @@ function formula_panel(grid: Grid, kind: FormulaKind, icons: IconOverrides | und
 
       const show = (): void => {
         const workbook = grid.store.getWorkbook();
-        const current = workbook.sheets.flatMap((sheet) => sheet.tables ?? []);
+        const current = modelTableEntries(workbook);
         const options = current.map((candidate): [string, string] => [
           candidate.id,
-          candidate.name,
+          modelTableLabel(candidate),
         ]);
         table.control.setOptions(options);
 

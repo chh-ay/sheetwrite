@@ -102,10 +102,10 @@ pub(in crate::eval) fn streamed_sum_squares(
         let mut sum = 0.0;
         for row in range.row_start as usize..range.row_start as usize + rows {
             for column in range.col_start as usize..range.col_start as usize + columns {
+                // A cell that is not a number adds nothing: the squares are
+                // never below zero, so adding zero leaves the sum as it is.
                 let found = context.number(source_sheet, range.sheet as usize, row, column)?;
-                if let Some(number) = found {
-                    sum += number * number;
-                }
+                sum += found.map_or(0.0, |number| number * number);
             }
         }
         Ok(sum)
@@ -233,19 +233,17 @@ pub(in crate::eval) fn streamed_paired_squares(
         for index in 0..left_length {
             let left_number = left_cursor.number(&mut context)?;
             // Finish the left argument even if a right cell has already failed.
-            let right_number = if let Some(cursor) = right_cursor
+            let right_read = right_cursor
                 .as_mut()
                 .filter(|_| right_error.is_none() && index < right_length)
-            {
-                match cursor.number(&mut context) {
-                    Ok(number) => number,
-                    Err(error) => {
-                        right_error = Some(error);
-                        None
-                    }
+                .map(|cursor| cursor.number(&mut context));
+            let right_number = match right_read {
+                Some(Ok(number)) => number,
+                Some(Err(error)) => {
+                    right_error = Some(error);
+                    None
                 }
-            } else {
-                None
+                None => None,
             };
             if let (Some(left_value), Some(right_value)) = (left_number, right_number) {
                 sum += paired_term(function, left_value, right_value);
