@@ -84,10 +84,17 @@ const ELLIPSIS = "…";
 
 const OUTER_PADDING = 8;
 const AXIS_LABEL_GAP = 4;
-/** Smallest pixel distance between value ticks on a vertical axis. */
+/**
+ * Smallest pixel distance between automatic value ticks on a horizontal axis.
+ * Excel 16.0.20625 keeps 43.2 px and refuses 41.8 px across its plot, which
+ * is about 13 px narrower than Sheetwrite's at the same chart width; 44 px
+ * gives Excel's step at every width from 240 to 720 px.
+ */
+const HORIZONTAL_TICK_SPACING = 44;
+/** Smallest pixel distance between automatic value ticks on a vertical axis. */
 const VERTICAL_TICK_SPACING = 18;
-/** Smallest pixel distance between value ticks on a horizontal axis. */
-const HORIZONTAL_TICK_SPACING = 32;
+/** Excel draws at most this many automatic major units along a value axis. */
+const MAX_AUTOMATIC_STEPS = 12;
 /** Below this plot size in pixels, axes and marks cannot be read, so they are not drawn. */
 const MIN_PLOT_SIZE = 8;
 /** Category labels of a bar chart take at most this share of the width; rotated labels, of the height. */
@@ -422,30 +429,34 @@ function value_ticks(
 }
 
 /**
- * Ticks for a horizontal value axis. Its labels sit side by side, centered
- * on their ticks, so they need as much room as the widest label, not one
- * fixed spacing: the tick count starts at one per `HORIZONTAL_TICK_SPACING`
- * and drops until the widest label fits between neighbouring ticks.
- * `axis_length` is the length of the axis once the widest label is known,
- * because an end label can need room past the plot. `bounds` are Format
- * Axis's Bounds and Major unit, which win over the rounded ticks. Labels are
- * `font_size` pixels.
+ * Excel's automatic ticks on a value axis: the smallest rounded step that
+ * leaves the axis's tick spacing between ticks, in at most
+ * `MAX_AUTOMATIC_STEPS` steps. The labels of a `horizontal` axis sit side by
+ * side, centered on their ticks, so its ticks are also at least the widest
+ * label apart. `axis_length` is the length of the axis once the widest label
+ * is known, because an end label can need room past the plot. `bounds` are
+ * Format Axis's Bounds and Major unit, which win over the rounded ticks.
+ * Labels are `font_size` pixels.
  */
-function horizontal_value_ticks(
+function value_axis_ticks(
   min: number,
   max: number,
   label: (tick: number) => string,
   axis_length: (widest: number) => number,
+  horizontal: boolean,
   bounds: Parameters<typeof boundedTickScale>[1],
   font_size: number,
 ): ValueTicks {
-  let max_ticks = max_tick_count(axis_length(0), HORIZONTAL_TICK_SPACING);
+  const spacing = horizontal ? HORIZONTAL_TICK_SPACING : VERTICAL_TICK_SPACING;
+  let max_ticks = Math.min(MAX_AUTOMATIC_STEPS, max_tick_count(axis_length(0), spacing));
   for (;;) {
     const scale = boundedTickScale(tickScale(min, max, max_ticks, true), bounds, max_ticks);
     const ticks = value_ticks(scale, label, font_size);
     const steps = ticks.scale.ticks.length - 1;
     const pitch = axis_length(ticks.widest) / Math.max(1, steps);
-    if (max_ticks <= 1 || steps <= 1 || pitch >= ticks.widest + AXIS_LABEL_GAP) return ticks;
+    const room = horizontal ? ticks.widest + AXIS_LABEL_GAP : 0;
+    const fits = steps <= MAX_AUTOMATIC_STEPS && pitch >= Math.max(spacing, room);
+    if (max_ticks <= 1 || steps <= 1 || bounds.majorUnit !== undefined || fits) return ticks;
     // Fewer steps than this scale has, so the step grows and the loop ends.
     max_ticks = Math.min(max_ticks, steps) - 1;
   }
@@ -2087,11 +2098,12 @@ function draw_cartesian(context: DrawContext, box: Box): void {
     const outer_width = (tiers?.outer.length ?? 0) * (category_text_style.line + AXIS_LABEL_GAP);
     const left = Math.max(region.left + outer_width + category_width + AXIS_LABEL_GAP, names_right);
     // The last label is centered on the plot's right edge, so half of it is past the plot.
-    const value = horizontal_value_ticks(
+    const value = value_axis_ticks(
       value_min,
       value_max,
       value_label,
       (widest) => region.right - widest / 2 - left,
+      true,
       bounds,
       value_text.size,
     );
@@ -2137,10 +2149,13 @@ function draw_cartesian(context: DrawContext, box: Box): void {
     return;
   }
 
-  const value_count = max_tick_count(region.bottom - region.top, VERTICAL_TICK_SPACING);
-  const value = value_ticks(
-    boundedTickScale(tickScale(value_min, value_max, value_count, true), bounds, value_count),
+  const value = value_axis_ticks(
+    value_min,
+    value_max,
     value_label,
+    () => region.bottom - region.top,
+    false,
+    bounds,
     value_text.size,
   );
   // Categories in reverse order runs them from the right, and the value axis crosses there.
@@ -2252,11 +2267,12 @@ function scatter_x_ticks(
 
   const code = format.numberFormat ?? scatter_x_format(series);
   const locale = series[0]?.numberLocale ?? null;
-  const ticks = horizontal_value_ticks(
+  const ticks = value_axis_ticks(
     min,
     max,
     (tick) => format_value(tick, code, locale),
     (widest) => right - widest / 2 - left,
+    true,
     format,
     font_size,
   );

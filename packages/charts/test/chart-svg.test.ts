@@ -938,6 +938,33 @@ describe("stacked types", () => {
     expect(mixed.at(-1)).toBe("100%");
   });
 
+  // Excel 16.0.20625's automatic major unit for Insert › Chart's charts (a
+  // title and a bottom legend) of these sizes: steps of 1, 2 or 5, ticks far
+  // enough apart, and at most 10 steps.
+  it.each([
+    ["bar", "percentStacked", 480, 288, ["0%", "20%", "40%", "60%", "80%", "100%"]],
+    [
+      "bar",
+      "percentStacked",
+      520,
+      288,
+      ["0%", "10%", "20%", "30%", "40%", "50%", "60%", "70%", "80%", "90%", "100%"],
+    ],
+    ["bar", "stacked", 360, 288, ["0", "5", "10", "15"]],
+    ["column", "stacked", 480, 400, ["0", "2", "4", "6", "8", "10", "12", "14", "16"]],
+  ] as const)(
+    "steps a %s %s axis at %i×%i as Excel does",
+    (kind, grouping, width, height, expected) => {
+      const view = chartView(kind, [NORTH, SOUTH], {
+        grouping,
+        title: "Chart Title",
+        legend: "bottom",
+      });
+      const svg = renderChartSvg(view, { width, height });
+      expect(texts(svg, ".sheetwrite-chart-value-axis text")).toEqual([...expected]);
+    },
+  );
+
   it("closes a stacked area along the area under it and centers its labels in it", () => {
     const svg = render(
       chartView("area", [NORTH, SOUTH], { grouping: "stacked", dataLabels: { value: true } }),
