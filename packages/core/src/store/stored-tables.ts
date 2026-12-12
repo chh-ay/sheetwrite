@@ -2,7 +2,8 @@
 // holds. Their rows stay in the kept model part of the workbook; the XLSX
 // add-on reads them (off the main thread where it can) each time a store
 // loads the workbook, and they go to the engine once, column by column, as
-// Excel stored them.
+// Excel stored them. A store loads this module only for a workbook that has
+// stored tables.
 
 import type { CellStore } from "@sheetwrite/wasm";
 
@@ -14,30 +15,28 @@ import type {
   StoredTableStatus,
 } from "../types/data-model.js";
 import type { XlsxSourcePart, XlsxSourceSnapshot } from "../types/document.js";
-import type { XlsxModelStoreReader } from "../types/xlsx.js";
+import { xlsxModelStoreReader } from "../xlsx-slots.js";
 
 /** `kind` of a stored number column, and of a true/false one, in the engine's calls. */
 const NUMBER_KIND = 0;
 const BOOLEAN_KIND = 1;
 
-/** The rows of the stored tables `tables`: `decoded[i]` holds those of `tables[i]`. */
-export interface StoredRows {
-  readonly tables: readonly StoredTable[];
-  readonly decoded: readonly DecodedStoredTable[];
-}
-
-/** Puts `rows` in `wasm`, each column with one call. */
-export function sendStoredTables(wasm: CellStore, rows: StoredRows): void {
-  rows.tables.forEach((table, table_index) => {
-    const decoded = rows.decoded[table_index];
-    if (decoded === undefined) return;
+/** Puts the rows of `tables` in `wasm`, each column with one call: `decoded[i]` holds those of `tables[i]`. */
+function send_stored_tables(
+  wasm: CellStore,
+  tables: readonly StoredTable[],
+  decoded: readonly DecodedStoredTable[],
+): void {
+  tables.forEach((table, table_index) => {
+    const rows = decoded[table_index];
+    if (rows === undefined) return;
     wasm.setStoredTable(
       table.id,
       table.name,
-      decoded.rows,
+      rows.rows,
       table.columns.map((column) => column.id),
     );
-    decoded.columns.forEach((column, index) => {
+    rows.columns.forEach((column, index) => {
       const kind = table.columns[index]?.type === "boolean" ? BOOLEAN_KIND : NUMBER_KIND;
       const values = column.values;
       if (values.encoding === "text") {
@@ -68,8 +67,8 @@ function model_part(source: XlsxSourceSnapshot | undefined): XlsxSourcePart | un
 export interface StoredTableHost {
   /** Whether the store is gone, so rows that arrive late are dropped. */
   readonly disposed: () => boolean;
-  /** Puts the rows in the engine. */
-  readonly deliver: (rows: StoredRows) => void;
+  /** Hands over `send`, which puts the rows in an engine. */
+  readonly deliver: (send: (wasm: CellStore) => void) => void;
   /** Tells listeners that results or a table's status changed. */
   readonly changed: () => void;
 }
@@ -97,15 +96,11 @@ export class StoredTableLoader {
 
   /**
    * Starts reading the rows of `model`'s stored tables from `source` with
-   * `reader`. Each table is `loading` until they arrive, then `ok`; it is
-   * `unavailable` with the reason when there is no model part or reader, or
-   * the read fails.
+   * the XLSX add-on's reader. Each table is `loading` until they arrive,
+   * then `ok`; it is `unavailable` with the reason when there is no model
+   * part or reader, or the read fails.
    */
-  load(
-    model: DataModel | undefined,
-    source: XlsxSourceSnapshot | undefined,
-    reader: XlsxModelStoreReader | null,
-  ): void {
+  load(model: DataModel | undefined, source: XlsxSourceSnapshot | undefined): void {
     const tables: readonly StoredTable[] = model?.storedTables ?? [];
     this.statuses.clear();
     if (tables.length === 0) return;
@@ -118,6 +113,7 @@ export class StoredTableLoader {
       fail("the workbook no longer keeps Excel's data model part, which holds the rows");
       return;
     }
+    const reader = xlsxModelStoreReader();
     if (reader === null) {
       fail("no XLSX add-on that reads Excel's data model is installed");
       return;
@@ -126,7 +122,7 @@ export class StoredTableLoader {
     reader.decodeStoredTables(part, tables).then(
       (decoded) => {
         if (this.host.disposed()) return;
-        this.host.deliver({ tables, decoded });
+        this.host.deliver((wasm) => send_stored_tables(wasm, tables, decoded));
         for (const table of tables) this.statuses.set(table.id, { status: "ok" });
         this.host.changed();
       },

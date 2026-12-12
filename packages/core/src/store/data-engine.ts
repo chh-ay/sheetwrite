@@ -296,7 +296,6 @@ import {
 import { SheetRegistry } from "./sheet-registry.js";
 import { StoreSnapshotCodec } from "./snapshot-codec.js";
 import { sortKeyArguments } from "./sort-key-arguments.js";
-import { sendStoredTables, type StoredRows } from "./stored-tables.js";
 import { type StoreValidationReads, storeValidationReads } from "./validation-reads.js";
 import { StoreViewState } from "./view-state.js";
 import { StoreWindowReader } from "./window-reader.js";
@@ -763,7 +762,7 @@ export class StoreDataEngine {
    */
   private sent_date_keys = "";
   /** Rows of stored tables that wait for the pivot family. */
-  private stored_rows: StoredRows | undefined;
+  private send_stored_rows: ((wasm: CellStore) => void) | undefined;
   /** Called when a memory release replaced the engine, which then has no stored rows. */
   storedRowsLost?: () => void;
   /**
@@ -2626,11 +2625,11 @@ export class StoreDataEngine {
   }
 
   /**
-   * Puts `rows`, the rows of the model's stored tables, in the engine,
-   * or keeps them until the pivot family arrives (`send_waiting_pivots`).
+   * Puts the rows of the model's stored tables in the engine with `send`,
+   * or keeps it until the pivot family arrives (`send_waiting_pivots`).
    */
-  setStoredRows(rows: StoredRows): void {
-    this.stored_rows = rows;
+  setStoredRows(send: (wasm: CellStore) => void): void {
+    this.send_stored_rows = send;
     if (!isEngineFamilyLoaded("pivot")) {
       requestEngineFamily("pivot");
       return;
@@ -2646,8 +2645,8 @@ export class StoreDataEngine {
     this.wasm.beginMutation();
     try {
       // Stored rows go once; the engine keeps them through model edits.
-      if (this.stored_rows) sendStoredTables(this.wasm, this.stored_rows);
-      this.stored_rows = undefined;
+      this.send_stored_rows?.(this.wasm);
+      this.send_stored_rows = undefined;
       // The store accepted this model when it arrived; a model the engine
       // refuses leaves its pivots showing their errors.
       if (has_model) this.sync_relationships(model);
