@@ -189,14 +189,14 @@ function drop_refused_formulas(
           kept === undefined
             ? null
             : literalFromCell(
-              kept.cell,
-              saved.sharedStrings,
-              kept.style,
-              context,
-              sheet.name,
-              address,
-              saved.date1904,
-            );
+                kept.cell,
+                saved.sharedStrings,
+                kept.style,
+                context,
+                sheet.name,
+                address,
+                saved.date1904,
+              );
         cell.value = value ?? { kind: "literal", value: null };
       }
     }
@@ -282,8 +282,8 @@ async function workbook_data_model(
   // The worksheet tables a model fills are named by connections to the model.
   const filled = connections
     ? await import("./model/model-keep.js").then(({ modelFilledTables: filled_tables }) =>
-      filled_tables(loaded, connections, context),
-    )
+        filled_tables(loaded, connections, context),
+      )
     : undefined;
   const tables = readExcelModelTables(workbook_root, connections, sheets, filled);
   const stored = readStored ? await stored_tables(excel_part?.bytes, tables, context) : [];
@@ -302,10 +302,12 @@ async function stored_tables(
   context: XlsxCodecContext,
 ): Promise<StoredTable[]> {
   if (bytes === undefined || tables === undefined || tables.modelOnly.length === 0) return [];
-  const { isUnreadableStore: is_unreadable, readStoredTables: read_stored } = await import(
-    "./model/stored-table-read.js"
-  );
-  const listed = tables.modelOnly.map((name) => ({ id: tables.modelOnlyIds.get(name) ?? name, name }));
+  const { isUnreadableStore: is_unreadable, readStoredTables: read_stored } =
+    await import("./model/stored-table-read.js");
+  const listed = tables.modelOnly.map((name) => ({
+    id: tables.modelOnlyIds.get(name) ?? name,
+    name,
+  }));
   try {
     return read_stored(bytes, listed, context.limits.maxEntryUncompressedBytes);
   } catch (error) {

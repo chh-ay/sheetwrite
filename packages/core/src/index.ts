@@ -506,6 +506,7 @@ export type {
   SheetwriteAddonSettings,
   SheetwriteChartParts,
   SheetwriteXlsxParts,
+  XlsxModelStoreReader,
   XlsxResourceLimits,
   XlsxTableExportBackend,
   XlsxTableImportBackend,

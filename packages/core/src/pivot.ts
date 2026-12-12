@@ -19,6 +19,7 @@ import { isPlainRecord, ownValue, type PlainRecord } from "./plain-data.js";
 import { moveIndex, remapSpan } from "./store/ranges.js";
 import type { CellScalar } from "./types/cell.js";
 import type { SheetId } from "./types/coordinates.js";
+import type { DataModel } from "./types/data-model.js";
 import type { DocumentOp, Sheet } from "./types/document.js";
 import type {
   PivotAggregation,
@@ -851,6 +852,8 @@ export interface PivotReferenceScope {
   sheetSize(sheet: SheetId): { rows: number; cols: number } | undefined;
   /** Table data columns, or undefined when no table has this ID. */
   tableWidth(table: string): number | undefined;
+  /** Columns of the data model's stored table `table`, which only a model pivot reads. */
+  storedTableWidth(table: string): number | undefined;
 }
 
 /**
@@ -934,9 +937,11 @@ export function validatePivotReferences(
 
     width = range.end.col - range.start.col + 1;
   } else {
-    const table_width = scope.tableWidth(
-      "model" in pivot.source ? pivot.source.model.table : pivot.source.table,
-    );
+    const table_width =
+      "model" in pivot.source
+        ? (scope.tableWidth(pivot.source.model.table) ??
+          scope.storedTableWidth(pivot.source.model.table))
+        : scope.tableWidth(pivot.source.table);
     if (table_width === undefined) {
       issue(
         issues,
@@ -958,8 +963,11 @@ export function validatePivotReferences(
   }
 }
 
-/** Reference scope over live workbook sheets. */
-export function sheetPivotScope(sheets: readonly Sheet[]): PivotReferenceScope {
+/** Reference scope over live workbook sheets and their data model `model`. */
+export function sheetPivotScope(
+  sheets: readonly Sheet[],
+  model: DataModel | undefined,
+): PivotReferenceScope {
   return {
     sheetSize(id) {
       const sheet = sheets.find((candidate) => candidate.id === id);
@@ -971,6 +979,9 @@ export function sheetPivotScope(sheets: readonly Sheet[]): PivotReferenceScope {
         if (table) return table.columns.length;
       }
       return undefined;
+    },
+    storedTableWidth(id) {
+      return model?.storedTables?.find((table) => table.id === id)?.columns.length;
     },
   };
 }

@@ -9,7 +9,7 @@ import {
   cloneRelationship,
   cloneRelationships,
   findMeasure,
-  findTable,
+  findModelTable,
 } from "./data-model.js";
 import { DocumentController, type RollbackCapture } from "./document-controller.js";
 import {
@@ -74,6 +74,7 @@ import { StoreMutationPolicy } from "./store/mutation-policy.js";
 import { addRowGroup, collapseRowGroup, removeRowGroup } from "./store/ranges.js";
 import { type SheetDimensions, SheetGrowth } from "./store/sheet-growth.js";
 import { decodeWorkbookSnapshot, freezeXlsxSource } from "./store/snapshot-codec.js";
+import { StoredTableLoader, type StoredTableHost } from "./store/stored-tables.js";
 import {
   clearViewPatch,
   columnFilterPatch,
@@ -92,6 +93,7 @@ import type {
   MeasureStatus,
   ModelHierarchy,
   RelationshipStatus,
+  StoredTableStatus,
   TableColumnRef,
   TableRelationship,
 } from "./types/data-model.js";
@@ -127,6 +129,7 @@ import type {
   TransactionApplicationOptions,
   TransactionResourceLimits,
 } from "./types/transaction.js";
+import { xlsxModelStoreReader } from "./xlsx-slots.js";
 import { admitStoreXlsxSource, replaceStoreXlsxSource } from "./xlsx-source.js";
 
 export type { CompactRangeHistory, RangeMutationAllocationStats };
@@ -240,6 +243,8 @@ export class SheetwriteStore implements Store {
   private readonly generation = engineGeneration();
   /** Held by this store alone; {@link FAMILY_WATCHERS} holds it weakly. */
   private readonly family_watcher: FamilyWatcher = (mask) => this.recalculate_families(mask);
+  /** Reads the rows of the workbook's stored tables into the engine. */
+  private stored_tables = new StoredTableLoader(this.stored_table_host());
 
   /** Creates a store for `workbook`, filled from `data` when given; too large a workbook throws. */
   constructor(
@@ -320,6 +325,7 @@ export class SheetwriteStore implements Store {
         });
         workbook.xlsxSource = admitted ? freezeXlsxSource(admitted) : undefined;
       }
+      store.load_stored_tables();
       return store;
     } catch (error) {
       if (store && isEngineTrap(error)) {
@@ -371,8 +377,10 @@ export class SheetwriteStore implements Store {
       (pivot) => this.pivot_refusal(pivot),
     );
     replaceStoreXlsxSource(this, replacement);
-    // `this` now recalculates the replacement's engine.
+    // `this` now recalculates the replacement's engine and takes its stored rows.
     forget_engine_families(replacement.family_watcher);
+    this.stored_tables = replacement.stored_tables.rehost(this.stored_table_host());
+    this.data_engine.storedRowsLost = () => this.load_stored_tables();
 
     previous.dispose();
   }
@@ -572,7 +580,9 @@ export class SheetwriteStore implements Store {
     const workbook = this.engine.getWorkbook();
     const measure = findMeasure(workbook.dataModel, id);
     if (!measure) return { status: "unavailable" };
-    if (!findTable(workbook.sheets, measure.table)) return { status: "missingTable" };
+    if (!findModelTable(workbook.sheets, workbook.dataModel, measure.table)) {
+      return { status: "missingTable" };
+    }
     if (getEngine().checkDaxSyntax(measure.formula) === false) return { status: "syntax" };
     return { status: "ok" };
   }
@@ -719,7 +729,11 @@ export class SheetwriteStore implements Store {
     } catch (error) {
       throw this.stop_on_trap(error);
     }
+    this.notify_engine_results();
+  }
 
+  /** Tells listeners that engine results changed without a transaction. */
+  private notify_engine_results(): void {
     this.epoch += 1;
     const event: ChangeEvent = {
       transaction: { patches: [] },
@@ -730,6 +744,33 @@ export class SheetwriteStore implements Store {
     };
     this.data_engine.captureChartRecalculation(event.epoch);
     for (const listener of this.listeners) listener(event);
+  }
+
+  /**
+   * Whether stored table `id`'s rows are in the engine; undefined for an ID
+   * the data model does not list.
+   */
+  getStoredTableStatus(id: string): StoredTableStatus | undefined {
+    return this.stored_tables.status(id);
+  }
+
+  /** What the stored table loader reads and calls on this store. */
+  private stored_table_host(): StoredTableHost {
+    return {
+      disposed: () => this.generation !== engineGeneration() || this.data_engine.isDisposed,
+      deliver: (decoded) => this.data_engine.setStoredRows(decoded),
+      changed: () => this.notify_engine_results(),
+    };
+  }
+
+  /** Starts reading the rows of the workbook's stored tables from its kept model part. */
+  private load_stored_tables(): void {
+    this.data_engine.storedRowsLost = () => this.load_stored_tables();
+    this.stored_tables.load(
+      this.workbook.dataModel,
+      this.workbook.xlsxSource,
+      xlsxModelStoreReader(),
+    );
   }
 
   /** The data row shown at a displayed row position, under the active sort and filters. */

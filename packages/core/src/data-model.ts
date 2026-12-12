@@ -8,6 +8,8 @@ import type {
   DataModel,
   Measure,
   ModelHierarchy,
+  StoredColumnType,
+  StoredTable,
   TableColumnRef,
   TableRelationship,
 } from "./types/data-model.js";
@@ -36,6 +38,29 @@ const MAX_DATE_TABLES = 1_024;
 const MAX_HIERARCHIES = 1_024;
 /** Most levels in a hierarchy; a model pivot's cells read at most 64 levels. */
 const MAX_HIERARCHY_LEVELS = 64;
+/** Most stored tables one workbook may hold; matches the engine bound. */
+const MAX_STORED_TABLES = 1_024;
+/** Most columns of one stored table; matches the engine bound. */
+const MAX_STORED_COLUMNS = 16_384;
+/** Most rows of one stored table: Excel's data model counts rows in 32 bits. */
+const MAX_STORED_ROWS = 2 ** 31 - 1;
+/** The start of every stored table's ID, which keeps it apart from workbook table IDs. */
+export const STORED_TABLE_ID_PREFIX = "excel-model:";
+const STORED_COLUMN_TYPES: Readonly<Record<StoredColumnType, true>> = {
+  text: true,
+  whole: true,
+  decimal: true,
+  currency: true,
+  date: true,
+  boolean: true,
+};
+
+/** What a model rule reads of a table: a workbook table, or a stored table. */
+export interface ModelTableColumns {
+  readonly id: string;
+  readonly name: string;
+  readonly columns: readonly { readonly id: string; readonly name: string }[];
+}
 
 /** Shape checks for one untrusted table column reference, such as a date table mark. */
 export function validateColumnRefShape(
@@ -209,6 +234,11 @@ export function validateDataModelShape(
     validate_hierarchies(hierarchies, `${path}.hierarchies`, issues);
   }
 
+  const stored_tables = ownValue(value, "storedTables");
+  if (stored_tables !== undefined) {
+    validate_stored_tables(stored_tables, `${path}.storedTables`, issues);
+  }
+
   const relationships_path = `${path}.relationships`;
   const relationships = ownValue(value, "relationships");
   if (!Array.isArray(relationships)) {
@@ -239,13 +269,84 @@ export function validateDataModelShape(
   validate_relationship_structure(relationships as TableRelationship[], relationships_path, issues);
 }
 
-/** Whether `ref` names an existing table and one of its columns. */
-function column_exists(sheets: readonly Sheet[], ref: TableColumnRef): boolean {
-  for (const sheet of sheets) {
-    const table = sheet.tables?.find((candidate) => candidate.id === ref.table);
-    if (table) return table.columns.some((column) => column.id === ref.column);
+/** Shape checks for one saved stored table: identity, name, rows and typed columns. */
+function validate_stored_table(value: unknown, path: string, issues: ValidationIssueSink): void {
+  const columns = isPlainRecord(value) ? ownValue(value, "columns") : undefined;
+  const source = isPlainRecord(value) ? ownValue(value, "source") : undefined;
+  const rows = isPlainRecord(value) ? ownValue(value, "rows") : undefined;
+  const id = isPlainRecord(value) ? ownValue(value, "id") : undefined;
+  const valid =
+    boundedText(id, MAX_REFERENCE_ID_LENGTH) &&
+    id.startsWith(STORED_TABLE_ID_PREFIX) &&
+    isPlainRecord(value) &&
+    boundedText(ownValue(value, "name"), MAX_REFERENCE_ID_LENGTH) &&
+    Number.isSafeInteger(rows) &&
+    typeof rows === "number" &&
+    rows >= 0 &&
+    rows <= MAX_STORED_ROWS &&
+    isPlainRecord(source) &&
+    boundedText(ownValue(source, "table"), MAX_REFERENCE_ID_LENGTH) &&
+    Array.isArray(columns) &&
+    columns.length <= MAX_STORED_COLUMNS &&
+    columns.every((column) => {
+      if (!isPlainRecord(column)) return false;
+      const type = ownValue(column, "type");
+      const format = ownValue(column, "numberFormat");
+      return (
+        boundedText(ownValue(column, "id"), MAX_REFERENCE_ID_LENGTH) &&
+        boundedText(ownValue(column, "name"), MAX_REFERENCE_ID_LENGTH) &&
+        typeof type === "string" &&
+        Object.hasOwn(STORED_COLUMN_TYPES, type) &&
+        (format === undefined || boundedText(format, MAX_MEASURE_FORMULA_LENGTH))
+      );
+    }) &&
+    new Set(columns.map((column) => String(ownValue(column, "id")))).size === columns.length;
+  if (!valid) invalid(issues, path, "Invalid stored table");
+}
+
+function validate_stored_tables(value: unknown, path: string, issues: ValidationIssueSink): void {
+  if (!Array.isArray(value) || value.length > MAX_STORED_TABLES) {
+    invalid(issues, path, "Invalid stored table list", "resource-limit");
+    return;
   }
-  return false;
+  const keys = new Set<string>();
+  value.forEach((table, index) => {
+    const item_path = `${path}[${index}]`;
+    const before = keys.size;
+    validate_stored_table(table, item_path, issues);
+    if (!isPlainRecord(table)) return;
+    // IDs and case-folded names share one set; the prefixes keep them apart.
+    keys.add(`id:${String(ownValue(table, "id"))}`);
+    keys.add(`name:${String(ownValue(table, "name")).toLowerCase()}`);
+    if (keys.size !== before + 2)
+      invalid(issues, item_path, "Duplicate stored table", "duplicate-id");
+  });
+}
+
+/** The workbook table or stored table with `id`, for the rules that read its columns. */
+export function findModelTable(
+  sheets: readonly Sheet[],
+  model: DataModel | undefined,
+  id: string,
+): ModelTableColumns | undefined {
+  return findTable(sheets, id) ?? model?.storedTables?.find((table) => table.id === id);
+}
+
+/** The stored table with `id`, if the model has one. */
+export function findStoredTable(model: DataModel | undefined, id: string): StoredTable | undefined {
+  return model?.storedTables?.find((table) => table.id === id);
+}
+
+/** Whether `ref` names an existing table, workbook or stored, and one of its columns. */
+function column_exists(
+  sheets: readonly Sheet[],
+  model: DataModel | undefined,
+  ref: TableColumnRef,
+): boolean {
+  return (
+    findModelTable(sheets, model, ref.table)?.columns.some((column) => column.id === ref.column) ??
+    false
+  );
 }
 
 /**
@@ -261,7 +362,7 @@ export function validateRelationshipAdmission(
   issues: ValidationIssueSink,
 ): void {
   for (const side of ["from", "to"] as const) {
-    if (!column_exists(sheets, relationship[side])) {
+    if (!column_exists(sheets, model, relationship[side])) {
       invalid(
         issues,
         `relationship.${side}`,
@@ -328,7 +429,8 @@ export function dataModelHasMembers(model: DataModel | undefined): boolean {
     (model?.measures?.length ?? 0) > 0 ||
     (model?.calculatedColumns?.length ?? 0) > 0 ||
     (model?.dateTables?.length ?? 0) > 0 ||
-    (model?.hierarchies?.length ?? 0) > 0
+    (model?.hierarchies?.length ?? 0) > 0 ||
+    (model?.storedTables?.length ?? 0) > 0
   );
 }
 
@@ -345,6 +447,7 @@ function model_of(parts: DataModel): DataModel | undefined {
       : {}),
     ...(parts.dateTables?.length ? { dateTables: parts.dateTables.map(cloneColumnRef) } : {}),
     ...(parts.hierarchies?.length ? { hierarchies: parts.hierarchies.map(cloneHierarchy) } : {}),
+    ...(parts.storedTables?.length ? { storedTables: parts.storedTables } : {}),
   };
   return dataModelHasMembers(model) ? model : undefined;
 }
@@ -449,7 +552,7 @@ export function validateMeasureAdmission(
 ): void {
   validate_measures(withMeasure(model, measure).measures, "dataModel.measures", issues);
   const name = measure.name.toLowerCase();
-  const table = findTable(sheets, measure.table);
+  const table = findModelTable(sheets, model, measure.table);
   if (
     !table ||
     table.columns.some((column) => column.name.toLowerCase() === name) ||
@@ -542,7 +645,7 @@ export function validateCalculatedColumnAdmission(
     issues,
   );
   const name = column.name.toLowerCase();
-  const table = findTable(sheets, column.table);
+  const table = findModelTable(sheets, model, column.table);
   if (
     !table ||
     table.columns.some((candidate) => candidate.name.toLowerCase() === name) ||
@@ -595,13 +698,14 @@ export function withoutDateTable(
   return model_of({ ...model, relationships: cloneRelationships(model), dateTables: date_tables });
 }
 
-/** A new mark names an existing table and one of its columns. */
+/** A new mark names an existing table, workbook or stored, and one of its columns. */
 export function validateDateTableAdmission(
   dateTable: TableColumnRef,
+  model: DataModel | undefined,
   sheets: readonly Sheet[],
   issues: ValidationIssueSink,
 ): void {
-  if (!column_exists(sheets, dateTable)) {
+  if (!column_exists(sheets, model, dateTable)) {
     invalid(
       issues,
       "dateTable",
@@ -700,7 +804,7 @@ export function hierarchyColumns(
   table: string,
 ): string[] {
   return [
-    ...(findTable(sheets, table)?.columns.map((column) => column.id) ?? []),
+    ...(findModelTable(sheets, model, table)?.columns.map((column) => column.id) ?? []),
     ...(model?.calculatedColumns ?? [])
       .filter((column) => column.table === table)
       .map((column) => column.id),
@@ -724,7 +828,7 @@ export function validateHierarchyAdmission(
     issues,
   );
   const name = hierarchy.name.toLowerCase();
-  const table = findTable(sheets, hierarchy.table);
+  const table = findModelTable(sheets, model, hierarchy.table);
   const columns = new Set(hierarchyColumns(model, sheets, hierarchy.table));
   const column_names = [
     ...(table?.columns.map((column) => column.name) ?? []),

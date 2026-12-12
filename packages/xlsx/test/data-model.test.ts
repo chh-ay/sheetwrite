@@ -515,46 +515,46 @@ it("imports Excel's active relationships between worksheet tables and reports th
     deleted?: boolean;
     expected: WorkbookSnapshot["workbook"]["dataModel"];
   }[] = [
-    // The connection names the worksheet table, also in another case and Unicode form.
-    {
-      table_name: "Customers",
-      source_name: "Customers",
-      expected: { relationships: [from_excel] },
-    },
-    {
-      table_name: "\u00C4rzte",
-      source_name: "A\u0308RZTE",
-      expected: { relationships: [from_excel] },
-    },
-    // Excel names a table it added to the model by a hidden defined name.
-    {
-      table_name: "Customers",
-      source_name: "_xlcn.WorksheetConnection_main.xlsxCustomers1",
-      defined_name: "_xlcn.WorksheetConnection_main.xlsxCustomers1",
-      expected: { relationships: [from_excel] },
-    },
-    // A relationship made in Excel joins the saved model; one Excel kept keeps its ID.
-    {
-      table_name: "Customers",
-      source_name: "Customers",
-      saved: { relationships: [], measures: [measure] },
-      expected: { relationships: [from_excel], measures: [measure] },
-    },
-    {
-      table_name: "Customers",
-      source_name: "Customers",
-      saved: { relationships: [orders_to_customers] },
-      expected: { relationships: [orders_to_customers] },
-    },
-    // A relationship deleted in Excel, between two model tables, is gone.
-    {
-      table_name: "Customers",
-      source_name: "Customers",
-      saved: { relationships: [orders_to_customers], measures: [measure] },
-      deleted: true,
-      expected: { relationships: [], measures: [measure] },
-    },
-  ];
+      // The connection names the worksheet table, also in another case and Unicode form.
+      {
+        table_name: "Customers",
+        source_name: "Customers",
+        expected: { relationships: [from_excel] },
+      },
+      {
+        table_name: "\u00C4rzte",
+        source_name: "A\u0308RZTE",
+        expected: { relationships: [from_excel] },
+      },
+      // Excel names a table it added to the model by a hidden defined name.
+      {
+        table_name: "Customers",
+        source_name: "_xlcn.WorksheetConnection_main.xlsxCustomers1",
+        defined_name: "_xlcn.WorksheetConnection_main.xlsxCustomers1",
+        expected: { relationships: [from_excel] },
+      },
+      // A relationship made in Excel joins the saved model; one Excel kept keeps its ID.
+      {
+        table_name: "Customers",
+        source_name: "Customers",
+        saved: { relationships: [], measures: [measure] },
+        expected: { relationships: [from_excel], measures: [measure] },
+      },
+      {
+        table_name: "Customers",
+        source_name: "Customers",
+        saved: { relationships: [orders_to_customers] },
+        expected: { relationships: [orders_to_customers] },
+      },
+      // A relationship deleted in Excel, between two model tables, is gone.
+      {
+        table_name: "Customers",
+        source_name: "Customers",
+        saved: { relationships: [orders_to_customers], measures: [measure] },
+        deleted: true,
+        expected: { relationships: [], measures: [measure] },
+      },
+    ];
   for (const entry of cases) {
     const extension = entry.deleted
       ? DATA_MODEL_EXTENSION.replace(/<x15:modelRelationships>.*<\/x15:modelRelationships>/, "")
@@ -590,7 +590,12 @@ it("imports Excel's active relationships between worksheet tables and reports th
     // The model table "Clients" loads the worksheet table through its connection.
     expect(reopened.workbook.dataModel).toEqual(entry.expected);
     const reported = entry.deleted ? [] : [outside, double_join];
-    expect(warnings.map((warning) => warning.message)).toEqual(reported);
+    // Calendar has no column store in this part, which a separate warning reports.
+    expect(
+      warnings
+        .map((warning) => warning.message)
+        .filter((message) => message.startsWith("Excel data model relationship")),
+    ).toEqual(reported);
   }
 });
 
@@ -1078,4 +1083,140 @@ it("writes back Excel's model of the tables queries load while the workbook is a
       warning.lost === undefined ? [] : [[warning.code, warning.lost.includes("Orders")]],
     ),
   ).toEqual([["model-loss", true]]);
+});
+
+it("reads a table only Excel's model holds as a read-only table that model pivots and measures calculate over, before and after a model edit", async () => {
+  // Orders is loaded by its query into the model alone: no worksheet table holds its rows,
+  // so they come from the column store of the kept model part, Customer and Amount for
+  // customers 1 and 2. Excel's model relates it to the worksheet table Customers.
+  const snapshot = authored({ relationships: [orders_to_customers] });
+  const saved = await sheetwriteWorkbookBackend.toXlsxWorkbook(
+    { ...snapshot, workbook: { ...snapshot.workbook, queries: [orders_query] } },
+    { powerQuery: orders_codec },
+  );
+  const model_only = withoutSidecar(
+    editParts(saved, {
+      "xl/tables/table2.xml": null,
+      "xl/tables/_rels/table2.xml.rels": null,
+      "xl/queryTables/queryTable2.xml": null,
+      "[Content_Types].xml": (xml) =>
+        xml.replace(
+          /<Override PartName="\/xl\/(?:tables\/table2|queryTables\/queryTable2)\.xml"[^>]*\/>/gu,
+          "",
+        ),
+      "xl/worksheets/sheet1.xml": (xml) =>
+        xml.replace(
+          '<tableParts count="2"><tablePart r:id="rId3"/><tablePart r:id="rId4"/></tableParts>',
+          '<tableParts count="1"><tablePart r:id="rId3"/></tableParts>',
+        ),
+      "xl/worksheets/_rels/sheet1.xml.rels": (xml) =>
+        xml.replace(/<Relationship Id="rId4"[^>]*\/>/u, ""),
+    }),
+  );
+  const { warnings, onWarning: on_warning } = collectWarnings();
+  const reopened = await sheetwriteWorkbookBackend.fromXlsxWorkbook(model_only, {
+    onWarning: on_warning,
+    powerQuery: orders_codec,
+  });
+  expect(warnings).toEqual([]);
+  const model = reopened.workbook.dataModel;
+  const orders = model?.storedTables?.[0];
+  expect(model?.storedTables).toEqual([
+    {
+      id: expect.stringMatching(/^excel-model:/u),
+      name: "Orders",
+      rows: 2,
+      columns: [
+        { id: "Customer", name: "Customer", type: "whole" },
+        { id: "Amount", name: "Amount", type: "whole" },
+      ],
+      source: { table: expect.any(String) },
+    },
+  ]);
+  const customers = sheetAt(reopened).tables?.find((entry) => entry.name === "Customers");
+  if (orders === undefined || customers === undefined) throw new Error("a table is missing");
+  const [customer_id = "", region = ""] = customers.columns.map((column) => column.id);
+  expect(model?.relationships).toEqual([
+    {
+      id: expect.any(String),
+      from: { table: orders.id, column: "Customer" },
+      to: { table: customers.id, column: customer_id },
+    },
+  ]);
+
+  // A measure and a model pivot over the stored table change the model, which Excel's kept
+  // part then no longer describes; the store still reads the rows from it.
+  const edited: WorkbookSnapshot = {
+    ...reopened,
+    workbook: {
+      ...reopened.workbook,
+      dataModel: {
+        ...model,
+        relationships: model?.relationships ?? [],
+        measures: [
+          { id: "total", name: "Total", table: orders.id, formula: "=SUM(Orders[Amount])" },
+        ],
+      },
+    },
+    sheets: reopened.sheets.map((entry, index) =>
+      index === 0
+        ? {
+          ...entry,
+          pivots: [
+            {
+              id: "orders-by-region",
+              name: "Orders by region",
+              source: {
+                model: {
+                  table: orders.id,
+                  fields: [
+                    { table: customers.id, column: region },
+                    { table: orders.id, column: "Amount" },
+                  ],
+                },
+              },
+              anchor: { row: 4, col: 0 },
+              rows: [0],
+              columns: [],
+              values: [{ field: 1, aggregation: "SUM" }, { measure: "total" }],
+            },
+          ],
+        }
+        : entry,
+    ),
+  };
+  const store = SheetwriteStore.fromSnapshot(edited);
+  const loaded = Promise.withResolvers<void>();
+  const stop = store.on("change", () => {
+    if (store.getStoredTableStatus(orders.id)?.status !== "loading") loaded.resolve();
+  });
+  if (store.getStoredTableStatus(orders.id)?.status !== "loading") loaded.resolve();
+  await loaded.promise;
+  stop();
+  expect(store.getStoredTableStatus(orders.id)).toEqual({ status: "ok" });
+  const sheet_id = sheetAt(edited).id;
+  expect(store.getPivotResult(sheet_id, "orders-by-region")?.cells).toEqual([
+    "Row Labels",
+    "Sum of Amount",
+    "Total",
+    "East",
+    10,
+    10,
+    "West",
+    5,
+    5,
+    "Grand Total",
+    15,
+    15,
+  ]);
+
+  // Until a save writes the stored tables back, it reports the table it cannot write.
+  const export_warnings = collectWarnings();
+  await toXlsxWorkbook(store, { onWarning: export_warnings.onWarning });
+  expect(
+    export_warnings.warnings.flatMap((warning) =>
+      warning.lost === undefined ? [] : [[warning.code, warning.lost.includes("Orders")]],
+    ),
+  ).toEqual([["model-loss", true]]);
+  store.dispose();
 });

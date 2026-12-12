@@ -65,6 +65,7 @@ import { MAX_VALIDATION_RULES, normalizeMerge, rangeInSheet } from "./store/rang
 import { preparedRestore } from "./transaction-preparation.js";
 import type { CellFormat } from "./types/cell.js";
 import type { MergeRange, Range } from "./types/coordinates.js";
+import type { StoredTable } from "./types/data-model.js";
 import type {
   CalculationSettings,
   DocumentOp,
@@ -3478,15 +3479,18 @@ function has_duplicate_cell_address(sheet: SheetSnapshot): boolean {
 function validate_snapshot_pivots(
   sheets: readonly SheetSnapshot[],
   tables: readonly WorkbookTable[],
+  stored: readonly StoredTable[],
   errors: DocumentValidationError[],
 ): void {
   const sheet_sizes = new Map(
     sheets.map((sheet) => [sheet.id, { rows: sheet.rowCount, cols: sheet.columns.length }]),
   );
   const table_widths = new Map(tables.map((table) => [table.id, table.columns.length]));
+  const stored_widths = new Map(stored.map((table) => [table.id, table.columns.length]));
   const scope = {
     sheetSize: (id: string) => sheet_sizes.get(id),
     tableWidth: (id: string) => table_widths.get(id),
+    storedTableWidth: (id: string) => stored_widths.get(id),
   };
   const ids = new Set<string>();
 
@@ -3961,7 +3965,12 @@ function validate_json_safe_snapshot(
     }
   }
 
-  validate_snapshot_pivots(validated.sheets, accepted_tables, errors);
+  validate_snapshot_pivots(
+    validated.sheets,
+    accepted_tables,
+    validated.workbook.dataModel?.storedTables ?? [],
+    errors,
+  );
 
   if (errors.length > 0) return { ok: false, errors };
   return {
