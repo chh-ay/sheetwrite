@@ -438,6 +438,38 @@ const open_calculated_columns = async (grid: Grid): Promise<void> =>
 const open_hierarchies = async (grid: Grid): Promise<void> =>
   (await loadPanels(grid)).openHierarchyPanel(grid);
 
+/**
+ * Data › Measures: the face opens the Measures panel and the menu the model's
+ * other formulas and its hierarchies, as Power Pivot's Calculations group
+ * keeps them together.
+ * One control keeps the Data tab within 1440 with its large buttons.
+ */
+const model_formulas: RibbonMenuSpec = {
+  kind: "menu",
+  id: "measure",
+  label: "Measures",
+  icon: "measure",
+  availability: "view",
+  large: true,
+  run: open_measures,
+  items: [
+    { label: "Measures", icon: "measure", run: open_measures, description: "Manage Measures" },
+    {
+      label: "Calculated Columns",
+      icon: "calculatedColumn",
+      run: open_calculated_columns,
+      description: "Calculated Columns: a formula for each row of a table",
+    },
+    {
+      label: "Hierarchies",
+      icon: "hierarchy",
+      run: open_hierarchies,
+      description: "Hierarchies: columns of a table in levels, such as Year, Quarter, Month",
+    },
+  ],
+  available: (grid) => pivotsInstalled() && workbook_table_count(grid) > 0,
+};
+
 /** The data model needs workbook tables: one to manage, two to relate. */
 function workbook_table_count(grid: Grid): number {
   let count = 0;
@@ -1145,23 +1177,7 @@ const RIBBON_TABS: readonly RibbonTabSpec[] = [
             ...button("Relationships", "relationships", open_data_model, "view", { large: true }),
             available: (grid) => pivotsInstalled() && workbook_table_count(grid) > 1,
           },
-          {
-            ...button("Measures", "measure", open_measures, "view", { large: true }),
-            description: "Manage Measures",
-            available: (grid) => pivotsInstalled() && workbook_table_count(grid) > 0,
-          },
-          {
-            ...button("Calculated Columns", "calculatedColumn", open_calculated_columns, "view", {
-              large: true,
-            }),
-            description: "Calculated Columns: a formula for each row of a table",
-            available: (grid) => pivotsInstalled() && workbook_table_count(grid) > 0,
-          },
-          {
-            ...button("Hierarchies", "hierarchy", open_hierarchies, "view", { large: true }),
-            description: "Hierarchies: columns of a table in levels, such as Year, Quarter, Month",
-            available: (grid) => pivotsInstalled() && workbook_table_count(grid) > 0,
-          },
+          model_formulas,
         ],
       },
       {

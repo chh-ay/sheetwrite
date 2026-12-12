@@ -243,7 +243,7 @@ A calculated column adds a column to a model table whose value is a DAX formula,
 | `setCalculatedColumn(column)` | Inserts `{ id, table, name, formula }`, or replaces the one with its ID |
 | `removeCalculatedColumn(id)` | Removes it |
 
-Both are document operations: each change is one undo step, and it is saved, synchronized and restored from version history. **Data › Data Tools › Calculated Columns** opens a panel like the Measures panel: it lists the calculated columns under their tables, and its form names a column, picks its table and takes its formula.
+Both are document operations: each change is one undo step, and it is saved, synchronized and restored from version history. **Calculated Columns** in the menu of **Data › Data Tools › Measures** opens a panel like the Measures panel: it lists the calculated columns under their tables, and its form names a column, picks its table and takes its formula.
 
 ## Hierarchies
 
@@ -259,7 +259,7 @@ A hierarchy orders some columns of a model table into levels, outermost first, a
 | `setHierarchy(hierarchy)` | Inserts `{ id, table, name, levels }`, or replaces the one with its ID |
 | `removeHierarchy(id)` | Removes it |
 
-Both are document operations: each change is one undo step, and it is saved, synchronized and restored from version history. **Data › Data Tools › Hierarchies** lists the hierarchies under their tables; its form names one, picks its table, and adds, reorders and removes its levels before Save.
+Both are document operations: each change is one undo step, and it is saved, synchronized and restored from version history. **Hierarchies**, in the menu of **Data › Data Tools › Measures**, lists the hierarchies under their tables; its form names one, picks its table, and adds, reorders and removes its levels before Save.
 
 ## XLSX files
 

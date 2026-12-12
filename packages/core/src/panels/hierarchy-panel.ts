@@ -1,4 +1,4 @@
-// Data › Data Tools › Hierarchies: the data model's hierarchies under their
+// Data › Measures › Hierarchies: the data model's hierarchies under their
 // tables, and a form that edits one through `setHierarchy` and removes one
 // through `removeHierarchy`, so undo, sync and the admission rules (a name
 // new in its table, levels that are its table's columns) apply. A hierarchy

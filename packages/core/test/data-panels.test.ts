@@ -147,11 +147,19 @@ async function setup(xlsx_source?: Workbook["xlsxSource"]) {
     const patch: DocumentOp = { op: "addTable", table: definition };
     expect(grid.applyTransaction({ patches: [patch] }).status).toBe("applied");
   };
-  const open_panel = async (command: string) => {
+  /** Runs a Data command, or the entry `item` of its menu. */
+  const open_panel = async (command: string, item?: string) => {
     open_tab("Data");
-    const button = control(command);
+    const button = control(item === undefined ? command : `${command} options`);
     if (button === null) throw new Error(`missing ${command} command`);
     press(button);
+    if (item !== undefined) {
+      const entry = [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find(
+        (candidate) => candidate.textContent?.includes(item),
+      );
+      if (entry === undefined) throw new Error(`no ${item} in the ${command} menu`);
+      press(entry);
+    }
     await loadPanels(grid);
     await Promise.resolve();
   };
@@ -370,10 +378,10 @@ it("creates, renames and removes a measure from Data › Measures, each as one u
   ]);
 });
 
-it("creates, renames and removes a calculated column from Data › Calculated Columns", async () => {
+it("creates, renames and removes a calculated column from the Data › Measures menu", async () => {
   const { grid, input, press, submit, addTable: add_table, openPanel: open_panel } = await setup();
   add_table(orders);
-  await open_panel("Calculated Columns");
+  await open_panel("Measures", "Calculated Columns");
   const columns = () => grid.store.getWorkbook().dataModel?.calculatedColumns ?? [];
 
   input("calculated-column-name").value = "Net";
@@ -403,7 +411,7 @@ it("creates, renames and removes a calculated column from Data › Calculated Co
   expect(columns().map((column) => column.name)).toEqual(["Margin", "Doubled"]);
 });
 
-it("creates, reorders and removes a hierarchy from Data › Hierarchies, and PivotTable Fields adds its levels", async () => {
+it("creates, reorders and removes a hierarchy from the Data › Measures menu, and PivotTable Fields adds its levels", async () => {
   const {
     grid,
     host,
@@ -427,7 +435,7 @@ it("creates, reorders and removes a hierarchy from Data › Hierarchies, and Piv
   );
   expect(grid.applyTransaction({ patches: cells }).status).toBe("applied");
   add_table(orders);
-  await open_panel("Hierarchies");
+  await open_panel("Measures", "Hierarchies");
   const hierarchies = () => grid.store.getWorkbook().dataModel?.hierarchies ?? [];
 
   // Without a level, the form keeps its values and says what is missing.
@@ -486,7 +494,7 @@ it("creates, reorders and removes a hierarchy from Data › Hierarchies, and Piv
   expect(saved()?.rows).toEqual([]);
   expect(saved()?.values).toEqual([]);
 
-  await open_panel("Hierarchies");
+  await open_panel("Measures", "Hierarchies");
   press(input("remove-hierarchy-1"));
   expect(hierarchies()).toEqual([]);
   grid.undo();
@@ -571,7 +579,7 @@ it("keeps the form and names a taken name the model would refuse", async () => {
   // Nor may a calculated column's: Total is a measure now.
   input("measure-name").value = "Total";
   submit();
-  await open_panel("Calculated Columns");
+  await open_panel("Measures", "Calculated Columns");
   input("calculated-column-name").value = "total";
   input("calculated-column-formula").value = "=[Amount] * 2";
   submit();

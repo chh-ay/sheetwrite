@@ -586,7 +586,7 @@ export const ICON_ROWS: readonly (readonly Glyph[])[] = [
       "pivotCollapseField",
       [frame(3, 3, 8, 8), "M5 7h4", frame(3, 13, 8, 8), "M5 17h4", "M14 7h7M14 17h7"],
     ],
-    // Data › Hierarchies (the data model's rows are full): three levels,
+    // Data › Measures › Hierarchies (the data model's rows are full): three levels,
     // each a bar under its parent's elbow, the outermost tinted, as Year
     // holds Quarter and Quarter holds Month.
     [
@@ -823,7 +823,7 @@ export const ICON_ROWS: readonly (readonly Glyph[])[] = [
         "M8.5 10.5H6v8h2.5M6 14.5H3.5",
       ],
     ],
-    // Data › Calculated Columns: a table whose tinted last column holds a
+    // Data › Measures › Calculated Columns: a table whose tinted last column holds a
     // formula's `=`, as a calculated column is the formula of each row.
     [
       "calculatedColumn",

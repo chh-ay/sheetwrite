@@ -231,7 +231,7 @@ export function openMeasurePanel(grid: Grid): void {
   });
 }
 
-/** Data › Calculated Columns. */
+/** Data › Measures › Calculated Columns. */
 export function openCalculatedColumnPanel(grid: Grid): void {
   const state = state_of(grid);
   const open: OpenPanel = { kind: "calculatedColumns" };
@@ -242,7 +242,7 @@ export function openCalculatedColumnPanel(grid: Grid): void {
   });
 }
 
-/** Data › Hierarchies. */
+/** Data › Measures › Hierarchies. */
 export function openHierarchyPanel(grid: Grid): void {
   const state = state_of(grid);
   const open: OpenPanel = { kind: "hierarchies" };
