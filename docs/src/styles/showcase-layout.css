@@ -599,26 +599,37 @@ a.sw-showcase__call-name::after {
 }
 
 /* The step number: a circle with room around its digits, as the docs' steps
-   number theirs. */
+   number theirs. Its box is exactly one line of the step's text tall, so a
+   step of text alone is as tall as its text; the circle (::after) is drawn
+   past the box, equally above and below. */
 .sw-showcase__try-number {
+  position: relative;
+  isolation: isolate;
   display: grid;
   flex: none;
   width: var(--sw-try-number);
-  height: var(--sw-try-number);
-  /* Taller than a line of text: it reaches equally above and below the line
-     instead of making a step of text alone taller. */
-  margin-block: calc((var(--sw-leading-ui) * var(--sw-text-small) - var(--sw-try-number)) / 2);
+  height: calc(var(--sw-leading-ui) * var(--sw-text-small));
   margin-inline-start: calc(-1 * (var(--sw-try-number) + var(--sw-space-2)));
   place-items: center;
-  border-radius: var(--sw-radius-round);
   color: var(--sw-accent-strong);
-  background: var(--sw-accent-soft);
   font: var(--sw-weight-bold) var(--sw-text-caption) / 1 var(--sw-font-mono);
   font-variant-numeric: tabular-nums;
 }
 
 .sw-showcase__try-number::before {
   content: counter(showcase-try);
+}
+
+.sw-showcase__try-number::after {
+  content: "";
+  position: absolute;
+  inset-inline: 0;
+  top: 50%;
+  z-index: -1;
+  height: var(--sw-try-number);
+  border-radius: var(--sw-radius-round);
+  background: var(--sw-accent-soft);
+  translate: 0 -50%;
 }
 
 .sw-showcase__try-label {
