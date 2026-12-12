@@ -327,6 +327,40 @@ describe("native XLSX charts", () => {
     expect(partText(await toXlsxWorkbook(snapshot), part)).not.toContain(border);
   });
 
+  // Excel 16.0.20625 saves a Stacked Column with `c:grouping val="stacked"`, gap width 150 and
+  // overlap 100, and lists a stacked chart's side legend from the last series down.
+  it("round trips Stacked and 100% Stacked types with Excel's gap, overlap and legend order", async () => {
+    const snapshot = authored();
+    const charts = sheetAt(snapshot).charts ?? [];
+    const column = charts.find((chart) => chart.kind === "column");
+    const area = charts.find((chart) => chart.kind === "area");
+    if (!column || !area) throw new Error("authored workbook has no column or area chart");
+    delete column.gapWidth;
+    delete column.overlap;
+    column.grouping = "stacked";
+    column.legend = "right";
+    column.deletedLegendEntries = [0];
+    area.grouping = "percentStacked";
+    const part = (kind: ChartKind) => `xl/charts/sheetwrite-chart1-${KINDS.indexOf(kind) + 1}.xml`;
+
+    const bytes = await toXlsxWorkbook(snapshot);
+    const column_xml = partText(bytes, part("column"));
+    expect(column_xml).toContain('<c:grouping val="stacked"/>');
+    expect(column_xml).toContain('<c:gapWidth val="150"/><c:overlap val="100"/>');
+    // The first series is the legend's last entry.
+    expect(column_xml).toContain(`<c:legendEntry><c:idx val="${column.series.length - 1}"/>`);
+    expect(partText(bytes, part("area"))).toContain('<c:grouping val="percentStacked"/>');
+
+    const restored = sheetAt(await fromXlsxWorkbook(withoutSidecar(bytes))).charts ?? [];
+    const read_column = restored.find((chart) => chart.kind === "column");
+    expect(read_column?.grouping).toBe("stacked");
+    expect(read_column).not.toHaveProperty("gapWidth");
+    expect(read_column).not.toHaveProperty("overlap");
+    expect(read_column?.deletedLegendEntries).toEqual([0]);
+    expect(restored.find((chart) => chart.kind === "area")?.grouping).toBe("percentStacked");
+    expect(restored.find((chart) => chart.kind === "line")).not.toHaveProperty("grouping");
+  });
+
   // Excel colors automatic series with the theme part's accents; a workbook without a kept
   // theme part gets one, so Excel draws its charts in the workbook's colors.
   it("imports the workbook theme's colors and writes them where no theme part is kept", async () => {

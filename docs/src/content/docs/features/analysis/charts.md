@@ -110,6 +110,7 @@ step and returns the transaction result, so a rejected chart reports why.
 | --- | --- |
 | `id` | A stable ID, unique on its sheet. |
 | `kind` | `column`, `bar`, `line`, `area`, `pie`, `doughnut` or `scatter`. |
+| `grouping` | `stacked` or `percentStacked`: the Stacked and 100% Stacked types of a column, bar, line or area chart. Each series stacks on the ones before it, and 100% Stacked scales each category to 100% on an axis that ends at 100%. Absent is Clustered, or a plain line or area. |
 | `title` | Text above the chart. Without it, the chart has no title. |
 | `axes` | `{ xTitle, yTitle, multiLevelLabels, x, y }`: the axis titles, `false` to draw category levels in one row, and the format of the horizontal (`x`) and vertical (`y`) axis. See [Format a chart](#format-a-chart). |
 | `legend` | `none`, `top`, `right`, `bottom`, `left` or `topRight` (Top Right). |
@@ -143,9 +144,9 @@ automatic format. The names follow Excel's Format pane.
 | `legacyStyle` | — | The chart's `c:style`, 1 to 48, which XLSX keeps as it is. |
 | `dataLabels` | Chart Elements › Data Labels | `{ value, category, seriesName, percent, position, numberFormat }`; every series shows them. |
 | `dataTable` | Chart Elements › Data Table | `{ legendKeys, horizontalBorders, verticalBorders, outline }`: the values in a table under the plot area, a column per category and a row per series, which replaces the category labels. Column, bar, line and area charts only. Absent borders are drawn. XLSX writes and reads it as `c:dTable`. |
-| `gapWidth`, `overlap` | Format Data Series › Series Options › Gap Width, Series Overlap | Percentages of a bar's width for column and bar charts: 0 to 500, and -100 to 100. Absent is Excel's 219 and -27. |
+| `gapWidth`, `overlap` | Format Data Series › Series Options › Gap Width, Series Overlap | Percentages of a bar's width for column and bar charts: 0 to 500, and -100 to 100. Absent is Excel's 219 and -27, or 150 and 100 on a stacked chart. |
 | `legendOverlay` | Format Legend › Show the legend without overlapping the chart, cleared | `true` draws the legend over the plot area, which keeps its size. XLSX writes it as `c:overlay`. |
-| `deletedLegendEntries` | Select a legend entry, then Delete | Series indices (slice indices on a pie) whose entries the legend leaves out. The Format Legend pane lists a check box per series. XLSX writes `c:legendEntry` with `c:delete`, numbered by place in the legend as Excel does: bottom up on a bar chart. |
+| `deletedLegendEntries` | Select a legend entry, then Delete | Series indices (slice indices on a pie) whose entries the legend leaves out. The Format Legend pane lists a check box per series. XLSX writes `c:legendEntry` with `c:delete`, numbered by place in the legend as Excel does: bottom up on a clustered bar chart, and in a stacked column, line or area chart's legend at the side. |
 | `holeSize` | Format Data Series › Series Options › Doughnut Hole Size | 1 to 90% of a doughnut's radius; absent is Excel's 75%. XLSX writes it as `c:holeSize`. |
 | `chartArea`, `plotArea` | Format Chart Area, Format Plot Area | `{ fill, line }`: the Fill and the Border. |
 | `axes.x`, `axes.y` | Format Axis, Gridlines | `{ min, max, majorUnit, numberFormat, majorGridlines, minorGridlines, reverse, hidden, onTickMarks, type }`. `reverse` is Categories in reverse order, on the category axis; `hidden` deletes the axis (Chart Elements › Axes); `onTickMarks` is Axis position › On tick marks, the default for area charts; `type` is Axis Type, `text` or `date`, absent Automatic, which makes dates a date axis. A bar chart's categories run from the bottom up, as in Excel. |
@@ -253,7 +254,8 @@ through every row.
 ## Insert and edit in the grid
 
 Grids with the ribbon and the charts add-on have **Insert › Charts › Chart**. Its face makes a column chart
-from the selection, and its menu makes any of the seven kinds. With the active
+from the selection, and its menu makes any of the seven kinds, or the Stacked
+or 100% Stacked type of a column, bar, line or area chart. With the active
 cell in a pivot, it makes a PivotChart of that pivot instead, as Excel does; see
 [Charts over pivots](#charts-over-pivots). Otherwise the selection is split as
 Excel splits it:
@@ -385,8 +387,8 @@ and LibreOffice open these files with the charts shown.
 
 | Sheetwrite | Excel chart |
 | --- | --- |
-| `column`, `bar` | Clustered column or bar chart |
-| `line`, `area` | Standard line or area chart |
+| `column`, `bar` | Clustered column or bar chart; with `grouping`, Stacked or 100% Stacked |
+| `line`, `area` | Standard line or area chart; with `grouping`, Stacked or 100% Stacked |
 | `pie`, `doughnut` | Pie or doughnut chart |
 | `scatter` | Scatter chart |
 | `title`, `axes`, `legend` | Chart title, axis titles, legend position |
@@ -395,7 +397,7 @@ and LibreOffice open these files with the charts shown.
 
 Imported charts read the same cells as the Excel chart, so a cell edit updates
 them. Import keeps an Excel chart that this table cannot hold as an opaque part
-and emits an `unsupported-feature` warning. Examples are 3-D, stacked and
+and emits an `unsupported-feature` warning. Examples are 3-D and
 combination charts, Excel PivotCharts, and series that read literal values or
 several ranges. See
 [Kept parts and round trips](/docs/import-export/kept-parts-and-round-trips/).

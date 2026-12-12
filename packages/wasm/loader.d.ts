@@ -78,7 +78,8 @@ export type EngineFamily =
   | "xlsx"
   | "memory"
   | "functions"
-  | "dax";
+  | "dax"
+  | "forecast";
 
 /** Every family, by its bit in the engine's masks. */
 export declare const FAMILY_NAMES: readonly EngineFamily[];

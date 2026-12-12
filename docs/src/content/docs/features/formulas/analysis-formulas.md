@@ -200,6 +200,23 @@ Monthly revenue for six months was 1200, 1350, 1500, 1580, 1700, and 1850.
 argument, and `stats = TRUE` for five rows of fit statistics. `TREND` and
 `GROWTH` project new values from the same fit.
 
+## Forecast: exponential smoothing
+
+Thirteen weeks of orders were 3, 7, 4, 8, 6, 9, 5, 11, 7, 12, 8, 13, and 9,
+in B1:B13, with the week numbers 1 to 13 in A1:A13.
+
+| Formula | Result | Meaning |
+| --- | --- | --- |
+| `=FORECAST.ETS(14, B1:B13, A1:A13)` | 13.80 | Orders expected in week 14 |
+| `=FORECAST.ETS.CONFINT(14, B1:B13, A1:A13)` | 1.13 | Half-width of the 95% prediction interval |
+| `=FORECAST.ETS.SEASONALITY(B1:B13, A1:A13)` | 2 | Orders alternate in a two-week season |
+| `=FORECAST.ETS.STAT(B1:B13, A1:A13, 3)` | 0.25 | Smoothing weight of the seasons |
+
+Excel does not publish how it fits these forecasts. Sheetwrite follows rules
+found by testing Excel; the
+[Excel function coverage](/docs/reference/excel-function-coverage/) page lists
+where its results can differ from Excel's.
+
 ## Estimate risk: distributions
 
 | Formula | Result | Meaning |
@@ -318,6 +335,7 @@ The engine, `@sheetwrite/wasm`, loads these functions by [engine family](/docs/s
 | Distributions | `NORM.DIST`, `T.INV.2T`, `CHISQ.DIST.RT`, `BINOM.DIST`, `GAMMA.INV`, `CONFIDENCE.T` | `stats` |
 | Excel 2007 compatibility | `STDEV`, `VAR`, `NORMDIST`, `TDIST`, `CHITEST`, `TTEST` | `stats` |
 | Descriptive statistics | `TRIMMEAN`, `PERCENTILE.EXC`, `RANK.AVG`, `SKEW`, `KURT`, `FORECAST.LINEAR` | `stats` |
+| Exponential smoothing | `FORECAST.ETS`, `FORECAST.ETS.CONFINT`, `FORECAST.ETS.SEASONALITY`, `FORECAST.ETS.STAT` | `forecast` |
 | Regression | `LINEST`, `LOGEST`, `TREND`, `GROWTH`, `FREQUENCY`, `MODE.MULT` | `stats` |
 | Finance | `XIRR`, `XNPV`, `MIRR`, `NPER`, `CUMIPMT`, `DDB` | `finance` |
 | Securities | `PRICE`, `YIELD`, `ACCRINT`, `COUPNCD`, `DURATION`, `TBILLPRICE` | `finance` |

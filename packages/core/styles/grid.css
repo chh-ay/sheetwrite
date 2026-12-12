@@ -1515,11 +1515,6 @@
   }
 }
 
-.sheetwrite-format-cells-narrow {
-  max-width: var(--sheetwrite-width-sm);
-  gap: var(--sheetwrite-space-lg);
-}
-
 /* Alignment's Orientation, as Excel's: the Vertical Text button with its
    letters stacked, the dial beside it, and the Degrees box under both. */
 .sheetwrite-format-cells-orientation {
