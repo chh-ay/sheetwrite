@@ -215,6 +215,71 @@ describe("saved measures", () => {
     ]);
   });
 
+  it("saves, renames and removes calculated columns as undo steps, renaming their references", () => {
+    const grid = mount_grid();
+    const apply = (operation: DocumentOp) => grid.applyTransaction({ patches: [operation] }).status;
+    const net = { id: "net", name: "Net", table: "orders", formula: "=orders[amount] * 0.9" };
+    const doubled = { id: "doubled", name: "Doubled", table: "orders", formula: "=[Net] * 2" };
+    const formulas = () => ({
+      columns: grid.store
+        .getWorkbook()
+        .dataModel?.calculatedColumns?.map((column) => column.formula),
+      measures: grid.store.getWorkbook().dataModel?.measures?.map((measure) => measure.formula),
+    });
+
+    // A name a column of the table, or a measure, already has is refused.
+    expect(apply({ op: "setCalculatedColumn", column: { ...net, name: "amount" } })).toBe("noop");
+    expect(apply({ op: "setCalculatedColumn", column: net })).toBe("applied");
+    expect(apply({ op: "setCalculatedColumn", column: doubled })).toBe("applied");
+    expect(
+      apply({ op: "setMeasure", measure: { ...revenue_measure, formula: "=SUM(orders[Net])" } }),
+    ).toBe("applied");
+    expect(apply({ op: "setCalculatedColumn", column: { ...doubled, id: "again" } })).toBe("noop");
+
+    expect(apply({ op: "setCalculatedColumn", column: { ...net, name: "Margin" } })).toBe(
+      "applied",
+    );
+    expect(formulas()).toEqual({
+      columns: ["=orders[amount] * 0.9", "=[Margin] * 2"],
+      measures: ["=SUM(orders[Margin])"],
+    });
+    grid.undo();
+    expect(formulas()).toEqual({
+      columns: ["=orders[amount] * 0.9", "=[Net] * 2"],
+      measures: ["=SUM(orders[Net])"],
+    });
+
+    const exported = grid.store.exportSnapshot?.();
+    if (!exported) throw new Error("snapshot export is required");
+    expect(validateWorkbookSnapshot(exported).ok).toBe(true);
+    const restored = SheetwriteStore.fromSnapshot(exported);
+    try {
+      expect(restored.getWorkbook().dataModel).toEqual(grid.store.getWorkbook().dataModel);
+    } finally {
+      restored.dispose();
+    }
+
+    expect(apply({ op: "removeCalculatedColumn", id: "doubled" })).toBe("applied");
+    expect(formulas().columns).toEqual(["=orders[amount] * 0.9"]);
+    grid.undo();
+    expect(formulas().columns).toEqual(["=orders[amount] * 0.9", "=[Net] * 2"]);
+  });
+
+  it("keeps a model that holds only calculated columns through a snapshot", () => {
+    const net = { id: "net", name: "Net", table: "orders", formula: "=orders[amount] * 0.9" };
+    const saved = snapshot([]);
+    const store = SheetwriteStore.fromSnapshot({
+      ...saved,
+      workbook: { ...saved.workbook, dataModel: { relationships: [], calculatedColumns: [net] } },
+    });
+    try {
+      expect(store.getCalculatedColumns()).toEqual([net]);
+      expect(store.exportSnapshot().workbook.dataModel?.calculatedColumns).toEqual([net]);
+    } finally {
+      store.dispose();
+    }
+  });
+
   it("validates saved measure names and formulas without parsing them in TypeScript", () => {
     expect(validateDocumentOperationShape({ op: "setMeasure", measure: revenue_measure })).toEqual(
       [],
@@ -264,6 +329,73 @@ describe("date tables", () => {
     expect(grid.store.getWorkbook().dataModel?.dateTables).toEqual([date_table]);
     grid.redo();
     expect(grid.store.getWorkbook().dataModel).toBeUndefined();
+  });
+});
+
+describe("hierarchies", () => {
+  it("saves, edits and removes a hierarchy as undo steps, and refuses levels its table lacks", () => {
+    const grid = mount_grid();
+    const apply = (operation: DocumentOp) => grid.applyTransaction({ patches: [operation] }).status;
+    const geography = {
+      id: "geo",
+      name: "Geography",
+      table: "customers",
+      levels: ["region", "id"],
+    };
+    const hierarchies = () => grid.store.getWorkbook().dataModel?.hierarchies;
+
+    // A level must be a column of the hierarchy's table, each once; the name must not be a column's.
+    expect(apply({ op: "setHierarchy", hierarchy: { ...geography, levels: ["amount"] } })).toBe(
+      "noop",
+    );
+    expect(apply({ op: "setHierarchy", hierarchy: { ...geography, levels: [] } })).toBe("rejected");
+    expect(apply({ op: "setHierarchy", hierarchy: { ...geography, name: "Region" } })).toBe("noop");
+    expect(apply({ op: "setHierarchy", hierarchy: geography })).toBe("applied");
+    expect(apply({ op: "setHierarchy", hierarchy: { ...geography, id: "again" } })).toBe("noop");
+    // A calculated column of the table is a level too.
+    const tier = { id: "tier", name: "Tier", table: "customers", formula: "=[id] * 2" };
+    expect(apply({ op: "setCalculatedColumn", column: tier })).toBe("applied");
+    expect(
+      apply({ op: "setHierarchy", hierarchy: { ...geography, levels: ["region", "tier", "id"] } }),
+    ).toBe("applied");
+    expect(hierarchies()).toEqual([{ ...geography, levels: ["region", "tier", "id"] }]);
+    grid.undo();
+    expect(hierarchies()).toEqual([geography]);
+
+    const exported = grid.store.exportSnapshot?.();
+    if (!exported) throw new Error("snapshot export is required");
+    expect(validateWorkbookSnapshot(exported).ok).toBe(true);
+    const restored = SheetwriteStore.fromSnapshot(exported);
+    try {
+      expect(restored.getHierarchies()).toEqual([geography]);
+    } finally {
+      restored.dispose();
+    }
+
+    expect(apply({ op: "removeHierarchy", id: "geo" })).toBe("applied");
+    expect(hierarchies()).toBeUndefined();
+    grid.undo();
+    expect(hierarchies()).toEqual([geography]);
+  });
+
+  it("keeps a model that holds only hierarchies through a snapshot", () => {
+    const geography = {
+      id: "geo",
+      name: "Geography",
+      table: "customers",
+      levels: ["region", "id"],
+    };
+    const saved = snapshot([]);
+    const store = SheetwriteStore.fromSnapshot({
+      ...saved,
+      workbook: { ...saved.workbook, dataModel: { relationships: [], hierarchies: [geography] } },
+    });
+    try {
+      expect(store.getHierarchies()).toEqual([geography]);
+      expect(store.exportSnapshot().workbook.dataModel?.hierarchies).toEqual([geography]);
+    } finally {
+      store.dispose();
+    }
   });
 });
 

@@ -270,7 +270,7 @@ async function workbook_data_model(
 }
 
 /**
- * The measures, inactive relationships and date tables of the workbook's
+ * The measures, inactive relationships, date tables and calculated columns of the workbook's
  * `item.data`, read by modules loaded only when the file has one;
  * undefined, and reported, when its measures cannot be read.
  */
@@ -307,7 +307,7 @@ async function model_part(
     emitWarning(context, {
       code: "unsupported-feature",
       message:
-        "The inactive relationships and date tables of the Excel data model were not imported because its table definitions could not be read",
+        "The inactive relationships, date tables, calculated columns and hierarchies of the Excel data model were not imported because its table definitions could not be read",
     });
   }
   return {
@@ -315,6 +315,8 @@ async function model_part(
     formula: measure_formula,
     inactiveRelationships: definitions?.inactiveRelationships ?? [],
     dateTables: definitions?.dateTables ?? [],
+    calculatedColumns: definitions?.calculatedColumns ?? [],
+    hierarchies: definitions?.hierarchies ?? [],
   };
 }
 

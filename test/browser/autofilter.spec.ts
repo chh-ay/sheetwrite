@@ -131,6 +131,30 @@ test.describe("on a phone", () => {
     await expect(dialog).toBeHidden();
     await expect.poll(() => shown_items(page)).toHaveLength(ROWS.length);
   });
+
+  test("a tap on a validation list's item stores it @portability", async ({
+    page,
+    browserName: browser_name,
+  }) => {
+    test.skip(browser_name === "firefox", "Firefox has no mobile emulation");
+    await open(page);
+    await page.evaluate((sheet) => {
+      const grid = window.__sheetwriteVueWorkbench?.grid;
+      if (!grid) throw new Error("Vue grid is unavailable");
+      grid.setValidationRule({
+        id: "touch-list",
+        range: { sheet, start: { row: 1, col: 0 }, end: { row: 1, col: 0 } },
+        condition: { kind: "list", values: ["apple", "pear", "plum"] },
+        policy: "reject",
+      });
+      grid.setSelection({ kind: "cell", addr: { sheet, row: 1, col: 0 } });
+    }, SHEET);
+    await page.locator(".sw-demo-grid .sheetwrite").press("Alt+ArrowDown");
+    const choices = page.getByRole("listbox", { name: "Choices" });
+    await choices.getByRole("option", { name: "pear" }).tap();
+    await expect(choices).toBeHidden();
+    await expect.poll(() => shown_items(page)).toContain("pear");
+  });
 });
 
 test("AutoFilter (values, Number Filters, search, Clear) and validation editors from the header buttons and the keyboard", async ({

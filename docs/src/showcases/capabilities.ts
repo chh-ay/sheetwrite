@@ -24,7 +24,6 @@ export type CapabilityOwnerId =
   | "host-rows"
   | "spreadsheet"
   | "analysis"
-  | "sort"
   | "formula-assist"
   | "queries"
   | "data-model"
@@ -55,6 +54,11 @@ export interface CapabilityOwner {
   /** One-line bounded responsibility; owners must not duplicate each other. */
   responsibility: string;
   kind: "framework" | "capability";
+  /**
+   * The page's tabs, when it holds several showcases: each `id` is the
+   * address fragment that opens the tab (`/showcases/data-tools/#sort`).
+   */
+  tabs?: readonly { id: string; label: string }[];
 }
 
 export interface CapabilitySecondary {
@@ -190,8 +194,12 @@ export const CAPABILITY_OWNERS: readonly CapabilityOwner[] = [
     href: "/showcases/data-tools/",
     routeFile: "docs/src/routes/showcases.data-tools.tsx",
     responsibility:
-      "Dispatch operations: multi-key sort, composed column filters, validation, protected ranges, row groups and visibility with live Grid receipts.",
+      "Dispatch operations: multi-key sort, composed column filters, validation, protected ranges, row groups and visibility with live Grid receipts. Excel's in-place sort of a range by several keys, the Sort dialog, and the view-only sort, with formulas that read the sorted cells.",
     kind: "capability",
+    tabs: [
+      { id: "filter", label: "Filter and guard" },
+      { id: "sort", label: "Sort" },
+    ],
   },
   {
     id: "spreadsheet",
@@ -218,15 +226,6 @@ export const CAPABILITY_OWNERS: readonly CapabilityOwner[] = [
     routeFile: "docs/src/routes/showcases.formula-assist.tsx",
     responsibility:
       "The optional formula-assist add-on: ghost-text formula suggestions in the formula bar, Tab, Ctrl+→ and Esc, the benchmark behind them, and a recorded demo.",
-    kind: "capability",
-  },
-  {
-    id: "sort",
-    label: "Sort in place",
-    href: "/showcases/sort/",
-    routeFile: "docs/src/routes/showcases.sort.tsx",
-    responsibility:
-      "Excel's in-place sort of a range by several keys, the Sort dialog, and the view-only sort, with formulas that read the sorted cells.",
     kind: "capability",
   },
   {
@@ -629,7 +628,7 @@ export const CAPABILITY_INVENTORY: readonly Capability[] = [
     id: "data.sort-in-place",
     title: "Sort in place",
     area: "modeling",
-    primary: "sort",
+    primary: "data-tools",
     interaction:
       "Sort 40 orders in place by one or two keys, then sort the view only; formulas that read row 1 follow the in-place sort and keep their value under the view sort.",
     scope: "browser",

@@ -200,7 +200,7 @@ test("at 390 px the ribbon shows whole tabs and lists the rest under More tabs @
   page,
 }) => {
   await page.setViewportSize({ width: 390, height: 844 });
-  await page.goto("/showcases/sort/");
+  await page.goto("/showcases/data-tools/#sort");
   const ribbon = page.getByRole("region", { name: "Ribbon" });
   const tab_list = ribbon.getByRole("tablist", { name: "Ribbon tabs" });
   await expect(tab_list).toBeVisible({ timeout: 30_000 });
@@ -239,6 +239,25 @@ test("on a desktop the ribbon's split arrows and its font, size and number boxes
 
 test.describe("on a touch screen", () => {
   test.use({ hasTouch: true, isMobile: true, viewport: { width: 390, height: 844 } });
+
+  test("a button left in the hover state paints its resting style, since a touch screen cannot hover", async ({
+    page,
+  }) => {
+    await page.goto("/showcases/spreadsheet/");
+    await expect(page.getByRole("button", { name: "Narrow" })).toBeEnabled({ timeout: 30_000 });
+    expect(await page.evaluate(() => matchMedia("(hover: none)").matches)).toBe(true);
+
+    // A phone leaves `:hover` on a button after a tap, until the next tap elsewhere.
+    // Touch emulation does not, so the pointer is put on the button to get that state.
+    const add_sheet = page.getByRole("button", { name: "Add sheet", exact: true });
+    await add_sheet.scrollIntoViewIfNeeded();
+    const painted = () => add_sheet.evaluate((button) => getComputedStyle(button).backgroundColor);
+    const resting = await painted();
+    await add_sheet.hover();
+    await nextFrames(page);
+    expect(await add_sheet.evaluate((button) => button.matches(":hover"))).toBe(true);
+    expect(await painted()).toBe(resting);
+  });
 
   test("ribbon tab row targets reach 44 px, sheet tab controls 24 px, and none overlap", async ({
     page,

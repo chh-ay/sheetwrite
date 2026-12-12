@@ -877,9 +877,36 @@ function axis_sections(chart: ChartDefinition, key: "x" | "y", commit: Commit): 
   const minor = panelCheckbox("Minor Gridlines", axis?.minorGridlines === true, "gridlines-minor");
   minor.box.addEventListener("change", () => set("minorGridlines", minor.box.checked || undefined));
   gridlines.append(major.element, minor.element);
-  sections.push(
-    gridlines,
-    format_section(axis?.numberFormat, (code) => set("numberFormat", code)),
-  );
+  sections.push(gridlines);
+  // Labels › Label Position; a scatter chart's X axis keeps its labels next to the axis.
+  if (chart.kind !== "scatter" || key === "y") {
+    const labels = panelSection("Labels");
+    const position = panelField(
+      "Label Position",
+      dropdown(AXIS_LABEL_POSITION_OPTIONS, axis?.labelPosition ?? NEXT_TO_AXIS),
+      "axis-label-position",
+    );
+    position.control.addEventListener("change", () => {
+      const value = position.control.value;
+      position.setError(
+        set(
+          "labelPosition",
+          value === NEXT_TO_AXIS ? undefined : (value as ChartAxis["labelPosition"]),
+        ),
+      );
+    });
+    labels.append(position.element);
+    sections.push(labels);
+  }
+  sections.push(format_section(axis?.numberFormat, (code) => set("numberFormat", code)));
   return sections;
 }
+
+/** Format Axis › Labels › Label Position, in Excel's order; Next to Axis is the default. */
+const NEXT_TO_AXIS = "nextTo";
+const AXIS_LABEL_POSITION_OPTIONS: readonly DropdownOption[] = [
+  [NEXT_TO_AXIS, "Next to Axis"],
+  ["high", "High"],
+  ["low", "Low"],
+  ["none", "None"],
+];

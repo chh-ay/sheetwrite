@@ -33,14 +33,15 @@ import { Route as ShowcasesInteroperabilityRouteImport } from './routes/showcase
 import { Route as ShowcasesPerformanceRouteImport } from './routes/showcases.performance'
 import { Route as ShowcasesQueriesRouteImport } from './routes/showcases.queries'
 import { Route as ShowcasesRecalculationRouteImport } from './routes/showcases.recalculation'
-import { Route as ShowcasesSortRouteImport } from './routes/showcases.sort'
 import { Route as ShowcasesSpreadsheetRouteImport } from './routes/showcases.spreadsheet'
 import { Route as ShowcasesVersionHistoryRouteImport } from './routes/showcases.version-history'
+import { Route as TestCalculatedColumnsRouteImport } from './routes/test.calculated-columns'
 import { Route as TestCollaborationRouteImport } from './routes/test.collaboration'
 import { Route as TestDataModelRouteImport } from './routes/test.data-model'
 import { Route as TestFormulaControlsRouteImport } from './routes/test.formula-controls'
 import { Route as TestFormulasEngineRouteImport } from './routes/test.formulas-engine'
 import { Route as TestGridMemoryRouteImport } from './routes/test.grid-memory'
+import { Route as TestHierarchiesRouteImport } from './routes/test.hierarchies'
 import { Route as TestIslandsRouteImport } from './routes/test.islands'
 import { Route as TestModelAxisRouteImport } from './routes/test.model-axis'
 import { Route as TestPrefetchRouteImport } from './routes/test.prefetch'
@@ -169,11 +170,6 @@ const ShowcasesRecalculationRoute = ShowcasesRecalculationRouteImport.update({
   path: '/showcases/recalculation',
   getParentRoute: () => rootRouteImport,
 } as any)
-const ShowcasesSortRoute = ShowcasesSortRouteImport.update({
-  id: '/showcases/sort',
-  path: '/showcases/sort',
-  getParentRoute: () => rootRouteImport,
-} as any)
 const ShowcasesSpreadsheetRoute = ShowcasesSpreadsheetRouteImport.update({
   id: '/showcases/spreadsheet',
   path: '/showcases/spreadsheet',
@@ -182,6 +178,11 @@ const ShowcasesSpreadsheetRoute = ShowcasesSpreadsheetRouteImport.update({
 const ShowcasesVersionHistoryRoute = ShowcasesVersionHistoryRouteImport.update({
   id: '/showcases/version-history',
   path: '/showcases/version-history',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const TestCalculatedColumnsRoute = TestCalculatedColumnsRouteImport.update({
+  id: '/test/calculated-columns',
+  path: '/test/calculated-columns',
   getParentRoute: () => rootRouteImport,
 } as any)
 const TestCollaborationRoute = TestCollaborationRouteImport.update({
@@ -207,6 +208,11 @@ const TestFormulasEngineRoute = TestFormulasEngineRouteImport.update({
 const TestGridMemoryRoute = TestGridMemoryRouteImport.update({
   id: '/test/grid-memory',
   path: '/test/grid-memory',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const TestHierarchiesRoute = TestHierarchiesRouteImport.update({
+  id: '/test/hierarchies',
+  path: '/test/hierarchies',
   getParentRoute: () => rootRouteImport,
 } as any)
 const TestIslandsRoute = TestIslandsRouteImport.update({
@@ -264,14 +270,15 @@ export interface FileRoutesByFullPath {
   '/showcases/performance': typeof ShowcasesPerformanceRoute
   '/showcases/queries': typeof ShowcasesQueriesRoute
   '/showcases/recalculation': typeof ShowcasesRecalculationRoute
-  '/showcases/sort': typeof ShowcasesSortRoute
   '/showcases/spreadsheet': typeof ShowcasesSpreadsheetRoute
   '/showcases/version-history': typeof ShowcasesVersionHistoryRoute
+  '/test/calculated-columns': typeof TestCalculatedColumnsRoute
   '/test/collaboration': typeof TestCollaborationRoute
   '/test/data-model': typeof TestDataModelRoute
   '/test/formula-controls': typeof TestFormulaControlsRoute
   '/test/formulas-engine': typeof TestFormulasEngineRoute
   '/test/grid-memory': typeof TestGridMemoryRoute
+  '/test/hierarchies': typeof TestHierarchiesRoute
   '/test/islands': typeof TestIslandsRoute
   '/test/model-axis': typeof TestModelAxisRoute
   '/test/prefetch': typeof TestPrefetchRoute
@@ -304,14 +311,15 @@ export interface FileRoutesByTo {
   '/showcases/performance': typeof ShowcasesPerformanceRoute
   '/showcases/queries': typeof ShowcasesQueriesRoute
   '/showcases/recalculation': typeof ShowcasesRecalculationRoute
-  '/showcases/sort': typeof ShowcasesSortRoute
   '/showcases/spreadsheet': typeof ShowcasesSpreadsheetRoute
   '/showcases/version-history': typeof ShowcasesVersionHistoryRoute
+  '/test/calculated-columns': typeof TestCalculatedColumnsRoute
   '/test/collaboration': typeof TestCollaborationRoute
   '/test/data-model': typeof TestDataModelRoute
   '/test/formula-controls': typeof TestFormulaControlsRoute
   '/test/formulas-engine': typeof TestFormulasEngineRoute
   '/test/grid-memory': typeof TestGridMemoryRoute
+  '/test/hierarchies': typeof TestHierarchiesRoute
   '/test/islands': typeof TestIslandsRoute
   '/test/model-axis': typeof TestModelAxisRoute
   '/test/prefetch': typeof TestPrefetchRoute
@@ -345,14 +353,15 @@ export interface FileRoutesById {
   '/showcases/performance': typeof ShowcasesPerformanceRoute
   '/showcases/queries': typeof ShowcasesQueriesRoute
   '/showcases/recalculation': typeof ShowcasesRecalculationRoute
-  '/showcases/sort': typeof ShowcasesSortRoute
   '/showcases/spreadsheet': typeof ShowcasesSpreadsheetRoute
   '/showcases/version-history': typeof ShowcasesVersionHistoryRoute
+  '/test/calculated-columns': typeof TestCalculatedColumnsRoute
   '/test/collaboration': typeof TestCollaborationRoute
   '/test/data-model': typeof TestDataModelRoute
   '/test/formula-controls': typeof TestFormulaControlsRoute
   '/test/formulas-engine': typeof TestFormulasEngineRoute
   '/test/grid-memory': typeof TestGridMemoryRoute
+  '/test/hierarchies': typeof TestHierarchiesRoute
   '/test/islands': typeof TestIslandsRoute
   '/test/model-axis': typeof TestModelAxisRoute
   '/test/prefetch': typeof TestPrefetchRoute
@@ -387,14 +396,15 @@ export interface FileRouteTypes {
     | '/showcases/performance'
     | '/showcases/queries'
     | '/showcases/recalculation'
-    | '/showcases/sort'
     | '/showcases/spreadsheet'
     | '/showcases/version-history'
+    | '/test/calculated-columns'
     | '/test/collaboration'
     | '/test/data-model'
     | '/test/formula-controls'
     | '/test/formulas-engine'
     | '/test/grid-memory'
+    | '/test/hierarchies'
     | '/test/islands'
     | '/test/model-axis'
     | '/test/prefetch'
@@ -427,14 +437,15 @@ export interface FileRouteTypes {
     | '/showcases/performance'
     | '/showcases/queries'
     | '/showcases/recalculation'
-    | '/showcases/sort'
     | '/showcases/spreadsheet'
     | '/showcases/version-history'
+    | '/test/calculated-columns'
     | '/test/collaboration'
     | '/test/data-model'
     | '/test/formula-controls'
     | '/test/formulas-engine'
     | '/test/grid-memory'
+    | '/test/hierarchies'
     | '/test/islands'
     | '/test/model-axis'
     | '/test/prefetch'
@@ -467,14 +478,15 @@ export interface FileRouteTypes {
     | '/showcases/performance'
     | '/showcases/queries'
     | '/showcases/recalculation'
-    | '/showcases/sort'
     | '/showcases/spreadsheet'
     | '/showcases/version-history'
+    | '/test/calculated-columns'
     | '/test/collaboration'
     | '/test/data-model'
     | '/test/formula-controls'
     | '/test/formulas-engine'
     | '/test/grid-memory'
+    | '/test/hierarchies'
     | '/test/islands'
     | '/test/model-axis'
     | '/test/prefetch'
@@ -508,14 +520,15 @@ export interface RootRouteChildren {
   ShowcasesPerformanceRoute: typeof ShowcasesPerformanceRoute
   ShowcasesQueriesRoute: typeof ShowcasesQueriesRoute
   ShowcasesRecalculationRoute: typeof ShowcasesRecalculationRoute
-  ShowcasesSortRoute: typeof ShowcasesSortRoute
   ShowcasesSpreadsheetRoute: typeof ShowcasesSpreadsheetRoute
   ShowcasesVersionHistoryRoute: typeof ShowcasesVersionHistoryRoute
+  TestCalculatedColumnsRoute: typeof TestCalculatedColumnsRoute
   TestCollaborationRoute: typeof TestCollaborationRoute
   TestDataModelRoute: typeof TestDataModelRoute
   TestFormulaControlsRoute: typeof TestFormulaControlsRoute
   TestFormulasEngineRoute: typeof TestFormulasEngineRoute
   TestGridMemoryRoute: typeof TestGridMemoryRoute
+  TestHierarchiesRoute: typeof TestHierarchiesRoute
   TestIslandsRoute: typeof TestIslandsRoute
   TestModelAxisRoute: typeof TestModelAxisRoute
   TestPrefetchRoute: typeof TestPrefetchRoute
@@ -696,13 +709,6 @@ declare module '@tanstack/solid-router' {
       preLoaderRoute: typeof ShowcasesRecalculationRouteImport
       parentRoute: typeof rootRouteImport
     }
-    '/showcases/sort': {
-      id: '/showcases/sort'
-      path: '/showcases/sort'
-      fullPath: '/showcases/sort'
-      preLoaderRoute: typeof ShowcasesSortRouteImport
-      parentRoute: typeof rootRouteImport
-    }
     '/showcases/spreadsheet': {
       id: '/showcases/spreadsheet'
       path: '/showcases/spreadsheet'
@@ -715,6 +721,13 @@ declare module '@tanstack/solid-router' {
       path: '/showcases/version-history'
       fullPath: '/showcases/version-history'
       preLoaderRoute: typeof ShowcasesVersionHistoryRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/test/calculated-columns': {
+      id: '/test/calculated-columns'
+      path: '/test/calculated-columns'
+      fullPath: '/test/calculated-columns'
+      preLoaderRoute: typeof TestCalculatedColumnsRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/test/collaboration': {
@@ -750,6 +763,13 @@ declare module '@tanstack/solid-router' {
       path: '/test/grid-memory'
       fullPath: '/test/grid-memory'
       preLoaderRoute: typeof TestGridMemoryRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/test/hierarchies': {
+      id: '/test/hierarchies'
+      path: '/test/hierarchies'
+      fullPath: '/test/hierarchies'
+      preLoaderRoute: typeof TestHierarchiesRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/test/islands': {
@@ -820,14 +840,15 @@ const rootRouteChildren: RootRouteChildren = {
   ShowcasesPerformanceRoute: ShowcasesPerformanceRoute,
   ShowcasesQueriesRoute: ShowcasesQueriesRoute,
   ShowcasesRecalculationRoute: ShowcasesRecalculationRoute,
-  ShowcasesSortRoute: ShowcasesSortRoute,
   ShowcasesSpreadsheetRoute: ShowcasesSpreadsheetRoute,
   ShowcasesVersionHistoryRoute: ShowcasesVersionHistoryRoute,
+  TestCalculatedColumnsRoute: TestCalculatedColumnsRoute,
   TestCollaborationRoute: TestCollaborationRoute,
   TestDataModelRoute: TestDataModelRoute,
   TestFormulaControlsRoute: TestFormulaControlsRoute,
   TestFormulasEngineRoute: TestFormulasEngineRoute,
   TestGridMemoryRoute: TestGridMemoryRoute,
+  TestHierarchiesRoute: TestHierarchiesRoute,
   TestIslandsRoute: TestIslandsRoute,
   TestModelAxisRoute: TestModelAxisRoute,
   TestPrefetchRoute: TestPrefetchRoute,

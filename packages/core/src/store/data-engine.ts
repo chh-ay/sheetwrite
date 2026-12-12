@@ -40,14 +40,22 @@ import {
 } from "../dashboard.js";
 import {
   dataModelHasMembers,
+  findCalculatedColumn,
+  findHierarchy,
   findDateTable,
   findTable,
   findMeasure,
   findRelationship,
+  validateCalculatedColumnAdmission,
+  validateHierarchyAdmission,
   validateDateTableAdmission,
   validateMeasureAdmission,
+  withCalculatedColumn,
   withDateTable,
   withMeasure,
+  withoutCalculatedColumn,
+  withHierarchy,
+  withoutHierarchy,
   withoutDateTable,
   withoutMeasure,
   cloneRelationships,
@@ -325,6 +333,7 @@ const PIVOT_FIELD_TYPES: readonly PivotFieldType[] = [
 const QUERY_CELL_PATH = 0;
 const QUERY_DETAIL_ROWS = 1;
 const QUERY_EXPAND_BUTTONS = 2;
+const QUERY_CALCULATED_COLUMN = 3;
 /** Info words of a cell path before the item fields: area, slot, axis, depth, page, item counts. */
 const CELL_PATH_HEADER = 7;
 /** Words per +/- button from `pivotExpandButtons`: row, column, collapsed, depth. */
@@ -358,6 +367,12 @@ const RELATIONSHIP_STATUS = {
  * of `DATE_COLUMN` in `store/relationships.rs`.
  */
 const DATE_COLUMN_RECORD = "\u0001";
+
+/**
+ * The one-side table of a calculated column's record in `setRelationships`;
+ * twin of `CALCULATED_COLUMN` in `store/relationships.rs`.
+ */
+const CALCULATED_COLUMN_RECORD = "\u0000";
 
 /** `columns` as one `table\u0000column` line each, to compare two lists. */
 function date_key_lines(columns: readonly TableColumnRef[]): string {
@@ -1342,19 +1357,21 @@ export class StoreDataEngine {
   }
 
   /**
-   * Sends every relationship, measure and date column of `model` to the
-   * engine. A measure travels as a relationship record with an empty
-   * one-side table: `[id, homeTable, formula, "", name]`. A date column, of
-   * a marked date table or a relationship key of dates (see
+   * Sends every relationship, measure, calculated column and date column of
+   * `model` to the engine. A measure travels as a relationship record with
+   * an empty one-side table: `[id, homeTable, formula, "", name]`, and a
+   * calculated column as `[id, table, formula, "\u0000", name]`. A date
+   * column, of a marked date table or a relationship key of dates (see
    * `date_key_columns`), travels as `[table, table, column, "\u0001", ""]`.
    * The indices of the inactive relationships travel beside the records.
    * Returns false when the engine refuses them. Until the pivot family
    * loads, the model waits in the workbook and its arrival sends it
-   * (`send_waiting_pivots`). Measures also need the DAX family, which their
-   * model pivots wait for.
+   * (`send_waiting_pivots`). Measures and calculated columns also need the
+   * DAX family, which their model pivots wait for.
    */
   private sync_relationships(model: DataModel | undefined, wasm: CellStore = this.wasm): boolean {
-    if (model?.measures?.length && !isEngineFamilyLoaded("dax")) requestEngineFamily("dax");
+    const has_formulas = Boolean(model?.measures?.length || model?.calculatedColumns?.length);
+    if (has_formulas && !isEngineFamilyLoaded("dax")) requestEngineFamily("dax");
     if (!isEngineFamilyLoaded("pivot")) {
       if (dataModelHasMembers(model)) requestEngineFamily("pivot");
       return true;
@@ -1372,6 +1389,9 @@ export class StoreDataEngine {
     );
     for (const measure of model?.measures ?? []) {
       strings.push(measure.id, measure.table, measure.formula, "", measure.name);
+    }
+    for (const column of model?.calculatedColumns ?? []) {
+      strings.push(column.id, column.table, column.formula, CALCULATED_COLUMN_RECORD, column.name);
     }
     const date_keys = this.date_key_columns(relationships);
     for (const column of [...(model?.dateTables ?? []), ...date_keys]) {
@@ -1394,6 +1414,37 @@ export class StoreDataEngine {
         return status !== "notDates" && status !== "unavailable";
       })
       .map((relationship) => relationship.to);
+  }
+
+  /**
+   * The values of the calculated column with `id`, one per data row of its
+   * table, as the XLSX export writes them into Excel's model; undefined for
+   * an unknown ID, or before the pivot and DAX families load. The engine
+   * knows a calculated column by its position among those
+   * `sync_relationships` sent, which follow the model's order.
+   */
+  calculatedColumnValues(id: string): CellScalar[] | undefined {
+    const position =
+      this.workbook.dataModel?.calculatedColumns?.findIndex((column) => column.id === id) ?? -1;
+    if (position < 0) return undefined;
+    const output = this.wasm.pivotQuery(0, 0, QUERY_CALCULATED_COLUMN, Uint32Array.of(position, 0));
+    try {
+      const kinds = output.takeKinds();
+      if (kinds.length === 0) return undefined;
+      const numbers = output.takeNumbers();
+      const texts = output.takeTexts();
+      let text = 0;
+      return Array.from(kinds, (kind, index): CellScalar => {
+        const number = numbers[index] ?? 0;
+        if (kind === 1) return number;
+        if (kind === 2) return texts[text++] ?? "";
+        if (kind === 3) return number !== 0;
+        if (kind === KIND_ERROR) return ERROR_SENTINELS[number] ?? "#VALUE!";
+        return null;
+      });
+    } finally {
+      output.free();
+    }
   }
 
   /**
@@ -1454,26 +1505,45 @@ export class StoreDataEngine {
 
   /**
    * `model` with each `[table, column, to]` rename applied to every measure
-   * formula, as Excel updates the DAX formulas that name a renamed table,
-   * column or measure; see `renameDaxReference`. A formula that is not DAX
-   * keeps its text. A rename to the same name is skipped. Returns `model`
-   * itself when no formula changes.
+   * and calculated column formula, as Excel updates the DAX formulas that
+   * name a renamed table, column or measure; see `renameDaxReference`. A
+   * calculated column also names its own table's columns bare, `[Column]`,
+   * so a column rename of its table renames those too. A formula that is not
+   * DAX keeps its text. A rename to the same name is skipped. Returns
+   * `model` itself when no formula changes.
    */
   private with_renames(
     model: DataModel | undefined,
     renames: [table: string, column: string, to: string][],
   ): DataModel | undefined {
     let changed = false;
-    const measures = (model?.measures ?? []).map((measure) => {
-      let formula = measure.formula;
+    const renamed = <Formula extends { formula: string }>(
+      entry: Formula,
+      own_table: string | undefined,
+    ): Formula => {
+      let formula = entry.formula;
       for (const [table, column, to] of renames) {
         if ((column || table) === to) continue;
         formula = getEngine().renameDaxReference(formula, table, column, to) ?? formula;
+        if (column !== "" && own_table !== undefined && formulaNameKey(table) === own_table) {
+          formula = getEngine().renameDaxReference(formula, "", column, to) ?? formula;
+        }
       }
-      changed ||= formula !== measure.formula;
-      return { ...measure, formula };
+      changed ||= formula !== entry.formula;
+      return { ...entry, formula };
+    };
+    const measures = model?.measures?.map((measure) => renamed(measure, undefined));
+    const calculated_columns = model?.calculatedColumns?.map((column) => {
+      const table = findTable(this.workbook.sheets, column.table);
+      return renamed(column, table === undefined ? undefined : formulaNameKey(table.name));
     });
-    return changed ? { ...model, relationships: cloneRelationships(model), measures } : model;
+    if (!changed) return model;
+    return {
+      ...model,
+      relationships: cloneRelationships(model),
+      ...(measures ? { measures } : {}),
+      ...(calculated_columns ? { calculatedColumns: calculated_columns } : {}),
+    };
   }
 
   private sync_table(table: WorkbookTable): boolean {
@@ -4787,6 +4857,46 @@ export class StoreDataEngine {
         const model = withoutDateTable(this.workbook.dataModel, patch.table);
         if (!this.sync_relationships(model)) return false;
         this.workbook.dataModel = model;
+        return true;
+      }
+
+      case "setCalculatedColumn": {
+        const current = this.workbook.dataModel;
+        const issues: DocumentValidationError[] = [];
+        validateCalculatedColumnAdmission(patch.column, current, this.workbook.sheets, issues);
+        if (issues.length > 0) return false;
+        // Renaming a calculated column renames it in every formula that names it.
+        const previous = findCalculatedColumn(current, patch.column.id);
+        const table = findTable(this.workbook.sheets, patch.column.table);
+        const renames: [string, string, string][] =
+          previous && table ? [[table.name, previous.name, patch.column.name]] : [];
+        const model = this.with_renames(withCalculatedColumn(current, patch.column), renames);
+        if (!this.sync_relationships(model)) return false;
+        this.workbook.dataModel = model;
+        return true;
+      }
+
+      case "removeCalculatedColumn": {
+        if (!findCalculatedColumn(this.workbook.dataModel, patch.id)) return false;
+        const model = withoutCalculatedColumn(this.workbook.dataModel, patch.id);
+        if (!this.sync_relationships(model)) return false;
+        this.workbook.dataModel = model;
+        return true;
+      }
+
+      // A hierarchy only orders columns for the field list; the engine never reads it.
+      case "setHierarchy": {
+        const issues: DocumentValidationError[] = [];
+        const current = this.workbook.dataModel;
+        validateHierarchyAdmission(patch.hierarchy, current, this.workbook.sheets, issues);
+        if (issues.length > 0) return false;
+        this.workbook.dataModel = withHierarchy(current, patch.hierarchy);
+        return true;
+      }
+
+      case "removeHierarchy": {
+        if (!findHierarchy(this.workbook.dataModel, patch.id)) return false;
+        this.workbook.dataModel = withoutHierarchy(this.workbook.dataModel, patch.id);
         return true;
       }
 

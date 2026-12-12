@@ -5,15 +5,20 @@
 //! through it. The index is freed once its map is built, and the maps live
 //! only as long as the source; nothing is kept between recomputes.
 
+use std::rc::Rc;
+
 use super::model_items::{model_items, ItemField, ItemSource, MappedRelationship, ModelItems};
-use super::pivots::SourceRect;
+use super::pivots::{PivotOutput, SourceRect};
 use super::relationships::{
     ColumnRef, KeyColumn, Relationship, RelationshipError, RelationshipRows,
 };
 use super::CellStore;
 use crate::convert::usize_from_u32;
 use crate::data_model::{BLANK_KEY, KEY_ERROR, NO_MATCH};
+use crate::dax::model::{repeated, Model};
+use crate::families::{is_resident, Module};
 use crate::pivot::PivotDefinition;
+use crate::tables::Table;
 use crate::types::{FormulaError, Value};
 
 /// One many-to-one step from the table of route `parent`: for each of its
@@ -25,11 +30,34 @@ struct Hop {
     rows: Vec<u32>,
 }
 
+/// Where a model field's values are: the cells of a table column, or the
+/// values of a calculated column, one per data row of its table.
+#[derive(Debug)]
+pub(super) enum FieldColumn {
+    Cells(KeyColumn),
+    Calculated(Rc<[Value]>),
+}
+
+impl FieldColumn {
+    /// The value of data row `row`.
+    pub(super) fn value(&self, store: &CellStore, row: u32) -> Value {
+        match self {
+            Self::Cells(column) => store.key_value(*column, row),
+            Self::Calculated(values) => values
+                .get(usize_from_u32(row))
+                .cloned()
+                .unwrap_or(Value::Blank),
+        }
+    }
+}
+
 struct Field<'a> {
-    column: KeyColumn,
+    column: FieldColumn,
     name: &'a str,
     /// Route of the field's table; route 0 is the base table.
     route: usize,
+    /// The data rows of the field's table.
+    rows: u32,
 }
 
 /// Settled values of a model pivot's fields, one row per base row, then
@@ -52,6 +80,9 @@ pub(super) struct ModelSource<'a> {
     item_rows: usize,
     /// The item combinations, once listed (see [`Self::list_items`]).
     items: Option<ModelItems>,
+    /// Whether a field is a calculated column, whose values any edit of
+    /// any table may change.
+    pub(super) reads_calculated: bool,
 }
 
 impl<'a> ModelSource<'a> {
@@ -73,17 +104,7 @@ impl<'a> ModelSource<'a> {
                 .iter()
                 .position(|route| route.0 == column.table)
                 .ok_or(FormulaError::Ref)?;
-            let table = store.table_by_id(&column.table).ok_or(FormulaError::Ref)?;
-            let definition = table
-                .columns
-                .iter()
-                .find(|field| field.id == column.column)
-                .ok_or(FormulaError::Ref)?;
-            fields.push(Field {
-                column: KeyColumn::at(table, definition),
-                name: &definition.name,
-                route,
-            });
+            fields.push(model_field(store, column, route)?);
 
             let mut step = route;
             while let (Some(relationship), None) = (routes[step].2, &hops[step]) {
@@ -102,8 +123,18 @@ impl<'a> ModelSource<'a> {
             }
         }
 
-        let first_row = base_table.row_start + u32::from(base_table.header_row);
-        let end = base_table.row_end + 1 - u32::from(base_table.totals_row);
+        let reads_calculated = fields
+            .iter()
+            .any(|field| matches!(field.column, FieldColumn::Calculated(_)));
+        if reads_calculated {
+            // A calculated column may read any table.
+            for (_, table) in store.bindings.tables.iter() {
+                let rect = SourceRect::table(table);
+                if !dependencies.contains(&rect) {
+                    dependencies.push(rect);
+                }
+            }
+        }
         Ok(Self {
             store,
             base,
@@ -111,9 +142,10 @@ impl<'a> ModelSource<'a> {
             fields,
             hops,
             dependencies: dependencies.into(),
-            base_rows: usize_from_u32(end.saturating_sub(first_row)),
+            base_rows: usize_from_u32(data_rows(base_table)),
             item_rows: 0,
             items: None,
+            reads_calculated,
         })
     }
 
@@ -124,8 +156,9 @@ impl<'a> ModelSource<'a> {
             .fields
             .iter()
             .map(|field| ItemField {
-                column: field.column,
+                column: &field.column,
                 table: self.routes[field.route].0,
+                rows: field.rows,
             })
             .collect();
         let mapped: Vec<MappedRelationship<'_>> = self
@@ -215,7 +248,7 @@ impl<'a> ModelSource<'a> {
             return Value::Error(FormulaError::Ref);
         };
         match self.row_in(field_info.route, row as u32) {
-            Ok(matched) => self.store.key_value(field_info.column, matched),
+            Ok(matched) => field_info.column.value(self.store, matched),
             Err(value) => value,
         }
     }
@@ -233,6 +266,104 @@ impl<'a> ModelSource<'a> {
             KEY_ERROR => Err(self.store.key_value(hop.from, parent_row)),
             matched => Ok(matched),
         }
+    }
+}
+/// The data rows of `table`, without its header and totals rows.
+fn data_rows(table: &Table) -> u32 {
+    let first_row = table.row_start + u32::from(table.header_row);
+    (table.row_end + 1 - u32::from(table.totals_row)).saturating_sub(first_row)
+}
+
+/// The field `column` names, reached by route `route`: a column of its
+/// table, or else a calculated column of the model on that table.
+fn model_field<'a>(
+    store: &'a CellStore,
+    column: &ColumnRef,
+    route: usize,
+) -> Result<Field<'a>, FormulaError> {
+    let table = store.table_by_id(&column.table).ok_or(FormulaError::Ref)?;
+    let rows = data_rows(table);
+    if let Some(definition) = table.columns.iter().find(|field| field.id == column.column) {
+        return Ok(Field {
+            column: FieldColumn::Cells(KeyColumn::at(table, definition)),
+            name: &definition.name,
+            route,
+            rows,
+        });
+    }
+    let record = store
+        .relationships
+        .as_deref()
+        .into_iter()
+        .flatten()
+        .find(|record| {
+            record.is_calculated_column()
+                && record.id == column.column
+                && record.from.table == column.table
+        })
+        .ok_or(FormulaError::Ref)?;
+    Ok(Field {
+        column: FieldColumn::Calculated(calculated_values(store, column, rows)),
+        name: &record.to.column,
+        route,
+        rows,
+    })
+}
+
+/// The values of the calculated column `column` names, one per data row of
+/// its table: `#GETTING_DATA` while the DAX family loads, whose arrival
+/// recomputes model pivots.
+fn calculated_values(store: &CellStore, column: &ColumnRef, rows: u32) -> Rc<[Value]> {
+    if !is_resident(Module::Dax) {
+        return repeated(Value::Error(FormulaError::Loading), rows);
+    }
+    calculated_values_family(store, column, rows)
+}
+
+/// The DAX family's body of [`calculated_values`]: the column computed in
+/// a model of the whole workbook, as a measure reads it.
+#[inline(never)]
+fn calculated_values_family(store: &CellStore, column: &ColumnRef, rows: u32) -> Rc<[Value]> {
+    let relationships = store
+        .relationships
+        .as_deref()
+        .map_or(&[][..], Vec::as_slice);
+    let model = Model::build(store, relationships);
+    model
+        .column_by_ref(column)
+        .and_then(|found| model.calculated_values(found))
+        .unwrap_or_else(|| repeated(Value::Error(FormulaError::Ref), rows))
+}
+
+impl CellStore {
+    /// The values of calculated column `position`, counted among the
+    /// calculated columns in the order `setRelationships` received them,
+    /// one per data row of its table: what the XLSX export writes into
+    /// Excel's model. No cells for another position; `#GETTING_DATA` in
+    /// each row while the DAX family loads.
+    pub(super) fn calculated_column_output(&self, position: usize) -> PivotOutput {
+        let mut output = PivotOutput::default();
+        let Some(record) = self
+            .relationships
+            .as_deref()
+            .into_iter()
+            .flatten()
+            .filter(|candidate| candidate.is_calculated_column())
+            .nth(position)
+        else {
+            return output;
+        };
+        let Some(table) = self.table_by_id(&record.from.table) else {
+            return output;
+        };
+        let column = ColumnRef {
+            table: record.from.table.clone(),
+            column: record.id.clone(),
+        };
+        for value in calculated_values(self, &column, data_rows(table)).iter() {
+            output.push(value);
+        }
+        output
     }
 }
 

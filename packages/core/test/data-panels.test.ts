@@ -147,11 +147,19 @@ async function setup(xlsx_source?: Workbook["xlsxSource"]) {
     const patch: DocumentOp = { op: "addTable", table: definition };
     expect(grid.applyTransaction({ patches: [patch] }).status).toBe("applied");
   };
-  const open_panel = async (command: string) => {
+  /** Runs a Data command, or the entry `item` of its menu. */
+  const open_panel = async (command: string, item?: string) => {
     open_tab("Data");
-    const button = control(command);
+    const button = control(item === undefined ? command : `${command} options`);
     if (button === null) throw new Error(`missing ${command} command`);
     press(button);
+    if (item !== undefined) {
+      const entry = [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find(
+        (candidate) => candidate.textContent?.includes(item),
+      );
+      if (entry === undefined) throw new Error(`no ${item} in the ${command} menu`);
+      press(entry);
+    }
     await loadPanels(grid);
     await Promise.resolve();
   };
@@ -370,8 +378,190 @@ it("creates, renames and removes a measure from Data › Measures, each as one u
   ]);
 });
 
-it("keeps the form and shows the reason when the model refuses a measure", async () => {
-  const { grid, input, submit, addTable: add_table, openPanel: open_panel } = await setup();
+it("creates, renames and removes a calculated column from the Data › Measures menu", async () => {
+  const { grid, input, press, submit, addTable: add_table, openPanel: open_panel } = await setup();
+  add_table(orders);
+  await open_panel("Measures", "Calculated Columns");
+  const columns = () => grid.store.getWorkbook().dataModel?.calculatedColumns ?? [];
+
+  input("calculated-column-name").value = "Net";
+  input("calculated-column-formula").value = "[Amount] * 0.9";
+  submit();
+  expect(columns()).toEqual([
+    { id: "calculated-column-1", name: "Net", table: "orders", formula: "=[Amount] * 0.9" },
+  ]);
+
+  press(input("new-calculated-column"));
+  input("calculated-column-name").value = "Doubled";
+  input("calculated-column-formula").value = "=[Net] * 2";
+  submit();
+
+  // Renaming a column renames the bare references of its table's other columns.
+  press(input("edit-calculated-column-1"));
+  input("calculated-column-name").value = "Margin";
+  submit();
+  expect(columns().map((column) => [column.name, column.formula])).toEqual([
+    ["Margin", "=[Amount] * 0.9"],
+    ["Doubled", "=[Margin] * 2"],
+  ]);
+
+  press(input("remove-calculated-column-2"));
+  expect(columns().map((column) => column.name)).toEqual(["Margin"]);
+  grid.undo();
+  expect(columns().map((column) => column.name)).toEqual(["Margin", "Doubled"]);
+});
+
+it("creates, reorders and removes a hierarchy from the Data › Measures menu, and PivotTable Fields adds its levels", async () => {
+  const {
+    grid,
+    host,
+    input,
+    press,
+    submit,
+    addTable: add_table,
+    openPanel: open_panel,
+  } = await setup();
+  const cells: DocumentOp[] = [
+    ["Region", "Amount"],
+    ["East", 10],
+    ["West", 20],
+    ["East", 5],
+  ].flatMap((row, r) =>
+    row.map((value, col): DocumentOp => ({
+      op: "set",
+      addr: { sheet: "s1", row: r, col },
+      value: { kind: "literal", value },
+    })),
+  );
+  expect(grid.applyTransaction({ patches: cells }).status).toBe("applied");
+  add_table(orders);
+  await open_panel("Measures", "Hierarchies");
+  const hierarchies = () => grid.store.getWorkbook().dataModel?.hierarchies ?? [];
+
+  // Without a level, the form keeps its values and says what is missing.
+  input("hierarchy-name").value = "Drill";
+  submit();
+  expect(hierarchies()).toEqual([]);
+  expect(host.textContent).toContain("Enter a name and add at least one level.");
+
+  // Region, then Amount; Up moves Amount above Region.
+  press(input("add-hierarchy-level"));
+  press(input("add-hierarchy-level"));
+  press(input("level-amount-up"));
+  submit();
+  expect(hierarchies()).toEqual([
+    { id: "hierarchy-1", name: "Drill", table: "orders", levels: ["amount", "region"] },
+  ]);
+
+  // A column's name is taken.
+  press(input("new-hierarchy"));
+  input("hierarchy-name").value = "region";
+  press(input("add-hierarchy-level"));
+  submit();
+  expect(hierarchies().length).toBe(1);
+  expect(host.textContent).toContain("A column or a hierarchy of this table has this name.");
+
+  const pivot = {
+    id: "by-region",
+    name: "PivotTable1",
+    source: { table: "orders" },
+    anchor: { row: 6, col: 0 },
+    rows: [],
+    columns: [],
+    values: [{ field: 1, aggregation: "SUM" as const }],
+  };
+  expect(grid.setPivot(pivot, "s1").status).toBe("applied");
+  (await loadPanels(grid)).openPivotPanel(grid, "s1", "by-region");
+  const box = () => {
+    const found = host.querySelector<HTMLInputElement>(
+      '[data-focus-key="hierarchy-hierarchy-1-box"]',
+    );
+    if (found === null) throw new Error("PivotTable Fields does not list the hierarchy");
+    return found;
+  };
+  expect(box().checked).toBe(false);
+  box().checked = true;
+  box().dispatchEvent(new Event("change", { bubbles: true }));
+  const saved = () => grid.store.getWorkbook().sheets[0]?.pivots?.[0];
+  // Its levels go to Rows, outermost first, and it shows ticked.
+  expect(saved()?.rows).toEqual([1, 0]);
+  expect(box().checked).toBe(true);
+  // Amount stays a value field too, as a ticked field does.
+  expect(saved()?.values).toEqual([{ field: 1, aggregation: "SUM" }]);
+  // Unticking takes the levels out of every area, as unticking a field does.
+  box().checked = false;
+  box().dispatchEvent(new Event("change", { bubbles: true }));
+  expect(saved()?.rows).toEqual([]);
+  expect(saved()?.values).toEqual([]);
+
+  await open_panel("Measures", "Hierarchies");
+  press(input("remove-hierarchy-1"));
+  expect(hierarchies()).toEqual([]);
+  grid.undo();
+  expect(hierarchies().length).toBe(1);
+});
+
+it("lists the base table's calculated columns in PivotTable Fields and adds one to Rows", async () => {
+  const { grid, host, addTable: add_table } = await setup();
+  const cells: DocumentOp[] = [
+    ["Region", "Amount"],
+    ["East", 10],
+    ["West", 20],
+    ["East", 5],
+  ].flatMap((row, r) =>
+    row.map((value, col): DocumentOp => ({
+      op: "set",
+      addr: { sheet: "s1", row: r, col },
+      value: { kind: "literal", value },
+    })),
+  );
+  expect(grid.applyTransaction({ patches: cells }).status).toBe("applied");
+  add_table(orders);
+  const net = {
+    id: "net",
+    name: "Size",
+    table: "orders",
+    formula: '=IF([Amount] > 8, "big", "small")',
+  };
+  expect(
+    grid.applyTransaction({ patches: [{ op: "setCalculatedColumn", column: net }] }).status,
+  ).toBe("applied");
+  const pivot = {
+    id: "by-region",
+    name: "PivotTable1",
+    source: { table: "orders" },
+    anchor: { row: 6, col: 0 },
+    rows: [0],
+    columns: [],
+    values: [{ field: 1, aggregation: "SUM" as const }],
+  };
+  expect(grid.setPivot(pivot, "s1").status).toBe("applied");
+  (await loadPanels(grid)).openPivotPanel(grid, "s1", "by-region");
+
+  const section = [...host.querySelectorAll<HTMLElement>(".sheetwrite-panel-section")].find(
+    (candidate) => candidate.textContent?.startsWith("Calculated columns: Orders"),
+  );
+  const box = section?.querySelector<HTMLInputElement>('[data-focus-key="related-orders-net-box"]');
+  if (box == null) throw new Error("the field list does not list Orders[Size]");
+  box.checked = true;
+  box.dispatchEvent(new Event("change", { bubbles: true }));
+  const saved = grid.store.getWorkbook().sheets[0]?.pivots?.[0];
+  expect(saved?.source).toEqual({
+    model: {
+      table: "orders",
+      fields: [
+        { table: "orders", column: "region" },
+        { table: "orders", column: "amount" },
+        { table: "orders", column: "net" },
+      ],
+    },
+  });
+  // A text field goes to Rows, after Region.
+  expect(saved?.rows).toEqual([0, 2]);
+});
+
+it("keeps the form and names a taken name the model would refuse", async () => {
+  const { grid, host, input, submit, addTable: add_table, openPanel: open_panel } = await setup();
   add_table(orders);
   await open_panel("Measures");
 
@@ -381,7 +571,20 @@ it("keeps the form and shows the reason when the model refuses a measure", async
   submit();
   expect(grid.store.getWorkbook().dataModel?.measures ?? []).toEqual([]);
   expect(input("measure-name").value).toBe("Amount");
-  expect(input("measure-formula").getAttribute("aria-invalid")).toBe("true");
+  expect(input("measure-name").getAttribute("aria-invalid")).toBe("true");
+  expect(host.textContent).toContain(
+    "A column of this table, a measure or a calculated column has this name.",
+  );
+
+  // Nor may a calculated column's: Total is a measure now.
+  input("measure-name").value = "Total";
+  submit();
+  await open_panel("Measures", "Calculated Columns");
+  input("calculated-column-name").value = "total";
+  input("calculated-column-formula").value = "=[Amount] * 2";
+  submit();
+  expect(grid.store.getWorkbook().dataModel?.calculatedColumns ?? []).toEqual([]);
+  expect(input("calculated-column-name").getAttribute("aria-invalid")).toBe("true");
 });
 
 it("runs one Refresh All, and a second press cancels it", async () => {

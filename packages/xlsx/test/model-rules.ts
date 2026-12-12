@@ -5,6 +5,7 @@
  * part and the rule. Not a schema check: the rules Excel is known to enforce.
  */
 
+import { readExcelTableDefinitions } from "../src/model/relationship-import.js";
 import {
   type XmlElement,
   xmlAttribute,
@@ -172,6 +173,12 @@ function declaration_problems(files: Files, workbook: XmlElement, model: XmlElem
       continue;
     }
     columns.set(name, worksheet);
+  }
+  // A calculated column is a model column that only the model part holds.
+  const part = files["xl/model/item.data"];
+  const definitions = part && readExcelTableDefinitions(part, 1 << 26);
+  for (const calculated of definitions ? definitions.calculatedColumns : []) {
+    columns.set(calculated.table, [...(columns.get(calculated.table) ?? []), calculated.name]);
   }
   for (const relationship of xmlChildren(
     xmlChild(model, "modelRelationships") ?? model,

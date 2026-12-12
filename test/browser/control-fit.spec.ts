@@ -23,7 +23,9 @@ const CONTROLS = "button, input, textarea, select, [role=combobox], [role=tab], 
 const OPEN_DIALOG = "dialog[open]";
 const OPEN_PANEL = ".sheetwrite-panel-host:not([hidden])";
 const BOOT_TIMEOUT_MS = 30_000;
-/** Two showcases and eight surfaces, each opened in turn. */
+/** More rules than the Rules Manager's list shows without scrolling. */
+const MANY_RULES = 12;
+/** Two showcases and nine surfaces, each opened in turn. */
 const AUDIT_TIMEOUT_MS = 120_000;
 
 /**
@@ -144,6 +146,45 @@ async function spreadsheet_problems(page: Page): Promise<string[]> {
   await check_dialog(page, "Data Validation", problems);
   await run("createTable");
   await check_dialog(page, "Create Table", problems);
+
+  // More rules than the Rules Manager's list shows at once: the list scrolls,
+  // and each rule's field stays inside its row.
+  await page.evaluate((count) => {
+    const grid = window.__sheetwriteSpreadsheetGrid;
+    if (!grid) throw new Error("the spreadsheet grid is unavailable");
+    const sheet = grid.getActiveSheet();
+    const range = { sheet, start: { row: 1, col: 1 }, end: { row: 40, col: 4 } };
+    grid.setConditionalFormats(
+      Array.from({ length: count }, (_rule, index) => ({
+        range,
+        when: { kind: "greaterThan" as const, value: index },
+        style: { bold: true },
+      })),
+    );
+    grid.setSelection({ kind: "range", range });
+  }, MANY_RULES);
+  const ribbon = page.getByRole("region", { name: "Ribbon" }).first();
+  const formatting = page
+    .getByRole("button", { name: "Conditional Formatting", exact: true })
+    .locator("visible=true");
+  // A narrow ribbon folds the Styles group into More groups.
+  if ((await formatting.count()) === 0) {
+    await ribbon.getByRole("button", { name: "More groups" }).click();
+  }
+  await formatting.first().click();
+  await page.getByRole("menuitem", { name: "Manage Rules…" }).click();
+  const manager = page.getByRole("dialog", { name: "Conditional Formatting Rules Manager" });
+  await expect(manager.getByRole("row")).toHaveCount(MANY_RULES + 1);
+  const squeezed = await manager
+    .getByRole("row")
+    .evaluateAll(
+      (rows, slack) => rows.filter((row) => row.scrollHeight > row.clientHeight + slack).length,
+      SLACK_PX,
+    );
+  if (squeezed > 0) {
+    problems.push(`Rules Manager: ${squeezed} rows are shorter than what they hold`);
+  }
+  await check_dialog(page, "Conditional Formatting Rules Manager", problems);
 
   await ribbon_command(page, { tab: "Formulas", group: "Defined Names", command: "Name Manager" });
   await expect(page.locator(OPEN_PANEL)).toBeVisible();
