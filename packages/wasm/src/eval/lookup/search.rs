@@ -200,10 +200,8 @@ fn exact_match<L: SearchList>(
         if state.boundary_gate(list, key) {
             let lower = first_not_below(list, key)?;
             let upper = first_above(list, key)?;
-            if lower < upper {
-                return Ok(Some(if search_reverse { upper - 1 } else { lower }));
-            }
-            return Ok(None);
+            let found = (lower < upper).then(|| if search_reverse { upper - 1 } else { lower });
+            return Ok(found);
         }
         if let Some(Ok(found)) = state
             .exact_index(list)
@@ -691,23 +689,35 @@ fn merge_sort(items: &mut [u32], compare: &mut dyn FnMut(u32, u32) -> Ordering) 
         while start < count {
             let middle = (start + width).min(count);
             let end = (start + 2 * width).min(count);
-            let (mut left, mut right, mut write) = (start, middle, start);
-            while left < middle && right < end {
-                if compare(items[right], items[left]).is_lt() {
-                    scratch[write] = items[right];
-                    right += 1;
-                } else {
-                    scratch[write] = items[left];
-                    left += 1;
-                }
-                write += 1;
-            }
-            scratch[write..write + middle - left].copy_from_slice(&items[left..middle]);
-            write += middle - left;
-            scratch[write..write + end - right].copy_from_slice(&items[right..end]);
+            merge_runs(items, &mut scratch, (start, middle, end), compare);
             start = end;
         }
         items.copy_from_slice(&scratch);
         width *= 2;
     }
+}
+
+/// Merges the sorted runs `start..middle` and `middle..end` of `items` into
+/// the same positions of `scratch`, the left run first among equal items.
+#[inline]
+fn merge_runs(
+    items: &[u32],
+    scratch: &mut [u32],
+    (start, middle, end): (usize, usize, usize),
+    compare: &mut dyn FnMut(u32, u32) -> Ordering,
+) {
+    let (mut left, mut right, mut write) = (start, middle, start);
+    while left < middle && right < end {
+        if compare(items[right], items[left]).is_lt() {
+            scratch[write] = items[right];
+            right += 1;
+        } else {
+            scratch[write] = items[left];
+            left += 1;
+        }
+        write += 1;
+    }
+    scratch[write..write + middle - left].copy_from_slice(&items[left..middle]);
+    write += middle - left;
+    scratch[write..write + end - right].copy_from_slice(&items[right..end]);
 }
