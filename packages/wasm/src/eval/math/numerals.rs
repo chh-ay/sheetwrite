@@ -86,14 +86,12 @@ fn roman_text(mut number: u16, form: usize) -> String {
             let mut smaller = power;
             let mut steps = 0;
 
-            while steps < form && smaller < ROMAN_DIGITS.len() - 1 {
+            while steps < form
+                && smaller < ROMAN_DIGITS.len() - 1
+                && ROMAN_DIGITS[larger].1 - ROMAN_DIGITS[smaller + 1].1 <= number
+            {
                 steps += 1;
-
-                if ROMAN_DIGITS[larger].1 - ROMAN_DIGITS[smaller + 1].1 <= number {
-                    smaller += 1;
-                } else {
-                    steps = form;
-                }
+                smaller += 1;
             }
 
             text.push(char::from(ROMAN_DIGITS[smaller].0));

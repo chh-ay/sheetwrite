@@ -11,7 +11,7 @@ import type { IconName } from "../icons/icon-names.js";
 import { iconNode } from "../icons/resolve.js";
 import type { DataModel, ModelHierarchy } from "../types/data-model.js";
 import type { Grid, GridPanel, IconOverrides } from "../types/grid.js";
-import type { WorkbookTable } from "../types/table.js";
+import { modelTableEntries, type ModelTableEntry, modelTableLabel } from "./model-tables.js";
 import {
   panelActions,
   panelButton as button,
@@ -38,7 +38,7 @@ interface LevelColumn {
 }
 
 /** The columns of `table` a level can name, worksheet columns first. */
-function level_columns(model: DataModel | undefined, table: WorkbookTable | undefined) {
+function level_columns(model: DataModel | undefined, table: ModelTableEntry | undefined) {
   if (table === undefined) return [];
   const calculated = (model?.calculatedColumns ?? []).filter((column) => column.table === table.id);
   return [...table.columns, ...calculated].map((column): LevelColumn => ({
@@ -54,7 +54,7 @@ function level_columns(model: DataModel | undefined, table: WorkbookTable | unde
  */
 function name_taken(
   model: DataModel | undefined,
-  table: WorkbookTable,
+  table: ModelTableEntry,
   name: string,
   editing: string | null,
 ): boolean {
@@ -143,9 +143,8 @@ export function hierarchyPanel(grid: Grid, icons?: IconOverrides): GridPanel {
       /** The form's levels, outermost first, as column IDs of the chosen table. */
       let levels: string[] = [];
 
-      const tables = (): WorkbookTable[] =>
-        grid.store.getWorkbook().sheets.flatMap((sheet) => sheet.tables ?? []);
-      const chosen_table = (): WorkbookTable | undefined =>
+      const tables = (): ModelTableEntry[] => modelTableEntries(grid.store.getWorkbook());
+      const chosen_table = (): ModelTableEntry | undefined =>
         tables().find((candidate) => candidate.id === table.control.value);
 
       /** Shows the form's levels, and the columns not yet a level in the picker. */
@@ -254,7 +253,7 @@ export function hierarchyPanel(grid: Grid, icons?: IconOverrides): GridPanel {
         const workbook = grid.store.getWorkbook();
         const current = tables();
         table.control.setOptions(
-          current.map((candidate): [string, string] => [candidate.id, candidate.name]),
+          current.map((candidate): [string, string] => [candidate.id, modelTableLabel(candidate)]),
         );
         const hierarchies = workbook.dataModel?.hierarchies ?? [];
         entries.replaceChildren();

@@ -511,13 +511,14 @@ fn to_text(
     if strict {
         output.push('{');
     }
+    let (row_separator, column_separator) = if strict { (";", ",") } else { (", ", ", ") };
     for row in 0..matrix.rows {
         if row != 0 {
-            output.push_str(if strict { ";" } else { ", " });
+            output.push_str(row_separator);
         }
         for column in 0..matrix.columns {
             if column != 0 {
-                output.push_str(if strict { "," } else { ", " });
+                output.push_str(column_separator);
             }
             serialize(
                 &mut output,

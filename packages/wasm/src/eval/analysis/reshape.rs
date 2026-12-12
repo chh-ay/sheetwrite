@@ -492,6 +492,22 @@ struct Output {
 }
 
 impl Output {
+    /// Pushes `cells`, then `pad` up to `width` values.
+    fn push_padded(
+        &mut self,
+        cells: &[Value],
+        width: usize,
+        pad: &Value,
+    ) -> Result<(), FormulaError> {
+        for value in cells {
+            self.push(value)?;
+        }
+        for _ in cells.len()..width {
+            self.push(pad)?;
+        }
+        Ok(())
+    }
+
     fn push(&mut self, value: &Value) -> Result<(), FormulaError> {
         if let Value::Text(text) = value {
             self.bytes = self
@@ -764,27 +780,19 @@ fn stack(function: Function, inputs: &Inputs) -> Result<EvalMatrix, FormulaError
     if function == Function::HSTACK {
         for row in 0..rows {
             for matrix in &inputs.matrices {
-                if row < matrix.rows {
-                    let start = row * matrix.columns;
-                    for value in &matrix.values[start..start + matrix.columns] {
-                        values.push(value)?;
-                    }
-                } else {
-                    for _ in 0..matrix.columns {
-                        values.push(&pad)?;
-                    }
-                }
+                // A matrix with fewer rows pads the rest of its columns.
+                let start = row * matrix.columns;
+                let cells = matrix
+                    .values
+                    .get(start..start + matrix.columns)
+                    .unwrap_or_default();
+                values.push_padded(cells, matrix.columns, &pad)?;
             }
         }
     } else {
         for matrix in &inputs.matrices {
             for row in matrix.values.chunks(matrix.columns) {
-                for value in row {
-                    values.push(value)?;
-                }
-                for _ in 0..columns - matrix.columns {
-                    values.push(&pad)?;
-                }
+                values.push_padded(row, columns, &pad)?;
             }
         }
     }

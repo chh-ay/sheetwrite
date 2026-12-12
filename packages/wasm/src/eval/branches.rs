@@ -19,11 +19,11 @@ use crate::types::{FormulaError, FormulaResult, Value};
 
 use super::array::{ast_produces_array, Shapes};
 use super::lookup::positive_index;
-use super::matrix::{EvalMatrix, SPILL_MAX_BYTES, UNKNOWN_SIZE_PRECHARGE};
+use super::matrix::{add_text_bytes, EvalMatrix, UNKNOWN_SIZE_PRECHARGE};
 use super::operators::Operand;
 use super::shape::ArrayShape;
 use super::value::{bool_from_value, compare_values};
-use super::EvalPass;
+use super::{EvalAt, EvalPass};
 
 /// A function that returns one of its arguments.
 #[derive(Clone, Copy)]
@@ -221,6 +221,27 @@ impl CellStore {
         Some(self.eval_branches(call, sheet, pass, depth))
     }
 
+    /// The argument a call of `func` returns where a reference must be, as
+    /// in `A1:IF(B1,A3,A4)`: the branch, choice or result the scalar rule
+    /// takes. `None` when `func` returns none of its arguments; the value the
+    /// call gives instead of an argument, such as IF's FALSE, is `Err`.
+    pub(super) fn returned_argument<'a>(
+        &self,
+        func: Func,
+        arguments: &'a [Ast],
+        at: EvalAt,
+        pass: &mut EvalPass<'_>,
+    ) -> Option<Result<&'a Ast, Value>> {
+        let kind = Branching::of(func)?;
+        let picked = kind.pick(arguments, |index| {
+            self.eval_ast(&arguments[index], at.sheet, pass, at.depth + 1)
+        });
+        Some(match picked {
+            Pick::Argument(index) => Ok(&arguments[index]),
+            Pick::Value(value) => Err(value),
+        })
+    }
+
     /// A branching `call` as an array: the argument it takes, or the lifted
     /// call when a selecting argument is an array. Any other node is
     /// #VALUE!.
@@ -387,25 +408,21 @@ impl CellStore {
         let cells = EvalMatrix::validate_shape(rows, columns, 1, operand_bytes)?;
         let mut bytes = operand_bytes + cells * size_of::<Value>();
         let mut values = Vec::with_capacity(cells);
+        // Argument `index` at (`row`, `column`); `#N/A` outside a smaller one.
+        let element = |row: usize, column: usize, index: usize| {
+            operands
+                .get(index)
+                .and_then(|operand| operand.at(row, column))
+                .cloned()
+                .unwrap_or(Value::Error(FormulaError::Na))
+        };
         for row in 0..rows {
             for column in 0..columns {
-                let element = |index: usize| {
-                    operands
-                        .get(index)
-                        .and_then(|operand| operand.at(row, column))
-                        .cloned()
-                        .unwrap_or(Value::Error(FormulaError::Na))
-                };
-                let value = match kind.pick(arguments, element) {
-                    Pick::Argument(index) => element(index),
+                let value = match kind.pick(arguments, |index| element(row, column, index)) {
+                    Pick::Argument(index) => element(row, column, index),
                     Pick::Value(value) => value,
                 };
-                if let Value::Text(text) = &value {
-                    bytes = bytes.checked_add(text.len()).ok_or(FormulaError::Num)?;
-                    if bytes > SPILL_MAX_BYTES {
-                        return Err(FormulaError::Num);
-                    }
-                }
+                add_text_bytes(&mut bytes, &value)?;
                 values.push(value);
             }
         }

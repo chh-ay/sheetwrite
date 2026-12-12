@@ -126,7 +126,7 @@ fn token_kind(tok: &Result<Tok<'_>, String>, next: Option<&Spanned<'_>>) -> Toke
         Tok::Structured(_) => TokenKind::StructuredRef,
         Tok::Op(_) | Tok::Cmp(_) => TokenKind::Operator,
         Tok::Error(_) => TokenKind::ErrorLiteral,
-        Tok::Colon => TokenKind::Colon,
+        Tok::Colon | Tok::TrimColon(_) => TokenKind::Colon,
         Tok::Bang => TokenKind::Bang,
         Tok::Hash => TokenKind::Hash,
         Tok::Comma => TokenKind::Comma,
