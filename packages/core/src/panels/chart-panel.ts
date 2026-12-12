@@ -4,7 +4,9 @@
 // elsewhere (undo, a collaborator) in place, so a field the user is typing in
 // keeps its draft.
 
-import { CHART_KINDS } from "../chart-kinds.js";
+import { chartPlots, chartSeriesKind, isComboChart } from "../chart-definition.js";
+import { CHART_KINDS, isChartType, withChartType } from "../chart-kinds.js";
+import { resolveChartView } from "../charts-live.js";
 import { findMeasure } from "../data-model.js";
 import { h } from "../dom.js";
 import { dropdown } from "../dropdown.js";
@@ -24,6 +26,84 @@ import {
 } from "./panel-dom.js";
 import { pivotFieldCaption } from "./pivot-model.js";
 import { formatRangeText, parseRangeText } from "./range-text.js";
+
+/** One series's chart type in a combo chart: its kind, Stacked type and markers. */
+interface SeriesType {
+  readonly kind: NonNullable<ChartSeries["kind"]>;
+  readonly grouping?: ChartDefinition["grouping"];
+  readonly markers?: boolean;
+}
+
+/** Change Chart Type › Combo's chart types for one series, under Excel's names and in its order. */
+const COMBO_TYPES: readonly (readonly [string, SeriesType])[] = [
+  ["Clustered Column", { kind: "column" }],
+  ["Stacked Column", { kind: "column", grouping: "stacked" }],
+  ["100% Stacked Column", { kind: "column", grouping: "percentStacked" }],
+  ["Line", { kind: "line" }],
+  ["Stacked Line", { kind: "line", grouping: "stacked" }],
+  ["100% Stacked Line", { kind: "line", grouping: "percentStacked" }],
+  ["Line with Markers", { kind: "line", markers: true }],
+  ["Stacked Line with Markers", { kind: "line", grouping: "stacked", markers: true }],
+  ["100% Stacked Line with Markers", { kind: "line", grouping: "percentStacked", markers: true }],
+  ["Area", { kind: "area" }],
+  ["Stacked Area", { kind: "area", grouping: "stacked" }],
+  ["100% Stacked Area", { kind: "area", grouping: "percentStacked" }],
+];
+/** A series chart type's option value, such as `column`, `lineMarkers` or `area-stacked`. */
+function series_type_value({ kind, grouping, markers }: SeriesType): string {
+  return `${kind}${markers === true ? "Markers" : ""}${grouping === undefined ? "" : `-${grouping}`}`;
+}
+const COMBO_TYPE_OPTIONS: readonly (readonly [string, string])[] = COMBO_TYPES.map(
+  ([label, type]) => [series_type_value(type), label],
+);
+
+/** Series `index`'s chart type in `chart`: its kind, its plot's Stacked type and its markers. */
+function series_type(chart: ChartDefinition, index: number): SeriesType {
+  const kind = chartSeriesKind(chart, index);
+  const grouping = chartPlots(chart).find((plot) => plot.members.includes(index))?.grouping;
+  const marker = chart.series[index]?.marker;
+  const markers = kind === "line" && marker !== undefined && marker.symbol !== "none";
+  return {
+    kind: kind === "line" || kind === "area" ? kind : "column",
+    ...(grouping === undefined ? {} : { grouping }),
+    ...(markers ? { markers } : {}),
+  };
+}
+
+/**
+ * `chart` with series `index` of chart type `type`. The series of that kind
+ * on that axis form one plot, so they all take its Stacked type, as Excel's
+ * Change Chart Type sets them. A series of the chart's own kind and Stacked
+ * type keeps no kind of its own.
+ */
+function with_series_type(
+  chart: ChartDefinition,
+  index: number,
+  type: SeriesType,
+): ChartDefinition {
+  const secondary = chart.series[index]?.secondaryAxis === true;
+  const own = type.kind !== chart.kind || type.grouping !== chart.grouping;
+  return {
+    ...chart,
+    series: chart.series.map((series, at) => {
+      const in_plot =
+        at === index ||
+        (chartSeriesKind(chart, at) === type.kind && (series.secondaryAxis === true) === secondary);
+      if (!in_plot) return series;
+      const { kind: _kind, grouping: _grouping, marker, ...rest } = series;
+      const typed = {
+        ...rest,
+        ...(own ? { kind: type.kind } : {}),
+        ...(own && type.grouping !== undefined ? { grouping: type.grouping } : {}),
+      };
+      if (at !== index || type.kind !== "line")
+        return marker === undefined ? typed : { ...typed, marker };
+      // Line with Markers draws the automatic marker; Line draws none.
+      if (type.markers !== true) return typed;
+      return { ...typed, marker: marker === undefined || marker.symbol === "none" ? {} : marker };
+    }),
+  };
+}
 
 /** `""` stands for no legend setting: the renderer's default position. */
 const LEGEND_OPTIONS: readonly (readonly [string, string])[] = [
@@ -111,7 +191,7 @@ function render_chart_panel(
     role: "radiogroup",
     "aria-label": "Chart type",
   });
-  const kind_buttons = CHART_KINDS.map(({ kind, grouping, label, icon }, index) => {
+  const kind_buttons = CHART_KINDS.map(({ kind, grouping, combo, label, icon }, index) => {
     const button = h(
       "button",
       {
@@ -120,7 +200,11 @@ function render_chart_panel(
         role: "radio",
         "data-kind": kind,
         ...(grouping === undefined ? {} : { "data-grouping": grouping }),
-        "data-focus-key": `kind-${kind}${grouping === undefined ? "" : `-${grouping}`}`,
+        ...(combo === undefined ? {} : { "data-combo": combo }),
+        "data-focus-key":
+          combo === undefined
+            ? `kind-${kind}${grouping === undefined ? "" : `-${grouping}`}`
+            : `combo-${combo}`,
       },
       h("span", "sheetwrite-panel-icon", iconNode(icon, icons)),
       h("span", null, label),
@@ -131,32 +215,105 @@ function render_chart_panel(
   kinds.append(...kind_buttons);
   kind_section.appendChild(kinds);
 
-  // Picking a type sets the kind and its Stacked or 100% Stacked type, and
-  // a plain type clears the stacking, as Change Chart Type does.
+  // Picking a type sets the kind and its Stacked or 100% Stacked type, or makes
+  // a Combo; a plain type clears the stacking and the series' own types, as
+  // Change Chart Type does.
   const select_kind = (index: number): void => {
     const entry = CHART_KINDS[index];
     if (entry === undefined) return;
     const current = read();
-    if (current?.kind !== entry.kind || current.grouping !== entry.grouping) {
-      commit(({ grouping: _grouping, ...chart }) => ({
-        ...chart,
-        kind: entry.kind,
-        ...(entry.grouping === undefined ? {} : { grouping: entry.grouping }),
-      }));
+    if (current !== null && !isChartType(current, entry)) {
+      commit((chart) => withChartType(chart, entry));
     }
-    show_kind(entry);
+    show_kind(read());
     kind_buttons[index]?.focus();
   };
-  const show_kind = (chart: Pick<ChartDefinition, "kind" | "grouping"> | undefined): void => {
-    CHART_KINDS.forEach(({ kind, grouping }, index) => {
+  const show_kind = (chart: ChartDefinition | null): void => {
+    CHART_KINDS.forEach((entry, index) => {
       const button = kind_buttons[index];
       if (button === undefined) return;
-      const checked = chart?.kind === kind && chart.grouping === grouping;
+      const checked = chart !== null && isChartType(chart, entry);
       button.setAttribute("aria-checked", String(checked));
       // Roving tab stop: Tab reaches the group once, on the checked type.
       button.tabIndex = checked ? 0 : -1;
     });
   };
+
+  // Change Chart Type › Combo: the chart type of each series, and whether it
+  // reads the secondary axis. Rows are rebuilt only when what they show changes.
+  const combo_section = panelSection("Series chart types");
+  let combo_shown = "";
+  const show_combo = (chart: ChartDefinition): void => {
+    const combo = isComboChart(chart);
+    combo_section.hidden = !combo;
+    if (!combo) return;
+    const names =
+      resolveChartView(grid.store, ref.sheet, ref.id)?.series.map((entry) => entry.name) ?? [];
+    const rows = chart.series.map((series, index) => ({
+      name: names[index] ?? series.name ?? `Series ${index + 1}`,
+      type: series_type_value(series_type(chart, index)),
+      secondary: series.secondaryAxis === true,
+    }));
+    const shown = JSON.stringify(rows);
+    if (shown === combo_shown) return;
+    combo_shown = shown;
+    for (const old of combo_section.querySelectorAll(".sheetwrite-panel-combo")) old.remove();
+    rows.forEach(({ name, type: type_value, secondary }, index) => {
+      const type = panelField(
+        `${name}: Chart Type`,
+        dropdown(COMBO_TYPE_OPTIONS, type_value),
+        `combo-kind-${index}`,
+      );
+      type.control.addEventListener("change", () => {
+        const picked = COMBO_TYPES.find(
+          ([, entry]) => series_type_value(entry) === type.control.value,
+        )?.[1];
+        if (picked === undefined) return;
+        type.setError(commit((current) => with_series_type(current, index, picked)));
+      });
+      const axis = panelCheckbox(`${name}: Secondary Axis`, secondary, `combo-axis-${index}`);
+      axis.box.addEventListener("change", () =>
+        commit((current) => ({
+          ...current,
+          series: current.series.map((series, at) => {
+            if (at !== index) return series;
+            const { secondaryAxis: _secondary, ...rest } = series;
+            return axis.box.checked ? { ...rest, secondaryAxis: true } : rest;
+          }),
+        })),
+      );
+      top_axis_label.before(h("div", "sheetwrite-panel-combo", type.element, axis.element));
+    });
+  };
+  // Chart Elements › Axes › Secondary Horizontal and Secondary Vertical. Excel
+  // deletes the horizontal one until it is checked; without the vertical one,
+  // the secondary series read the primary axis.
+  const secondary_axis_toggle = (label: string, key: "x2" | "y2", focus_key: string) => {
+    const toggle = panelCheckbox(label, false, focus_key);
+    toggle.box.addEventListener("change", () => {
+      const shown = toggle.box.checked;
+      const edit = (chart: ChartDefinition) => {
+        const { hidden: _hidden, ...format } = chart.axes?.[key] ?? {};
+        // Absent is deleted for the horizontal axis and drawn for the vertical one.
+        const absent_shown = key === "y2";
+        const axis = shown === absent_shown ? format : { ...format, hidden: !shown };
+        return with_axis_setting(chart, key, Object.keys(axis).length === 0 ? undefined : axis);
+      };
+      if (commit(edit)) toggle.box.checked = !shown;
+    });
+    combo_section.appendChild(toggle.element);
+    return toggle;
+  };
+  const { element: top_axis_label, box: top_axis_box } = secondary_axis_toggle(
+    "Secondary horizontal axis",
+    "x2",
+    "secondary-horizontal-axis",
+  );
+  const { element: right_axis_label, box: right_axis_box } = secondary_axis_toggle(
+    "Secondary vertical axis",
+    "y2",
+    "secondary-vertical-axis",
+  );
   kinds.addEventListener("keydown", (event) => {
     const index = kind_buttons.findIndex((button) => button === event.target);
     if (index === -1) return;
@@ -238,7 +395,15 @@ function render_chart_panel(
   const y_field = text_field("Vertical axis title", "y-title", (text) =>
     commit((chart) => with_axis_setting(chart, "yTitle", text === "" ? undefined : text)),
   );
-  text_section.append(title_field.field.element, x_field.field.element, y_field.field.element);
+  const y2_field = text_field("Secondary vertical axis title", "y2-title", (text) =>
+    commit((chart) => with_axis_setting(chart, "y2Title", text === "" ? undefined : text)),
+  );
+  text_section.append(
+    title_field.field.element,
+    x_field.field.element,
+    y_field.field.element,
+    y2_field.field.element,
+  );
 
   // Format Axis › Multi-level Category Labels in Excel; it shows only when the categories have levels.
   const axis_section = panelSection("Category axis");
@@ -292,6 +457,7 @@ function render_chart_panel(
   body.append(
     missing,
     kind_section,
+    combo_section,
     series_section,
     value_section,
     text_section,
@@ -308,10 +474,12 @@ function render_chart_panel(
     if (chart === null) {
       value_section.hidden = true;
       axis_section.hidden = true;
+      combo_section.hidden = true;
       return;
     }
 
     show_kind(chart);
+    show_combo(chart);
     // A chart over a pivot takes its data from the pivot, not from ranges.
     series_section.hidden = chart.pivot !== undefined;
     value_section.hidden = chart.pivot === undefined;
@@ -321,6 +489,14 @@ function render_chart_panel(
     title_field.input.show(chart.title ?? "");
     x_field.input.show(chart.axes?.xTitle ?? "");
     y_field.input.show(chart.axes?.yTitle ?? "");
+    // A combo chart's secondary axes, once a series reads them.
+    const secondary = isComboChart(chart) && chart.series.some((series) => series.secondaryAxis);
+    y2_field.field.element.hidden = !secondary;
+    y2_field.input.show(chart.axes?.y2Title ?? "");
+    top_axis_label.hidden = !secondary;
+    top_axis_box.checked = chart.axes?.x2?.hidden === false;
+    right_axis_label.hidden = !secondary;
+    right_axis_box.checked = chart.axes?.y2?.hidden !== true;
     legend.control.value = chart.legend ?? "";
     axis_section.hidden = !has_category_levels(chart);
     levels_box.checked = chart.axes?.multiLevelLabels !== false;

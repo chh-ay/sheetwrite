@@ -414,8 +414,8 @@ impl CellStore {
                 | Func::IsErr
                 | Func::IsNa
                 | Func::Type
-                | Func::N
-                | Func::T
+                | Func::ToNumber
+                | Func::ToText
         ) {
             if arguments.len() != 1 {
                 return Value::Error(FormulaError::Value);
@@ -431,7 +431,7 @@ impl CellStore {
             }
             // N and T take a reference: given a range they read its top-left
             // cell, as Excel does (`=SUM(N(A1:A3))` is A1's number).
-            let top_left = matches!(func, Func::N | Func::T)
+            let top_left = matches!(func, Func::ToNumber | Func::ToText)
                 .then(|| self.top_left_value(&arguments[0], sheet, pass, depth))
                 .flatten();
             let value =
@@ -453,13 +453,13 @@ impl CellStore {
                     Value::Bool(_) => 4.0,
                     Value::Error(_) => 16.0,
                 }),
-                Func::N => match value {
+                Func::ToNumber => match value {
                     Value::Number(number) => Value::number(number),
                     Value::Bool(flag) => Value::number(if flag { 1.0 } else { 0.0 }),
                     Value::Error(error) => Value::Error(error),
                     Value::Text(_) | Value::Blank => Value::Number(0.0),
                 },
-                Func::T => match value {
+                Func::ToText => match value {
                     Value::Text(text) => Value::Text(text),
                     Value::Error(error) => Value::Error(error),
                     Value::Number(_) | Value::Bool(_) | Value::Blank => Value::text(""),

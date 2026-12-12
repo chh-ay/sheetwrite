@@ -131,6 +131,21 @@ test("a link to #<lab> opens that lab; the evidence vault reports the served che
     `1–15 of ${test_set.publishedExamples.toLocaleString("en-US")}`,
   );
 
+  // On a phone the kind tiles filter the checks, so the segmented control
+  // leaves the page rather than squeezing its segments, and a pressed tile
+  // filters and, pressed again, shows every kind.
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect(page.getByTestId("compatibility-kind-all")).toBeHidden();
+  const formulas_tile = vault_panel
+    .getByRole("list", { name: "Checks by kind" })
+    .getByRole("button")
+    .first();
+  await formulas_tile.click();
+  await expect(formulas_tile).toHaveAttribute("aria-pressed", "true");
+  await formulas_tile.click();
+  await expect(formulas_tile).toHaveAttribute("aria-pressed", "false");
+  await page.setViewportSize({ width: 1_280, height: 720 });
+
   await vault.focus();
   await page.keyboard.press("ArrowRight");
   const fixtures = page.getByTestId("interop-lab-fixtures");

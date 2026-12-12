@@ -25,6 +25,8 @@ const MAX_DIFF_PIXEL_RATIO = 0.002;
 const DATA_ROW = 43;
 /** The first column of the same series with negative values, beside them. */
 const NEGATIVE_COLUMN = 4;
+/** The first column of the series with a share on another scale, for combo charts. */
+const COMBO_COLUMN = 8;
 
 const LOOKS = [
   { width: 1_440, height: 900, theme: "light", chartWidth: 470 },
@@ -47,6 +49,25 @@ const CHARTS: readonly ChartCase[] = [
   ["stacked-area", "area", { grouping: "stacked" }],
   ["percent-line", "line", { grouping: "percentStacked" }],
 ];
+
+/** Excel's combo charts: its presets and a custom one, a share on the secondary axis. */
+const COMBO_CHARTS: readonly ChartCase[] = [
+  [
+    "combo-column-line-secondary",
+    "column",
+    { gapWidth: 150, overlap: 0, axes: { y2: { numberFormat: "0%" } } },
+  ],
+  ["combo-stacked-area-column", "area", { grouping: "stacked" }],
+  ["combo-custom-right", "column", { legend: "right", axes: { y2Title: "Share" } }],
+];
+/** Each combo chart's own series types, by series. */
+const COMBO_SERIES: Readonly<
+  Record<string, readonly Partial<ChartDefinition["series"][number]>[]>
+> = {
+  "combo-column-line-secondary": [{}, {}, { kind: "line", secondaryAxis: true }],
+  "combo-stacked-area-column": [{}, {}, { kind: "column" }],
+  "combo-custom-right": [{}, { kind: "area" }, { kind: "line", marker: {}, secondaryAxis: true }],
+};
 
 /** Format Axis › Label Position on charts with negative values. */
 const LABEL_CHARTS: readonly ChartCase[] = [
@@ -90,12 +111,13 @@ async function open_showcase(browser: Browser, look: Look): Promise<Page> {
 }
 
 /**
- * Two quarters' series, North and South, below the showcase's table, and
- * the same series with negative values beside them.
+ * Two quarters' series, North and South, below the showcase's table, the
+ * same series with negative values beside them, and larger ones with a
+ * share for combo charts.
  */
 async function seed_data(page: Page): Promise<void> {
   await page.evaluate(
-    ({ first, negative }) => {
+    ({ first, negative, combo }) => {
       const grid = window.__sheetwriteSpreadsheetGrid;
       if (grid === undefined) throw new Error("the showcase grid is not mounted");
       const sheet = grid.getActiveSheet();
@@ -120,6 +142,16 @@ async function seed_data(page: Page): Promise<void> {
             ["Q4", 3, 6],
           ],
         ],
+        [
+          combo,
+          [
+            ["", "North", "South", "Share"],
+            ["Q1", 40, 30, 0.12],
+            ["Q2", 60, 50, 0.18],
+            ["Q3", 50, 70, 0.15],
+            ["Q4", 80, 60, 0.25],
+          ],
+        ],
       ];
       grid.applyTransaction({
         patches: blocks.flatMap(([left, rows]) =>
@@ -133,7 +165,7 @@ async function seed_data(page: Page): Promise<void> {
         ),
       });
     },
-    { first: DATA_ROW, negative: NEGATIVE_COLUMN },
+    { first: DATA_ROW, negative: NEGATIVE_COLUMN, combo: COMBO_COLUMN },
   );
 }
 
@@ -146,8 +178,9 @@ async function shoot_charts(
 ): Promise<void> {
   const tag = `${look.width}-${look.theme}`;
   for (const [id, kind, fields] of cases) {
+    const formats = COMBO_SERIES[id] ?? [{}, {}];
     await page.evaluate(
-      ({ id, kind, fields, first, left, width }) => {
+      ({ id, kind, fields, formats, first, left, width }) => {
         const grid = window.__sheetwriteSpreadsheetGrid;
         if (grid === undefined) throw new Error("the showcase grid is not mounted");
         const sheet = grid.getActiveSheet();
@@ -156,11 +189,15 @@ async function shoot_charts(
           start: { row: r0, col: c0 },
           end: { row: r1, col: c1 },
         });
-        const series = [left + 1, left + 2].map((col) => ({
-          nameRange: range(first, col, first, col),
-          values: range(first + 1, col, first + 4, col),
-          categories: range(first + 1, left, first + 4, left),
-        }));
+        const series = formats.map((format, index) => {
+          const col = left + 1 + index;
+          return {
+            nameRange: range(first, col, first, col),
+            values: range(first + 1, col, first + 4, col),
+            categories: range(first + 1, left, first + 4, left),
+            ...format,
+          };
+        });
         grid.setChart({
           id,
           kind,
@@ -170,7 +207,7 @@ async function shoot_charts(
         });
         grid.scrollToCell({ sheet, row: 1, col: 0 });
       },
-      { id, kind, fields, first: DATA_ROW, left, width: look.chartWidth },
+      { id, kind, fields, formats, first: DATA_ROW, left, width: look.chartWidth },
     );
     const chart = page.locator(`.sheetwrite-object[data-chart-id="${id}"]`);
     await expect(chart.locator("svg")).toBeVisible();
@@ -200,6 +237,13 @@ test.describe("charts look", () => {
       const page = await open_showcase(browser, look);
       await seed_data(page);
       await shoot_charts(page, LABEL_CHARTS, NEGATIVE_COLUMN, look);
+      await page.context().close();
+    });
+
+    test(`combo charts, ${tag}`, async ({ browser }) => {
+      const page = await open_showcase(browser, look);
+      await seed_data(page);
+      await shoot_charts(page, COMBO_CHARTS, COMBO_COLUMN, look);
       await page.context().close();
     });
   }

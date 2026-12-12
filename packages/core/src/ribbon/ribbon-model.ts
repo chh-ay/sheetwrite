@@ -489,10 +489,10 @@ const chart: RibbonMenuSpec = {
   availability: "edit",
   large: true,
   run: insert_chart_of({ kind: "column" }),
-  items: CHART_KINDS.map(({ kind, grouping, label, icon }) => ({
-    label,
-    icon,
-    run: insert_chart_of(grouping === undefined ? { kind } : { kind, grouping }),
+  items: CHART_KINDS.map((type) => ({
+    label: type.label,
+    icon: type.icon,
+    run: insert_chart_of(type),
   })),
   available: chartsInstalled,
 };
@@ -1212,9 +1212,18 @@ const RIBBON_TABS: readonly RibbonTabSpec[] = [
           button("Export CSV", "exportCsv", (grid) => grid.actions.exportCsv(), "exportCsv", {
             flags: EXPORT,
           }),
-          button("Export XLSX", "exportXlsx", (grid) => grid.actions.exportXlsx(), "exportXlsx", {
-            flags: EXPORT,
-          }),
+          {
+            ...button(
+              "Export XLSX",
+              "exportXlsx",
+              (grid) => grid.actions.exportXlsx(),
+              "exportXlsx",
+              {
+                flags: EXPORT,
+              },
+            ),
+            description: "Export XLSX: the active sheet's values, as a table",
+          },
         ],
       },
     ],

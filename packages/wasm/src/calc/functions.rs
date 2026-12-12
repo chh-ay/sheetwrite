@@ -39,8 +39,10 @@ pub(crate) enum Func {
     IsErr,
     IsNa,
     Type,
-    N,
-    T,
+    /// `N`: a value as a number.
+    ToNumber,
+    /// `T`: a value as text.
+    ToText,
     CountA,
     Len,
     Left,
@@ -362,8 +364,8 @@ pub(crate) fn function_names() -> Vec<String> {
 
 define_function_registry! {
     canonical {
-        N => "N";
-        T => "T";
+        ToNumber => "N";
+        ToText => "T";
         Fv => "FV";
         If => "IF";
         Ln => "LN";

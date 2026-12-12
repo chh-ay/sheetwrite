@@ -111,12 +111,12 @@ fn reciprocal(func: Func, number: f64) -> FormulaResult<f64> {
 fn point_angle(values: &FuncAccumulator) -> FormulaResult<f64> {
     require_arity(values, 2, 2)?;
 
-    let x = number_arg(values, 0, None)?;
-    let y = number_arg(values, 1, None)?;
+    let x_coordinate = number_arg(values, 0, None)?;
+    let y_coordinate = number_arg(values, 1, None)?;
 
-    if x == 0.0 && y == 0.0 {
+    if x_coordinate == 0.0 && y_coordinate == 0.0 {
         return Err(FormulaError::DivZero);
     }
 
-    Ok(y.atan2(x))
+    Ok(y_coordinate.atan2(x_coordinate))
 }

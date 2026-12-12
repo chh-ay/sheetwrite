@@ -55,7 +55,7 @@ function sheetwrite_icon(name: IconName) {
 // notes/metadata and workbook operations through the public Grid API, and a
 // host persistence pipeline mirrored into plain refs. The in-memory reference
 // adapter demonstrates host state only — the durable IndexedDB protocol proof
-// lives at /showcases/database/.
+// lives at /showcases/collaboration/#database.
 
 interface VueGridHandle {
   grid: Grid | null;
@@ -1010,7 +1010,10 @@ const PersistencePanel: FunctionalComponent<{ workbench: VueWorkbench }> = ({ wo
         h("h3", "Host persistence"),
         h("p", "Local document changes stay pending until acknowledged."),
       ]),
-      h("a", { href: "/showcases/database/" }, ["Durable proof", sheetwrite_icon("arrow-right")]),
+      h("a", { href: "/showcases/collaboration/#database" }, [
+        "Durable proof",
+        sheetwrite_icon("arrow-right"),
+      ]),
     ]),
     h("div", { class: "sw-vuewb-persist" }, [
       h(

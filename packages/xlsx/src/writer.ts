@@ -38,6 +38,7 @@ import {
 } from "./opc.js";
 import { prepareSlicers, slicerFields } from "./pivot-slicers.js";
 import { preparePivots } from "./pivot.js";
+import type { QueryConnection } from "./query-connection.js";
 import { QUERY_TABLE_CONTENT, type QueryTableBinding } from "./query-table.js";
 import {
   assertResource,
@@ -100,6 +101,8 @@ export interface WorkbookWriteHook {
   readonly definedNames?: readonly string[];
   /** Whole `<ext>` elements the hook adds to the workbook `<extLst>`, after the slicer lists. */
   readonly workbookExtensions?: readonly string[];
+  /** Whether the hook writes back Excel's data model as the file had it, so no model is built. */
+  readonly keptDataModel?: boolean;
   /**
    * The native parts of a pivot over the data model, when the hook writes the
    * model: undefined for other pivots, a reason when the pivot stays in metadata.
@@ -138,6 +141,12 @@ export interface WorkbookWriteHook {
   parts?(): Iterable<ZipPart>;
   /** Connection of the saved query that fills `table`, if it is written as a query table. */
   queryTable?(table: WorkbookTable): QueryTableBinding | undefined;
+  /**
+   * The saved queries that fill output tables, when the data model writes
+   * `connections.xml` and so their connections; their tables bind through
+   * the model's hook.
+   */
+  readonly queryConnections?: readonly QueryConnection[];
 }
 
 function canonical_json_value(value: unknown): unknown {

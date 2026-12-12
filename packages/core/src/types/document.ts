@@ -811,10 +811,62 @@ export interface XlsxSourceGraph {
   readonly unsupportedQueries?: readonly XlsxUnsupportedQuery[];
   /** Tables, columns and sheets that the kept parts name by Excel's numbers. */
   readonly links?: XlsxSourceLinks;
+  /**
+   * Excel's data model, on the graph of its model part, when the model has
+   * tables Sheetwrite cannot write itself: those a query or another source
+   * loads. The part is written back while the workbook's data model, its
+   * queries and the sheets of the model's worksheet tables are as imported.
+   */
+  readonly dataModel?: XlsxSourceDataModel;
   /** Every retained part reached from `target`, including `.rels` parts. */
   readonly parts: readonly string[];
   /** Sheets the graph reads; a change to any of them drops the graph on save. */
   readonly dependencies: readonly XlsxSourceDependency[];
+}
+
+/**
+ * What a kept Excel data model needs from the workbook part, and what it was
+ * kept for. A save that finds the model changed writes Sheetwrite's model
+ * instead and reports the tables only Excel's model held (`model-loss`).
+ */
+export interface XlsxSourceDataModel {
+  /** 64-bit hex digest of `workbook.dataModel` and `workbook.queries` at import. */
+  readonly digest: string;
+  /** The sheets that hold the model's worksheet tables, with their digests at import. */
+  readonly sheets: readonly XlsxSourceDependency[];
+  /** The model's tables, as the workbook lists them. */
+  readonly tables: readonly XlsxSourceModelTable[];
+  /** The model's active relationships, as the workbook lists them, by Excel's names. */
+  readonly relationships: readonly XlsxSourceModelRelationship[];
+  /** The hidden names that name each worksheet table the model loads (`_xlcn.` names). */
+  readonly names: readonly XlsxSourceDefinedName[];
+}
+
+/** One table of a kept Excel data model. */
+export interface XlsxSourceModelTable {
+  /** Excel's ID of the table. */
+  readonly id: string;
+  /** The table's name in the model, which DAX uses. */
+  readonly name: string;
+  /** Name of the connection that loads it. */
+  readonly connection: string;
+  /** Whether only Excel's model holds its rows: no worksheet table of the workbook has them. */
+  readonly modelOnly?: boolean;
+}
+
+/** One active relationship of a kept Excel data model, by model table and column names. */
+export interface XlsxSourceModelRelationship {
+  readonly fromTable: string;
+  readonly fromColumn: string;
+  readonly toTable: string;
+  readonly toColumn: string;
+}
+
+/** A defined name a kept part needs, written back hidden. */
+export interface XlsxSourceDefinedName {
+  readonly name: string;
+  /** Its formula, without `=`, such as `Regions[]`. */
+  readonly formula: string;
 }
 
 /** A kept Power Query member and why the query engine cannot run it. */
