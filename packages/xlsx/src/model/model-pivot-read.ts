@@ -598,8 +598,9 @@ class ExcelPivotReader {
 
     const { body, output } = placed;
     const above = pages.length > 0 ? pages.length + PAGE_FILTER_GAP_ROWS : 0;
-    const row_totals = xmlAttribute(this.table, "colGrandTotals");
-    const column_totals = xmlAttribute(this.table, "rowGrandTotals");
+    // Excel writes the bottom Grand Total row as rowGrandTotals, the right column as colGrandTotals.
+    const row_totals = xmlAttribute(this.table, "rowGrandTotals");
+    const column_totals = xmlAttribute(this.table, "colGrandTotals");
     const pivot: PivotDefinition = {
       id: "",
       name,
@@ -609,7 +610,6 @@ class ExcelPivotReader {
       columns,
       values: read_values.values,
       ...(filters.length > 0 ? { filters } : {}),
-      // OOXML colGrandTotals is the bottom total row; rowGrandTotals the right total column.
       ...(row_totals !== undefined && !xmlBoolean(row_totals) ? { rowTotals: false } : {}),
       ...(column_totals !== undefined && !xmlBoolean(column_totals) ? { columnTotals: false } : {}),
       ...(row_fields.includes(VALUES_FIELD) ? { valuesOnRows: true } : {}),
