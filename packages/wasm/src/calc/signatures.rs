@@ -21,9 +21,10 @@ const UNBOUNDED: u8 = u8::MAX;
 /// table marks, COUNTIF's range, DSUM's database and OFFSET's reference
 /// among them: calls of these are taken, and calls of SUM, SEQUENCE,
 /// IFERROR, IFNA, FILTER, SORT, UNIQUE, CHOOSEROWS, VSTACK, EXPAND, MAP,
-/// SCAN, VLOOKUP, LOOKUP and HYPERLINK are refused. Sorted, for a binary
-/// search.
-const REFERENCE_RESULTS: [&str; 18] = [
+/// SCAN, VLOOKUP, LOOKUP and HYPERLINK are refused. The range operator and
+/// the trim references are references too (`=COUNTIF(A1:A2:A3,">1")`,
+/// `=COUNTIF(C1:.C8,">1")`). Sorted, for a binary search.
+const REFERENCE_RESULTS: [&str; 22] = [
     "ANCHORARRAY",
     "CHOOSE",
     "DROP",
@@ -35,6 +36,7 @@ const REFERENCE_RESULTS: [&str; 18] = [
     "LAMBDA",
     "LET",
     "OFFSET",
+    "RANGE",
     "REDUCE",
     "SINGLE",
     "SWITCH",
@@ -42,6 +44,9 @@ const REFERENCE_RESULTS: [&str; 18] = [
     "TRIMRANGE",
     "UNION",
     "XLOOKUP",
+    "_TRO_ALL",
+    "_TRO_LEADING",
+    "_TRO_TRAILING",
 ];
 
 /// The arguments one built-in function takes, as Excel checks them at entry.
@@ -129,7 +134,7 @@ impl Signature {
     clippy::wildcard_enum_match_arm,
     reason = "every other node is a reference, a name or a call whose result is not known"
 )]
-fn cannot_be_reference(ast: &Ast) -> bool {
+pub(super) fn cannot_be_reference(ast: &Ast) -> bool {
     match ast {
         Ast::Num(_)
         | Ast::Str(_)

@@ -16,6 +16,9 @@ pub(crate) enum Tok<'a> {
     LBrace,
     RBrace,
     Colon,
+    /// `:.`, `.:` or `.:.` between two ends of a range: the trim reference
+    /// operators. Spaces may stand around it, as around `:`, but not inside.
+    TrimColon(TrimEdges),
     Bang,
     Cmp(CmpOp),
     Error(FormulaError),
@@ -134,6 +137,10 @@ fn number_token(source: &str, index: &mut usize) -> Result<f64, String> {
     let start = *index;
     let mut saw_decimal = false;
     while let Some(&byte) = bytes.get(*index) {
+        if byte == b'.' && bytes.get(*index + 1) == Some(&b':') {
+            // `1.:3`: the dot starts the trim operator of a row range.
+            break;
+        }
         if byte == b'.' && !saw_decimal {
             saw_decimal = true;
         } else if !byte.is_ascii_digit() {
@@ -276,7 +283,20 @@ fn lex_token_after<'a>(
         comparison_token(bytes, index)
     } else if let Some(tok) = punctuation_token(byte) {
         *index += 1;
-        tok
+        if byte == b':' && bytes.get(*index) == Some(&b'.') {
+            *index += 1;
+            Tok::TrimColon(TrimEdges::Trailing)
+        } else {
+            tok
+        }
+    } else if byte == b'.' && bytes.get(*index + 1) == Some(&b':') {
+        let both = bytes.get(*index + 2) == Some(&b'.');
+        *index += if both { 3 } else { 2 };
+        Tok::TrimColon(if both {
+            TrimEdges::Both
+        } else {
+            TrimEdges::Leading
+        })
     } else if !byte.is_ascii() {
         // A non-ASCII byte at `index` starts a character, so there is one.
         let Some(ch) = source[*index..].chars().next() else {
@@ -316,6 +336,19 @@ fn ident_token<'a>(source: &'a str, index: &mut usize) -> Tok<'a> {
             break;
         }
         *index += ch.len_utf8();
+    }
+
+    // `A1.:B9`: a dot before `:` after a cell, column or row starts the trim
+    // operator; a name may end with a dot of its own.
+    if bytes.get(*index) == Some(&b':')
+        && *index > start + 1
+        && bytes.get(*index - 1) == Some(&b'.')
+        && source
+            .get(start..*index - 1)
+            .and_then(AreaEnd::of_name)
+            .is_some()
+    {
+        *index -= 1;
     }
 
     Tok::Ident(Cow::Borrowed(&source[start..*index]), false)
