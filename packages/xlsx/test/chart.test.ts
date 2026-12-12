@@ -11,6 +11,7 @@ import {
   toXlsxWorkbook,
   type WorkbookSnapshot,
 } from "@sheetwrite/core";
+import { isChartLiteral } from "@sheetwrite/core/codec";
 
 import { drawnLine, drawnMarker } from "../src/chart-format-xml.js";
 import { xlsxAddon } from "../src/index.js";
@@ -163,7 +164,9 @@ function as_written(snapshot: WorkbookSnapshot): WorkbookSnapshot {
 function portable(snapshot: WorkbookSnapshot, sheet_name: string): unknown {
   const names = new Map(snapshot.sheets.map((entry) => [entry.id, entry.name]));
   const reference = (target: ChartDefinition["series"][number]["values"] | undefined) =>
-    target && target !== "#REF!" ? { ...target, sheet: names.get(target.sheet) } : target;
+    target && target !== "#REF!" && !isChartLiteral(target)
+      ? { ...target, sheet: names.get(target.sheet) }
+      : target;
   return sheetNamed(snapshot, sheet_name).charts?.map((chart) => ({
     ...chart,
     id: undefined,
@@ -953,6 +956,36 @@ describe("native XLSX charts", () => {
     expect(imported.workbook.xlsxSource?.parts.map((part) => part.name)).toContain(
       "xl/charts/overflow.xml",
     );
+  });
+
+  it("reads and writes back series of literal points, as Excel saves an array constant", async () => {
+    const chart_part = "xl/charts/sheetwrite-chart1-1.xml";
+    // Excel's XML for Select Data › Series values ={-2,5} and labels ={"Speed","Power"}.
+    const literal = editParts(await toXlsxWorkbook(authored()), {
+      [chart_part]: (xml) =>
+        xml
+          .replace(
+            /<c:cat><c:strRef>.*?<\/c:strRef><\/c:cat>/,
+            '<c:cat><c:strLit><c:ptCount val="2"/><c:pt idx="0"><c:v>Speed</c:v></c:pt><c:pt idx="1"><c:v>Power</c:v></c:pt></c:strLit></c:cat>',
+          )
+          .replace(
+            /<c:val><c:numRef>.*?<\/c:numRef><\/c:val>/,
+            '<c:val><c:numLit><c:formatCode>General</c:formatCode><c:ptCount val="3"/><c:pt idx="0"><c:v>-2</c:v></c:pt><c:pt idx="2"><c:v>5</c:v></c:pt></c:numLit></c:val>',
+          ),
+    });
+
+    const imported = await fromXlsxWorkbook(withoutSidecar(literal));
+    const series = sheetAt(imported).charts?.[0]?.series[0];
+    expect(series?.values).toEqual([-2, null, 5]);
+    expect(series?.categories).toEqual(["Speed", "Power"]);
+
+    const exported = await toXlsxWorkbook(imported);
+    expect(packageProblems(exported)).toEqual([]);
+    const restored = await fromXlsxWorkbook(withoutSidecar(exported));
+    expect(sheetAt(restored).charts?.[0]?.series[0]).toEqual(series);
+    const written = partText(exported, chart_part);
+    expect(written).toContain("<c:cat><c:strLit>");
+    expect(written).toContain("<c:val><c:numLit>");
   });
 
   it("reads series ranges written with lower-case column letters", async () => {

@@ -74,7 +74,7 @@ test("clipboard edits go through React history; controlled filters survive a dat
   // The market filter narrows the view and the focused KPI swaps to its SUMIF row.
   await page
     .locator(".sw-demo-controlbar__controls .sw-demo-select", { hasText: "Market" })
-    .locator(".sw-demo-select__trigger")
+    .getByRole("combobox")
     .click();
   await page.getByRole("option", { name: "Tokyo" }).click();
   await expect_rows_visible(page, TOKYO_ROWS);
