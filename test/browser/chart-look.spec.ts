@@ -27,7 +27,7 @@ const DATA_ROW = 43;
 const LOOKS = [
   { width: 1_440, height: 900, theme: "light", chartWidth: 470 },
   { width: 1_440, height: 900, theme: "dark", chartWidth: 470 },
-  { width: 390, height: 844, theme: "light", chartWidth: 340 },
+  { width: 390, height: 844, theme: "light", chartWidth: 240 },
 ] as const;
 
 type Look = (typeof LOOKS)[number];
