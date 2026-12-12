@@ -31,8 +31,8 @@ page captures, roughly 30 minutes with 8 workers.
 | Phase | Script | What it captures |
 |---|---|---|
 | `pages` | `pages.mjs` | every built page, scrolled through so islands load, as a full-page JPEG up to 8,000 px |
-| `states` | `states.mjs` | the flows in `FLOWS`: Conditional Formatting, tables, charts, alignment, right-to-left, Split, zoom, KeyTips, the touch dialogs, pivots, slicers and timelines; a PNG of the window and a crop of the open dialog, menu or panel |
-| `checks` | `pages.mjs` with `SWEEP_CHECKS_ONLY=1` | the checks again on every page in Chromium, without captures |
+| `states` | `states.mjs` | the flows in `FLOWS`: Conditional Formatting, tables, charts, alignment, right-to-left, Split, zoom, KeyTips, the touch dialogs, pivots, slicers and timelines, and `lists`: every panel and dialog that holds a list, with more rows than it shows; a PNG of the window and a crop of the open dialog, menu or panel |
+| `checks` | `pages.mjs` with `SWEEP_CHECKS_ONLY=1` | the checks again on every page in Chromium, without captures, at the capture widths and at 320 px, the narrowest phone |
 
 A state flow stops at its first step that fails and records it; the shot of
 the failure is `<state>.failed-…png`. Add a flow by adding a function to
@@ -52,7 +52,22 @@ spills out of a control, contrast under 3:1 (`low-contrast`) or under 4.5:1 for
 small text, a large light surface in the dark theme, touch targets under
 44 px on a coarse pointer (a positioned `::before` counts as hit area; inline
 links and code are exempt), controls off the screen, covered by another
-element or overlapping one. Elements hidden by `[hidden]`, `inert`, a closed
+element or overlapping one. It also reports what a list or a control does
+when it runs out of room:
+
+- `shorter-than-content`: a row or control shorter than the text and
+  children it holds. A list that squeezes its rows instead of scrolling
+  shows here.
+- `rows-overlap`: two rows that follow each other in a list and overlap.
+- `label-wraps`: a button, tab, radio, switch or segment whose short label
+  breaks over two lines (a large ribbon button does by design).
+- `control-taller-than-label`: a one-line control over 72 px tall.
+- `scroller-cuts-control`: a sideways scroller whose first screen ends
+  inside a control, with no scroll button beside it (code blocks and tables
+  are exempt).
+- `text-at-edge`: text flush against the window's edge.
+
+Elements hidden by `[hidden]`, `inert`, a closed
 `<details>` or a clipping ancestor are skipped. Each record also lists the
 page's console errors, page errors and failed requests, and the theme the
 site applied.

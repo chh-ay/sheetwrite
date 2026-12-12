@@ -23,11 +23,18 @@ const MIN_CONTRAST = 3;
 /** Contrast below this fails WCAG AA for body text. */
 const BODY_CONTRAST = 4.5;
 
+/** The narrowest phone: the `checks` phase checks it, and no phase captures it. */
+export const NARROW_PHONE = "320";
 export const WIDTHS = {
+  [NARROW_PHONE]: { viewport: { width: 320, height: 693 }, hasTouch: true, isMobile: true },
   390: { viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true },
   768: { viewport: { width: 768, height: 1024 } },
   1440: { viewport: { width: 1440, height: 900 } },
 };
+/** The widths the `pages` and `states` phases capture. */
+export const CAPTURE_WIDTHS = Object.keys(WIDTHS).filter((width) => width !== NARROW_PHONE);
+/** Whether `width` is a phone's, with a touch screen's coarse pointer. */
+export const is_touch = (width) => WIDTHS[width].hasTouch === true;
 export const THEMES = ["light", "dark"];
 export const ENGINES = ["chromium", "webkit"];
 
@@ -214,6 +221,53 @@ function layout_checks({ touch, theme, scope, min_contrast, body_contrast, touch
     return parent_text.length > (element.textContent?.trim().length ?? 0) + 2;
   };
 
+  const ROWS =
+    "li, tr, [role=row], [role=option], [role=listitem], [role=menuitem], [role=treeitem], .sheetwrite-row, .sheetwrite-panel-check";
+  /**
+   * Controls whose label is one line by design. A card that is a button is
+   * not one, and a large ribbon button breaks its name over two lines, as
+   * Excel's does.
+   */
+  const ONE_LINE =
+    ":is(button, [role=tab], [role=radio], [role=switch], .sheetwrite-segment):not(.sheetwrite-ribbon-button)";
+  const MAX_LABEL_CHARS = 40;
+  /** Rounding and a font's overshoot move a box this far without a layout fault. */
+  const OVERFLOW_SLACK_PX = 1.5;
+  /** Nearer than this to an edge reads as touching it. */
+  const EDGE_GAP_PX = 2;
+  /** A line box narrower than this holds no ink. */
+  const INK_MIN_PX = 0.5;
+  /** A one-line control this tall holds far more room than its label needs. */
+  const TALL_CONTROL_PX = 72;
+
+  /** The shown text nodes under `element` that lay out in its flow, each with its line boxes. */
+  const flow_texts = (element) => {
+    const texts = [];
+    const walker = document.createTreeWalker(element, NodeFilter.SHOW_TEXT);
+    for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+      if (!node.textContent?.trim()) continue;
+      let out_of_flow = false;
+      for (let up = node.parentElement; up && up !== element; up = up.parentElement) {
+        const up_style = getComputedStyle(up);
+        if (
+          /absolute|fixed/.test(up_style.position) ||
+          up_style.visibility === "hidden" ||
+          up_style.display === "none" ||
+          /auto|scroll|hidden|clip/.test(up_style.overflowY)
+        ) {
+          out_of_flow = true;
+          break;
+        }
+      }
+      if (out_of_flow) continue;
+      const range = document.createRange();
+      range.selectNodeContents(node);
+      const lines = [...range.getClientRects()].filter((line) => line.width > INK_MIN_PX);
+      if (lines.length) texts.push(lines);
+    }
+    return texts;
+  };
+
   const elements = [...root.querySelectorAll("*")];
   const seen_controls = [];
   for (const element of elements) {
@@ -319,6 +373,130 @@ function layout_checks({ touch, theme, scope, min_contrast, body_contrast, touch
           check: "light-surface-in-dark",
           element: describe(element),
           detail: `${style.backgroundColor} ${Math.round(box.width)}x${Math.round(box.height)}`,
+        });
+    }
+
+    // A row or control is at least as tall as the text it holds: a list that
+    // runs out of room scrolls, and never squeezes its rows.
+    if (
+      element.matches(`${ROWS}, ${CONTROLS}`) &&
+      !is_field &&
+      !/auto|scroll/.test(style.overflowY) &&
+      style.display !== "inline" &&
+      style.display !== "contents"
+    ) {
+      const texts = flow_texts(element);
+      // Its text's lines and the boxes of its children in the flow.
+      const content = texts.flat();
+      if (!/hidden|clip/.test(style.overflowY))
+        for (const child of element.children) {
+          const child_style = getComputedStyle(child);
+          if (/absolute|fixed/.test(child_style.position) || child_style.display === "contents")
+            continue;
+          const child_box = child.getBoundingClientRect();
+          if (is_shown(child, child_box)) content.push(child_box);
+        }
+      if (content.length) {
+        const top = Math.min(...content.map((part) => part.top));
+        const bottom = Math.max(...content.map((part) => part.bottom));
+        if (top < box.top - OVERFLOW_SLACK_PX || bottom > box.bottom + OVERFLOW_SLACK_PX)
+          findings.push({
+            check: "shorter-than-content",
+            element: describe(element),
+            detail: `${box.height.toFixed(1)} tall, content ${(bottom - top).toFixed(1)}`,
+          });
+      }
+      if (
+        element.matches(ONE_LINE) &&
+        (element.textContent?.trim().length ?? 0) <= MAX_LABEL_CHARS
+      ) {
+        const wrapped = texts.some(
+          (text) => new Set(text.map((line) => Math.round(line.top))).size > 1,
+        );
+        if (wrapped)
+          findings.push({
+            check: "label-wraps",
+            element: describe(element),
+            detail: `${Math.round(box.width)}x${Math.round(box.height)}`,
+          });
+        else if (texts.length === 1 && box.height > TALL_CONTROL_PX)
+          findings.push({
+            check: "control-taller-than-label",
+            element: describe(element),
+            detail: `${Math.round(box.width)}x${Math.round(box.height)}`,
+          });
+      }
+    }
+
+    // Rows that follow each other in a list do not overlap.
+    const next = element.nextElementSibling;
+    if (next && element.matches(ROWS) && next.matches(ROWS)) {
+      const next_box = next.getBoundingClientRect();
+      const across = Math.min(box.right, next_box.right) - Math.max(box.left, next_box.left);
+      const down = Math.min(box.bottom, next_box.bottom) - Math.max(box.top, next_box.top);
+      if (is_shown(next, next_box) && across > EDGE_GAP_PX && down > OVERFLOW_SLACK_PX)
+        findings.push({
+          check: "rows-overlap",
+          element: `${describe(element)} / ${describe(next)}`,
+          detail: `${down.toFixed(1)} of ${box.height.toFixed(1)}`,
+        });
+    }
+
+    // A sideways scroller's first screen does not end inside a control, which
+    // would show a sliver of it with no sign that more follows.
+    if (
+      /auto|scroll/.test(style.overflowX) &&
+      element.scrollWidth > element.clientWidth + 1 &&
+      element.scrollLeft === 0 &&
+      element !== html &&
+      element !== document.body &&
+      // A code block or a wide table scrolls as a whole, and a reader expects it to.
+      !element.matches("pre, code") &&
+      element.querySelector("table") === null &&
+      // Buttons that scroll the strip say that more follows.
+      !element.parentElement?.querySelector("[class*=scroll]:is(button, [role=button])")
+    ) {
+      const edge = box.left + element.clientLeft + element.clientWidth;
+      for (const control of element.querySelectorAll(CONTROLS)) {
+        const control_box = control.getBoundingClientRect();
+        if (
+          control_box.height <= 1 ||
+          control_box.left > edge - EDGE_GAP_PX ||
+          control_box.right < edge + EDGE_GAP_PX
+        )
+          continue;
+        findings.push({
+          check: "scroller-cuts-control",
+          element: describe(control),
+          detail: `${Math.round(edge - control_box.left)} of ${Math.round(control_box.width)} shown in ${describe(element)}`,
+        });
+        break;
+      }
+    }
+
+    // Text is not flush against the window's edge.
+    if (text && !scope && style.display !== "inline") {
+      const inked = [...element.childNodes]
+        .filter((node) => node.nodeType === Node.TEXT_NODE && node.textContent?.trim())
+        .flatMap((node) => {
+          const range = document.createRange();
+          range.selectNodeContents(node);
+          return [...range.getClientRects()].filter((line) => line.width > INK_MIN_PX);
+        });
+      if (
+        inked.some(
+          (line) =>
+            line.bottom > 0 &&
+            line.top < innerHeight &&
+            ((line.left < EDGE_GAP_PX && line.right > 0) ||
+              (line.right > innerWidth - EDGE_GAP_PX && line.left < innerWidth)),
+        ) &&
+        !lineage.in_scroller
+      )
+        findings.push({
+          check: "text-at-edge",
+          element: describe(element),
+          detail: `${Math.round(box.left)}..${Math.round(box.right)} of ${innerWidth}`,
         });
     }
 
