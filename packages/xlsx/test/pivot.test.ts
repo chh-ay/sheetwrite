@@ -489,6 +489,29 @@ describe("XLSX pivot tables", () => {
     },
   );
 
+  it("names a kept PivotTable as lost when an edit makes the export drop it, so the save asks first", async () => {
+    const snapshot = await fromXlsxWorkbook(
+      await edited_sample(ROW_FIELD, ROW_FIELD_SHOWING_ALL, [TABLE_ONE]),
+    );
+    const owner = sheetNamed(snapshot, "Tabelle2");
+    const store = SheetwriteStore.fromSnapshot(snapshot);
+    const edit = store.applyTransaction({
+      patches: [
+        {
+          op: "set",
+          addr: { sheet: owner.id, row: 0, col: 0 },
+          value: { kind: "literal", value: 1 },
+        },
+      ],
+    });
+    expect(edit.status).toBe("applied");
+    const { warnings, onWarning: on_warning } = collectWarnings();
+    await toXlsxWorkbook(store, { onWarning: on_warning });
+    const lost = warnings.filter((warning) => warning.lost !== undefined);
+    expect(lost.map((warning) => warning.part)).toEqual([TABLE_ONE]);
+    store.dispose();
+  });
+
   it("keeps a saved pivot and its source blocker, and prefers output another application rendered", async () => {
     const pivot = pivot_on({
       id: "blocked",
