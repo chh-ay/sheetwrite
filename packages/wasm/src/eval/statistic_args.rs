@@ -472,13 +472,7 @@ impl Reader<'_> {
             {
                 let matrix = result?;
                 matrix.validate_copies(2)?;
-                for value in &matrix.values {
-                    if let Value::Error(error) = value {
-                        return Err(*error);
-                    }
-                    self.values.count_cells(1)?;
-                    self.values.push_value(value, true);
-                }
+                self.push_matrix_values(&matrix.values)?;
                 return Ok(matrix.values.first().map_or(Value::Blank, Clone::clone));
             }
         }
@@ -494,6 +488,34 @@ impl Reader<'_> {
         Ok(value)
     }
 
+    /// Pushes the `values` of an array argument; the first error stops.
+    fn push_matrix_values(&mut self, values: &[Value]) -> Result<(), FormulaError> {
+        for value in values {
+            if let Value::Error(error) = value {
+                return Err(*error);
+            }
+            self.values.count_cells(1)?;
+            self.values.push_value(value, true);
+        }
+        Ok(())
+    }
+
+    /// The range argument `area` at position `index`: the ordered argument
+    /// keeps its order, any other reads as a range.
+    fn range_arg(
+        &mut self,
+        index: usize,
+        area: CellRange,
+        pass: &mut EvalPass<'_>,
+        depth: usize,
+    ) -> Result<Value, FormulaError> {
+        if self.ordered_arg == Some(index) {
+            self.ordered_range(area, pass, depth)
+        } else {
+            self.range(area, pass, depth)
+        }
+    }
+
     /// Reads every argument in order, as the function accumulator does.
     fn read(
         mut self,
@@ -505,11 +527,7 @@ impl Reader<'_> {
             self.values.start_arg();
             let first =
                 if let Some(area) = argument_range(argument, self.store.name_scope(self.sheet)) {
-                    if self.ordered_arg == Some(index) {
-                        self.ordered_range(area, pass, depth + 1)?
-                    } else {
-                        self.range(area, pass, depth + 1)?
-                    }
+                    self.range_arg(index, area, pass, depth + 1)?
                 } else if has_areas(argument, self.store.name_scope(self.sheet)) {
                     self.areas(argument, pass, depth + 1)?
                 } else {
@@ -583,9 +601,7 @@ impl CellStore {
         let mut moment_error = None;
         let read = left.literal_pairs(&right, |left_cell, right_cell| {
             if let (Some(x_value), Some(y_value), None) = (left_cell, right_cell, moment_error) {
-                if let Err(error) = moments.push(x_value, y_value) {
-                    moment_error = Some(error);
-                }
+                moment_error = moments.push(x_value, y_value).err();
             }
         })?;
         Some(read.and_then(|()| moment_error.map_or_else(|| moments.finish(kind), Err)))
