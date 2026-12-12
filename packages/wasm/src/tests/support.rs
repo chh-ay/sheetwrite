@@ -87,7 +87,11 @@ pub(crate) fn write_cells(store: &mut CellStore, sheet: usize, data: &[&[&str]])
                 store.set_formula(sheet, row, column, input, 0);
             } else if let Some(text) = input.strip_prefix('\'') {
                 store.set_string(sheet, row, column, text, 0);
-            } else if let Some(number) = input.parse::<f64>().ok().filter(|n| n.is_finite()) {
+            } else if let Some(number) = input
+                .parse::<f64>()
+                .ok()
+                .filter(|parsed| parsed.is_finite())
+            {
                 store.set_number(sheet, row, column, number, 0);
             } else if !input.is_empty() {
                 store.set_string(sheet, row, column, input, 0);

@@ -102,7 +102,9 @@ export function ShowcasePage(props: ShowcasePageProps) {
  * element has the fragment as its id, so opening a tab by its address neither
  * scrolls the page nor moves the focus.
  * A stage inside a hidden panel has no box, so its island (hydrate
- * `visible`, islands/client.tsx) loads only when its tab opens.
+ * `visible`, islands/client.tsx) loads only when its tab opens. The tab the
+ * page opens on preloads its islands' code (`data-island-code`, written by
+ * islands/page-scripts.ts for hydrate `open`) as a page preloads its own.
  */
 const TABS_SCRIPT = `(() => {
   const list = document.currentScript.previousElementSibling.querySelector("[role=tablist]");
@@ -122,6 +124,17 @@ const TABS_SCRIPT = `(() => {
   };
   addEventListener("hashchange", sync);
   sync();
+  const opened = tabs.find((tab) => tab.getAttribute("aria-selected") === "true");
+  const panel = document.getElementById(opened.getAttribute("aria-controls"));
+  for (const island of panel.querySelectorAll("[data-island-hydrate=open][data-island-code]")) {
+    for (const file of island.dataset.islandCode.split(" ")) {
+      if (document.head.querySelector(\`link[rel=modulepreload][href="\${file}"]\`)) continue;
+      const link = document.createElement("link");
+      link.rel = "modulepreload";
+      link.href = file;
+      document.head.append(link);
+    }
+  }
   list.addEventListener("keydown", (event) => {
     const from = tabs.indexOf(document.activeElement);
     const to = { ArrowRight: from + 1, ArrowLeft: from - 1, Home: 0, End: tabs.length - 1 }[event.key];

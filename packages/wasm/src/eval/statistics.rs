@@ -522,17 +522,17 @@ pub(super) struct PairedMoments {
 }
 
 impl PairedMoments {
-    /// Adds the pair `x`, `y`; `#NUM!` once a moment stops being finite.
-    pub(super) fn push(&mut self, x: f64, y: f64) -> Result<(), FormulaError> {
+    /// Adds the pair `x_value`, `y_value`; `#NUM!` once a moment stops being finite.
+    pub(super) fn push(&mut self, x_value: f64, y_value: f64) -> Result<(), FormulaError> {
         self.count += 1;
         let divisor = self.count as f64;
-        let delta_x = x - self.mean_x;
-        let delta_y = y - self.mean_y;
+        let delta_x = x_value - self.mean_x;
+        let delta_y = y_value - self.mean_y;
         self.mean_x += delta_x / divisor;
         self.mean_y += delta_y / divisor;
-        self.m2_x += delta_x * (x - self.mean_x);
-        self.m2_y += delta_y * (y - self.mean_y);
-        self.co_moment += delta_x * (y - self.mean_y);
+        self.m2_x += delta_x * (x_value - self.mean_x);
+        self.m2_y += delta_y * (y_value - self.mean_y);
+        self.co_moment += delta_x * (y_value - self.mean_y);
         if self.mean_x.is_finite()
             && self.mean_y.is_finite()
             && self.m2_x.is_finite()
@@ -590,8 +590,10 @@ pub(super) fn paired_statistic(
     for pair in pairs {
         match pair {
             (PairedCell::Error(error), _) | (_, PairedCell::Error(error)) => return Err(error),
-            (PairedCell::Number(x), PairedCell::Number(y)) if x.is_finite() && y.is_finite() => {
-                moments.push(x, y)?;
+            (PairedCell::Number(x_value), PairedCell::Number(y_value))
+                if x_value.is_finite() && y_value.is_finite() =>
+            {
+                moments.push(x_value, y_value)?;
             }
             (PairedCell::Number(_), PairedCell::Number(_)) => return Err(FormulaError::Num),
             _ => {}

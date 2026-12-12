@@ -87,7 +87,9 @@ export interface XlsxWorkbookWarning {
   /**
    * What was lost or changed, such as `rich-text` when formatted runs became
    * plain text, or `formula-loss` when a formula Excel refuses was dropped and
-   * its cell kept its value.
+   * its cell kept its value. `model-loss` names a table of Excel's data model
+   * that the file held but the export does not write: after an edit, the
+   * export writes Sheetwrite's data model, which cannot hold it.
    */
   code:
     | "boolean-literal"
@@ -101,7 +103,8 @@ export interface XlsxWorkbookWarning {
     | "formula-loss"
     | "validation-loss"
     | "invalid-metadata"
-    | "query-loss";
+    | "query-loss"
+    | "model-loss";
   /** One English sentence for logs; match on `code`, not on this text. */
   message: string;
   /** Name of the worksheet the warning is about, when it is about one. */
@@ -110,6 +113,13 @@ export interface XlsxWorkbookWarning {
   cell?: string;
   /** The defined name the warning is about, when it is about one. */
   name?: string;
+  /**
+   * What the export drops that the opened file held, in words a user reads,
+   * such as `Data Model table from Excel: Query`, when the warning loses
+   * data. Pass the warnings to `Grid.confirmXlsxExport` before writing the
+   * file, so the user can choose not to save.
+   */
+  lost?: string;
   /** Path of the package part inside the `.xlsx` file, such as `xl/comments1.xml`. */
   part?: string;
 }

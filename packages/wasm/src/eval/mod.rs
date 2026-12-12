@@ -720,22 +720,22 @@ impl CellStore {
             return Value::Error(FormulaError::Num);
         }
 
-        let Some(s) = self.sheets.get(sheet) else {
+        let Some(data) = self.sheets.get(sheet) else {
             return Value::Error(FormulaError::Ref);
         };
-        if !s.cells.contains_cell(row, column) {
+        if !data.cells.contains_cell(row, column) {
             return Value::Error(FormulaError::Ref);
         }
 
-        let Some((source_kind, source_payload)) = s.cells.loaded_source_at(row, column) else {
+        let Some((source_kind, source_payload)) = data.cells.loaded_source_at(row, column) else {
             return Value::Error(FormulaError::Loading);
         };
 
-        let i = s.cells.index(row, column);
+        let i = data.cells.index(row, column);
         // Literal sources cannot be shadowed by calculated output. Decode their
         // payload directly instead of resolving the overlay a second time.
         let (kind, payload) = if source_kind == KIND_EMPTY {
-            s.cells.calculated_cell_at(i).unwrap_or((KIND_EMPTY, 0))
+            data.cells.calculated_cell_at(i).unwrap_or((KIND_EMPTY, 0))
         } else {
             (source_kind, source_payload)
         };
@@ -743,14 +743,14 @@ impl CellStore {
         // A literal value needs no formula or calculated-error lookup.
         if kind != KIND_FORMULA {
             debug_assert!(
-                cell_key(row, column).is_none_or(|key| { !s.formulas.contains(key) }),
+                cell_key(row, column).is_none_or(|key| { !data.formulas.contains(key) }),
                 "a cell stored as a literal has no formula"
             );
             return literal_cell_value(&self.strings, kind, payload);
         }
 
         if let Some(key) = cell_key(row, column) {
-            if let Some(id) = s.formulas.id(key) {
+            if let Some(id) = data.formulas.id(key) {
                 // A formula this pass settled has its result in its cell
                 // already; iteration still records the read.
                 if pass.affected.contains(id) {
@@ -770,26 +770,26 @@ impl CellStore {
                     }
                     // This pass wrote the whole result, errors included, to
                     // the calculated slot, so no source-error lookup is needed.
-                    return match s.cells.calculated_cell_at(i) {
+                    return match data.cells.calculated_cell_at(i) {
                         Some((kind, payload)) => literal_cell_value(&self.strings, kind, payload),
-                        None => Value::number(s.cells.num_at(i)),
+                        None => Value::number(data.cells.num_at(i)),
                     };
                 }
 
                 return cached_formula_value(
-                    s,
+                    data,
                     &self.strings,
                     i,
-                    formula_error_with_entry(s, key, self.formula_slots.get(id)),
+                    formula_error_with_entry(data, key, self.formula_slots.get(id)),
                 );
             }
-            if let Some(error) = s.cells.calculated_error_at(i) {
+            if let Some(error) = data.cells.calculated_error_at(i) {
                 return Value::Error(error);
             }
         }
 
         // A `KIND_FORMULA` cell without a formula entry keeps its last number.
-        Value::number(s.cells.num_at(i))
+        Value::number(data.cells.num_at(i))
     }
 
     /// [`Self::eval_formula_id`] under no reference shift. Cold and out of
@@ -932,7 +932,7 @@ impl CellStore {
             Ast::Parameter { .. } | Ast::RegexPattern(_) | Ast::Lambda(_) => {
                 self.eval_analysis_node_family(ast, pass)
             }
-            Ast::Num(n) => Value::number(*n),
+            Ast::Num(number) => Value::number(*number),
             Ast::Str(text) => Value::Text(std::rc::Rc::clone(text)),
             Ast::Bool(value) => Value::Bool(*value),
             Ast::Error(error) => Value::Error(*error),
@@ -1332,8 +1332,8 @@ impl CellStore {
             | Func::IsErr
             | Func::IsNa
             | Func::Type
-            | Func::N
-            | Func::T
+            | Func::ToNumber
+            | Func::ToText
             | Func::FormulaText
             | Func::IsFormula
             | Func::Hyperlink
@@ -1721,21 +1721,21 @@ impl CellStore {
         }
 
         let sheet = range.sheet as usize;
-        let Some(s) = self.sheets.get(sheet) else {
+        let Some(data) = self.sheets.get(sheet) else {
             return Err(FormulaError::Ref);
         };
-        if s.cells.row_count() == 0
-            || s.cells.n_cols() == 0
-            || range.row_start as usize >= s.cells.row_count()
-            || range.col_start as usize >= s.cells.n_cols()
+        if data.cells.row_count() == 0
+            || data.cells.n_cols() == 0
+            || range.row_start as usize >= data.cells.row_count()
+            || range.col_start as usize >= data.cells.n_cols()
         {
             return Err(FormulaError::Ref);
         }
 
         let row_start = range.row_start as usize;
         let col_start = range.col_start as usize;
-        let row_end = (range.row_end as usize).min(s.cells.row_count() - 1);
-        let col_end = (range.col_end as usize).min(s.cells.n_cols() - 1);
+        let row_end = (range.row_end as usize).min(data.cells.row_count() - 1);
+        let col_end = (range.col_end as usize).min(data.cells.n_cols() - 1);
 
         let row_len = row_end - row_start + 1;
         let col_len = col_end - col_start + 1;
@@ -1744,27 +1744,27 @@ impl CellStore {
             return Err(FormulaError::Num);
         }
         preview_limits::range(
-            s,
+            data,
             (row_start, col_start),
             (row_len, col_len),
             preview_limits::RangeRead::Cells,
         )?;
 
         values.reserve(total as usize)?;
-        let literals = LiteralSources::new(s, depth);
+        let literals = LiteralSources::new(data, depth);
 
         for row in row_start..=row_end {
             for column in col_start..=col_end {
-                if !s.cells.is_loaded(row, column) {
+                if !data.cells.is_loaded(row, column) {
                     return Err(FormulaError::Loading);
                 }
 
-                let i = s.cells.index(row, column);
+                let i = data.cells.index(row, column);
                 let value = if let Some(value) =
                     literals.and_then(|sources| sources.value_at(&self.strings, i))
                 {
                     value
-                } else if s.cells.kind_at(i) == KIND_EMPTY {
+                } else if data.cells.kind_at(i) == KIND_EMPTY {
                     Value::Blank
                 } else {
                     self.eval_at(EvalAt::new(sheet, depth + 1), row, column, pass)

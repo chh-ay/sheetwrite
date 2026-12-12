@@ -355,6 +355,8 @@ button.sheetwrite-panel-card {
   color: inherit;
   font: inherit;
   font-size: var(--sheetwrite-text-label);
+  /* Long type names, such as Custom Combination, break between syllables. */
+  hyphens: auto;
   cursor: pointer;
 }
 

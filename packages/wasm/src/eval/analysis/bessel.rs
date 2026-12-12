@@ -245,7 +245,7 @@ pub(crate) fn evaluate(function: Function, values: &FuncAccumulator) -> EvalResu
 fn calculate(function: Function, values: &FuncAccumulator) -> Result<f64, FormulaError> {
     require_arity(values, 2, 2)?;
 
-    let x = number_arg(values, 0, None)?;
+    let argument = number_arg(values, 0, None)?;
     let requested_order = number_arg(values, 1, None)?.trunc();
 
     if requested_order < 0.0 || requested_order > f64::from(u16::MAX) {
@@ -255,17 +255,21 @@ fn calculate(function: Function, values: &FuncAccumulator) -> Result<f64, Formul
     let order = requested_order as u32;
 
     match function {
-        Function::BESSELJ => Ok(odd_order_sign(order, x) * first_kind(order, x.abs())),
-        Function::BESSELI => Ok(odd_order_sign(order, x) * modified_first_kind(order, x.abs())),
-        Function::BESSELY if x > 0.0 => Ok(second_kind(order, x)),
-        Function::BESSELK if x > 0.0 => Ok(modified_second_kind(order, x)),
+        Function::BESSELJ => {
+            Ok(odd_order_sign(order, argument) * first_kind(order, argument.abs()))
+        }
+        Function::BESSELI => {
+            Ok(odd_order_sign(order, argument) * modified_first_kind(order, argument.abs()))
+        }
+        Function::BESSELY if argument > 0.0 => Ok(second_kind(order, argument)),
+        Function::BESSELK if argument > 0.0 => Ok(modified_second_kind(order, argument)),
         Function::BESSELY | Function::BESSELK => Err(FormulaError::Num),
     }
 }
 
 /// J and I of odd order are odd functions of x; of even order, even.
-fn odd_order_sign(order: u32, x: f64) -> f64 {
-    if x < 0.0 && order % 2 == 1 {
+fn odd_order_sign(order: u32, argument: f64) -> f64 {
+    if argument < 0.0 && order % 2 == 1 {
         -1.0
     } else {
         1.0
@@ -273,170 +277,177 @@ fn odd_order_sign(order: u32, x: f64) -> f64 {
 }
 
 /// Evaluates a polynomial with coefficients from the lowest power.
-fn polynomial(coefficients: &[f64], y: f64) -> f64 {
+fn polynomial(coefficients: &[f64], variable: f64) -> f64 {
     coefficients
         .iter()
         .rev()
-        .fold(0.0, |total, coefficient| total * y + coefficient)
+        .fold(0.0, |total, coefficient| total * variable + coefficient)
 }
 
-fn rational(numerator: &[f64], denominator: &[f64], y: f64) -> f64 {
-    polynomial(numerator, y) / polynomial(denominator, y)
+fn rational(numerator: &[f64], denominator: &[f64], variable: f64) -> f64 {
+    polynomial(numerator, variable) / polynomial(denominator, variable)
 }
 
 /// The asymptotic form of J or Y of order 0 or 1 for x >= 8:
 /// sqrt(2/(pi x)) (P cos(phase) - (8/x) Q sin(phase)) for J, and
 /// sqrt(2/(pi x)) (P sin(phase) + (8/x) Q cos(phase)) for Y.
-fn asymptotic(order: u32, x: f64, is_y: bool) -> f64 {
-    let (p, q, offset) = if order == 0 {
+fn asymptotic(order: u32, argument: f64, is_y: bool) -> f64 {
+    let (amplitude_terms, correction_terms, offset) = if order == 0 {
         (&P0, &Q0, PI_OVER_FOUR)
     } else {
         (&P1, &Q1, THREE_PI_OVER_FOUR)
     };
-    let ratio = ASYMPTOTIC_START / x;
+    let ratio = ASYMPTOTIC_START / argument;
     let square = ratio * ratio;
-    let amplitude = polynomial(p, square);
-    let correction = ratio * polynomial(q, square);
-    let (sine, cosine) = (x - offset).sin_cos();
+    let amplitude = polynomial(amplitude_terms, square);
+    let correction = ratio * polynomial(correction_terms, square);
+    let (sine, cosine) = (argument - offset).sin_cos();
     let wave = if is_y {
         amplitude * sine + correction * cosine
     } else {
         amplitude * cosine - correction * sine
     };
 
-    (TWO_OVER_PI / x).sqrt() * wave
+    (TWO_OVER_PI / argument).sqrt() * wave
 }
 
 /// J0 or J1 for x >= 0.
-fn first_kind_base(order: u32, x: f64) -> f64 {
-    if x >= ASYMPTOTIC_START {
-        return asymptotic(order, x, false);
+fn first_kind_base(order: u32, argument: f64) -> f64 {
+    if argument >= ASYMPTOTIC_START {
+        return asymptotic(order, argument, false);
     }
 
-    let square = x * x;
+    let square = argument * argument;
 
     if order == 0 {
         rational(&J0_NUMERATOR, &J0_DENOMINATOR, square)
     } else {
-        x * rational(&J1_NUMERATOR, &J1_DENOMINATOR, square)
+        argument * rational(&J1_NUMERATOR, &J1_DENOMINATOR, square)
     }
 }
 
 /// `J_n(x)` for x >= 0. The upward recurrence is stable while x is above the
 /// order; below it, the downward recurrence runs from a high order and is
 /// normalized by J0 + 2 (J2 + J4 + ...) = 1.
-fn first_kind(order: u32, x: f64) -> f64 {
+fn first_kind(order: u32, argument: f64) -> f64 {
     if order <= 1 {
-        return first_kind_base(order, x);
+        return first_kind_base(order, argument);
     }
 
-    if x == 0.0 {
+    if argument == 0.0 {
         return 0.0;
     }
 
-    if x > f64::from(order) {
-        return upward(order, x, first_kind_base(0, x), first_kind_base(1, x), -1.0);
+    if argument > f64::from(order) {
+        return upward(
+            order,
+            argument,
+            first_kind_base(0, argument),
+            first_kind_base(1, argument),
+            -1.0,
+        );
     }
 
     let start = 2 * (order + (J_START_FACTOR * f64::from(order)).sqrt() as u32).div_euclid(2);
-    let (value, at_zero, even_sum) = downward(order, x, start, -1.0);
+    let (value, at_zero, even_sum) = downward(order, argument, start, -1.0);
 
     value / (at_zero + 2.0 * even_sum)
 }
 
 /// Y0 or Y1 for x > 0: a rational function plus the logarithmic term of
 /// J, or the asymptotic form.
-fn second_kind_base(order: u32, x: f64) -> f64 {
-    if x >= ASYMPTOTIC_START {
-        return asymptotic(order, x, true);
+fn second_kind_base(order: u32, argument: f64) -> f64 {
+    if argument >= ASYMPTOTIC_START {
+        return asymptotic(order, argument, true);
     }
 
-    let square = x * x;
+    let square = argument * argument;
 
     if order == 0 {
         rational(&Y0_NUMERATOR, &Y0_DENOMINATOR, square)
-            + TWO_OVER_PI * first_kind_base(0, x) * x.ln()
+            + TWO_OVER_PI * first_kind_base(0, argument) * argument.ln()
     } else {
-        x * rational(&Y1_NUMERATOR, &Y1_DENOMINATOR, square)
-            + TWO_OVER_PI * (first_kind_base(1, x) * x.ln() - 1.0 / x)
+        argument * rational(&Y1_NUMERATOR, &Y1_DENOMINATOR, square)
+            + TWO_OVER_PI * (first_kind_base(1, argument) * argument.ln() - 1.0 / argument)
     }
 }
 
-fn second_kind(order: u32, x: f64) -> f64 {
+fn second_kind(order: u32, argument: f64) -> f64 {
     upward(
         order,
-        x,
-        second_kind_base(0, x),
-        second_kind_base(1, x),
+        argument,
+        second_kind_base(0, argument),
+        second_kind_base(1, argument),
         -1.0,
     )
 }
 
 /// I0 or I1 for x >= 0.
-fn modified_first_kind_base(order: u32, x: f64) -> f64 {
-    if x < I_SCALE {
-        let square = (x / I_SCALE).powi(2);
+fn modified_first_kind_base(order: u32, argument: f64) -> f64 {
+    if argument < I_SCALE {
+        let square = (argument / I_SCALE).powi(2);
 
         return if order == 0 {
             polynomial(&I0_SMALL, square)
         } else {
-            x * polynomial(&I1_SMALL, square)
+            argument * polynomial(&I1_SMALL, square)
         };
     }
 
     let coefficients = if order == 0 { &I0_LARGE } else { &I1_LARGE };
 
-    polynomial(coefficients, I_SCALE / x) * x.exp() / x.sqrt()
+    polynomial(coefficients, I_SCALE / argument) * argument.exp() / argument.sqrt()
 }
 
 /// `I_n(x)` for x >= 0: the downward recurrence, scaled so that its order 0
 /// value is I0.
-fn modified_first_kind(order: u32, x: f64) -> f64 {
+fn modified_first_kind(order: u32, argument: f64) -> f64 {
     if order <= 1 {
-        return modified_first_kind_base(order, x);
+        return modified_first_kind_base(order, argument);
     }
 
-    if x == 0.0 {
+    if argument == 0.0 {
         return 0.0;
     }
 
     let start = 2 * (order + (I_START_FACTOR * f64::from(order)).sqrt() as u32);
-    let (value, at_zero, _) = downward(order, x, start, 1.0);
+    let (value, at_zero, _) = downward(order, argument, start, 1.0);
 
-    value * modified_first_kind_base(0, x) / at_zero
+    value * modified_first_kind_base(0, argument) / at_zero
 }
 
 /// K0 or K1 for x > 0.
-fn modified_second_kind_base(order: u32, x: f64) -> f64 {
-    if x <= K_SCALE {
-        let square = x * x / 4.0;
-        let log_half = (x / 2.0).ln();
+fn modified_second_kind_base(order: u32, argument: f64) -> f64 {
+    if argument <= K_SCALE {
+        let square = argument * argument / 4.0;
+        let log_half = (argument / 2.0).ln();
 
         return if order == 0 {
-            polynomial(&K0_SMALL, square) - log_half * modified_first_kind_base(0, x)
+            polynomial(&K0_SMALL, square) - log_half * modified_first_kind_base(0, argument)
         } else {
-            polynomial(&K1_SMALL, square) / x + log_half * modified_first_kind_base(1, x)
+            polynomial(&K1_SMALL, square) / argument
+                + log_half * modified_first_kind_base(1, argument)
         };
     }
 
     let coefficients = if order == 0 { &K0_LARGE } else { &K1_LARGE };
 
-    polynomial(coefficients, K_SCALE / x) * (-x).exp() / x.sqrt()
+    polynomial(coefficients, K_SCALE / argument) * (-argument).exp() / argument.sqrt()
 }
 
-fn modified_second_kind(order: u32, x: f64) -> f64 {
+fn modified_second_kind(order: u32, argument: f64) -> f64 {
     upward(
         order,
-        x,
-        modified_second_kind_base(0, x),
-        modified_second_kind_base(1, x),
+        argument,
+        modified_second_kind_base(0, argument),
+        modified_second_kind_base(1, argument),
         1.0,
     )
 }
 
 /// f(n+1) = 2n/x f(n) + sign f(n-1) from f(0) and f(1): Y with `sign` -1,
 /// K with 1, and J with -1 when x is above the order.
-fn upward(order: u32, x: f64, zero: f64, one: f64, sign: f64) -> f64 {
+fn upward(order: u32, argument: f64, zero: f64, one: f64, sign: f64) -> f64 {
     if order == 0 {
         return zero;
     }
@@ -445,7 +456,7 @@ fn upward(order: u32, x: f64, zero: f64, one: f64, sign: f64) -> f64 {
     let mut value = one;
 
     for index in 1..order {
-        let higher = 2.0 * f64::from(index) / x * value + sign * lower;
+        let higher = 2.0 * f64::from(index) / argument * value + sign * lower;
 
         lower = value;
         value = higher;
@@ -458,14 +469,14 @@ fn upward(order: u32, x: f64, zero: f64, one: f64, sign: f64) -> f64 {
 /// f(start) = 1 down to order 0. Returns the unnormalized values at
 /// `order` and at 0, and the sum of the values at even orders from 2 up.
 /// Values that pass the bound are scaled down together.
-fn downward(order: u32, x: f64, start: u32, sign: f64) -> (f64, f64, f64) {
+fn downward(order: u32, argument: f64, start: u32, sign: f64) -> (f64, f64, f64) {
     let mut higher = 0.0;
     let mut value = 1.0;
     let mut at_order = 0.0;
     let mut even_sum = 0.0;
 
     for index in (1..=start).rev() {
-        let lower = 2.0 * f64::from(index) / x * value + sign * higher;
+        let lower = 2.0 * f64::from(index) / argument * value + sign * higher;
 
         higher = value;
         value = lower;

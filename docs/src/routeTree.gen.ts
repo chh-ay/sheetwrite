@@ -20,10 +20,7 @@ import { Route as DocsSplatRouteImport } from './routes/docs.$'
 import { Route as ShowcasesIndexRouteImport } from './routes/showcases.index'
 import { Route as ShowcasesAnalysisRouteImport } from './routes/showcases.analysis'
 import { Route as ShowcasesCollaborationRouteImport } from './routes/showcases.collaboration'
-import { Route as ShowcasesDashboardsRouteImport } from './routes/showcases.dashboards'
-import { Route as ShowcasesDataModelRouteImport } from './routes/showcases.data-model'
 import { Route as ShowcasesDataToolsRouteImport } from './routes/showcases.data-tools'
-import { Route as ShowcasesDatabaseRouteImport } from './routes/showcases.database'
 import { Route as ShowcasesFormattingRouteImport } from './routes/showcases.formatting'
 import { Route as ShowcasesFormulaAssistRouteImport } from './routes/showcases.formula-assist'
 import { Route as ShowcasesFormulasRouteImport } from './routes/showcases.formulas'
@@ -46,6 +43,7 @@ import { Route as TestModelAxisRouteImport } from './routes/test.model-axis'
 import { Route as TestPrefetchRouteImport } from './routes/test.prefetch'
 import { Route as TestTimeIntelligenceRouteImport } from './routes/test.time-intelligence'
 import { Route as TestXlsxRouteImport } from './routes/test.xlsx'
+import { Route as TestXlsxLossRouteImport } from './routes/test.xlsx-loss'
 import { Route as TestFrameworkLifecycleFrameworkRouteImport } from './routes/test.framework-lifecycle.$framework'
 
 const IndexRoute = IndexRouteImport.update({
@@ -103,24 +101,9 @@ const ShowcasesCollaborationRoute = ShowcasesCollaborationRouteImport.update({
   path: '/showcases/collaboration',
   getParentRoute: () => rootRouteImport,
 } as any)
-const ShowcasesDashboardsRoute = ShowcasesDashboardsRouteImport.update({
-  id: '/showcases/dashboards',
-  path: '/showcases/dashboards',
-  getParentRoute: () => rootRouteImport,
-} as any)
-const ShowcasesDataModelRoute = ShowcasesDataModelRouteImport.update({
-  id: '/showcases/data-model',
-  path: '/showcases/data-model',
-  getParentRoute: () => rootRouteImport,
-} as any)
 const ShowcasesDataToolsRoute = ShowcasesDataToolsRouteImport.update({
   id: '/showcases/data-tools',
   path: '/showcases/data-tools',
-  getParentRoute: () => rootRouteImport,
-} as any)
-const ShowcasesDatabaseRoute = ShowcasesDatabaseRouteImport.update({
-  id: '/showcases/database',
-  path: '/showcases/database',
   getParentRoute: () => rootRouteImport,
 } as any)
 const ShowcasesFormattingRoute = ShowcasesFormattingRouteImport.update({
@@ -234,6 +217,11 @@ const TestXlsxRoute = TestXlsxRouteImport.update({
   path: '/test/xlsx',
   getParentRoute: () => rootRouteImport,
 } as any)
+const TestXlsxLossRoute = TestXlsxLossRouteImport.update({
+  id: '/test/xlsx-loss',
+  path: '/test/xlsx-loss',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const TestFrameworkLifecycleFrameworkRoute =
   TestFrameworkLifecycleFrameworkRouteImport.update({
     id: '/test/framework-lifecycle/$framework',
@@ -251,10 +239,7 @@ export interface FileRoutesByFullPath {
   '/docs/$': typeof DocsSplatRoute
   '/showcases/analysis': typeof ShowcasesAnalysisRoute
   '/showcases/collaboration': typeof ShowcasesCollaborationRoute
-  '/showcases/dashboards': typeof ShowcasesDashboardsRoute
-  '/showcases/data-model': typeof ShowcasesDataModelRoute
   '/showcases/data-tools': typeof ShowcasesDataToolsRoute
-  '/showcases/database': typeof ShowcasesDatabaseRoute
   '/showcases/formatting': typeof ShowcasesFormattingRoute
   '/showcases/formula-assist': typeof ShowcasesFormulaAssistRoute
   '/showcases/formulas': typeof ShowcasesFormulasRoute
@@ -277,6 +262,7 @@ export interface FileRoutesByFullPath {
   '/test/prefetch': typeof TestPrefetchRoute
   '/test/time-intelligence': typeof TestTimeIntelligenceRoute
   '/test/xlsx': typeof TestXlsxRoute
+  '/test/xlsx-loss': typeof TestXlsxLossRoute
   '/docs/': typeof DocsIndexRoute
   '/showcases/': typeof ShowcasesIndexRoute
   '/test/framework-lifecycle/$framework': typeof TestFrameworkLifecycleFrameworkRoute
@@ -291,10 +277,7 @@ export interface FileRoutesByTo {
   '/docs/$': typeof DocsSplatRoute
   '/showcases/analysis': typeof ShowcasesAnalysisRoute
   '/showcases/collaboration': typeof ShowcasesCollaborationRoute
-  '/showcases/dashboards': typeof ShowcasesDashboardsRoute
-  '/showcases/data-model': typeof ShowcasesDataModelRoute
   '/showcases/data-tools': typeof ShowcasesDataToolsRoute
-  '/showcases/database': typeof ShowcasesDatabaseRoute
   '/showcases/formatting': typeof ShowcasesFormattingRoute
   '/showcases/formula-assist': typeof ShowcasesFormulaAssistRoute
   '/showcases/formulas': typeof ShowcasesFormulasRoute
@@ -317,6 +300,7 @@ export interface FileRoutesByTo {
   '/test/prefetch': typeof TestPrefetchRoute
   '/test/time-intelligence': typeof TestTimeIntelligenceRoute
   '/test/xlsx': typeof TestXlsxRoute
+  '/test/xlsx-loss': typeof TestXlsxLossRoute
   '/docs': typeof DocsIndexRoute
   '/showcases': typeof ShowcasesIndexRoute
   '/test/framework-lifecycle/$framework': typeof TestFrameworkLifecycleFrameworkRoute
@@ -332,10 +316,7 @@ export interface FileRoutesById {
   '/docs/$': typeof DocsSplatRoute
   '/showcases/analysis': typeof ShowcasesAnalysisRoute
   '/showcases/collaboration': typeof ShowcasesCollaborationRoute
-  '/showcases/dashboards': typeof ShowcasesDashboardsRoute
-  '/showcases/data-model': typeof ShowcasesDataModelRoute
   '/showcases/data-tools': typeof ShowcasesDataToolsRoute
-  '/showcases/database': typeof ShowcasesDatabaseRoute
   '/showcases/formatting': typeof ShowcasesFormattingRoute
   '/showcases/formula-assist': typeof ShowcasesFormulaAssistRoute
   '/showcases/formulas': typeof ShowcasesFormulasRoute
@@ -358,6 +339,7 @@ export interface FileRoutesById {
   '/test/prefetch': typeof TestPrefetchRoute
   '/test/time-intelligence': typeof TestTimeIntelligenceRoute
   '/test/xlsx': typeof TestXlsxRoute
+  '/test/xlsx-loss': typeof TestXlsxLossRoute
   '/docs/': typeof DocsIndexRoute
   '/showcases/': typeof ShowcasesIndexRoute
   '/test/framework-lifecycle/$framework': typeof TestFrameworkLifecycleFrameworkRoute
@@ -374,10 +356,7 @@ export interface FileRouteTypes {
     | '/docs/$'
     | '/showcases/analysis'
     | '/showcases/collaboration'
-    | '/showcases/dashboards'
-    | '/showcases/data-model'
     | '/showcases/data-tools'
-    | '/showcases/database'
     | '/showcases/formatting'
     | '/showcases/formula-assist'
     | '/showcases/formulas'
@@ -400,6 +379,7 @@ export interface FileRouteTypes {
     | '/test/prefetch'
     | '/test/time-intelligence'
     | '/test/xlsx'
+    | '/test/xlsx-loss'
     | '/docs/'
     | '/showcases/'
     | '/test/framework-lifecycle/$framework'
@@ -414,10 +394,7 @@ export interface FileRouteTypes {
     | '/docs/$'
     | '/showcases/analysis'
     | '/showcases/collaboration'
-    | '/showcases/dashboards'
-    | '/showcases/data-model'
     | '/showcases/data-tools'
-    | '/showcases/database'
     | '/showcases/formatting'
     | '/showcases/formula-assist'
     | '/showcases/formulas'
@@ -440,6 +417,7 @@ export interface FileRouteTypes {
     | '/test/prefetch'
     | '/test/time-intelligence'
     | '/test/xlsx'
+    | '/test/xlsx-loss'
     | '/docs'
     | '/showcases'
     | '/test/framework-lifecycle/$framework'
@@ -454,10 +432,7 @@ export interface FileRouteTypes {
     | '/docs/$'
     | '/showcases/analysis'
     | '/showcases/collaboration'
-    | '/showcases/dashboards'
-    | '/showcases/data-model'
     | '/showcases/data-tools'
-    | '/showcases/database'
     | '/showcases/formatting'
     | '/showcases/formula-assist'
     | '/showcases/formulas'
@@ -480,6 +455,7 @@ export interface FileRouteTypes {
     | '/test/prefetch'
     | '/test/time-intelligence'
     | '/test/xlsx'
+    | '/test/xlsx-loss'
     | '/docs/'
     | '/showcases/'
     | '/test/framework-lifecycle/$framework'
@@ -495,10 +471,7 @@ export interface RootRouteChildren {
   DocsSplatRoute: typeof DocsSplatRoute
   ShowcasesAnalysisRoute: typeof ShowcasesAnalysisRoute
   ShowcasesCollaborationRoute: typeof ShowcasesCollaborationRoute
-  ShowcasesDashboardsRoute: typeof ShowcasesDashboardsRoute
-  ShowcasesDataModelRoute: typeof ShowcasesDataModelRoute
   ShowcasesDataToolsRoute: typeof ShowcasesDataToolsRoute
-  ShowcasesDatabaseRoute: typeof ShowcasesDatabaseRoute
   ShowcasesFormattingRoute: typeof ShowcasesFormattingRoute
   ShowcasesFormulaAssistRoute: typeof ShowcasesFormulaAssistRoute
   ShowcasesFormulasRoute: typeof ShowcasesFormulasRoute
@@ -521,6 +494,7 @@ export interface RootRouteChildren {
   TestPrefetchRoute: typeof TestPrefetchRoute
   TestTimeIntelligenceRoute: typeof TestTimeIntelligenceRoute
   TestXlsxRoute: typeof TestXlsxRoute
+  TestXlsxLossRoute: typeof TestXlsxLossRoute
   DocsIndexRoute: typeof DocsIndexRoute
   ShowcasesIndexRoute: typeof ShowcasesIndexRoute
   TestFrameworkLifecycleFrameworkRoute: typeof TestFrameworkLifecycleFrameworkRoute
@@ -605,32 +579,11 @@ declare module '@tanstack/solid-router' {
       preLoaderRoute: typeof ShowcasesCollaborationRouteImport
       parentRoute: typeof rootRouteImport
     }
-    '/showcases/dashboards': {
-      id: '/showcases/dashboards'
-      path: '/showcases/dashboards'
-      fullPath: '/showcases/dashboards'
-      preLoaderRoute: typeof ShowcasesDashboardsRouteImport
-      parentRoute: typeof rootRouteImport
-    }
-    '/showcases/data-model': {
-      id: '/showcases/data-model'
-      path: '/showcases/data-model'
-      fullPath: '/showcases/data-model'
-      preLoaderRoute: typeof ShowcasesDataModelRouteImport
-      parentRoute: typeof rootRouteImport
-    }
     '/showcases/data-tools': {
       id: '/showcases/data-tools'
       path: '/showcases/data-tools'
       fullPath: '/showcases/data-tools'
       preLoaderRoute: typeof ShowcasesDataToolsRouteImport
-      parentRoute: typeof rootRouteImport
-    }
-    '/showcases/database': {
-      id: '/showcases/database'
-      path: '/showcases/database'
-      fullPath: '/showcases/database'
-      preLoaderRoute: typeof ShowcasesDatabaseRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/showcases/formatting': {
@@ -787,6 +740,13 @@ declare module '@tanstack/solid-router' {
       preLoaderRoute: typeof TestXlsxRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/test/xlsx-loss': {
+      id: '/test/xlsx-loss'
+      path: '/test/xlsx-loss'
+      fullPath: '/test/xlsx-loss'
+      preLoaderRoute: typeof TestXlsxLossRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/test/framework-lifecycle/$framework': {
       id: '/test/framework-lifecycle/$framework'
       path: '/test/framework-lifecycle/$framework'
@@ -807,10 +767,7 @@ const rootRouteChildren: RootRouteChildren = {
   DocsSplatRoute: DocsSplatRoute,
   ShowcasesAnalysisRoute: ShowcasesAnalysisRoute,
   ShowcasesCollaborationRoute: ShowcasesCollaborationRoute,
-  ShowcasesDashboardsRoute: ShowcasesDashboardsRoute,
-  ShowcasesDataModelRoute: ShowcasesDataModelRoute,
   ShowcasesDataToolsRoute: ShowcasesDataToolsRoute,
-  ShowcasesDatabaseRoute: ShowcasesDatabaseRoute,
   ShowcasesFormattingRoute: ShowcasesFormattingRoute,
   ShowcasesFormulaAssistRoute: ShowcasesFormulaAssistRoute,
   ShowcasesFormulasRoute: ShowcasesFormulasRoute,
@@ -833,6 +790,7 @@ const rootRouteChildren: RootRouteChildren = {
   TestPrefetchRoute: TestPrefetchRoute,
   TestTimeIntelligenceRoute: TestTimeIntelligenceRoute,
   TestXlsxRoute: TestXlsxRoute,
+  TestXlsxLossRoute: TestXlsxLossRoute,
   DocsIndexRoute: DocsIndexRoute,
   ShowcasesIndexRoute: ShowcasesIndexRoute,
   TestFrameworkLifecycleFrameworkRoute: TestFrameworkLifecycleFrameworkRoute,

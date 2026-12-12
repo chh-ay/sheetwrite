@@ -14,7 +14,6 @@ export type CapabilityOwnerId =
   | "react"
   | "vue"
   | "svelte"
-  | "database"
   | "interoperability"
   | "formatting"
   | "formulas"
@@ -26,10 +25,8 @@ export type CapabilityOwnerId =
   | "analysis"
   | "formula-assist"
   | "queries"
-  | "data-model"
   | "version-history"
-  | "recalculation"
-  | "dashboards";
+  | "recalculation";
 
 export type CapabilityArea =
   | "editing"
@@ -125,15 +122,6 @@ export const CAPABILITY_OWNERS: readonly CapabilityOwner[] = [
     kind: "framework",
   },
   {
-    id: "database",
-    label: "Database & document lifecycle",
-    href: "/showcases/database/",
-    routeFile: "docs/src/routes/showcases.database.tsx",
-    responsibility:
-      "Real browser IndexedDB persistence: snapshot load, append-only commits, retries, conflict tails, compaction, reload recovery, live counters.",
-    kind: "capability",
-  },
-  {
     id: "interoperability",
     label: "Spreadsheet interoperability",
     href: "/showcases/interoperability/",
@@ -175,12 +163,16 @@ export const CAPABILITY_OWNERS: readonly CapabilityOwner[] = [
   },
   {
     id: "collaboration",
-    label: "Collaboration protocol",
+    label: "Sync and storage",
     href: "/showcases/collaboration/",
     routeFile: "docs/src/routes/showcases.collaboration.tsx",
     responsibility:
-      "Two-client protocol proof: sequencing, duplicate acknowledgements, presence, offline reconnect, version gaps, conflicts, recovery.",
+      "Two-client protocol proof: sequencing, duplicate acknowledgements, presence, offline reconnect, version gaps, conflicts, recovery. Real browser IndexedDB persistence: snapshot load, append-only commits, retries, conflict tails, compaction, reload recovery, live counters.",
     kind: "capability",
+    tabs: [
+      { id: "collaboration", label: "Two clients" },
+      { id: "database", label: "Durable storage" },
+    ],
   },
   {
     id: "host-rows",
@@ -219,8 +211,13 @@ export const CAPABILITY_OWNERS: readonly CapabilityOwner[] = [
     href: "/showcases/analysis/",
     routeFile: "docs/src/routes/showcases.analysis.tsx",
     responsibility:
-      "Pivot tables and live charts over two years of orders: a pivot by month and region, a chart over its output, and the side panel that edits both.",
+      "Pivot tables and live charts over two years of orders: a pivot by month and region, a chart over its output, and the side panel that edits both. Relationships between workbook tables, key checks, pivots over fields of related tables, measures, GETPIVOTDATA over a model pivot, and the Relationships panel. Dashboard sheets of KPI cards, slicers, PivotCharts and pivots on a twelve-column grid: slicers filter them together; move, resize and add items, each one undo step.",
     kind: "capability",
+    tabs: [
+      { id: "pivots", label: "Pivots and charts" },
+      { id: "data-model", label: "Data model" },
+      { id: "dashboards", label: "Dashboards" },
+    ],
   },
   {
     id: "formula-assist",
@@ -241,15 +238,6 @@ export const CAPABILITY_OWNERS: readonly CapabilityOwner[] = [
     kind: "capability",
   },
   {
-    id: "data-model",
-    label: "Data model",
-    href: "/showcases/data-model/",
-    routeFile: "docs/src/routes/showcases.data-model.tsx",
-    responsibility:
-      "Relationships between workbook tables, key checks, pivots over fields of related tables, measures, GETPIVOTDATA over a model pivot, and the Relationships panel.",
-    kind: "capability",
-  },
-  {
     id: "version-history",
     label: "Version history",
     href: "/showcases/version-history/",
@@ -265,15 +253,6 @@ export const CAPABILITY_OWNERS: readonly CapabilityOwner[] = [
     routeFile: "docs/src/routes/showcases.recalculation.tsx",
     responsibility:
       "Recalculation timed in the browser: one edit under 100,000 formulas, 1,000 lookups over 100,000 rows, and the order of edit, results and paint.",
-    kind: "capability",
-  },
-  {
-    id: "dashboards",
-    label: "Dashboards",
-    href: "/showcases/dashboards/",
-    routeFile: "docs/src/routes/showcases.dashboards.tsx",
-    responsibility:
-      "Dashboard sheets of KPI cards, slicers, PivotCharts and pivots on a twelve-column grid: slicers filter them together; move, resize and add items, each one undo step.",
     kind: "capability",
   },
 ];
@@ -652,7 +631,7 @@ export const CAPABILITY_INVENTORY: readonly Capability[] = [
     id: "modeling.dashboards",
     title: "Dashboards",
     area: "modeling",
-    primary: "dashboards",
+    primary: "analysis",
     interaction:
       "Keep one region in the Region slicer and read the filtered pivot total, swap the chart and the pivot, add a pivot item and undo; drag or use the item's actions menu with the arrow keys to move and resize items.",
     scope: "browser",
@@ -666,10 +645,7 @@ export const CAPABILITY_INVENTORY: readonly Capability[] = [
     id: "modeling.data-model",
     title: "Data model and measures",
     area: "modeling",
-    primary: "data-model",
-    secondary: [
-      { owner: "analysis", reason: "Single-table pivots and their charts stay on Analysis." },
-    ],
+    primary: "analysis",
     interaction:
       "Switch the model pivot's rows between fields of two related tables, repeat a lookup key and orphan an order, and read the key status and the GETPIVOTDATA totals.",
     scope: "browser",
@@ -997,7 +973,7 @@ export const CAPABILITY_INVENTORY: readonly Capability[] = [
     id: "persistence.snapshot-load",
     title: "Snapshot load",
     area: "persistence",
-    primary: "database",
+    primary: "collaboration",
     interaction: "Boot the document from a validated IndexedDB snapshot instead of raw ingest.",
     scope: "browser",
     accessibility: "Load state is announced in text; the grid is usable after load completes.",
@@ -1009,7 +985,7 @@ export const CAPABILITY_INVENTORY: readonly Capability[] = [
     id: "persistence.append-only-commits",
     title: "Append-only operation commits",
     area: "persistence",
-    primary: "database",
+    primary: "collaboration",
     interaction:
       "Each committed transaction appends DocumentOp[] records atomically against its base version.",
     scope: "browser",
@@ -1022,7 +998,7 @@ export const CAPABILITY_INVENTORY: readonly Capability[] = [
     id: "persistence.idempotent-retry",
     title: "Idempotent duplicate retry",
     area: "persistence",
-    primary: "database",
+    primary: "collaboration",
     interaction: "Replay a committed mutation; the adapter acknowledges without double-applying.",
     scope: "browser",
     accessibility: "Retry outcomes are shown as text, distinguishing ack from apply.",
@@ -1034,7 +1010,7 @@ export const CAPABILITY_INVENTORY: readonly Capability[] = [
     id: "persistence.conflict-tail-fallback",
     title: "Bounded conflict tails & snapshot fallback",
     area: "persistence",
-    primary: "database",
+    primary: "collaboration",
     interaction:
       "Force a stale base version; recovery replays a bounded tail or falls back to snapshot.",
     scope: "browser",
@@ -1047,7 +1023,7 @@ export const CAPABILITY_INVENTORY: readonly Capability[] = [
     id: "persistence.compaction",
     title: "Count/byte-triggered compaction",
     area: "persistence",
-    primary: "database",
+    primary: "collaboration",
     interaction: "Cross the record or byte bound; the tail folds into a new snapshot.",
     scope: "browser",
     accessibility: "Compaction events appear in the live counter text.",
@@ -1059,7 +1035,7 @@ export const CAPABILITY_INVENTORY: readonly Capability[] = [
     id: "persistence.reload-recovery",
     title: "Reload recovery",
     area: "persistence",
-    primary: "database",
+    primary: "collaboration",
     interaction: "Reload the page; the document and pending work recover from IndexedDB.",
     scope: "browser",
     accessibility: "Recovery status is announced in text after reload.",
@@ -1071,7 +1047,7 @@ export const CAPABILITY_INVENTORY: readonly Capability[] = [
     id: "persistence.live-counters",
     title: "Live persistence counters",
     area: "persistence",
-    primary: "database",
+    primary: "collaboration",
     interaction:
       "Watch record/byte/current-version/snapshot-version/tail/pending gauges move with each commit.",
     scope: "browser",
@@ -1091,7 +1067,7 @@ export const CAPABILITY_INVENTORY: readonly Capability[] = [
     testPath: VUE_SPEC,
     sharedModules: [BUSINESS_SCENARIO],
     boundary:
-      "The durable browser-database proof lives on /showcases/database/; production storage is host-owned.",
+      "The durable browser-database proof lives on /showcases/collaboration/#database; production storage is host-owned.",
   },
 
   {

@@ -36,10 +36,10 @@ import { decodeXstring, type XmlElement, xmlAttribute, xmlChild, xmlChildren } f
  * measures and calculated columns; others are reported.
  */
 
-const DATA_MODEL_EXTENSION = "{FCE2AD5D-F65C-4FA6-A056-5C36A1767C68}";
+export const DATA_MODEL_EXTENSION = "{FCE2AD5D-F65C-4FA6-A056-5C36A1767C68}";
 
 /** The `x15:dataModel` element of a workbook root, if it has one. */
-function data_model_element(workbook_root: XmlElement): XmlElement | undefined {
+export function dataModelElement(workbook_root: XmlElement): XmlElement | undefined {
   const extensions = xmlChild(workbook_root, "extLst");
   if (extensions === undefined) return undefined;
   for (const extension of xmlChildren(extensions, "ext")) {
@@ -51,7 +51,7 @@ function data_model_element(workbook_root: XmlElement): XmlElement | undefined {
 }
 
 export function hasExcelDataModel(workbookRoot: XmlElement): boolean {
-  return data_model_element(workbookRoot) !== undefined;
+  return dataModelElement(workbookRoot) !== undefined;
 }
 
 /**
@@ -147,10 +147,65 @@ export interface ExcelModelPart {
   readonly hierarchies: readonly ExcelHierarchyNames[];
 }
 
+/** The tables of Excel's data model, and the worksheet tables that hold them. */
+export interface ExcelModelTables {
+  /** The worksheet table of each model table that has one, by model table name. */
+  readonly worksheet: ReadonlyMap<string, WorkbookTable>;
+  /**
+   * The model tables that a query or another source loads, not a worksheet
+   * table, though the model may fill a worksheet table from one of them.
+   */
+  readonly loaded: readonly string[];
+  /** Of `loaded`, the tables no worksheet table holds: only Excel's model has their rows. */
+  readonly modelOnly: readonly string[];
+}
+
+/**
+ * The tables of the data model in `workbookRoot`, or undefined without one. A
+ * model table names its worksheet table of `sheets` through its connection
+ * (`connections`), or fills it through a connection to the model (`filled`,
+ * by model table name); without a connection, the model table name is the
+ * worksheet table name.
+ */
+export function readExcelModelTables(
+  workbookRoot: XmlElement,
+  connections: XmlElement | undefined,
+  sheets: readonly SheetSnapshot[],
+  filled?: ReadonlyMap<string, string>,
+): ExcelModelTables | undefined {
+  const model = dataModelElement(workbookRoot);
+  if (model === undefined) return undefined;
+  const sources = connection_sources(connections, workbookRoot);
+  const worksheet_tables = new Map<string, WorkbookTable>();
+  for (const sheet of sheets) {
+    for (const table of sheet.tables ?? []) {
+      worksheet_tables.set(workbookTableNameKey(table.name), table);
+    }
+  }
+  const worksheet = new Map<string, WorkbookTable>();
+  const loaded: string[] = [];
+  const model_only: string[] = [];
+  for (const element of xmlChildren(xmlChild(model, "modelTables") ?? model, "modelTable")) {
+    const encoded = xmlAttribute(element, "name");
+    if (encoded === undefined) continue;
+    const name = decodeXstring(encoded);
+    const connection = xmlAttribute(element, "connection");
+    const range = connection === undefined ? name : sources.get(decodeXstring(connection));
+    const source = filled?.get(name) ?? range;
+    const table =
+      source === undefined ? undefined : worksheet_tables.get(workbookTableNameKey(source));
+    if (table !== undefined) worksheet.set(name, table);
+    if (range !== undefined) continue;
+    loaded.push(name);
+    if (table === undefined) model_only.push(name);
+  }
+  return { worksheet, loaded, modelOnly: model_only };
+}
+
 /**
  * The workbook's data model after Excel edited it: `saved`, Sheetwrite's own
  * model from its metadata, with the relationships of Excel's data model
- * between worksheet tables of `sheets` merged in by stable table and column
+ * between the worksheet tables of `tables` merged in by stable table and column
  * IDs. A saved relationship stays unless both its tables are in Excel's model
  * and Excel no longer has it, which is how Excel keeps a relationship that
  * was deleted there; one Excel has takes Excel's active or inactive state.
@@ -163,37 +218,17 @@ export interface ExcelModelPart {
  */
 export function readExcelDataModel(
   workbookRoot: XmlElement,
-  connections: XmlElement | undefined,
-  sheets: readonly SheetSnapshot[],
+  tables: ExcelModelTables | undefined,
   saved: DataModel | undefined,
   context: XlsxCodecContext,
   excelPart?: ExcelModelPart,
 ): DataModel | undefined {
-  const model = data_model_element(workbookRoot);
-  const listed = model === undefined ? undefined : xmlChild(model, "modelRelationships");
-  if (model === undefined) return saved;
+  const model = dataModelElement(workbookRoot);
+  if (model === undefined || tables === undefined) return saved;
+  const listed = xmlChild(model, "modelRelationships");
+  const model_tables = tables.worksheet;
 
-  const sources = connection_sources(connections, workbookRoot);
-  const worksheet_tables = new Map<string, WorkbookTable>();
-  for (const sheet of sheets) {
-    for (const table of sheet.tables ?? []) {
-      worksheet_tables.set(workbookTableNameKey(table.name), table);
-    }
-  }
-
-  // A model table names its worksheet table through its connection; without
-  // one, the model table name is the worksheet table name.
-  const model_tables = new Map<string, WorkbookTable>();
-  for (const element of xmlChildren(xmlChild(model, "modelTables") ?? model, "modelTable")) {
-    const name = xmlAttribute(element, "name");
-    const connection = xmlAttribute(element, "connection");
-    if (name === undefined) continue;
-    const source = connection === undefined ? undefined : sources.get(decodeXstring(connection));
-    const table = worksheet_tables.get(workbookTableNameKey(source ?? decodeXstring(name)));
-    if (table !== undefined) model_tables.set(decodeXstring(name), table);
-  }
-
-  const excel = excel_relationships(listed_relationships(listed), model_tables, context);
+  const excel = excel_relationships(listedRelationships(listed), model_tables, context);
   const inactive = excel_relationships(
     excelPart?.inactiveRelationships ?? [],
     model_tables,
@@ -492,7 +527,7 @@ function merged_measures(
 }
 
 /** The relationships `x15:modelRelationships` lists, the active ones, by Excel's names. */
-function listed_relationships(listed: XmlElement | undefined): ExcelRelationshipNames[] {
+export function listedRelationships(listed: XmlElement | undefined): ExcelRelationshipNames[] {
   return (listed === undefined ? [] : xmlChildren(listed, "modelRelationship")).map((element) => {
     const name = (key: string) => decodeXstring(xmlAttribute(element, key) ?? "");
     return {

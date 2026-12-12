@@ -25,6 +25,7 @@ import {
   CHART_AUTOMATIC_MARKER_POINTS,
   CHART_AUTOMATIC_SLICE_BORDER_POINTS,
   CHART_PALETTES,
+  chartLegendOrder,
   type ChartPaletteColor,
   chartPaletteColor,
   chartPaletteStyle,
@@ -455,29 +456,16 @@ export function dataTableXml(table: ChartDataTable | undefined): string {
   return `<c:dTable><c:showHorzBorder val="${flag(table.horizontalBorders !== false)}"/><c:showVertBorder val="${flag(table.verticalBorders !== false)}"/><c:showOutline val="${flag(table.outline !== false)}"/><c:showKeys val="${flag(table.legendKeys === true)}"/></c:dTable>`;
 }
 
-/**
- * The position of entry `index` in a legend of `count` entries. Excel 16.0.20625
- * numbers a `c:legendEntry` by its place in the legend, which runs bottom up
- * (`bottom_up`, see {@link legend_bottom_up}), so it is its own inverse.
- */
-function legend_place(bottom_up: boolean, count: number, index: number): number {
-  return bottom_up ? count - 1 - index : index;
-}
+type LegendChart = Parameters<typeof chartLegendOrder>[0];
 
 /**
- * Whether `chart`'s legend lists its series bottom up, as Excel 16.0.20625
- * lists them: on a clustered bar chart without Categories in reverse order,
- * as its bars run, and in a stacked column, line or area chart's legend at
- * the side, as its series stack. A stacked bar chart's series run left to right.
+ * The series at each place of a legend of `count` entries, as Excel
+ * 16.0.20625 numbers a `c:legendEntry`: by its place in the legend, whose
+ * order `chartLegendOrder` gives. Null for a pie or doughnut, whose legend
+ * lists its slices in order.
  */
-function legend_bottom_up(
-  chart: Pick<ChartDefinition, "kind" | "axes" | "grouping" | "legend">,
-): boolean {
-  const { kind, legend } = chart;
-  if (chart.grouping !== undefined && kind !== "pie" && kind !== "doughnut" && kind !== "scatter") {
-    return kind !== "bar" && (legend === "right" || legend === "left" || legend === "topRight");
-  }
-  return kind === "bar" && chart.axes?.y?.reverse !== true;
+function legend_series(chart: LegendChart, count: number): readonly number[] | null {
+  return chart.kind === "pie" || chart.kind === "doughnut" ? null : chartLegendOrder(chart, count);
 }
 
 /**
@@ -490,9 +478,10 @@ export function legendXml(chart: ChartDefinition, count: number): string {
     LEGEND_CODES[
       chart.legend === undefined || chart.legend === "none" ? CHART_AUTOMATIC_LEGEND : chart.legend
     ];
+  const order = legend_series(chart, count);
   const deleted = (chart.deletedLegendEntries ?? [])
     .filter((index) => index < count)
-    .map((index) => legend_place(legend_bottom_up(chart), count, index))
+    .map((index) => (order === null ? index : order.indexOf(index)))
     .toSorted((left, right) => left - right)
     .map((place) => `<c:legendEntry><c:idx val="${place}"/><c:delete val="1"/></c:legendEntry>`)
     .join("");
@@ -562,11 +551,11 @@ function boolean_of(element: XmlElement | undefined): boolean | undefined {
 /**
  * The legend fields of a `c:legend`: an absent `c:legendPos` is on the right,
  * as Excel draws it. `count` is the number of legend entries, and `chart`
- * decides their order (see {@link legend_bottom_up}).
+ * decides their order (see {@link legend_series}).
  */
 export function readLegend(
   legend: XmlElement,
-  chart: Pick<ChartDefinition, "kind" | "axes" | "grouping">,
+  chart: Omit<LegendChart, "legend">,
   count: number,
 ): Pick<ChartDefinition, "legend" | "legendOverlay" | "deletedLegendEntries"> {
   const code = value_of(legend, "legendPos") ?? "r";
@@ -574,11 +563,12 @@ export function readLegend(
     (Object.keys(LEGEND_CODES) as (keyof typeof LEGEND_CODES)[]).find(
       (name) => LEGEND_CODES[name] === code,
     ) ?? "right";
+  const order = legend_series({ ...chart, legend: position }, count);
   const deleted = xmlChildren(legend, "legendEntry")
     .filter((entry) => boolean_of(xmlChild(entry, "delete")))
     .map((entry) => Number(value_of(entry, "idx") ?? Number.NaN))
     .filter((place) => Number.isInteger(place) && place >= 0 && place < count)
-    .map((place) => legend_place(legend_bottom_up({ ...chart, legend: position }), count, place))
+    .map((place) => (order === null ? place : (order[place] ?? place)))
     .toSorted((left, right) => left - right);
   return {
     legend: position,

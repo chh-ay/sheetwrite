@@ -1164,10 +1164,13 @@ fn closest_fraction(value: f64, max_denominator: u32) -> (f64, f64) {
         let next_q = term * q1 + q0;
         if next_q > max {
             let steps = ((max - q0) / q1).floor();
-            let (p, q) = (steps * p1 + p0, steps * q1 + q0);
-            let (error, latest) = ((value - p / q).abs(), (value - p1 / q1).abs());
-            return if error < latest || (error == latest && q < q1) {
-                (p, q)
+            let (numerator, denominator) = (steps * p1 + p0, steps * q1 + q0);
+            let (error, latest) = (
+                (value - numerator / denominator).abs(),
+                (value - p1 / q1).abs(),
+            );
+            return if error < latest || (error == latest && denominator < q1) {
+                (numerator, denominator)
             } else {
                 (p1, q1)
             };
