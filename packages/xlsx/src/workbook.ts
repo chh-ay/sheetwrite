@@ -32,7 +32,10 @@ async function write_hook(
 
   return (validated, content) => {
     const preserved = preparePreserved(validated, context, source_tracked);
-    const model = data_model?.prepareDataModel(validated, content, context);
+    // Excel's own model part, kept from the file, holds what Sheetwrite's model cannot.
+    const model = preserved?.keptDataModel
+      ? undefined
+      : data_model?.prepareDataModel(validated, content, context);
     const queried = power_query
       ? power_query.withPowerQuery(preserved, validated, context, model?.queryTables)
       : preserved;

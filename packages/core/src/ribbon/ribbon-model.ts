@@ -1212,9 +1212,18 @@ const RIBBON_TABS: readonly RibbonTabSpec[] = [
           button("Export CSV", "exportCsv", (grid) => grid.actions.exportCsv(), "exportCsv", {
             flags: EXPORT,
           }),
-          button("Export XLSX", "exportXlsx", (grid) => grid.actions.exportXlsx(), "exportXlsx", {
-            flags: EXPORT,
-          }),
+          {
+            ...button(
+              "Export XLSX",
+              "exportXlsx",
+              (grid) => grid.actions.exportXlsx(),
+              "exportXlsx",
+              {
+                flags: EXPORT,
+              },
+            ),
+            description: "Export XLSX: the active sheet's values, as a table",
+          },
         ],
       },
     ],
