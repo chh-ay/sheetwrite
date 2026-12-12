@@ -98,6 +98,7 @@ export class RibbonPopup {
   ) {
     const signal = this.listeners.signal;
     document.addEventListener("pointerdown", this.on_outside_pointer, { capture: true, signal });
+    document.addEventListener("keydown", this.on_outside_escape, { capture: true, signal });
     // Resize and scroll close a popup only when the geometry it was placed
     // against changed, so a late event does not close it.
     window.addEventListener("resize", this.on_resize, { signal });
@@ -328,6 +329,21 @@ export class RibbonPopup {
       keep -= 1;
     }
     this.close_above(keep, false);
+  };
+
+  /**
+   * Escape closes the innermost popup wherever the focus is. A touch press
+   * opens a popup and leaves the focus in the grid, so the key never reaches
+   * the popup's own handler, which closes it when the focus is inside.
+   */
+  private readonly on_outside_escape = (event: KeyboardEvent): void => {
+    if (event.key !== "Escape") return;
+    const innermost = this.stack.at(-1);
+    if (innermost === undefined) return;
+    if (event.target instanceof Node && innermost.surface.contains(event.target)) return;
+    event.preventDefault();
+    event.stopPropagation();
+    this.close_above(this.stack.length - 1, false);
   };
 
   /**

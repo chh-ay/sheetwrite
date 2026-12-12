@@ -70,33 +70,15 @@
   margin: 0;
   padding: 0;
   border: 0;
-  color: var(--sw-fg-muted);
-  font: var(--sw-weight-semibold) var(--sw-text-caption) / 1 var(--sw-font-body);
 }
 
 .sw-vuewb-role legend {
   float: left;
   margin-right: var(--sw-space-1);
-}
-
-.sw-vuewb-role button {
-  min-height: 2rem;
-  padding-inline: var(--sw-space-2);
-  border: 1px solid var(--sw-border-strong);
-  border-radius: var(--sw-radius-inner);
-  background: transparent;
   color: var(--sw-fg-muted);
   font: var(--sw-weight-semibold) var(--sw-text-caption) / 1 var(--sw-font-body);
-  cursor: pointer;
 }
 
-.sw-vuewb-role button[aria-pressed="true"] {
-  border-color: var(--sw-accent);
-  background: color-mix(in srgb, var(--sw-accent) 16%, transparent);
-  color: var(--sw-fg-strong);
-}
-
-.sw-vuewb-role button:focus-visible,
 .sw-vuewb-panel :is(button, input, textarea, summary):focus-visible {
   border-color: var(--sw-accent);
   outline: 2px solid color-mix(in srgb, var(--sw-accent) 56%, transparent);
