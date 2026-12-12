@@ -265,6 +265,21 @@ describe("saved measures", () => {
     expect(formulas().columns).toEqual(["=orders[amount] * 0.9", "=[Net] * 2"]);
   });
 
+  it("keeps a model that holds only calculated columns through a snapshot", () => {
+    const net = { id: "net", name: "Net", table: "orders", formula: "=orders[amount] * 0.9" };
+    const saved = snapshot([]);
+    const store = SheetwriteStore.fromSnapshot({
+      ...saved,
+      workbook: { ...saved.workbook, dataModel: { relationships: [], calculatedColumns: [net] } },
+    });
+    try {
+      expect(store.getCalculatedColumns()).toEqual([net]);
+      expect(store.exportSnapshot().workbook.dataModel?.calculatedColumns).toEqual([net]);
+    } finally {
+      store.dispose();
+    }
+  });
+
   it("validates saved measure names and formulas without parsing them in TypeScript", () => {
     expect(validateDocumentOperationShape({ op: "setMeasure", measure: revenue_measure })).toEqual(
       [],
