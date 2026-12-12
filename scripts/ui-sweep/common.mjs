@@ -271,14 +271,14 @@ function layout_checks({ touch, theme, scope, min_contrast, body_contrast, touch
   const LAYERS =
     "[role=menu], [role=listbox], [role=dialog], dialog, [popover], .sheetwrite-dropdown, .sheetwrite-context-menu, .sheetwrite-popover, .sheetwrite-panel, .sheetwrite-ribbon-popup";
   const ROWS =
-    "li, tr, [role=row], [role=option], [role=listitem], [role=menuitem], [role=treeitem], .sheetwrite-row,   heet   te-panel-check";
+    "li, tr, [role=row], [role=option], [role=listitem], [role=menuitem], [role=treeitem], .sheetwrite-row, .sheetwrite-panel-check";
   /**
-   * Controls whose label is one line by design. A   rd that is a button is
-   * not one, and a large ribbon button breaks it   ame over two lin    as
+   * Controls whose label is one line by design. A card that is a button is
+   * not one, and a large ribbon button breaks its name over two lines, as
    * Excel's does.
    */
   const ONE_LINE =
-    ":is(button, [role=tab], [role=radio], [role=switch], .sheetwrite-segment):not(.sheetwrite-ribbon-button)";
+    ":is(button, [role=tab], [role=radio], [role=switch], .sheetwrite-segment):not(.sheetwrite-ribbon-button, li > :only-child)";
   const MAX_LABEL_CHARS = 40;
   /** Rounding and a font's overshoot move a box this far without a layout fault. */
   const OVERFLOW_SLACK_PX = 1.5;
@@ -420,10 +420,12 @@ function layout_checks({ touch, theme, scope, min_contrast, body_contrast, touch
       !element.matches("img, video, canvas, picture, svg, iframe")
     ) {
       const fill = parse_rgba(style.backgroundColor);
+      // A filled control (a primary button) is not a surface.
       if (
         fill &&
         fill.a >= 0.9 &&
         luminance(fill) > 0.6 &&
+        !element.matches(CONTROLS) &&
         !element.closest("[data-theme='light'], .sheetwrite-chart, figure")
       )
         findings.push({

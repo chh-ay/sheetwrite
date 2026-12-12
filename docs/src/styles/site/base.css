@@ -573,6 +573,28 @@ a {
   }
 }
 
+/* On a touch phone the Copy button, always shown, would lie over the first
+   line of code, where a linked name under it could not be tapped. It takes
+   the end of the title strip instead, or a strip of its own above untitled
+   code, on the code's surface. */
+@media (max-width: 48rem) and (hover: none) {
+  .sw-prose .expressive-code .frame.has-title .copy {
+    inset-block-start: 0;
+  }
+
+  .sw-prose .expressive-code .frame:not(.has-title) {
+    display: flex;
+    flex-direction: column;
+  }
+
+  .sw-prose .expressive-code .frame:not(.has-title) .copy {
+    position: static;
+    order: -1;
+    justify-content: flex-end;
+    background: var(--sw-surface-0);
+  }
+}
+
 /* Every copy button draws the site's copy icon at the icon size, centred,
    with the control radius, like the package command's (content-blocks.css).
    `.frame` outranks Expressive Code's own `.expressive-code .copy` rules. */
