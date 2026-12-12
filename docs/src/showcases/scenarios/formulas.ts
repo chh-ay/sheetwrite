@@ -165,7 +165,7 @@ export type FormulaFamily =
   | "Spill references"
   | "Distributions"
   | "Finance and dates"
-  | "Database";
+  | "Conditional sums";
 
 export interface FormulaPanel {
   id: string;
@@ -294,13 +294,13 @@ export const FORMULA_PANELS: readonly [FormulaPanel, ...FormulaPanel[]] = [
   },
   {
     id: "apac",
-    title: "Query the ledger",
+    title: "Revenue of one region",
     row: 32,
     col: 6,
-    formula: `=HSTACK("APAC revenue",DSUM(VSTACK({"Region","Revenue"},HSTACK(${REGION},${REVENUE})),"Revenue",{"Region";"APAC"}))`,
-    families: ["Database", "Dynamic arrays"],
+    formula: `=HSTACK("APAC revenue",SUMIFS(${REVENUE},${REGION},"APAC"))`,
+    families: ["Conditional sums", "Dynamic arrays"],
     explanation:
-      "DSUM reads the orders as a database table and sums revenue where the criteria table says Region = APAC.",
+      "SUMIFS adds the revenue of every order whose region is APAC; HSTACK puts the label beside the total.",
   },
 ];
 
