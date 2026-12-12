@@ -146,18 +146,20 @@ fn calculate(function: Function, values: &FuncAccumulator) -> FormulaResult<f64>
             rank_average(&numbers, target, ascending)
         }
         Function::PEARSON => paired_fit(values)?.correlation(),
-        Function::RSQ => paired_fit(values)?.correlation().map(|r| r * r),
+        Function::RSQ => paired_fit(values)?
+            .correlation()
+            .map(|correlation| correlation * correlation),
         Function::SLOPE => paired_fit(values)?.slope(),
         Function::INTERCEPT => paired_fit(values)?.intercept(),
         Function::STEYX => paired_fit(values)?.standard_error(),
         Function::FORECAST | Function::FORECAST_LINEAR => {
             require_arity(values, 3, 3)?;
-            let x = number_arg(values, 0, None)?;
+            let known = number_arg(values, 0, None)?;
             let fit = Fit::from_pairs(
                 values.arg(2).unwrap_or_default(),
                 values.arg(1).unwrap_or_default(),
             )?;
-            Ok(fit.intercept()? + fit.slope()? * x)
+            Ok(fit.intercept()? + fit.slope()? * known)
         }
     }
 }
@@ -401,15 +403,17 @@ impl Fit {
         for (x_cell, y_cell) in xs.iter().zip(ys) {
             match (&x_cell.value, &y_cell.value) {
                 (Value::Error(error), _) | (_, Value::Error(error)) => return Err(*error),
-                (Value::Number(x), Value::Number(y)) if x.is_finite() && y.is_finite() => {
+                (Value::Number(x_value), Value::Number(y_value))
+                    if x_value.is_finite() && y_value.is_finite() =>
+                {
                     fit.count += 1.0;
-                    let dx = x - fit.mean_x;
-                    let dy = y - fit.mean_y;
+                    let dx = x_value - fit.mean_x;
+                    let dy = y_value - fit.mean_y;
                     fit.mean_x += dx / fit.count;
                     fit.mean_y += dy / fit.count;
-                    fit.sxx += dx * (x - fit.mean_x);
-                    fit.syy += dy * (y - fit.mean_y);
-                    fit.sxy += dx * (y - fit.mean_y);
+                    fit.sxx += dx * (x_value - fit.mean_x);
+                    fit.syy += dy * (y_value - fit.mean_y);
+                    fit.sxy += dx * (y_value - fit.mean_y);
                 }
                 (Value::Number(_), Value::Number(_)) => return Err(FormulaError::Num),
                 _ => {}

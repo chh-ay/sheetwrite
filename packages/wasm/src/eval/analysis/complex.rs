@@ -218,9 +218,9 @@ impl Complex {
 
 /// sinh x and cosh x from `exp_m1`, which keeps sinh precise near zero and
 /// is already in the engine.
-fn hyperbolic(x: f64) -> (f64, f64) {
-    let up = x.exp_m1();
-    let down = (-x).exp_m1();
+fn hyperbolic(argument: f64) -> (f64, f64) {
+    let up = argument.exp_m1();
+    let down = (-argument).exp_m1();
 
     ((up - down) / 2.0, (up + down) / 2.0 + 1.0)
 }

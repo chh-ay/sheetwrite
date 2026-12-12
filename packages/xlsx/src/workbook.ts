@@ -16,7 +16,9 @@ function has_data_model(snapshot: WorkbookSnapshot): boolean {
  * Hook for retained parts plus, when the workbook has saved queries, the
  * Power Query parts, and when it has a data model, Excel's data model parts.
  * Those modules load only for such workbooks, so the XLSX chunk every import
- * and export loads stays small.
+ * and export loads stays small. When the model is written as Excel's own,
+ * it writes the queries' connections, and the queries that fill its tables
+ * load them.
  */
 async function write_hook(
   snapshot: WorkbookSnapshot,
@@ -30,10 +32,13 @@ async function write_hook(
 
   return (validated, content) => {
     const preserved = preparePreserved(validated, context, source_tracked);
+    const model = data_model?.prepareDataModel(validated, content, context);
     const queried = power_query
-      ? power_query.withPowerQuery(preserved, validated, context)
+      ? power_query.withPowerQuery(preserved, validated, context, model?.queryTables)
       : preserved;
-    return data_model ? data_model.withDataModel(queried, validated, content, context) : queried;
+    return model && data_model
+      ? data_model.withDataModel(queried, model, validated, content)
+      : queried;
   };
 }
 
