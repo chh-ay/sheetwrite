@@ -869,20 +869,15 @@ impl SpillState {
         for column in anchor.1..=range.col_end {
             owners.own(column, anchor, range.row_end);
         }
-        let mut write = |row_offset: usize, col_offset: usize| {
-            let cell = (anchor.0 + row_offset as u32, anchor.1 + col_offset as u32);
-            let (kind, payload) = value_at(row_offset * columns + col_offset);
-            let index = cells.index(cell.0 as usize, cell.1 as usize);
-            cells.set_derived(index, kind, payload);
-            changed.push(cell);
-        };
-        // The anchor, first in the range, holds the formula's own result.
-        for col_offset in 1..columns {
-            write(0, col_offset);
-        }
-        for row_offset in 1..rows {
-            for col_offset in 0..columns {
-                write(row_offset, col_offset);
+        for row_offset in 0..rows {
+            // The anchor, first in the range, holds the formula's own result.
+            let first_col = usize::from(row_offset == 0);
+            for col_offset in first_col..columns {
+                let cell = (anchor.0 + row_offset as u32, anchor.1 + col_offset as u32);
+                let (kind, payload) = value_at(row_offset * columns + col_offset);
+                let index = cells.index(cell.0 as usize, cell.1 as usize);
+                cells.set_derived(index, kind, payload);
+                changed.push(cell);
             }
         }
 
@@ -911,31 +906,24 @@ impl SpillState {
         for column in anchor.1..=range.col_end {
             owners.own(column, anchor, range.row_end);
         }
-        let mut write = |row_offset: usize, col_offset: usize, previous: &[(u8, u64)]| {
-            let cell = (anchor.0 + row_offset as u32, anchor.1 + col_offset as u32);
-            let value = value_at(row_offset * columns + col_offset);
-            let index = cells.index(cell.0 as usize, cell.1 as usize);
-            cells.set_derived(index, value.0, value.1);
-            // A calculated slot stores a value exactly as `calculated_slot`
-            // made it, so it compares with the kept one without a read back.
-            debug_assert_eq!(
-                cells.calculated_cell_at(index),
-                Some(value),
-                "a calculated slot reads back the value written to it"
-            );
-            if previous.get(col_offset) != Some(&value) {
-                changed.push(cell);
-            }
-        };
-        // The anchor, first in the range, holds the formula's own result.
-        let first_row = vacated.row(anchor, 0);
-        for col_offset in 1..columns {
-            write(0, col_offset, first_row);
-        }
-        for row_offset in 1..rows {
+        for row_offset in 0..rows {
             let previous = vacated.row(anchor, row_offset);
-            for col_offset in 0..columns {
-                write(row_offset, col_offset, previous);
+            // The anchor, first in the range, holds the formula's own result.
+            let first_col = usize::from(row_offset == 0);
+            for col_offset in first_col..columns {
+                let cell = (anchor.0 + row_offset as u32, anchor.1 + col_offset as u32);
+                let value = value_at(row_offset * columns + col_offset);
+                let index = cells.index(cell.0 as usize, cell.1 as usize);
+                cells.set_derived(index, value.0, value.1);
+                // A calculated slot stores a value exactly as `calculated_slot`
+                // made it, so it compares with the kept one without a read back.
+                debug_assert_eq!(
+                    cells.calculated_cell_at(index),
+                    Some(value),
+                    "a calculated slot reads back the value written to it"
+                );
+                let unchanged = previous.get(col_offset) == Some(&value);
+                changed.extend((!unchanged).then_some(cell));
             }
         }
 
