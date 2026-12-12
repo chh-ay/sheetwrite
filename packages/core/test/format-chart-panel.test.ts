@@ -117,7 +117,7 @@ describe("Format pane", () => {
     expect(read(grid)?.chartArea?.line).toEqual({ color: "accent1", width: 1.5 });
   });
 
-  it("sets the value axis's bounds, gridlines and number format, and refuses a minimum over the maximum", () => {
+  it("sets the value axis's bounds, gridlines, label position and number format, and refuses a minimum over the maximum", () => {
     const grid = grid_with("column");
     const format = pane(grid, "y");
 
@@ -125,12 +125,14 @@ describe("Format pane", () => {
     format.type("axis-major", "10");
     format.check("gridlines-minor", true);
     format.check("gridlines-major", false);
+    format.choose("axis-label-position", "high");
     format.type("number-format", "0.0");
     expect(read(grid)?.axes?.y).toEqual({
       max: 50,
       majorUnit: 10,
       minorGridlines: true,
       majorGridlines: false,
+      labelPosition: "high",
       numberFormat: "0.0",
     });
 

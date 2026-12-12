@@ -200,6 +200,15 @@ export interface ChartAxis {
    * every category is a date, as in Excel.
    */
   type?: "text" | "date";
+  /**
+   * Format Axis › Labels › Label Position: `low` puts the labels at the low
+   * end of the axis this one crosses (left of a bar chart's plot, under a
+   * column chart's), `high` at its high end (right of the plot, or over it),
+   * and `none` draws no labels but keeps the axis line. Absent is Next to
+   * Axis: category labels follow the axis line where it crosses zero. XLSX
+   * `c:tickLblPos`.
+   */
+  labelPosition?: "low" | "high" | "none";
   /** The font of the axis labels. */
   text?: ChartText;
 }

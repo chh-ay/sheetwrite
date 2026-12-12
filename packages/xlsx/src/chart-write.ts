@@ -409,7 +409,7 @@ function axis_xml({
   const deleted = format?.hidden ? 1 : 0;
   const title_run = textRunXml(CHART_AUTOMATIC_AXIS_TITLE_POINTS, chart_text_font);
   const labels = textXml(CHART_AUTOMATIC_TEXT_POINTS, format?.text, chart_text_font);
-  return `<c:${tag}><c:axId val="${id}"/>${scalingXml(format, tag === "valAx")}<c:delete val="${deleted}"/><c:axPos val="${position}"/>${gridlinesXml(format, value)}${rich_title(title, title_run)}${axisNumberFormatXml(format)}<c:majorTickMark val="out"/><c:minorTickMark val="none"/><c:tickLblPos val="nextTo"/>${axisLineXml(value)}${labels}<c:crossAx val="${cross_axis}"/><c:crosses val="autoZero"/>${tail}</c:${tag}>`;
+  return `<c:${tag}><c:axId val="${id}"/>${scalingXml(format, tag === "valAx")}<c:delete val="${deleted}"/><c:axPos val="${position}"/>${gridlinesXml(format, value)}${rich_title(title, title_run)}${axisNumberFormatXml(format)}<c:majorTickMark val="out"/><c:minorTickMark val="none"/><c:tickLblPos val="${format?.labelPosition ?? "nextTo"}"/>${axisLineXml(value)}${labels}<c:crossAx val="${cross_axis}"/><c:crosses val="autoZero"/>${tail}</c:${tag}>`;
 }
 
 /**

@@ -411,6 +411,9 @@ interface ChartAxis
     onTickMarks?: boolean;
     type?: "text"
       | "date";
+    labelPosition?: "low"
+      | "high"
+      | "none";
     text?: ChartText;
   }
 
