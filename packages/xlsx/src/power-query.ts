@@ -498,9 +498,11 @@ function mashup_binary(section: string, members: readonly MemberEntry[]): Uint8A
     ),
     "Formulas/Section1.m": utf8.encode(section),
   });
-  // The defaults of 2.6: privacy levels apply and nothing is pre-approved.
+  // The defaults of 2.6: privacy levels apply and nothing is pre-approved. Excel writes no
+  // WorkbookGroupType; with a nil one, Excel 16.0.20625 refreshes the queries but does not
+  // list them in Queries & Connections or in the workbook's Queries collection.
   const permissions = utf8.encode(
-    '<?xml version="1.0" encoding="utf-8"?><PermissionList xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"><CanEvaluateFuturePackages>false</CanEvaluateFuturePackages><FirewallEnabled>true</FirewallEnabled><WorkbookGroupType xsi:nil="true"/></PermissionList>',
+    '<?xml version="1.0" encoding="utf-8"?><PermissionList xmlns:xsd="http://www.w3.org/2001/XMLSchema" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"><CanEvaluateFuturePackages>false</CanEvaluateFuturePackages><FirewallEnabled>true</FirewallEnabled></PermissionList>',
   );
   const metadata = concat([
     uint32_bytes(BINARY_VERSION),
