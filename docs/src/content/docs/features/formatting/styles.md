@@ -208,7 +208,7 @@ import "@sheetwrite/core/styles.css";
 
 ### Stylesheet parts
 
-`styles.css` imports every part of the stylesheet. To ship less CSS, import only the parts your grid uses from `@sheetwrite/core/styles/`. Import `grid.css` first and the other parts in the order of this table, the order `styles.css` uses. The framework adapters have the same parts: `@sheetwrite/react/styles/grid.css`, `@sheetwrite/vue/styles/grid.css` and `@sheetwrite/svelte/styles/grid.css`.
+`styles.css` holds every part of the stylesheet in one file. To ship less CSS, import only the parts your grid uses from `@sheetwrite/core/styles/`. Import `grid.css` first and the other parts in the order of this table, the order `styles.css` uses. The framework adapters have the same parts: `@sheetwrite/react/styles/grid.css`, `@sheetwrite/vue/styles/grid.css` and `@sheetwrite/svelte/styles/grid.css`.
 
 | Part | What it styles | Needed when |
 | --- | --- | --- |
@@ -263,6 +263,72 @@ In a development build (one where your bundler sets `process.env.NODE_ENV` to `"
 `headerHeight` and `rowHeaderWidth` have no CSS variable. Set them with the `theme` option. An explicit `--sheetwrite-*` value on the `.sheetwrite` element itself wins over both dark selectors (the same element wins over an ancestor).
 
 `--sheetwrite-skeleton` is not a theme field. The stylesheet derives it as the foreground at 12 % over the background, and the canvas paints its [loading placeholder](/docs/frameworks/lifecycle/#cells-that-have-not-loaded) in the same mix, from the theme's colors. Use it for host skeletons shown before the grid mounts.
+
+### Shadow DOM
+
+The page's stylesheets do not reach into a shadow root, so a grid mounted in one needs the stylesheet adopted by that root. `styles.css` is a single file with no `@import`, so the browser loads it as a CSS module script: the import gives a `CSSStyleSheet` for the root's `adoptedStyleSheets`. Every root that adopts it shares the one sheet, so ten grids parse the CSS once. This web component mounts a grid in its own shadow root:
+
+```ts prelude="theming" partial="defines a custom element for a page to use" title="Mount a grid in a shadow root"
+import { createGrid, initSheetwrite, type Grid } from "@sheetwrite/core";
+import sheetwrite from "@sheetwrite/core/styles.css" with { type: "css" };
+
+class SalesGrid extends HTMLElement {
+  #grid: Grid | undefined;
+
+  async connectedCallback(): Promise<void> {
+    const root = this.shadowRoot ?? this.attachShadow({ mode: "open" });
+    root.adoptedStyleSheets = [sheetwrite];
+    const host = document.createElement("div");
+    host.style.height = "100%";
+    root.replaceChildren(host);
+
+    await initSheetwrite();
+    if (!this.isConnected) return; // removed while the engine loaded
+    this.#grid = createGrid(host, {
+      workbook: {
+        activeSheet: "sales",
+        sheets: [
+          {
+            id: "sales",
+            name: "Sales",
+            rowCount: 3,
+            columns: [
+              { key: "product", header: "Product", width: 180, type: "text" },
+              { key: "amount", header: "Amount", width: 100, type: "number" },
+            ],
+          },
+        ],
+      },
+      data: {
+        rowCount: 3,
+        columns: { product: ["Notebook", "Pen", "Folder"], amount: [12, 4, 9] },
+      },
+    });
+  }
+
+  disconnectedCallback(): void {
+    this.#grid?.destroy();
+    this.#grid = undefined;
+  }
+}
+
+customElements.define("sales-grid", SalesGrid);
+```
+
+The menus, lists and dialogs the grid opens stay in the same shadow tree, so the one sheet styles them too, and the icon sheet loads from beside the stylesheet as it does on a page. Selectors do not cross the shadow boundary, so for the dark variant put `data-theme="dark"` or the `dark` class on an element inside the shadow root, around the grid's host, not on the page's `<html>`.
+
+Chromium and Firefox load CSS module scripts natively; Safari's WebKit rejects `type: "css"`, and bundlers each handle the attribute their own way. Where it is not supported, add `<link rel="stylesheet" href="…/styles.css">` inside the shadow root instead, with the URL your bundler gives the file (`@sheetwrite/core/styles.css?url` in Vite); a constructed sheet filled with `replaceSync` would resolve the icon sheet against the page, not the stylesheet.
+
+TypeScript does not type CSS module scripts on its own. Declare them once in your project, in a `.d.ts` file with no imports or exports; Sheetwrite does not ship this declaration, so it cannot clash with your bundler's. TypeScript 7.1 matches the import attribute, so an import that leaves out `with { type: "css" }` is an error:
+
+```ts partial="an ambient declaration file" prelude="theming" title="css-modules.d.ts"
+declare module "*" with { type: "css" } {
+  const sheet: CSSStyleSheet;
+  export default sheet;
+}
+```
+
+Before TypeScript 7.1, declare `module "*.css"` with the same body.
 
 ### Widget and context-menu styling
 

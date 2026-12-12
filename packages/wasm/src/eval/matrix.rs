@@ -174,6 +174,21 @@ impl EvalMatrix {
     }
 }
 
+/// Adds the bytes of `value`'s text to `bytes`, the running size of a matrix
+/// being built element by element; `#NUM!` once it passes
+/// [`SPILL_MAX_BYTES`].
+#[inline]
+pub(super) fn add_text_bytes(bytes: &mut usize, value: &Value) -> Result<(), FormulaError> {
+    let Value::Text(text) = value else {
+        return Ok(());
+    };
+    *bytes = bytes.checked_add(text.len()).ok_or(FormulaError::Num)?;
+    if *bytes > SPILL_MAX_BYTES {
+        return Err(FormulaError::Num);
+    }
+    Ok(())
+}
+
 pub(super) fn optional_ast(arguments: &[Ast], index: usize) -> Option<&Ast> {
     match arguments.get(index) {
         Some(Ast::Missing) | None => None,

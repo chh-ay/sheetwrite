@@ -27,7 +27,7 @@ use crate::types::{CellRange, FormulaError, FormulaResult, Value};
 
 use super::array::{ast_produces_array, Shapes};
 use super::index::index_selects_whole_axis;
-use super::matrix::{range_from_ast, EvalMatrix, SPILL_MAX_BYTES};
+use super::matrix::{add_text_bytes, range_from_ast, EvalMatrix};
 use super::operators::Operand;
 use super::shape::ArrayShape;
 use super::{EvalAt, EvalPass, FORMULA_RECURSION_LIMIT};
@@ -458,23 +458,15 @@ impl CellStore {
         let cells = EvalMatrix::validate_shape(rows, columns, 1, operand_bytes)?;
         let mut bytes = operand_bytes + cells * size_of::<Value>();
         let mut values = Vec::with_capacity(cells);
-        for row in 0..rows {
-            for column in 0..columns {
-                let value = match element_args(arguments, &operands, row, column) {
-                    Some(element) => {
-                        self.eval_ast(&Ast::call(func, element), sheet, pass, depth + 1)
-                    }
-                    // Outside a smaller argument, as the operators give.
-                    None => Value::Error(FormulaError::Na),
-                };
-                if let Value::Text(text) = &value {
-                    bytes = bytes.checked_add(text.len()).ok_or(FormulaError::Num)?;
-                    if bytes > SPILL_MAX_BYTES {
-                        return Err(FormulaError::Num);
-                    }
-                }
-                values.push(value);
-            }
+        let positions = (0..rows).flat_map(|row| (0..columns).map(move |column| (row, column)));
+        for (row, column) in positions {
+            let value = match element_args(arguments, &operands, row, column) {
+                Some(element) => self.eval_ast(&Ast::call(func, element), sheet, pass, depth + 1),
+                // Outside a smaller argument, as the operators give.
+                None => Value::Error(FormulaError::Na),
+            };
+            add_text_bytes(&mut bytes, &value)?;
+            values.push(value);
         }
         Ok(EvalMatrix::new(rows, columns, values))
     }
