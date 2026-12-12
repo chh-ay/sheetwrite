@@ -524,6 +524,13 @@
   gap: var(--sw-space-1);
 }
 
+/* A client's fault controls are quiet buttons, shown by their text: the row
+   pulls out by a button's border and side padding (core tokens, from the
+   row's scope), so their text starts under the heading's. */
+.sw-clb__fault-client > .sw-clb__controls {
+  margin-inline-start: calc(-1 * (var(--sheetwrite-hairline) + var(--sheetwrite-pad-inline)));
+}
+
 .sw-clb__held-count {
   display: inline-grid;
   min-width: 1.15rem;

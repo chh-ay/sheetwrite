@@ -1084,7 +1084,9 @@
   align-items: center;
   gap: var(--sw-space-2);
   max-width: 24rem;
-  min-height: 2.75rem;
+  /* As tall as the segmented control and the select beside it: core's
+     control height, from the field's scope (44 px on a touch screen). */
+  min-height: var(--sheetwrite-size-control);
   padding: 0 var(--sw-space-3);
   border: var(--sw-hairline) solid var(--sw-field-edge);
   border-radius: var(--sw-radius);
