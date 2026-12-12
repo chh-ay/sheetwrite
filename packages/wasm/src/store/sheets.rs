@@ -399,26 +399,7 @@ impl CellStore {
                 continue;
             };
             let sheet = location.sheet as usize;
-            let replacement = {
-                let Some(entry) = self.formula_slots.get_mut(formula) else {
-                    continue;
-                };
-                let ids = &self.sheet_ids;
-                let lookup = &self.sheet_lookup;
-                let names = NameScope::new(&self.bindings, location.sheet);
-                crate::eval::with_formula_origin((location.row, location.column), || {
-                    entry.bind_sheets(
-                        names,
-                        &|name| {
-                            ids.get(name)
-                                .or_else(|| lookup.get(&sheet_name_key(name)))
-                                .map(|&handle| handle as u32)
-                        },
-                        &|span| place_span(span, &order),
-                    )
-                })
-            };
-            let Some(entry) = replacement else {
+            let Some(entry) = self.sheet_bound_entry(formula, location, &order) else {
                 continue;
             };
             let data = &mut self.sheets[sheet];
@@ -434,6 +415,32 @@ impl CellStore {
             }
         }
         affected
+    }
+
+    /// The entry of `formula` at `location` with the sheet names it holds
+    /// unresolved bound to the sheets that now have them; `None` when none
+    /// changed.
+    fn sheet_bound_entry(
+        &mut self,
+        formula: FormulaId,
+        location: AbsCellKey,
+        order: &[u32],
+    ) -> Option<FormulaEntry> {
+        let entry = self.formula_slots.get_mut(formula)?;
+        let ids = &self.sheet_ids;
+        let lookup = &self.sheet_lookup;
+        let names = NameScope::new(&self.bindings, location.sheet);
+        crate::eval::with_formula_origin((location.row, location.column), || {
+            entry.bind_sheets(
+                names,
+                &|name| {
+                    ids.get(name)
+                        .or_else(|| lookup.get(&sheet_name_key(name)))
+                        .map(|&handle| handle as u32)
+                },
+                &|span| place_span(span, order),
+            )
+        })
     }
 
     /// Resolve a sheet id or case-insensitive name to its stable handle.
@@ -483,25 +490,21 @@ impl CellStore {
             if !self.sheet_alive[sheet] {
                 continue;
             }
-            let keys: Vec<_> = data
+            let names = NameScope::new(&self.bindings, sheet as u32);
+            let refreshed: Vec<_> = data
                 .formulas
                 .iter(&self.formula_slots)
                 .filter(|(_, entry)| entry.ast.as_ref().is_some_and(ast_contains_sheet_span))
-                .map(|(key, _)| key)
+                .filter_map(|(key, entry)| {
+                    replaced_sheet_spans(entry, key, &order, &self.sheet_names, names)
+                        .map(|placed| (key, placed))
+                })
                 .collect();
 
-            let mut changed = false;
-            for key in keys {
-                let Some(mut entry) = data.formulas.get(key, &self.formula_slots).cloned() else {
-                    continue;
-                };
-                let names = NameScope::new(&self.bindings, sheet as u32);
-                let refreshed = crate::eval::with_formula_origin(key, || {
-                    entry.refresh_sheet_spans(&order, &self.sheet_names, names)
-                });
-                if !refreshed {
-                    continue;
-                }
+            if !refreshed.is_empty() {
+                affected.push(sheet);
+            }
+            for (key, entry) in refreshed {
                 self.graph.replace_entry(
                     &mut data.formulas,
                     &mut self.formula_slots,
@@ -509,13 +512,25 @@ impl CellStore {
                     Some(entry),
                 );
                 data.formulas.mark_cell_dirty(key);
-                changed = true;
-            }
-            if changed {
-                affected.push(sheet);
             }
         }
 
         affected
     }
+}
+
+/// A copy of the formula at `key` with its 3-D references placed again by
+/// the tab `order`; `None` when none of them changed.
+fn replaced_sheet_spans(
+    entry: &FormulaEntry,
+    key: CellKey,
+    order: &[u32],
+    sheet_names: &[String],
+    names: NameScope<'_>,
+) -> Option<FormulaEntry> {
+    let mut placed = entry.clone();
+    let changed = crate::eval::with_formula_origin(key, || {
+        placed.refresh_sheet_spans(order, sheet_names, names)
+    });
+    changed.then_some(placed)
 }
