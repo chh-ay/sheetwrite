@@ -278,7 +278,17 @@ function layout_checks({ touch, theme, scope, min_contrast, body_contrast, touch
    * Excel's does.
    */
   const ONE_LINE =
-    ":is(button, [role=tab], [role=radio], [role=switch], .sheetwrite-segment):not(.sheetwrite-ribbon-button, li > :only-child)";
+    ":is(button, [role=tab], [role=radio], [role=switch], .sheetwrite-segment):not(.sheetwrite-ribbon-button)";
+  /**
+   * A card that is a button: a list item's whole content (a choice, a step),
+   * or a button whose label stacks parts (a name over its formula). Its
+   * label takes the lines its card gives it.
+   */
+  const is_card = (element) =>
+    element.matches("li > :only-child") ||
+    [...element.children].filter(
+      (part) => part.textContent?.trim() && getComputedStyle(part).display !== "inline",
+    ).length > 1;
   const MAX_LABEL_CHARS = 40;
   /** Rounding and a font's overshoot move a box this far without a layout fault. */
   const OVERFLOW_SLACK_PX = 1.5;
@@ -467,6 +477,7 @@ function layout_checks({ touch, theme, scope, min_contrast, body_contrast, touch
       }
       if (
         element.matches(ONE_LINE) &&
+        !is_card(element) &&
         (element.textContent?.trim().length ?? 0) <= MAX_LABEL_CHARS
       ) {
         const wrapped = texts.some(
