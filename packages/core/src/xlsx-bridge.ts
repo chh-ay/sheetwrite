@@ -1,5 +1,6 @@
 import { resolveChartView } from "./charts-live.js";
 import { isDashboard } from "./dashboard.js";
+import { markStoreBuiltSnapshot } from "./document-protocol.js";
 import { loadEngineFamilies } from "./engine.js";
 import { errorMessage } from "./error-text.js";
 import { normalizeSheetwriteError, SheetwriteError } from "./errors.js";
@@ -185,6 +186,11 @@ export function hasXlsxWorkbookBackend(): boolean {
  * export is tracked only when core itself builds the snapshot from one, through
  * the class method that a caller cannot replace per instance. Custom stores,
  * look-alike objects and plain snapshots take the backend's fingerprint check.
+ *
+ * That snapshot is also marked as built here (`markStoreBuiltSnapshot`): the
+ * store encodes every part as a fresh copy and the sheet views are copied
+ * values, so the backend checks it with direct reads. Any other snapshot gets
+ * the full check of data from outside.
  */
 function workbook_snapshot_of(input: WorkbookSnapshot | Pick<Grid, "exportSnapshot">): {
   snapshot: WorkbookSnapshot;
@@ -208,16 +214,14 @@ function workbook_snapshot_of(input: WorkbookSnapshot | Pick<Grid, "exportSnapsh
     typeof active_sheet === "string" &&
     active_sheet !== snapshot.workbook.activeSheet &&
     snapshot.sheets.some((sheet) => sheet.id === active_sheet);
-  return {
-    // And each sheet's active cell, zoom and split, which a grid keeps as view state.
-    snapshot: {
-      ...snapshot,
-      workbook: switched ? { ...snapshot.workbook, activeSheet: active_sheet } : snapshot.workbook,
-      sheets: withSheetViews(input, snapshot.sheets),
-    },
-    context: { sourceTracked: hasAdmittedXlsxSource(store) },
-    store,
+  // And each sheet's active cell, zoom and split, which a grid keeps as view state.
+  const viewed: WorkbookSnapshot = {
+    ...snapshot,
+    workbook: switched ? { ...snapshot.workbook, activeSheet: active_sheet } : snapshot.workbook,
+    sheets: withSheetViews(input, snapshot.sheets),
   };
+  markStoreBuiltSnapshot(viewed);
+  return { snapshot: viewed, context: { sourceTracked: hasAdmittedXlsxSource(store) }, store };
 }
 
 /**
