@@ -470,15 +470,7 @@ impl FormulaStore {
         let index = self.references.get_or_insert_with(Box::default);
         index.missing_sheets.remove(&id);
         if !names.is_empty() {
-            // A formula names few sheets, so a scan drops repeats; sorting
-            // strings would add a sort to the engine for this alone.
-            let mut unique: Vec<String> = Vec::with_capacity(names.len());
-            for name in names {
-                if !unique.contains(&name) {
-                    unique.push(name);
-                }
-            }
-            index.missing_sheets.insert(id, unique);
+            index.missing_sheets.insert(id, unique_names(names));
         }
         index.tables.by_formula.remove(&id);
         if let Some(ast) = table_tree {
@@ -733,13 +725,26 @@ impl FormulaStore {
         }
         for page in &self.entries {
             formulas.add_vec::<FormulaSlot>(page.len(), page.capacity());
-            for slot in page {
-                if let FormulaSlot::Occupied(entry) = slot {
-                    entry.heap_memory_stats(formulas);
-                }
+        }
+        for slot in self.entries.iter().flatten() {
+            if let FormulaSlot::Occupied(entry) = slot {
+                entry.heap_memory_stats(formulas);
             }
         }
     }
+}
+
+/// `names` without repeats, in first-seen order. A formula names few
+/// sheets, so a scan drops repeats; sorting strings would add a sort to the
+/// engine for this alone.
+fn unique_names(names: Vec<String>) -> Vec<String> {
+    let mut unique: Vec<String> = Vec::with_capacity(names.len());
+    for name in names {
+        if !unique.contains(&name) {
+            unique.push(name);
+        }
+    }
+    unique
 }
 
 /// The selected ids are also the queue, so each formula enters the pass once.

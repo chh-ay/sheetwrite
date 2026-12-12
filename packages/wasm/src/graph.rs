@@ -657,16 +657,14 @@ impl SheetFormulas {
         let mut volatile_count = 0;
         let mut subtotal_count = 0;
         for id in self.ids() {
+            let origin = slots.location(id).map(|at| (at.row, at.column));
             let Some(entry) = slots.get_mut(id) else {
                 continue;
             };
-            if entry.uses_names() {
-                let origin = slots.location(id).map(|at| (at.row, at.column));
-                let _origin = FormulaOriginGuard::push(origin.unwrap_or_default());
-                if let Some(entry) = slots.get_mut(id) {
-                    rewrite(entry);
-                }
-            } else {
+            {
+                let _origin = entry
+                    .uses_names()
+                    .then(|| FormulaOriginGuard::push(origin.unwrap_or_default()));
                 rewrite(entry);
             }
             slots.refresh_flags(id);
@@ -782,26 +780,32 @@ impl SheetFormulas {
         self.count = 0;
         self.volatile_count = 0;
         self.subtotal_count = 0;
-        for column in columns {
-            for (row, id) in column.pages.into_iter().flat_map(|page| page.cells) {
-                let Some(previous) = slots.location(id) else {
-                    continue;
-                };
-                let Some(entry) = slots.get_mut(id) else {
-                    continue;
-                };
-                // Two formulas meet at one address only when a shift saturates
-                // at the last row or column; the later one is retired with the
-                // moved-out ones.
-                let moved = relocate((row, column.column), entry);
-                if let Some(key) = moved.filter(|&key| self.index_id(key, id)) {
-                    slots.relocate(id, AbsCellKey::from_local(previous.sheet as usize, key));
-                    slots.refresh_flags(id);
-                    self.volatile_count += usize::from(slots.is_volatile(id));
-                    self.subtotal_count += usize::from(slots.is_subtotal(id));
-                } else {
-                    let _ = slots.retire(id);
-                }
+        let cells = columns.into_iter().flat_map(|column| {
+            let at = column.column;
+            column
+                .pages
+                .into_iter()
+                .flat_map(|page| page.cells)
+                .map(move |(row, id)| ((row, at), id))
+        });
+        for (key, id) in cells {
+            let Some(previous) = slots.location(id) else {
+                continue;
+            };
+            let Some(entry) = slots.get_mut(id) else {
+                continue;
+            };
+            // Two formulas meet at one address only when a shift saturates at
+            // the last row or column; the later one is retired with the
+            // moved-out ones.
+            let moved = relocate(key, entry);
+            if let Some(key) = moved.filter(|&key| self.index_id(key, id)) {
+                slots.relocate(id, AbsCellKey::from_local(previous.sheet as usize, key));
+                slots.refresh_flags(id);
+                self.volatile_count += usize::from(slots.is_volatile(id));
+                self.subtotal_count += usize::from(slots.is_subtotal(id));
+            } else {
+                let _ = slots.retire(id);
             }
         }
 
