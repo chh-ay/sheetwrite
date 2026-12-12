@@ -31,7 +31,7 @@ page captures, roughly 30 minutes with 8 workers.
 | Phase | Script | What it captures |
 |---|---|---|
 | `pages` | `pages.mjs` | every built page, scrolled through so islands load, as a full-page JPEG up to 8,000 px |
-| `states` | `states.mjs` | the flows in `FLOWS`: Conditional Formatting, tables, charts, alignment, right-to-left, Split, zoom, KeyTips, the touch dialogs, pivots, slicers and timelines, and `lists`: every panel and dialog that holds a list, with more rows than it shows; a PNG of the window and a crop of the open dialog, menu or panel |
+| `states` | `states.mjs` | the flows in `FLOWS`: Conditional Formatting, tables, charts, alignment (with a Format Cells dropdown open), the cell's context menu, right-to-left, Split, zoom, KeyTips, the touch dialogs, pivots, slicers and timelines, and `lists`: every panel and dialog that holds a list, with more rows than it shows; a PNG of the window and a crop of the open dialog, menu or panel |
 | `checks` | `pages.mjs` with `SWEEP_CHECKS_ONLY=1` | the checks again on every page in Chromium, without captures, at the capture widths and at 320 px, the narrowest phone |
 
 A state flow stops at its first step that fails and records it; the shot of
