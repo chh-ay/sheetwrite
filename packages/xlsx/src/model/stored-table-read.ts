@@ -428,7 +428,7 @@ function data_ids(bytes: Uint8Array, segments: readonly Segment[]): Int32Array {
 }
 
 /** The unpacked table stores, dictionaries and column data files of a model part, by file name. */
-function store_files(part: Uint8Array, maxBytes: number): Map<string, Uint8Array> {
+function store_files(part: Uint8Array, max_bytes: number): Map<string, Uint8Array> {
   const names: string[] = [];
   const contents = readBackupFiles(
     part,
@@ -441,7 +441,7 @@ function store_files(part: Uint8Array, maxBytes: number): Map<string, Uint8Array
       if (wanted) names.push(name);
       return wanted;
     },
-    maxBytes,
+    max_bytes,
   );
   check(contents !== undefined, "the model part cannot be read");
   return new Map(names.map((name, index) => [name, contents[index] ?? new Uint8Array()]));

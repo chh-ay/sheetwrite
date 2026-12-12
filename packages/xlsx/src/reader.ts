@@ -257,7 +257,7 @@ async function workbook_data_model(
   metadata: WorkbookSnapshot | null,
   sheets: readonly SheetSnapshot[],
   context: XlsxCodecContext,
-  readStored: boolean,
+  with_stored_tables: boolean,
 ): Promise<{ model: DataModel | undefined; tables?: ExcelModelTables }> {
   const {
     packageFile: package_file,
@@ -286,7 +286,7 @@ async function workbook_data_model(
       )
     : undefined;
   const tables = readExcelModelTables(workbook_root, connections, sheets, filled);
-  const stored = readStored ? await stored_tables(excel_part?.bytes, tables, context) : [];
+  const stored = with_stored_tables ? await stored_tables(excel_part?.bytes, tables, context) : [];
   const model = readExcelDataModel(workbook_root, tables, saved, context, excel_part?.part, stored);
   return tables ? { model, tables } : { model };
 }

@@ -34,10 +34,10 @@ function buffers(decoded: readonly DecodedStoredTable[]): ArrayBuffer[] {
 }
 
 addEventListener("message", (event: MessageEvent<StoredTableRequest>) => {
-  const { part, tables, maxBytes } = event.data;
+  const { part, tables, maxBytes: max_bytes } = event.data;
   let reply: StoredTableReply;
   try {
-    reply = { decoded: decodeStoredTables(sourcePartBytes(part), tables, maxBytes) };
+    reply = { decoded: decodeStoredTables(sourcePartBytes(part), tables, max_bytes) };
   } catch (error) {
     reply = { error: error instanceof Error ? error.message : String(error) };
   }

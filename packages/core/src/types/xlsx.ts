@@ -286,8 +286,9 @@ export interface XlsxWorkbookBackend {
  */
 export interface XlsxModelStoreReader {
   /**
-   * Reads the rows of `tables` from `part`, the kept `xl/model/item.data`.
-   * Rejects with an error that says what could not be read.
+   * Reads the rows of `tables` from `part`, the kept `xl/model/item.data`:
+   * one entry per table, in the order of `tables`. Rejects with an error
+   * that says what could not be read.
    */
   decodeStoredTables(
     part: XlsxSourcePart,

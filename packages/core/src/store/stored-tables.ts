@@ -20,38 +20,32 @@ import type { XlsxModelStoreReader } from "../types/xlsx.js";
 const NUMBER_KIND = 0;
 const BOOLEAN_KIND = 1;
 
-/**
- * Puts `decoded`, the rows of the stored tables of `model`, in `wasm`.
- * Returns false when the engine refuses a table or column, which then reads
- * as blank.
- */
-export function sendStoredTables(
-  wasm: CellStore,
-  model: DataModel | undefined,
-  decoded: readonly DecodedStoredTable[],
-): boolean {
-  let sent = true;
-  for (const rows of decoded) {
-    const table = model?.storedTables?.find((candidate) => candidate.id === rows.id);
-    if (table === undefined) continue;
-    const ids = table.columns.map((column) => column.id);
-    if (!wasm.setStoredTable(table.id, table.name, rows.rows, ids)) {
-      sent = false;
-      continue;
-    }
-    for (const column of rows.columns) {
-      const index = ids.indexOf(column.id);
-      const type = table.columns[index]?.type;
-      if (index < 0 || type === undefined) continue;
-      const kind = type === "boolean" ? BOOLEAN_KIND : NUMBER_KIND;
+/** The rows of the stored tables `tables`: `decoded[i]` holds those of `tables[i]`. */
+export interface StoredRows {
+  readonly tables: readonly StoredTable[];
+  readonly decoded: readonly DecodedStoredTable[];
+}
+
+/** Puts `rows` in `wasm`, each column with one call. */
+export function sendStoredTables(wasm: CellStore, rows: StoredRows): void {
+  rows.tables.forEach((table, table_index) => {
+    const decoded = rows.decoded[table_index];
+    if (decoded === undefined) return;
+    wasm.setStoredTable(
+      table.id,
+      table.name,
+      decoded.rows,
+      table.columns.map((column) => column.id),
+    );
+    decoded.columns.forEach((column, index) => {
+      const kind = table.columns[index]?.type === "boolean" ? BOOLEAN_KIND : NUMBER_KIND;
       const values = column.values;
-      let accepted: boolean;
       if (values.encoding === "text") {
-        accepted = wasm.setStoredTextColumn(table.id, index, column.ids, values.text, values.ends);
+        wasm.setStoredTextColumn(table.id, index, column.ids, values.text, values.ends);
       } else if (values.encoding === "numbers") {
-        accepted = wasm.setStoredNumberColumn(table.id, index, kind, column.ids, values.numbers);
+        wasm.setStoredNumberColumn(table.id, index, kind, column.ids, values.numbers);
       } else {
-        accepted = wasm.setStoredArithmeticColumn(
+        wasm.setStoredArithmeticColumn(
           table.id,
           index,
           kind,
@@ -60,10 +54,8 @@ export function sendStoredTables(
           values.magnitude,
         );
       }
-      sent &&= accepted;
-    }
-  }
-  return sent;
+    });
+  });
 }
 
 /** The kept model part of `source` that holds the stored tables' rows. */
@@ -77,7 +69,7 @@ export interface StoredTableHost {
   /** Whether the store is gone, so rows that arrive late are dropped. */
   readonly disposed: () => boolean;
   /** Puts the rows in the engine. */
-  readonly deliver: (decoded: readonly DecodedStoredTable[]) => void;
+  readonly deliver: (rows: StoredRows) => void;
   /** Tells listeners that results or a table's status changed. */
   readonly changed: () => void;
 }
@@ -134,16 +126,8 @@ export class StoredTableLoader {
     reader.decodeStoredTables(part, tables).then(
       (decoded) => {
         if (this.host.disposed()) return;
-        this.host.deliver(decoded);
-        for (const table of tables) {
-          const arrived = decoded.some((rows) => rows.id === table.id);
-          this.statuses.set(
-            table.id,
-            arrived
-              ? { status: "ok" }
-              : { status: "unavailable", reason: "Excel's data model has no rows for it" },
-          );
-        }
+        this.host.deliver({ tables, decoded });
+        for (const table of tables) this.statuses.set(table.id, { status: "ok" });
         this.host.changed();
       },
       (error: unknown) => {

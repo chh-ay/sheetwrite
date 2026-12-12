@@ -744,7 +744,7 @@ export class SheetwriteStore implements Store {
   private stored_table_host(): StoredTableHost {
     return {
       disposed: () => this.generation !== engineGeneration() || this.data_engine.isDisposed,
-      deliver: (decoded) => this.data_engine.setStoredRows(decoded),
+      deliver: (rows) => this.data_engine.setStoredRows(rows),
       changed: () => this.notify_engine_results(),
     };
   }
