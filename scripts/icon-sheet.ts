@@ -2,7 +2,12 @@
  * Generates the command icon sheet from `scripts/icon-glyphs.ts`.
  *
  *   bun scripts/icon-sheet.ts          write the outputs
- *   bun scripts/icon-sheet.ts --check  fail when an output is stale
+ *   bun scripts/icon-sheet.ts --check  fail when a tracked output is stale
+ *
+ * The sheet and the layout manifest are tracked, and `--check` (run by
+ * `bun run lint`) fails when the glyphs changed without them. The names and
+ * the CSS are not tracked: the core build writes them (`generate` in
+ * packages/core/package.json).
  *
  * Outputs:
  * - packages/core/styles/icons.svg: every glyph on a fixed pitch, the
@@ -261,7 +266,8 @@ const outputs: [path: string, content: string][] = (
 ).map(([path, content]) => [path, formatted(path, content)]);
 
 if (process.argv.includes("--check")) {
-  const stale = outputs.filter(([path, content]) => {
+  const tracked = outputs.filter(([path]) => path === SHEET_PATH || path === MANIFEST_PATH);
+  const stale = tracked.filter(([path, content]) => {
     try {
       return readFileSync(path, "utf8") !== content;
     } catch {

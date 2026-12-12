@@ -146,7 +146,7 @@
     "provenance": true
   },
   "scripts": {
-    "generate": "bun ../../scripts/function-metadata.ts",
+    "generate": "bun ../../scripts/function-metadata.ts && bun ../../scripts/icon-sheet.ts",
     "build": "bun run generate && rm -rf dist && tsc -p tsconfig.build.json && tsc -p tsconfig.types.json && rm -f dist/types/*.js dist/types/*.js.map && bun ../../scripts/bundle-dist.ts . && bun ../../scripts/package-dist.ts . && cp src/icons/icons.json dist/icons.json",
     "prepublishOnly": "bun run build",
     "typecheck": "bun run generate && tsc --noEmit -p tsconfig.json"

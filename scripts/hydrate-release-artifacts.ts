@@ -9,6 +9,8 @@ const COPIED_LOADERS: readonly string[] = ENGINE_LOADER_FILES;
 
 /** Build output directories that the canonical tarballs carry. */
 const GENERATED_DIRECTORIES = ["dist", "pkg", "pkg-history"] as const;
+/** Build output files outside those directories: core's icon rules (scripts/icon-sheet.ts). */
+const GENERATED_FILES: readonly string[] = ["styles/icons.css"];
 
 const artifact_root = resolve(process.argv[2] ?? "test-results/release-artifacts");
 const repository_root = resolve(import.meta.dir, "..");
@@ -22,6 +24,7 @@ for (const artifact of manifest.packages) {
   const generated_files = artifact.files.filter(
     (file) =>
       GENERATED_DIRECTORIES.some((root) => file === root || file.startsWith(`${root}/`)) ||
+      GENERATED_FILES.includes(file) ||
       (directory !== "wasm" && COPIED_LOADERS.includes(file)),
   );
   if (generated_files.length === 0) continue;
