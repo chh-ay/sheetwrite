@@ -393,6 +393,8 @@ button.sheetwrite-panel-card {
 .sheetwrite-panel-body > .sheetwrite-pivot-fields-pane {
   display: grid;
   flex: 1 1 auto;
+  /* Each list keeps its rows; the pane scrolls instead of shrinking a list to its border. */
+  grid-auto-rows: max-content;
   align-content: start;
   gap: var(--sheetwrite-space-lg);
   min-height: calc(var(--sheetwrite-size-control) * 4);

@@ -807,6 +807,15 @@ function plan_workbook(
     }
   }
 
+  // Calculated column names are unique in a table, so removed columns leave before others take their names.
+  const historical_columns = historical.workbook.dataModel?.calculatedColumns ?? [];
+  const column_ids = new Set(historical_columns.map((column) => column.id));
+  for (const column of current.dataModel?.calculatedColumns ?? []) {
+    if (!column_ids.has(column.id)) {
+      plan.removals.push({ op: "removeCalculatedColumn", id: column.id });
+    }
+  }
+
   // A current sheet holding a name that another sheet takes back moves to a free name first.
   let free = 1;
   const taken = new Set([
@@ -904,6 +913,15 @@ function plan_workbook(
   for (const date_table of historical_date_tables) {
     if (!same(current_date_tables.get(date_table.table), date_table)) {
       plan.additions.push({ op: "setDateTable", dateTable: date_table });
+    }
+  }
+
+  const current_columns = new Map(
+    (current.dataModel?.calculatedColumns ?? []).map((column) => [column.id, column]),
+  );
+  for (const column of historical_columns) {
+    if (!same(current_columns.get(column.id), column)) {
+      plan.additions.push({ op: "setCalculatedColumn", column });
     }
   }
 

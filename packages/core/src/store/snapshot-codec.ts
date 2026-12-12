@@ -52,6 +52,7 @@ export function decodeWorkbookSnapshot(
     dataModel:
       snapshot.workbook.dataModel?.relationships.length ||
       snapshot.workbook.dataModel?.measures?.length ||
+      snapshot.workbook.dataModel?.calculatedColumns?.length ||
       snapshot.workbook.dataModel?.dateTables?.length
         ? cloneJsonValue(snapshot.workbook.dataModel)
         : undefined,
