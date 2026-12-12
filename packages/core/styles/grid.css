@@ -919,6 +919,9 @@
 .sheetwrite-rules-table {
   display: grid;
   grid-template-columns: minmax(calc(var(--sheetwrite-width-sm) / 3), 2fr) auto minmax(0, 2fr) auto;
+  /* Each rule keeps its row's height; past the list's height the list scrolls.
+     An auto row would shrink to the row's min-height first. */
+  grid-auto-rows: max-content;
   align-content: start;
   max-height: calc(8 * var(--sheetwrite-size-row));
   overflow: auto;
