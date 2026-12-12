@@ -71,7 +71,7 @@ const STORIES: readonly Story[] = [
     title: "Clear 100,000 cells. Undo it in one step.",
     detail:
       "Undo sends one compressed restore. When it is larger than one server version, it travels as one atomic batch: every peer applies all of it or none.",
-    href: "/showcases/database/",
+    href: "/showcases/collaboration/#database",
     link: "Try the database showcase",
   },
 ];

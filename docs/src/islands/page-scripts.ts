@@ -72,7 +72,8 @@ const ROUTER_TAGS = [
 
 /** An island's opening tag (islands/Island.tsx), its name, and when it hydrates. */
 const ISLAND_MARKER = /<div\b[^>]*\bdata-island="([^"]+)"[^>]*>/g;
-const ON_INTERACTION = /\bdata-island-hydrate="interaction"/;
+/** Islands whose code the page fetches itself: on interaction, or when their tab opens. */
+const LISTS_CODE = /\bdata-island-hydrate="(?:interaction|open)"/;
 /** Islands that hydrate after load (on interaction or when visible). */
 const DEFERRED = /\bdata-island-hydrate="/;
 
@@ -140,12 +141,14 @@ function page_scripts(manifest: Manifest, html: string): string {
 /**
  * Each interaction island's tag lists its code's files (`data-island-code`),
  * minus what the entry already loads, so the client can fetch them at low
- * priority once the island is on screen and the page is idle.
+ * priority once the island is on screen and the page is idle. A tab island's
+ * tag lists them too, so the page of tabs preloads the opened tab's code
+ * (showcases/layout/ShowcasePage.tsx).
  */
 function with_island_code(manifest: Manifest, html: string): string {
   const entry_files = new Set(chunk_files(manifest, ISLANDS_ENTRY));
   return html.replace(ISLAND_MARKER, (tag: string, name: string) => {
-    if (!ON_INTERACTION.test(tag) || !is_on_demand_island(name)) return tag;
+    if (!LISTS_CODE.test(tag) || !is_on_demand_island(name)) return tag;
     const code = chunk_files(manifest, ON_DEMAND_ISLANDS[name])
       .filter((file) => !entry_files.has(file))
       .map((file) => `/${file}`)

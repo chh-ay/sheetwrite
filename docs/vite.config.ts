@@ -42,7 +42,6 @@ const SHOWCASE_PAGES = [
     "formatting",
     "host-rows",
     "performance",
-    "database",
     "collaboration",
     "interoperability",
     "recalculation",

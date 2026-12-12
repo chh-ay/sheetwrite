@@ -1,4 +1,4 @@
-import type { ExternalLink, SavedQuery } from "@sheetwrite/core";
+import type { ExternalLink, SavedQuery, WorkbookSnapshot } from "@sheetwrite/core";
 
 import { emitWarning, type XlsxCodecContext } from "./resources.js";
 
@@ -43,6 +43,22 @@ export function textDigest(text: string): string {
 /** Fingerprint of `workbook.queries`; retained query parts are valid only while it matches. */
 export function queriesDigest(queries: readonly SavedQuery[] | undefined): string {
   return textDigest(JSON.stringify(canonical(queries ?? [])));
+}
+
+/**
+ * Fingerprint of `workbook.dataModel`, `workbook.queries` and the pivots
+ * over the data model; a kept Excel data model part is valid only while it
+ * matches, as a new model pivot needs the model Sheetwrite writes.
+ */
+export function modelDigest(snapshot: WorkbookSnapshot): string {
+  const pivots = snapshot.sheets.flatMap((sheet) =>
+    (sheet.pivots ?? []).filter((pivot) => "model" in pivot.source),
+  );
+  return textDigest(
+    JSON.stringify(
+      canonical([snapshot.workbook.dataModel ?? null, snapshot.workbook.queries ?? [], pivots]),
+    ),
+  );
 }
 
 /** Fingerprint of one external link; its retained part is valid only while a link matches it. */

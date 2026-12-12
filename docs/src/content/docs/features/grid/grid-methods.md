@@ -142,6 +142,7 @@ interface Grid {
   ): ApplyTransactionResult;
   exportCsv(filename: string): void;
   exportXlsx(filename: string): Promise<void>;
+  confirmXlsxExport(warnings: readonly XlsxWorkbookWarning[]): Promise<boolean>;
   importWorkbook(
     source: WorkbookSnapshot | ((signal: AbortSignal) => Promise<WorkbookSnapshot>),
     options?: { signal?: AbortSignal },
@@ -255,6 +256,7 @@ interface Grid {
 | [`setProtectedRange(range)`](/docs/api/core/grid/#grid-set-protected-range) / `removeProtectedRange(id)` / `setProtectionResolver(resolver, mode?)` | Define protected-range metadata and host-owned local permission policy; pass `undefined` as the resolver to remove it. This is not server authorization. |
 | [`setNote(addr, text)`](/docs/api/core/grid/#grid-set-note) / `getNote(addr)` | Set, clear (`null`), or read a serializable plain-text cell note. |
 | [`exportCsv(filename)`](/docs/api/core/grid/#grid-export-csv) / `exportXlsx(filename)` | Download the active data; `exportXlsx` returns a promise. See [XLSX export → Errors and built-in actions](/docs/import-export/xlsx-export/#errors-and-built-in-actions). |
+| `confirmXlsxExport(warnings)` | Before a host writes a workbook file, ask the user when `toXlsxWorkbook` reported a loss of what the opened file held; resolves `false` for Cancel. See [Export to XLSX](/docs/import-export/xlsx-export/). |
 
 ## Selection, editing and search
 

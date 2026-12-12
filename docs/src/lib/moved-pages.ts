@@ -298,6 +298,7 @@ export const MOVED_PAGES: Readonly<Record<string, MovedPage>> = {
 export const MOVED_SHOWCASES: Readonly<Record<string, string>> = {
   "/showcases/dashboards/": "/showcases/analysis/#dashboards",
   "/showcases/data-model/": "/showcases/analysis/#data-model",
+  "/showcases/database/": "/showcases/collaboration/#database",
   "/showcases/engine/": "/showcases/recalculation/",
   "/showcases/functions/": "/showcases/formulas/#functions",
   "/showcases/sort/": "/showcases/data-tools/#sort",

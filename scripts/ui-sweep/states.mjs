@@ -15,6 +15,8 @@ import {
 const [engine, width, ...only] = process.argv.slice(2);
 const touch = is_touch(width);
 
+/** A checks-only pass (`SWEEP_CHECKS_ONLY=1`, as CI runs it) records the checks without images. */
+const CHECKS_ONLY = process.env.SWEEP_CHECKS_ONLY === "1";
 const READY_TIMEOUT_MS = 40_000;
 const STEP_TIMEOUT_MS = 8_000;
 const SETTLE_MS = 350;
@@ -186,6 +188,12 @@ async function capture(context_info, page, surface, state, expect_visible) {
     } else entry.reached = true;
     entry.theme_applied = await page.evaluate(() => document.documentElement.dataset.theme);
     entry.findings = await run_checks(page, { touch, theme });
+    if (CHECKS_ONLY) {
+      entry.status = "ok";
+      entry.errors = errors.take();
+      record("states", entry);
+      return;
+    }
     const image = image_path("states", surface, state, theme, width, engine, "png");
     await page.screenshot({ path: image });
     entry.image = image;
@@ -232,6 +240,7 @@ async function flow(context_info, page, surface, steps) {
         error: error.message.split("\n")[0],
         errors: context_info.errors.take(),
       });
+      if (CHECKS_ONLY) return;
       const image = image_path(
         "states",
         surface,
@@ -528,6 +537,47 @@ const FLOWS = {
           await press(tab);
         },
         dialog(page, "Format Cells"),
+      ],
+      [
+        "format-cells-alignment-dropdown",
+        () =>
+          press(
+            page
+              .getByRole("dialog", { name: "Format Cells" })
+              .locator(".sheetwrite-select")
+              .locator("visible=true")
+              .first(),
+          ),
+        () =>
+          page
+            .locator(".sheetwrite-dropdown")
+            .locator("visible=true")
+            .first()
+            .waitFor({ timeout: STEP_TIMEOUT_MS }),
+      ],
+    ]);
+  },
+
+  async "context-menu"(info, page) {
+    await open_showcase(page, ...SPREADSHEET);
+    await flow(info, page, "context-menu", [
+      [
+        "cell",
+        async () => {
+          const scroller = page.locator(".sheetwrite-scroller").first();
+          await scroller.scrollIntoViewIfNeeded();
+          const box = await scroller.boundingBox();
+          if (!box) throw new Error("the grid has no box");
+          await page.mouse.click(box.x + box.width * 0.3, box.y + box.height * 0.3, {
+            button: "right",
+          });
+        },
+        () =>
+          page
+            .locator(".sheetwrite-context-menu")
+            .locator("visible=true")
+            .first()
+            .waitFor({ timeout: STEP_TIMEOUT_MS }),
       ],
     ]);
   },

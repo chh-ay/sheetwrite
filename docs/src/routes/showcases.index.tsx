@@ -42,7 +42,6 @@ const SCENE_ORDER = [
   "formulas",
   "formula-assist",
   "collaboration",
-  "database",
   "host-rows",
   "interoperability",
   "formatting",
@@ -58,12 +57,12 @@ const SCENE_SUMMARY: Readonly<Record<SceneOwnerId, string>> = {
     "GROUPBY, PIVOTBY, LAMBDA and regex over an order ledger, then engineering, financial, statistics and lookup functions by family, all calculated live.",
   "formula-assist":
     "Type = under a column of totals and the formula bar suggests the next one. Tab takes it.",
-  database: "IndexedDB snapshots, commits, compaction, and reload recovery.",
   "host-rows":
     "Your store owns the rows. Sort the view, filter and edit; every delta names the record.",
   interoperability: "XLSX and delimited exchange with fixture-backed fidelity warnings.",
   formatting: "A styled budget, mixed number formats, and a live XLSX fidelity check.",
-  collaboration: "Sequencing, reconnects, conflicts, and recovery across two clients.",
+  collaboration:
+    "Sequencing, reconnects, conflicts, and recovery across two clients; IndexedDB snapshots, commits, compaction, and reload recovery.",
   "data-tools":
     "Filter and organize dispatch orders, exercise validation and protection, then sort the cells in place as Excel does, or only the view.",
   spreadsheet:

@@ -935,29 +935,35 @@ it("writes a hierarchy as Excel's model keeps one, and reads it back from it", a
   );
 });
 
+/** A saved query that fills the Orders table, and a codec that writes its section. */
+const orders_query: SavedQuery = {
+  id: "orders-query",
+  name: "Orders",
+  source: {
+    kind: "host",
+    sourceId: "orders",
+    columns: [
+      { id: "customer", name: "Customer", type: "number" },
+      { id: "amount", name: "Amount", type: "number" },
+    ],
+  },
+  steps: [],
+  output: { table: "orders", tableName: "Orders", anchor: { sheet: "data", row: 0, col: 0 } },
+};
+const orders_codec: PowerQueryCodec = {
+  encode: (queries) => ({
+    section: "section Section1;\n\nshared Orders = #table({}, {});\n",
+    members: queries.map((query) => query.name),
+    losses: [],
+  }),
+  decode: () => ({ queries: [], unsupported: [] }),
+};
+
 it("loads the table a saved query fills into the model through the query, as Excel does, and again after a reopen", async () => {
   // Excel 16.0.20625 loads a query "to a table and to the Data Model" through a data source
   // that names the query's connection, its connection string encrypted with the model's key;
   // the worksheet table is filled from the model.
-  const orders_query: SavedQuery = {
-    id: "orders-query",
-    name: "Orders",
-    source: {
-      kind: "host",
-      sourceId: "orders",
-      columns: [
-        { id: "customer", name: "Customer", type: "number" },
-        { id: "amount", name: "Amount", type: "number" },
-      ],
-    },
-    steps: [],
-    output: { table: "orders", tableName: "Orders", anchor: { sheet: "data", row: 0, col: 0 } },
-  };
-  const section = "section Section1;\n\nshared Orders = #table({}, {});\n";
-  const codec: PowerQueryCodec = {
-    encode: (queries) => ({ section, members: queries.map((query) => query.name), losses: [] }),
-    decode: () => ({ queries: [], unsupported: [] }),
-  };
+  const codec = orders_codec;
   const snapshot = authored({ relationships: [orders_to_customers] });
   const queried = { ...snapshot, workbook: { ...snapshot.workbook, queries: [orders_query] } };
   const { warnings, onWarning: on_warning } = collectWarnings();
@@ -1020,4 +1026,56 @@ it("loads the table a saved query fills into the model through the query, as Exc
       ),
     );
   }
+});
+
+it("writes back Excel's model of the tables queries load while the workbook is as opened, and reports a table only the model held once a change drops it", async () => {
+  // A table a query loads only into the model ("Only Create Connection" and "Add to Data
+  // Model") has no worksheet table, so Sheetwrite's model cannot hold it: Excel's own model
+  // part is written back unchanged, and a save that has to write Sheetwrite's model reports
+  // what it loses, for the host to confirm.
+  const snapshot = authored({ relationships: [orders_to_customers] });
+  const saved = await sheetwriteWorkbookBackend.toXlsxWorkbook(
+    { ...snapshot, workbook: { ...snapshot.workbook, queries: [orders_query] } },
+    { powerQuery: orders_codec },
+  );
+  const files = unzipSync(saved);
+  // Without the query table the model fills, only the model has the Orders query's rows.
+  const model_only = editParts(
+    saved,
+    Object.fromEntries(
+      Object.keys(files)
+        .filter((name) => name.startsWith("xl/queryTables/") || name.startsWith("xl/tables/_rels/"))
+        .map((name) => [name, null]),
+    ),
+  );
+  for (const bytes of [saved, model_only]) {
+    const reopened = await sheetwriteWorkbookBackend.fromXlsxWorkbook(bytes, {
+      powerQuery: orders_codec,
+    });
+    const { warnings, onWarning: on_warning } = collectWarnings();
+    const again = await sheetwriteWorkbookBackend.toXlsxWorkbook(reopened, {
+      onWarning: on_warning,
+      powerQuery: orders_codec,
+    });
+    expect(unzipSync(again)["xl/model/item.data"]).toEqual(files["xl/model/item.data"]);
+    expect(partText(again, "xl/workbook.xml")).toContain(
+      '<x15:modelTable id="Orders" name="Orders" connection="Query - Orders"/>',
+    );
+    expect(warnings.filter((warning) => warning.lost !== undefined)).toEqual([]);
+  }
+
+  const reopened = await sheetwriteWorkbookBackend.fromXlsxWorkbook(model_only, {
+    powerQuery: orders_codec,
+  });
+  const { warnings, onWarning: on_warning } = collectWarnings();
+  const edited = await sheetwriteWorkbookBackend.toXlsxWorkbook(
+    { ...reopened, workbook: { ...reopened.workbook, queries: [] } },
+    { onWarning: on_warning, powerQuery: orders_codec },
+  );
+  expect(unzipSync(edited)["xl/model/item.data"]).not.toEqual(files["xl/model/item.data"]);
+  expect(
+    warnings.flatMap((warning) =>
+      warning.lost === undefined ? [] : [[warning.code, warning.lost.includes("Orders")]],
+    ),
+  ).toEqual([["model-loss", true]]);
 });
