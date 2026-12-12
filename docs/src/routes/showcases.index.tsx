@@ -38,7 +38,6 @@ const SCENE_ORDER = [
   "data-model",
   "dashboards",
   "queries",
-  "functions",
   "recalculation",
   "version-history",
   "performance",
@@ -57,7 +56,8 @@ type SceneOwnerId = (typeof SCENE_ORDER)[number];
 /** Concise launch copy, distilled from each checked owner's responsibility. */
 const SCENE_SUMMARY: Readonly<Record<SceneOwnerId, string>> = {
   performance: "Fly the live grid across a billion addresses and watch what stays loaded.",
-  formulas: "GROUPBY, PIVOTBY, LAMBDA and regex over an order ledger, recalculated on every edit.",
+  formulas:
+    "GROUPBY, PIVOTBY, LAMBDA and regex over an order ledger, then engineering, financial, statistics and lookup functions by family, all calculated live.",
   "formula-assist":
     "Type = under a column of totals and the formula bar suggests the next one. Tab takes it.",
   database: "IndexedDB snapshots, commits, compaction, and reload recovery.",
@@ -75,7 +75,6 @@ const SCENE_SUMMARY: Readonly<Record<SceneOwnerId, string>> = {
   "data-model": "Relate tables, pivot by a related column with a measure, then break a key.",
   dashboards: "KPI cards, a PivotChart and a pivot that one slicer filters together.",
   "version-history": "Edit with a teammate, compare versions by author, and restore a range.",
-  functions: "Engineering, financial, statistics, lookup and regex functions, calculated live.",
   recalculation:
     "Edit a cell that a sheet full of formulas reads, and move its lookups, timed in your browser.",
 };
@@ -104,7 +103,6 @@ function owner_group(owner: HubOwner): HubGroup {
   if (
     owner.id === "formulas" ||
     owner.id === "formula-assist" ||
-    owner.id === "functions" ||
     owner.id === "recalculation" ||
     owner.id === "analysis" ||
     owner.id === "data-model" ||
