@@ -570,7 +570,8 @@ export class NativeTypeEngine {
         checkers: 1,
         jsx: "react-jsx",
         jsxImportSource: "react",
-        lib: ["ES2022", "DOM", "DOM.Iterable"],
+        // ES2025 for the iterator helpers (`.filter`, `.take`) that store reads return.
+        lib: ["ES2025", "DOM", "DOM.Iterable"],
         // TypeScript 7 loads no `@types` packages by default; 5.9 loaded all of them.
         types: ["*"],
         allowJs: true,

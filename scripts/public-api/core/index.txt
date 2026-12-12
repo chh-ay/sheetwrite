@@ -4468,6 +4468,11 @@ class SheetwriteStore
     areColumnsFullyLoaded: (sheet: SheetId, startRow: number, endRow: number, columns: readonly number[]) => boolean;
     canApplyLocally: (patch: DocumentOp) => boolean;
     captureRangeHistory: (input: Range) => CompactRangeHistory | null;
+    cellValues: (range: Range) => IteratorObject<{
+      readonly row: number;
+      readonly col: number;
+      readonly value: CellScalar;
+    }, undefined>;
     clearView: (sheet: SheetId) => ApplyTransactionResult;
     columnFilters: (sheet: SheetId) => ReadonlyMap<number, ColumnFilter>;
     dataEdge: (sheet: SheetId, row: number, col: number, dRow: number, dCol: number) => number;
