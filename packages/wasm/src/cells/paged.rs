@@ -536,11 +536,9 @@ pub(super) struct PagedStorage {
     read_pins: Vec<SlabId<PageRecord>>,
     /// Sorted, deduplicated record ids.
     viewport_pins: Vec<SlabId<PageRecord>>,
-    /// Pin replacement scratch, empty between calls.
+    /// Pin replacement scratch, empty between calls. An acknowledgement
+    /// lists its touched blocks in its allocation.
     scratch: Vec<SlabId<PageRecord>>,
-    /// The blocks an acknowledgement touches as raw [`SlotBlock`]s, which
-    /// sort with the `u32` sort's code; empty between calls.
-    touched_blocks: Vec<u32>,
     /// The eviction list: evictable pages in order of the access each was
     /// queued at. A queued access is a lower bound of the page's own, so the
     /// first page whose stamp still has [`QUEUED`] is the least recent one.
@@ -598,7 +596,6 @@ impl PagedStorage {
             read_pins: Vec::new(),
             viewport_pins: Vec::new(),
             scratch: Vec::new(),
-            touched_blocks: Vec::new(),
             lru_head: SlabId::NONE,
             lru_tail: SlabId::NONE,
             clock: Cell::new(0),
@@ -1427,7 +1424,12 @@ impl PagedStorage {
         };
 
         let owned = self.revisions.remove(list).slots;
-        let mut touched = std::mem::take(&mut self.touched_blocks);
+        // The touched blocks, as raw `SlotBlock`s that sort with the `u32`
+        // sort's code, reuse the pin scratch's allocation: ids are `u32`s.
+        let mut touched: Vec<u32> = std::mem::take(&mut self.scratch)
+            .into_iter()
+            .map(SlabId::raw)
+            .collect();
 
         for &slot in &owned {
             touched.push(self.slots[slot].block);
@@ -1462,7 +1464,7 @@ impl PagedStorage {
         }
 
         touched.clear();
-        self.touched_blocks = touched;
+        self.scratch = touched.into_iter().map(SlabId::from_raw).collect();
     }
 
     /// Appends the page record of (`column`, `page`) to `next`. The pin
@@ -1941,7 +1943,6 @@ impl PagedStorage {
             dirty.add_vec::<u16>(block.offsets.len(), block.offsets.capacity());
             dirty.add_vec::<u32>(block.slots.len(), block.slots.capacity());
         }
-        dirty.add_vec::<u32>(self.touched_blocks.len(), self.touched_blocks.capacity());
         dirty.add_vec::<DirtySlot>(self.dirty_cells(), self.slots.capacity());
         dirty.add_vec::<u32>(self.free_slots.len(), self.free_slots.capacity());
         dirty.add_vec::<u32>(
