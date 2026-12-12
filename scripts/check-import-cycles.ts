@@ -47,6 +47,8 @@ const STORE_EDGES: Readonly<Record<string, readonly string[]>> = {
     "../document-protocol.ts",
     "../plain-data.ts",
     "../reference.ts",
+    // Which snapshots were validated already, so a load does not validate them again.
+    "../snapshot-check.ts",
     "../types/cell.ts",
     "../types/coordinates.ts",
     "../types/document.ts",
