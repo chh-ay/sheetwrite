@@ -14,6 +14,15 @@ export type ChartKind =
 /** The cells a chart reads, or `"#REF!"` once they are deleted, so the chart never silently reads other cells. */
 export type ChartRange = Range | "#REF!";
 
+/**
+ * Points a series holds itself, with no cells behind them, as Excel's Select
+ * Data holds the array constant `={1,2,3}`. A null point is a gap.
+ */
+export type ChartLiteral = readonly (number | string | null)[];
+
+/** Where a series's values or categories come from: cells, or points of its own. */
+export type ChartSource = ChartRange | ChartLiteral;
+
 /** Position in worksheet coordinates; dimensions and offsets use CSS pixels. */
 export interface ChartAnchor {
   /** 0-based row of the cell that holds the top-left corner. */
@@ -256,10 +265,13 @@ export interface ChartSeries extends ChartShape {
   name?: string;
   /** Cell that holds the name; only its top-left cell is read. */
   nameRange?: ChartRange;
-  /** Cells that hold the values to plot. */
-  values: ChartRange;
-  /** Cells that hold the category labels; several columns or rows give levels of labels. */
-  categories?: ChartRange;
+  /** Cells that hold the values to plot, or the values themselves. */
+  values: ChartSource;
+  /**
+   * Cells that hold the category labels, or the labels themselves; several
+   * columns or rows give levels of labels.
+   */
+  categories?: ChartSource;
   /** Markers of a line or scatter series. */
   marker?: ChartMarker;
   /**

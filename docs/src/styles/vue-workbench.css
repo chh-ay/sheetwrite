@@ -79,7 +79,7 @@
   font: var(--sw-weight-semibold) var(--sw-text-caption) / 1 var(--sw-font-body);
 }
 
-.sw-vuewb-panel :is(button, input, textarea, summary):focus-visible {
+.sw-vuewb-panel :is(button, input, textarea, summary):not([class*="sheetwrite"]):focus-visible {
   border-color: var(--sw-accent);
   outline: 2px solid color-mix(in srgb, var(--sw-accent) 56%, transparent);
   outline-offset: 2px;
@@ -113,37 +113,12 @@
   background: var(--sw-surface-1);
 }
 
+/* Eight tasks do not fit a phone's row: the tabs wrap onto rows, so every task
+   shows, instead of scrolling the last ones out of sight. */
 .sw-vuewb-tasktabs {
-  display: grid;
-  min-width: 0;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: var(--sw-space-0-5);
-  padding: var(--sw-space-2);
-  border-bottom: 1px solid var(--sw-border-strong);
-  background: var(--sw-surface-0);
-}
-
-.sw-vuewb-panel .sw-vuewb-tasktabs button {
-  min-width: 0;
-  min-height: 2rem;
-  padding-inline: var(--sw-space-1);
-  border: 1px solid transparent;
-  border-radius: var(--sw-radius-inner);
-  background: transparent;
-  color: var(--sw-fg-muted);
-  font: var(--sw-weight-semibold) var(--sw-text-caption) / 1.2 var(--sw-font-body);
-  cursor: pointer;
-}
-
-.sw-vuewb-tasktabs button:hover {
-  color: var(--sw-fg-strong);
-  background: color-mix(in srgb, var(--sw-surface-1) 70%, transparent);
-}
-
-.sw-vuewb-panel .sw-vuewb-tasktabs button[aria-selected="true"] {
-  border-color: color-mix(in srgb, var(--sw-accent) 45%, var(--sw-border));
-  background: var(--sw-surface-1);
-  color: var(--sw-accent-strong);
+  flex-wrap: wrap;
+  padding-inline: var(--sw-space-2);
+  overflow-x: visible;
 }
 
 .sw-vuewb-taskpanel {
@@ -368,7 +343,6 @@
   gap: var(--sw-space-2);
 }
 
-.sw-vuewb-panel button,
 .sw-vuewb-panel input[type="text"],
 .sw-vuewb-panel textarea {
   min-height: 2.25rem;
@@ -378,32 +352,6 @@
   background: var(--sw-surface-1);
   color: var(--sw-fg);
   font: var(--sw-weight-semibold) var(--sw-text-caption) / 1.2 var(--sw-font-body);
-}
-
-.sw-vuewb-panel button {
-  cursor: pointer;
-  transition:
-    color var(--sw-motion-fast) var(--sw-motion-decelerate),
-    border-color var(--sw-motion-fast) var(--sw-motion-decelerate),
-    background var(--sw-motion-fast) var(--sw-motion-decelerate);
-}
-
-.sw-vuewb-panel button:hover:not(:disabled) {
-  border-color: var(--sw-accent);
-  background: color-mix(in srgb, var(--sw-accent) 12%, var(--sw-surface-1));
-  color: var(--sw-accent-strong);
-}
-
-.sw-vuewb-panel button:disabled {
-  opacity: 0.42;
-  cursor: not-allowed;
-}
-
-.sw-vuewb-panel button[data-variant="primary"],
-.sw-vuewb-renderers button[aria-pressed="true"] {
-  border-color: var(--sw-accent);
-  background: color-mix(in srgb, var(--sw-accent) 16%, var(--sw-surface-1));
-  color: var(--sw-accent-strong);
 }
 
 .sw-vuewb-section__head {
@@ -597,12 +545,6 @@
   font-variant-numeric: tabular-nums;
 }
 
-.sw-vuewb-renderers {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: var(--sw-space-2);
-}
-
 .sw-vuewb-disclosure {
   border-top: 1px solid var(--sw-border);
 }
@@ -758,7 +700,7 @@
     display: none;
   }
 
-  .sw-vuewb-controlbar > .sw-workbench-primary {
+  .sw-vuewb-controlbar > .sw-vuewb-attempt {
     grid-column: 2;
     justify-self: end;
   }
@@ -778,15 +720,7 @@
     grid-template-rows: auto auto;
   }
 
-  .sw-vuewb-tasktabs button {
-    min-height: 3rem;
-  }
-
   .sw-vuewb-steps li {
     min-height: 2.75rem;
-  }
-
-  .sw-vuewb-renderers {
-    grid-template-columns: minmax(0, 1fr);
   }
 }

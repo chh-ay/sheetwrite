@@ -71,7 +71,7 @@ function FixtureRow(props: Readonly<{ fixture: InteropFixture }>) {
         <button
           aria-busy={loading() || undefined}
           aria-label={`Open ${props.fixture.file} in the workbook`}
-          class="sw-button"
+          class="sheetwrite-button"
           data-size="sm"
           data-testid={`fixture-${props.fixture.id}-load`}
           disabled={state() !== "verified" || actionPending() || loading()}
