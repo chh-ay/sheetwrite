@@ -117,6 +117,27 @@ function data_model(workbook: XmlElement): XmlElement | undefined {
   return undefined;
 }
 
+/**
+ * The worksheet table, by lower-case name, that each queryTable part fills,
+ * by the queryTable's connection ID: a table a query loads into the model is
+ * filled from the model through such a connection.
+ */
+function query_filled_tables(files: Files): Map<string, string> {
+  const filled = new Map<string, string>();
+  for (const name of Object.keys(files)) {
+    if (!/^xl\/tables\/table\d+\.xml$/.test(name)) continue;
+    const table = partXml(files, name);
+    const table_name = table && xmlAttribute(table, "name");
+    for (const relationship of partRelationships(files, name).values()) {
+      if (!relationship.type.endsWith("/queryTable")) continue;
+      const query_table = partXml(files, relationship.target);
+      const connection = query_table && xmlAttribute(query_table, "connectionId");
+      if (connection && table_name) filled.set(connection, table_name.toLowerCase());
+    }
+  }
+  return filled;
+}
+
 /** Worksheet tables by lower-case name, with their column names. */
 function worksheet_tables(files: Files): Map<string, readonly string[]> {
   const tables = new Map<string, readonly string[]>();
@@ -157,14 +178,30 @@ function declaration_problems(files: Files, workbook: XmlElement, model: XmlElem
     ]),
   );
   const tables = worksheet_tables(files);
+  const filled = query_filled_tables(files);
   const columns = new Map<string, readonly string[]>();
   for (const table of xmlChildren(xmlChild(model, "modelTables") ?? model, "modelTable")) {
     const name = xmlAttribute(table, "name") ?? "";
     const connection = by_name.get(xmlAttribute(table, "connection") ?? "");
     const range = connection && [...xmlDescendants(connection, "rangePr")][0];
     const source = range && xmlAttribute(range, "sourceName");
+    // A table a query loads (a type 100 connection naming a data source) is the worksheet table
+    // the model fills through a connection to that model table.
+    const filling =
+      connection && xmlAttribute(connection, "type") === "100"
+        ? [...by_name.values()].find((candidate) => {
+            const database = xmlChild(candidate, "dbPr");
+            return (
+              database !== undefined &&
+              xmlAttribute(database, "commandType") === "3" &&
+              xmlAttribute(database, "command") === name
+            );
+          })
+        : undefined;
     const target =
-      source === undefined ? undefined : /^(.+)\[\]$/.exec(names.get(source) ?? source)?.[1];
+      source !== undefined
+        ? /^(.+)\[\]$/.exec(names.get(source) ?? source)?.[1]
+        : filling && filled.get(xmlAttribute(filling, "id") ?? "");
     const worksheet = target === undefined ? undefined : tables.get(target.toLowerCase());
     if (worksheet === undefined) {
       problems.push(
