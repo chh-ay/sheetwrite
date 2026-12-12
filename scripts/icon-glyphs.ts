@@ -586,6 +586,19 @@ export const ICON_ROWS: readonly (readonly Glyph[])[] = [
       "pivotCollapseField",
       [frame(3, 3, 8, 8), "M5 7h4", frame(3, 13, 8, 8), "M5 17h4", "M14 7h7M14 17h7"],
     ],
+    // Data › Hierarchies (the data model's rows are full): three levels,
+    // each a bar under its parent's elbow, the outermost tinted, as Year
+    // holds Quarter and Quarter holds Month.
+    [
+      "hierarchy",
+      [
+        tint(frame(3, 3.5, 8, 4)),
+        frame(3, 3.5, 8, 4),
+        "M6 7.5V12h3M12 14v4.5h3",
+        frame(9, 10, 8, 4),
+        frame(15, 16.5, 6, 4),
+      ],
+    ],
   ],
   // Charts, one glyph per chart kind, and pivot tables.
   [

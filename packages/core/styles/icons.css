@@ -449,6 +449,10 @@
   --sheetwrite-icon-x: -21;
   --sheetwrite-icon-y: -9;
 }
+.sheetwrite-icon[data-icon="hierarchy"] {
+  --sheetwrite-icon-x: -22.5;
+  --sheetwrite-icon-y: -9;
+}
 .sheetwrite-icon[data-icon="chart"] {
   --sheetwrite-icon-x: 0;
   --sheetwrite-icon-y: -10.5;

@@ -7,6 +7,7 @@ import type {
   CalculatedColumn,
   DataModel,
   Measure,
+  ModelHierarchy,
   TableColumnRef,
   TableRelationship,
 } from "./types/data-model.js";
@@ -31,6 +32,10 @@ const MAX_MEASURES = 1_024;
 const MAX_MEASURE_FORMULA_LENGTH = 8_192;
 /** Most date tables one workbook may mark; matches the relationship bound. */
 const MAX_DATE_TABLES = 1_024;
+/** Most hierarchies one workbook may hold; matches the measure bound. */
+const MAX_HIERARCHIES = 1_024;
+/** Most levels in a hierarchy; a model pivot's cells read at most 64 levels. */
+const MAX_HIERARCHY_LEVELS = 64;
 
 /** Shape checks for one untrusted table column reference, such as a date table mark. */
 export function validateColumnRefShape(
@@ -199,6 +204,11 @@ export function validateDataModelShape(
     validate_date_tables(date_tables, `${path}.dateTables`, issues);
   }
 
+  const hierarchies = ownValue(value, "hierarchies");
+  if (hierarchies !== undefined) {
+    validate_hierarchies(hierarchies, `${path}.hierarchies`, issues);
+  }
+
   const relationships_path = `${path}.relationships`;
   const relationships = ownValue(value, "relationships");
   if (!Array.isArray(relationships)) {
@@ -308,15 +318,17 @@ export function withoutRelationship(
 }
 
 /**
- * Whether `model` has a relationship, a measure, a calculated column or a
- * date table; an empty model and no model are the same document.
+ * Whether `model` has a relationship, a measure, a calculated column, a
+ * date table or a hierarchy; an empty model and no model are the same
+ * document.
  */
 export function dataModelHasMembers(model: DataModel | undefined): boolean {
   return (
     (model?.relationships.length ?? 0) > 0 ||
     (model?.measures?.length ?? 0) > 0 ||
     (model?.calculatedColumns?.length ?? 0) > 0 ||
-    (model?.dateTables?.length ?? 0) > 0
+    (model?.dateTables?.length ?? 0) > 0 ||
+    (model?.hierarchies?.length ?? 0) > 0
   );
 }
 
@@ -332,6 +344,7 @@ function model_of(parts: DataModel): DataModel | undefined {
       ? { calculatedColumns: parts.calculatedColumns.map(cloneMeasure) }
       : {}),
     ...(parts.dateTables?.length ? { dateTables: parts.dateTables.map(cloneColumnRef) } : {}),
+    ...(parts.hierarchies?.length ? { hierarchies: parts.hierarchies.map(cloneHierarchy) } : {}),
   };
   return dataModelHasMembers(model) ? model : undefined;
 }
@@ -595,5 +608,135 @@ export function validateDateTableAdmission(
       "dateTable must name an existing table column",
       "missing-reference",
     );
+  }
+}
+
+/** Shape checks for a saved hierarchy: identities, a name, and 1 to 64 distinct levels. */
+export function validateHierarchyShape(
+  value: unknown,
+  path: string,
+  issues: ValidationIssueSink,
+): void {
+  const levels = isPlainRecord(value) ? ownValue(value, "levels") : undefined;
+  const valid =
+    isPlainRecord(value) &&
+    boundedText(ownValue(value, "id"), MAX_REFERENCE_ID_LENGTH) &&
+    boundedText(ownValue(value, "table"), MAX_REFERENCE_ID_LENGTH) &&
+    is_measure_name(ownValue(value, "name")) &&
+    Array.isArray(levels) &&
+    levels.length > 0 &&
+    levels.length <= MAX_HIERARCHY_LEVELS &&
+    levels.every((level) => boundedText(level, MAX_REFERENCE_ID_LENGTH)) &&
+    new Set(levels).size === levels.length;
+  if (!valid) {
+    invalid(issues, path, "Invalid hierarchy");
+  }
+}
+
+function validate_hierarchies(value: unknown, path: string, issues: ValidationIssueSink): void {
+  if (!Array.isArray(value) || value.length > MAX_HIERARCHIES) {
+    invalid(issues, path, "Invalid hierarchy list", "resource-limit");
+    return;
+  }
+
+  const keys = new Set<string>();
+  value.forEach((hierarchy, index) => {
+    const item_path = `${path}[${index}]`;
+    const before = keys.size;
+    validateHierarchyShape(hierarchy, item_path, issues);
+    if (!isPlainRecord(hierarchy)) return;
+
+    // IDs, and names within a table without case, share one set; the prefixes keep them apart.
+    keys.add(`id:${String(ownValue(hierarchy, "id"))}`);
+    keys.add(
+      `name:${String(ownValue(hierarchy, "table"))}:${String(ownValue(hierarchy, "name")).toLowerCase()}`,
+    );
+    if (keys.size !== before + 2) {
+      invalid(issues, item_path, "Duplicate hierarchy", "duplicate-id");
+    }
+  });
+}
+
+/** A detached copy of a hierarchy. */
+export function cloneHierarchy(hierarchy: ModelHierarchy): ModelHierarchy {
+  return {
+    id: hierarchy.id,
+    name: hierarchy.name,
+    table: hierarchy.table,
+    levels: [...hierarchy.levels],
+  };
+}
+
+/** The hierarchy with `id`, if the model has one. */
+export function findHierarchy(
+  model: DataModel | undefined,
+  id: string,
+): ModelHierarchy | undefined {
+  return model?.hierarchies?.find((hierarchy) => hierarchy.id === id);
+}
+
+/** Insert a hierarchy, or replace the one with its ID in place. */
+export function withHierarchy(model: DataModel | undefined, hierarchy: ModelHierarchy): DataModel {
+  const hierarchies = (model?.hierarchies ?? []).map((candidate) =>
+    cloneHierarchy(candidate.id === hierarchy.id ? hierarchy : candidate),
+  );
+  if (!findHierarchy(model, hierarchy.id)) hierarchies.push(cloneHierarchy(hierarchy));
+  return { ...model, relationships: cloneRelationships(model), hierarchies };
+}
+
+/** Remove a hierarchy, omitting the model only when it has no members. */
+export function withoutHierarchy(model: DataModel | undefined, id: string): DataModel | undefined {
+  const hierarchies = (model?.hierarchies ?? []).filter((hierarchy) => hierarchy.id !== id);
+  return model_of({ ...model, relationships: cloneRelationships(model), hierarchies });
+}
+
+/**
+ * The column IDs of `table` a hierarchy level can name: its worksheet
+ * columns, then its calculated columns.
+ */
+export function hierarchyColumns(
+  model: DataModel | undefined,
+  sheets: readonly Sheet[],
+  table: string,
+): string[] {
+  return [
+    ...(findTable(sheets, table)?.columns.map((column) => column.id) ?? []),
+    ...(model?.calculatedColumns ?? [])
+      .filter((column) => column.table === table)
+      .map((column) => column.id),
+  ];
+}
+
+/**
+ * Check identities, the table and the levels when inserting or replacing a
+ * hierarchy: every level is a column of its table now, and its name is
+ * unique among the table's hierarchies and columns, ignoring case.
+ */
+export function validateHierarchyAdmission(
+  hierarchy: ModelHierarchy,
+  model: DataModel | undefined,
+  sheets: readonly Sheet[],
+  issues: ValidationIssueSink,
+): void {
+  validate_hierarchies(
+    withHierarchy(model, hierarchy).hierarchies,
+    "dataModel.hierarchies",
+    issues,
+  );
+  const name = hierarchy.name.toLowerCase();
+  const table = findTable(sheets, hierarchy.table);
+  const columns = new Set(hierarchyColumns(model, sheets, hierarchy.table));
+  const column_names = [
+    ...(table?.columns.map((column) => column.name) ?? []),
+    ...(model?.calculatedColumns ?? [])
+      .filter((column) => column.table === hierarchy.table)
+      .map((column) => column.name),
+  ];
+  if (
+    !table ||
+    !hierarchy.levels.every((level) => columns.has(level)) ||
+    column_names.some((column) => column.toLowerCase() === name)
+  ) {
+    invalid(issues, "hierarchy.table", "Invalid hierarchy", "missing-reference");
   }
 }

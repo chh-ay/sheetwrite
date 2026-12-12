@@ -716,6 +716,8 @@ function transform_direct_target(
     case "removeDateTable":
     case "setCalculatedColumn":
     case "removeCalculatedColumn":
+    case "setHierarchy":
+    case "removeHierarchy":
     case "setQuery":
     case "removeQuery":
     case "removeChart":
@@ -1335,6 +1337,8 @@ function operation_identity(operation: DocumentOp): string {
     case "removeDateTable":
     case "setCalculatedColumn":
     case "removeCalculatedColumn":
+    case "setHierarchy":
+    case "removeHierarchy":
       return "data-model";
 
     // Joins and output tables are checked across all queries, so any two

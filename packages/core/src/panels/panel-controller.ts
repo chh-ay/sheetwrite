@@ -35,6 +35,7 @@ import {
 import { chartPanel } from "./chart-panel.js";
 import { explainPanel } from "./explain-panel.js";
 import { type ChartFormatElement, formatChartPanel } from "./format-chart-panel.js";
+import { hierarchyPanel } from "./hierarchy-panel.js";
 import { kpiPanel } from "./kpi-panel.js";
 import { calculatedColumnPanel, measurePanel } from "./measure-panel.js";
 import { namePanel } from "./name-panel.js";
@@ -80,6 +81,7 @@ type OpenPanel =
         | "dataModel"
         | "measures"
         | "calculatedColumns"
+        | "hierarchies"
         | "history"
         | "slicer"
         | "kpi";
@@ -234,6 +236,17 @@ export function openCalculatedColumnPanel(grid: Grid): void {
   const state = state_of(grid);
   const open: OpenPanel = { kind: "calculatedColumns" };
   const panel = calculatedColumnPanel(grid);
+  grid.openPanel({
+    ...panel,
+    render: (body) => track_open(state, open, panel.render(body)),
+  });
+}
+
+/** Data › Hierarchies. */
+export function openHierarchyPanel(grid: Grid): void {
+  const state = state_of(grid);
+  const open: OpenPanel = { kind: "hierarchies" };
+  const panel = hierarchyPanel(grid);
   grid.openPanel({
     ...panel,
     render: (body) => track_open(state, open, panel.render(body)),

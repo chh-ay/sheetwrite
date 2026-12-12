@@ -435,6 +435,9 @@ const open_measures = async (grid: Grid): Promise<void> =>
 const open_calculated_columns = async (grid: Grid): Promise<void> =>
   (await loadPanels(grid)).openCalculatedColumnPanel(grid);
 
+const open_hierarchies = async (grid: Grid): Promise<void> =>
+  (await loadPanels(grid)).openHierarchyPanel(grid);
+
 /** The data model needs workbook tables: one to manage, two to relate. */
 function workbook_table_count(grid: Grid): number {
   let count = 0;
@@ -1152,6 +1155,11 @@ const RIBBON_TABS: readonly RibbonTabSpec[] = [
               large: true,
             }),
             description: "Calculated Columns: a formula for each row of a table",
+            available: (grid) => pivotsInstalled() && workbook_table_count(grid) > 0,
+          },
+          {
+            ...button("Hierarchies", "hierarchy", open_hierarchies, "view", { large: true }),
+            description: "Hierarchies: columns of a table in levels, such as Year, Quarter, Month",
             available: (grid) => pivotsInstalled() && workbook_table_count(grid) > 0,
           },
         ],

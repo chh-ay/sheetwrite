@@ -106,6 +106,7 @@ export const ICON_NAMES = [
   "pivotCollapse",
   "pivotExpandField",
   "pivotCollapseField",
+  "hierarchy",
   "chart",
   "chartColumn",
   "chartBar",
