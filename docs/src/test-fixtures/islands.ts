@@ -43,6 +43,13 @@ export const TEST_FIXTURE_ISLANDS = {
         with_props(ModelAxisFixture),
       ),
   },
+  "test-calculated-columns": {
+    source: "src/test-fixtures/calculated-columns/CalculatedColumnsFixture.tsx",
+    load: () =>
+      import("./calculated-columns/CalculatedColumnsFixture.js").then(
+        ({ CalculatedColumnsFixture }) => with_props(CalculatedColumnsFixture),
+      ),
+  },
   "test-data-model": {
     source: "src/test-fixtures/data-model/DataModelFixture.tsx",
     load: () =>

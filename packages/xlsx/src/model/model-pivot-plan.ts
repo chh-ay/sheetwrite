@@ -5,12 +5,7 @@
  * output as cells, as before, and the export says why.
  */
 
-import type {
-  CellScalar,
-  PivotDefinition,
-  WorkbookSnapshot,
-  WorkbookTable,
-} from "@sheetwrite/core";
+import type { CellScalar, PivotDefinition, WorkbookSnapshot } from "@sheetwrite/core";
 
 import type { Model, ModelAggregation, ModelImplicitMeasure } from "./item-data.js";
 import type { ModelPivot, ModelPivotField, ModelPivotValue } from "./model-pivot.js";
@@ -64,7 +59,6 @@ class PivotResolver {
 
   constructor(
     private readonly model: Model,
-    private readonly tables: readonly WorkbookTable[],
     private readonly positions: ReadonlyMap<string, number>,
     private readonly measureNames: ReadonlyMap<string, string>,
   ) {
@@ -74,12 +68,14 @@ class PivotResolver {
     }
   }
 
+  /** A field by stable table and column IDs: a worksheet table column or a calculated column. */
   private field(reference: { table: string; column: string }): ModelPivotField | string {
     const table = this.positions.get(reference.table);
     const column =
       table === undefined
         ? -1
-        : (this.tables[table]?.columns.findIndex((entry) => entry.id === reference.column) ?? -1);
+        : (this.model.tables[table]?.columns.findIndex((entry) => entry.id === reference.column) ??
+          -1);
     if (table === undefined || column < 0) return "it names a column outside the data model";
     return { table, column };
   }
@@ -196,13 +192,12 @@ class PivotResolver {
 export function planModelPivots(
   snapshot: WorkbookSnapshot,
   model: Model,
-  tables: readonly WorkbookTable[],
   positions: ReadonlyMap<string, number>,
 ): ModelPivotPlan {
   const measure_names = new Map(
     (snapshot.workbook.dataModel?.measures ?? []).map((measure) => [measure.id, measure.name]),
   );
-  const resolver = new PivotResolver(model, tables, positions, measure_names);
+  const resolver = new PivotResolver(model, positions, measure_names);
   const pivots = new Map<string, ModelPivot | string>();
   for (const sheet of snapshot.sheets) {
     if (sheet.kind === "dashboard") continue;

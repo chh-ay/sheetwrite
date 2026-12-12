@@ -17,7 +17,6 @@ import type {
   CellScalar,
   DashboardItemExport,
   DataModel,
-  Measure,
   PivotDefinition,
   SheetSnapshot,
   TableRelationship,
@@ -177,7 +176,11 @@ function is_unsafe_name(name: string): boolean {
   return false;
 }
 
-function model_table(source: SourceTable, content: EngineContent): ModelTable {
+function model_table(
+  source: SourceTable,
+  content: EngineContent,
+  model: DataModel | undefined,
+): ModelTable {
   const { table, sheet } = source;
   if (!table.headerRow) throw new ModelRefusal(`table ${table.name} has no header row`);
   if (is_unsafe_name(table.name))
@@ -186,7 +189,7 @@ function model_table(source: SourceTable, content: EngineContent): ModelTable {
   const last = table.range.end.row - (table.totalsRow ? 1 : 0);
   if (last < first) throw new ModelRefusal(`table ${table.name} has no data rows`);
   const values = new SheetValues(sheet, content);
-  const columns = table.columns.map((column, index) => {
+  const columns: ModelColumn[] = table.columns.map((column, index) => {
     if (is_unsafe_name(column.name)) {
       throw new ModelRefusal(
         `column ${table.name}[${column.name}] has a name the model cannot store`,
@@ -200,8 +203,25 @@ function model_table(source: SourceTable, content: EngineContent): ModelTable {
       raw.push(value);
       if (typeof value === "number" && !values.isDate(row, col)) dated = false;
     }
-    return model_column(column.name, raw, dated);
+    return { ...model_column(column.name, raw, dated), id: column.id };
   });
+  // A calculated column follows the table's columns, with the values the engine computed.
+  for (const calculated of model?.calculatedColumns ?? []) {
+    if (calculated.table !== table.id) continue;
+    const described = `calculated column ${table.name}[${calculated.name}]`;
+    if (is_unsafe_name(calculated.name)) {
+      throw new ModelRefusal(`${described} has a name the model cannot store`);
+    }
+    const computed = content.calculatedColumns?.get(calculated.id);
+    if (computed?.length !== last - first + 1) {
+      throw new ModelRefusal(`${described} has no values`);
+    }
+    columns.push({
+      ...model_column(calculated.name, computed, false),
+      id: calculated.id,
+      expression: calculated.formula.replace(/^=/, ""),
+    });
+  }
   return { name: table.name, columns };
 }
 
@@ -296,30 +316,38 @@ function model_relationship(
   };
 }
 
+/** What a bare bracketed name, `[Name]`, may name in a DAX formula. */
+interface BracketedNames {
+  /** The names, lower-case. */
+  readonly names: ReadonlySet<string>;
+  /** What they are, for a refusal: `a measure`. */
+  readonly described: string;
+}
+
 /**
- * The DAX text of a measure, or a refusal when its formula uses something
- * DAX lacks: a function outside the shared set, or a reference that is not
- * a model table column or a measure.
+ * The DAX text of `formula`, a measure's or a calculated column's that
+ * `described` names, or a refusal when it uses something DAX lacks: a
+ * function outside the shared set, or a reference that is not a model
+ * table column or one of `bracketed`.
  */
-function measure_expression(
-  measure: Measure,
+function dax_expression(
+  described: string,
+  formula: string,
   table_names: ReadonlySet<string>,
-  measure_names: ReadonlySet<string>,
+  bracketed: BracketedNames,
 ): string {
-  const expression = measure.formula.replace(/^=/, "");
+  const expression = formula.replace(/^=/, "");
   const tokens =
     /'((?:[^']|'')+)'(?=\[)|([A-Za-z_][\w.]*)\s*(\(|\[)?|\[([^\]]+)\]|"(?:[^"]|"")*"|\d+(?:\.\d+)?(?:[eE][+-]?\d+)?|[-+*/^&=<>(),\s]+/gy;
   let position = 0;
   let previous_table = false;
   for (let match = tokens.exec(expression); match !== null; match = tokens.exec(expression)) {
     position = tokens.lastIndex;
-    const [, quoted_table, name, opener, bracketed] = match;
+    const [, quoted_table, name, opener, bracketed_name] = match;
     if (quoted_table !== undefined || (name !== undefined && opener === "[")) {
       const table = (quoted_table ?? name ?? "").replaceAll("''", "'");
       if (!table_names.has(table.toLowerCase())) {
-        throw new ModelRefusal(
-          `measure ${measure.name} names ${table}, which is not a model table`,
-        );
+        throw new ModelRefusal(`${described} names ${table}, which is not a model table`);
       }
       if (opener === "[") tokens.lastIndex -= 1;
       previous_table = true;
@@ -336,21 +364,21 @@ function measure_expression(
         !is_constant &&
         (opener !== "(" || DAX_FUNCTIONS[name.toUpperCase()] !== true)
       ) {
-        throw new ModelRefusal(`measure ${measure.name} uses ${name}, which DAX does not have`);
+        throw new ModelRefusal(`${described} uses ${name}, which DAX does not have`);
       }
     } else if (
-      bracketed !== undefined &&
+      bracketed_name !== undefined &&
       !previous_table &&
-      !measure_names.has(bracketed.toLowerCase())
+      !bracketed.names.has(bracketed_name.toLowerCase())
     ) {
       throw new ModelRefusal(
-        `measure ${measure.name} names [${bracketed}], which is not a measure`,
+        `${described} names [${bracketed_name}], which is not ${bracketed.described}`,
       );
     }
     previous_table = false;
   }
   if (position !== expression.length) {
-    throw new ModelRefusal(`measure ${measure.name} has a formula DAX cannot read`);
+    throw new ModelRefusal(`${described} has a formula DAX cannot read`);
   }
   return expression;
 }
@@ -375,6 +403,7 @@ function source_tables(
   }
   for (const measure of model?.measures ?? []) needed.add(measure.table);
   for (const date_table of model?.dateTables ?? []) needed.add(date_table.table);
+  for (const column of model?.calculatedColumns ?? []) needed.add(column.table);
   for (const sheet of snapshot.sheets) {
     for (const pivot of sheet.pivots ?? []) {
       if (!("model" in pivot.source)) continue;
@@ -407,7 +436,7 @@ function build_model(
     if (sources.length === 0) return new ModelRefusal("it has no model tables");
     const data_model = snapshot.workbook.dataModel;
     const tables = sources.map((source) =>
-      marked_table(model_table(source, content), source, data_model),
+      marked_table(model_table(source, content, data_model), source, data_model),
     );
     const positions = new Map(sources.map((source, index) => [source.table.id, index]));
     const relationships = (data_model?.relationships ?? []).map((relationship) =>
@@ -431,9 +460,28 @@ function build_model(
       return {
         name: measure.name,
         table,
-        expression: measure_expression(measure, table_names, measure_names),
+        expression: dax_expression(`measure ${measure.name}`, measure.formula, table_names, {
+          names: measure_names,
+          described: "a measure",
+        }),
       };
     });
+    // A calculated column's bare `[Name]` is a column of its table or a measure.
+    for (const table of tables) {
+      const names = new Set([
+        ...table.columns.map((column) => column.name.toLowerCase()),
+        ...measure_names,
+      ]);
+      for (const column of table.columns) {
+        if (column.expression === undefined) continue;
+        dax_expression(
+          `calculated column ${table.name}[${column.name}]`,
+          column.expression,
+          table_names,
+          { names, described: "a column of its table or a measure" },
+        );
+      }
+    }
     const model: Model = {
       databaseId: derived_guid(`database ${tables.map((table) => table.name).join("\u0000")}`),
       tables,
@@ -502,12 +550,7 @@ export function prepareDataModel(
     });
     return undefined;
   }
-  const plan = planModelPivots(
-    snapshot,
-    built.model,
-    built.sources.map((source) => source.table),
-    built.positions,
-  );
+  const plan = planModelPivots(snapshot, built.model, built.positions);
   const model: Model = { ...built.model, implicitMeasures: plan.implicitMeasures };
   const connection_id =
     typeof retained === "object" ? retained.modelConnectionId : MODEL_CONNECTION_ID;
