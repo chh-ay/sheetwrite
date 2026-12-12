@@ -162,14 +162,15 @@ impl CellStore {
 
 impl CellStore {
     fn rewrite_formula_rows(&mut self, edited_sheet: u32, at: u32, delta: i64) {
+        let shift = |entry: &mut FormulaEntry, names| {
+            entry.shift_rows(at, delta, names, edited_sheet);
+        };
         for (formula_sheet, sheet) in self.sheets.iter_mut().enumerate() {
             if formula_sheet as u32 != edited_sheet {
                 let names = NameScope::new(&self.bindings, formula_sheet as u32);
                 sheet
                     .formulas
-                    .rewrite_entries(&mut self.formula_slots, |entry| {
-                        entry.shift_rows(at, delta, names, edited_sheet);
-                    });
+                    .rewrite_entries(&mut self.formula_slots, |entry| shift(entry, names));
             }
             sheet.formulas.mark_all_dirty();
         }
@@ -182,14 +183,15 @@ impl CellStore {
     }
 
     fn rewrite_formula_cols(&mut self, edited_sheet: u32, at: u32, delta: i64) {
+        let shift = |entry: &mut FormulaEntry, names| {
+            entry.shift_cols(at, delta, names, edited_sheet);
+        };
         for (formula_sheet, sheet) in self.sheets.iter_mut().enumerate() {
             if formula_sheet as u32 != edited_sheet {
                 let names = NameScope::new(&self.bindings, formula_sheet as u32);
                 sheet
                     .formulas
-                    .rewrite_entries(&mut self.formula_slots, |entry| {
-                        entry.shift_cols(at, delta, names, edited_sheet);
-                    });
+                    .rewrite_entries(&mut self.formula_slots, |entry| shift(entry, names));
             }
             sheet.formulas.mark_all_dirty();
         }
@@ -235,19 +237,8 @@ impl CellStore {
             if let Some(moved) = moved_span(*span.0, *span.1, from, count, to) {
                 (*span.0, *span.1) = moved;
             }
-            // Core refuses a move that splits a table, so the moved columns
-            // fill the table's span again; each takes its new place.
             if columns {
-                let mut placed: Vec<Option<TableColumn>> =
-                    table.columns.iter().map(|_| None).collect();
-                for mut column in std::mem::take(&mut table.columns) {
-                    column.column = moved_index(column.column, from, count, to);
-                    let slot = column.column.saturating_sub(table.col_start) as usize;
-                    if let Some(empty) = placed.get_mut(slot) {
-                        *empty = Some(column);
-                    }
-                }
-                table.columns = placed.into_iter().flatten().collect();
+                place_moved_columns(table, block);
             }
         }
 
@@ -299,12 +290,7 @@ impl CellStore {
                 .collect();
             for key in invalid {
                 sheet.formulas.remove(key, &mut self.formula_slots);
-                let (row, column) = (key.0 as usize, key.1 as usize);
-                if sheet.cells.contains_cell(row, column) {
-                    let style = sheet.cells.style_at(sheet.cells.index(row, column));
-                    let _ =
-                        sheet.write_cell(row, column, SourceCell::new(KIND_EMPTY, 0, style), None);
-                }
+                clear_keeping_style(sheet, (key.0 as usize, key.1 as usize));
             }
         }
     }
@@ -335,16 +321,44 @@ impl CellStore {
             };
             table.col_start = start;
             table.col_end = end;
-            table.columns.retain_mut(|table_column| {
-                let Some((column, _)) =
-                    shift_range(table_column.column, table_column.column, at, delta)
-                else {
-                    return false;
-                };
-                table_column.column = column;
-                true
-            });
+            table
+                .columns
+                .retain_mut(|table_column| shift_table_column(table_column, at, delta));
             !table.columns.is_empty()
         });
     }
+}
+
+/// Puts each column of a table whose columns moved (`from`, `count`, `to`)
+/// in its new place. Core refuses a move that splits a table, so the moved
+/// columns fill the table's span again.
+fn place_moved_columns(table: &mut Table, (from, count, to): (u32, u32, u32)) {
+    let mut placed: Vec<Option<TableColumn>> = table.columns.iter().map(|_| None).collect();
+    for mut column in std::mem::take(&mut table.columns) {
+        column.column = moved_index(column.column, from, count, to);
+        let slot = column.column.saturating_sub(table.col_start) as usize;
+        if let Some(empty) = placed.get_mut(slot) {
+            *empty = Some(column);
+        }
+    }
+    table.columns = placed.into_iter().flatten().collect();
+}
+
+/// Empties the cell at `(row, column)` when the sheet has it, keeping its
+/// style.
+fn clear_keeping_style(sheet: &mut SheetData, (row, column): (usize, usize)) {
+    if sheet.cells.contains_cell(row, column) {
+        let style = sheet.cells.style_at(sheet.cells.index(row, column));
+        let _ = sheet.write_cell(row, column, SourceCell::new(KIND_EMPTY, 0, style), None);
+    }
+}
+
+/// Shifts a table column at an inserted or deleted column; `false` when
+/// the deletion removed it.
+fn shift_table_column(table_column: &mut TableColumn, at: u32, delta: i64) -> bool {
+    let Some((column, _)) = shift_range(table_column.column, table_column.column, at, delta) else {
+        return false;
+    };
+    table_column.column = column;
+    true
 }
