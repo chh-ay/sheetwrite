@@ -81,6 +81,10 @@ small text, a large light surface in the dark theme, touch targets under
 links and code are exempt), controls off the screen, covered by another
 element or overlapping one. A control under an open popup, menu or dialog (a
 collapsed ribbon group's popup included) is covered by design and not reported.
+The site's own sticky bars (its header, a sidebar's brand) cover what
+scrolls under them by design. A control's position on screen and text at the
+window's edge count only the part its clipping ancestors leave: a chart's
+control half out of the grid is cut by the grid, not by the window.
 It also reports what a list or a control does when it runs out of room:
 
 - `shorter-than-content`: a row or control shorter than the text and
@@ -119,7 +123,19 @@ out of line:
   and tables (a table's frame hangs out by its cells' padding) are left out,
   and right-to-left containers are skipped. A painted band that spans its
   container (a header over its divider) is not in a column with the text
-  under it, so it is left out.
+  under it, so it is left out. The column rules:
+  - Like with like: frames are compared with frames, and text with text.
+  - A ghost control counts both ways: its box goes with the frames and its
+    text with the text.
+  - A menu or list row is measured by its frame, which it fills on hover and
+    selection.
+  - A decoration is a box that paints only one side's border, such as a rail
+    or a divider that runs past a title. As an item it is a frame, so it is
+    never compared with text. Inside an item it is measured by what it holds.
+  - A list entry set in by its own margin or padding is a nested entry (a
+    contents list's subsection), so its indent is deliberate.
+  - A list set in under the text before it is indented on purpose. A heading
+    set in from its list is still reported.
 - `unequal-heights-in-group`: buttons, selects and one-line fields of one
   group (`role=group`, `toolbar`, `radiogroup` or `tablist`, a segmented
   control, a dialog's or panel's actions) on one line whose heights differ

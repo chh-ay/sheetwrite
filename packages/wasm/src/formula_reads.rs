@@ -51,10 +51,10 @@ impl CellStore {
         let mut walk = ReadWalk::new(data, &self.formula_slots, handle, max_cells);
         let clamped_end_row = end_row.min(data.cells.row_count());
         for &column in columns {
-            for row in start_row..clamped_end_row {
-                if let Some(key) = cell_key(row, column as usize) {
-                    walk.visit(key);
-                }
+            let keys =
+                (start_row..clamped_end_row).filter_map(|row| cell_key(row, column as usize));
+            for key in keys {
+                walk.visit(key);
             }
         }
         walk.run();
@@ -113,20 +113,20 @@ impl<'a> ReadWalk<'a> {
                 continue;
             };
 
-            for cell in &entry.reads.cells {
-                if cell.sheet != self.handle {
-                    continue;
-                }
-
+            let handle = self.handle;
+            for cell in entry.reads.cells.iter().filter(|cell| cell.sheet == handle) {
                 let range =
                     CellRange::new(cell.sheet, cell.row, cell.column, cell.row, cell.column);
                 self.read_range(range);
             }
 
-            for &range in &entry.reads.ranges {
-                if range.sheet == self.handle {
-                    self.read_range(range);
-                }
+            for &range in entry
+                .reads
+                .ranges
+                .iter()
+                .filter(|range| range.sheet == handle)
+            {
+                self.read_range(range);
             }
 
             if let Some(range) = self.data.spill.attempt(key) {

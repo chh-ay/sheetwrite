@@ -23,7 +23,7 @@ use super::matrix::{EvalMatrix, SPILL_MAX_BYTES, UNKNOWN_SIZE_PRECHARGE};
 use super::operators::Operand;
 use super::shape::ArrayShape;
 use super::value::{bool_from_value, compare_values};
-use super::EvalPass;
+use super::{EvalAt, EvalPass};
 
 /// A function that returns one of its arguments.
 #[derive(Clone, Copy)]
@@ -219,6 +219,27 @@ impl CellStore {
             return Some(Err(FormulaError::Loading));
         }
         Some(self.eval_branches(call, sheet, pass, depth))
+    }
+
+    /// The argument a call of `func` returns where a reference must be, as
+    /// in `A1:IF(B1,A3,A4)`: the branch, choice or result the scalar rule
+    /// takes. `None` when `func` returns none of its arguments; the value the
+    /// call gives instead of an argument, such as IF's FALSE, is `Err`.
+    pub(super) fn returned_argument<'a>(
+        &self,
+        func: Func,
+        arguments: &'a [Ast],
+        at: EvalAt,
+        pass: &mut EvalPass<'_>,
+    ) -> Option<Result<&'a Ast, Value>> {
+        let kind = Branching::of(func)?;
+        let picked = kind.pick(arguments, |index| {
+            self.eval_ast(&arguments[index], at.sheet, pass, at.depth + 1)
+        });
+        Some(match picked {
+            Pick::Argument(index) => Ok(&arguments[index]),
+            Pick::Value(value) => Err(value),
+        })
     }
 
     /// A branching `call` as an array: the argument it takes, or the lifted

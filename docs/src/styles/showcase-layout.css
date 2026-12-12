@@ -532,6 +532,9 @@ a.sw-showcase__call-name::after {
   --sheetwrite-widget-border: var(--sw-border);
 
   display: flex;
+  /* The name box centres itself; the formula field, a line taller than it
+     only when it wraps, centres too, so both share one centre. */
+  align-items: center;
   min-height: var(--sw-control-height);
   border-bottom: var(--sw-hairline) solid var(--sw-border);
 }

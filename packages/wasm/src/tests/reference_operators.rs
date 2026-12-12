@@ -1,6 +1,7 @@
 //! The reference operators: intersection (space), implicit intersection
-//! (`@`), union (comma inside parentheses) and 3-D references across a span
-//! of sheet tabs.
+//! (`@`), union (comma inside parentheses), the range operator between any
+//! references (`A1:A2:A3`), trim references (`A1:.A9`) and 3-D references
+//! across a span of sheet tabs.
 
 use super::*;
 
@@ -135,6 +136,192 @@ fn a_comma_inside_parentheses_unites_references_for_the_functions_that_take_them
         store.formula_source(sheet, 0, 6).as_deref(),
         Some("=SUM((A1:A2,C1:C2))")
     );
+}
+
+/// A1:A5 hold 1 to 5, B1:B3 10, 20 and 30, C3:C5 1, 2 and 3, K3 1 and L4 2,
+/// as on the sheets these cases were checked on in Excel 16.0.20625.
+const RANGE_DATA: &[&[&str]] = &[
+    &["1", "10"],
+    &["2", "20"],
+    &["3", "30", "1", "", "", "", "", "", "", "", "1"],
+    &["4", "", "2", "", "", "", "", "", "", "", "", "2"],
+    &["5", "", "3"],
+];
+
+/// The column and first row of the cases: below and right of every row and
+/// column a case reads, so whole rows and columns stay clear of them.
+const RANGE_CASES_AT: (usize, usize) = (9, 15);
+
+/// A workbook whose first sheet holds [`RANGE_DATA`] and room for `cases`
+/// rows of cases, with a sheet `Data` after it and the names `pC` (A3) and
+/// `pV` (5) on the first sheet.
+fn range_workbook(cases: usize) -> (CellStore, usize) {
+    let (first_row, column) = RANGE_CASES_AT;
+    let mut store = CellStore::new();
+    let sheet = store.add_sheet(column + 1, first_row + cases);
+    store.set_sheet_name(sheet, "Main", "Main");
+    let data = store.add_sheet(2, 2);
+    store.set_sheet_name(data, "Data", "Data");
+    write_cells(&mut store, sheet, RANGE_DATA);
+    assert!(store.set_named_formula("pC", -1, "=Main!$A$3"), "pC");
+    assert!(store.set_named_formula("pV", -1, "=5"), "pV");
+    (store, sheet)
+}
+
+/// Enters the cases from [`RANGE_CASES_AT`] and reports every mismatch.
+fn assert_range_cases(store: &mut CellStore, sheet: usize, cases: &[(&str, &str)]) {
+    let (first_row, column) = RANGE_CASES_AT;
+    for (offset, (formula, _)) in cases.iter().enumerate() {
+        store.set_formula(sheet, first_row + offset, column, formula, 0);
+    }
+    store.commit_sources();
+    let mismatches: Vec<String> = cases
+        .iter()
+        .enumerate()
+        .filter_map(|(offset, (formula, expected))| {
+            let actual = shown(store, sheet, first_row + offset, column);
+            (actual != *expected).then(|| format!("{formula}: expected {expected}, got {actual}"))
+        })
+        .collect();
+    assert!(mismatches.is_empty(), "\n{}", mismatches.join("\n"));
+}
+
+/// `:` between references that are not the two ends of one written range
+/// covers the smallest range around them, whatever gives each reference,
+/// as Excel 16.0.20625 does.
+#[test]
+fn a_colon_between_any_references_covers_the_range_around_them() {
+    let cases = [
+        ("=SUM(A1:A2:A3)", "6"),
+        ("=SUM(A3:A1:A2)", "6"),
+        ("=SUM(A1:B2:A3)", "66"),
+        ("=ROWS(A1:A2:A5)", "5"),
+        ("=COLUMNS(A1:A2:C1)", "3"),
+        ("=COLUMNS(A:A:C:C)", "3"),
+        ("=ROWS(A:A:C:C)", "1048576"),
+        ("=ROWS(A1:A2:B:B)", "1048576"),
+        ("=ROWS(1:2:5:5)", "5"),
+        ("=COLUMNS(A1:A3:5:5)", "16384"),
+        ("=SUM(A1:INDEX(A1:A5,3))", "6"),
+        ("=SUM(INDEX(A1:A5,2):A4)", "9"),
+        ("=SUM(INDEX(A1:A5,2):INDEX(A1:A5,4))", "9"),
+        ("=SUM(A1:INDEX((A1:A5,B1:B3),2,1,2))", "33"),
+        ("=SUM(A1:OFFSET(A1,2,0))", "6"),
+        ("=SUM(A1:INDIRECT(\"A3\"))", "6"),
+        ("=SUM(A1:IF(TRUE,A3,A4))", "6"),
+        ("=SUM(A1:CHOOSE(2,A2,A4))", "10"),
+        ("=SUM((A1:A2):A3)", "6"),
+        ("=SUM(A1:(A3))", "6"),
+        ("=LET(x,A3,SUM(A1:x))", "6"),
+        ("=LET(x,A1:A2,SUM(x:A4))", "10"),
+        ("=SUM(A1:pC)", "6"),
+        ("=SUM(pC:A5)", "12"),
+        ("=SUM((A1,B1):A4)", "70"),
+        ("=ROWS((A1,A3):A2)", "3"),
+        ("=SUM(A1:A3 A2:B2:B4)", "5"),
+        ("=SUM((A1:A3 A2:B2):B3)", "55"),
+        ("=SUM(A1:@A3)", "6"),
+        ("=COUNTIF(A1:A2:A3,\">1\")", "2"),
+        ("=COUNTIF(A1:INDEX(A1:A5,3),\">1\")", "2"),
+        ("=SUMIF(A1:A2:A5,\">2\",B1:B2:B5)", "30"),
+        ("=INDEX(A1:A2:A5,4)", "4"),
+        ("=VLOOKUP(3,A1:A2:B5,2,FALSE)", "30"),
+        ("=ISREF(A1:A2:A3)", "TRUE"),
+        ("=AREAS(A1:A2:A3)", "1"),
+        ("=SUM(A1:INDEX(A1:A5,9))", "#REF!"),
+        ("=SUM(A1:IF(TRUE,1,2))", "#VALUE!"),
+        ("=SUM(A1:INDEX({1,2},1))", "#VALUE!"),
+        ("=LET(x,5,SUM(A1:x))", "#VALUE!"),
+        ("=SUM(A1:pV)", "#VALUE!"),
+        ("=SUM(A1:nope)", "#NAME?"),
+        ("=SUM(A1:NOSUCHFN())", "#NAME?"),
+        ("=SUM(#REF!:A3)", "#REF!"),
+        ("=SUM(A1:INDIRECT(\"zz\"))", "#REF!"),
+        ("=SUM(Data!A1:A2:A3)", "#VALUE!"),
+        ("=SUM(A1:Data!A3)", "#VALUE!"),
+        ("=@A1:A2:A3", "#VALUE!"),
+    ];
+    let (mut store, sheet) = range_workbook(cases.len());
+    assert_range_cases(&mut store, sheet, &cases);
+}
+
+/// `:.`, `.:` and `.:.` leave the blank rows and columns after, before or
+/// around the values out of a written range, as Excel 16.0.20625 does. Only
+/// an empty cell is blank there: a formula that returns "" is not.
+#[test]
+fn a_trim_reference_leaves_out_the_blank_edges_of_its_range() {
+    let cases = [
+        ("=ROWS(C1:.C8)", "5"),
+        ("=ROWS(C1.:C8)", "6"),
+        ("=ROWS(C1.:.C8)", "3"),
+        ("=ROWS(C:.C)", "5"),
+        ("=ROWS(C.:C)", "1048574"),
+        ("=ROWS(C.:.C)", "3"),
+        ("=SUM(C:.C)", "6"),
+        ("=ROWS(J1.:.M8)", "2"),
+        ("=COLUMNS(J1.:.M8)", "2"),
+        ("=COLUMNS(J1:.M8)", "3"),
+        ("=COLUMNS(J1.:M8)", "3"),
+        ("=COLUMNS(J:.M)", "3"),
+        ("=COLUMNS(J.:.M)", "2"),
+        ("=ROWS(1:.8)", "5"),
+        ("=ROWS(1.:.8)", "5"),
+        ("=COLUMNS(3.:.4)", "12"),
+        ("=ROWS($C$1:.$C$8)", "5"),
+        ("=ROWS(E1:.E8)", "#REF!"),
+        ("=ROWS(C1.:C1)", "#REF!"),
+        ("=C3:.C3", "1"),
+        ("=ROWS(C1:.C4:C8)", "8"),
+        ("=COUNTIF(C1:.C8,\">1\")", "2"),
+        ("=SUMIF(C:.C,\">1\")", "5"),
+        ("=ISREF(C1:.C8)", "TRUE"),
+        ("=AREAS(C1:.C8)", "1"),
+        ("=ROWS(OFFSET(C1.:.C8,0,0))", "3"),
+        ("=INDEX(C1.:.C8,2)", "2"),
+        ("=ROWS(C1.:.C8 C4:D4)", "1"),
+        ("=COUNTIF(C1:.C8:D1,\">0\")", "3"),
+        ("=@C1.:.C8", "#VALUE!"),
+        ("=ROWS(D1:.D9)", "9"),
+    ];
+    let (mut store, sheet) = range_workbook(cases.len());
+    store.set_formula(sheet, 8, 3, "=\"\"", 0);
+    assert_range_cases(&mut store, sheet, &cases);
+}
+
+/// A range operator or trim reference depends on every cell it can cover,
+/// so an edit between its operands or at its blank edges recalculates it,
+/// and one in a formula's result spills the cells it covers.
+#[test]
+fn range_operators_follow_edits_between_and_around_their_operands() {
+    const SPILL_ROWS: usize = 3;
+    let (mut store, sheet) = range_workbook(4 + SPILL_ROWS);
+    let (first_row, column) = RANGE_CASES_AT;
+    for (offset, formula) in [
+        "=SUM(A1:A2:A5)",
+        "=SUM(A1:INDEX(B1:B5,3))",
+        "=ROWS(C1:.C8)",
+        "=A1:A2:A3",
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        store.set_formula(sheet, first_row + offset, column, formula, 0);
+    }
+    store.commit_sources();
+    let spilled = |store: &CellStore| {
+        (0..SPILL_ROWS)
+            .map(|row| shown(store, sheet, first_row + 3 + row, column))
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(spilled(&store), ["1", "2", "3"]);
+
+    store.set_number(sheet, 2, 0, 100.0, 0);
+    store.set_number(sheet, 6, 2, 7.0, 0);
+    store.recompute(sheet);
+    assert_eq!(shown(&store, sheet, first_row, column), "112");
+    assert_eq!(shown(&store, sheet, first_row + 1, column), "163");
+    assert_eq!(shown(&store, sheet, first_row + 2, column), "7");
+    assert_eq!(spilled(&store), ["1", "2", "100"]);
 }
 
 /// Sheets First, Middle and Last hold 1, 10 and 100 in A1; Summary is

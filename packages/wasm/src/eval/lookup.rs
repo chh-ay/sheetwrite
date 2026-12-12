@@ -722,7 +722,12 @@ impl CellStore {
                 continue;
             }
 
-            let column_text = text_bytes(&self.strings, kinds, payloads, column..column + rows)?;
+            let column_text = text_bytes(
+                &self.strings,
+                kinds,
+                payloads,
+                column_start..column_start + rows,
+            )?;
             payload_bytes = payload_bytes
                 .checked_add(column_text)
                 .ok_or(FormulaError::Num)?;

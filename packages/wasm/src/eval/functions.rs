@@ -661,6 +661,12 @@ impl ReductionFold {
     /// whole column has been read. JavaScriptCore on Apple Silicon runs a
     /// separate pass over the kinds, a branch out of the loop, or a `min` and
     /// `max` per cell markedly slower than this shape.
+    #[expect(
+        clippy::excessive_nesting,
+        reason = "the loops stay in place, one per reduction: #562 measured this shape 2.9x \
+                  faster than one shared loop on Apple Silicon's JavaScriptCore (a SUM over a \
+                  100,000-row column)"
+    )]
     pub(super) fn push_number_column(
         &mut self,
         kinds: &[u8],

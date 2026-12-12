@@ -88,7 +88,15 @@ fn node_produces_array(ast: &Ast, _shapes: Shapes<'_>) -> bool {
         {
             shape.get() == Shape::Array
         }
-        Ast::Func(Func::AnchorArray | Func::Offset | Func::Indirect | Func::Intersect, ..) => true,
+        Ast::Func(
+            Func::AnchorArray
+            | Func::Offset
+            | Func::Indirect
+            | Func::RangeOp
+            | Func::TrimRef(_)
+            | Func::Intersect,
+            ..,
+        ) => true,
         // LAMBDA parameters, calls and the analysis functions whose shape is
         // decided when asked take one call out of line.
         #[cfg(feature = "analysis")]
@@ -252,7 +260,9 @@ pub(in crate::eval) fn static_integer(ast: Option<&Ast>) -> Option<i64> {
 /// and every other function when an argument that takes one value is.
 pub(crate) fn call_shape(func: Func, arguments: &[Ast]) -> Shape {
     match func {
-        Func::AnchorArray | Func::Offset | Func::Indirect => Shape::Dynamic,
+        Func::AnchorArray | Func::Offset | Func::Indirect | Func::RangeOp | Func::TrimRef(_) => {
+            Shape::Dynamic
+        }
         #[cfg(feature = "analysis")]
         Func::Analysis(id) if crate::eval::analysis::family(id).array.is_some() => Shape::Dynamic,
         Func::Intersect
