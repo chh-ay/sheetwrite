@@ -27,7 +27,6 @@ import { Route as ShowcasesDatabaseRouteImport } from './routes/showcases.databa
 import { Route as ShowcasesFormattingRouteImport } from './routes/showcases.formatting'
 import { Route as ShowcasesFormulaAssistRouteImport } from './routes/showcases.formula-assist'
 import { Route as ShowcasesFormulasRouteImport } from './routes/showcases.formulas'
-import { Route as ShowcasesFunctionsRouteImport } from './routes/showcases.functions'
 import { Route as ShowcasesHostRowsRouteImport } from './routes/showcases.host-rows'
 import { Route as ShowcasesInteroperabilityRouteImport } from './routes/showcases.interoperability'
 import { Route as ShowcasesPerformanceRouteImport } from './routes/showcases.performance'
@@ -137,11 +136,6 @@ const ShowcasesFormulaAssistRoute = ShowcasesFormulaAssistRouteImport.update({
 const ShowcasesFormulasRoute = ShowcasesFormulasRouteImport.update({
   id: '/showcases/formulas',
   path: '/showcases/formulas',
-  getParentRoute: () => rootRouteImport,
-} as any)
-const ShowcasesFunctionsRoute = ShowcasesFunctionsRouteImport.update({
-  id: '/showcases/functions',
-  path: '/showcases/functions',
   getParentRoute: () => rootRouteImport,
 } as any)
 const ShowcasesHostRowsRoute = ShowcasesHostRowsRouteImport.update({
@@ -264,7 +258,6 @@ export interface FileRoutesByFullPath {
   '/showcases/formatting': typeof ShowcasesFormattingRoute
   '/showcases/formula-assist': typeof ShowcasesFormulaAssistRoute
   '/showcases/formulas': typeof ShowcasesFormulasRoute
-  '/showcases/functions': typeof ShowcasesFunctionsRoute
   '/showcases/host-rows': typeof ShowcasesHostRowsRoute
   '/showcases/interoperability': typeof ShowcasesInteroperabilityRoute
   '/showcases/performance': typeof ShowcasesPerformanceRoute
@@ -305,7 +298,6 @@ export interface FileRoutesByTo {
   '/showcases/formatting': typeof ShowcasesFormattingRoute
   '/showcases/formula-assist': typeof ShowcasesFormulaAssistRoute
   '/showcases/formulas': typeof ShowcasesFormulasRoute
-  '/showcases/functions': typeof ShowcasesFunctionsRoute
   '/showcases/host-rows': typeof ShowcasesHostRowsRoute
   '/showcases/interoperability': typeof ShowcasesInteroperabilityRoute
   '/showcases/performance': typeof ShowcasesPerformanceRoute
@@ -347,7 +339,6 @@ export interface FileRoutesById {
   '/showcases/formatting': typeof ShowcasesFormattingRoute
   '/showcases/formula-assist': typeof ShowcasesFormulaAssistRoute
   '/showcases/formulas': typeof ShowcasesFormulasRoute
-  '/showcases/functions': typeof ShowcasesFunctionsRoute
   '/showcases/host-rows': typeof ShowcasesHostRowsRoute
   '/showcases/interoperability': typeof ShowcasesInteroperabilityRoute
   '/showcases/performance': typeof ShowcasesPerformanceRoute
@@ -390,7 +381,6 @@ export interface FileRouteTypes {
     | '/showcases/formatting'
     | '/showcases/formula-assist'
     | '/showcases/formulas'
-    | '/showcases/functions'
     | '/showcases/host-rows'
     | '/showcases/interoperability'
     | '/showcases/performance'
@@ -431,7 +421,6 @@ export interface FileRouteTypes {
     | '/showcases/formatting'
     | '/showcases/formula-assist'
     | '/showcases/formulas'
-    | '/showcases/functions'
     | '/showcases/host-rows'
     | '/showcases/interoperability'
     | '/showcases/performance'
@@ -472,7 +461,6 @@ export interface FileRouteTypes {
     | '/showcases/formatting'
     | '/showcases/formula-assist'
     | '/showcases/formulas'
-    | '/showcases/functions'
     | '/showcases/host-rows'
     | '/showcases/interoperability'
     | '/showcases/performance'
@@ -514,7 +502,6 @@ export interface RootRouteChildren {
   ShowcasesFormattingRoute: typeof ShowcasesFormattingRoute
   ShowcasesFormulaAssistRoute: typeof ShowcasesFormulaAssistRoute
   ShowcasesFormulasRoute: typeof ShowcasesFormulasRoute
-  ShowcasesFunctionsRoute: typeof ShowcasesFunctionsRoute
   ShowcasesHostRowsRoute: typeof ShowcasesHostRowsRoute
   ShowcasesInteroperabilityRoute: typeof ShowcasesInteroperabilityRoute
   ShowcasesPerformanceRoute: typeof ShowcasesPerformanceRoute
@@ -665,13 +652,6 @@ declare module '@tanstack/solid-router' {
       path: '/showcases/formulas'
       fullPath: '/showcases/formulas'
       preLoaderRoute: typeof ShowcasesFormulasRouteImport
-      parentRoute: typeof rootRouteImport
-    }
-    '/showcases/functions': {
-      id: '/showcases/functions'
-      path: '/showcases/functions'
-      fullPath: '/showcases/functions'
-      preLoaderRoute: typeof ShowcasesFunctionsRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/showcases/host-rows': {
@@ -834,7 +814,6 @@ const rootRouteChildren: RootRouteChildren = {
   ShowcasesFormattingRoute: ShowcasesFormattingRoute,
   ShowcasesFormulaAssistRoute: ShowcasesFormulaAssistRoute,
   ShowcasesFormulasRoute: ShowcasesFormulasRoute,
-  ShowcasesFunctionsRoute: ShowcasesFunctionsRoute,
   ShowcasesHostRowsRoute: ShowcasesHostRowsRoute,
   ShowcasesInteroperabilityRoute: ShowcasesInteroperabilityRoute,
   ShowcasesPerformanceRoute: ShowcasesPerformanceRoute,

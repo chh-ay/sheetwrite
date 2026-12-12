@@ -6,7 +6,7 @@ import { BOX_ROUNDING_PX, siteUrl, waitForHydration } from "./fixtures.js";
 // WAI-ARIA select-only combobox. The showcase stage hydrates on load; an input
 // made before an island's code arrives is island-activation.spec.ts's.
 
-const FUNCTIONS_PAGE = siteUrl("/showcases/functions/");
+const FUNCTIONS_PAGE = siteUrl("/showcases/formulas/#functions");
 /** The showcase's families, in the order the list shows them. */
 const FIRST_FAMILY = "Engineering";
 const SECOND_FAMILY = "Financial";

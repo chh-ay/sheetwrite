@@ -28,7 +28,6 @@ export type CapabilityOwnerId =
   | "queries"
   | "data-model"
   | "version-history"
-  | "functions"
   | "recalculation"
   | "dashboards";
 
@@ -154,12 +153,16 @@ export const CAPABILITY_OWNERS: readonly CapabilityOwner[] = [
   },
   {
     id: "formulas",
-    label: "Formula analysis",
+    label: "Formulas",
     href: "/showcases/formulas/",
     routeFile: "docs/src/routes/showcases.formulas.tsx",
     responsibility:
-      "Full formula engine: GROUPBY and PIVOTBY grouping, dynamic arrays, statistics, regression, LAMBDA helpers, regex, and spill references over a live ledger.",
+      "Full formula engine: GROUPBY and PIVOTBY grouping, dynamic arrays, statistics, regression, LAMBDA helpers, regex, and spill references over a live ledger. Excel function families: engineering, financial, statistics, information, math and text, LOOKUP and TRIMRANGE, GETPIVOTDATA, regex, and references to other workbooks, with Edit Links and PivotTable Fields.",
     kind: "capability",
+    tabs: [
+      { id: "analysis", label: "Analysis formulas" },
+      { id: "functions", label: "Function families" },
+    ],
   },
   {
     id: "performance",
@@ -253,15 +256,6 @@ export const CAPABILITY_OWNERS: readonly CapabilityOwner[] = [
     routeFile: "docs/src/routes/showcases.version-history.tsx",
     responsibility:
       "History archives journaled by the document authority: named versions, authors, compare with the current document, restore of a range or a sheet, and the Version History panel.",
-    kind: "capability",
-  },
-  {
-    id: "functions",
-    label: "Excel functions",
-    href: "/showcases/functions/",
-    routeFile: "docs/src/routes/showcases.functions.tsx",
-    responsibility:
-      "Excel function families: engineering, financial, statistics, information, math and text, LOOKUP and TRIMRANGE, GETPIVOTDATA, regex, and references to other workbooks, with Edit Links and PivotTable Fields.",
     kind: "capability",
   },
   {
@@ -711,13 +705,7 @@ export const CAPABILITY_INVENTORY: readonly Capability[] = [
     id: "formulas.excel-function-families",
     title: "Excel function families",
     area: "modeling",
-    primary: "functions",
-    secondary: [
-      {
-        owner: "formulas",
-        reason: "Formula analysis keeps grouping, dynamic arrays and LAMBDA over a ledger.",
-      },
-    ],
+    primary: "formulas",
     interaction:
       "Pick a function family, change its first input, and read each live result; on the Links sheet, change a value in the linked workbook and update the links.",
     scope: "browser",

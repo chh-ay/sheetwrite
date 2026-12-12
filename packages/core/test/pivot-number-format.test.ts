@@ -324,21 +324,20 @@ it("passes each label's source number format with the pivot's output to the XLSX
   ]);
 });
 
-it("paints Excel's default PivotTable style: an accent header row, bold subtotals and Grand Total, indented compact levels", () => {
-  const grid = createGridFromSnapshot(
-    document.body.appendChild(document.createElement("div")),
-    sales_snapshot([sales_pivot("by-date", { rows: [0, 1], columns: [] })]),
-  );
-  grids.push(grid);
-  // The styles the grid paints in G1:H7, row by row.
+/** The styles the renderer receives for `rows` × `cols` of the sales sheet, row by row. */
+function painted_styles(
+  grid: Grid,
+  rows: readonly number[],
+  cols: readonly number[],
+): (CellStyle | undefined)[][] {
   let painted: (CellStyle | undefined)[][] = [];
   const recorder: Renderer = {
     mount() {},
     setLayout() {},
     setViewport() {},
     paint(view) {
-      painted = [0, 1, 2, 3, 4, 5, 6].map((row) =>
-        [6, 7].map((col) => {
+      painted = rows.map((row) =>
+        cols.map((col) => {
           const at = (row - view.rows.start) * view.cols.length + view.cols.indexOf(col);
           return view.styles[view.styleIds[at] ?? 0];
         }),
@@ -357,6 +356,17 @@ it("paints Excel's default PivotTable style: an accent header row, bold subtotal
   };
   expect(grid.store.applyTransaction({ patches: [edit] }).status).toBe("applied");
   grid.refresh();
+  return painted;
+}
+
+it("paints Excel's default PivotTable style: an accent header row, bold subtotals and Grand Total, indented compact levels", () => {
+  const grid = createGridFromSnapshot(
+    document.body.appendChild(document.createElement("div")),
+    sales_snapshot([sales_pivot("by-date", { rows: [0, 1], columns: [] })]),
+  );
+  grids.push(grid);
+  // The styles the grid paints in G1:H7, row by row.
+  const painted = painted_styles(grid, [0, 1, 2, 3, 4, 5, 6], [6, 7]);
 
   // Accent 1 at Lighter 80 % fills and Lighter 40 % lines, on the white sheet.
   const fill = "#dae3f3";
@@ -399,5 +409,43 @@ it("paints Excel's default PivotTable style: an accent header row, bold subtotal
       { ...plain, bold: true, fill, top: line },
       { ...plain, bold: true, fill, top: line },
     ],
+  ]);
+});
+
+it("left-aligns compact row labels, dates and numbers too, and leaves outline labels and column labels to their type, as Excel does", () => {
+  const grid = createGridFromSnapshot(
+    document.body.appendChild(document.createElement("div")),
+    sales_snapshot([
+      sales_pivot("compact", { rows: [0, 1], columns: [] }),
+      {
+        ...sales_pivot("outline", { rows: [0, 1], columns: [] }),
+        anchor: { row: 0, col: 9 },
+        layout: "outline" as const,
+      },
+      {
+        ...sales_pivot("by-price", { rows: [1], columns: [2] }),
+        anchor: { row: 10, col: 6 },
+      },
+    ]),
+  );
+  grids.push(grid);
+  const align = (rows: readonly number[], cols: readonly number[]) =>
+    painted_styles(grid, rows, cols).map((row) => row.map((style) => style?.align));
+
+  // Excel 16 reads xlLeft on every row label cell of a compact pivot, the
+  // Grand Total's included, and xlGeneral on its "Row Labels" header.
+  expect(align([0, 1, 2, 3, 4, 5, 6], [6, 7])).toEqual([
+    [undefined, undefined],
+    ...Array.from({ length: 6 }, () => ["left" as const, undefined]),
+  ]);
+  // Outline and tabular labels stay general, so a date or a number sits right.
+  expect(align([1, 2, 3, 4, 5, 6, 7, 8], [9, 10])).toEqual(
+    Array.from({ length: 8 }, () => [undefined, undefined]),
+  );
+  // Column items stay general too; the compact row labels under them are left.
+  expect(align([11, 12, 13], [6, 7, 8])).toEqual([
+    [undefined, undefined, undefined],
+    ["left", undefined, undefined],
+    ["left", undefined, undefined],
   ]);
 });
