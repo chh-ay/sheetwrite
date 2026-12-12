@@ -1,3 +1,10 @@
+// `SheetwriteStore`, the public store: the one place a transaction is admitted,
+// applied and announced. It checks resources and the mutation policy, hands the
+// operations to its data engine (store/data-engine.ts), bumps the epoch and
+// emits the change to its listeners. Its states: live and disposed. Hosts create
+// it directly or through `createGrid`; the grid, its controllers and the
+// panels read and write through it.
+
 import { atomicBatchLimits, isAtomicBatch } from "./atomic-batch.js";
 import { readBlockArraysOnce } from "./block-ingress.js";
 import { chartSourceRanges } from "./chart-definition.js";
