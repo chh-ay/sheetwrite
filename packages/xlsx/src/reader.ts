@@ -455,7 +455,7 @@ function invalid_import(errors: readonly { readonly message: string }[]): TypeEr
 async function assemble_workbook(
   data: Blob | ArrayBuffer | Uint8Array,
   context: XlsxCodecContext,
-  readOptions: { readonly preserveOpaqueParts?: boolean },
+  read_options: { readonly preserveOpaqueParts?: boolean },
 ): Promise<WorkbookSnapshot> {
   const loaded = await loadWorkbookPackage(data, context);
   const { workbookRoot: workbook_root, externalLinks: external_links } = loaded;
@@ -523,12 +523,12 @@ async function assemble_workbook(
   );
   restoreSidecarFields(snapshot, resolved_metadata);
 
-  await load_workbook_objects(loaded, snapshot, source_references, metadata, context, readOptions);
+  await load_workbook_objects(loaded, snapshot, source_references, metadata, context, read_options);
   // A model with tables that queries or other sources load is kept as Excel wrote it, unless
   // Sheetwrite's model pivots need the model Sheetwrite writes.
   if (
     model_tables?.loaded.length &&
-    readOptions.preserveOpaqueParts !== false &&
+    read_options.preserveOpaqueParts !== false &&
     !snapshot.sheets.some((sheet) => sheet.pivots?.some((pivot) => "model" in pivot.source))
   ) {
     const { keepExcelModel: keep_excel_model } = await import("./model/model-keep.js");
