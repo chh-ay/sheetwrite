@@ -182,10 +182,9 @@ impl DirtyWalk<'_> {
                 for (_, readers) in index.exact_sources_of(seed as u32) {
                     self.select_readers(readers);
                 }
-                for (group, entry) in index.range_groups.iter().enumerate() {
-                    if entry.range.sheet == seed as u32 {
-                        self.fire_group(group);
-                    }
+                let groups = index.range_groups.iter().enumerate();
+                for (group, _) in groups.filter(|(_, entry)| entry.range.sheet == seed as u32) {
+                    self.fire_group(group);
                 }
             }
         }
@@ -216,12 +215,13 @@ impl DirtyWalk<'_> {
             .fold(0u64, u64::saturating_add);
         let walks_cells = walked_cells <= registered_sources;
         let is_small = |rect: &DirtyRect| walks_cells && area(rect) <= ENUMERATED_RECT_CELLS;
-        for rect in rects.iter().filter(|rect| is_small(rect)) {
-            for row in rect.row_start..=rect.row_end {
-                for column in rect.col_start..=rect.col_end {
-                    self.seed_cell(AbsCellKey::from_local(seed, (row, column)));
-                }
-            }
+        let small_cells = rects.iter().filter(|rect| is_small(rect)).flat_map(|rect| {
+            (rect.row_start..=rect.row_end).flat_map(move |row| {
+                (rect.col_start..=rect.col_end).map(move |column| (row, column))
+            })
+        });
+        for cell in small_cells {
+            self.seed_cell(AbsCellKey::from_local(seed, cell));
         }
         if !rects.iter().any(|rect| !is_small(rect)) {
             return;
@@ -279,10 +279,12 @@ pub(in crate::eval) fn direct_readers(
             let cell = AbsCellKey::from_local(sheet, local);
             add(index.exact_readers(cell));
             index.collect_matching_range_groups(cell, &mut range_matches, &mut row_matches);
-            for &group in &range_matches {
-                if fired.insert(group).is_some() {
-                    add(index.group_readers(group));
-                }
+            // A group adds its readers the first time it fires.
+            let first_fired = range_matches
+                .iter()
+                .filter(|&&group| fired.insert(group).is_some());
+            for &group in first_fired {
+                add(index.group_readers(group));
             }
         }
         readers

@@ -433,15 +433,17 @@ fn distinct_dense(
         let index = first + offset;
         let listed = if kind == KIND_STRING && payload_is_str(payload) {
             let id = payload_str_id(payload);
-            if scan.has_met(id) {
-                let passed = scan.pass_met_text(
+            let passed = if scan.has_met(id) {
+                scan.pass_met_text(
                     kinds.get(offset..).unwrap_or_default(),
                     payloads.get(offset..).unwrap_or_default(),
-                );
-                if passed > 0 {
-                    offset += passed;
-                    continue;
-                }
+                )
+            } else {
+                0
+            };
+            if passed > 0 {
+                offset += passed;
+                continue;
             }
             scan.meet_id(index, KIND_STRING, id)
         } else {
@@ -472,6 +474,18 @@ fn marked_text_run(kinds: &[u8], payloads: &[u64], marks: &[u64]) -> usize {
         .zip(payloads)
         .position(unmarked)
         .unwrap_or(kinds.len())
+}
+
+/// The next characters of `chars` that fill `units` UTF-16 code units.
+fn take_utf16_units(chars: &mut std::str::Chars<'_>, units: usize) -> String {
+    let mut piece = String::new();
+    let mut left = units;
+    while left > 0 {
+        let Some(next) = chars.next() else { break };
+        left = left.saturating_sub(next.len_utf16());
+        piece.push(next);
+    }
+    piece
 }
 
 /// Whether the [`PoolIdStamps`] words `marks` hold the mark of `id`.
@@ -599,16 +613,7 @@ impl DistinctColumn {
         let mut chars = text.chars();
         lengths
             .iter()
-            .map(|&units| {
-                let mut piece = String::new();
-                let mut left = units as usize;
-                while left > 0 {
-                    let Some(next) = chars.next() else { break };
-                    left = left.saturating_sub(next.len_utf16());
-                    piece.push(next);
-                }
-                piece
-            })
+            .map(|&units| take_utf16_units(&mut chars, units as usize))
             .collect()
     }
 

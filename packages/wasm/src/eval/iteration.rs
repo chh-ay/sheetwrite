@@ -134,14 +134,29 @@ pub(super) fn record_iteration_read(key: AbsCellKey) {
         let Some(active) = &mut edges.active else {
             return;
         };
-        if active.members.contains(&key) {
-            for &reader in &edges.path {
-                if active.members.insert(reader) {
-                    active.joined.push(reader);
-                }
+        if !active.members.contains(&key) {
+            return;
+        }
+        for &reader in &edges.path {
+            if active.members.insert(reader) {
+                active.joined.push(reader);
             }
         }
     });
+}
+
+/// Moves the formulas that joined the active component during a sweep into
+/// `members`. Whether any did.
+fn take_joined_members(members: &mut Vec<AbsCellKey>) -> bool {
+    BACK_EDGES.with(|slot| {
+        let mut state = slot.borrow_mut();
+        let Some(active) = state.as_mut().and_then(|edges| edges.active.as_mut()) else {
+            return false;
+        };
+        let joined = !active.joined.is_empty();
+        members.append(&mut active.joined);
+        joined
+    })
 }
 
 impl CellStore {
@@ -245,23 +260,35 @@ impl CellStore {
         for (members, circular) in components.iter() {
             if circular && members.iter().all(|&key| self.is_scalar_formula(key)) {
                 self.iterate_component(members, affected, results, limits);
-            } else if circular {
-                for &key in members {
-                    if let Some(id) = self.formula_id(key) {
-                        self.settle_result(id, Value::Error(FormulaError::Cycle), results);
-                    }
-                }
-            } else if evaluate_readers {
-                for &key in members {
-                    if self.is_scalar_formula(key) {
-                        if let Some(id) = self.formula_id(key) {
-                            self.evaluate_one(id, affected, results);
-                        }
-                    }
-                }
+            } else if circular || evaluate_readers {
+                self.settle_component(members, circular, affected, results);
             } else {
                 // An acyclic component keeps its values unless the pass
                 // evaluates readers here.
+            }
+        }
+    }
+
+    /// Settles the `members` of a component that does not iterate: the
+    /// members of a circular one show `#CYCLE!`, and the scalar readers of
+    /// one are evaluated.
+    fn settle_component(
+        &mut self,
+        members: &[AbsCellKey],
+        circular: bool,
+        affected: &FormulaWork,
+        results: &mut FormulaResults,
+    ) {
+        for &key in members {
+            let Some(id) = self.formula_id(key) else {
+                continue;
+            };
+            if circular {
+                self.settle_result(id, Value::Error(FormulaError::Cycle), results);
+            } else if self.is_scalar_formula(key) {
+                self.evaluate_one(id, affected, results);
+            } else {
+                // A reader that spills keeps its value.
             }
         }
     }
@@ -296,35 +323,9 @@ impl CellStore {
         for _ in 0..limits.max_iterations {
             let mut converged = true;
             for &key in &members {
-                let Some(id) = self.formula_id(key) else {
-                    continue;
-                };
-                let next = {
-                    let mut pass = EvalPass { affected, results };
-                    self.eval_formula_body(id, &mut pass, 0)
-                };
-                let (row, column) = key.local();
-                let current = {
-                    let mut pass = EvalPass { affected, results };
-                    let at = EvalAt::new(usize_from_u32(key.sheet), 0);
-                    self.eval_at(at, usize_from_u32(row), usize_from_u32(column), &mut pass)
-                };
-                converged &= !limits.moved(&current, &next);
-                self.flush_pulled(results);
-                self.settle_result(id, next, results);
+                converged &= self.sweep_member(key, affected, results, limits);
             }
-            BACK_EDGES.with(|state| {
-                if let Some(active) = state
-                    .borrow_mut()
-                    .as_mut()
-                    .and_then(|edges| edges.active.as_mut())
-                {
-                    if !active.joined.is_empty() {
-                        converged = false;
-                        members.append(&mut active.joined);
-                    }
-                }
-            });
+            converged &= !take_joined_members(&mut members);
             if converged {
                 break;
             }
@@ -334,6 +335,54 @@ impl CellStore {
                 edges.active = None;
             }
         });
+    }
+
+    /// Evaluates `key` once in a sweep of [`Self::iterate_component`] and
+    /// settles its new value. Whether the value moved less than `limits`
+    /// allow.
+    fn sweep_member(
+        &mut self,
+        key: AbsCellKey,
+        affected: &FormulaWork,
+        results: &mut FormulaResults,
+        limits: IterationLimits,
+    ) -> bool {
+        let Some(id) = self.formula_id(key) else {
+            return true;
+        };
+        let next = {
+            let mut pass = EvalPass { affected, results };
+            self.eval_formula_body(id, &mut pass, 0)
+        };
+        let (row, column) = key.local();
+        let current = {
+            let mut pass = EvalPass { affected, results };
+            let at = EvalAt::new(usize_from_u32(key.sheet), 0);
+            self.eval_at(at, usize_from_u32(row), usize_from_u32(column), &mut pass)
+        };
+        let converged = !limits.moved(&current, &next);
+        self.flush_pulled(results);
+        self.settle_result(id, next, results);
+        converged
+    }
+
+    /// Evaluates `member` once more for [`Self::finish_runtime_formula`] and
+    /// keeps its new pulled value. Whether the value moved less than `limits`
+    /// allow; `None` when `member` has no formula.
+    fn resweep_member(
+        &self,
+        member: AbsCellKey,
+        pass: &mut EvalPass<'_>,
+        limits: IterationLimits,
+    ) -> Option<bool> {
+        let id = self.formula_id(member)?;
+        let next = self.eval_formula_body(id, pass, 0);
+        let Some(current) = pass.results.pulled_mut(id) else {
+            return Some(true);
+        };
+        let converged = !limits.moved(current, &next);
+        *current = next;
+        Some(converged)
     }
 
     /// Ends the evaluation of `key`. When `key` heads a component that a
@@ -370,12 +419,7 @@ impl CellStore {
         for _ in 1..limits.max_iterations {
             let mut converged = true;
             for &member in &members {
-                let id = self.formula_id(member)?;
-                let next = self.eval_formula_body(id, pass, 0);
-                if let Some(current) = pass.results.pulled_mut(id) {
-                    converged &= !limits.moved(current, &next);
-                    *current = next;
-                }
+                converged &= self.resweep_member(member, pass, limits)?;
             }
             if converged {
                 break;
