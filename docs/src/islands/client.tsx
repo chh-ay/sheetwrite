@@ -331,6 +331,18 @@ function hydrate_when_visible(island: HTMLElement): void {
   for (const box of Array.from(island.children)) observer.observe(box);
 }
 
+/** Hydrates an island of a closed tab panel once its tab opens. */
+function hydrate_when_tab_opens(island: HTMLElement, panel: HTMLElement): void {
+  const observer = new MutationObserver(() => {
+    if (panel.hidden) return;
+    observer.disconnect();
+    hydrate_island(island).catch((error: unknown) =>
+      console.error("A tab's island failed to hydrate:", error),
+    );
+  });
+  observer.observe(panel, { attributes: true, attributeFilter: ["hidden"] });
+}
+
 declare global {
   /** Solid's hydration registry; on fully hydrated pages HydrationScript creates it. */
   var _$HY:
@@ -376,11 +388,17 @@ if (forwarded === undefined || forwards_in_page) {
   // Interaction and visible islands listen at once; their code loads ahead,
   // near the screen or on first use.
   const islands = Array.from(document.querySelectorAll<HTMLElement>("[data-island]"));
-  const on_load = islands.filter((island) => island.dataset.islandHydrate === undefined);
+  const on_load: HTMLElement[] = [];
   for (const island of islands) {
     const hydration = island.dataset.islandHydrate;
     if (hydration === "interaction" || hydration === "use") hydrate_on_interaction(island);
-    else if (island.dataset.islandHydrate === "visible") hydrate_when_visible(island);
+    else if (hydration === "visible") hydrate_when_visible(island);
+    else {
+      // A closed tab panel of a page of several showcases (showcases/layout/ShowcasePage.tsx).
+      const closed = island.closest<HTMLElement>('[role="tabpanel"][hidden]');
+      if (closed === null) on_load.push(island);
+      else hydrate_when_tab_opens(island, closed);
+    }
   }
   // After the first frame: the small bundle can arrive before the stylesheets
   // let the page paint, and hydrating then would hold the first paint back.

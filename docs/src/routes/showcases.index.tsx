@@ -1,7 +1,7 @@
 import { pageMeta } from "@docs/lib/seo.js";
 import { CAPABILITY_OWNERS, type CapabilityOwnerId } from "@docs/showcases/hub-inventory.js";
 import { createFileRoute } from "@tanstack/solid-router";
-import { For } from "solid-js";
+import { For, Show } from "solid-js";
 import { NoHydration } from "solid-js/web";
 
 import { Icon } from "../components/Icon.js";
@@ -38,7 +38,6 @@ const SCENE_ORDER = [
   "data-model",
   "dashboards",
   "queries",
-  "sort",
   "functions",
   "recalculation",
   "version-history",
@@ -67,11 +66,11 @@ const SCENE_SUMMARY: Readonly<Record<SceneOwnerId, string>> = {
   interoperability: "XLSX and delimited exchange with fixture-backed fidelity warnings.",
   formatting: "A styled budget, mixed number formats, and a live XLSX fidelity check.",
   collaboration: "Sequencing, reconnects, conflicts, and recovery across two clients.",
-  "data-tools": "Filter and organize dispatch orders; exercise validation and protection.",
+  "data-tools":
+    "Filter and organize dispatch orders, exercise validation and protection, then sort the cells in place as Excel does, or only the view.",
   spreadsheet:
     "An Excel-style ribbon, name box, formula bar and sheet tabs around one grid. Name a range, chart it, and narrow the window.",
   analysis: "A pivot table and a live chart over two years of orders. Edit an order and both move.",
-  sort: "Sort the cells in place as Excel does, or only the view, and see which formulas follow.",
   queries: "Saved queries shape a CSV feed into tables. Refresh, change a step, refresh again.",
   "data-model": "Relate tables, pivot by a related column with a measure, then break a key.",
   dashboards: "KPI cards, a PivotChart and a pivot that one slicer filters together.",
@@ -140,6 +139,16 @@ function HubCard(props: Readonly<{ owner: HubOwner }>) {
               ? FRAMEWORK_SUMMARY[props.owner.id]
               : SCENE_SUMMARY[props.owner.id as SceneOwnerId]}
           </span>
+          <Show when={props.owner.tabs}>
+            {(tabs) => (
+              <span class="sw-hub-launch__tabs">
+                Tabs:{" "}
+                {tabs()
+                  .map((tab) => tab.label)
+                  .join(" · ")}
+              </span>
+            )}
+          </Show>
           <span class="sw-hub__owner-count">
             Open live example
             <Icon name="arrow-right" size="sm" />

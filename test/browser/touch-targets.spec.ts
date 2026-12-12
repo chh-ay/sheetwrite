@@ -200,7 +200,7 @@ test("at 390 px the ribbon shows whole tabs and lists the rest under More tabs @
   page,
 }) => {
   await page.setViewportSize({ width: 390, height: 844 });
-  await page.goto("/showcases/sort/");
+  await page.goto("/showcases/data-tools/#sort");
   const ribbon = page.getByRole("region", { name: "Ribbon" });
   const tab_list = ribbon.getByRole("tablist", { name: "Ribbon tabs" });
   await expect(tab_list).toBeVisible({ timeout: 30_000 });
