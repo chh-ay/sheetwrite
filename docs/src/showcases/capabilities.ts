@@ -25,8 +25,7 @@ export type CapabilityOwnerId =
   | "analysis"
   | "formula-assist"
   | "queries"
-  | "version-history"
-  | "recalculation";
+  | "version-history";
 
 export type CapabilityArea =
   | "editing"
@@ -158,8 +157,12 @@ export const CAPABILITY_OWNERS: readonly CapabilityOwner[] = [
     href: "/showcases/performance/",
     routeFile: "docs/src/routes/showcases.performance.tsx",
     responsibility:
-      "Million-row paging, wide pages, cache churn, Worker and main-thread rendering, WASM crossings, measured benchmark evidence.",
+      "Million-row paging, wide pages, cache churn, Worker and main-thread rendering, WASM crossings, measured benchmark evidence. Recalculation timed in the browser: one edit under 100,000 formulas, 1,000 lookups over 100,000 rows, and the order of edit, results and paint.",
     kind: "capability",
+    tabs: [
+      { id: "scale", label: "Scale" },
+      { id: "recalculation", label: "Recalculation" },
+    ],
   },
   {
     id: "collaboration",
@@ -244,15 +247,6 @@ export const CAPABILITY_OWNERS: readonly CapabilityOwner[] = [
     routeFile: "docs/src/routes/showcases.version-history.tsx",
     responsibility:
       "History archives journaled by the document authority: named versions, authors, compare with the current document, restore of a range or a sheet, and the Version History panel.",
-    kind: "capability",
-  },
-  {
-    id: "recalculation",
-    label: "Live recalculation",
-    href: "/showcases/recalculation/",
-    routeFile: "docs/src/routes/showcases.recalculation.tsx",
-    responsibility:
-      "Recalculation timed in the browser: one edit under 100,000 formulas, 1,000 lookups over 100,000 rows, and the order of edit, results and paint.",
     kind: "capability",
   },
 ];
@@ -1208,7 +1202,7 @@ export const CAPABILITY_INVENTORY: readonly Capability[] = [
     id: "lifecycle.engine-events",
     title: "Recalculation, results and paint in order",
     area: "lifecycle",
-    primary: "recalculation",
+    primary: "performance",
     interaction:
       "Change the cell that 100,000 formulas read, or move 1,000 lookups; the side panel lists when the edit was applied, its results were readable and the next frame was painted.",
     scope: "browser",

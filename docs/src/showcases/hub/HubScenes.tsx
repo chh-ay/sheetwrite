@@ -429,60 +429,6 @@ function QueriesScene() {
   );
 }
 
-/* ── Recalculation: one changed price flowing into what reads it ─────── */
-
-function RecalculationScene() {
-  return (
-    <Scene caption="one price change, every dependent recalculated" id="recalculation">
-      <span class="sw-hub-recalc">
-        <Sheet
-          columns="auto 1fr auto auto auto"
-          narrow_columns="auto 1fr auto auto"
-          head
-          row_tones={{ 2: "changed" }}
-          rows={[
-            [
-              "SKU",
-              { text: "Price", num: true },
-              { text: "Units", num: true },
-              { text: "Revenue", num: true },
-              { text: "Looked up", num: true, wide: true },
-            ],
-            [
-              "SKU-000411",
-              { text: "$18.75", num: true },
-              { text: "64", num: true },
-              { text: "$1,200.00", num: true },
-              { text: "$9.90", num: true, wide: true },
-            ],
-            [
-              "SKU-000412",
-              { text: "$26.50", num: true, tone: "edited" },
-              { text: "120", num: true },
-              { text: "$3,180.00", num: true, tone: "dependent" },
-              { text: "$26.50", num: true, wide: true, tone: "dependent" },
-            ],
-            [
-              "SKU-000413",
-              { text: "$9.90", num: true },
-              { text: "310", num: true },
-              { text: "$3,069.00", num: true },
-              { text: "$18.75", num: true, wide: true },
-            ],
-          ]}
-        />
-        <span class="sw-hub-recalc__total">
-          <span>Total revenue</span>
-          <code>
-            <Formula src="=SUM(D1:D100000)" />
-          </code>
-          <strong>$2,418,350.00</strong>
-        </span>
-      </span>
-    </Scene>
-  );
-}
-
 /* ── Version history: versions by author, and the cells two of them differ in ── */
 
 const VERSIONS = [
@@ -905,7 +851,6 @@ const CAPABILITY_SCENES: Readonly<Partial<Record<CapabilityOwnerId, () => JSX.El
   spreadsheet: SpreadsheetScene,
   analysis: AnalysisScene,
   queries: QueriesScene,
-  recalculation: RecalculationScene,
   "version-history": VersionHistoryScene,
   performance: PerformanceScene,
   formulas: FormulasScene,

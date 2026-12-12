@@ -2,6 +2,13 @@ import speedStory from "@docs/generated/landing-story.html?raw";
 import { formatBytes } from "@docs/lib/format.js";
 import { pageMeta } from "@docs/lib/seo.js";
 import {
+  FORMULA_COUNT,
+  LOOKUPS,
+  PRICE_CHANGE_CELL,
+  ROWS,
+  SERIES_LENGTH,
+} from "@docs/showcases/scenarios/recalculation.js";
+import {
   COMPARISON_EVIDENCE,
   INTERACTION_EVIDENCE,
   PAGE_LATENCY_MS,
@@ -10,22 +17,27 @@ import {
   SCALE_LOGICAL_CELLS,
   SCALE_ROWS,
 } from "@docs/showcases/scenarios/scale.js";
+import RecalculationSnippet from "@docs/showcases/snippets/recalculation.mdx";
+import RecalculationSnippetSource from "@docs/showcases/snippets/recalculation.mdx?source";
 import { createFileRoute } from "@tanstack/solid-router";
 import { For, Show } from "solid-js";
 import { NoHydration } from "solid-js/web";
 
-import { PagingDiagram } from "../art/diagrams.js";
+import { PagingDiagram, RecalculationDiagram } from "../art/diagrams.js";
 import { Island } from "../islands/Island.js";
 import { ShowcaseSection } from "../showcases/layout/ShowcaseLayout.js";
-import { ShowcasePage } from "../showcases/layout/ShowcasePage.js";
+import { ShowcaseTabsPage } from "../showcases/layout/ShowcasePage.js";
 import { PerformanceDiagnostics } from "../showcases/performance/PerformanceDiagnostics.js";
 import { PerformanceStage } from "../showcases/performance/PerformanceStage.js";
+import { FirstCalculationFact } from "../showcases/recalculation/FirstCalculationFact.js";
+import { RecalculationStage } from "../showcases/recalculation/RecalculationStage.js";
 import PerformanceSnippet from "../showcases/snippets/performance.mdx";
 import PerformanceSnippetSource from "../showcases/snippets/performance.mdx?source";
 
 import artStylesheet from "../art/art.css?url";
 import stylesheet from "../styles/showcases/performance.css?url";
 import targetsStylesheet from "../styles/showcases/touch-targets.css?url";
+import featureStylesheet from "@docs/styles/feature-showcases.css?url";
 import layoutStylesheet from "@docs/styles/showcase-layout.css?url";
 
 const description =
@@ -33,11 +45,15 @@ const description =
 
 export const Route = createFileRoute("/showcases/performance")({
   head: () => ({
-    meta: pageMeta("One-billion-address Grid — Sheetwrite showcases", description),
+    meta: pageMeta(
+      "One-billion-address Grid and live recalculation — Sheetwrite showcases",
+      `${description} Or edit a cell under 100,000 formulas and time each recalculation and paint.`,
+    ),
     links: [
       { rel: "stylesheet", href: artStylesheet },
       { rel: "stylesheet", href: targetsStylesheet },
       { rel: "stylesheet", href: layoutStylesheet },
+      { rel: "stylesheet", href: featureStylesheet },
       { rel: "stylesheet", href: stylesheet },
     ],
   }),
@@ -245,63 +261,150 @@ function EvidenceSection() {
   );
 }
 
+/**
+ * Each tab's islands hydrate when their tab is open; only the tab the page
+ * opens on preloads its code, so a reader of one tab does not download the
+ * other's demo.
+ */
 function PerformanceShowcase() {
   return (
     <NoHydration>
-      <ShowcasePage
-        code={{
-          title: "The code behind it",
-          Snippet: PerformanceSnippet,
-          source: PerformanceSnippetSource,
-        }}
-        explain={
-          <ShowcaseSection
-            figure={<PagingDiagram />}
-            id="performance-paging"
-            title="What stays loaded"
-          >
-            <p>
-              Rows load in pages. The pages in view and the ones near them stay in memory, within a
-              budget for unedited pages. Pages further away are evicted, and your page provider
-              fetches them again when you scroll back.
-            </p>
-          </ShowcaseSection>
-        }
-        eyebrow="Data and scale"
-        facts={[
-          { label: "Rows", value: SCALE_ROWS.toLocaleString("en") },
-          { label: "Columns", value: SCALE_COLUMNS.toLocaleString("en") },
-          { label: "Addresses", value: SCALE_LOGICAL_CELLS.toLocaleString("en") },
-        ]}
-        guide={{ href: "/docs/features/data/datasources/", label: "Read the datasource guide" }}
+      <ShowcaseTabsPage
         id="performance"
-        stage={
-          <Island
-            component={PerformanceStage}
-            name="showcase-performance"
-            props={{
-              demoTitle: `Financial operations · ${SCALE_ROWS.toLocaleString("en")} × ${SCALE_COLUMNS.toLocaleString("en")}`,
-            }}
-          />
-        }
-        task={
-          <>
-            Fly through {SCALE_ROWS.toLocaleString("en")} rows ×{" "}
-            {SCALE_COLUMNS.toLocaleString("en")} columns of financial operations, or go to any cell.
-            Only the tiles you visit load.
-          </>
-        }
-        title="A billion cells. Within reach."
-      >
-        <div class="sw-sp-page">
-          <Island
-            component={PerformanceDiagnostics}
-            name="showcase-performance-diagnostics"
-            props={{}}
-          />
-          <EvidenceSection />
-        </div>
-      </ShowcasePage>
+        label="Performance"
+        tabs={[
+          {
+            id: "scale",
+            label: "Scale",
+            title: "A billion cells. Within reach.",
+            task: (
+              <>
+                Fly through {SCALE_ROWS.toLocaleString("en")} rows ×{" "}
+                {SCALE_COLUMNS.toLocaleString("en")} columns of financial operations, or go to any
+                cell. Only the tiles you visit load.
+              </>
+            ),
+            facts: [
+              { label: "Rows", value: SCALE_ROWS.toLocaleString("en") },
+              { label: "Columns", value: SCALE_COLUMNS.toLocaleString("en") },
+              { label: "Addresses", value: SCALE_LOGICAL_CELLS.toLocaleString("en") },
+            ],
+            stage: (
+              <Island
+                component={PerformanceStage}
+                hydrate="open"
+                name="showcase-performance"
+                props={{
+                  demoTitle: `Financial operations · ${SCALE_ROWS.toLocaleString("en")} × ${SCALE_COLUMNS.toLocaleString("en")}`,
+                }}
+              />
+            ),
+            explain: (
+              <ShowcaseSection
+                figure={<PagingDiagram />}
+                id="performance-paging"
+                title="What stays loaded"
+              >
+                <p>
+                  Rows load in pages. The pages in view and the ones near them stay in memory,
+                  within a budget for unedited pages. Pages further away are evicted, and your page
+                  provider fetches them again when you scroll back.
+                </p>
+              </ShowcaseSection>
+            ),
+            code: {
+              title: "The code behind it",
+              Snippet: PerformanceSnippet,
+              source: PerformanceSnippetSource,
+            },
+            guide: { href: "/docs/features/data/datasources/", label: "Read the datasource guide" },
+            children: (
+              <div class="sw-sp-page">
+                <Island
+                  component={PerformanceDiagnostics}
+                  hydrate="open"
+                  name="showcase-performance-diagnostics"
+                  props={{}}
+                />
+                <EvidenceSection />
+              </div>
+            ),
+          },
+          {
+            id: "recalculation",
+            label: "Recalculation",
+            title: `Recalculate ${ROWS.toLocaleString("en")} formulas, live`,
+            task: (
+              <>
+                Change one cell that {ROWS.toLocaleString("en")} formulas read, or move{" "}
+                {LOOKUPS.toLocaleString("en")} lookups. The page times each recalculation and paint
+                in your browser.
+              </>
+            ),
+            facts: [
+              { label: "Rows", value: ROWS.toLocaleString("en") },
+              { label: "Formulas", value: FORMULA_COUNT.toLocaleString("en") },
+              {
+                label: "Load and first calculation",
+                value: (
+                  <Island
+                    component={FirstCalculationFact}
+                    hydrate="open"
+                    name="showcase-recalculation-fact"
+                    props={{}}
+                  />
+                ),
+              },
+            ],
+            stage: (
+              <Island
+                component={RecalculationStage}
+                hydrate="open"
+                name="showcase-recalculation"
+                props={{
+                  rows: ROWS,
+                  lookups: LOOKUPS,
+                  formulaCount: FORMULA_COUNT,
+                  seriesLength: SERIES_LENGTH,
+                  priceChangeCell: PRICE_CHANGE_CELL,
+                }}
+              />
+            ),
+            explain: (
+              <ShowcaseSection
+                id="recalculation-notes"
+                figure={<RecalculationDiagram />}
+                title="What the timings include"
+              >
+                <ul>
+                  <li>
+                    Last recalculation runs from the edit call until a dependent total is readable:
+                    the engine marks the formulas that read the cell and calculates each once.
+                  </li>
+                  <li>
+                    Frame painted adds the next frame the browser draws. Your device, browser and
+                    other tabs change every number on this page.
+                  </li>
+                  <li>
+                    The release benchmarks measure the same work on fixed machines; see{" "}
+                    <a href="/docs/performance/formula-engine/">formula engine performance</a> for
+                    their results.
+                  </li>
+                </ul>
+              </ShowcaseSection>
+            ),
+            code: {
+              title: "The code behind it",
+              Snippet: RecalculationSnippet,
+              source: RecalculationSnippetSource,
+            },
+            guide: {
+              href: "/docs/concepts/calculation-engine/",
+              label: "How the engine recalculates",
+            },
+          },
+        ]}
+      />
     </NoHydration>
   );
 }

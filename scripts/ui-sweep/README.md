@@ -31,7 +31,7 @@ page captures, roughly 30 minutes with 8 workers.
 | Phase | Script | What it captures |
 |---|---|---|
 | `pages` | `pages.mjs` | every built page, scrolled through so islands load, as a full-page JPEG up to 8,000 px |
-| `states` | `states.mjs` | the flows in `FLOWS`: Conditional Formatting, tables, charts, alignment, right-to-left, Split, zoom, KeyTips, the touch dialogs, pivots, slicers and timelines, and `lists`: every panel and dialog that holds a list, with more rows than it shows; a PNG of the window and a crop of the open dialog, menu or panel |
+| `states` | `states.mjs` | the flows in `FLOWS`: Conditional Formatting, tables, charts, alignment (with a Format Cells dropdown open), the cell's context menu, right-to-left, Split, zoom, KeyTips, the touch dialogs, pivots, slicers and timelines, and `lists`: every panel and dialog that holds a list, with more rows than it shows; a PNG of the window and a crop of the open dialog, menu or panel |
 | `checks` | `pages.mjs` with `SWEEP_CHECKS_ONLY=1` | the checks again on every page in Chromium, without captures, at the capture widths and at 320 px, the narrowest phone |
 
 A state flow stops at its first step that fails and records it; the shot of
@@ -42,6 +42,30 @@ Every flow reaches every state on both engines at the three widths.
 `report.mjs` lists every step that failed or did not reach its state, so a new
 gap shows there first; capture such a step by hand with `probe.mjs` until the
 flow or the product is fixed.
+
+## In CI
+
+The `UI Sweep` job of `ci.yml` runs the `states` phase and the `checks` phase
+on the pages in `ci-pages.txt` (the showcases, the workbenches and the home
+page), in Chromium at 390 and 1440, light and dark, with
+`SWEEP_CHECKS_ONLY=1`, which records the checks without images. Then
+`gate.mjs` fails the job on any finding, failed step or state not reached
+that `known-findings.json` does not list. Run the same on a machine:
+
+```sh
+export SWEEP_CHECKS_ONLY=1
+node scripts/ui-sweep/run.mjs states checks --engines chromium --widths 390,1440 --pages scripts/ui-sweep/ci-pages.txt
+node scripts/ui-sweep/gate.mjs
+```
+
+Each entry of `known-findings.json` is a fault the sweep finds on `develop`
+today: `where` (a page's address or `flow/state`, or `*` for every one),
+`check`, `element` as the log names it, and `why`, one line on why it is
+known. The entries are what CI's Chromium on Linux finds; another system's
+fonts move a few labels, so a run there lists some findings of its own. The
+job uploads its logs as `ui-sweep-*` artifacts. Remove an entry with the fix
+that clears it; `gate.mjs` names the entries no longer found. A new entry needs a reason a reviewer accepts, never
+a way to pass a regression.
 
 ## Checks
 
@@ -65,6 +89,49 @@ when it runs out of room:
   inside a control, with no scroll button beside it and no faded edge (a
   `data-more` mark that names the end; code blocks and tables are exempt).
 - `text-at-edge`: text flush against the window's edge.
+
+`alignment_checks` in `alignment.mjs` runs after them and reports what is
+out of line:
+
+- `off-centre-in-row`: items of one line of a row whose vertical centres
+  differ by more than 1 px. A row is a flex container laid out in a row or a
+  grid with more than one column track; its lines are the items whose boxes,
+  as laid out, overlap vertically. A row that centres its items
+  (`align-items: center`) holds each item without an `align-self` of its
+  own, and holds a text by its box: the font's ascent and descent and mixed
+  line heights put glyphs a pixel or two off the box the row centres. Any
+  other row holds only its painted items up to 64 px tall (badges, icons,
+  controls), since text there aligns by its baseline. A wrapper that paints
+  nothing and lays out a row of its own stands for its first item: a step's
+  body for its button.
+- `misaligned-in-column`: the first items of a column's lines whose left
+  edges differ by more than 1 px and at most 16 px; a wider offset is a
+  deliberate indent. A column is a flex column, a one-track grid, a block
+  whose children are all blocks, or a wrapping flex row; a page's `main`,
+  which lays out its sections, and a `<details>`, whose summary text follows
+  its marker, are not. Items centred or set at the end (by `text-align`,
+  `align-self`, `justify-self` or equal side gaps), art (`sw-art`, `__art`)
+  and tables (a table's frame hangs out by its cells' padding) are left out,
+  and right-to-left containers are skipped. A painted band that spans its
+  container (a header over its divider) is not in a column with the text
+  under it, so it is left out.
+- `unequal-heights-in-group`: buttons, selects and one-line fields of one
+  group (`role=group`, `toolbar`, `radiogroup` or `tablist`, a segmented
+  control, a dialog's or panel's actions) on one line whose heights differ
+  by more than 1 px.
+
+Each item is measured by what it paints, not its hit area: a box with a
+fill, a visible border, a mask or an image by its border box; an svg, image
+or field by its box; anything else by the union of its glyphs (a Range over
+each text node), its `::before` and `::after` (a delta's arrow, a status
+dot) and what its children paint, so a transparent icon button counts as
+its icon. A child collapsed to a pixel, such as a visually hidden label,
+paints nothing and is left out. A painted `::before` or `::after` that is a
+flex or grid item, such as a step's number badge, is an item of its own.
+Each pseudo-element is measured by a stand-in span with its computed style,
+put in its place only while it is measured. The ribbon, art, svg drawings,
+the grid, code and tables are skipped. A finding names
+both elements, by tag, class and accessible name, and the container.
 
 Elements hidden by `[hidden]`, `inert`, a closed
 `<details>` or a clipping ancestor are skipped. Each record also lists the

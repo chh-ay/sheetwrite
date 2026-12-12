@@ -24,7 +24,6 @@ import {
   OUTPUT_CAPTURE_BLOCKER,
   outputsEqual,
   PRELIMINARY_BLOCKER,
-  sha256,
   SMOKE_SAMPLES,
   TIMING_METHOD,
   validateCurrentCaptureProvenance,
@@ -61,6 +60,7 @@ import {
   MATRIX_IDS,
   PERFORMANCE_GATE_PROTOCOL_VERSION,
 } from "./gate-protocol.js";
+import { sha256 } from "./harness.js";
 import { protocolCaptureMeta } from "./protocol-meta.js";
 import { forceGc, mib, ms, now, summarize } from "./stats.js";
 

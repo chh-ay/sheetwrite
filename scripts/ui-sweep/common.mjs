@@ -5,6 +5,8 @@ import { createRequire } from "node:module";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
+import { alignment_checks } from "./alignment.mjs";
+
 /** The checkout whose built docs the sweep reads; its `node_modules` supply Playwright. */
 export const CHECKOUT =
   process.env.SWEEP_CHECKOUT ?? fileURLToPath(new URL("../../", import.meta.url));
@@ -22,6 +24,12 @@ const TOUCH_TARGET_PX = 44;
 const MIN_CONTRAST = 3;
 /** Contrast below this fails WCAG AA for body text. */
 const BODY_CONTRAST = 4.5;
+/** Centres or edges this close are aligned: sub-pixel layout rounds both ways. */
+const ALIGN_SLACK_PX = 1;
+/** A wider left offset in a column is a deliberate indent, not a stray one. */
+const MAX_STRAY_INDENT_PX = 16;
+/** A painted item up to this tall is a badge, icon or control a row centres; a taller one is a card. */
+const MAX_INLINE_ITEM_PX = 64;
 
 /** The narrowest phone: the `checks` phase checks it, and no phase captures it. */
 export const NARROW_PHONE = "320";
@@ -228,6 +236,12 @@ function layout_checks({ touch, theme, scope, min_contrast, body_contrast, touch
     return parent_text.length > (element.textContent?.trim().length ?? 0) + 2;
   };
 
+  /**
+   * The floating layers: an open menu, list, popover or dialog lies over the
+   * controls outside it by design, so only controls in one layer can overlap.
+   */
+  const LAYERS =
+    "[role=menu], [role=listbox], [role=dialog], dialog, [popover], .sheetwrite-dropdown, .sheetwrite-context-menu, .sheetwrite-popover, .sheetwrite-panel";
   const ROWS =
     "li, tr, [role=row], [role=option], [role=listitem], [role=menuitem], [role=treeitem], .sheetwrite-row, .sheetwrite-panel-check";
   /**
@@ -568,10 +582,10 @@ function layout_checks({ touch, theme, scope, min_contrast, body_contrast, touch
         if (middle_x > 0 && middle_x < innerWidth && middle_y > 0 && middle_y < innerHeight) {
           const hit = document.elementFromPoint(middle_x, middle_y);
           if (hit && !element.contains(hit) && !hit.contains(element)) {
-            // A tooltip, the site's sticky header over a scrolled showcase, or a
-            // modal dialog over the shell covers the controls outside it by design.
+            // A tooltip, the site's sticky header over a scrolled showcase, a
+            // modal dialog or a floating layer covers the controls outside it by design.
             const cover = hit.closest(
-              ".sheetwrite-tooltip, [role=tooltip], .sw-header, dialog.sheetwrite-modal, [aria-modal=true]",
+              `.sheetwrite-tooltip, [role=tooltip], .sw-header, dialog.sheetwrite-modal, [aria-modal=true], ${LAYERS}`,
             );
             if (!cover || cover.contains(element))
               findings.push({
@@ -593,6 +607,7 @@ function layout_checks({ touch, theme, scope, min_contrast, body_contrast, touch
       if (a.element.contains(b.element) || b.element.contains(a.element)) continue;
       if (Boolean(a.element.closest(".sw-header")) !== Boolean(b.element.closest(".sw-header")))
         continue;
+      if (a.element.closest(LAYERS) !== b.element.closest(LAYERS)) continue;
       const width = Math.min(a.box.right, b.box.right) - Math.max(a.box.left, b.box.left);
       const height = Math.min(a.box.bottom, b.box.bottom) - Math.max(a.box.top, b.box.top);
       if (width > 2 && height > 2)
@@ -606,8 +621,8 @@ function layout_checks({ touch, theme, scope, min_contrast, body_contrast, touch
   return findings;
 }
 
-export function run_checks(page, { touch, theme, scope }) {
-  return page.evaluate(layout_checks, {
+export async function run_checks(page, { touch, theme, scope }) {
+  const layout = await page.evaluate(layout_checks, {
     touch,
     theme,
     scope: scope ?? null,
@@ -615,6 +630,13 @@ export function run_checks(page, { touch, theme, scope }) {
     body_contrast: BODY_CONTRAST,
     touch_target: TOUCH_TARGET_PX,
   });
+  const alignment = await page.evaluate(alignment_checks, {
+    scope: scope ?? null,
+    slack_px: ALIGN_SLACK_PX,
+    max_stray_indent_px: MAX_STRAY_INDENT_PX,
+    max_inline_item_px: MAX_INLINE_ITEM_PX,
+  });
+  return [...layout, ...alignment];
 }
 
 /** Appends one capture's record to the phase's JSONL log. */

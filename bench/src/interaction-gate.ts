@@ -1,7 +1,7 @@
 import { validateEngineVersions } from "./engine-versions.js";
 import type { BenchmarkMode } from "./gate-protocol.js";
 import { validateRawStat, validateStat } from "./gate-protocol.js";
-import { finite, record, text } from "./harness.js";
+import { bool, finite, record, text } from "./harness.js";
 import type { ProtocolCaptureMeta } from "./protocol-meta.js";
 import type { Stat } from "./stats.js";
 
@@ -133,11 +133,6 @@ export const INTERACTION_METRIC_LABELS: Readonly<Record<InteractionMetric, strin
   unattributedColdLongTaskMs: "reported unattributed cold-route long task (ms)",
   usableMs: "cold route to first resolved feed cell (ms)",
 };
-
-function bool(value: unknown, path: string): boolean {
-  if (typeof value !== "boolean") throw new TypeError(`${path} must be a boolean`);
-  return value;
-}
 
 function mode_of(value: unknown, path: string): BenchmarkMode {
   if (value !== "full" && value !== "smoke") {

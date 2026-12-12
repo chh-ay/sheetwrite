@@ -1,0 +1,836 @@
+[
+  {
+    "where": "*",
+    "check": "clipped-text-vertical",
+    "element": "span.sheetwrite-label \"Chart\"",
+    "why": "Found on develop when the gate began; not triaged yet."
+  },
+  {
+    "where": "*",
+    "check": "clipped-text-vertical",
+    "element": "span.sheetwrite-label \"Paste\"",
+    "why": "Found on develop when the gate began; not triaged yet."
+  },
+  {
+    "where": "*",
+    "check": "clipped-text-vertical",
+    "element": "span.sheetwrite-label \"PivotChart\"",
+    "why": "Found on develop when the gate began; not triaged yet."
+  },
+  {
+    "where": "lists/shortcuts",
+    "check": "contrast<4.5",
+    "element": "button.sheetwrite-icon-slot.sheetwrite-keys-remove \"Remove Ctrl+Alt+V from Paste Special\"",
+    "why": "The Keyboard shortcuts list draws its key controls and note under 4.5:1."
+  },
+  {
+    "where": "lists/shortcuts",
+    "check": "contrast<4.5",
+    "element": "button.sheetwrite-icon-slot.sheetwrite-keys-remove \"Remove Ctrl+Shift+V from Paste Values\"",
+    "why": "The Keyboard shortcuts list draws its key controls and note under 4.5:1."
+  },
+  {
+    "where": "lists/shortcuts",
+    "check": "contrast<4.5",
+    "element": "button.sheetwrite-icon-slot.sheetwrite-keys-remove \"Remove Ctrl+V from Paste\"",
+    "why": "The Keyboard shortcuts list draws its key controls and note under 4.5:1."
+  },
+  {
+    "where": "lists/shortcuts",
+    "check": "contrast<4.5",
+    "element": "button.sheetwrite-icon-slot.sheetwrite-keys-remove \"Remove Ctrl+X from Cut\"",
+    "why": "The Keyboard shortcuts list draws its key controls and note under 4.5:1."
+  },
+  {
+    "where": "lists/shortcuts",
+    "check": "contrast<4.5",
+    "element": "button.sheetwrite-icon-slot.sheetwrite-keys-remove \"Remove Ctrl+Z from Undo\"",
+    "why": "The Keyboard shortcuts list draws its key controls and note under 4.5:1."
+  },
+  {
+    "where": "lists/name-manager-selected",
+    "check": "contrast<4.5",
+    "element": "p.sheetwrite-panel-note \"References without $ signs are relative \"",
+    "why": "Found on develop when the gate began; not triaged yet."
+  },
+  {
+    "where": "touch-dialogs/format-cells-border",
+    "check": "contrast<4.5",
+    "element": "span \"Text\"",
+    "why": "Found on develop when the gate began; not triaged yet."
+  },
+  {
+    "where": "lists/name-manager-selected",
+    "check": "contrast<4.5",
+    "element": "span.sheetwrite-panel-label \"Name\"",
+    "why": "Found on develop when the gate began; not triaged yet."
+  },
+  {
+    "where": "lists/name-manager-selected",
+    "check": "contrast<4.5",
+    "element": "span.sheetwrite-panel-label \"Refers to\"",
+    "why": "Found on develop when the gate began; not triaged yet."
+  },
+  {
+    "where": "lists/name-manager-selected",
+    "check": "contrast<4.5",
+    "element": "span.sheetwrite-panel-label \"Scope\"",
+    "why": "Found on develop when the gate began; not triaged yet."
+  },
+  {
+    "where": "context-menu/cell",
+    "check": "contrast<4.5",
+    "element": "span.sheetwrite-row-hint.sheetwrite-context-menu-shortcut \"Ctrl+X\"",
+    "why": "Found on develop when the gate began; not triaged yet."
+  },
+  {
+    "where": "pivots/fields-items-sets",
+    "check": "control-covered",
+    "element": "button.sheetwrite-button.sheetwrite-ribbon-button \"Change Data Source\"",
+    "why": "Found on develop when the gate began; not triaged yet."
+  },
+  {
+    "where": "*",
+    "check": "control-covered",
+    "element": "button.sheetwrite-button.sheetwrite-ribbon-button \"Wrap Text\"",
+    "why": "Found on develop when the gate began; not triaged yet."
+  },
+  {
+    "where": "*",
+    "check": "control-covered",
+    "element": "button.sheetwrite-button.sheetwrite-ribbon-minimize \"Collapse the ribbon\"",
+    "why": "Found on develop when the gate began; not triaged yet."
+  },
+  {
+    "where": "*",
+    "check": "control-covered",
+    "element": "button.sheetwrite-button.sheetwrite-ribbon-mode \"Compact ribbon\"",
+    "why": "Found on develop when the gate began; not triaged yet."
+  },
+  {
+    "where": "*",
+    "check": "control-covered",
+    "element": "button.sheetwrite-button.sheetwrite-ribbon-settings \"Keyboard shortcuts\"",
+    "why": "Found on develop when the gate began; not triaged yet."
+  },
+  {
+    "where": "*",
+    "check": "control-covered",
+    "element": "button.sheetwrite-button.sheetwrite-tab[role=tab] \"Orders sheet\"",
+    "why": "The sheet tab strip lays its add, scroll and options buttons over the ends of the tabs."
+  },
+  {
+    "where": "*",
+    "check": "control-covered",
+    "element": "button.sheetwrite-button.sheetwrite-tab[role=tab] \"Quarterly mix sheet\"",
+    "why": "The sheet tab strip lays its add, scroll and options buttons over the ends of the tabs."
+  },
+  {
+    "where": "*",
+    "check": "control-covered",
+    "element": "button.sheetwrite-button.sheetwrite-tab[role=tab] \"Sales sheet\"",
+    "why": "The sheet tab strip lays its add, scroll and options buttons over the ends of the tabs."
+  },
+  {
+    "where": "*",
+    "check": "control-covered",
+    "element": "button.sheetwrite-button.sheetwrite-tab[role=tab] \"Summary sheet\"",
+    "why": "The sheet tab strip lays its add, scroll and options buttons over the ends of the tabs."
+  },
+  {
+    "where": "*",
+    "check": "control-covered",
+    "element": "button.sheetwrite-button.sheetwrite-tab[role=tab] \"Targets sheet\"",
+    "why": "The sheet tab strip lays its add, scroll and options buttons over the ends of the tabs."
+  },
+  {
+    "where": "lists/name-manager",
+    "check": "control-covered",
+    "element": "button.sheetwrite-icon-button \"Delete Name_6 (Workbook)\"",
+    "why": "Found on develop when the gate began; not triaged yet."
+  },
+  {
+    "where": "*",
+    "check": "control-covered",
+    "element": "button.sheetwrite-icon-button.sheetwrite-tab-options-button \"Options for Sales sheet\"",
+    "why": "The sheet tab strip lays its add, scroll and options buttons over the ends of the tabs."
+  },
+  {
+    "where": "lists/name-manager-selected",
+    "check": "control-covered",
+    "element": "button.sheetwrite-list-pick \"Edit Name_2 (Workbook)\"",
+    "why": "Found on develop when the gate began; not triaged yet."
+  },
+  {
+    "where": "lists/name-manager",
+    "check": "control-covered",
+    "element": "button.sheetwrite-list-pick \"Edit Name_6 (Workbook)\"",
+    "why": "Found on develop when the gate began; not triaged yet."
+  },
+  {
+    "where": "lists/pivot-fields",
+    "check": "control-covered",
+    "element": "button.sheetwrite-panel-menu-button.sheetwrite-icon-button \"Product field actions\"",
+    "why": "Found on develop when the gate began; not triaged yet."
+  },
+  {
+    "where": "slicers/slicer-and-timeline",
+    "check": "control-covered",
+    "element": "button.sheetwrite-slicer-tool \"Multi-Select (Alt+S)\"",
+    "why": "Found on develop when the gate began; not triaged yet."
+  },
+  {
+    "where": "lists/formula-help",
+    "check": "control-covered",
+    "element": "div.sheetwrite-row[role=option] \"SUMPRODUCT\"",
+    "why": "Found on develop when the gate began; not triaged yet."
+  },
+  {
+    "where": "lists/pivot-fields",
+    "check": "control-covered",
+    "element": "input.sheetwrite-check \"\"",
+    "why": "Found on develop when the gate began; not triaged yet."
+  },
+  {
+    "where": "*",
+    "check": "control-covered",
+    "element": "input.sheetwrite-input.sheetwrite-shell-namebox \"Cell reference\"",
+    "why": "Found on develop when the gate began; not triaged yet."
+  },
+  {
+    "where": "*",
+    "check": "control-covered",
+    "element": "textarea.sheetwrite-textarea.sheetwrite-shell-formula \"Formula bar\"",
+    "why": "Found on develop when the gate began; not triaged yet."
+  },
+  {
+    "where": "*",
+    "check": "control-taller-than-label",
+    "element": "button.sheetwrite-button.sheetwrite-format-cells-stacked \"Vertical text\"",
+    "why": "A long label breaks over two lines at this width."
+  },
+  {
+    "where": "*",
+    "check": "control-taller-than-label",
+    "element": "button.sheetwrite-panel-kind[role=radio] \"Area\"",
+    "why": "The chart kind tiles break a long kind name over two lines."
+  },
+  {
+    "where": "*",
+    "check": "control-taller-than-label",
+    "element": "button.sheetwrite-panel-kind[role=radio] \"Bar\"",
+    "why": "The chart kind tiles break a long kind name over two lines."
+  },
+  {
+    "where": "*",
+    "check": "control-taller-than-label",
+    "element": "button.sheetwrite-panel-kind[role=radio] \"Column\"",
+    "why": "The chart kind tiles break a long kind name over two lines."
+  },
+  {
+    "where": "*",
+    "check": "control-taller-than-label",
+    "element": "button.sheetwrite-panel-kind[role=radio] \"Doughnut\"",
+    "why": "combo type names wrap in the chart type picker; fixed by ChartsParity"
+  },
+  {
+    "where": "*",
+    "check": "control-taller-than-label",
+    "element": "button.sheetwrite-panel-kind[role=radio] \"Line\"",
+    "why": "The chart kind tiles break a long kind name over two lines."
+  },
+  {
+    "where": "*",
+    "check": "control-taller-than-label",
+    "element": "button.sheetwrite-panel-kind[role=radio] \"Pie\"",
+    "why": "combo type names wrap in the chart type picker; fixed by ChartsParity"
+  },
+  {
+    "where": "*",
+    "check": "control-taller-than-label",
+    "element": "button.sheetwrite-panel-kind[role=radio] \"Scatter\"",
+    "why": "combo type names wrap in the chart type picker; fixed by ChartsParity"
+  },
+  {
+    "where": "pivots/fields-items-sets",
+    "check": "controls-overlap",
+    "element": "button.sheetwrite-button.sheetwrite-ribbon-button \"Active Field\" / button.sheetwrite-button.sheetwrite-ribbon-button \"Change Data Source\"",
+    "why": "A folded ribbon group lays its buttons over its neighbours at this width."
+  },
+  {
+    "where": "*",
+    "check": "controls-overlap",
+    "element": "button.sheetwrite-button.sheetwrite-ribbon-button \"Clipboard\" / button.sheetwrite-button.sheetwrite-ribbon-button \"Bottom Align\"",
+    "why": "A folded ribbon group lays its buttons over its neighbours at this width."
+  },
+  {
+    "where": "*",
+    "check": "controls-overlap",
+    "element": "button.sheetwrite-button.sheetwrite-ribbon-button \"Clipboard\" / button.sheetwrite-button.sheetwrite-ribbon-button \"Orientation\"",
+    "why": "A folded ribbon group lays its buttons over its neighbours at this width."
+  },
+  {
+    "where": "*",
+    "check": "controls-overlap",
+    "element": "button.sheetwrite-button.sheetwrite-ribbon-button \"Clipboard\" / button.sheetwrite-button.sheetwrite-ribbon-button \"Wrap Text\"",
+    "why": "A folded ribbon group lays its buttons over its neighbours at this width."
+  },
+  {
+    "where": "pivots/fields-items-sets",
+    "check": "controls-overlap",
+    "element": "button.sheetwrite-button.sheetwrite-ribbon-button \"More groups\" / button.sheetwrite-button.sheetwrite-ribbon-button \"Change Data Source\"",
+    "why": "A folded ribbon group lays its buttons over its neighbours at this width."
+  },
+  {
+    "where": "*",
+    "check": "controls-overlap",
+    "element": "button.sheetwrite-button.sheetwrite-ribbon-button \"More groups\" / button.sheetwrite-button.sheetwrite-ribbon-button \"Wrap Text\"",
+    "why": "A folded ribbon group lays its buttons over its neighbours at this width."
+  },
+  {
+    "where": "*",
+    "check": "controls-overlap",
+    "element": "button.sheetwrite-button.sheetwrite-ribbon-button \"Undo\" / button.sheetwrite-button.sheetwrite-ribbon-button \"Middle Align\"",
+    "why": "A folded ribbon group lays its buttons over its neighbours at this width."
+  },
+  {
+    "where": "*",
+    "check": "controls-overlap",
+    "element": "button.sheetwrite-button.sheetwrite-ribbon-button \"Undo\" / button.sheetwrite-button.sheetwrite-ribbon-button \"Top Align\"",
+    "why": "A folded ribbon group lays its buttons over its neighbours at this width."
+  },
+  {
+    "where": "*",
+    "check": "controls-overlap",
+    "element": "button.sheetwrite-button.sheetwrite-tab[role=tab] \"Quarterly mix sheet\" / button.sheetwrite-icon-button.sheetwrite-tab-add \"Add sheet\"",
+    "why": "The sheet tab strip lays its add, scroll and options buttons over the ends of the tabs."
+  },
+  {
+    "where": "*",
+    "check": "controls-overlap",
+    "element": "button.sheetwrite-button.sheetwrite-tab[role=tab] \"Quarterly mix sheet\" / button.sheetwrite-icon-button.sheetwrite-tab-scroll \"Show later sheets\"",
+    "why": "The sheet tab strip lays its add, scroll and options buttons over the ends of the tabs."
+  },
+  {
+    "where": "/vanilla/",
+    "check": "controls-overlap",
+    "element": "button.sheetwrite-button.sheetwrite-tab[role=tab] \"Revenue pipeline sheet\" / button.sheetwrite-icon-button.sheetwrite-tab-options-button \"Options for Revenue pipeline sheet\"",
+    "why": "The sheet tab strip lays its add, scroll and options buttons over the ends of the tabs."
+  },
+  {
+    "where": "*",
+    "check": "controls-overlap",
+    "element": "button.sheetwrite-button.sheetwrite-tab[role=tab] \"Sales sheet\" / button.sheetwrite-icon-button.sheetwrite-tab-add \"Add sheet\"",
+    "why": "The sheet tab strip lays its add, scroll and options buttons over the ends of the tabs."
+  },
+  {
+    "where": "*",
+    "check": "controls-overlap",
+    "element": "button.sheetwrite-button.sheetwrite-tab[role=tab] \"Sales sheet\" / button.sheetwrite-icon-button.sheetwrite-tab-options-button \"Options for Sales sheet\"",
+    "why": "The sheet tab strip lays its add, scroll and options buttons over the ends of the tabs."
+  },
+  {
+    "where": "*",
+    "check": "controls-overlap",
+    "element": "button.sheetwrite-button.sheetwrite-tab[role=tab] \"Sales sheet\" / button.sheetwrite-icon-button.sheetwrite-tab-scroll \"Show later sheets\"",
+    "why": "The sheet tab strip lays its add, scroll and options buttons over the ends of the tabs."
+  },
+  {
+    "where": "*",
+    "check": "controls-overlap",
+    "element": "button.sheetwrite-button.sheetwrite-tab[role=tab] \"Summary sheet\" / button.sheetwrite-icon-button.sheetwrite-tab-add \"Add sheet\"",
+    "why": "The sheet tab strip lays its add, scroll and options buttons over the ends of the tabs."
+  },
+  {
+    "where": "*",
+    "check": "controls-overlap",
+    "element": "button.sheetwrite-button.sheetwrite-tab[role=tab] \"Summary sheet\" / button.sheetwrite-icon-button.sheetwrite-tab-options-button \"Options for Summary sheet\"",
+    "why": "The sheet tab strip lays its add, scroll and options buttons over the ends of the tabs."
+  },
+  {
+    "where": "*",
+    "check": "controls-overlap",
+    "element": "button.sheetwrite-button.sheetwrite-tab[role=tab] \"Summary sheet\" / button.sheetwrite-icon-button.sheetwrite-tab-scroll \"Show later sheets\"",
+    "why": "The sheet tab strip lays its add, scroll and options buttons over the ends of the tabs."
+  },
+  {
+    "where": "*",
+    "check": "controls-overlap",
+    "element": "button.sheetwrite-button.sheetwrite-tab[role=tab] \"Targets sheet\" / button.sheetwrite-icon-button.sheetwrite-tab-add \"Add sheet\"",
+    "why": "The sheet tab strip lays its add, scroll and options buttons over the ends of the tabs."
+  },
+  {
+    "where": "*",
+    "check": "controls-overlap",
+    "element": "button.sheetwrite-icon-button.sheetwrite-tab-options-button \"Options for Sales sheet\" / button.sheetwrite-icon-button.sheetwrite-tab-add \"Add sheet\"",
+    "why": "The sheet tab strip lays its add, scroll and options buttons over the ends of the tabs."
+  },
+  {
+    "where": "*",
+    "check": "controls-overlap",
+    "element": "button.sheetwrite-icon-button.sheetwrite-tab-options-button \"Options for Sales sheet\" / button.sheetwrite-icon-button.sheetwrite-tab-scroll \"Show later sheets\"",
+    "why": "The sheet tab strip lays its add, scroll and options buttons over the ends of the tabs."
+  },
+  {
+    "where": "*",
+    "check": "controls-overlap",
+    "element": "button.sheetwrite-icon-button.sheetwrite-tab-scroll \"Show earlier sheets\" / button.sheetwrite-button.sheetwrite-tab[role=tab] \"Orders sheet\"",
+    "why": "The sheet tab strip lays its add, scroll and options buttons over the ends of the tabs."
+  },
+  {
+    "where": "*",
+    "check": "controls-overlap",
+    "element": "button.sheetwrite-list-pick \"Edit Name_1 (Workbook)\" / button.sheetwrite-icon-button \"Delete Name_1 (Workbook)\"",
+    "why": "A Name Manager row's edit button spans the row under its delete button and the open form."
+  },
+  {
+    "where": "*",
+    "check": "controls-overlap",
+    "element": "button.sheetwrite-list-pick \"Edit Name_2 (Workbook)\" / button.sheetwrite-icon-button \"Delete Name_2 (Workbook)\"",
+    "why": "A Name Manager row's edit button spans the row under its delete button and the open form."
+  },
+  {
+    "where": "lists/name-manager-selected",
+    "check": "controls-overlap",
+    "element": "button.sheetwrite-list-pick \"Edit Name_2 (Workbook)\" / button.sheetwrite-panel-control.sheetwrite-button \"New name\"",
+    "why": "A Name Manager row's edit button spans the row under its delete button and the open form."
+  },
+  {
+    "where": "lists/name-manager-selected",
+    "check": "controls-overlap",
+    "element": "button.sheetwrite-list-pick \"Edit Name_2 (Workbook)\" / button.sheetwrite-panel-control.sheetwrite-button \"Save\"",
+    "why": "A Name Manager row's edit button spans the row under its delete button and the open form."
+  },
+  {
+    "where": "lists/name-manager-selected",
+    "check": "controls-overlap",
+    "element": "button.sheetwrite-list-pick \"Edit Name_2 (Workbook)\" / button.sheetwrite-select.sheetwrite-panel-control[role=combobox] \"Workbook\"",
+    "why": "A Name Manager row's edit button spans the row under its delete button and the open form."
+  },
+  {
+    "where": "lists/name-manager-selected",
+    "check": "controls-overlap",
+    "element": "button.sheetwrite-list-pick \"Edit Name_2 (Workbook)\" / input.sheetwrite-panel-control.sheetwrite-input \"\"",
+    "why": "A Name Manager row's edit button spans the row under its delete button and the open form."
+  },
+  {
+    "where": "*",
+    "check": "controls-overlap",
+    "element": "button.sheetwrite-list-pick \"Edit Name_3 (Workbook)\" / button.sheetwrite-icon-button \"Delete Name_3 (Workbook)\"",
+    "why": "A Name Manager row's edit button spans the row under its delete button and the open form."
+  },
+  {
+    "where": "lists/name-manager",
+    "check": "controls-overlap",
+    "element": "button.sheetwrite-list-pick \"Edit Name_4 (Workbook)\" / button.sheetwrite-icon-button \"Delete Name_4 (Workbook)\"",
+    "why": "A Name Manager row's edit button spans the row under its delete button and the open form."
+  },
+  {
+    "where": "lists/name-manager",
+    "check": "controls-overlap",
+    "element": "button.sheetwrite-list-pick \"Edit Name_5 (Workbook)\" / button.sheetwrite-icon-button \"Delete Name_5 (Workbook)\"",
+    "why": "A Name Manager row's edit button spans the row under its delete button and the open form."
+  },
+  {
+    "where": "lists/name-manager",
+    "check": "controls-overlap",
+    "element": "button.sheetwrite-list-pick \"Edit Name_6 (Workbook)\" / button.sheetwrite-icon-button \"Delete Name_6 (Workbook)\"",
+    "why": "A Name Manager row's edit button spans the row under its delete button and the open form."
+  },
+  {
+    "where": "slicers/slicer-and-timeline",
+    "check": "controls-overlap",
+    "element": "button.sheetwrite-slicer-tool \"Multi-Select (Alt+S)\" / button.sheetwrite-button.sheetwrite-tab[role=tab] \"Summary sheet\"",
+    "why": "A slicer's header tools lie over the sheet tab strip."
+  },
+  {
+    "where": "slicers/slicer-and-timeline",
+    "check": "controls-overlap",
+    "element": "button.sheetwrite-slicer-tool \"Multi-Select (Alt+S)\" / button.sheetwrite-icon-button.sheetwrite-tab-options-button \"Options for Summary sheet\"",
+    "why": "A slicer's header tools lie over the sheet tab strip."
+  },
+  {
+    "where": "/showcases/interoperability/",
+    "check": "label-wraps",
+    "element": "button \"Add operator at a boundary value=60+0\"",
+    "why": "A long label breaks over two lines at this width."
+  },
+  {
+    "where": "*",
+    "check": "label-wraps",
+    "element": "button.sheetwrite-panel-kind[role=radio] \"100% Stacked Area\"",
+    "why": "The chart kind tiles break a long kind name over two lines."
+  },
+  {
+    "where": "*",
+    "check": "label-wraps",
+    "element": "button.sheetwrite-panel-kind[role=radio] \"100% Stacked Bar\"",
+    "why": "The chart kind tiles break a long kind name over two lines."
+  },
+  {
+    "where": "*",
+    "check": "label-wraps",
+    "element": "button.sheetwrite-panel-kind[role=radio] \"100% Stacked Column\"",
+    "why": "The chart kind tiles break a long kind name over two lines."
+  },
+  {
+    "where": "*",
+    "check": "label-wraps",
+    "element": "button.sheetwrite-panel-kind[role=radio] \"100% Stacked Line\"",
+    "why": "The chart kind tiles break a long kind name over two lines."
+  },
+  {
+    "where": "*",
+    "check": "label-wraps",
+    "element": "button.sheetwrite-panel-kind[role=radio] \"Clustered Column - Line\"",
+    "why": "combo type names wrap in the chart type picker; fixed by ChartsParity"
+  },
+  {
+    "where": "*",
+    "check": "label-wraps",
+    "element": "button.sheetwrite-panel-kind[role=radio] \"Custom Combination\"",
+    "why": "combo type names wrap in the chart type picker; fixed by ChartsParity"
+  },
+  {
+    "where": "*",
+    "check": "label-wraps",
+    "element": "button.sheetwrite-panel-kind[role=radio] \"Stacked Area\"",
+    "why": "The chart kind tiles break a long kind name over two lines."
+  },
+  {
+    "where": "*",
+    "check": "label-wraps",
+    "element": "button.sheetwrite-panel-kind[role=radio] \"Stacked Area - Clustered Column\"",
+    "why": "combo type names wrap in the chart type picker; fixed by ChartsParity"
+  },
+  {
+    "where": "*",
+    "check": "label-wraps",
+    "element": "button.sheetwrite-panel-kind[role=radio] \"Stacked Bar\"",
+    "why": "The chart kind tiles break a long kind name over two lines."
+  },
+  {
+    "where": "*",
+    "check": "label-wraps",
+    "element": "button.sheetwrite-panel-kind[role=radio] \"Stacked Column\"",
+    "why": "The chart kind tiles break a long kind name over two lines."
+  },
+  {
+    "where": "*",
+    "check": "label-wraps",
+    "element": "button.sheetwrite-panel-kind[role=radio] \"Stacked Line\"",
+    "why": "The chart kind tiles break a long kind name over two lines."
+  },
+  {
+    "where": "lists/format-cells-font",
+    "check": "light-surface-in-dark",
+    "element": "div.sheetwrite-dialog-preview.sheetwrite-format-cells-font-preview \"AaBbCcYyZz\"",
+    "why": "Found on develop when the gate began; not triaged yet."
+  },
+  {
+    "where": "context-menu/cell",
+    "check": "misaligned-in-column",
+    "element": "div \"\" / div.sheetwrite-heading \"Paste Options:\"",
+    "why": "The cell context menu's Paste Options heading and its buttons start 2 to 6 px apart."
+  },
+  {
+    "where": "context-menu/cell",
+    "check": "misaligned-in-column",
+    "element": "div.sheetwrite-heading \"Paste Options:\" / div \"\"",
+    "why": "The cell context menu's Paste Options heading and its buttons start 2 to 6 px apart."
+  },
+  {
+    "where": "/showcases/queries/",
+    "check": "misaligned-in-column",
+    "element": "div.sheetwrite-panel-actions \"Refresh AllCancel refresh\" / h3.sheetwrite-panel-heading.sheetwrite-heading \"Refresh\"",
+    "why": "Core's .sheetwrite-heading keeps the menu heading's inline padding, so a panel's section heading starts 10 px right of what it heads. The core heading fix removes it."
+  },
+  {
+    "where": "*",
+    "check": "misaligned-in-column",
+    "element": "div.sheetwrite-panel-header \"*",
+    "why": "A panel's body starts with its indented section heading. Check again after the heading fix."
+  },
+  {
+    "where": "*",
+    "check": "misaligned-in-column",
+    "element": "div.sheetwrite-panel-kinds[role=radiogroup] \"Chart type\" / h3.sheetwrite-panel-heading.sheetwrite-heading \"Chart type\"",
+    "why": "Core's .sheetwrite-heading keeps the menu heading's inline padding, so a panel's section heading starts 10 px right of what it heads. The core heading fix removes it."
+  },
+  {
+    "where": "*",
+    "check": "misaligned-in-column",
+    "element": "div.sheetwrite-shell-row.sheetwrite-shell-toolbar-row \"FileHomeInsertPage LayoutFormulasDataRev\" / div*",
+    "why": "At 390 px the shell's toolbar row starts 10 px left of the rows under it."
+  },
+  {
+    "where": "*",
+    "check": "misaligned-in-column",
+    "element": "fieldset.sheetwrite-panel-series \"Series 1NameValuesCategories\" / h3.sheetwrite-panel-heading.sheetwrite-heading \"Data\"",
+    "why": "Core's .sheetwrite-heading keeps the menu heading's inline padding, so a panel's section heading starts 10 px right of what it heads. The core heading fix removes it."
+  },
+  {
+    "where": "/react/",
+    "check": "misaligned-in-column",
+    "element": "fieldset.sw-rwb-cluster \"Filters\" / fieldset.sw-rwb-cluster.sw-rwb-cluster--view \"View\"",
+    "why": "On a phone the View buttons' text starts 9 px right of the filter selects above them."
+  },
+  {
+    "where": "lists/data-model",
+    "check": "misaligned-in-column",
+    "element": "form.sheetwrite-panel-form \"Data tableTargetsKey columnRegionLookup \" / h3.sheetwrite-panel-heading.sheetwrite-heading \"Relationship\"",
+    "why": "Core's .sheetwrite-heading keeps the menu heading's inline padding, so a panel's section heading starts 10 px right of what it heads. The core heading fix removes it."
+  },
+  {
+    "where": "lists/name-manager",
+    "check": "misaligned-in-column",
+    "element": "form.sheetwrite-panel-form \"NameScopeWorkbookRefers toReferences wit\" / h3.sheetwrite-panel-heading.sheetwrite-heading \"Define name\"",
+    "why": "Core's .sheetwrite-heading keeps the menu heading's inline padding, so a panel's section heading starts 10 px right of what it heads. The core heading fix removes it."
+  },
+  {
+    "where": "/showcases/queries/",
+    "check": "misaligned-in-column",
+    "element": "form.sheetwrite-panel-form \"NameSourceCSVSource nameWeb addressUse a\" / h3.sheetwrite-panel-heading.sheetwrite-heading \"Query details\"",
+    "why": "Core's .sheetwrite-heading keeps the menu heading's inline padding, so a panel's section heading starts 10 px right of what it heads. The core heading fix removes it."
+  },
+  {
+    "where": "/showcases/collaboration/",
+    "check": "misaligned-in-column",
+    "element": "h3 \"Ana · transport faults\" / div.sw-clb__controls[role=toolbar] \"Ana's advanced network controls\"",
+    "why": "A transport-fault panel's heading starts 11.7 px left of its painted controls."
+  },
+  {
+    "where": "/showcases/collaboration/",
+    "check": "misaligned-in-column",
+    "element": "h3 \"Bram · transport faults\" / div.sw-clb__controls[role=toolbar] \"Bram's advanced network controls\"",
+    "why": "A transport-fault panel's heading starts 11.7 px left of its painted controls."
+  },
+  {
+    "where": "*",
+    "check": "misaligned-in-column",
+    "element": "input.sheetwrite-input.sheetwrite-autofilter-search \"Search values of Region\" / button.sheetwrite-row \"*",
+    "why": "The filter menu's rows start their text after an icon column, 14 px right of the search field above them."
+  },
+  {
+    "where": "pivots/row-label-filter",
+    "check": "misaligned-in-column",
+    "element": "input.sheetwrite-input.sheetwrite-autofilter-search \"Search values of Region\" / label.sheetwrite-autofilter-field \"Select field:Region\"",
+    "why": "The filter menu's Select field label starts 4 px right of the search field."
+  },
+  {
+    "where": "*",
+    "check": "misaligned-in-column",
+    "element": "input.sheetwrite-panel-control.sheetwrite-input \"Search fields\" / h3.sheetwrite-panel-heading.sheetwrite-heading \"Choose fields to add to report\"",
+    "why": "Core's .sheetwrite-heading keeps the menu heading's inline padding, so a panel's section heading starts 10 px right of what it heads. The core heading fix removes it."
+  },
+  {
+    "where": "slicers/insert-timeline-panel",
+    "check": "misaligned-in-column",
+    "element": "label.sheetwrite-panel-check.sheetwrite-choice \"Date\" / h3.sheetwrite-panel-heading.sheetwrite-heading \"Revenue by month and region\"",
+    "why": "Core's .sheetwrite-heading keeps the menu heading's inline padding, so a panel's section heading starts 10 px right of what it heads. The core heading fix removes it."
+  },
+  {
+    "where": "charts/format-axis",
+    "check": "misaligned-in-column",
+    "element": "label.sheetwrite-panel-check.sheetwrite-choice \"Major Gridlines\" / h3.sheetwrite-panel-heading.sheetwrite-heading \"Gridlines\"",
+    "why": "Core's .sheetwrite-heading keeps the menu heading's inline padding, so a panel's section heading starts 10 px right of what it heads. The core heading fix removes it."
+  },
+  {
+    "where": "slicers/insert-slicer-panel",
+    "check": "misaligned-in-column",
+    "element": "label.sheetwrite-panel-check.sheetwrite-choice \"Order\" / h3.sheetwrite-panel-heading.sheetwrite-heading \"Revenue by month and region\"",
+    "why": "Core's .sheetwrite-heading keeps the menu heading's inline padding, so a panel's section heading starts 10 px right of what it heads. The core heading fix removes it."
+  },
+  {
+    "where": "charts/format-pane",
+    "check": "misaligned-in-column",
+    "element": "label.sheetwrite-panel-field \"BorderAutomatic\" / h3.sheetwrite-panel-heading.sheetwrite-heading \"Border\"",
+    "why": "Core's .sheetwrite-heading keeps the menu heading's inline padding, so a panel's section heading starts 10 px right of what it heads. The core heading fix removes it."
+  },
+  {
+    "where": "charts/format-axis",
+    "check": "misaligned-in-column",
+    "element": "label.sheetwrite-panel-field \"Bounds: Minimum\" / h3.sheetwrite-panel-heading.sheetwrite-heading \"Axis Options\"",
+    "why": "Core's .sheetwrite-heading keeps the menu heading's inline padding, so a panel's section heading starts 10 px right of what it heads. The core heading fix removes it."
+  },
+  {
+    "where": "*",
+    "check": "misaligned-in-column",
+    "element": "label.sheetwrite-panel-field \"Chart title\" / h3.sheetwrite-panel-heading.sheetwrite-heading \"Titles\"",
+    "why": "Core's .sheetwrite-heading keeps the menu heading's inline padding, so a panel's section heading starts 10 px right of what it heads. The core heading fix removes it."
+  },
+  {
+    "where": "charts/format-pane",
+    "check": "misaligned-in-column",
+    "element": "label.sheetwrite-panel-field \"ElementChart Area\" / h3.sheetwrite-panel-heading.sheetwrite-heading \"Chart Options\"",
+    "why": "Core's .sheetwrite-heading keeps the menu heading's inline padding, so a panel's section heading starts 10 px right of what it heads. The core heading fix removes it."
+  },
+  {
+    "where": "charts/format-axis",
+    "check": "misaligned-in-column",
+    "element": "label.sheetwrite-panel-field \"ElementVertical (Value) Axis\" / h3.sheetwrite-panel-heading.sheetwrite-heading \"Chart Options\"",
+    "why": "Core's .sheetwrite-heading keeps the menu heading's inline padding, so a panel's section heading starts 10 px right of what it heads. The core heading fix removes it."
+  },
+  {
+    "where": "charts/format-pane",
+    "check": "misaligned-in-column",
+    "element": "label.sheetwrite-panel-field \"FillAutomatic\" / h3.sheetwrite-panel-heading.sheetwrite-heading \"Fill\"",
+    "why": "Core's .sheetwrite-heading keeps the menu heading's inline padding, so a panel's section heading starts 10 px right of what it heads. The core heading fix removes it."
+  },
+  {
+    "where": "*",
+    "check": "misaligned-in-column",
+    "element": "label.sheetwrite-panel-field \"Font Size (pt)\" / h3.sheetwrite-panel-heading.sheetwrite-heading \"Font\"",
+    "why": "Core's .sheetwrite-heading keeps the menu heading's inline padding, so a panel's section heading starts 10 px right of what it heads. The core heading fix removes it."
+  },
+  {
+    "where": "charts/format-axis",
+    "check": "misaligned-in-column",
+    "element": "label.sheetwrite-panel-field \"Format Code\" / h3.sheetwrite-panel-heading.sheetwrite-heading \"Number\"",
+    "why": "Core's .sheetwrite-heading keeps the menu heading's inline padding, so a panel's section heading starts 10 px right of what it heads. The core heading fix removes it."
+  },
+  {
+    "where": "charts/format-axis",
+    "check": "misaligned-in-column",
+    "element": "label.sheetwrite-panel-field \"Label PositionNext to Axis\" / h3.sheetwrite-panel-heading.sheetwrite-heading \"Labels\"",
+    "why": "Core's .sheetwrite-heading keeps the menu heading's inline padding, so a panel's section heading starts 10 px right of what it heads. The core heading fix removes it."
+  },
+  {
+    "where": "*",
+    "check": "misaligned-in-column",
+    "element": "label.sheetwrite-panel-field \"Legend positionAutomatic\" / h3.sheetwrite-panel-heading.sheetwrite-heading \"Legend\"",
+    "why": "Core's .sheetwrite-heading keeps the menu heading's inline padding, so a panel's section heading starts 10 px right of what it heads. The core heading fix removes it."
+  },
+  {
+    "where": "lists/data-model",
+    "check": "misaligned-in-column",
+    "element": "p.sheetwrite-panel-note \"No relationships yet. Pick two tables an\" / h3.sheetwrite-panel-heading.sheetwrite-heading \"Relationships\"",
+    "why": "Core's .sheetwrite-heading keeps the menu heading's inline padding, so a panel's section heading starts 10 px right of what it heads. The core heading fix removes it."
+  },
+  {
+    "where": "*",
+    "check": "misaligned-in-column",
+    "element": "ul.sheetwrite-list \"Defined names\" / h3.sheetwrite-panel-heading.sheetwrite-heading \"Defined names\"",
+    "why": "Core's .sheetwrite-heading keeps the menu heading's inline padding, so a panel's section heading starts 10 px right of what it heads. The core heading fix removes it."
+  },
+  {
+    "where": "lists/data-model",
+    "check": "misaligned-in-column",
+    "element": "ul.sheetwrite-list \"Tables\" / h3.sheetwrite-panel-heading.sheetwrite-heading \"Tables\"",
+    "why": "Core's .sheetwrite-heading keeps the menu heading's inline padding, so a panel's section heading starts 10 px right of what it heads. The core heading fix removes it."
+  },
+  {
+    "where": "*",
+    "check": "misaligned-in-column",
+    "element": "ul.sheetwrite-panel-area \"Columns\" / h3.sheetwrite-panel-heading.sheetwrite-heading \"Columns\"",
+    "why": "Core's .sheetwrite-heading keeps the menu heading's inline padding, so a panel's section heading starts 10 px right of what it heads. The core heading fix removes it."
+  },
+  {
+    "where": "*",
+    "check": "misaligned-in-column",
+    "element": "ul.sheetwrite-panel-area \"Filters\" / h3.sheetwrite-panel-heading.sheetwrite-heading \"Filters\"",
+    "why": "Core's .sheetwrite-heading keeps the menu heading's inline padding, so a panel's section heading starts 10 px right of what it heads. The core heading fix removes it."
+  },
+  {
+    "where": "*",
+    "check": "misaligned-in-column",
+    "element": "ul.sheetwrite-panel-area \"Rows\" / h3.sheetwrite-panel-heading.sheetwrite-heading \"Rows\"",
+    "why": "Core's .sheetwrite-heading keeps the menu heading's inline padding, so a panel's section heading starts 10 px right of what it heads. The core heading fix removes it."
+  },
+  {
+    "where": "*",
+    "check": "misaligned-in-column",
+    "element": "ul.sheetwrite-panel-area \"Values\" / h3.sheetwrite-panel-heading.sheetwrite-heading \"Values\"",
+    "why": "Core's .sheetwrite-heading keeps the menu heading's inline padding, so a panel's section heading starts 10 px right of what it heads. The core heading fix removes it."
+  },
+  {
+    "where": "/showcases/queries/",
+    "check": "misaligned-in-column",
+    "element": "ul.sheetwrite-panel-list \"Saved queries\" / h3.sheetwrite-panel-heading.sheetwrite-heading \"Queries\"",
+    "why": "Core's .sheetwrite-heading keeps the menu heading's inline padding, so a panel's section heading starts 10 px right of what it heads. The core heading fix removes it."
+  },
+  {
+    "where": "*",
+    "check": "off-centre-in-row",
+    "element": "button.sw-button.sw-showcase__try-button \"*",
+    "why": "A try-it step's number badge is off its button's centre. #1777 fixes it."
+  },
+  {
+    "where": "/showcases/interoperability/",
+    "check": "off-centre-in-row",
+    "element": "label.sw-vault-search \"Search the checks\" / fieldset.sheetwrite-scope.sheetwrite-segmented \"Kind of checkAllFormulasEditsWorkbooks\"",
+    "why": "The vault's search field is 5 px off the centre of the kind-of-check segments."
+  },
+  {
+    "where": "*",
+    "check": "off-centre-in-row",
+    "element": "textarea.sheetwrite-textarea.sheetwrite-shell-formula \"Formula bar\" / input.sheetwrite-input.sheetwrite-shell-namebox \"Cell reference\"",
+    "why": "The showcase formula bar is 2 px off the name box's centre: the two fields differ in height."
+  },
+  {
+    "where": "slicers/timeline-tab",
+    "check": "scroller-cuts-control",
+    "element": "button.sheetwrite-timeline-period[role=option] \"Q2\"",
+    "why": "Found on develop when the gate began; not triaged yet."
+  },
+  {
+    "where": "lists/shortcuts",
+    "check": "touch-target<44",
+    "element": "button.sheetwrite-label.sheetwrite-keys-change \"Change Ctrl+Alt+V for Paste Special\"",
+    "why": "The Keyboard shortcuts list's key buttons are smaller than a finger on a phone."
+  },
+  {
+    "where": "lists/shortcuts",
+    "check": "touch-target<44",
+    "element": "button.sheetwrite-label.sheetwrite-keys-change \"Change Ctrl+Shift+V for Paste Values\"",
+    "why": "The Keyboard shortcuts list's key buttons are smaller than a finger on a phone."
+  },
+  {
+    "where": "lists/shortcuts",
+    "check": "touch-target<44",
+    "element": "button.sheetwrite-label.sheetwrite-keys-change \"Change Ctrl+V for Paste\"",
+    "why": "The Keyboard shortcuts list's key buttons are smaller than a finger on a phone."
+  },
+  {
+    "where": "lists/shortcuts",
+    "check": "touch-target<44",
+    "element": "button.sheetwrite-label.sheetwrite-keys-change \"Change Ctrl+X for Cut\"",
+    "why": "The Keyboard shortcuts list's key buttons are smaller than a finger on a phone."
+  },
+  {
+    "where": "lists/shortcuts",
+    "check": "touch-target<44",
+    "element": "button.sheetwrite-label.sheetwrite-keys-change \"Change Ctrl+Z for Undo\"",
+    "why": "The Keyboard shortcuts list's key buttons are smaller than a finger on a phone."
+  },
+  {
+    "where": "slicers/insert-timeline-panel",
+    "check": "touch-target<44",
+    "element": "button.sheetwrite-panel-control.sheetwrite-button \"OK\"",
+    "why": "Found on develop when the gate began; not triaged yet."
+  },
+  {
+    "where": "lists/custom-lists",
+    "check": "truncated-label",
+    "element": "div.sheetwrite-row[role=option] \"Jan, Feb, Mar, Apr, May, Jun, Jul, Aug, \"",
+    "why": "Found on develop when the gate began; not triaged yet."
+  },
+  {
+    "where": "lists/custom-lists",
+    "check": "truncated-label",
+    "element": "div.sheetwrite-row[role=option] \"January, February, March, April, May, Ju\"",
+    "why": "Found on develop when the gate began; not triaged yet."
+  },
+  {
+    "where": "lists/custom-lists",
+    "check": "truncated-label",
+    "element": "div.sheetwrite-row[role=option] \"Sunday, Monday, Tuesday, Wednesday, Thur\"",
+    "why": "Found on develop when the gate began; not triaged yet."
+  },
+  {
+    "where": "*",
+    "check": "scroller-cuts-control",
+    "element": "a.sheetwrite-dialog-tab[role=tab] \"Dashboards\"",
+    "why": "At 390 the showcases' Analysis tab strip ends its first screen inside the Dashboards tab, with no fade or scroll button."
+  }
+]
