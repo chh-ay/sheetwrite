@@ -1,3 +1,14 @@
+type BuiltSnapshotCheck
+  export type BuiltSnapshotCheck =
+    | {
+    ok: true;
+    checked: CheckedSnapshot
+  }
+    | {
+    ok: false;
+    errors: DocumentValidationError[]
+  };
+
 variable CHART_AUTOMATIC_AXIS_TITLE_POINTS
   10
 
@@ -52,6 +63,13 @@ interface ChartPlot
     readonly grouping: ChartDefinition["grouping"];
     readonly secondary: boolean;
     readonly members: readonly number[];
+  }
+
+class CheckedSnapshot
+  class CheckedSnapshot {
+    constructor(snapshot: WorkbookSnapshot, serializedBytes: number);
+    serializedBytes: number;
+    snapshot: WorkbookSnapshot
   }
 
 variable DEFAULT_MAX_CHANGE
@@ -242,6 +260,9 @@ function chartSeriesKind
   (chart: Pick<ChartDefinition, "kind"> & {
     readonly series: readonly Pick<ChartSeries, "kind">[];
   }, index: number): ChartKind
+
+function checkBuiltWorkbookSnapshot
+  (input: unknown, options?: SnapshotValidationOptions): BuiltSnapshotCheck
 
 function claimStoreBuiltSnapshot
   (snapshot: unknown): boolean

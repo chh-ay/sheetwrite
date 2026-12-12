@@ -6,7 +6,7 @@
     "packages/core/src/clipboard-controller.ts": 2426,
     "packages/core/src/datasource-controller.ts": 1862,
     "packages/core/src/document-controller.ts": 1976,
-    "packages/core/src/document-protocol.ts": 4168,
+    "packages/core/src/document-protocol.ts": 4144,
     "packages/core/src/grid.ts": 6905,
     "packages/core/src/history-archive.ts": 1521,
     "packages/core/src/interaction-sessions.ts": 2885,
