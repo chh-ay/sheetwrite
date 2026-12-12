@@ -239,6 +239,60 @@ it("reads the Table/Range box, the workbook's Data Model and Add this data to th
   ).toBe("Reference isn't valid.");
 });
 
+it("bases a Data Model pivot on a table only Excel's model holds, when it is the fact table", () => {
+  const stored = "excel-model:Sales_1";
+  const base = snapshot();
+  const host = document.createElement("div");
+  Object.defineProperty(host, "clientWidth", { value: HOST_WIDTH, configurable: true });
+  Object.defineProperty(host, "clientHeight", { value: HOST_HEIGHT, configurable: true });
+  document.body.appendChild(host);
+  const grid = createGridFromSnapshot(host, {
+    ...base,
+    workbook: {
+      ...base.workbook,
+      dataModel: {
+        relationships: [
+          {
+            id: "sales-orders",
+            from: { table: stored, column: "Region" },
+            to: { table: "orders", column: "region" },
+          },
+        ],
+        storedTables: [
+          {
+            id: stored,
+            name: "Sales",
+            rows: 6,
+            columns: [
+              { id: "Region", name: "Region", type: "text" },
+              { id: "Units", name: "Units", type: "whole" },
+            ],
+            source: { table: "Sales_1" },
+          },
+        ],
+      },
+    },
+  });
+  grids.push(grid);
+
+  expect(
+    insertPivot(
+      grid,
+      { kind: "cell", text: "A6" },
+      { data: { kind: "model" }, addToDataModel: false },
+    ),
+  ).toBeNull();
+  expect(grid.getPivots("data").at(-1)?.source).toEqual({
+    model: {
+      table: stored,
+      fields: [
+        { table: stored, column: "Region" },
+        { table: stored, column: "Units" },
+      ],
+    },
+  });
+});
+
 it("builds the dialog's data choices with the box filled as Excel fills it", () => {
   const grid = mount();
   grid.setSelection({ kind: "cell", addr: { sheet: "data", row: 1, col: 3 } });
