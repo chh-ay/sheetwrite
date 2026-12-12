@@ -176,6 +176,10 @@ const ARGUMENTS_BY_FUNCTION: Record<string, string> = {
   DATEVALUE: '"2020-01-01"',
   TIMEVALUE: '"12:00"',
   "QUARTILE.INC": "B1:B3,2",
+  "FORECAST.ETS": "14,{3,7,4,8,6,9,5,11,7,12,8,13,9},{1,2,3,4,5,6,7,8,9,10,11,12,13}",
+  "FORECAST.ETS.CONFINT": "14,{3,7,4,8,6,9,5,11,7,12,8,13,9},{1,2,3,4,5,6,7,8,9,10,11,12,13}",
+  "FORECAST.ETS.SEASONALITY": "{3,7,4,8,6,9,5,11,7,12,8,13,9},{1,2,3,4,5,6,7,8,9,10,11,12,13}",
+  "FORECAST.ETS.STAT": "{3,7,4,8,6,9,5,11,7,12,8,13,9},{1,2,3,4,5,6,7,8,9,10,11,12,13},3",
 };
 
 const OPERATOR_ASSERTIONS: Readonly<Record<string, readonly [string, string]>> = {
@@ -541,6 +545,49 @@ const CATEGORY_ASSERTIONS_BY_FUNCTION: Readonly<
   },
   FINV: {
     "range-array": "NOT(ISERROR(INDEX(FINV(C1:C2,6,4),1)))",
+  },
+  // FORECAST.ETS takes a blank or zero target as date 0, before the timeline,
+  // and the codes after it as whole numbers; a text code is read as a number
+  // (each verified in Excel 16.0.20625).
+  "FORECAST.ETS": {
+    empty:
+      "ERROR.TYPE(FORECAST.ETS(C1,{3,7,4,8,6,9,5,11,7,12,8,13,9},{1,2,3,4,5,6,7,8,9,10,11,12,13}))=6",
+    mixed:
+      "FORECAST.ETS(C1,{3,7,4,8,6,9,5,11,7,12,8,13,9},{1,2,3,4,5,6,7,8,9,10,11,12,13})=FORECAST.ETS(2,{3,7,4,8,6,9,5,11,7,12,8,13,9},{1,2,3,4,5,6,7,8,9,10,11,12,13})",
+    boundary:
+      "ERROR.TYPE(FORECAST.ETS(C1,{3,7,4,8,6,9,5,11,7,12,8,13,9},{1,2,3,4,5,6,7,8,9,10,11,12,13}))=6",
+    "range-array":
+      "INDEX(FORECAST.ETS(C1:C2,{3,7,4,8,6,9,5,11,7,12,8,13,9},{1,2,3,4,5,6,7,8,9,10,11,12,13}),2)=FORECAST.ETS(2,{3,7,4,8,6,9,5,11,7,12,8,13,9},{1,2,3,4,5,6,7,8,9,10,11,12,13})",
+  },
+  "FORECAST.ETS.CONFINT": {
+    empty:
+      "FORECAST.ETS.CONFINT(14,{3,7,4,8,6,9,5,11,7,12,8,13,9},{1,2,3,4,5,6,7,8,9,10,11,12,13},0.95,C1)=FORECAST.ETS.CONFINT(14,{3,7,4,8,6,9,5,11,7,12,8,13,9},{1,2,3,4,5,6,7,8,9,10,11,12,13},0.95,0)",
+    mixed:
+      "FORECAST.ETS.CONFINT(14,{3,7,4,8,6,9,5,11,7,12,8,13,9},{1,2,3,4,5,6,7,8,9,10,11,12,13},0.95,C1)=FORECAST.ETS.CONFINT(14,{3,7,4,8,6,9,5,11,7,12,8,13,9},{1,2,3,4,5,6,7,8,9,10,11,12,13},0.95,2)",
+    boundary:
+      "FORECAST.ETS.CONFINT(14,{3,7,4,8,6,9,5,11,7,12,8,13,9},{1,2,3,4,5,6,7,8,9,10,11,12,13},0.95,C1)=FORECAST.ETS.CONFINT(14,{3,7,4,8,6,9,5,11,7,12,8,13,9},{1,2,3,4,5,6,7,8,9,10,11,12,13},0.95,0)",
+    "range-array":
+      "INDEX(FORECAST.ETS.CONFINT(14,{3,7,4,8,6,9,5,11,7,12,8,13,9},{1,2,3,4,5,6,7,8,9,10,11,12,13},0.95,C1:C2),2)=FORECAST.ETS.CONFINT(14,{3,7,4,8,6,9,5,11,7,12,8,13,9},{1,2,3,4,5,6,7,8,9,10,11,12,13},0.95,2)",
+  },
+  "FORECAST.ETS.SEASONALITY": {
+    empty:
+      "FORECAST.ETS.SEASONALITY({3,7,4,8,6,9,5,11,7,12,8,13,9},{1,2,3,4,5,6,7,8,9,10,11,12,13},C1)=2",
+    mixed:
+      "ERROR.TYPE(FORECAST.ETS.SEASONALITY({3,7,4,8,6,9,5,11,7,12,8,13,9},{1,2,3,4,5,6,7,8,9,10,11,12,13},C1))=6",
+    boundary:
+      "FORECAST.ETS.SEASONALITY({3,7,4,8,6,9,5,11,7,12,8,13,9},{1,2,3,4,5,6,7,8,9,10,11,12,13},C1)=2",
+    "range-array":
+      "INDEX(FORECAST.ETS.SEASONALITY({3,7,4,8,6,9,5,11,7,12,8,13,9},{1,2,3,4,5,6,7,8,9,10,11,12,13},C1:C2),1)=2",
+  },
+  "FORECAST.ETS.STAT": {
+    empty:
+      "ERROR.TYPE(FORECAST.ETS.STAT({3,7,4,8,6,9,5,11,7,12,8,13,9},{1,2,3,4,5,6,7,8,9,10,11,12,13},C1))=6",
+    mixed:
+      "FORECAST.ETS.STAT({3,7,4,8,6,9,5,11,7,12,8,13,9},{1,2,3,4,5,6,7,8,9,10,11,12,13},C1)=0.001",
+    boundary:
+      "ERROR.TYPE(FORECAST.ETS.STAT({3,7,4,8,6,9,5,11,7,12,8,13,9},{1,2,3,4,5,6,7,8,9,10,11,12,13},C1))=6",
+    "range-array":
+      "INDEX(FORECAST.ETS.STAT({3,7,4,8,6,9,5,11,7,12,8,13,9},{1,2,3,4,5,6,7,8,9,10,11,12,13},C1:C2),2)=0.001",
   },
   "FORECAST.LINEAR": {
     empty:
