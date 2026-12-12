@@ -133,6 +133,8 @@ impl VacatedSpill {
                 push_owned(row, range.anchor.1);
             } else if kept_cols_end < range.col_end {
                 push_owned(row, kept_cols_end + 1);
+            } else {
+                // The installed range covers the whole row.
             }
         }
         cleared
