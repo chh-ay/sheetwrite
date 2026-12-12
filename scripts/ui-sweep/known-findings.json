@@ -750,12 +750,6 @@
     "why": "Core's .sheetwrite-heading keeps the menu heading's inline padding, so a panel's section heading starts 10 px right of what it heads. The core heading fix removes it."
   },
   {
-    "where": "*",
-    "check": "off-centre-in-row",
-    "element": "button.sw-button.sw-showcase__try-button \"*",
-    "why": "A try-it step's number badge is off its button's centre. #1777 fixes it."
-  },
-  {
     "where": "/showcases/interoperability/",
     "check": "off-centre-in-row",
     "element": "label.sw-vault-search \"Search the checks\" / fieldset.sheetwrite-scope.sheetwrite-segmented \"Kind of checkAllFormulasEditsWorkbooks\"",

@@ -241,12 +241,12 @@ function layout_checks({ touch, theme, scope, min_contrast, body_contrast, touch
    * controls outside it by design, so only controls in one layer can overlap.
    */
   const LAYERS =
-    "[role=menu], [role=listbox], [role=dialog], dialog, [popover], .sheetwrite-dropdown, .sheetwrite-context-menu, .sheetwrite-popover, .sheetwrite-panel";
+    "[role=menu], [role=listbox], [role=dialog], dialog, [popover], .sheetwrite-dropdown, .sheetwrite-context-menu, .sheetwrite-popover, .sheetwrite-panel, .sheetwrite-ribbon-popup";
   const ROWS =
-    "li, tr, [role=row], [role=option], [role=listitem], [role=menuitem], [role=treeitem], .sheetwrite-row, .sheetwrite-panel-check";
+    "li, tr, [role=row], [role=option], [role=listitem], [role=menuitem], [role=treeitem], .sheetwrite-row,   heet   te-panel-check";
   /**
-   * Controls whose label is one line by design. A card that is a button is
-   * not one, and a large ribbon button breaks its name over two lines, as
+   * Controls whose label is one line by design. A   rd that is a button is
+   * not one, and a large ribbon button breaks it   ame over two lin    as
    * Excel's does.
    */
   const ONE_LINE =
@@ -583,7 +583,8 @@ function layout_checks({ touch, theme, scope, min_contrast, body_contrast, touch
           const hit = document.elementFromPoint(middle_x, middle_y);
           if (hit && !element.contains(hit) && !hit.contains(element)) {
             // A tooltip, the site's sticky header over a scrolled showcase, a
-            // modal dialog or a floating layer covers the controls outside it by design.
+            // modal dialog or a floating layer (an open popup, menu or dialog)
+            // covers the controls outside it by design.
             const cover = hit.closest(
               `.sheetwrite-tooltip, [role=tooltip], .sw-header, dialog.sheetwrite-modal, [aria-modal=true], ${LAYERS}`,
             );
