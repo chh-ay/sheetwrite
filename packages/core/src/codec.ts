@@ -61,6 +61,7 @@ export {
 export { predicateFormula } from "./conditional-formulas.js";
 export { dateToSerial, serialToDate } from "./date-serial.js";
 export {
+  claimStoreBuiltSnapshot,
   DEFAULT_MAX_CHANGE,
   DEFAULT_MAX_ITERATIONS,
   MAX_ITERATIONS,

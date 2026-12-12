@@ -75,8 +75,9 @@ spills out of a control, contrast under 3:1 (`low-contrast`) or under 4.5:1 for
 small text, a large light surface in the dark theme, touch targets under
 44 px on a coarse pointer (a positioned `::before` or `::after` and the label around a check count as hit area; inline
 links and code are exempt), controls off the screen, covered by another
-element or overlapping one. It also reports what a list or a control does
-when it runs out of room:
+element or overlapping one. A control under an open popup, menu or dialog (a
+collapsed ribbon group's popup included) is covered by design and not reported.
+It also reports what a list or a control does when it runs out of room:
 
 - `shorter-than-content`: a row or control shorter than the text and
   children it holds. A list that squeezes its rows instead of scrolling
