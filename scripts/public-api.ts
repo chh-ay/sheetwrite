@@ -5,8 +5,9 @@ import {
   isEnumDeclaration,
   isInterfaceDeclaration,
   isTypeAliasDeclaration,
-} from "typescript/unstable/ast";
-import { API, type Project, type Symbol as ApiSymbol } from "typescript/unstable/async";
+} from "typescript/ast/is";
+import type { Project, Symbol as ApiSymbol } from "typescript/async";
+import { createFileSystemLayer } from "typescript/fs";
 
 import { PUBLIC_TYPE_DOMAINS } from "./check-import-cycles.js";
 import { exists, posix } from "./docs-shared.js";
@@ -31,6 +32,7 @@ import {
   unstableErrorContract,
 } from "./public-api-declarations.js";
 import { readJson } from "./script-io.js";
+import { withTypeScriptApi } from "./typescript-api.js";
 
 export type ApiEntryClassification = "supported" | "internal" | "asset" | "test-only";
 
@@ -286,10 +288,22 @@ async function resolve_entries(
 /**
  * Compiler options the manifest has always been rendered with. TypeScript 7
  * only analyzes configured projects, so each entry point is served through a
- * single-root project file carrying exactly these options.
+ * single-root project file carrying exactly these options. `lib` is the
+ * target's own library plus the one that declares `Symbol.dispose` and
+ * `Symbol.asyncDispose`: without them a member with such a key has no name
+ * the checker can resolve, and the manifest would leave it out.
  */
 const ENTRY_COMPILER_OPTIONS = {
   allowJs: false,
+  lib: [
+    "es2022",
+    "dom",
+    "dom.iterable",
+    "dom.asynciterable",
+    "webworker.importscripts",
+    "scripthost",
+    "esnext.disposable",
+  ],
   module: "esnext",
   moduleResolution: "bundler",
   noEmit: true,
@@ -563,19 +577,12 @@ export async function analyzePublicApi(repositoryRoot: string): Promise<PublicAp
       ),
     ),
   ].map((source, index) => entry_project_file(repositoryRoot, index, source));
-  const virtual_configs = new Map(
-    project_files.map((file) => [file.configFileName, file.contents]),
-  );
   const config_by_source = new Map(project_files.map((file) => [file.source, file.configFileName]));
-  const api = new API({
-    cwd: repositoryRoot,
-    fs: {
-      fileExists: (file_name) => (virtual_configs.has(file_name) ? true : undefined),
-      readFile: (file_name) => virtual_configs.get(file_name),
-    },
-  });
-  try {
-    const snapshot = await api.updateSnapshot({
+  await withTypeScriptApi("public API analysis", repositoryRoot, async (api) => {
+    const snapshot = await api.createSnapshot({
+      fileSystem: createFileSystemLayer(
+        project_files.map((file) => [file.configFileName, file.contents]),
+      ),
       openProjects: project_files.map((file) => file.configFileName),
     });
     try {
@@ -589,7 +596,9 @@ export async function analyzePublicApi(repositoryRoot: string): Promise<PublicAp
           const config_file_name =
             entry.source === undefined ? undefined : config_by_source.get(entry.source);
           const project =
-            config_file_name === undefined ? undefined : snapshot.getProject(config_file_name);
+            config_file_name === undefined
+              ? undefined
+              : snapshot.getConfiguredProject(config_file_name);
           const analyzed = await analyze_entry(name, package_root, entry, project);
           entry_points.push(analyzed.entry);
           issues.push(...analyzed.issues);
@@ -599,9 +608,7 @@ export async function analyzePublicApi(repositoryRoot: string): Promise<PublicAp
     } finally {
       await snapshot.dispose();
     }
-  } finally {
-    await api.close();
-  }
+  });
 
   const manifest: PublicApiManifest = { formatVersion: 2, packages };
   issues.push(...validateManifest(manifest));

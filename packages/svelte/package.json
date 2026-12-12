@@ -64,7 +64,8 @@
     "@sheetwrite/core": "workspace:*"
   },
   "devDependencies": {
-    "svelte-check": "4.7.9",
-    "typescript": "^6"
+    "@sveltejs/ts-content-mapper": "0.2.0",
+    "svelte-check": "4.8.0",
+    "typescript": "7.1.1-rc"
   }
 }

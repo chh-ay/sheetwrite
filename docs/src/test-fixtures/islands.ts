@@ -64,6 +64,13 @@ export const TEST_FIXTURE_ISLANDS = {
         with_props(HierarchiesFixture),
       ),
   },
+  "test-stored-tables": {
+    source: "src/test-fixtures/stored-tables/StoredTablesFixture.tsx",
+    load: () =>
+      import("./stored-tables/StoredTablesFixture.js").then(({ StoredTablesFixture }) =>
+        with_props(StoredTablesFixture),
+      ),
+  },
   "test-data-model": {
     source: "src/test-fixtures/data-model/DataModelFixture.tsx",
     load: () =>

@@ -1,9 +1,10 @@
-// Data › Data Tools: the data model panel. It lists the workbook tables,
-// with each table's date table mark, and their relationships with each
-// relationship's key status, and edits both through document operations,
-// so undo, sync and the admission rules (among active relationships, no
-// cycle and one per pair of tables) apply.
+// Data › Data Tools: the data model panel. It lists the model's tables,
+// workbook and stored (read-only), with each table's date table mark, and
+// their relationships with each relationship's key status, and edits both
+// through document operations, so undo, sync and the admission rules
+// (among active relationships, no cycle and one per pair of tables) apply.
 
+import type { ModelTableColumns } from "../data-model.js";
 import { h } from "../dom.js";
 import { dropdown, type Dropdown } from "../dropdown.js";
 import { iconNode } from "../icons/resolve.js";
@@ -12,8 +13,14 @@ import { storeEngine } from "../store/engine-registry.js";
 import type { RelationshipStatus, TableColumnRef, TableRelationship } from "../types/data-model.js";
 import type { DocumentOp } from "../types/document.js";
 import type { Grid, GridPanel, IconOverrides } from "../types/grid.js";
-import type { WorkbookTable } from "../types/table.js";
 import { countText } from "./field-words.js";
+import {
+  modelRowsLoaded,
+  modelTableDetail,
+  modelTableEntries,
+  type ModelTableEntry,
+  modelTableLabel,
+} from "./model-tables.js";
 import {
   panelActions,
   panelButton,
@@ -60,7 +67,7 @@ function status_text(status: RelationshipStatus): string {
 
 /** `Table[Column]` for one side of a relationship. */
 function column_label(
-  tables: readonly WorkbookTable[],
+  tables: readonly ModelTableColumns[],
   table_id: string,
   column_id: string,
 ): string {
@@ -119,8 +126,7 @@ export function relationshipPanel(grid: Grid, icons?: IconOverrides): GridPanel 
       const save = panelSubmit("Save", "save-relationship");
       let editing: string | undefined;
 
-      const tables = (): WorkbookTable[] =>
-        grid.store.getWorkbook().sheets.flatMap((sheet) => sheet.tables ?? []);
+      const tables = (): ModelTableEntry[] => modelTableEntries(grid.store.getWorkbook());
       const relationships = (): TableRelationship[] =>
         grid.store.getWorkbook().dataModel?.relationships ?? [];
       const date_tables = (): TableColumnRef[] =>
@@ -135,7 +141,10 @@ export function relationshipPanel(grid: Grid, icons?: IconOverrides): GridPanel 
       };
 
       const fill_tables = (): void => {
-        const options = tables().map((table): [string, string] => [table.id, table.name]);
+        const options = tables().map((table): [string, string] => [
+          table.id,
+          modelTableLabel(table),
+        ]);
         for (const picker of [from_table.control, to_table.control]) picker.setOptions(options);
         if (to_table.control.value === from_table.control.value && options[1] !== undefined) {
           to_table.control.value = options[1][0];
@@ -186,20 +195,13 @@ export function relationshipPanel(grid: Grid, icons?: IconOverrides): GridPanel 
         const workbook_tables = tables();
         table_list.replaceChildren(
           ...workbook_tables.map((table) => {
-            const rows =
-              table.range.end.row -
-              table.range.start.row +
-              1 -
-              (table.headerRow ? 1 : 0) -
-              (table.totalsRow ? 1 : 0);
             const mark = date_tables().find((candidate) => candidate.table === table.id);
             const marked_column = table.columns.find((column) => column.id === mark?.column);
             const row = panelRow({
-              lead: iconNode("table", icons),
+              lead: iconNode(table.stored ? "dataModel" : "table", icons),
               name: table.name,
               detail: [
-                countText(table.columns.length, "column"),
-                countText(rows, "row"),
+                ...modelTableDetail(grid.store, table),
                 ...(marked_column ? [`Date table by ${marked_column.name}`] : []),
               ].join(" · "),
               pick: {
@@ -239,8 +241,14 @@ export function relationshipPanel(grid: Grid, icons?: IconOverrides): GridPanel 
             });
             to_column.setError(rejectionMessage(result));
           };
+          const workbook = grid.store.getWorkbook();
+          const checked = [relationship.from.table, relationship.to.table].every((id) =>
+            modelRowsLoaded(grid.store, workbook, id),
+          );
           const status = status_text(
-            engine?.getRelationshipStatus(relationship.id) ?? { status: "unavailable" },
+            (checked ? engine?.getRelationshipStatus(relationship.id) : undefined) ?? {
+              status: "unavailable",
+            },
           );
           const row = panelRow({
             lead: iconNode("relationships", icons),
@@ -275,7 +283,14 @@ export function relationshipPanel(grid: Grid, icons?: IconOverrides): GridPanel 
         // As in Excel, the panel does not keep a relationship whose keys
         // cannot resolve; the API admits one, because cells change later. The
         // keys are checked before the commit, so a refused one leaves no trace.
-        const status = storeEngine(grid.store)?.getRelationshipKeyStatus(relationship);
+        // A stored table's keys wait for its rows, as keys wait for the engine.
+        const workbook = grid.store.getWorkbook();
+        const checkable = [relationship.from.table, relationship.to.table].every((id) =>
+          modelRowsLoaded(grid.store, workbook, id),
+        );
+        const status = checkable
+          ? storeEngine(grid.store)?.getRelationshipKeyStatus(relationship)
+          : undefined;
         if (status !== undefined && status.status !== "ok" && status.status !== "unavailable") {
           to_column.setError(status_text(status));
           return;
