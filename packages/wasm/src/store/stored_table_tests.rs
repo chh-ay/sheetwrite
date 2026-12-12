@@ -90,6 +90,36 @@ fn a_model_pivot_groups_stored_rows_by_a_related_workbook_column() {
     );
 }
 
+/// A calculated column computes on the stored rows like on a workbook
+/// table's, and a measure reads it.
+#[test]
+fn a_calculated_column_computes_over_stored_rows() {
+    let (mut store, output) = install("=SUM(Sales[Double])");
+    let model = [
+        "r1",
+        "Sales",
+        "Region",
+        "Regions",
+        "Region",
+        "c1",
+        "Sales",
+        "=[Units] * 2",
+        "\u{0}",
+        "Double",
+        "m0",
+        "Sales",
+        "=SUM(Sales[Double])",
+        "",
+        "Measure",
+    ];
+    assert!(store.set_relationships(model.map(String::from).to_vec(), Vec::new()));
+    store.recompute_changed();
+    assert_eq!(
+        output_grid(&store, output).last().cloned(),
+        Some(vec![Value::text("Grand Total"), Value::Number(40.0)])
+    );
+}
+
 /// Replacing a stored column rebuilds the pivots that read it.
 #[test]
 fn a_replaced_stored_column_rebuilds_the_pivot() {
