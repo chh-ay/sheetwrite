@@ -140,6 +140,90 @@ impl NameEntry {
             EntryRole::Idle | EntryRole::FollowedBy(_) => None,
         }
     }
+
+    /// The name's formula definitions, in every scope.
+    fn formulas_mut(&mut self) -> impl Iterator<Item = &mut Definition> {
+        self.definitions
+            .iter_mut()
+            .filter_map(|(_, definition)| match definition {
+                DefinedName::Formula(formula) => Some(&mut **formula),
+                DefinedName::Range(_) => None,
+            })
+    }
+
+    /// Follows `count` rows (or, with `columns`, columns) of `edited_sheet`
+    /// moved from `from` to `to` in each definition; whether the name reads
+    /// differently.
+    fn move_references(
+        &mut self,
+        sheets: &[String],
+        edited_sheet: u32,
+        columns: bool,
+        moved_lines: (u32, u32, u32),
+    ) -> bool {
+        let mut moved = false;
+        for (_, definition) in &mut self.definitions {
+            moved |= match definition {
+                DefinedName::Formula(formula) => {
+                    formula.move_references(sheets, edited_sheet, columns, moved_lines)
+                }
+                DefinedName::Range(range) if range.sheet == edited_sheet => {
+                    move_range_lines(range, columns, moved_lines)
+                }
+                DefinedName::Range(_) => false,
+            };
+        }
+        moved
+    }
+
+    /// Follows a block of cells that moves in each definition; whether the
+    /// name reads differently.
+    fn move_cells(&mut self, sheets: &[String], edit: &CellMove) -> bool {
+        let mut moved = false;
+        for (_, definition) in &mut self.definitions {
+            moved |= match definition {
+                DefinedName::Formula(formula) => formula.move_cells(sheets, edit),
+                DefinedName::Range(range) => move_range_cells(range, edit),
+            };
+        }
+        moved
+    }
+}
+
+/// Follows `count` rows (or, with `columns`, columns) moved from `from` to
+/// `to` in a named range on the edited sheet; whether its span changed.
+fn move_range_lines(
+    range: &mut NamedRangeRef,
+    columns: bool,
+    (from, count, to): (u32, u32, u32),
+) -> bool {
+    let (start, end) = if columns {
+        (&mut range.col_start, &mut range.col_end)
+    } else {
+        (&mut range.row_start, &mut range.row_end)
+    };
+    let moved_to = moved_span(*start, *end, from, count, to);
+    let differs = moved_to.is_some_and(|span| span != (*start, *end));
+    if let Some(span) = moved_to {
+        (*start, *end) = span;
+    }
+    differs
+}
+
+/// Follows a block of cells that moves in a named range, as a range in a
+/// formula does; whether the range moved.
+fn move_range_cells(range: &mut NamedRangeRef, edit: &CellMove) -> bool {
+    let moved_to = edit.moved_range(
+        range.sheet,
+        (range.row_start, range.col_start),
+        (range.row_end, range.col_end),
+    );
+    if let Some([sheet, r0, c0, r1, c1]) = moved_to {
+        range.sheet = sheet;
+        (range.row_start, range.col_start) = (r0, c0);
+        (range.row_end, range.col_end) = (r1, c1);
+    }
+    moved_to.is_some()
 }
 
 /// An entry's role while formulas read it. One field holds both cases, as
@@ -1082,25 +1166,13 @@ impl NameTable {
     /// sheet is removed.
     pub(crate) fn write_spelling(&self, id: NameId, sheets: &[String], out: &mut String) {
         let Some(entry) = self.entry(id) else {
-            if let Ok(unsettled) = self.unsettled.try_borrow() {
-                let index = id.index().saturating_sub(self.entries().len());
-                let names = unsettled
-                    .as_deref()
-                    .map_or(&[][..], |pending| &pending.names);
-                if let Some((_, spelling)) = names.get(index) {
-                    out.push_str(spelling);
-                }
-            }
+            self.write_unsettled_spelling(id, out);
             return;
         };
         if let Some(QualifiedUse { name, sheet }) = entry.qualified() {
             let Some(sheet_name) = sheets.get(sheet as usize) else {
                 // No sheet names to write with, or the sheet is removed.
-                out.push_str(if sheet == NO_SHEET {
-                    "#REF!"
-                } else {
-                    &entry.spelling
-                });
+                out.push_str(unqualified_spelling(entry, sheet));
                 return;
             };
             write_sheet_name(sheet_name, sheet_name_needs_quotes(sheet_name), out);
@@ -1119,6 +1191,43 @@ impl NameTable {
         out.push_str(defined.unwrap_or(&entry.spelling));
     }
 
+    /// Writes the spelling of a name that a read-only pass met first, which
+    /// is not in the table yet.
+    fn write_unsettled_spelling(&self, id: NameId, out: &mut String) {
+        let Ok(unsettled) = self.unsettled.try_borrow() else {
+            return;
+        };
+        let index = id.index().saturating_sub(self.entries().len());
+        let names = unsettled
+            .as_deref()
+            .map_or(&[][..], |pending| &pending.names);
+        if let Some((_, spelling)) = names.get(index) {
+            out.push_str(spelling);
+        }
+    }
+
+    /// Adds to `changed` every name whose formula uses a name in it.
+    fn add_direct_users(&self, changed: &mut Vec<String>) {
+        for (_, spelling, definition) in self.definitions() {
+            let DefinedName::Formula(formula) = definition else {
+                continue;
+            };
+            let key = workbook_name_key(spelling);
+            if changed.contains(&key) {
+                continue;
+            }
+            let mut uses = NameUses::default();
+            used_names(&formula.ast, &mut uses);
+            if uses
+                .names
+                .iter()
+                .any(|name| changed.contains(&workbook_name_key(name)))
+            {
+                changed.push(key);
+            }
+        }
+    }
+
     fn add_memory(&self, metadata: &mut MemoryOwnerStats) {
         let Some(parts) = self.parts.as_deref() else {
             return;
@@ -1135,25 +1244,77 @@ impl NameTable {
             let bytes = entry.definitions.capacity() * size_of::<(Option<u32>, DefinedName)>();
             metadata.add_payload(bytes, bytes);
             for (_, definition) in &entry.definitions {
-                match definition {
-                    DefinedName::Range(range) => {
-                        metadata.add_payload(range.name.len(), range.name.capacity());
-                    }
-                    DefinedName::Formula(formula) => {
-                        let bytes = size_of::<Definition>();
-                        metadata.add_payload(bytes, bytes);
-                        metadata.add_payload(formula.name.len(), formula.name.capacity());
-                        metadata.add_payload(formula.source.len(), formula.source.capacity());
-                        formula.ast.heap_memory_stats(metadata);
-                        formula.expression.heap_memory_stats(metadata);
-                    }
-                }
+                add_definition_memory(definition, metadata);
             }
         }
     }
 }
 
+/// What a qualified use writes when it has no sheet name to write: `#REF!`
+/// once its sheet is removed, else its own spelling.
+fn unqualified_spelling(entry: &NameEntry, sheet: u32) -> &str {
+    if sheet == NO_SHEET {
+        "#REF!"
+    } else {
+        &entry.spelling
+    }
+}
+
+fn add_definition_memory(definition: &DefinedName, metadata: &mut MemoryOwnerStats) {
+    match definition {
+        DefinedName::Range(range) => {
+            metadata.add_payload(range.name.len(), range.name.capacity());
+        }
+        DefinedName::Formula(formula) => {
+            let bytes = size_of::<Definition>();
+            metadata.add_payload(bytes, bytes);
+            metadata.add_payload(formula.name.len(), formula.name.capacity());
+            metadata.add_payload(formula.source.len(), formula.source.capacity());
+            formula.ast.heap_memory_stats(metadata);
+            formula.expression.heap_memory_stats(metadata);
+        }
+    }
+}
+
+/// Gives a name's formula its newly bound `expression` and the facts read
+/// from it.
+fn set_bound_expression(formula: &mut Definition, expression: Ast) {
+    formula.expression = expression;
+    let mut reads_tables = false;
+    for_each_table_ref(&formula.expression, &mut |_| reads_tables = true);
+    formula.follows_names = follows_names(&formula.expression);
+    formula.plain =
+        !formula.follows_names && reference_target(&formula.expression, NO_SHEET, (0, 0)).is_none();
+    formula.reach = if reads_tables || holds_lambda(&formula.expression) {
+        NEVER_IN_PLACE
+    } else {
+        relative_reach(&formula.expression)
+    };
+    formula.nodes.set(None);
+}
+
 impl Definition {
+    /// Follows `count` rows (or, with `columns`, columns) of `edited_sheet`
+    /// moved from `from` to `to`; whether the formula reads differently.
+    fn move_references(
+        &mut self,
+        sheets: &[String],
+        edited_sheet: u32,
+        columns: bool,
+        moved_lines: (u32, u32, u32),
+    ) -> bool {
+        self.positional
+            | self.rewrite(sheets, |ast| {
+                move_refs(ast, edited_sheet, NO_SHEET, columns, moved_lines)
+            })
+    }
+
+    /// Follows a block of cells that moves, as a cell's formula does;
+    /// whether the formula reads differently.
+    fn move_cells(&mut self, sheets: &[String], edit: &CellMove) -> bool {
+        self.positional | self.rewrite(sheets, |ast| move_cell_refs(ast, NO_SHEET, edit))
+    }
+
     /// Whether a cell at `(row, column)` reads the formula in place: moved by
     /// that row and column, every relative reference stays in the sheet.
     #[inline]
@@ -1261,10 +1422,8 @@ impl CellStore {
     pub(super) fn bind_formula_names(&self, ast: Ast, formula_sheet: u32) -> Ast {
         let table = &self.bindings.names;
         bind_defined_names(ast, &mut |name, call| {
-            if !call {
-                if let Some(id) = self.sheet_qualified_name(name) {
-                    return Some(Ast::DefinedName(id, false));
-                }
+            if let Some(id) = (!call).then(|| self.sheet_qualified_name(name)).flatten() {
+                return Some(Ast::DefinedName(id, false));
             }
             let key = workbook_name_key(name);
             if call {
@@ -1323,27 +1482,9 @@ impl CellStore {
     /// Add to `changed` every name whose formula uses a name in it, directly
     /// or through other names.
     fn add_names_using(&self, changed: &mut Vec<String>) {
-        let table = &self.bindings.names;
         loop {
             let before = changed.len();
-            for (_, spelling, definition) in table.definitions() {
-                let DefinedName::Formula(formula) = definition else {
-                    continue;
-                };
-                let key = workbook_name_key(spelling);
-                if changed.contains(&key) {
-                    continue;
-                }
-                let mut uses = NameUses::default();
-                used_names(&formula.ast, &mut uses);
-                if uses
-                    .names
-                    .iter()
-                    .any(|name| changed.contains(&workbook_name_key(name)))
-                {
-                    changed.push(key);
-                }
-            }
+            self.bindings.names.add_direct_users(changed);
             if changed.len() == before {
                 return;
             }
@@ -1373,45 +1514,51 @@ impl CellStore {
             if self.sheet_alive.get(sheet) != Some(&true) {
                 continue;
             }
-            for formula in name_users_family(&data.formulas, &self.formula_slots) {
-                let Some(ast) = self
-                    .formula_slots
-                    .get(formula)
-                    .and_then(|entry| entry.ast.as_ref())
-                else {
-                    continue;
-                };
+            let family = name_users_family(&data.formulas, &self.formula_slots);
+            let asts = family.into_iter().filter_map(|formula| {
+                let ast = self.formula_slots.get(formula)?.ast.as_ref()?;
+                Some((formula, ast))
+            });
+            for (formula, ast) in asts {
                 let callable = |id: NameId| self.bindings.names.holds_formula(id, sheet as u32);
-                match name_use(ast, &ids, &changed, &callable) {
-                    NameUse::None => {}
-                    NameUse::Read => users.push((formula, false)),
-                    NameUse::Bound => users.push((formula, true)),
-                }
+                let parse_again = match name_use(ast, &ids, &changed, &callable) {
+                    NameUse::None => continue,
+                    NameUse::Read => false,
+                    NameUse::Bound => true,
+                };
+                users.push((formula, parse_again));
             }
         }
         for (formula, parse_again) in users {
             let Some(at) = self.formula_slots.location(formula) else {
                 continue;
             };
-            let replacement = if parse_again {
-                let Some(source) = self
-                    .formula_slots
-                    .get(formula)
-                    .map(|entry| entry.source(&self.written_names()).into_owned())
-                else {
-                    continue;
-                };
-                Some(self.parse_formula_entry(&source, at.sheet, at.row, at.column))
-            } else {
-                let names = NameScope::new(&self.bindings, at.sheet);
-                self.formula_slots.get_mut(formula).and_then(|entry| {
-                    crate::eval::with_formula_origin((at.row, at.column), || entry.rebound(names))
-                })
-            };
-            if let Some(entry) = replacement {
+            if let Some(entry) = self.rebound_entry(formula, at, parse_again) {
                 self.replace_bound_formula(at, entry);
             }
         }
+    }
+
+    /// The entry of the formula `formula` at `at` with its names bound
+    /// again: parsed again from its text when `parse_again`, else its tree
+    /// rebound in place.
+    fn rebound_entry(
+        &mut self,
+        formula: FormulaId,
+        at: AbsCellKey,
+        parse_again: bool,
+    ) -> Option<FormulaEntry> {
+        if parse_again {
+            let source = self
+                .formula_slots
+                .get(formula)
+                .map(|entry| entry.source(&self.written_names()).into_owned())?;
+            return Some(self.parse_formula_entry(&source, at.sheet, at.row, at.column));
+        }
+        let names = NameScope::new(&self.bindings, at.sheet);
+        self.formula_slots.get_mut(formula).and_then(|entry| {
+            crate::eval::with_formula_origin((at.row, at.column), || entry.rebound(names))
+        })
     }
 
     /// Bind every name definition's formula again: its names to their ids
@@ -1423,12 +1570,17 @@ impl CellStore {
         let table = self.bindings.names.settled();
         let mut written = Vec::new();
         for (entry_index, entry) in table.entries().iter().enumerate() {
-            for (definition_index, (scope, definition)) in entry.definitions.iter().enumerate() {
-                if let DefinedName::Formula(formula) = definition {
-                    let sheet = scope.unwrap_or(NO_SHEET);
-                    written.push(((entry_index, definition_index), sheet, formula.ast.clone()));
-                }
-            }
+            let formulas = entry.definitions.iter().enumerate().filter_map(
+                |(definition_index, (scope, definition))| match definition {
+                    DefinedName::Formula(formula) => Some((
+                        (entry_index, definition_index),
+                        scope.unwrap_or(NO_SHEET),
+                        formula.ast.clone(),
+                    )),
+                    DefinedName::Range(_) => None,
+                },
+            );
+            written.extend(formulas);
         }
         let mut bound = Vec::with_capacity(written.len());
         for (at, sheet, ast) in written {
@@ -1449,18 +1601,7 @@ impl CellStore {
         let table = &mut self.bindings.names;
         for (at, expression) in &mut bound {
             if let Some(formula) = table.formula_at_position(*at) {
-                formula.expression = std::mem::replace(expression, Ast::Missing);
-                let mut reads_tables = false;
-                for_each_table_ref(&formula.expression, &mut |_| reads_tables = true);
-                formula.follows_names = follows_names(&formula.expression);
-                formula.plain = !formula.follows_names
-                    && reference_target(&formula.expression, NO_SHEET, (0, 0)).is_none();
-                formula.reach = if reads_tables || holds_lambda(&formula.expression) {
-                    NEVER_IN_PLACE
-                } else {
-                    relative_reach(&formula.expression)
-                };
-                formula.nodes.set(None);
+                set_bound_expression(formula, std::mem::replace(expression, Ast::Missing));
             }
         }
         for (at, _) in bound {
@@ -1491,19 +1632,12 @@ impl CellStore {
         changed: &mut Vec<String>,
     ) {
         let sheets = &self.sheet_names;
+        let shift = if columns { shift_cols } else { shift_rows };
         for entry in self.bindings.names.entries_mut() {
             let mut moved = false;
-            for (_, definition) in &mut entry.definitions {
-                let DefinedName::Formula(formula) = definition else {
-                    continue;
-                };
-                let shifted = formula.rewrite(sheets, |ast| {
-                    if columns {
-                        shift_cols(ast, at, delta, NO_SHEET, edited_sheet)
-                    } else {
-                        shift_rows(ast, at, delta, NO_SHEET, edited_sheet)
-                    }
-                });
+            for formula in entry.formulas_mut() {
+                let shifted =
+                    formula.rewrite(sheets, |ast| shift(ast, at, delta, NO_SHEET, edited_sheet));
                 moved |= formula.positional || shifted;
             }
             if moved {
@@ -1525,32 +1659,7 @@ impl CellStore {
     ) {
         let sheets = &self.sheet_names;
         for entry in self.bindings.names.entries_mut() {
-            let mut moved = false;
-            for (_, definition) in &mut entry.definitions {
-                moved |= match definition {
-                    DefinedName::Formula(formula) => {
-                        formula.positional
-                            | formula.rewrite(sheets, |ast| {
-                                move_refs(ast, edited_sheet, NO_SHEET, columns, (from, count, to))
-                            })
-                    }
-                    DefinedName::Range(range) if range.sheet == edited_sheet => {
-                        let (start, end) = if columns {
-                            (&mut range.col_start, &mut range.col_end)
-                        } else {
-                            (&mut range.row_start, &mut range.row_end)
-                        };
-                        let moved = moved_span(*start, *end, from, count, to);
-                        let differs = moved.is_some_and(|span| span != (*start, *end));
-                        if let Some(span) = moved {
-                            (*start, *end) = span;
-                        }
-                        differs
-                    }
-                    DefinedName::Range(_) => false,
-                };
-            }
-            if moved {
+            if entry.move_references(sheets, edited_sheet, columns, (from, count, to)) {
                 changed.push(workbook_name_key(&entry.spelling));
             }
         }
@@ -1562,29 +1671,7 @@ impl CellStore {
     pub(super) fn move_named_cells(&mut self, edit: &CellMove, changed: &mut Vec<String>) {
         let sheets = &self.sheet_names;
         for entry in self.bindings.names.entries_mut() {
-            let mut moved = false;
-            for (_, definition) in &mut entry.definitions {
-                moved |= match definition {
-                    DefinedName::Formula(formula) => {
-                        formula.positional
-                            | formula.rewrite(sheets, |ast| move_cell_refs(ast, NO_SHEET, edit))
-                    }
-                    DefinedName::Range(range) => {
-                        let moved = edit.moved_range(
-                            range.sheet,
-                            (range.row_start, range.col_start),
-                            (range.row_end, range.col_end),
-                        );
-                        if let Some([sheet, r0, c0, r1, c1]) = moved {
-                            range.sheet = sheet;
-                            (range.row_start, range.col_start) = (r0, c0);
-                            (range.row_end, range.col_end) = (r1, c1);
-                        }
-                        moved.is_some()
-                    }
-                };
-            }
-            if moved {
+            if entry.move_cells(sheets, edit) {
                 changed.push(workbook_name_key(&entry.spelling));
             }
         }
@@ -1600,15 +1687,16 @@ impl CellStore {
         name: &str,
     ) {
         let sheets = &self.sheet_names;
-        for entry in self.bindings.names.entries_mut() {
-            for (_, definition) in &mut entry.definitions {
-                if let DefinedName::Formula(formula) = definition {
-                    formula.rewrite(sheets, |ast| {
-                        rename_sheet_refs(ast, handle, name)
-                            | rename_qualified_names(ast, old_name, name)
-                    });
-                }
-            }
+        let formulas = self
+            .bindings
+            .names
+            .entries_mut()
+            .iter_mut()
+            .flat_map(NameEntry::formulas_mut);
+        for formula in formulas {
+            formula.rewrite(sheets, |ast| {
+                rename_sheet_refs(ast, handle, name) | rename_qualified_names(ast, old_name, name)
+            });
         }
     }
 
@@ -1623,11 +1711,8 @@ impl CellStore {
         let sheets = &self.sheet_names;
         for entry in self.bindings.names.entries_mut() {
             let mut invalidated = false;
-            for (_, definition) in &mut entry.definitions {
-                if let DefinedName::Formula(formula) = definition {
-                    invalidated |=
-                        formula.rewrite(sheets, |ast| invalidate_sheet_refs(ast, handle));
-                }
+            for formula in entry.formulas_mut() {
+                invalidated |= formula.rewrite(sheets, |ast| invalidate_sheet_refs(ast, handle));
             }
             if invalidated {
                 changed.push(workbook_name_key(&entry.spelling));
