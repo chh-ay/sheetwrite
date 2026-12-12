@@ -116,9 +116,11 @@ impl<'a> ModelSource<'a> {
 
             let mut step = route;
             while let (Some(relationship), None) = (routes[step].2, &hops[step]) {
-                if let Some(one) = store.table_by_id(&relationship.to.table) {
-                    dependencies.push(SourceRect::table(one));
-                }
+                dependencies.extend(
+                    store
+                        .table_by_id(&relationship.to.table)
+                        .map(SourceRect::table),
+                );
                 let RelationshipRows { rows, from } =
                     store.relationship_rows(relationship).map_err(model_error)?;
                 hops[step] = Some(Hop {
@@ -133,13 +135,15 @@ impl<'a> ModelSource<'a> {
         let reads_calculated = fields
             .iter()
             .any(|field| matches!(field.column, FieldColumn::Calculated(_)));
-        if reads_calculated {
-            // A calculated column may read any table.
-            for (_, table) in store.bindings.tables.iter() {
-                let rect = SourceRect::table(table);
-                if !dependencies.contains(&rect) {
-                    dependencies.push(rect);
-                }
+        // A calculated column may read any table.
+        let any_table = reads_calculated
+            .then(|| store.bindings.tables.iter())
+            .into_iter()
+            .flatten();
+        for (_, table) in any_table {
+            let rect = SourceRect::table(table);
+            if !dependencies.contains(&rect) {
+                dependencies.push(rect);
             }
         }
         Ok(Self {
