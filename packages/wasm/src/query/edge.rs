@@ -65,14 +65,17 @@ impl CellStore {
         let next_index = next as usize;
 
         if occupied(position) && occupied(next_index) {
+            // The last occupied cell of the run that starts at `next_index`.
             let mut run_end = next_index;
-            loop {
-                let ahead = run_end as isize + step;
-                if ahead < 0 || ahead as usize > last || !occupied(ahead as usize) {
-                    return run_end as u32;
-                }
-                run_end = ahead as usize;
+            let ahead = |cell: usize| {
+                let next = cell as isize + step;
+                (next >= 0 && next as usize <= last && occupied(next as usize))
+                    .then_some(next as usize)
+            };
+            while let Some(next) = ahead(run_end) {
+                run_end = next;
             }
+            return run_end as u32;
         }
 
         let mut scan_position = next_index as isize;
