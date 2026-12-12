@@ -334,30 +334,42 @@ button.sheetwrite-panel-card {
   overflow: hidden;
 }
 
-/* Chart types: a grid of icon-over-label tiles. */
+/* Chart types, as Excel's Change Chart Type lists them: a row per family,
+   its name then its types' icons, every tile one touch target square. The
+   checked type's whole name shows under the rows. */
 .sheetwrite-panel-kinds {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(calc(2 * var(--sheetwrite-size-control)), 1fr));
+  /* The family names take the widest one's width; Combo has the most types, four. */
+  grid-template-columns: max-content repeat(4, var(--sheetwrite-size-touch));
   gap: var(--sheetwrite-space-xs);
+}
+
+.sheetwrite-panel-kind-row {
+  display: grid;
+  grid-column: 1 / -1;
+  grid-template-columns: subgrid;
+  align-items: center;
 }
 
 .sheetwrite-panel-kind {
   box-sizing: border-box;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: var(--sheetwrite-space-xs);
-  min-height: calc(var(--sheetwrite-size-control) + 1lh);
-  padding: var(--sheetwrite-space-xs);
+  display: grid;
+  place-items: center;
+  width: var(--sheetwrite-size-touch);
+  height: var(--sheetwrite-size-touch);
+  padding: 0;
   border: var(--sheetwrite-hairline) solid transparent;
   border-radius: var(--sheetwrite-radius-control, var(--sheetwrite-radius-sm));
   background: transparent;
   color: inherit;
   font: inherit;
-  font-size: var(--sheetwrite-text-label);
-  /* Long type names, such as Custom Combination, break between syllables. */
-  hyphens: auto;
   cursor: pointer;
+}
+
+.sheetwrite-panel-kind-name {
+  margin: 0;
+  min-height: 1lh;
+  font-size: var(--sheetwrite-text-label);
 }
 
 .sheetwrite-panel-kind[aria-checked="true"] {
