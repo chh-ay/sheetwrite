@@ -292,7 +292,9 @@ export function dropdown(entries: readonly DropdownEntry[], value: string): Drop
   trigger.addEventListener("click", () => (is_open() ? close() : open(selected_index())));
   trigger.addEventListener("blur", close);
   // A press in the list keeps focus on the trigger, which owns the keyboard.
-  list.addEventListener("pointerdown", (event) => event.preventDefault());
+  // The default kept is mousedown's: WebKit drops a tap's click when its
+  // pointerdown is prevented.
+  list.addEventListener("mousedown", (event) => event.preventDefault());
   list.addEventListener("click", (event) => {
     const row = event.target instanceof Element ? event.target.closest("[role=option]") : null;
     if (row instanceof HTMLElement) choose(rows.indexOf(row));

@@ -411,6 +411,96 @@ it("creates, renames and removes a calculated column from the Data › Measures 
   expect(columns().map((column) => column.name)).toEqual(["Margin", "Doubled"]);
 });
 
+it("creates, reorders and removes a hierarchy from the Data › Measures menu, and PivotTable Fields adds its levels", async () => {
+  const {
+    grid,
+    host,
+    input,
+    press,
+    submit,
+    addTable: add_table,
+    openPanel: open_panel,
+  } = await setup();
+  const cells: DocumentOp[] = [
+    ["Region", "Amount"],
+    ["East", 10],
+    ["West", 20],
+    ["East", 5],
+  ].flatMap((row, r) =>
+    row.map((value, col): DocumentOp => ({
+      op: "set",
+      addr: { sheet: "s1", row: r, col },
+      value: { kind: "literal", value },
+    })),
+  );
+  expect(grid.applyTransaction({ patches: cells }).status).toBe("applied");
+  add_table(orders);
+  await open_panel("Measures", "Hierarchies");
+  const hierarchies = () => grid.store.getWorkbook().dataModel?.hierarchies ?? [];
+
+  // Without a level, the form keeps its values and says what is missing.
+  input("hierarchy-name").value = "Drill";
+  submit();
+  expect(hierarchies()).toEqual([]);
+  expect(host.textContent).toContain("Enter a name and add at least one level.");
+
+  // Region, then Amount; Up moves Amount above Region.
+  press(input("add-hierarchy-level"));
+  press(input("add-hierarchy-level"));
+  press(input("level-amount-up"));
+  submit();
+  expect(hierarchies()).toEqual([
+    { id: "hierarchy-1", name: "Drill", table: "orders", levels: ["amount", "region"] },
+  ]);
+
+  // A column's name is taken.
+  press(input("new-hierarchy"));
+  input("hierarchy-name").value = "region";
+  press(input("add-hierarchy-level"));
+  submit();
+  expect(hierarchies().length).toBe(1);
+  expect(host.textContent).toContain("A column or a hierarchy of this table has this name.");
+
+  const pivot = {
+    id: "by-region",
+    name: "PivotTable1",
+    source: { table: "orders" },
+    anchor: { row: 6, col: 0 },
+    rows: [],
+    columns: [],
+    values: [{ field: 1, aggregation: "SUM" as const }],
+  };
+  expect(grid.setPivot(pivot, "s1").status).toBe("applied");
+  (await loadPanels(grid)).openPivotPanel(grid, "s1", "by-region");
+  const box = () => {
+    const found = host.querySelector<HTMLInputElement>(
+      '[data-focus-key="hierarchy-hierarchy-1-box"]',
+    );
+    if (found === null) throw new Error("PivotTable Fields does not list the hierarchy");
+    return found;
+  };
+  expect(box().checked).toBe(false);
+  box().checked = true;
+  box().dispatchEvent(new Event("change", { bubbles: true }));
+  const saved = () => grid.store.getWorkbook().sheets[0]?.pivots?.[0];
+  // Its levels go to Rows, outermost first, and it shows ticked.
+  expect(saved()?.rows).toEqual([1, 0]);
+  expect(box().checked).toBe(true);
+  // Amount stays a value field too, as a ticked field does.
+  expect(saved()?.values).toEqual([{ field: 1, aggregation: "SUM" }]);
+  // Unticking takes the levels out of every area, as unticking a field does.
+  box().checked = false;
+  box().dispatchEvent(new Event("change", { bubbles: true }));
+  expect(saved()?.rows).toEqual([]);
+  expect(saved()?.values).toEqual([]);
+
+  await open_panel("Measures", "Hierarchies");
+  press(input("remove-hierarchy-1"));
+  expect(hierarchies()).toEqual([]);
+  grid.undo();
+  expect(hierarchies().length).toBe(1);
+});
+
 it("lists the base table's calculated columns in PivotTable Fields and adds one to Rows", async () => {
   const { grid, host, addTable: add_table } = await setup();
   const cells: DocumentOp[] = [

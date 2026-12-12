@@ -8,7 +8,7 @@ import { existsSync, mkdirSync, readdirSync, rmSync, statSync, writeFileSync } f
 import { join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { CHECKOUT, ENGINES, OUT, SITE, SWEEP_PORT, WIDTHS } from "./common.mjs";
+import { CAPTURE_WIDTHS, CHECKOUT, ENGINES, OUT, SITE, SWEEP_PORT } from "./common.mjs";
 
 const HERE = fileURLToPath(new URL(".", import.meta.url));
 const SITE_DIR = join(CHECKOUT, "docs/dist/client");
@@ -97,7 +97,7 @@ try {
           );
     } else if (phase === "states") {
       for (const engine of engines)
-        for (const width of Object.keys(WIDTHS)) jobs.push(run_node("states.mjs", [engine, width]));
+        for (const width of CAPTURE_WIDTHS) jobs.push(run_node("states.mjs", [engine, width]));
     } else throw new Error(`unknown phase ${phase}: pages, states or checks`);
     await Promise.all(jobs);
     process.stdout.write(`${phase}: ${join(OUT, `${phase}.jsonl`)}\n`);

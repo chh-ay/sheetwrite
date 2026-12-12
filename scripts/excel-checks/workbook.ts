@@ -980,19 +980,22 @@ interface ModelComparison {
   readonly pivotRows: number;
   /** The row field as Excel's cube names it, such as `[Customers1446].[Region]`. */
   readonly field: string;
+  /** For a hierarchy `field`, the level its compared items are members of, such as `Year`. */
+  readonly level?: string;
   /** Each compared item: its key in Excel's member name (`null` for the grand total) and Sheetwrite's label. */
   readonly items: readonly (readonly [string | null, string | number])[];
 }
 
 /** One result row per measure and item of a {@link ModelComparison}. */
 function model_result_rows(comparison: ModelComparison): ResultRow[] {
-  const { pivotRow: top, pivotRows: count, field } = comparison;
+  const { pivotRow: top, pivotRows: count, field, level } = comparison;
+  const members = level === undefined ? field : `${field}.[${level}]`;
   const labels = `${a1(top, 0)}:${a1(top + count, 0)}`;
   const rows: ResultRow[] = [];
   comparison.measures.forEach((measure, index) => {
     const column = `${a1(top, index + 1)}:${a1(top + count, index + 1)}`;
     for (const [key, label] of comparison.items) {
-      const member = key === null ? "" : `,"${field}","${field}.&[${key}]"`;
+      const member = key === null ? "" : `,"${field}","${members}.&[${key}]"`;
       const excel = `GETPIVOTDATA("[Measures].[${measure.name}]",${DAX_EXCEL_PIVOT}${member})`;
       const wanted = typeof label === "number" ? String(label) : `"${label}"`;
       const sheetwrite = `INDEX(${column},MATCH(${wanted},${labels},0))`;
@@ -1445,6 +1448,113 @@ const CALC_MEASURES = [
 ].map((measure) => ({ ...measure, table: "orders1446c" }));
 /** The pivot's label rows: its header, the two sizes and the grand total. */
 const CALC_PIVOT_ROWS = 3;
+
+/** Sales for the hierarchy check: year, quarter, month and amount. */
+const HIERARCHY_SALES: Input[][] = [
+  [2023, "Q1", "Jan", 10],
+  [2023, "Q1", "Feb", 20],
+  [2023, "Q2", "Apr", 5],
+  [2024, "Q1", "Jan", 7],
+  [2024, "Q3", "Jul", 3],
+  [2024, "Q3", "Aug", 4],
+];
+/** The hierarchy check's measure; Excel's values are in its steps file. */
+const HIERARCHY_MEASURES = [
+  {
+    id: "hier-total",
+    name: "Hier Total",
+    formula: "=SUM(Sales1446h[Amount])",
+    table: "sales1446h",
+  },
+];
+/** `Sales1446h[Period]`: Year, Quarter, Month. */
+const HIERARCHIES = [
+  { id: "period", name: "Period", table: "sales1446h", levels: ["year", "quarter", "month"] },
+];
+/** The pivot's label rows: its header, every member of the three levels and the grand total. */
+const HIERARCHY_PIVOT_ROWS = 13;
+
+/**
+ * Check dax-hierarchies: a model pivot over the levels of a hierarchy, with
+ * a measure, against Excel's PivotTable over the same hierarchy of its data
+ * model.
+ */
+function dax_hierarchies_check(): BuiltCheck {
+  const sheet = new CheckSheet("c1446h", "dax-hierarchies");
+  sheet.grid(INPUT_ROW, 0, [["Year", "Quarter", "Month", "Amount"], ...HIERARCHY_SALES]);
+  sheet.grid(INPUT_ROW, 5, [
+    ["Hierarchy", "Levels"],
+    ["Period", "Year, Quarter, Month"],
+  ]);
+  sheet.grid(INPUT_ROW, DAX_MEASURES_COL, [
+    ["Measure", "Formula"],
+    ...HIERARCHY_MEASURES.map((measure) => [measure.name, measure.formula.slice(1)]),
+  ]);
+  sheet.tables = [
+    {
+      id: "sales1446h",
+      name: "Sales1446h",
+      range: range(sheet.id, INPUT_ROW, 0, INPUT_ROW + HIERARCHY_SALES.length, 3),
+      columns: ["Year", "Quarter", "Month", "Amount"].map((name) => ({
+        id: name.toLowerCase(),
+        name,
+      })),
+      headerRow: true,
+      totalsRow: false,
+    },
+  ];
+  sheet.pivots = [
+    {
+      id: "hier-by-period",
+      name: "Sales by period",
+      source: {
+        model: {
+          table: "sales1446h",
+          fields: ["year", "quarter", "month"].map((column) => ({ table: "sales1446h", column })),
+        },
+      },
+      anchor: { row: DAX_PIVOT_ROW, col: 0 },
+      rows: [0, 1, 2],
+      columns: [],
+      values: HIERARCHY_MEASURES.map((measure) => ({ measure: measure.id })),
+    },
+  ];
+  sheet.results(
+    INPUT_ROW,
+    DAX_RESULTS_COL,
+    model_result_rows({
+      measures: HIERARCHY_MEASURES,
+      pivotRow: DAX_PIVOT_ROW,
+      pivotRows: HIERARCHY_PIVOT_ROWS,
+      field: "[Sales1446h].[Period]",
+      level: "Year",
+      items: [
+        ["2023", 2023],
+        ["2024", 2024],
+        [null, "Grand Total"],
+      ],
+    }),
+  );
+  sheet.intro(
+    "dax-hierarchies (#1446): a hierarchy against Excel's data model",
+    `Excel for Windows only; on a Mac, skip it. Sheetwrite's pivot at A${DAX_PIVOT_ROW + 1} is written as plain values; the steps build the same hierarchy in Excel, so the Excel column shows Excel's own values.`,
+    [
+      "Select Sales1446h, then Power Pivot › Add to Data Model. In the Power Pivot window, select Home › Diagram View. In the Sales1446h table, select Year, Quarter and Month with Ctrl, right-click › Create Hierarchy, and name it Period.",
+      "Close the Power Pivot window. Select Insert › PivotTable › From Data Model. Choose Existing Worksheet, location dax-hierarchies!$Q$9, then OK.",
+      "In PivotTable Fields, right-click Sales1446h › Add Measure: name Hier Total, formula SUM(Sales1446h[Amount]).",
+      "Tick Sales1446h › Period, which goes to Rows, and Hier Total, which goes to Values. Every Same cell should be TRUE.",
+    ],
+  );
+  return {
+    info: {
+      sheet: sheet.name,
+      check: "Hierarchies against Excel's data model",
+      issues: "#1446",
+      seconds: 240,
+    },
+    sheet,
+  };
+}
 
 /**
  * Check dax-calculated-columns: a model pivot grouped by a calculated column,
@@ -2567,6 +2677,7 @@ async function layout(sheetwrite: Sheetwrite, after_steps: boolean): Promise<Lay
     dax_time_intelligence_check(),
     dax_model_axis_check(),
     dax_calculated_columns_check(),
+    dax_hierarchies_check(),
     dashboard_check(),
     chart_levels_check(after_steps),
     chart_split_check(after_steps),
@@ -2732,8 +2843,10 @@ function workbook_snapshot(built: Layout, start: CheckSheet): WorkbookSnapshot {
           ...TIME_MEASURES,
           ...AXIS_MEASURES,
           ...CALC_MEASURES,
+          ...HIERARCHY_MEASURES,
         ],
         calculatedColumns: CALC_COLUMNS,
+        hierarchies: HIERARCHIES,
       },
       queries: [built.query],
       namedRanges: [LAMBDA_SUBTOTAL_NAME],

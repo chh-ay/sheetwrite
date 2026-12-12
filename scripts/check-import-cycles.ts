@@ -147,6 +147,7 @@ export const PUBLIC_TYPE_DOMAINS: Readonly<Record<string, PublicTypeDomain>> = {
       "DataModel",
       "Measure",
       "MeasureStatus",
+      "ModelHierarchy",
       "RelationshipStatus",
       "TableColumnRef",
       "TableRelationship",

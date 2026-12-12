@@ -291,11 +291,13 @@ export const MOVED_PAGES: Readonly<Record<string, MovedPage>> = {
 
 /**
  * Showcases that were merged into another showcase. The server answers each
- * old URL with a permanent redirect to the showcase that holds its story now;
- * `docs:check` proves each target is a registered showcase.
+ * old URL with a permanent redirect to the showcase that holds its story now,
+ * with the fragment of its tab when it became one; `docs:check` proves each
+ * target is a registered showcase and each fragment one of its tabs.
  */
 export const MOVED_SHOWCASES: Readonly<Record<string, string>> = {
   "/showcases/engine/": "/showcases/recalculation/",
+  "/showcases/sort/": "/showcases/data-tools/#sort",
 };
 
 /**

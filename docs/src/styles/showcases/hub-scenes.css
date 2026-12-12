@@ -105,20 +105,6 @@
   }
 }
 
-/* A sort indicator: a small accent triangle after the heading. */
-.sw-hub-scene [data-tone^="sort-"]::after {
-  width: 0.6em;
-  height: 0.45em;
-  margin-left: 0.35em;
-  background: var(--sw-hub-accent);
-  content: "";
-  clip-path: polygon(50% 0, 100% 100%, 0 100%);
-}
-
-.sw-hub-scene [data-tone="sort-down"]::after {
-  clip-path: polygon(0 0, 100% 0, 50% 100%);
-}
-
 /* A formula bar: name box, fx, formula. */
 .sw-hub-fx {
   display: flex;
@@ -787,67 +773,6 @@
   .sw-hub-queries__status {
     display: none;
   }
-}
-
-/* ── Sort: sorted columns and the header's menu ────────────────────────── */
-
-.sw-hub-sort {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
-  gap: 0.6em;
-  align-items: start;
-}
-
-.sw-hub-scene [data-tone="sorted"] {
-  background: color-mix(in srgb, var(--sw-hub-accent) 8%, transparent);
-  color: var(--sw-fg-strong);
-}
-
-.sw-hub-sort__menu {
-  display: grid;
-  margin-top: 1.95em;
-  padding: 0.3em;
-  border: 1px solid var(--sw-border-strong);
-  border-radius: 0.375em;
-  background: var(--sw-hub-panel);
-  box-shadow: var(--sw-shadow-md);
-}
-
-.sw-hub-sort__menu i {
-  display: flex;
-  align-items: center;
-  gap: 0.45em;
-  padding: 0.28em 0.6em 0.28em 0.4em;
-  border-radius: 0.25em;
-  font-style: normal;
-  white-space: nowrap;
-}
-
-.sw-hub-sort__menu i::before {
-  width: 0.7em;
-  height: 0.4em;
-  content: "";
-}
-
-.sw-hub-sort__menu i[data-on] {
-  background: var(--sw-hub-tint);
-  color: var(--sw-fg-strong);
-  font-weight: var(--sw-weight-semibold);
-}
-
-/* A check mark: two sides of a box, turned. */
-.sw-hub-sort__menu i[data-on]::before {
-  border-bottom: 2px solid var(--sw-hub-accent);
-  border-left: 2px solid var(--sw-hub-accent);
-  transform: translateY(-0.12em) rotate(-45deg);
-}
-
-.sw-hub-sort__menu i:last-child {
-  margin-top: 0.15em;
-  padding-top: 0.4em;
-  border-top: 1px solid var(--sw-hub-line);
-  border-radius: 0;
-  color: var(--sw-fg-muted);
 }
 
 /* ── Functions: categories, a formula, its spill and the signature ────── */

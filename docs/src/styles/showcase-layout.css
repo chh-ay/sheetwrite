@@ -27,6 +27,37 @@
   padding: var(--sw-space-10) var(--sw-page-inset) var(--sw-space-section);
 }
 
+/* A page of several showcases: its name, then one tab per showcase. The tabs
+   are the product's dialog tab strip, which takes the site's palette through
+   the product's inputs. A tab is a link to its own fragment. */
+.sw-showcase__tabs {
+  display: grid;
+  gap: var(--sw-space-3);
+}
+
+.sw-showcase__tabs .sheetwrite-scope {
+  font-size: var(--sw-text-body);
+  --sheetwrite-surface: var(--sw-surface-0);
+  --sheetwrite-ink: var(--sw-fg);
+  --sheetwrite-line: var(--sw-border);
+  --sheetwrite-accent: var(--sw-accent);
+}
+
+.sw-showcase__tabs .sheetwrite-dialog-tab {
+  text-decoration: none;
+}
+
+/* A tab's showcase lays out as a page of its own does. */
+.sw-showcase__panel {
+  display: grid;
+  gap: var(--sw-space-10);
+  min-width: 0;
+}
+
+.sw-showcase__panel[hidden] {
+  display: none;
+}
+
 .sw-showcase__header {
   display: grid;
   gap: var(--sw-space-8);

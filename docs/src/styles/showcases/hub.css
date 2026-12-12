@@ -261,9 +261,15 @@
   font: var(--sw-weight-semibold) var(--sw-text-h3) / 1.25 var(--sw-font-display);
 }
 
-.sw-hub-launch__summary {
+.sw-hub-launch__summary,
+.sw-hub-launch__tabs {
   color: var(--sw-fg-muted);
   font: var(--sw-weight-regular) var(--sw-text-small) / 1.6 var(--sw-font-body);
+}
+
+/* The tabs of a page that holds several showcases. */
+.sw-hub-launch__tabs {
+  color: var(--sw-fg);
 }
 
 .sw-hub__owner-count {

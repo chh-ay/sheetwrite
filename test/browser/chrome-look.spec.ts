@@ -136,6 +136,9 @@ async function shoot(page: Page, dialog: Locator, name: string): Promise<void> {
   });
 }
 
+/** More rules than the Rules Manager's list shows without scrolling. */
+const MANY_RULES = 12;
+
 // The baselines are rendered on Linux, as CI renders them. Each dialog is
 // shot at 1440 in both themes and as the phone sheet at 390.
 test.describe("dialogs look", () => {
@@ -162,6 +165,36 @@ test.describe("dialogs look", () => {
       await shoot(page, manager, `rules-manager-selected-${tag}.png`);
       await manager.getByRole("button", { name: "New Rule…" }).click();
       await shoot(page, page.getByRole("dialog").nth(1), `new-rule-${tag}.png`);
+      await page.context().close();
+    });
+
+    // More rules than the list shows: it scrolls, and every rule keeps its
+    // row; on a phone the selected one still opens its Applies to field.
+    test(`Rules Manager with more rules than fit, ${tag}`, async ({ browser }) => {
+      const page = await open_showcase(browser, look);
+      await page.evaluate((count) => {
+        const grid = window.__sheetwriteSpreadsheetGrid;
+        if (!grid) throw new Error("the spreadsheet grid is unavailable");
+        const sheet = grid.getActiveSheet();
+        const range = { sheet, start: { row: 1, col: 4 }, end: { row: 39, col: 5 } };
+        grid.setConditionalFormats(
+          Array.from({ length: count }, (_rule, index) => ({
+            range,
+            when: { kind: "greaterThan" as const, value: index },
+            style: { bold: true },
+          })),
+        );
+        grid.setSelection({ kind: "range", range });
+      }, MANY_RULES);
+      await open_cf_menu(page);
+      await menu_item(page, "Manage Rules…");
+      const manager = page.getByRole("dialog", { name: "Conditional Formatting Rules Manager" });
+      await manager
+        .getByRole("row")
+        .nth(2)
+        .click({ position: { x: 4, y: 4 } });
+      await expect(manager.getByRole("row").nth(2)).toHaveAttribute("aria-selected", "true");
+      await shoot(page, manager, `rules-manager-many-${tag}.png`);
       await page.context().close();
     });
 
