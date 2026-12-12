@@ -41,6 +41,7 @@ mod preview_tests;
 mod random;
 mod range_criteria;
 mod range_fold;
+mod range_operator;
 mod range_products;
 mod range_reader;
 mod range_view;
@@ -106,6 +107,7 @@ pub(crate) use matrix::range_from_ast as static_range;
 use matrix::{argument_range, range_from_ast, EvalMatrix};
 pub(crate) use matrix::{intersection_range, matrix_resource_stats, reset_matrix_resource_stats};
 pub(crate) use random::RandomSource;
+pub(crate) use range_operator::read_envelopes;
 use reference::{finish_runtime_reads, start_runtime_reads, RewriteAt, RewriteScope, RuntimeReads};
 use shape::Extent;
 use statistic_args::StatisticCall;
@@ -1248,6 +1250,8 @@ impl CellStore {
         match func {
             Func::Offset
             | Func::Indirect
+            | Func::RangeOp
+            | Func::TrimRef(_)
             | Func::Intersect
             | Func::Single
             | Func::Union
