@@ -80,12 +80,6 @@
   {
     "where": "*",
     "check": "control-covered",
-    "element": "button.sheetwrite-button.sheetwrite-tab[role=tab] \"Sales sheet\"",
-    "why": "The sheet tab strip lays its add, scroll and options buttons over the ends of the tabs."
-  },
-  {
-    "where": "*",
-    "check": "control-covered",
     "element": "button.sheetwrite-button.sheetwrite-tab[role=tab] \"Summary sheet\"",
     "why": "The sheet tab strip lays its add, scroll and options buttons over the ends of the tabs."
   },
@@ -100,12 +94,6 @@
     "check": "control-covered",
     "element": "button.sheetwrite-icon-button \"Delete Name_6 (Workbook)\"",
     "why": "Found on develop when the gate began; not triaged yet."
-  },
-  {
-    "where": "*",
-    "check": "control-covered",
-    "element": "button.sheetwrite-icon-button.sheetwrite-tab-options-button \"Options for Sales sheet\"",
-    "why": "The sheet tab strip lays its add, scroll and options buttons over the ends of the tabs."
   },
   {
     "where": "lists/name-manager-selected",
@@ -224,19 +212,7 @@
   {
     "where": "*",
     "check": "controls-overlap",
-    "element": "button.sheetwrite-button.sheetwrite-tab[role=tab] \"Sales sheet\" / button.sheetwrite-icon-button.sheetwrite-tab-add \"Add sheet\"",
-    "why": "The sheet tab strip lays its add, scroll and options buttons over the ends of the tabs."
-  },
-  {
-    "where": "*",
-    "check": "controls-overlap",
     "element": "button.sheetwrite-button.sheetwrite-tab[role=tab] \"Sales sheet\" / button.sheetwrite-icon-button.sheetwrite-tab-options-button \"Options for Sales sheet\"",
-    "why": "The sheet tab strip lays its add, scroll and options buttons over the ends of the tabs."
-  },
-  {
-    "where": "*",
-    "check": "controls-overlap",
-    "element": "button.sheetwrite-button.sheetwrite-tab[role=tab] \"Sales sheet\" / button.sheetwrite-icon-button.sheetwrite-tab-scroll \"Show later sheets\"",
     "why": "The sheet tab strip lays its add, scroll and options buttons over the ends of the tabs."
   },
   {
@@ -261,18 +237,6 @@
     "where": "*",
     "check": "controls-overlap",
     "element": "button.sheetwrite-button.sheetwrite-tab[role=tab] \"Targets sheet\" / button.sheetwrite-icon-button.sheetwrite-tab-add \"Add sheet\"",
-    "why": "The sheet tab strip lays its add, scroll and options buttons over the ends of the tabs."
-  },
-  {
-    "where": "*",
-    "check": "controls-overlap",
-    "element": "button.sheetwrite-icon-button.sheetwrite-tab-options-button \"Options for Sales sheet\" / button.sheetwrite-icon-button.sheetwrite-tab-add \"Add sheet\"",
-    "why": "The sheet tab strip lays its add, scroll and options buttons over the ends of the tabs."
-  },
-  {
-    "where": "*",
-    "check": "controls-overlap",
-    "element": "button.sheetwrite-icon-button.sheetwrite-tab-options-button \"Options for Sales sheet\" / button.sheetwrite-icon-button.sheetwrite-tab-scroll \"Show later sheets\"",
     "why": "The sheet tab strip lays its add, scroll and options buttons over the ends of the tabs."
   },
   {
