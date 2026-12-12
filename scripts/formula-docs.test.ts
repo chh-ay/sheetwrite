@@ -45,7 +45,7 @@ describe("Excel function coverage", () => {
     expect(cell).toContain("Other info types return #VALUE!");
     const ets = rows.find((row) => row.startsWith("| [`FORECAST.ETS`]"));
     expect(ets).toContain("| Partly supported |");
-    expect(ets).toContain("inferred from Excel's results");
+    expect(ets).toContain("found by testing Excel and verified bit for bit");
     expect(rows.find((row) => row.startsWith("| [`EUROCONVERT`]"))).toContain(
       "| Not supported | Not registered.",
     );
