@@ -366,18 +366,6 @@
     "why": "Found on develop when the gate began; not triaged yet."
   },
   {
-    "where": "context-menu/cell",
-    "check": "misaligned-in-column",
-    "element": "div \"\" / div.sheetwrite-heading \"Paste Options:\"",
-    "why": "The cell context menu's Paste Options heading and its buttons start 2 to 6 px apart."
-  },
-  {
-    "where": "context-menu/cell",
-    "check": "misaligned-in-column",
-    "element": "div.sheetwrite-heading \"Paste Options:\" / div \"\"",
-    "why": "The cell context menu's Paste Options heading and its buttons start 2 to 6 px apart."
-  },
-  {
     "where": "*",
     "check": "misaligned-in-column",
     "element": "div.sheetwrite-shell-row.sheetwrite-shell-toolbar-row \"FileHomeInsertPage LayoutFormulasDataRev\" / div*",
@@ -411,7 +399,7 @@
     "where": "pivots/row-label-filter",
     "check": "misaligned-in-column",
     "element": "input.sheetwrite-input.sheetwrite-autofilter-search \"Search values of Region\" / label.sheetwrite-autofilter-field \"Select field:Region\"",
-    "why": "The filter menu's Select field label starts 4 px right of the search field."
+    "why": "The Select field caption starts at the rows' icon column, as the rows do, not at the search field's frame."
   },
   {
     "where": "/showcases/interoperability/",
