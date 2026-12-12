@@ -81,6 +81,10 @@ small text, a large light surface in the dark theme, touch targets under
 links and code are exempt), controls off the screen, covered by another
 element or overlapping one. A control under an open popup, menu or dialog (a
 collapsed ribbon group's popup included) is covered by design and not reported.
+The site's own sticky bars (its header, a sidebar's brand) cover what
+scrolls under them by design. A control's position on screen and text at the
+window's edge count only the part its clipping ancestors leave: a chart's
+control half out of the grid is cut by the grid, not by the window.
 It also reports what a list or a control does when it runs out of room:
 
 - `shorter-than-content`: a row or control shorter than the text and
