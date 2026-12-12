@@ -825,6 +825,30 @@
   outline-offset: -4px;
 }
 
+/* Phones: three columns leave a step three words wide, so the steps are rows
+   with the number beside the text. */
+@media (max-width: 40rem) {
+  .ha-acts {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .ha-acts li + li {
+    border-top: 1px solid var(--sw-border);
+    border-left: 0;
+  }
+
+  .ha-acts button {
+    display: flex;
+    gap: var(--sw-space-3);
+    align-items: center;
+    min-height: var(--sw-target-coarse);
+  }
+
+  .ha-acts button::before {
+    margin-bottom: 0;
+  }
+}
+
 .sw-hero-app figcaption {
   display: flex;
   flex-wrap: wrap;

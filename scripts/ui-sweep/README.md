@@ -62,8 +62,8 @@ when it runs out of room:
   breaks over two lines (a large ribbon button does by design).
 - `control-taller-than-label`: a one-line control over 72 px tall.
 - `scroller-cuts-control`: a sideways scroller whose first screen ends
-  inside a control, with no scroll button beside it (code blocks and tables
-  are exempt).
+  inside a control, with no scroll button beside it and no faded edge (a
+  `data-more` mark that names the end; code blocks and tables are exempt).
 - `text-at-edge`: text flush against the window's edge.
 
 Elements hidden by `[hidden]`, `inert`, a closed
