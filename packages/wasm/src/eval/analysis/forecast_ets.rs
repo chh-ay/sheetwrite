@@ -6,18 +6,19 @@
 //! 16.0.20625; the experiment log, each rule with the inputs and Excel's
 //! outputs behind it, is on issue #384.
 //!
-//! With an explicit seasonality, FORECAST.ETS and FORECAST.ETS.STAT match
-//! Excel bit for bit on all 174 recorded values and on random suites of
-//! 6,000 series (random walks, trends, seasons of 2 to 24, gaps, duplicate
-//! dates, monthly dates). Known gaps:
+//! FORECAST.ETS, FORECAST.ETS.STAT and FORECAST.ETS.SEASONALITY match Excel
+//! bit for bit on all 174 recorded values and on 99.9% of 6,250 random
+//! series (random walks, trends, seasons of 2 to 24, gaps, duplicate dates,
+//! monthly dates); seasonality detection agrees on 11,097 of 11,110 random
+//! and designed series. Known gaps:
 //! - FORECAST.ETS.CONFINT can differ from Excel in the last one to three
 //!   digits, because Excel's normal quantile uses its own algorithm;
-//! - seasonality detection (FORECAST.ETS.SEASONALITY, and the default
-//!   seasonality of the other three) agrees on every recorded case and
-//!   about 69% of random series, so a forecast with the seasonality omitted
-//!   can use a different season length than Excel;
+//! - with three or more values on one date, AVERAGE and SUM aggregation can
+//!   add them in another order than Excel and differ in the last digit;
+//! - a few in ten thousand results differ in the last digit for reasons not
+//!   found, and a few series of pure sinusoids get a neighbouring period;
 //! - a timeline with points off the step grid, and the step FORECAST.ETS.STAT
-//!   shows for monthly dates (Excel shows 31, 90 or 365).
+//!   shows for quarterly and yearly dates.
 
 mod detection;
 mod model;
@@ -27,6 +28,8 @@ mod series;
 mod recorded_tests;
 #[cfg(test)]
 mod rules_tests;
+#[cfg(test)]
+mod verified_tests;
 
 use self::model::Fit;
 use self::series::{Aggregation, Completion, Series};

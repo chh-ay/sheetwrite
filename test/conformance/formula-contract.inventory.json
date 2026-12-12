@@ -7069,10 +7069,10 @@
       "googleSheets": "unverified",
       "openFormula": "unverified",
       "divergences": [
-        "Excel does not publish its exponential-smoothing method; the rules were found by testing Excel and verified bit for bit. With an explicit seasonality, FORECAST.ETS and FORECAST.ETS.STAT match Excel on all 174 recorded values and on 6,000 random series.",
+        "Excel does not publish its exponential-smoothing method; the rules were found by testing Excel and verified bit for bit. FORECAST.ETS, FORECAST.ETS.STAT and FORECAST.ETS.SEASONALITY match Excel on all 174 recorded values and on 99.9% of 6,250 random series; seasonality detection agrees on 11,097 of 11,110 random and designed series.",
         "FORECAST.ETS.CONFINT results can differ from Excel in the last one to three digits, because Excel's normal quantile uses its own algorithm.",
-        "FORECAST.ETS.SEASONALITY, and the seasonality the other three use when it is omitted, agree with Excel on every recorded case and about 69% of random series; where they differ, a forecast without an explicit seasonality uses a different season length.",
-        "A timeline with points off its step grid, and the step FORECAST.ETS.STAT shows for monthly and quarterly dates (Excel shows 31, 90 or 365), can differ."
+        "With three or more values on one date, AVERAGE and SUM aggregation can add them in another order than Excel and differ in the last digit. A few in ten thousand other results differ in the last digit, and a few pure sinusoids get a neighbouring season length.",
+        "A timeline with points off its step grid, and the step FORECAST.ETS.STAT shows for quarterly and yearly dates, can differ."
       ]
     },
     "analysis-regression": {
