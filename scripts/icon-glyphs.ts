@@ -1078,7 +1078,7 @@ export const ICON_ROWS: readonly (readonly Glyph[])[] = [
       ],
     ],
   ],
-  // The File tab: import and options.
+  // The File tab: import and options; then chart types, as the chart row is full.
   [
     ["importXlsx", [DOCUMENT, DOCUMENT_FOLD, "M2 12h10m-3-3 3 3-3 3", "M9 18h6"]],
     ["settings", [gear(8, 9, 6.6), "M14.8 12a2.8 2.8 0 1 1-5.6 0 2.8 2.8 0 0 1 5.6 0Z"]],
@@ -1086,6 +1086,55 @@ export const ICON_ROWS: readonly (readonly Glyph[])[] = [
     [
       "keyboardShortcuts",
       [frame(2.5, 6, 19, 12), bold("M6.5 10h.01M10 10h.01M14 10h.01M17.5 10h.01"), "M7.5 14h9"],
+    ],
+    // Chart types, continued here as the chart row is full: the Stacked and
+    // 100% Stacked types of each cartesian kind. Each stacks a tinted first
+    // series under an outlined second; 100% runs every stack to one height.
+    [
+      "chartColumnStacked",
+      [
+        AXES,
+        tint("M7 16h2.5v4H7ZM11.5 13H14v7h-2.5ZM16 15h2.5v5H16Z"),
+        COLUMNS,
+        "M7 16h2.5M11.5 13H14M16 15h2.5",
+      ],
+    ],
+    [
+      "chartColumnPercent",
+      [
+        AXES,
+        tint("M7 13h2.5v7H7ZM11.5 10H14v10h-2.5ZM16 15h2.5v5H16Z"),
+        "M7 20V6h2.5v14M11.5 20V6H14v14M16 20V6h2.5v14",
+        "M7 13h2.5M11.5 10H14M16 15h2.5",
+      ],
+    ],
+    [
+      "chartBarStacked",
+      [
+        AXES,
+        tint("M4 6h4v2.5H4ZM4 10.75h7v2.5H4ZM4 15.5h3V18H4Z"),
+        "M4 6h9v2.5H4M4 10.75h14v2.5H4M4 15.5h6V18H4",
+        "M8 6v2.5M11 10.75v2.5M7 15.5V18",
+      ],
+    ],
+    [
+      "chartBarPercent",
+      [
+        AXES,
+        tint("M4 6h7v2.5H4ZM4 10.75h10v2.5H4ZM4 15.5h5V18H4Z"),
+        "M4 6h15v2.5H4M4 10.75h15v2.5H4M4 15.5h15V18H4",
+        "M11 6v2.5M14 10.75v2.5M9 15.5V18",
+      ],
+    ],
+    ["chartLineStacked", [AXES, "m7 17 4-3 3.5 1.5L19 12", "m7 12 4-4.5 3.5 2L19 6"]],
+    ["chartLinePercent", [AXES, "m7 15 4-3 3.5 2L19 10", "M7 6h12"]],
+    [
+      "chartAreaStacked",
+      [AXES, tint("M4 20v-4l5-3 4 2 7-4v9Z"), "m4 16 5-3 4 2 7-4", "M4 16v-5l5-4 4 2 7-3v5"],
+    ],
+    [
+      "chartAreaPercent",
+      [AXES, tint("M4 20v-7l5-3 4 3 7-4v11Z"), "m4 13 5-3 4 3 7-4", "M4 13V5h16v4"],
     ],
   ],
   // Sheets: the tab menu. Tabs hang from the sheet's edge, as in the tab bar.

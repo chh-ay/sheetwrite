@@ -240,6 +240,7 @@ const CHART_FORMAT_CHECKS: FieldChecks = {
       : null,
   overlap: (value) =>
     Number.isInteger(value) && Math.abs(value as number) <= MAX_OVERLAP ? value : null,
+  grouping: one_of(["stacked", "percentStacked"]),
   holeSize: (value) =>
     Number.isInteger(value) && (value as number) >= 1 && (value as number) <= MAX_HOLE_SIZE
       ? value

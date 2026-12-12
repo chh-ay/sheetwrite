@@ -327,14 +327,22 @@ export interface ChartDefinition {
   /**
    * Format Data Series › Series Options › Gap Width of a column or bar chart:
    * the gap between category groups, 0 to 500% of a bar's width. Absent is
-   * Excel's 219%.
+   * Excel's 219%, or 150% on a stacked chart.
    */
   gapWidth?: number;
   /**
    * Format Data Series › Series Options › Series Overlap of a column or bar
-   * chart, -100 to 100% of a bar's width. Absent is Excel's -27%.
+   * chart, -100 to 100% of a bar's width. Absent is Excel's -27%, or 100% on
+   * a stacked chart, whose bars sit on each other.
    */
   overlap?: number;
+  /**
+   * The Stacked and 100% Stacked types of a column, bar, line or area chart
+   * (XLSX `c:grouping`): each series stacks on the ones before it, and
+   * `percentStacked` scales each category to 100%. Absent is Clustered, or
+   * a plain line or area. Other kinds ignore it.
+   */
+  grouping?: "stacked" | "percentStacked";
   /**
    * Format Data Series › Series Options › Doughnut Hole Size of a doughnut
    * chart, 1 to 90% of its radius. Absent is Excel's 75%.

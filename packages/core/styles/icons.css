@@ -713,6 +713,38 @@
   --sheetwrite-icon-x: -3;
   --sheetwrite-icon-y: -16.5;
 }
+.sheetwrite-icon[data-icon="chartColumnStacked"] {
+  --sheetwrite-icon-x: -4.5;
+  --sheetwrite-icon-y: -16.5;
+}
+.sheetwrite-icon[data-icon="chartColumnPercent"] {
+  --sheetwrite-icon-x: -6;
+  --sheetwrite-icon-y: -16.5;
+}
+.sheetwrite-icon[data-icon="chartBarStacked"] {
+  --sheetwrite-icon-x: -7.5;
+  --sheetwrite-icon-y: -16.5;
+}
+.sheetwrite-icon[data-icon="chartBarPercent"] {
+  --sheetwrite-icon-x: -9;
+  --sheetwrite-icon-y: -16.5;
+}
+.sheetwrite-icon[data-icon="chartLineStacked"] {
+  --sheetwrite-icon-x: -10.5;
+  --sheetwrite-icon-y: -16.5;
+}
+.sheetwrite-icon[data-icon="chartLinePercent"] {
+  --sheetwrite-icon-x: -12;
+  --sheetwrite-icon-y: -16.5;
+}
+.sheetwrite-icon[data-icon="chartAreaStacked"] {
+  --sheetwrite-icon-x: -13.5;
+  --sheetwrite-icon-y: -16.5;
+}
+.sheetwrite-icon[data-icon="chartAreaPercent"] {
+  --sheetwrite-icon-x: -15;
+  --sheetwrite-icon-y: -16.5;
+}
 .sheetwrite-icon[data-icon="insertSheet"] {
   --sheetwrite-icon-x: 0;
   --sheetwrite-icon-y: -18;

@@ -181,7 +181,7 @@ it("manages formula names through undo and remote changes", async () => {
   expect(grid.store.getWorkbook().namedRanges?.map((name) => name.name)).toEqual(["Rate", "Other"]);
 });
 
-it("lists the seven chart kinds under Insert › Chart and inserts the picked kind in one step", async () => {
+it("lists the chart types under Insert › Chart and inserts the picked type in one step", async () => {
   const {
     grid,
     host,
@@ -198,11 +198,20 @@ it("lists the seven chart kinds under Insert › Chart and inserts the picked ki
   const items = [
     ...host.querySelectorAll<HTMLElement>('.sheetwrite-ribbon-popup [role="menuitem"]'),
   ];
+  // Excel's Insert menus list each cartesian kind's Clustered, Stacked and 100% Stacked types.
   expect(items.map((item) => item.textContent)).toEqual([
     "Column",
+    "Stacked Column",
+    "100% Stacked Column",
     "Bar",
+    "Stacked Bar",
+    "100% Stacked Bar",
     "Line",
+    "Stacked Line",
+    "100% Stacked Line",
     "Area",
+    "Stacked Area",
+    "100% Stacked Area",
     "Pie",
     "Doughnut",
     "Scatter",
@@ -210,9 +219,17 @@ it("lists the seven chart kinds under Insert › Chart and inserts the picked ki
   expect(items.map((item) => item.querySelector<HTMLElement>("[data-icon]")?.dataset.icon)).toEqual(
     [
       "chartColumn",
+      "chartColumnStacked",
+      "chartColumnPercent",
       "chartBar",
+      "chartBarStacked",
+      "chartBarPercent",
       "chartLine",
+      "chartLineStacked",
+      "chartLinePercent",
       "chartArea",
+      "chartAreaStacked",
+      "chartAreaPercent",
       "chartPie",
       "chartDoughnut",
       "chartScatter",
@@ -373,10 +390,13 @@ it("commits each chart kind, title and legend change as one setChart", async () 
   expect(chart_ops.map((chart) => chart.kind)).toEqual(["bar"]);
   expect(bar.getAttribute("aria-checked")).toBe("true");
 
-  // Arrow keys move through the radio group and select as they go.
+  // Arrow keys move through the radio group and select as they go: Bar, then Stacked Bar.
   key(bar, "ArrowRight");
-  expect(chart_ops.map((chart) => chart.kind)).toEqual(["bar", "line"]);
-  expect((document.activeElement as HTMLElement).dataset.kind).toBe("line");
+  expect(chart_ops.map((chart) => [chart.kind, chart.grouping])).toEqual([
+    ["bar", undefined],
+    ["bar", "stacked"],
+  ]);
+  expect((document.activeElement as HTMLElement).dataset.grouping).toBe("stacked");
 
   const title = field("Chart title");
   title.focus();
@@ -404,6 +424,27 @@ it("commits each chart kind, title and legend change as one setChart", async () 
   legend.value = "";
   legend.dispatchEvent(new Event("change", { bubbles: true }));
   expect(grid.getCharts("s1")[0]).not.toHaveProperty("legend");
+});
+
+// Excel's Change Chart Type lists each kind's Clustered, Stacked and 100% Stacked types.
+it("switches a chart to Stacked and 100% Stacked types and back", async () => {
+  const { grid, host, press } = await inserted_chart();
+  const radio = (selector: string): HTMLElement => {
+    const found = host.querySelector<HTMLElement>(`[role="radio"]${selector}`);
+    if (found === null) throw new Error(`no ${selector} type`);
+    return found;
+  };
+
+  press(radio('[data-kind="column"][data-grouping="percentStacked"]'));
+  expect(grid.getCharts("s1")[0]).toMatchObject({ kind: "column", grouping: "percentStacked" });
+  press(radio('[data-kind="area"][data-grouping="stacked"]'));
+  expect(grid.getCharts("s1")[0]).toMatchObject({ kind: "area", grouping: "stacked" });
+  expect(radio('[data-kind="area"][data-grouping="stacked"]').getAttribute("aria-checked")).toBe(
+    "true",
+  );
+  press(radio('[data-kind="area"]:not([data-grouping])'));
+  expect(grid.getCharts("s1")[0]?.kind).toBe("area");
+  expect(grid.getCharts("s1")[0]).not.toHaveProperty("grouping");
 });
 
 it("validates series ranges as A1 text and shows the error inline", async () => {
