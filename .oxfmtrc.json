@@ -20,6 +20,7 @@
     "bench/results",
     "packages/formula-assist/bench/enron/*.json",
     "docs/src/generated",
+    "scripts/conformance/captures",
     "packages/core/src/generated",
     "docs/src/routeTree.gen.ts",
     "**/*.md",

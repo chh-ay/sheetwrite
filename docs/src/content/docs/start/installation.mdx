@@ -175,6 +175,38 @@ In Node, this start takes as long as the default one: compiling all 16 modules t
 
 webpack and Next.js need no `IgnorePlugin`; package export conditions keep Node filesystem code out of browser graphs.
 
+### Package a Bun app as one executable
+
+`bun build --compile` writes one executable that runs where neither Bun nor your `node_modules` is installed. Under Bun, `@sheetwrite/wasm` imports each of its `.wasm` files with `with { type: "file" }`, so the build embeds the primary module, the 15 families and the version history's kernel. Both the default start and `engineModules` work in the executable.
+
+```ts compile title="report.ts"
+import { initSheetwrite, SheetwriteStore } from "@sheetwrite/core";
+
+await initSheetwrite();
+using store = new SheetwriteStore(
+  {
+    activeSheet: "s",
+    sheets: [{ id: "s", name: "Sheet1", rowCount: 4, columns: [
+      { key: "amount", header: "Amount", width: 100, type: "number" },
+      { key: "result", header: "Result", width: 100, type: "number" },
+    ] }],
+  },
+  { rowCount: 4, columns: { amount: [120, 4_800, 75, 9_100] } },
+);
+store.applyTransaction({
+  patches: [{ op: "set", addr: { sheet: "s", row: 0, col: 1 },
+    value: { kind: "formula", src: "=STDEV.S(A1:A4)" } }],
+});
+console.log(store.getCell({ sheet: "s", row: 0, col: 1 }).resolved);
+```
+
+```sh verify
+bun build --compile ./report.ts --outfile report
+./report
+```
+
+The executable holds the Bun runtime as well, about 90 MB on macOS, of which the engine's files take under 3 MB. As under `bun run`, every family loads with the engine.
+
 ## Engine families
 
 `@sheetwrite/core` installs the one formula engine, `@sheetwrite/wasm`. Every function, pivot table and data model computes with it. The first load holds the engine's primary module; statistics, finance, `LAMBDA`, `GROUPBY`, pivot tables and the other areas are families that load the first time a formula needs them, and the formula shows `#GETTING_DATA` until then. Node loads every family with the engine. The [analysis formulas guide](/docs/features/formulas/analysis-formulas/) shows each function family with examples.

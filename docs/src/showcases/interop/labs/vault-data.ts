@@ -15,6 +15,10 @@ export const RESULTS = resultsData as unknown as CompatibilityResults;
 export const TEST_SET = RESULTS.testSet;
 /** Checks that apply: the not-applicable ones are kept in the set but not counted. */
 export const APPLICABLE = TEST_SET.totalTests - TEST_SET.unsupported;
+/** Checks that apply with no Excel result to record, and why. */
+export const EXCEL_UNRECORDABLE = TEST_SET.excelUnrecordable;
+export const EXCEL_UNRECORDABLE_TOTAL =
+  EXCEL_UNRECORDABLE.sheetwriteFeatureChecks + EXCEL_UNRECORDABLE.refusedAtEntry;
 export const RECORDS = compatibilityData.records;
 export type CompatibilityRecord = (typeof RECORDS)[number];
 export type CaseKind = CompatibilityResultCase["kind"];
