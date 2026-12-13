@@ -16,4 +16,4 @@ The file holds the cases of the sort-order tests, one column each, on the sheets
 4. Do steps 1 to 3 on sheet `Descending` with **Z to A** (**Largest to Smallest**).
 5. Save as `excel-sort-order-result.xlsx`.
 
-Expected: each column is in the order that `packages/wasm/src/sort_order_tests.rs` expects. Text compares without case, apostrophes and hyphens are skipped, errors come after `FALSE` and `TRUE`, and blank cells are last in both directions.
+Expected: each column is in the order that `crates/engine/src/sort_order_tests.rs` expects. Text compares without case, apostrophes and hyphens are skipped, errors come after `FALSE` and `TRUE`, and blank cells are last in both directions.

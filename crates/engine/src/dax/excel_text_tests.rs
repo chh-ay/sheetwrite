@@ -8,7 +8,7 @@ use super::bind::function_names;
 use super::check_syntax;
 
 /// The list export and import check measure functions against.
-const XLSX_FUNCTIONS: &str = include_str!("../../../xlsx/src/model/dax-functions.ts");
+const XLSX_FUNCTIONS: &str = include_str!("../../../../packages/xlsx/src/model/dax-functions.ts");
 
 /// The names in the list, from its `"NAME",` lines.
 fn xlsx_function_names() -> std::collections::BTreeSet<&'static str> {

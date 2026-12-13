@@ -1,5 +1,5 @@
 // The result-preview types and the decoding of the engine's preview object
-// (`previewFormula` in packages/wasm/src/eval/preview.rs). Separate from the
+// (`previewFormula` in crates/engine/src/eval/preview.rs). Separate from the
 // public `previewFormula`, so the store can decode without importing the
 // engine registry.
 

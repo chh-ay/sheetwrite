@@ -22,6 +22,12 @@ const ALLOWED_PACKAGE_SIZE_HISTORY_FILES = new Set([
  */
 const UNPUBLISHED_PACKAGE_PATH =
   /(?:^|\/)(?:test|tests|bench|fixtures)\/|\.(?:test|spec)\.[^/]+$|(?:^|\/)(?:[^/]+_)?tests\.rs$|\.md$/;
+/** The published package each Rust crate is built into; its source ships inside that package. */
+const CRATE_PACKAGES: Readonly<Record<string, string>> = {
+  "crates/engine/": "@sheetwrite/wasm",
+  "crates/history/": "@sheetwrite/wasm",
+  "crates/queries/": "@sheetwrite/queries",
+};
 
 export interface ChangesetComparison {
   readonly baseRef: string;
@@ -73,7 +79,12 @@ export function changesetRequired(
   paths: readonly string[],
   publishable: readonly string[] = PUBLISHABLE_PACKAGE_ORDER,
 ): boolean {
-  const package_roots = publishable.map((name) => `packages/${name.slice("@sheetwrite/".length)}/`);
+  const package_roots = [
+    ...publishable.map((name) => `packages/${name.slice("@sheetwrite/".length)}/`),
+    ...Object.keys(CRATE_PACKAGES).filter((root) =>
+      publishable.includes(CRATE_PACKAGES[root] ?? ""),
+    ),
+  ];
   return paths.some((path) => {
     const root = package_roots.find((candidate) => path.startsWith(candidate));
     return root !== undefined && !UNPUBLISHED_PACKAGE_PATH.test(path.slice(root.length));

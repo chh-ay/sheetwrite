@@ -40,10 +40,10 @@ describe("changeset requirement", () => {
     "packages/core/src/testing.ts",
     "packages/core/styles/grid.css",
     "packages/core/package.json",
-    "packages/wasm/src/calc.rs",
-    "packages/wasm/Cargo.toml",
-    "packages/wasm/history/src/lib.rs",
-    "packages/queries/engine/src/csv.rs",
+    "crates/engine/src/calc.rs",
+    "crates/engine/Cargo.toml",
+    "crates/history/src/lib.rs",
+    "crates/queries/src/csv.rs",
   ])("requires a changeset for published package source %p", (path) => {
     expect(changesetRequired([path])).toBe(true);
     expect(changesetRequired(["packages/core/test/grid.test.ts", path])).toBe(true);
@@ -51,9 +51,9 @@ describe("changeset requirement", () => {
 
   it.each([
     "packages/core/test/grid.test.ts",
-    "packages/wasm/src/tests/functions.rs",
-    "packages/wasm/src/move_tests.rs",
-    "packages/queries/engine/src/csv/tests.rs",
+    "crates/engine/src/tests/functions.rs",
+    "crates/engine/src/move_tests.rs",
+    "crates/queries/src/csv/tests.rs",
     "packages/formula-assist/bench/enron/build.ts",
     "packages/wasm/README.md",
     "bench/src/formula-bench.ts",
