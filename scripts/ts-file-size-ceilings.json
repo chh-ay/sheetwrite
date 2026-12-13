@@ -106,7 +106,7 @@
     },
     {
       "file": "packages/core/src/store/data-engine.ts",
-      "lines": 6531,
+      "lines": 6532,
       "reason": "async host function callers and dense load state"
     }
   ]
