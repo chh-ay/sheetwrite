@@ -4,7 +4,7 @@
     "crates/engine/src/eval/array.rs": 1604,
     "crates/engine/src/eval/dependency.rs": 1691,
     "crates/engine/src/eval/mod.rs": 1759,
-    "crates/engine/src/pivot.rs": 2962,
+    "crates/engine/src/pivot.rs": 2965,
     "crates/engine/src/store.rs": 1835,
     "crates/engine/src/store/names.rs": 1928,
     "crates/engine/src/store/pivot_tests.rs": 1546,
@@ -39,10 +39,10 @@
     "crates/engine/src/formula_xlsx.rs": 1,
     "crates/engine/src/graph.rs": 1,
     "crates/engine/src/memory.rs": 1,
-    "crates/engine/src/pivot_calc.rs": 1,
-    "crates/engine/src/pivot_grouping.rs": 1,
-    "crates/engine/src/pivot_show_as.rs": 1,
     "crates/engine/src/pivot.rs": 1,
+    "crates/engine/src/pivot/calc.rs": 1,
+    "crates/engine/src/pivot/grouping.rs": 1,
+    "crates/engine/src/pivot/show_as.rs": 1,
     "crates/engine/src/query.rs": 1,
     "crates/engine/src/row_visibility.rs": 1,
     "crates/engine/src/sorting.rs": 1,
@@ -54,9 +54,7 @@
     "crates/engine/src/store/transfer.rs": 1,
     "crates/engine/src/window.rs": 1
   },
-  "flat_modules": {
-    "crates/engine/src/pivot.rs": 3
-  },
+  "flat_modules": {},
   "grouped_reexports": {
     "crates/queries/src/lib.rs": 4,
     "crates/queries/src/m/mod.rs": 2,
