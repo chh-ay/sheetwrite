@@ -740,14 +740,15 @@ test("the cell editor and the formula bar: result preview, one shared draft, mul
 
   // A long line scrolls with the caret, as in Excel: the cell editor shows no
   // horizontal scrollbar, so it stays one cell high and is sized without
-  // reading its layout.
+  // reading its layout. The editor grows over the cells beside it up to the
+  // grid's edge, so the line is wider than the whole grid.
   await select(page, "G3");
   await page.keyboard.press("F2");
   await cell_editor.fill("Short");
   const one_line_height = await cell_editor.evaluate(
     (field) => field.getBoundingClientRect().height,
   );
-  await cell_editor.fill("A line far wider than its cell ".repeat(8));
+  await cell_editor.fill("A line far wider than its cell ".repeat(16));
   await cell_editor.press("End");
   // Typing reveals the caret in every engine; WebKit does not scroll for End alone.
   await page.keyboard.type(".");
@@ -760,9 +761,9 @@ test("the cell editor and the formula bar: result preview, one shared draft, mul
   await cell_editor.press("Escape");
   expect(await formula_in_g3()).toBe(source);
 
-  // F2 on a cell holding a line wider than the cell opens with the caret at
+  // F2 on a cell holding a line wider than the grid opens with the caret at
   // the end in view, in every engine. G4 is this test's scratch cell.
-  const long_entry = "A stored line far wider than its cell ".repeat(6).trim();
+  const long_entry = "A stored line far wider than its cell ".repeat(12).trim();
   await select(page, "G4");
   await page.keyboard.press("F2");
   await cell_editor.fill(long_entry);
