@@ -190,7 +190,9 @@ A formula on any sheet reads another sheet's name through that sheet, as in Exce
 ### Defined-name formulas and Name Manager
 
 Open **Formulas › Defined Names › Name Manager** to list, add, edit, or delete
-workbook and sheet-scoped names. **Define Name** starts with the selected range.
+workbook and sheet-scoped names. The list is sorted by name, as Excel's is; the
+workbook's definition of a name comes before a sheet's. **Define Name** starts
+with the selected range.
 The full ribbon, compact ribbon, and toolbar share these commands. The panel
 loads on first use. Each save or delete is one undo step and uses the same
 document operations as collaboration.

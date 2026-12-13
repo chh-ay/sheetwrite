@@ -181,6 +181,42 @@ it("manages formula names through undo and remote changes", async () => {
   expect(grid.store.getWorkbook().namedRanges?.map((name) => name.name)).toEqual(["Rate", "Other"]);
 });
 
+it("lists names A to Z, so an undone sheet removal moves none", async () => {
+  const { grid, host, control, openTab: open_tab, press } = await setup();
+  expect(grid.addSheet({ id: "other", name: "Other", rowCount: 5 }).status).toBe("applied");
+  const other = { sheet: "other", start: { row: 0, col: 0 }, end: { row: 1, col: 0 } };
+  expect(
+    grid.applyTransaction({
+      patches: [
+        { op: "setNamedRange", namedRange: { name: "rate", formula: "=0.2" } },
+        { op: "setNamedRange", namedRange: { name: "Area", range: other } },
+        { op: "setNamedRange", namedRange: { name: "Total", formula: "=1" } },
+        { op: "setNamedRange", namedRange: { name: "Total", scope: "s1", formula: "=2" } },
+      ],
+    }).status,
+  ).toBe("applied");
+  open_tab("Formulas");
+  press(control("Name Manager"));
+  await loadPanels(grid);
+  await Promise.resolve();
+  const listed = (): (string | null)[] =>
+    [...host.querySelectorAll('.sheetwrite-panel [aria-label^="Edit "]')].map((edit) =>
+      edit.getAttribute("aria-label"),
+    );
+  const sorted = [
+    "Edit Area (Workbook)",
+    "Edit rate (Workbook)",
+    "Edit Total (Workbook)",
+    "Edit Total (Sheet1)",
+  ];
+  expect(listed()).toEqual(sorted);
+
+  expect(grid.removeSheet("other").status).toBe("applied");
+  expect(listed()).toEqual(sorted.slice(1));
+  grid.undo();
+  expect(listed()).toEqual(sorted);
+});
+
 it("lists the chart types under Insert › Chart and inserts the picked type in one step", async () => {
   const {
     grid,
