@@ -9,7 +9,7 @@ export const SITE_URL = "https://www.sheetwrite.dev";
 
 const BRAND_SUFFIX = " — Sheetwrite";
 /** Search results cut titles at about 60 characters, so longer ones drop the brand. */
-const TITLE_LIMIT = 60;
+export const SEARCH_TITLE_LIMIT = 60;
 
 /**
  * A page's `<title>`: its name and the brand, or the name alone when both do
@@ -17,7 +17,7 @@ const TITLE_LIMIT = 60;
  */
 export function pageTitle(name: string): string {
   const branded = `${name}${BRAND_SUFFIX}`;
-  return branded.length <= TITLE_LIMIT ? branded : name;
+  return branded.length <= SEARCH_TITLE_LIMIT ? branded : name;
 }
 
 /** Where the build writes a docs page's social card: `/docs/start/first-grid/` → `/og/docs/start/first-grid.png`. */
@@ -103,6 +103,17 @@ export function documentStructuredData(page: {
 
 /** The site's name as search engines should show it, and the spellings they should match to it. */
 export const SITE_NAME = "Sheetwrite";
+
+/** The landing page's title, and the default of every page; search results cut titles at about 60 characters. */
+export const SITE_TITLE = "Sheetwrite — Excel-compatible spreadsheet for web apps";
+
+/**
+ * The landing page's description, and the default of every page. The count
+ * comes from the compatibility summary, so it stays true as checks are added.
+ */
+export function siteDescription(excelRecordedChecks: number): string {
+  return `An Excel-compatible spreadsheet for web apps: formulas that match Excel in ${excelRecordedChecks.toLocaleString("en")} recorded checks, XLSX round trips, pivot tables, charts and a fast canvas grid.`;
+}
 const SITE_ALTERNATE_NAMES = ["SheetWrite", "sheetwrite.dev"];
 const HOME_URL = `${SITE_URL}/`;
 const ORGANIZATION_ID = `${SITE_URL}/#organization`;
@@ -153,5 +164,29 @@ export function siteStructuredData(site: { description: string; version: string 
         publisher,
       },
     ],
+  });
+}
+
+/**
+ * The landing page's product entry: Sheetwrite as a free developer
+ * application, tied to the site-wide source-code entry by its `@id`.
+ */
+export function landingStructuredData(site: { description: string; version: string }): string {
+  return JSON.stringify({
+    "@context": "https://schema.org",
+    "@type": "SoftwareApplication",
+    "@id": `${SITE_URL}/#application`,
+    name: SITE_NAME,
+    description: site.description,
+    url: HOME_URL,
+    applicationCategory: "DeveloperApplication",
+    applicationSubCategory: "Spreadsheet",
+    operatingSystem: "Any",
+    softwareVersion: site.version,
+    license: "https://opensource.org/license/mit",
+    downloadUrl: "https://www.npmjs.com/package/@sheetwrite/core",
+    offers: { "@type": "Offer", price: "0", priceCurrency: "USD" },
+    isBasedOn: { "@id": `${SITE_URL}/#source` },
+    publisher: { "@id": ORGANIZATION_ID },
   });
 }
