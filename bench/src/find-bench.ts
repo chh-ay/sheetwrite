@@ -151,6 +151,7 @@ async function measure(texts: TextsBuilt) {
     const keystrokes = QUERIES.map((query) => type_query(store, sheet, query));
     return { texts, build, keystrokes };
   } finally {
+    store.findTextsEnd();
     store.free();
     engine.retire();
   }
