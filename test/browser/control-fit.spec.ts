@@ -395,6 +395,27 @@ test.describe("on a phone with a touch screen", () => {
     expect(cut.partial ? cut.faded : true).toBe(true);
   });
 
+  test("a timeline's band that cuts a period fades that end @portability", async ({ page }) => {
+    await open_analysis(page);
+    const band = page.locator(".sheetwrite-timeline-band").first();
+    await band.waitFor();
+    // Two years of months do not fit a phone's timeline, so the band scrolls.
+    const cut = await band.evaluate((element) => {
+      const view = element.getBoundingClientRect();
+      const partial = [...element.querySelectorAll("[role=option]")].some((period) => {
+        const box = period.getBoundingClientRect();
+        return box.left < view.right - 1 && box.right > view.right + 1;
+      });
+      return {
+        partial,
+        faded:
+          (element.getAttribute("data-more") ?? "").split(" ").includes("end") &&
+          getComputedStyle(element).maskImage !== "none",
+      };
+    });
+    expect(cut).toEqual({ partial: true, faded: true });
+  });
+
   test("dialog and panel controls stay inside their parents", async ({ page }) => {
     test.setTimeout(AUDIT_TIMEOUT_MS);
     const problems = await spreadsheet_problems(page);
