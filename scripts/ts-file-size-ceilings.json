@@ -96,13 +96,13 @@
     },
     {
       "file": "packages/core/src/store.ts",
-      "lines": 1631,
-      "reason": "recalculation of async host function callers"
+      "lines": 1633,
+      "reason": "recalculation of async host function callers and dense load state"
     },
     {
       "file": "packages/core/src/store/data-engine.ts",
-      "lines": 6532,
-      "reason": "async host function callers and dense load state"
+      "lines": 6514,
+      "reason": "async host function callers"
     },
     {
       "file": "packages/core/src/grid.ts",
@@ -121,7 +121,7 @@
     },
     {
       "file": "packages/core/src/grid.ts",
-      "lines": 6969,
+      "lines": 6974,
       "reason": "dense load state per cell for getCellLoadState"
     }
   ]

@@ -1,7 +1,7 @@
 import type { CellAddress } from "../types/coordinates.js";
 
 /** The tagged result the engine shows as `#BUSY!` while a call runs. */
-export const BUSY_RESULT = "e#BUSY!";
+const BUSY_RESULT = "e#BUSY!";
 
 /** The tagged result of a rejected call: `#VALUE!`, as Excel shows it. */
 const REJECTED_RESULT = "e";

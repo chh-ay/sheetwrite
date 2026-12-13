@@ -1,4 +1,4 @@
-import type { SheetId } from "../types/coordinates.js";
+import type { CellAddress, SheetId } from "../types/coordinates.js";
 import type { Store } from "../types/store.js";
 import type { StoreDataEngine } from "./data-engine.js";
 
@@ -20,6 +20,27 @@ const GENERATIONS = new WeakMap<object, number>();
  * its listeners, kept with the facade, which owns the change listeners.
  */
 const HOST_CALLER_RECALCULATIONS = new WeakMap<object, (names: readonly string[]) => void>();
+
+/**
+ * Whether a cell of a dense datasource sheet waits for its page, by store:
+ * the grid that loads the sheet knows it; paged sheets hold that state in
+ * the engine. Keyed by the facade, so an imported document keeps it.
+ */
+const DENSE_LOAD_PROBES = new WeakMap<object, (address: CellAddress) => boolean>();
+
+/** Set or, with `undefined`, remove what tells `store` that a dense cell waits for its page. */
+export function setDenseLoadProbe(
+  store: object,
+  probe: ((address: CellAddress) => boolean) | undefined,
+): void {
+  if (probe) DENSE_LOAD_PROBES.set(store, probe);
+  else DENSE_LOAD_PROBES.delete(store);
+}
+
+/** Whether a dense cell of `store` waits for its page, as its grid knows. */
+export function isDenseCellUnloaded(store: object, address: CellAddress): boolean {
+  return DENSE_LOAD_PROBES.get(store)?.(address) === true;
+}
 
 /** Record how `store` recalculates host function callers. Called once per constructed store. */
 export function registerHostCallerRecalculation(

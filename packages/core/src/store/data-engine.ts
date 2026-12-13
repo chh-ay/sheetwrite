@@ -804,12 +804,6 @@ export class StoreDataEngine {
   /** Hooks of `@sheetwrite/core/functions`; `undefined` until a host function is registered. */
   hostFunctions: HostFunctionHooks | undefined;
 
-  /**
-   * Whether a cell of a dense datasource sheet waits for its page, as the
-   * grid that loads the sheet knows; paged sheets hold that state themselves.
-   */
-  private dense_unloaded: ((address: CellAddress) => boolean) | undefined;
-
   /** Paged sheets hydrated from a snapshot treat omitted cells as known empty. */
   private readonly authoritative_snapshot_sheets = new Set<SheetId>();
   private snapshot_authoritative = false;
@@ -1780,9 +1774,7 @@ export class StoreDataEngine {
   getCellLoadState(addr: CellAddress): CellLoadState {
     const state = this.wasm.cellState(this.sheets.handleOf(addr.sheet), addr.row, addr.col);
     if (state === CELL_STATE_UNLOADED) return "unloaded";
-    if (state === CELL_STATE_LOADED_EMPTY) {
-      return this.dense_unloaded?.(addr) === true ? "unloaded" : "loaded-empty";
-    }
+    if (state === CELL_STATE_LOADED_EMPTY) return "loaded-empty";
     if (state === CELL_STATE_LOCAL_EDIT) return "local-edit";
     return "loaded-value";
   }
@@ -2732,15 +2724,6 @@ export class StoreDataEngine {
     this.wasm.recalculateHostCallers(names.join("\n"));
     if (this.chart_recalculation_tracked)
       this.recalculated_rect_count = this.wasm.recalculatedRectCount();
-  }
-
-  /**
-   * Lets the grid that loads a dense datasource sheet say which empty cells
-   * still wait for their page, so `getCellLoadState` reports them as
-   * `"unloaded"`, as the grid shows them; `undefined` removes it.
-   */
-  setDenseUnloaded(probe: ((address: CellAddress) => boolean) | undefined): void {
-    this.dense_unloaded = probe;
   }
 
   /**
@@ -6294,7 +6277,6 @@ export class StoreDataEngine {
   dispose(): void {
     if (this.disposed) return;
     this.hostFunctions?.dispose();
-    this.dense_unloaded = undefined;
     const committed = this.wasm.wasmCommittedBytes();
     this.committed_bytes_after_dispose = committed > 0 ? committed : null;
     this.boundary_accounting.record("teardown", "js-to-wasm", 0, "scalar");

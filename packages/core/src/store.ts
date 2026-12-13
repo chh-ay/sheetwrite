@@ -75,6 +75,7 @@ import {
 } from "./store/data-engine.js";
 import {
   forgetLiveStoreEngine,
+  isDenseCellUnloaded,
   registerHostCallerRecalculation,
   registerStoreEngine,
   replaceStoreEngine,
@@ -653,7 +654,8 @@ export class SheetwriteStore implements Store {
   }
 
   getCellLoadState(addr: CellAddress): CellLoadState {
-    return this.engine.getCellLoadState(addr);
+    const state = this.engine.getCellLoadState(addr);
+    return state === "loaded-empty" && isDenseCellUnloaded(this, addr) ? "unloaded" : state;
   }
 
   /** `true` when every row from `startRow` up to `endRow` (not included) is loaded for the given columns. */
