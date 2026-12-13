@@ -10,10 +10,8 @@ use crate::calc::{
 };
 use crate::cell_move::{move_cell_refs, CellMove};
 use crate::convert::{u32_from_usize, usize_from_u32};
-use crate::eval::{
-    expand_let_reachable_ast, intersection_range, read_envelopes, read_shifted, reference_shift,
-    shifted_cell, shifted_range,
-};
+use crate::eval::place::{read_shifted, reference_shift, shifted_cell, shifted_range};
+use crate::eval::{expand_let_reachable_ast, intersection_range, read_envelopes};
 use crate::formula_rewrite::write_references;
 use crate::memory::MemoryOwnerStats;
 use crate::store::names::{shapes, InPlace, NameFacts, NameScope};

@@ -171,7 +171,7 @@ import { currentRegion, looksLikeHeader } from "./sort-target.js";
 import type { SplitBars, SplitPlacement } from "./split-bars.js";
 import { IncompleteDataError, SHEET_LIFECYCLE_MESSAGES, SheetwriteStore } from "./store.js";
 import { autoFilterBody, filterScopes } from "./store/autofilter.js";
-import { storeEngine, storeGeneration } from "./store/engine-registry.js";
+import { addedSheetId, storeEngine, storeGeneration } from "./store/engine-registry.js";
 import {
   addRowGroup,
   collapseRowGroup,
@@ -370,6 +370,10 @@ const COMMAND_STATE_ACTIVITY_COMMANDS: readonly GridCommandName[] = [
 ];
 /** Bound synchronous command-state work; larger uniform selections report mixed conservatively. */
 const COMMAND_STATE_CELL_LIMIT = 4_096;
+/** A formatting command's activity bits over the selection: on in a cell, off in a cell, or both. */
+const ACTIVITY_ON = 1;
+const ACTIVITY_OFF = 2;
+const ACTIVITY_MIXED = ACTIVITY_ON | ACTIVITY_OFF;
 
 /** Column bands copied into a datasource failure; the full count goes beside them. */
 const MAX_DATASOURCE_ERROR_COLUMN_BANDS = 64;
@@ -5142,10 +5146,7 @@ export class GridImpl implements Grid {
   }
 
   addSheet(input: AddSheetInput): SheetLifecycleResult {
-    const used = new Set(this.store.getWorkbook().sheets.map((sheet) => sheet.id));
-    let id = input.id?.trim() || "sheet";
-    let suffix = 2;
-    while (used.has(id)) id = `${input.id?.trim() || "sheet"}-${suffix++}`;
+    const id = addedSheetId(this.store, input.id);
     const columns = input.columns?.map((column) => ({ ...column })) ?? [
       { key: "a", header: "A", width: DEFAULT_COL_WIDTH, type: "general" as const },
     ];
@@ -5200,7 +5201,7 @@ export class GridImpl implements Grid {
 
   copySheet(id: SheetId, options: { index?: number; name?: string } = {}): SheetLifecycleResult {
     const plan = planSheetCopy(
-      this.store.getWorkbook(),
+      this.store,
       (sheet) => this.document.snapshotSheet(sheet),
       id,
       options,
@@ -6111,7 +6112,8 @@ export class GridImpl implements Grid {
     const activity = summary?.[command] ?? 0;
     return {
       disabled,
-      activity: activity === 3 ? "mixed" : activity === 1 ? "active" : "inactive",
+      activity:
+        activity === ACTIVITY_MIXED ? "mixed" : activity === ACTIVITY_ON ? "active" : "inactive",
     };
   }
 
@@ -6133,13 +6135,15 @@ export class GridImpl implements Grid {
     });
 
     if (cell_count > COMMAND_STATE_CELL_LIMIT) {
-      for (const command of COMMAND_STATE_ACTIVITY_COMMANDS) summary[command] = 3;
+      for (const command of COMMAND_STATE_ACTIVITY_COMMANDS) summary[command] = ACTIVITY_MIXED;
       return summary;
     }
 
     const add = (style: CellStyle, column: Column): void => {
       for (const command of COMMAND_STATE_ACTIVITY_COMMANDS) {
-        const bit = formatting_command_active(command, style, column.cellStyle) ? 1 : 2;
+        const bit = formatting_command_active(command, style, column.cellStyle)
+          ? ACTIVITY_ON
+          : ACTIVITY_OFF;
         summary[command] = (summary[command] ?? 0) | bit;
       }
     };

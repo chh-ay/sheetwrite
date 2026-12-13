@@ -10,7 +10,13 @@ import type { PivotLabelLayout } from "../pivot-labels.js";
 import { sourceDataRange } from "../pivot-source-cells.js";
 import { storeEngine } from "../store/engine-registry.js";
 import type { PivotStyleLayout } from "../store/pivot-status.js";
-import { ERROR_SENTINELS } from "../store/wire-tags.js";
+import {
+  ERROR_SENTINELS,
+  KIND_BOOL,
+  KIND_ERROR,
+  KIND_NUMBER,
+  KIND_STRING,
+} from "../store/wire-tags.js";
 import type { CellScalar } from "../types/cell.js";
 import type { ChartDefinition, ChartView } from "../types/chart.js";
 import type { SheetId } from "../types/coordinates.js";
@@ -75,10 +81,10 @@ export function pivotOutputOf(store: Store, sheet: SheetId, index: number): Pivo
     let text = 0;
     const cells = Array.from(kinds, (kind, cell): CellScalar => {
       const number = numbers[cell] ?? 0;
-      if (kind === 1) return number;
-      if (kind === 2) return texts[text++] ?? "";
-      if (kind === 3) return number !== 0;
-      if (kind === 4) return ERROR_SENTINELS[number] ?? "#VALUE!";
+      if (kind === KIND_NUMBER) return number;
+      if (kind === KIND_STRING) return texts[text++] ?? "";
+      if (kind === KIND_BOOL) return number !== 0;
+      if (kind === KIND_ERROR) return ERROR_SENTINELS[number] ?? "#VALUE!";
       return null;
     });
     return {
