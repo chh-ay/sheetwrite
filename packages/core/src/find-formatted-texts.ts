@@ -297,7 +297,7 @@ interface Candidates {
 export class FormattedTexts {
   private readonly sheets = new Map<string, SheetTexts>();
 
-  constructor(private readonly source: FormattedTextSource) { }
+  constructor(private readonly source: FormattedTextSource) {}
 
   /** Drops every kept text. */
   clear(): void {
@@ -564,12 +564,12 @@ class KeptRows {
   private block = 0;
   private position = 0;
 
-  constructor(private readonly blocks: readonly TextBlock[]) { }
+  constructor(private readonly blocks: readonly TextBlock[]) {}
 
   /** Whether `row`, at or after the last row asked, is kept. */
   has(row: number): boolean {
     const blocks = this.blocks;
-    for (; ;) {
+    for (;;) {
       const rows = blocks[this.block]?.rows;
       if (!rows) return false;
       while (this.position < rows.length && rows[this.position]! < row) this.position++;
