@@ -235,6 +235,26 @@ async function misplaced_icons(page: Page, { wraps = false } = {}): Promise<stri
   return rows.filter((row) => !(Math.abs(row.offset) <= BOX_ROUNDING_PX)).map((row) => row.label);
 }
 
+// An icon is a `<use>` of a symbol in the sprite file, a second document the
+// browser fetches and draws from. An engine that does not, or an address it
+// cannot read, leaves every icon an empty box and reports no error.
+test("icons draw from the sprite file @portability", async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto("/docs/start/installation/");
+  const icons = page.locator(".sw-icon:visible use");
+  expect(await icons.count()).toBeGreaterThan(0);
+  // A drawn symbol has a box; a reference that resolved to nothing has none.
+  await expect
+    .poll(() =>
+      icons.evaluateAll((uses) =>
+        uses
+          .filter((use) => (use as SVGUseElement).getBBox().width === 0)
+          .map((use) => use.getAttribute("href")),
+      ),
+    )
+    .toEqual([]);
+});
+
 test("a code-name title wraps between its words, never inside one", async ({ page }) => {
   for (const [width, route] of [
     [1440, "api/react-styles-dashboard-css/"],
