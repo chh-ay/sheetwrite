@@ -342,6 +342,13 @@ policy and the performance conventions above, which still apply.
   of each type that could be mixed up: a row and a column, both `u32`, travel
   as a named struct. An optional input is a named field, not a positional
   `Option`. Callbacks go last.
+- **A sheet is a `SheetHandle`.** Inside the engine a sheet travels as a
+  `SheetHandle`, never as a bare integer, and the per-sheet vectors index by
+  it; a tab position is a `usize`. An export takes the handle as the `u32`
+  JavaScript holds, named `sheet`, and converts it once, in its first line:
+  `let handle = SheetHandle::from_raw(sheet);`. Results, packed keys and
+  transfer bytes write `handle.raw()`. A handle from the host may name no
+  live sheet: ask `is_live` before indexing with it.
 - **Options are spelled out.** Build a configuration struct with every field
   named at the call site. `..Default::default()` hides the fields whose
   default could change behaviour without anyone noticing.

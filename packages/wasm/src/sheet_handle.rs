@@ -44,6 +44,7 @@ impl SheetHandle {
         usize_from_u32(self.0)
     }
 
+    /// Whether this is [`Self::NONE`], which names no sheet.
     #[inline]
     pub(crate) const fn is_none(self) -> bool {
         self.0 == u32::MAX

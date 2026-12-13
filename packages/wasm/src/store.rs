@@ -1400,7 +1400,6 @@ impl CellStore {
         rows: &[u32],
         columns: &[u32],
     ) -> Option<CellSnapshot> {
-        let handle = SheetHandle::from_raw(sheet);
         if rows.len() != columns.len() {
             return None;
         }
@@ -1410,7 +1409,7 @@ impl CellStore {
         let mut text_index = Vec::with_capacity(rows.len());
         let mut strings: Vec<String> = Vec::new();
         for (&row, &column) in rows.iter().zip(columns.iter()) {
-            let cell = self.get_cell(handle.raw(), row as usize, column as usize);
+            let cell = self.get_cell(sheet, row as usize, column as usize);
             kinds.push(cell.kind);
             numbers.push(cell.num);
             styles.push(cell.style);

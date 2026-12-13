@@ -41,7 +41,7 @@ pub(super) fn mark_copy(tree: &mut Ast, formula: &Definition, names: NameScope<'
 
 impl CellStore {
     /// Mark the shapes of the names in each name's formula, as read from the
-    /// formula's scope (a sheet, or [`super::NO_SHEET`] for the workbook),
+    /// formula's scope (a sheet, or [`SheetHandle::NONE`] for the workbook),
     /// work out each formula's [`NameFacts`], and find the workbook formulas
     /// whose shapes depend on the reading sheet
     /// ([`Definition::sheet_shapes`]); those get their facts as each sheet

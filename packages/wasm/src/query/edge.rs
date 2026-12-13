@@ -113,7 +113,7 @@ impl CellStore {
             return 0;
         }
         if d_row == 0 {
-            return self.data_edge(handle.raw(), order[row] as usize, column, 0, d_col);
+            return self.data_edge(sheet, order[row] as usize, column, 0, d_col);
         }
         // A cell is occupied as `dataEdge` decides: a formula is data whatever
         // it returns, as in Excel.
