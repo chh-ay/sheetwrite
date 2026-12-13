@@ -179,7 +179,10 @@ impl<'a> FindScan<'a> {
                 None => run.clean_sources().map(|sources| (sources, rows.start)),
             };
             let Some(words) = earlier else {
-                self.mark_rows(slot, literal, rows.clone(), rows);
+                match literal {
+                    Some((sources, first)) => self.mark_run(slot, sources, first, rows),
+                    None => self.mark_rows(slot, None, rows.clone(), rows),
+                }
                 continue;
             };
             let marked = rows_marked(words, rows.clone());
@@ -217,6 +220,29 @@ impl<'a> FindScan<'a> {
         let held = run.start..run.end.min(first + sources.kinds.len());
         for row in rows.take_while(|row| held.contains(row)) {
             let (raw, payload) = (sources.kinds[row - first], sources.payloads[row - first]);
+            let matched = match self.literal_matches(raw, payload, (row, walk.as_mut())) {
+                Some(matched) => matched,
+                None => self.cell_matches(base + row),
+            };
+            self.mark(slot, row, matched);
+        }
+    }
+
+    /// Marks every row of `rows`, one run of the column at `slot` whose
+    /// cells are plain sources: `sources`, its kind bytes and payloads from
+    /// row `first` on. Rows past its slices are empty.
+    fn mark_run(&mut self, slot: usize, sources: RawCells<'_>, first: usize, rows: Range<usize>) {
+        let column = usize_from_u32(self.columns[slot]);
+        let base = column * self.data.cells.row_count();
+        let held = rows.start - first..sources.kinds.len().min(rows.end - first);
+        let mut walk = self
+            .texts
+            .and_then(|texts| texts.column(column))
+            .map(|texts| texts.walk(rows.start));
+        let cells = sources.kinds[held.clone()]
+            .iter()
+            .zip(&sources.payloads[held]);
+        for (row, (&raw, &payload)) in (rows.start..).zip(cells) {
             let matched = match self.literal_matches(raw, payload, (row, walk.as_mut())) {
                 Some(matched) => matched,
                 None => self.cell_matches(base + row),
@@ -291,25 +317,30 @@ impl<'a> FindScan<'a> {
     fn emit(&self) -> Vec<u32> {
         let mut order: Vec<usize> = (0..self.columns.len()).collect();
         order.sort_by_key(|&slot| self.columns[slot]);
+        let numbers: Vec<u32> = order.iter().map(|&slot| self.columns[slot]).collect();
         let count = self
             .marks
             .iter()
             .map(|word| usize_from_u32(word.count_ones()))
             .sum::<usize>();
         let mut out = Vec::with_capacity(count * 2);
+        // One word of each column, in column order.
+        let mut row_words = vec![0; order.len()];
         for word in 0..self.words_per_column {
-            let column_word = |slot: usize| self.marks[slot * self.words_per_column + word];
-            let any_column = order.iter().fold(0, |any, &slot| any | column_word(slot));
+            let mut any_column = 0;
+            for (held, &slot) in row_words.iter_mut().zip(&order) {
+                *held = self.marks[slot * self.words_per_column + word];
+                any_column |= *held;
+            }
             let first_row = u32_from_usize(word * BITS_PER_WORD);
             // Each row's matches in column order.
-            let cells = set_bits(any_column).flat_map(|bit| {
-                let in_row = order
-                    .iter()
-                    .filter(move |&&slot| column_word(slot) & (1 << bit) != 0);
-                in_row.map(move |&slot| (first_row + bit, slot))
-            });
-            for (row, slot) in cells {
-                out.extend_from_slice(&[row, self.columns[slot]]);
+            for bit in set_bits(any_column) {
+                for (&held, &column) in row_words.iter().zip(&numbers) {
+                    if held & (1 << bit) != 0 {
+                        out.push(first_row + bit);
+                        out.push(column);
+                    }
+                }
             }
         }
         out
