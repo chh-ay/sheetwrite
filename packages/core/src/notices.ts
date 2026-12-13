@@ -2,7 +2,7 @@ import { h } from "./dom.js";
 import type { IconName } from "./icons/icon-names.js";
 import { iconNode } from "./icons/resolve.js";
 import type { Scope } from "./scope.js";
-import type { IconOverrides } from "./types/grid.js";
+import type { Grid, IconOverrides } from "./types/grid.js";
 import type {
   Notice,
   NoticeKind,
@@ -47,10 +47,13 @@ export interface NoticeHost {
   readonly host: HTMLElement;
   readonly lifetime: Scope;
   readonly icons: () => IconOverrides | undefined;
-  /** Gives the keyboard back to the grid. */
-  readonly focusGrid: () => void;
-  /** The active cell's box in client coordinates, or null without one. */
-  readonly activeCellRect: () => { readonly top: number; readonly bottom: number } | null;
+  /** The active cell, or null without one. */
+  readonly activeCell: () => { readonly row: number; readonly col: number } | null;
+  /** A cell's box in client coordinates. */
+  readonly cellRect: (
+    row: number,
+    col: number,
+  ) => { readonly top: number; readonly bottom: number };
   /** The height of the column headers, under which notices and the progress pill sit. */
   readonly headerHeight: () => number;
   /** The height of the grid's own sheet tabs at its bottom, above which notices sit. */
@@ -128,7 +131,7 @@ export class NoticeCenter {
         (entry) => target instanceof Node && entry.element.contains(target),
       );
       if (notice) this.dismiss(notice);
-      options.focusGrid();
+      this.focus_grid();
     });
     options.host.append(this.stack, this.polite, this.assertive);
     options.lifetime.add(() => this.destroy());
@@ -180,7 +183,8 @@ export class NoticeCenter {
   reposition(): void {
     const pill = this.status_slot === null ? this.progress_view?.element : undefined;
     if (this.stack.hidden && pill === undefined) return;
-    const cell = this.options.activeCellRect();
+    const active = this.options.activeCell();
+    const cell = active && this.options.cellRect(active.row, active.col);
     const header = `${this.options.headerHeight()}px`;
     const bottom = `${this.options.bottomInset()}px`;
     if (!this.stack.hidden) {
@@ -228,7 +232,7 @@ export class NoticeCenter {
         this.dismiss_element(element);
         action.run();
         // The notice is gone with its button; the grid keeps the keys, so Ctrl+Z undoes the action.
-        this.options.focusGrid();
+        this.focus_grid();
       });
       element.append(button);
     }
@@ -245,7 +249,7 @@ export class NoticeCenter {
     close.addEventListener("click", () => {
       const had_focus = element.contains(document.activeElement);
       this.dismiss_element(element);
-      if (had_focus) this.options.focusGrid();
+      if (had_focus) this.focus_grid();
     });
     element.append(close);
     const duration = options.duration ?? Math.max(NOTICE_MS[kind], action ? NOTICE_MS.warning : 0);
@@ -418,6 +422,11 @@ export class NoticeCenter {
     return { element, bar, label, cancel };
   }
 
+  /** Gives the keyboard back to the grid. */
+  private focus_grid(): void {
+    this.options.host.focus({ preventScroll: true });
+  }
+
   private destroy(): void {
     window.clearTimeout(this.progress_timer);
     window.clearTimeout(this.progress_removal);
@@ -461,9 +470,17 @@ function status_view(): ProgressView {
 /** Notice centres by grid, so the shell built around a grid finds its grid's. */
 const centers = new WeakMap<object, NoticeCenter>();
 
-export function attachNoticeCenter(grid: object, options: NoticeHost): NoticeCenter {
+export function attachNoticeCenter(grid: Grid, options: NoticeHost): NoticeCenter {
   const center = new NoticeCenter(options);
   centers.set(grid, center);
+  const reposition = (): void => center.reposition();
+  options.lifetime.add(grid.on("selection", reposition));
+  // Scroll does not bubble; the capture sees the grid's scroller inside the host.
+  options.host.addEventListener("scroll", reposition, {
+    capture: true,
+    passive: true,
+    signal: options.lifetime.signal,
+  });
   return center;
 }
 

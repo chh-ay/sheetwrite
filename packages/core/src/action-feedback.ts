@@ -40,7 +40,8 @@ export function errorDetail(cause: unknown): string {
 class ActionFeedback {
   private readonly running = new Set<string>();
 
-  constructor(private readonly notices: NoticeCenter) {}
+  /** The grid's notices, where feedback shows. */
+  constructor(readonly notices: NoticeCenter) {}
 
   isRunning(key: string): boolean {
     return this.running.has(key);
@@ -86,8 +87,8 @@ class ActionFeedback {
     }
   }
 
-  /** Show the outcome `message` as a notice of `kind`, with a button that runs `action` when one is given. */
-  show(message: string, kind: NoticeKind, action?: NoticeAction): void {
+  /** Show the outcome `message` as a notice of `kind`, an error by default, with a button that runs `action` when one is given. */
+  show(message: string, kind: NoticeKind = "error", action?: NoticeAction): void {
     this.notices.notify(action === undefined ? { message, kind } : { message, kind, action });
   }
 }

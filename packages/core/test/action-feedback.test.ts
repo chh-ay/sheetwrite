@@ -41,7 +41,7 @@ async function flush(): Promise<void> {
 
 describe("built-in action feedback", () => {
   for (const format of ["csv", "xlsx"] as const) {
-    it(`shows ${format} export failures and emits the format without rejecting the action`, async () => {
+    it(`shows ${format} export failures with Try again and emits the format without rejecting the action`, async () => {
       const host = await mount([{ action: format === "csv" ? "exportCsv" : "exportXlsx" }]);
       if (!grid) throw new Error("Grid did not mount");
       const failure = new Error("Download failed");
@@ -60,9 +60,16 @@ describe("built-in action feedback", () => {
         expect(failures).toMatchObject([
           { format, error: { code: "export-failed", message: "Download failed", cause: failure } },
         ]);
+        // Screen readers hear the notice from the next frame.
+        await new Promise((resolve) => requestAnimationFrame(resolve));
         expect(host.querySelector<HTMLElement>("[role=alert]")?.textContent).toContain(
           "Download failed",
         );
+
+        host.querySelector<HTMLElement>(".sheetwrite-notice-action")?.click();
+        await flush();
+        expect(exporter).toHaveBeenCalledTimes(2);
+        expect(failures).toHaveLength(2);
       } finally {
         exporter.mockRestore();
       }
