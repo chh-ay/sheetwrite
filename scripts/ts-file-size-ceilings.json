@@ -73,6 +73,21 @@
       "lines": 1622,
       "reason": "[Symbol.dispose] for `using`"
     },
-    { "file": "packages/core/src/grid.ts", "lines": 6923, "reason": "EngineSource import" }
+    { "file": "packages/core/src/grid.ts", "lines": 6923, "reason": "EngineSource import" },
+    {
+      "file": "packages/core/src/datasource-controller.ts",
+      "lines": 1868,
+      "reason": "named datasource protocol version (#1363)"
+    },
+    {
+      "file": "packages/core/src/grid.ts",
+      "lines": 6930,
+      "reason": "named command activity bits (#1363)"
+    },
+    {
+      "file": "packages/core/src/overlay-painter.ts",
+      "lines": 2227,
+      "reason": "named presence limits and fallback colour (#1363)"
+    }
   ]
 }
