@@ -123,6 +123,7 @@ const SheetwriteGridComponent = forwardRef<Grid, SheetwriteGridProps>(
       addons,
       renderers,
       editors,
+      datePicker: date_picker,
       overscan,
       minColumns: min_columns,
       config,
