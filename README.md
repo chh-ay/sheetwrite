@@ -240,6 +240,13 @@ measured performance and upgrade steps. Each package also has a `CHANGELOG.md`,
 linked from the root [changelog](CHANGELOG.md). Contributor release instructions
 are in [CONTRIBUTING](CONTRIBUTING.md).
 
+## Contributing
+
+Contributions are always welcome: bug reports, docs fixes, Excel differences and features.
+[CONTRIBUTING.md](CONTRIBUTING.md) has the setup and the checks to run, and everyone who takes
+part agrees to the [Code of Conduct](CODE_OF_CONDUCT.md). Report security vulnerabilities
+privately, as [SECURITY.md](SECURITY.md) describes.
+
 ## Development
 
 Contributor and CI tooling is pinned to Bun 1.4.5, Rust 1.100.1 with the
