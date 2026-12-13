@@ -478,14 +478,28 @@ fn lowercase<'b>(
     long
 }
 
-/// `serial` shown with a date or time format section, as TEXT and the grid
-/// show it; `None` when the section has no date or time code or `serial` is
-/// not a date Excel shows. `m` and `mm` are minutes right after an hour or
-/// right before a second.
-pub(super) fn format_date_serial(serial: f64, section: &str) -> Option<String> {
-    if serial.is_nan() || serial < 0.0 {
-        return None;
+/// `serial` shown with a date or time format section, as TEXT shows it;
+/// `Ok(None)` when the section has no date or time code. A negative serial,
+/// or one that rounds past 31 December 9999, is `#VALUE!`, as in Excel,
+/// whose cell fills with `#` instead (read off in Excel 16.0). `m` and `mm`
+/// are minutes right after an hour or right before a second.
+pub(super) fn format_date_serial(
+    serial: f64,
+    section: &str,
+) -> Result<Option<String>, FormulaError> {
+    match date_text(serial, section) {
+        None => Ok(None),
+        Some((_, false)) => Err(FormulaError::Value),
+        Some((text, true)) => Ok(Some(text)),
     }
+}
+
+/// The text of `serial` with a date or time section, and whether Excel can
+/// show it; `None` when the section has no date or time code. An unshowable
+/// serial is written as serial 0 or the last date, only to find the codes.
+fn date_text(serial: f64, section: &str) -> Option<(String, bool)> {
+    let shows_serial = serial >= 0.0;
+    let written_serial = if shows_serial { serial } else { 0.0 };
     let mut short = [0u8; SHORT_CODE_LEN];
     let mut long = Vec::new();
     let code = lowercase(section, &mut short, &mut long);
@@ -496,9 +510,11 @@ pub(super) fn format_date_serial(serial: f64, section: &str) -> Option<String> {
         .find(|&at| code[at] == b's' && code[at..].starts_with(b"s.0"))
         .map_or(0, |at| run_len(code, at + 2).min(MAX_SECOND_DIGITS));
     let fraction_scale = 10u64.pow(fraction_digits as u32);
-    let units = (serial * SECONDS_PER_DAY as f64 * fraction_scale as f64).round() as u64;
+    let units = (written_serial * SECONDS_PER_DAY as f64 * fraction_scale as f64).round() as u64;
     let seconds = units.div_euclid(fraction_scale);
-    let days = seconds.div_euclid(SECONDS_PER_DAY as u64);
+    let rounded_days = seconds.div_euclid(SECONDS_PER_DAY as u64);
+    let in_range = shows_serial && rounded_days <= MAX_DATE_SERIAL as u64;
+    let days = rounded_days.min(MAX_DATE_SERIAL as u64);
     let YearMonthDay { year, month, day } = excel_date_parts(days as f64)?;
     let day_seconds = seconds % SECONDS_PER_DAY as u64;
     let hour = day_seconds.div_euclid(SECONDS_PER_HOUR);
@@ -559,7 +575,10 @@ pub(super) fn format_date_serial(serial: f64, section: &str) -> Option<String> {
         }
         index += used;
     }
-    has_code.then(|| String::from_utf8(shown).ok()).flatten()
+    has_code
+        .then(|| String::from_utf8(shown).ok())
+        .flatten()
+        .map(|text| (text, in_range))
 }
 
 fn days_in_month(year: i64, month: i64) -> i64 {

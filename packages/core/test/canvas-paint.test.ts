@@ -114,7 +114,7 @@ function make_recording_ctx(): RecordingCtx {
     if (state) ctx.font = state.font;
   };
   for (const op of ["setTransform", "setLineDash", "roundRect", "fill", "closePath", "translate"]) {
-    ctx[op] = () => {};
+    ctx[op] = () => { };
   }
   return ctx;
 }
@@ -295,6 +295,14 @@ it.each([
     values: [1234.5678, 123456789012, 1234567],
     styles: [{}, {}, { numberFormat: "#,##0" }],
     painted: ["1234.6", "1E+11", "######"],
+  },
+  {
+    // Excel 16.0 fills the cell with # at any width for a date it cannot show.
+    name: "fills the cell of a date before 1900 or after 9999 with #, however wide",
+    column: { width: 150, type: "number" as const, numberFormat: "yyyy-mm-dd" },
+    values: [-1, 2_958_466, 45_351],
+    styles: [{}, {}, {}],
+    painted: ["#".repeat(19), "#".repeat(19), "2024-02-29"],
   },
   {
     name: "paints a loading cell as a static bar instead of its #GETTING_DATA text",
