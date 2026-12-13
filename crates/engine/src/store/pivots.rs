@@ -27,15 +27,15 @@ use crate::convert::{u32_from_usize, usize_from_u32};
 use crate::eval::{calculated_slot, settled_cell_value};
 use crate::formula_slots::{FormulaStore, FormulaWork};
 use crate::graph::{DirtyRect, DirtySeeds};
+use crate::pivot::calc::CalculatedField;
+use crate::pivot::grouping::{DatePart, FieldGroup, GroupBounds, GroupRule, ItemGroup};
+use crate::pivot::show_as::{BaseItem, BaseLevel, ShowAs};
 use crate::pivot::{
     source_fields, Aggregation, CellArea, CellPath, Collapsed, DateFilter, ItemName, ItemOrder,
     LabelFilter, LevelOptions, OutputOptions, PivotCache, PivotDefinition, PivotFilter,
     PivotLayout, PivotSource, PivotValue, ValueFilter, ValueRule, ValueSort, CALC_FIELD_BASE,
     GROUP_FIELD_BASE,
 };
-use crate::pivot_calc::CalculatedField;
-use crate::pivot_grouping::{DatePart, FieldGroup, GroupBounds, GroupRule, ItemGroup};
-use crate::pivot_show_as::{BaseItem, BaseLevel, ShowAs};
 use crate::sheet::SheetData;
 use crate::spill::SpillRange;
 use crate::tables::{Table, TableColumn};
