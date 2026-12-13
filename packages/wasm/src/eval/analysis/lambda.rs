@@ -14,6 +14,7 @@
 //! checks read it through [`Shapes`]: the frame while a call runs, and the
 //! arguments' shapes when a call's own shape is decided before it runs.
 
+use crate::sheet_id::SheetId;
 use crate::formula_slots::{FormulaResults, FormulaWork};
 use std::rc::Rc;
 
@@ -559,7 +560,7 @@ pub(in crate::eval) fn shape(
     store: &CellStore,
     invocation: Invocation,
     arguments: &[Ast],
-    sheet: usize,
+    sheet: SheetId,
     pass: &mut EvalPass<'_>,
 ) -> FormulaResult<ArrayShape> {
     if !crate::families::is_resident(Module::Lambda) {
@@ -574,7 +575,7 @@ fn shape_family(
     store: &CellStore,
     invocation: Invocation,
     arguments: &[Ast],
-    sheet: usize,
+    sheet: SheetId,
     pass: &mut EvalPass<'_>,
 ) -> FormulaResult<ArrayShape> {
     pass.results.call_frame_mut().enter()?;
@@ -669,7 +670,7 @@ pub(crate) fn bound(
     store: &CellStore,
     invocation: Invocation,
     arguments: &[Ast],
-    sheet: usize,
+    sheet: SheetId,
     pass: &mut EvalPass<'_>,
 ) -> Result<usize, FormulaError> {
     if !crate::families::is_resident(Module::Lambda) {
@@ -684,7 +685,7 @@ fn bound_family(
     store: &CellStore,
     invocation: Invocation,
     arguments: &[Ast],
-    sheet: usize,
+    sheet: SheetId,
     pass: &mut EvalPass<'_>,
 ) -> Result<usize, FormulaError> {
     if invocation == Invocation::Call {
@@ -713,7 +714,7 @@ struct Callee {
 
 pub(in crate::eval) struct Context<'a, 'p> {
     store: &'a CellStore,
-    sheet: usize,
+    sheet: SheetId,
     pass: &'a mut EvalPass<'p>,
     /// Depth of the function call; its arguments evaluate one level deeper.
     depth: usize,
@@ -723,7 +724,7 @@ impl<'a, 'p> Context<'a, 'p> {
     /// The store, sheet and pass in which a grouping invokes its function.
     pub(in crate::eval) const fn new(
         store: &'a CellStore,
-        sheet: usize,
+        sheet: SheetId,
         pass: &'a mut EvalPass<'p>,
         depth: usize,
     ) -> Self {

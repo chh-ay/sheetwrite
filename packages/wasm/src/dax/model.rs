@@ -8,6 +8,7 @@ use std::rc::Rc;
 
 use rustc_hash::FxHashMap;
 
+use crate::sheet_id::SheetId;
 use crate::cells::payload_num;
 use crate::convert::{u32_from_usize, usize_from_u32};
 use crate::data_model::{BLANK_KEY, KEY_ERROR, NO_MATCH};
@@ -47,7 +48,7 @@ enum ColumnSource {
     /// Worksheet column `column` of the table's range, whose data rows start
     /// at sheet row `first_row` of sheet `sheet`.
     Sheet {
-        sheet: u32,
+        sheet: SheetId,
         first_row: u32,
         column: u32,
     },
@@ -425,7 +426,7 @@ impl<'s> Model<'s> {
     fn sheet_cells(
         &self,
         table_index: TableIndex,
-        sheet: u32,
+        sheet: SheetId,
         first_row: u32,
         sheet_column: u32,
     ) -> ColumnCells<'s> {

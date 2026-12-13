@@ -7,6 +7,7 @@
 
 use rustc_hash::FxHashMap;
 
+use crate::sheet_id::SheetId;
 #[cfg(any(target_arch = "wasm32", test))]
 use crate::calc::SHEET_COLS;
 use crate::cells::CellStorage;
@@ -1078,7 +1079,7 @@ mod tests {
     use crate::store::CellStore;
     use crate::tests::support::evaluations;
 
-    fn anchor(store: &CellStore, sheet: usize, row: usize, column: usize) -> (u32, u32) {
+    fn anchor(store: &CellStore, sheet: SheetId, row: usize, column: usize) -> (u32, u32) {
         (
             store.spill_anchor_row(sheet, row, column),
             store.spill_anchor_col(sheet, row, column),
@@ -1088,7 +1089,7 @@ mod tests {
     const NONE: (u32, u32) = (u32::MAX, u32::MAX);
 
     /// Each of the stacked spills owns exactly its first `height` rows.
-    fn assert_stacked_heights(store: &CellStore, sheet: usize, height: u32) {
+    fn assert_stacked_heights(store: &CellStore, sheet: SheetId, height: u32) {
         let rows = [0u32, 5, 10, 15]
             .into_iter()
             .flat_map(|anchor_row| (anchor_row..anchor_row + 4).map(move |row| (anchor_row, row)));

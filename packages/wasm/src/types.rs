@@ -16,6 +16,7 @@ use crate::eval::{
 };
 use crate::formula_rewrite::write_references;
 use crate::memory::MemoryOwnerStats;
+use crate::sheet_id::SheetId;
 use crate::store::names::{shapes, InPlace, NameFacts, NameScope};
 use std::borrow::Cow;
 use std::rc::Rc;
@@ -67,21 +68,17 @@ pub(crate) type CellKey = (u32, u32);
 
 #[derive(Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
 pub(crate) struct AbsCellKey {
-    pub(crate) sheet: u32,
+    pub(crate) sheet: SheetId,
     pub(crate) row: u32,
     pub(crate) column: u32,
 }
 
 impl AbsCellKey {
-    pub(crate) const fn new(sheet: usize, row: u32, column: u32) -> Self {
-        Self {
-            sheet: sheet as u32,
-            row,
-            column,
-        }
+    pub(crate) const fn new(sheet: SheetId, row: u32, column: u32) -> Self {
+        Self { sheet, row, column }
     }
 
-    pub(crate) const fn from_local(sheet: usize, (row, column): CellKey) -> Self {
+    pub(crate) const fn from_local(sheet: SheetId, (row, column): CellKey) -> Self {
         Self::new(sheet, row, column)
     }
 
@@ -225,7 +222,7 @@ impl Value {
 
 #[derive(Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
 pub(crate) struct CellRange {
-    pub(crate) sheet: u32,
+    pub(crate) sheet: SheetId,
     pub(crate) row_start: u32,
     pub(crate) col_start: u32,
     pub(crate) row_end: u32,
@@ -234,7 +231,7 @@ pub(crate) struct CellRange {
 
 impl CellRange {
     pub(crate) const fn new(
-        sheet: u32,
+        sheet: SheetId,
         row_start: u32,
         col_start: u32,
         row_end: u32,
@@ -288,7 +285,7 @@ impl ReadSet {
     /// read in place. The shift travels as an argument, not a thread-local
     /// read per reference.
     fn collect(&mut self, ast: &Ast, names: NameScope<'_>, shift: (u32, u32)) {
-        let placed_cell = |sheet: u32, row: u32, column: u32, flags: RefFlags| {
+        let placed_cell = |sheet: SheetId, row: u32, column: u32, flags: RefFlags| {
             let (placed_row, placed_col) = shifted_cell(shift, row, column, flags);
             AbsCellKey {
                 sheet,
@@ -296,7 +293,7 @@ impl ReadSet {
                 column: placed_col,
             }
         };
-        let placed_range = |sheet: u32, start: (u32, u32), end: (u32, u32), flags: RangeFlags| {
+        let placed_range = |sheet: SheetId, start: (u32, u32), end: (u32, u32), flags: RangeFlags| {
             shifted_range(shift, sheet, start, end, flags)
         };
         match ast {
@@ -952,7 +949,7 @@ impl FormulaEntry {
         clippy::wildcard_enum_match_arm,
         reason = "Ast has variants that exist only with the analysis feature, so a full list differs between builds; every other formula has no target cell"
     )]
-    pub(crate) fn reference_target(&self, formula_sheet: u32) -> Option<AbsCellKey> {
+    pub(crate) fn reference_target(&self, formula_sheet: SheetId) -> Option<AbsCellKey> {
         if !self.is_reference() {
             return None;
         }
@@ -1031,7 +1028,7 @@ impl FormulaEntry {
     pub(crate) fn bind_tables(&mut self, at: AbsCellKey, names: NameScope<'_>) -> Option<Self> {
         let ast = self.ast.as_mut()?;
         let tables = names.tables();
-        let bind = |reference: &UnresolvedStructuredRef, sheet: u32, row: u32, column: u32| {
+        let bind = |reference: &UnresolvedStructuredRef, sheet: SheetId, row: u32, column: u32| {
             tables.bind(reference.written(), AbsCellKey { sheet, row, column })
         };
         if !resolve_structured_refs(ast, at.sheet, at.row, at.column, &bind) {
@@ -1084,7 +1081,7 @@ impl FormulaEntry {
         at: u32,
         delta: i64,
         names: NameScope<'_>,
-        edited_sheet: u32,
+        edited_sheet: SheetId,
     ) -> bool {
         self.rewrite_ast(names, |ast| {
             shift_rows(ast, at, delta, names.sheet, edited_sheet)
@@ -1096,7 +1093,7 @@ impl FormulaEntry {
         at: u32,
         delta: i64,
         names: NameScope<'_>,
-        edited_sheet: u32,
+        edited_sheet: SheetId,
     ) -> bool {
         self.rewrite_ast(names, |ast| {
             shift_cols(ast, at, delta, names.sheet, edited_sheet)
@@ -1129,7 +1126,7 @@ impl FormulaEntry {
     /// columns of `edited_sheet` that moved; see [`move_refs`].
     pub(crate) fn move_axis(
         &mut self,
-        edited_sheet: u32,
+        edited_sheet: SheetId,
         names: NameScope<'_>,
         columns: bool,
         block: (u32, u32, u32),

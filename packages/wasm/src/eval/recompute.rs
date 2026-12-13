@@ -159,7 +159,7 @@ impl CellStore {
 
     /// [`Self::select_spills_over_dirty_cells`] for one `sheet`.
     #[inline(always)]
-    fn select_sheet_spills_over_dirty_cells(&self, sheet: usize, affected: &mut FormulaWork) {
+    fn select_sheet_spills_over_dirty_cells(&self, sheet: SheetId, affected: &mut FormulaWork) {
         let data = &self.sheets[sheet];
         match data.formulas.dirty_seeds() {
             DirtySeeds::All => {
@@ -597,7 +597,7 @@ fn requeue_stale_readers(
 /// The recalculation entry points the store calls, and the write-back every
 /// pass shares.
 impl CellStore {
-    pub(crate) fn recompute_sheet(&mut self, sheet: usize) {
+    pub(crate) fn recompute_sheet(&mut self, sheet: SheetId) {
         self.recompute_seed_sheets(&[sheet]);
     }
 

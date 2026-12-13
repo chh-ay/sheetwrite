@@ -10,6 +10,7 @@ use rustc_hash::FxHashSet;
 
 use wasm_bindgen::prelude::*;
 
+use crate::sheet_id::SheetId;
 use crate::formula_slots::FormulaStore;
 use crate::sheet::SheetData;
 use crate::store::CellStore;
@@ -36,12 +37,13 @@ impl CellStore {
     )]
     pub fn formula_read_bands(
         &self,
-        sheet: usize,
+        sheet: u32,
         start_row: usize,
         end_row: usize,
         columns: &[u32],
         max_cells: usize,
     ) -> Vec<u32> {
+        let sheet = SheetId::from_raw(sheet);
         let (Some(data), Ok(handle)) = (self.sheets.get(sheet), u32::try_from(sheet)) else {
             return Vec::new();
         };

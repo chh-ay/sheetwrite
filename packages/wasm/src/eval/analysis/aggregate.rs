@@ -1,6 +1,7 @@
 //! AGGREGATE applies a built-in aggregate after it removes error values,
 //! hidden rows, and nested SUBTOTAL or AGGREGATE results, as its options say.
 
+use crate::sheet_id::SheetId;
 use crate::calc::{Ast, Func};
 use crate::row_visibility::SkippedRows;
 use crate::store::CellStore;
@@ -93,7 +94,7 @@ pub(crate) fn evaluate_ast(
 
 struct Context<'a, 'p> {
     store: &'a CellStore,
-    sheet: usize,
+    sheet: SheetId,
     pass: &'a mut EvalPass<'p>,
     /// Depth of the AGGREGATE call; its arguments evaluate one level deeper.
     depth: usize,

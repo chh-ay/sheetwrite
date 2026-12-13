@@ -20,12 +20,13 @@ impl CellStore {
     )]
     pub fn data_edge(
         &self,
-        sheet: usize,
+        sheet: u32,
         row: usize,
         column: usize,
         d_row: i32,
         d_col: i32,
     ) -> u32 {
+        let sheet = SheetId::from_raw(sheet);
         let Some(data) = self.sheets.get(sheet) else {
             return 0;
         };
@@ -104,13 +105,14 @@ impl CellStore {
     )]
     pub fn data_edge_ordered(
         &self,
-        sheet: usize,
+        sheet: u32,
         order: &[u32],
         row: usize,
         column: usize,
         d_row: i32,
         d_col: i32,
     ) -> u32 {
+        let sheet = SheetId::from_raw(sheet);
         let Some(data) = self.sheets.get(sheet) else {
             return 0;
         };

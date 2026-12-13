@@ -2,6 +2,7 @@
 //! the sheet's view hides, and cells whose formula calls SUBTOTAL or
 //! AGGREGATE, which Excel skips so that a subtotal is not counted twice.
 
+use crate::sheet_id::SheetId;
 use crate::calc::{Ast, Func};
 use crate::convert::{excel_integer, u32_from_usize, usize_from_u32};
 use crate::store::names::{NameFacts, NameScope};
@@ -118,7 +119,7 @@ impl CellStore {
     pub(super) fn eval_subtotal_family(
         &self,
         arguments: &[Ast],
-        sheet: usize,
+        sheet: SheetId,
         pass: &mut EvalPass<'_>,
         depth: usize,
     ) -> EvalResult {
@@ -165,7 +166,7 @@ impl CellStore {
 /// The arguments of one SUBTOTAL call, read in order.
 struct SubtotalReader<'a> {
     store: &'a CellStore,
-    sheet: usize,
+    sheet: SheetId,
     /// What the references after the code leave out.
     skipped: SkippedCells,
     fold: SubtotalFold,

@@ -5,6 +5,7 @@ use rustc_hash::FxHashMap;
 use std::cell::RefCell;
 use std::rc::Rc;
 
+use crate::sheet_id::SheetId;
 use crate::eval::statistics::percentile;
 use crate::eval::ConditionalPlace;
 use crate::formula_slots::{FormulaResults, FormulaStore};
@@ -192,7 +193,7 @@ impl FormulaRule {
     fn holds(
         &self,
         store: &CellStore,
-        sheet: usize,
+        sheet: SheetId,
         cell: CoveredCell,
         results: &mut FormulaResults,
     ) -> bool {
@@ -311,7 +312,7 @@ impl CondRule {
     fn range_stats(
         &self,
         store: &CellStore,
-        sheet: usize,
+        sheet: SheetId,
         results: &mut FormulaResults,
     ) -> Option<SharedStats> {
         let reads_only_its_range = if let CondPred::Scale(points) = self.pred_and_anchor().0 {
@@ -349,12 +350,12 @@ pub(crate) struct ConditionalRules {
 }
 
 impl ConditionalRules {
-    fn for_sheet(&self, sheet: usize) -> &[CondRule] {
+    fn for_sheet(&self, sheet: SheetId) -> &[CondRule] {
         self.by_sheet.get(&sheet).map_or(&[], Vec::as_slice)
     }
 
     /// Drops the rules of a removed sheet: its handle never renders again.
-    pub(crate) fn remove_sheet(&mut self, sheet: usize) {
+    pub(crate) fn remove_sheet(&mut self, sheet: SheetId) {
         self.by_sheet.remove(&sheet);
     }
 
@@ -431,7 +432,7 @@ struct ThresholdInput<'a> {
 
 impl ThresholdInput<'_> {
     /// The next scale rule's thresholds; formulas are parsed for `sheet`.
-    fn next_scale(&mut self, store: &CellStore, sheet: usize) -> Vec<Threshold> {
+    fn next_scale(&mut self, store: &CellStore, sheet: SheetId) -> Vec<Threshold> {
         let count = self.nums.next().copied().unwrap_or_default() as usize;
         let mut points = Vec::with_capacity(count.min(self.nums.len().div_euclid(2)));
         for _ in 0..count {
@@ -452,7 +453,7 @@ impl ThresholdInput<'_> {
 }
 
 /// `source` parsed for `sheet` at A1; `None` when it is too long or does not parse.
-fn conditional_formula(store: &CellStore, source: &str, sheet: usize) -> Option<Ast> {
+fn conditional_formula(store: &CellStore, source: &str, sheet: SheetId) -> Option<Ast> {
     (source.len() <= MAX_CONDITIONAL_FORMULA_BYTES)
         .then(|| store.parse_formula_entry(source, sheet as u32, 0, 0).ast)
         .flatten()
@@ -462,7 +463,7 @@ fn conditional_formula(store: &CellStore, source: &str, sheet: usize) -> Option<
 /// unknown kind, which the rule set skips.
 fn cond_pred(
     store: &CellStore,
-    sheet: usize,
+    sheet: SheetId,
     (kind, flag): (u8, u8),
     (number, text): (f64, String),
     thresholds: &mut ThresholdInput<'_>,
@@ -539,7 +540,7 @@ impl CellStore {
     )]
     pub fn set_conditional_rules(
         &mut self,
-        sheet: usize,
+        sheet: SheetId,
         kinds: &[u8],
         bounds: &[u32],
         nums: &[f64],
@@ -632,7 +633,7 @@ impl CellStore {
     #[wasm_bindgen(js_name = getWindow)]
     pub fn get_window(
         &self,
-        sheet: usize,
+        sheet: SheetId,
         row_start: usize,
         row_end: usize,
         columns: &[u32],
@@ -683,7 +684,7 @@ impl CellStore {
     /// Bulk read of an explicit row list (sorted/filtered views) — same output
     /// shape as `get_window`, rows taken from `rows` rather than a range.
     #[wasm_bindgen(js_name = getWindowRows)]
-    pub fn get_window_rows(&self, sheet: usize, rows: &[u32], columns: &[u32]) -> WindowView {
+    pub fn get_window_rows(&self, sheet: SheetId, rows: &[u32], columns: &[u32]) -> WindowView {
         let Some(data) = self.sheets.get(sheet) else {
             return WindowView::empty(self.strings.epoch);
         };
@@ -1095,7 +1096,7 @@ type AreaSpan = (std::ops::Range<usize>, std::ops::Range<usize>);
 type Anchored<'a> = (&'a CondPred, (u32, u32));
 
 /// The numbers of `rule`'s range.
-fn range_numbers(store: &CellStore, sheet: usize, rule: &CondRule) -> Vec<f64> {
+fn range_numbers(store: &CellStore, sheet: SheetId, rule: &CondRule) -> Vec<f64> {
     let mut numbers = Vec::new();
     visit_rule_values(store, sheet, rule, &mut |value| {
         if let Shown::Number(number) = value {

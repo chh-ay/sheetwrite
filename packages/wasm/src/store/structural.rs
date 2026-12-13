@@ -8,7 +8,7 @@ impl CellStore {
     /// Insert `count` rows at `at`. Returns `false` and changes nothing when
     /// the sheet is missing or cannot hold the rows.
     #[wasm_bindgen(js_name = addRows)]
-    pub fn add_rows(&mut self, sheet: usize, at: usize, count: usize) -> bool {
+    pub fn add_rows(&mut self, sheet: SheetId, at: usize, count: usize) -> bool {
         let Some(data) = self.sheets.get(sheet) else {
             return false;
         };
@@ -43,7 +43,7 @@ impl CellStore {
     /// `false` and changes nothing when the sheet is missing or the edit is
     /// refused.
     #[wasm_bindgen(js_name = removeRows)]
-    pub fn remove_rows(&mut self, sheet: usize, at: usize, count: usize) -> bool {
+    pub fn remove_rows(&mut self, sheet: SheetId, at: usize, count: usize) -> bool {
         let Some(data) = self.sheets.get(sheet) else {
             return false;
         };
@@ -73,7 +73,7 @@ impl CellStore {
     /// Insert `count` columns at `at`. Returns `false` and changes nothing
     /// when the sheet is missing or cannot hold the columns.
     #[wasm_bindgen(js_name = insertCols)]
-    pub fn insert_cols(&mut self, sheet: usize, at: usize, count: usize) -> bool {
+    pub fn insert_cols(&mut self, sheet: SheetId, at: usize, count: usize) -> bool {
         let Some(data) = self.sheets.get(sheet) else {
             return false;
         };
@@ -107,7 +107,7 @@ impl CellStore {
     /// `false` and changes nothing when the sheet is missing or the edit is
     /// refused.
     #[wasm_bindgen(js_name = removeCols)]
-    pub fn remove_cols(&mut self, sheet: usize, at: usize, count: usize) -> bool {
+    pub fn remove_cols(&mut self, sheet: SheetId, at: usize, count: usize) -> bool {
         let Some(data) = self.sheets.get(sheet) else {
             return false;
         };
@@ -139,7 +139,7 @@ impl CellStore {
     /// detaches spills and drops calculated values, which the edit moves.
     /// Returns `false`, changing nothing, when the new size passes the
     /// local-cell limit or the move to local pages fails.
-    fn begin_structural_edit(&mut self, sheet: usize, rows: usize, columns: usize) -> bool {
+    fn begin_structural_edit(&mut self, sheet: SheetId, rows: usize, columns: usize) -> bool {
         let cells = rows.saturating_mul(columns);
         let data = &self.sheets[sheet];
         // Dense sheets share the dense-cell limit across the workbook; a
@@ -161,7 +161,7 @@ impl CellStore {
 }
 
 impl CellStore {
-    fn rewrite_formula_rows(&mut self, edited_sheet: u32, at: u32, delta: i64) {
+    fn rewrite_formula_rows(&mut self, edited_sheet: SheetId, at: u32, delta: i64) {
         let shift = |entry: &mut FormulaEntry, names| {
             entry.shift_rows(at, delta, names, edited_sheet);
         };
@@ -182,7 +182,7 @@ impl CellStore {
         self.rebind_name_users(changed);
     }
 
-    fn rewrite_formula_cols(&mut self, edited_sheet: u32, at: u32, delta: i64) {
+    fn rewrite_formula_cols(&mut self, edited_sheet: SheetId, at: u32, delta: i64) {
         let shift = |entry: &mut FormulaEntry, names| {
             entry.shift_cols(at, delta, names, edited_sheet);
         };
@@ -208,7 +208,7 @@ impl CellStore {
     /// and table of the workbook. The cells themselves move afterwards.
     pub(crate) fn move_references(
         &mut self,
-        edited_sheet: u32,
+        edited_sheet: SheetId,
         columns: bool,
         block: (u32, u32, u32),
     ) {
@@ -297,7 +297,7 @@ impl CellStore {
 
     // A table's references follow the edit in each formula tree, so moving
     // or removing the table here leaves no formula naming a removed slot.
-    fn rebase_table_rows(&mut self, edited_sheet: u32, at: u32, delta: i64) {
+    fn rebase_table_rows(&mut self, edited_sheet: SheetId, at: u32, delta: i64) {
         self.bindings.tables.retain_mut(|table| {
             if table.sheet != edited_sheet {
                 return true;
@@ -311,7 +311,7 @@ impl CellStore {
         });
     }
 
-    fn rebase_table_cols(&mut self, edited_sheet: u32, at: u32, delta: i64) {
+    fn rebase_table_cols(&mut self, edited_sheet: SheetId, at: u32, delta: i64) {
         self.bindings.tables.retain_mut(|table| {
             if table.sheet != edited_sheet {
                 return true;

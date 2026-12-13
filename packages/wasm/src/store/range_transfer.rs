@@ -11,7 +11,7 @@ impl RangeSnapshot {
     /// Transfer packed scalars and the local dictionary, never JS cell patches.
     #[wasm_bindgen(js_name = exportMemoryState)]
     #[must_use]
-    pub fn export_memory_state(&self, sheet: u32) -> Vec<u8> {
+    pub fn export_memory_state(&self, sheet: SheetId) -> Vec<u8> {
         let mut out = Writer::new(RANGE_TAG);
 
         out.usize(self.rows);
@@ -56,7 +56,7 @@ impl CellStore {
     fn read_range_memory(
         &self,
         bytes: TransferInput<'_>,
-        sheet: u32,
+        sheet: SheetId,
         row_start: u32,
         col_start: u32,
     ) -> TransferResult<RangeSnapshot> {
@@ -125,7 +125,7 @@ impl CellStore {
     pub fn import_range_memory_state(
         &self,
         bytes: js_sys::Uint8Array,
-        sheet: u32,
+        sheet: SheetId,
         row_start: u32,
         col_start: u32,
     ) -> RangeSnapshot {
@@ -353,7 +353,7 @@ impl CellStore {
     )]
     pub fn capture_sources(
         &self,
-        sheet: usize,
+        sheet: SheetId,
         r0: usize,
         c0: usize,
         rows: usize,
@@ -425,7 +425,7 @@ impl CellStore {
     #[wasm_bindgen(js_name = captureSourcesForRows)]
     pub fn capture_sources_for_rows(
         &self,
-        sheet: usize,
+        sheet: SheetId,
         rows: &[u32],
         columns: &[u32],
     ) -> Option<SourceSnapshot> {
@@ -490,7 +490,7 @@ impl CellStore {
     /// Capture only persisted references for one sheet. The explicit entry cap
     /// bounds allocation for host-side structural admission simulation.
     #[wasm_bindgen(js_name = captureReferences)]
-    pub fn capture_references(&self, sheet: usize, max_entries: usize) -> Option<SourceSnapshot> {
+    pub fn capture_references(&self, sheet: SheetId, max_entries: usize) -> Option<SourceSnapshot> {
         let data = self.sheets.get(sheet)?;
         let cell_count = data.cells.row_count().checked_mul(data.cells.n_cols())?;
         if cell_count > u32::MAX as usize {
@@ -532,7 +532,7 @@ impl CellStore {
     /// one `[sheet, row, column]` triple. The allocation scales with serialized
     /// cells and source bytes, never the logical sheet rectangle.
     #[wasm_bindgen(js_name = persistedCellData)]
-    pub fn persisted_cell_data(&self, sheet: usize) -> Vec<f64> {
+    pub fn persisted_cell_data(&self, sheet: SheetId) -> Vec<f64> {
         let Some(data) = self.sheets.get(sheet) else {
             return Vec::new();
         };
@@ -607,7 +607,7 @@ impl CellStore {
     )]
     pub fn capture_range(
         &self,
-        sheet: usize,
+        sheet: SheetId,
         r0: usize,
         c0: usize,
         rows: usize,
@@ -674,7 +674,7 @@ impl CellStore {
     #[wasm_bindgen(js_name = restoreRange)]
     pub fn restore_range(
         &mut self,
-        sheet: usize,
+        sheet: SheetId,
         r0: usize,
         c0: usize,
         snapshot: &RangeSnapshot,
@@ -748,7 +748,7 @@ impl CellStore {
     fn restored_sources(
         &self,
         snapshot: &RangeSnapshot,
-        sheet: usize,
+        sheet: SheetId,
         r0: usize,
         c0: usize,
     ) -> Option<FxHashMap<CellKey, FormulaEntry>> {
@@ -858,7 +858,7 @@ impl CellStore {
     /// Retire the formulas of a block that literal storage now holds whole.
     fn retire_block_formulas(
         &mut self,
-        sheet: usize,
+        sheet: SheetId,
         start: (usize, usize),
         dimensions: (usize, usize),
     ) {

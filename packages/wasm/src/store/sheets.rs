@@ -79,7 +79,7 @@ impl CellStore {
     /// earlier ones. Returns false, changing nothing, when another sheet holds
     /// `id` or the name is refused (see `admitted_sheet_name_key`).
     #[wasm_bindgen(js_name = setSheetName)]
-    pub fn set_sheet_name(&mut self, sheet: usize, id: &str, name: &str) -> bool {
+    pub fn set_sheet_name(&mut self, sheet: SheetId, id: &str, name: &str) -> bool {
         if self
             .sheet_ids
             .get(id)
@@ -108,7 +108,7 @@ impl CellStore {
     /// reference. Returns false, changing nothing, when `id` is not the sheet's
     /// or the name is refused (see `admitted_sheet_name_key`).
     #[wasm_bindgen(js_name = renameSheet)]
-    pub fn rename_sheet(&mut self, sheet: usize, id: &str, name: &str) -> bool {
+    pub fn rename_sheet(&mut self, sheet: SheetId, id: &str, name: &str) -> bool {
         if self.sheet_ids.get(id) != Some(&sheet) {
             return false;
         }
@@ -154,7 +154,7 @@ impl CellStore {
 
     /// Tombstone a stable sheet handle and invalidate every formula reference to it.
     #[wasm_bindgen(js_name = removeSheet)]
-    pub fn remove_sheet(&mut self, sheet: usize) -> bool {
+    pub fn remove_sheet(&mut self, sheet: SheetId) -> bool {
         if self.sheet_alive.get(sheet) != Some(&true) {
             return false;
         }
@@ -271,7 +271,7 @@ impl CellStore {
     /// reference. A tab move can rewrite their text, so the host records
     /// their sources before the move to undo it exactly.
     #[wasm_bindgen(js_name = sheetSpanFormulaCells)]
-    pub fn sheet_span_formula_cells(&self, sheet: usize) -> Vec<u32> {
+    pub fn sheet_span_formula_cells(&self, sheet: SheetId) -> Vec<u32> {
         let Some(data) = self.sheets.get(sheet) else {
             return Vec::new();
         };
@@ -286,7 +286,7 @@ impl CellStore {
     ///
     /// @enginePublic Engine hosts can read sheet dimensions without core metadata.
     #[wasm_bindgen(js_name = rowCount)]
-    pub fn row_count(&self, sheet: usize) -> usize {
+    pub fn row_count(&self, sheet: SheetId) -> usize {
         self.sheets
             .get(sheet)
             .map_or(0, |data| data.cells.row_count())
@@ -296,7 +296,7 @@ impl CellStore {
     ///
     /// @enginePublic Engine hosts can read sheet dimensions without core metadata.
     #[wasm_bindgen(js_name = colCount)]
-    pub fn col_count(&self, sheet: usize) -> usize {
+    pub fn col_count(&self, sheet: SheetId) -> usize {
         self.sheets.get(sheet).map_or(0, |data| data.cells.n_cols())
     }
 }
@@ -330,7 +330,7 @@ impl CellStore {
 
     /// Moves a dense sheet to local pages, as growing past the dense cap does.
     #[cfg(test)]
-    pub(crate) fn convert_sheet_to_local_paged(&mut self, sheet: usize) {
+    pub(crate) fn convert_sheet_to_local_paged(&mut self, sheet: SheetId) {
         self.sheets[sheet]
             .cells
             .convert_to_local_paged()
@@ -368,7 +368,7 @@ impl CellStore {
     /// The one rule for naming a sheet: the sheet is live and the name is
     /// nonempty and held by no other sheet, case-insensitively. Returns the
     /// name's lookup key when admitted.
-    fn admitted_sheet_name_key(&self, sheet: usize, name: &str) -> Option<String> {
+    fn admitted_sheet_name_key(&self, sheet: SheetId, name: &str) -> Option<String> {
         if name.is_empty() || self.sheet_alive.get(sheet) != Some(&true) {
             return None;
         }

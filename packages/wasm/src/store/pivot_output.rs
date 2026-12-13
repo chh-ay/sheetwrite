@@ -300,7 +300,7 @@ mod saved {
     const CELL_BOOL: u8 = 3;
 
     struct SavedPivot {
-        sheet: usize,
+        sheet: SheetId,
         anchor: CellKey,
         rows: u32,
         columns: u32,
@@ -346,7 +346,7 @@ mod saved {
 
     /// Reads the saved outputs of one sheet; see `setSavedPivots`.
     fn decode(
-        sheet: usize,
+        sheet: SheetId,
         layout: &[u32],
         kinds: &[u8],
         numbers: &[f64],
@@ -446,7 +446,7 @@ mod saved {
         )]
         pub fn set_saved_pivots(
             &mut self,
-            sheet: usize,
+            sheet: SheetId,
             layout: &[u32],
             kinds: &[u8],
             numbers: &[f64],
@@ -488,7 +488,7 @@ mod saved {
         /// is marked dirty so the next recalculation places it.
         fn keep_saved_output(
             &mut self,
-            sheet: usize,
+            sheet: SheetId,
             previous: &mut Vec<SavedPivot>,
             pivot: SavedPivot,
         ) -> SavedPivot {
@@ -596,7 +596,7 @@ mod saved {
         /// insert or delete, by the rule core uses. The edit cleared the
         /// sheet's spills, so they are placed again; core resends them and
         /// drops saved output the edit cut.
-        pub(crate) fn shift_pivots(&mut self, sheet: usize, axis: ShiftAxis, at: u32, delta: i64) {
+        pub(crate) fn shift_pivots(&mut self, sheet: SheetId, axis: ShiftAxis, at: u32, delta: i64) {
             let extent_after = match axis {
                 ShiftAxis::Rows => self.sheets[sheet].cells.row_count(),
                 ShiftAxis::Cols => self.sheets[sheet].cells.n_cols(),
@@ -621,7 +621,7 @@ mod saved {
         }
 
         /// Drops the saved outputs of a removed sheet.
-        pub(crate) fn forget_pivot_sheet(&mut self, sheet: usize) {
+        pub(crate) fn forget_pivot_sheet(&mut self, sheet: SheetId) {
             let Some(registry) = self.pivots.as_deref_mut() else {
                 return;
             };
@@ -642,7 +642,7 @@ mod saved {
         const NUMBERS: [f64; 4] = [0.0, 10.0, 20.0, 30.0];
         const LABEL: &str = "Label";
 
-        fn install(store: &mut CellStore, sheet: usize, anchor: (u32, u32)) -> bool {
+        fn install(store: &mut CellStore, sheet: SheetId, anchor: (u32, u32)) -> bool {
             let layout = [anchor.0, anchor.1, 2, 2];
             let lengths = [LABEL.len() as u32];
             store.set_saved_pivots(sheet, &layout, &KINDS, &NUMBERS, LABEL.into(), &lengths)

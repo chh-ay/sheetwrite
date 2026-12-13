@@ -110,7 +110,7 @@ impl PoolIdSlots {
 impl CellStore {
     /// Distinct resolved values of a whole column, in first-seen order.
     #[wasm_bindgen(js_name = distinctValues)]
-    pub fn distinct_values(&self, sheet: usize, column: usize, limit: usize) -> DistinctColumn {
+    pub fn distinct_values(&self, sheet: u32, column: usize, limit: usize) -> DistinctColumn {
         self.distinct_values_in_rows(sheet, column, 0, usize::MAX, limit, None, false)
     }
 
@@ -130,7 +130,7 @@ impl CellStore {
     )]
     pub fn distinct_values_in_rows(
         &self,
-        sheet: usize,
+        sheet: u32,
         column: usize,
         start_row: usize,
         end_row: usize,
@@ -138,6 +138,7 @@ impl CellStore {
         rows: Option<Vec<u32>>,
         counted: bool,
     ) -> DistinctColumn {
+        let sheet = SheetId::from_raw(sheet);
         let Some(data) = self.sheets.get(sheet) else {
             return DistinctColumn::default();
         };

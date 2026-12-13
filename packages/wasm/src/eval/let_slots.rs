@@ -17,6 +17,7 @@
 
 use std::ptr;
 
+use crate::sheet_id::SheetId;
 use crate::calc::{Ast, Func};
 use crate::convert::usize_from_u32;
 use crate::memory::MemoryOwnerStats;
@@ -444,7 +445,7 @@ impl CellStore {
     pub(super) fn eval_let_family(
         &self,
         arguments: &[Ast],
-        sheet: usize,
+        sheet: SheetId,
         pass: &mut EvalPass<'_>,
         depth: usize,
     ) -> EvalResult {
@@ -473,7 +474,7 @@ impl CellStore {
     pub(super) fn eval_let_name_family(
         &self,
         slot: u32,
-        sheet: usize,
+        sheet: SheetId,
         pass: &mut EvalPass<'_>,
         depth: usize,
     ) -> EvalResult {

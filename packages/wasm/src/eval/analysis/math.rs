@@ -1,5 +1,6 @@
 //! Rounding, factorial, combinatorics, and sum-of-squares functions.
 
+use crate::sheet_id::SheetId;
 use crate::calc::Ast;
 use crate::sheet::SheetData;
 use crate::store::CellStore;
@@ -79,7 +80,7 @@ pub(crate) fn evaluate(function: Function, values: &FuncAccumulator) -> EvalResu
 pub(in crate::eval) fn streamed_sum_squares(
     store: &CellStore,
     arguments: &[Ast],
-    sheet: usize,
+    sheet: SheetId,
     pass: &mut EvalPass<'_>,
     depth: usize,
 ) -> Option<EvalResult> {
@@ -124,7 +125,7 @@ impl RangeContext<'_, '_> {
     fn number(
         &mut self,
         source: &SheetData,
-        sheet: usize,
+        sheet: SheetId,
         row: usize,
         column: usize,
     ) -> Result<Option<f64>, FormulaError> {
@@ -155,7 +156,7 @@ impl RangeContext<'_, '_> {
 /// most the range length that `RangeReader` validated.
 struct NumberCursor<'a> {
     source: &'a SheetData,
-    sheet: usize,
+    sheet: SheetId,
     row: usize,
     column: usize,
     col_start: usize,

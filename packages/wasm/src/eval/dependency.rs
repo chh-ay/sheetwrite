@@ -3,6 +3,7 @@
 use std::cell::RefCell;
 use std::cmp::Ordering;
 
+use crate::sheet_id::SheetId;
 use crate::formula_slots::{FormulaBits, FormulaId, FormulaResults, FormulaStore, FormulaWork};
 use rustc_hash::FxHashSet;
 
@@ -75,7 +76,7 @@ struct EdgeChange {
 
 /// The exact readers of one source column.
 struct ExactColumn {
-    sheet: u32,
+    sheet: SheetId,
     column: u32,
     /// Sorted by band; empty bands are removed.
     bands: Vec<ExactBand>,
@@ -224,7 +225,7 @@ fn apply_edge_changes(band: &mut ExactBand, run: &[EdgeChange]) {
 
 /// Each exact source cell of `column`, on sheet `sheet`, with its readers.
 fn exact_column_sources(
-    sheet: u32,
+    sheet: SheetId,
     column: &ExactColumn,
 ) -> impl Iterator<Item = (AbsCellKey, &[FormulaId])> + '_ {
     let column_index = column.column;
@@ -375,7 +376,7 @@ impl DepIndex {
 
     fn exact_sources_of(
         &self,
-        sheet: u32,
+        sheet: SheetId,
     ) -> impl Iterator<Item = (AbsCellKey, &[FormulaId])> + '_ {
         let first = self.exact.partition_point(|column| column.sheet < sheet);
         self.exact[first..]
@@ -1973,7 +1974,7 @@ mod tests {
     }
 
     /// Sets `formula` in the first `rows` rows of column C.
-    fn set_readers(store: &mut CellStore, sheet: usize, rows: usize, formula: &str) {
+    fn set_readers(store: &mut CellStore, sheet: SheetId, rows: usize, formula: &str) {
         for row in 0..rows {
             store.set_formula(sheet, row, 2, formula, 0);
         }

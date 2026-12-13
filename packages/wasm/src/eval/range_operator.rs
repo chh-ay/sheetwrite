@@ -9,6 +9,7 @@
 //! OFFSET they are not volatile: a formula depends on every cell either
 //! can cover (`ReadSet`), so an edit there recalculates it.
 
+use crate::sheet_id::SheetId;
 use crate::calc::{Ast, Func, TrimEdges};
 use crate::convert::u32_from_usize;
 use crate::store::CellStore;
@@ -164,7 +165,7 @@ impl CellStore {
         &self,
         arguments: &[Ast],
         edges: TrimEdges,
-        sheet: usize,
+        sheet: SheetId,
     ) -> Result<CellRange, FormulaError> {
         let [written] = arguments else {
             return Err(FormulaError::Value);

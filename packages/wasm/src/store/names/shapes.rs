@@ -11,6 +11,7 @@
 //! ([`read_in_copy`], [`mark_copy`]).
 
 use super::{Definition, NameFacts, NameScope, SheetFacts};
+use crate::sheet_id::SheetId;
 use crate::calc::{Ast, Func, NameId};
 use crate::eval::{ast_calls_subtotal, ast_produces_array, Shapes};
 use crate::store::CellStore;
@@ -96,7 +97,7 @@ impl CellStore {
     /// out whether its shapes depend on the reading sheet and its facts,
     /// per sheet of `scoped_sheets` when they do. Returns whether anything
     /// changed.
-    fn mark_definition(&mut self, at: (usize, usize), sheet: u32, scoped_sheets: &[u32]) -> bool {
+    fn mark_definition(&mut self, at: (usize, usize), sheet: SheetId, scoped_sheets: &[u32]) -> bool {
         let Some(formula) = self.bindings.names.formula_at_position(at) else {
             return false;
         };

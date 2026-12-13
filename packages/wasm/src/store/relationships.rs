@@ -5,6 +5,7 @@
 use wasm_bindgen::prelude::wasm_bindgen;
 
 use super::CellStore;
+use crate::sheet_id::SheetId;
 use crate::cells::payload_str_id;
 use crate::convert::u32_from_usize;
 use crate::data_model::{KeyCell, KeyIndex, KeyProblem, KEY_ERROR, NO_MATCH};
@@ -97,7 +98,7 @@ pub(crate) enum RelationshipError {
 #[derive(Clone, Copy, Debug)]
 pub(crate) enum KeyColumn {
     Cells {
-        sheet: usize,
+        sheet: SheetId,
         first_row: u32,
         rows: u32,
         column: u32,

@@ -9,6 +9,7 @@ use super::range_reader::RangeReader;
 use super::value::aggregate_number;
 use super::{literal_cell_value, produces_array_with, EvalPass, Shapes};
 
+use crate::sheet_id::SheetId;
 use crate::calc::{Ast, Func};
 use crate::cells::{payload_num, CellStorage, RawCells};
 use crate::store::names::NameScope;
@@ -32,7 +33,7 @@ impl CellStore {
     pub(super) fn eval_sum_family(
         &self,
         arguments: &[Ast],
-        sheet: usize,
+        sheet: SheetId,
         pass: &mut EvalPass<'_>,
         depth: usize,
     ) -> Option<EvalResult> {
@@ -58,7 +59,7 @@ impl CellStore {
     fn eval_mixed_sum(
         &self,
         arguments: &[Ast],
-        sheet: usize,
+        sheet: SheetId,
         pass: &mut EvalPass<'_>,
         depth: usize,
     ) -> Option<EvalResult> {

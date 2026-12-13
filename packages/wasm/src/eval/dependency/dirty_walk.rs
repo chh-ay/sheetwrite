@@ -265,7 +265,7 @@ impl DirtyWalk<'_> {
 pub(in crate::eval) fn direct_readers(
     index: &DepIndex,
     slots: &FormulaStore,
-    sheet: usize,
+    sheet: SheetId,
     cells: &[(u32, u32)],
 ) -> FxHashSet<AbsCellKey> {
     with_group_marks(index, |fired| {

@@ -44,7 +44,7 @@ fn read_names(input: &mut Reader<'_>, sheets: usize) -> TransferResult<FxHashMap
 pub(super) fn write_formula(
     out: &mut Writer,
     entry: &FormulaEntry,
-    sheet: u32,
+    sheet: SheetId,
     names: &WrittenNames<'_>,
 ) {
     out.text(&entry.source(names));
@@ -87,7 +87,7 @@ impl CellStore {
     pub(super) fn read_transfer_formula(
         &self,
         input: &mut Reader<'_>,
-        sheet: u32,
+        sheet: SheetId,
         row: u32,
         column: u32,
     ) -> TransferResult<FormulaEntry> {

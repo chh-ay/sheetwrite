@@ -19,6 +19,7 @@ use super::range_view::{LiteralColumn, LiteralColumns, RangeView};
 use super::value::aggregate_number;
 use super::EvalPass;
 
+use crate::sheet_id::SheetId;
 use crate::calc::Ast;
 use crate::cells::{payload_num, payload_str_id};
 use crate::store::CellStore;
@@ -43,7 +44,7 @@ impl CellStore {
     pub(super) fn sum_product_range_family(
         &self,
         arguments: &[Ast],
-        sheet: usize,
+        sheet: SheetId,
         depth: usize,
     ) -> Option<EvalResult> {
         let mut ranges: Vec<LiteralColumns<'_>> = Vec::new();
@@ -94,7 +95,7 @@ impl CellStore {
     pub(super) fn sum_product_streamed_family(
         &self,
         arguments: &[Ast],
-        sheet: usize,
+        sheet: SheetId,
         pass: &mut EvalPass<'_>,
         depth: usize,
     ) -> Option<EvalResult> {
@@ -274,7 +275,7 @@ mod tests {
     const ROWS: usize = 40;
 
     /// Text, a logical value, a blank or a number, by position.
-    fn set_mixed_cell(store: &mut CellStore, sheet: usize, row: usize, column: usize) {
+    fn set_mixed_cell(store: &mut CellStore, sheet: SheetId, row: usize, column: usize) {
         let text = ["7", "x", ""][(row + column) % 3];
         match (row * 5 + column * 3) % 5 {
             0 => store.set_string(sheet, row, column, text, 0),
