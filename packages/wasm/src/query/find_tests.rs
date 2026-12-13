@@ -91,7 +91,8 @@ impl Random {
 /// A sheet of `rows` rows of text, numbers, logical values, errors, blanks
 /// and formulas, recalculated, with some cells edited after that. Formulas
 /// fill only the first third of the rows, so a local sheet's later pages
-/// hold only plain values.
+/// hold only plain values; there the last column holds only numbers, one
+/// of them infinite.
 fn mixed_store(local: bool, rows: usize) -> (CellStore, usize) {
     let mut store = CellStore::new();
     if local {
@@ -103,10 +104,14 @@ fn mixed_store(local: bool, rows: usize) -> (CellStore, usize) {
     for (row, column) in cells {
         if row < rows.div_euclid(3) {
             set_random_cell(&mut store, sheet, (row, column), &mut random);
+        } else if column == COLUMNS - 1 {
+            let number = (f64_from_usize(random.below(4000)) - 1000.0) / 8.0;
+            store.set_number(sheet, row, column, number, 0);
         } else {
             set_random_literal(&mut store, sheet, (row, column), &mut random);
         }
     }
+    store.set_number(sheet, rows - 2, COLUMNS - 1, f64::INFINITY, 0);
     store.recompute(sheet);
     for edit in 0..rows.div_euclid(10) {
         let row = random.below(rows);

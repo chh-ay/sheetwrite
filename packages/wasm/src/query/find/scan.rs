@@ -3,7 +3,7 @@
 //! the matches are written out row by row. The last scan's matches are kept
 //! so a query that narrows it re-reads only them.
 
-use super::number_texts::{with_number_texts, NumberTexts, TextWalk};
+use super::number_texts::{with_number_texts, ColumnTexts, NumberTexts, TextWalk};
 use super::*;
 use crate::cells::values_revision;
 use crate::convert::u32_from_usize;
@@ -235,19 +235,40 @@ impl<'a> FindScan<'a> {
         let column = usize_from_u32(self.columns[slot]);
         let base = column * self.data.cells.row_count();
         let held = rows.start - first..sources.kinds.len().min(rows.end - first);
-        let mut walk = self
-            .texts
-            .and_then(|texts| texts.column(column))
-            .map(|texts| texts.walk(rows.start));
-        let cells = sources.kinds[held.clone()]
-            .iter()
-            .zip(&sources.payloads[held]);
-        for (row, (&raw, &payload)) in (rows.start..).zip(cells) {
+        let (kinds, payloads) = (&sources.kinds[held.clone()], &sources.payloads[held]);
+        let texts = self.texts.and_then(|texts| texts.column(column));
+        if finite_numbers_only(kinds, payloads) {
+            if self.find.misses_finite_numbers() {
+                return;
+            }
+            // Every row is a finite number, and with its text built a plain
+            // query compares the texts alone.
+            if let Some((needle, built)) = self.find.number_needle().zip(texts) {
+                self.mark_texts(slot, needle, built, rows.start..rows.start + kinds.len());
+                return;
+            }
+        }
+        let mut walk = texts.map(|built| built.walk(rows.start));
+        for (row, (&raw, &payload)) in (rows.start..).zip(kinds.iter().zip(payloads)) {
             let matched = match self.literal_matches(raw, payload, (row, walk.as_mut())) {
                 Some(matched) => matched,
                 None => self.cell_matches(base + row),
             };
             self.mark(slot, row, matched);
+        }
+    }
+
+    /// Marks the rows of `numbers` of the column at `slot`, every one a
+    /// finite number with its text in `built`, that `needle` matches.
+    fn mark_texts(
+        &mut self,
+        slot: usize,
+        needle: TextNeedle<'_>,
+        built: &ColumnTexts,
+        numbers: Range<usize>,
+    ) {
+        for (row, text) in numbers.clone().zip(built.texts(numbers)) {
+            self.mark(slot, row, needle.finite_text_matches(text));
         }
     }
 
@@ -323,7 +344,11 @@ impl<'a> FindScan<'a> {
             .iter()
             .map(|word| usize_from_u32(word.count_ones()))
             .sum::<usize>();
-        let mut out = Vec::with_capacity(count * 2);
+        // Each match is written, then kept by moving past it only when the
+        // column's bit is set, so the loop does not branch on it; the last
+        // pair written past the matches is cut off.
+        let mut out = vec![0; count * 2 + 2];
+        let mut written = 0;
         // One word of each column, in column order.
         let mut row_words = vec![0; order.len()];
         for word in 0..self.words_per_column {
@@ -335,16 +360,46 @@ impl<'a> FindScan<'a> {
             let first_row = u32_from_usize(word * BITS_PER_WORD);
             // Each row's matches in column order.
             for bit in set_bits(any_column) {
-                for (&held, &column) in row_words.iter().zip(&numbers) {
-                    if held & (1 << bit) != 0 {
-                        out.push(first_row + bit);
-                        out.push(column);
-                    }
-                }
+                written = write_row(
+                    &mut out,
+                    written,
+                    (first_row + bit, bit),
+                    &row_words,
+                    &numbers,
+                );
             }
         }
+        out.truncate(written);
         out
     }
+}
+
+/// Writes the matches of `row`, bit `bit` of `row_words`, one word per
+/// column of `numbers`, into `out` from `written` on, without branching on
+/// each column's bit; returns where the next match goes.
+#[inline]
+fn write_row(
+    out: &mut [u32],
+    written: usize,
+    (row, bit): (u32, u32),
+    row_words: &[u64],
+    numbers: &[u32],
+) -> usize {
+    let mut next = written;
+    for (&held, &column) in row_words.iter().zip(numbers) {
+        out[next] = row;
+        out[next + 1] = column;
+        next += 2 * usize_from_u32(u32::from(held & (1 << bit) != 0));
+    }
+    next
+}
+
+/// Whether `kinds`, a run's kind bytes, are all literal numbers and
+/// `payloads`, their values, all finite.
+fn finite_numbers_only(kinds: &[u8], payloads: &[u64]) -> bool {
+    const EXPONENT: u64 = 0x7ff0_0000_0000_0000;
+    kinds.iter().all(|&kind| kind == KIND_NUMBER)
+        && payloads.iter().all(|&bits| bits & EXPONENT != EXPONENT)
 }
 
 /// The rows of `rows` that `words`, one bit per row of a column, marks.

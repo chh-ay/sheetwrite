@@ -137,6 +137,14 @@ fn contains_bytes(hay: &[u8], needle: &[u8]) -> bool {
     let Some((&first, rest)) = needle.split_first() else {
         return true;
     };
+    // One byte, as the first keystroke types: every byte is compared,
+    // without a branch on each.
+    if rest.is_empty() {
+        return hay
+            .iter()
+            .fold(0, |found, &byte| found | u8::from(byte == first))
+            != 0;
+    }
     let starts = hay.len().saturating_sub(rest.len());
     (0..starts).any(|start| {
         hay[start] == first
@@ -328,6 +336,21 @@ impl FindQuery {
                 !self.settings.case_insensitive,
             ),
         }
+    }
+
+    /// The needle of a plain query of only number-text bytes, which a
+    /// finite number's text matches byte for byte.
+    fn number_needle(&self) -> Option<TextNeedle<'_>> {
+        match &self.text {
+            FindText::Plain(needle) if self.number_needle => Some(self.needle(needle)),
+            FindText::Plain(_) | FindText::Pattern(_) => None,
+        }
+    }
+
+    /// Whether no finite number can match: a plain query with a character
+    /// that no finite number's text has.
+    const fn misses_finite_numbers(&self) -> bool {
+        matches!(self.text, FindText::Plain(_)) && !self.number_needle
     }
 
     /// [`Self::number_matches`] for a number whose text `built` may give:

@@ -108,6 +108,17 @@ impl ColumnTexts {
             .sum()
     }
 
+    /// The texts of `rows`, row by row; a row that keeps none gives an
+    /// empty text.
+    pub(super) fn texts(&self, rows: Range<usize>) -> impl Iterator<Item = &[u8]> {
+        let mut offset = self.walk(rows.start).offset;
+        self.lengths[rows].iter().map(move |&length| {
+            let start = offset;
+            offset += usize::from(length);
+            &self.text[start..offset]
+        })
+    }
+
     /// A reader of this column's texts from `row` on.
     pub(super) fn walk(&self, row: usize) -> TextWalk<'_> {
         let block_start = row - row.rem_euclid(BLOCK_ROWS);
