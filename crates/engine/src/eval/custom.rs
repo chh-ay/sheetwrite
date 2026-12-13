@@ -15,11 +15,12 @@
 )]
 
 use super::matrix::EvalMatrix;
+use super::place::current_formula_origin;
 use super::{ast_produces_array, range_from_ast, CellStore, EvalAt, EvalPass};
 use crate::calc::{parse, Ast};
 use crate::sheet_handle::SheetHandle;
 use crate::store::names::NameScope;
-use crate::types::{FormulaError, Value};
+use crate::types::{CellKey, FormulaError, Value, FORMULA_RECURSION_LIMIT};
 use rustc_hash::FxHashMap;
 use std::rc::Rc;
 
@@ -44,7 +45,15 @@ impl CustomArgument {
     }
 }
 
-pub(crate) type CustomImplementation = Rc<dyn Fn(&[CustomArgument]) -> Value>;
+/// The formula a host function call comes from: its sheet, and its cell, or
+/// nothing for an expression that no cell holds.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct CustomCallOrigin {
+    pub(crate) sheet: SheetHandle,
+    pub(crate) cell: Option<CellKey>,
+}
+
+pub(crate) type CustomImplementation = Rc<dyn Fn(&[CustomArgument], CustomCallOrigin) -> Value>;
 
 pub(crate) struct CustomFunction {
     pub(crate) implementation: CustomImplementation,
@@ -120,6 +129,35 @@ impl CellStore {
         self.recompute_changed();
     }
 
+    /// Recalculates the formulas that call a host function in `names`, and
+    /// their dependents, as after an edit. An async host function settles
+    /// here: its callers read the result the host now holds.
+    pub(crate) fn recompute_custom_callers(&mut self, names: &[String]) {
+        let seeds = self.mark_custom_callers(names);
+        self.recompute_seed_sheets(&seeds);
+    }
+
+    /// Marks the formulas that call a host function in `functions` as dirty,
+    /// and returns their sheets.
+    fn mark_custom_callers(&mut self, functions: &[String]) -> Vec<SheetHandle> {
+        let mut sheets = Vec::new();
+        for (index, sheet) in SheetHandle::enumerate(self.sheets.iter_mut()) {
+            let scope = NameScope::new(&self.bindings, index);
+            let calls = |ast: &Ast| calls_custom(ast, scope, 0, functions);
+            let keys: Vec<_> = sheet
+                .formulas
+                .iter(&self.formula_slots)
+                .filter_map(|(key, entry)| entry.ast.as_ref().is_some_and(calls).then_some(key))
+                .collect();
+            if !keys.is_empty() {
+                sheet.formulas.mark_cells_dirty(keys);
+                sheets.push(index);
+            }
+        }
+
+        sheets
+    }
+
     /// Marks the formulas that call a volatile host function as dirty and
     /// adds their sheets to `seeds`. A formula entry records built-in
     /// volatility when it is parsed, but host functions can change after that,
@@ -132,27 +170,16 @@ impl CellStore {
         let Some(functions) = self.custom_functions.as_deref() else {
             return seeds;
         };
-        if !functions.values().any(|function| function.volatile) {
+        let volatile: Vec<String> = functions
+            .iter()
+            .filter(|(_, function)| function.volatile)
+            .map(|(name, _)| name.clone())
+            .collect();
+        if volatile.is_empty() {
             return seeds;
         }
 
-        for (index, sheet) in SheetHandle::enumerate(self.sheets.iter_mut()) {
-            let names = NameScope::new(&self.bindings, index);
-            let keys: Vec<_> = sheet
-                .formulas
-                .iter(&self.formula_slots)
-                .filter_map(|(key, entry)| {
-                    entry
-                        .ast
-                        .as_ref()
-                        .is_some_and(|ast| calls_volatile_custom(ast, functions, names))
-                        .then_some(key)
-                })
-                .collect();
-            if keys.is_empty() {
-                continue;
-            }
-            sheet.formulas.mark_cells_dirty(keys);
+        for index in self.mark_custom_callers(&volatile) {
             if !seeds.contains(&index) {
                 seeds.push(index);
             }
@@ -205,7 +232,11 @@ impl CellStore {
             evaluated.push(CustomArgument { block });
         }
 
-        (function.implementation)(&evaluated)
+        let origin = CustomCallOrigin {
+            sheet,
+            cell: current_formula_origin(),
+        };
+        (function.implementation)(&evaluated, origin)
     }
 
     /// A call of a defined name's LAMBDA that was left unbound in the
@@ -264,12 +295,16 @@ fn is_reference_like(name: &str) -> bool {
     a1 || r1c1
 }
 
-fn calls_volatile_custom(ast: &Ast, functions: &CustomFunctions, names: NameScope<'_>) -> bool {
-    let any = |arguments: &[Ast]| {
-        arguments
-            .iter()
-            .any(|argument| calls_volatile_custom(argument, functions, names))
-    };
+/// Whether `ast`, or the formula of a defined name it reads, calls a host
+/// function in `functions`, in any letter case. A walk deeper than formulas
+/// may nest answers yes, so a recursive name recalculates instead of being
+/// missed.
+fn calls_custom(ast: &Ast, names: NameScope<'_>, depth: usize, functions: &[String]) -> bool {
+    if depth > FORMULA_RECURSION_LIMIT {
+        return true;
+    }
+    let deeper = |inner: &Ast| calls_custom(inner, names, depth + 1, functions);
+    let any = |arguments: &[Ast]| arguments.iter().any(deeper);
     match ast {
         Ast::UnknownFunc(call) => {
             let crate::calc::UnknownCall {
@@ -278,23 +313,15 @@ fn calls_volatile_custom(ast: &Ast, functions: &CustomFunctions, names: NameScop
             } = &**call;
 
             functions
-                .get(&name.to_ascii_uppercase())
-                .is_some_and(|function| function.volatile)
+                .iter()
+                .any(|function| function.eq_ignore_ascii_case(name))
                 || any(arguments)
         }
         Ast::Func(_, arguments, _) => any(arguments),
-        Ast::Bin(_, left, right, _) | Ast::Cmp(_, left, right, _) => {
-            calls_volatile_custom(left, functions, names)
-                || calls_volatile_custom(right, functions, names)
-        }
-        Ast::Neg(inner, _) | Ast::Pos(inner, _) | Ast::Percent(inner, _) => {
-            calls_volatile_custom(inner, functions, names)
-        }
-        Ast::LetSlot { expression, .. } => calls_volatile_custom(expression, functions, names),
-        Ast::DefinedName(id, _) => names
-            .read(*id)
-            .formula()
-            .is_some_and(|expression| calls_volatile_custom(expression, functions, names)),
+        Ast::Bin(_, left, right, _) | Ast::Cmp(_, left, right, _) => deeper(left) || deeper(right),
+        Ast::Neg(inner, _) | Ast::Pos(inner, _) | Ast::Percent(inner, _) => deeper(inner),
+        Ast::LetSlot { expression, .. } => deeper(expression),
+        Ast::DefinedName(id, _) => names.read(*id).formula().is_some_and(deeper),
         Ast::Num(_)
         | Ast::Str(_)
         | Ast::Bool(_)
@@ -316,7 +343,7 @@ fn calls_volatile_custom(ast: &Ast, functions: &CustomFunctions, names: NameScop
         #[cfg(feature = "analysis")]
         Ast::Parameter { .. } | Ast::RegexPattern(_) => false,
         #[cfg(feature = "analysis")]
-        Ast::Lambda(definition) => calls_volatile_custom(&definition.body, functions, names),
+        Ast::Lambda(definition) => deeper(&definition.body),
     }
 }
 
@@ -325,7 +352,7 @@ fn calls_volatile_custom(ast: &Ast, functions: &CustomFunctions, names: NameScop
 /// gains one method and one import, and no conversion helpers.
 #[cfg(target_arch = "wasm32")]
 mod javascript {
-    use super::{CellStore, CustomArgument, CustomFunction, FormulaError, Value};
+    use super::{CellStore, CustomArgument, CustomCallOrigin, CustomFunction, FormulaError, Value};
     use crate::convert::u32_from_usize;
     use std::rc::Rc;
     use wasm_bindgen::prelude::*;
@@ -337,6 +364,22 @@ mod javascript {
     const KIND_TEXT: u8 = 2;
     const KIND_BOOLEAN: u8 = 3;
 
+    /// The row the wrapper receives for a call that no cell holds.
+    const NO_ORIGIN: u32 = u32::MAX;
+
+    /// The errors a host function may return, as Excel's custom functions
+    /// may, and `#BUSY!` while an async function has not returned.
+    const HOST_ERRORS: [FormulaError; 8] = [
+        FormulaError::Null,
+        FormulaError::DivZero,
+        FormulaError::Value,
+        FormulaError::Ref,
+        FormulaError::Name,
+        FormulaError::Num,
+        FormulaError::Na,
+        FormulaError::Busy,
+    ];
+
     #[wasm_bindgen]
     extern "C" {
         /// A host function wrapped by `@sheetwrite/core/functions`.
@@ -344,10 +387,12 @@ mod javascript {
 
         /// Calls the wrapper with every argument in flat buffers: `[rows,
         /// cols]` per argument, then one kind and one number per cell, and
-        /// the text of text cells joined, with the end offset of each. The
-        /// wrapper returns the result as a tagged string: `n` and a number,
-        /// `s` and a text, `b1` or `b0`, `e` for `#VALUE!`, or nothing for an
-        /// empty result.
+        /// the text of text cells joined, with the end offset of each; then
+        /// the sheet handle, row and column of the calling formula, with
+        /// `NO_ORIGIN` as the row when no cell holds it. The wrapper returns
+        /// the result as a tagged string: `n` and a number, `s` and a text,
+        /// `b1` or `b0`, `e` and an error such as `#N/A` (`e` alone for
+        /// `#VALUE!`), or nothing for an empty result.
         #[wasm_bindgen(method, js_name = call)]
         fn invoke(
             this: &HostCallback,
@@ -357,6 +402,9 @@ mod javascript {
             numbers: &[f64],
             text: &str,
             text_ends: &[u32],
+            sheet: u32,
+            row: u32,
+            column: u32,
         ) -> Option<String>;
     }
 
@@ -442,14 +490,21 @@ mod javascript {
             ("s", text) => Value::text(text.to_owned()),
             ("b", "1") => Value::Bool(true),
             ("b", "0") => Value::Bool(false),
+            ("e", code) => Value::Error(
+                HOST_ERRORS
+                    .into_iter()
+                    .find(|error| error.sentinel() == code)
+                    .unwrap_or(FormulaError::Value),
+            ),
             _ => Value::Error(FormulaError::Value),
         }
     }
 
     fn host_function(callback: HostCallback, volatile: bool) -> CustomFunction {
         CustomFunction {
-            implementation: Rc::new(move |arguments| {
+            implementation: Rc::new(move |arguments, origin: CustomCallOrigin| {
                 let flat = FlatArguments::new(arguments);
+                let (row, column) = origin.cell.unwrap_or((NO_ORIGIN, NO_ORIGIN));
                 value_from_tagged(callback.invoke(
                     &JsValue::UNDEFINED,
                     &flat.shapes,
@@ -457,6 +512,9 @@ mod javascript {
                     &flat.numbers,
                     &flat.text,
                     &flat.text_ends,
+                    origin.sheet.raw(),
+                    row,
+                    column,
                 ))
             }),
             volatile,
@@ -494,12 +552,23 @@ mod javascript {
                 self.insert_custom_function(name, function)
             }
         }
+
+        /// Recalculates the formulas that call the host functions `names`, one
+        /// name per line, and their dependents, once the host holds results of
+        /// async calls. One string keeps the glue to the string passing that
+        /// every bundle already loads.
+        #[wasm_bindgen(js_name = recalculateHostCallers)]
+        pub fn recalculate_host_callers(&mut self, names: &str) {
+            let functions: Vec<String> = names.lines().map(str::to_owned).collect();
+            self.reset_recalculation();
+            self.recompute_custom_callers(&functions);
+        }
     }
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{CustomArgument, CustomFunction};
+    use super::{CustomArgument, CustomCallOrigin, CustomFunction, SheetHandle};
     use crate::eval::matrix_resource_stats;
     use crate::types::{FormulaError, Value};
     use crate::CellStore;
@@ -508,7 +577,7 @@ mod tests {
 
     fn function(implementation: impl Fn(&[CustomArgument]) -> Value + 'static) -> CustomFunction {
         CustomFunction {
-            implementation: Rc::new(implementation),
+            implementation: Rc::new(move |arguments, _| implementation(arguments)),
             volatile: false,
         }
     }
@@ -609,7 +678,7 @@ mod tests {
         store.install_custom_function(
             "TICK",
             CustomFunction {
-                implementation: Rc::new(move |_| {
+                implementation: Rc::new(move |_, _| {
                     next.set(next.get() + 1.0);
                     Value::Number(next.get())
                 }),
@@ -636,5 +705,56 @@ mod tests {
                 "{name}"
             );
         }
+    }
+
+    #[test]
+    fn settling_a_function_recalculates_its_callers_and_their_dependents_only() {
+        let mut store = CellStore::new();
+        let sheet = store.add_sheet(3, 3);
+        let result = Rc::new(RefCell::new(Value::Error(FormulaError::Busy)));
+        let origins = Rc::new(RefCell::new(Vec::new()));
+        let other_calls = Rc::new(Cell::new(0));
+        let (answer, seen_origins, seen_other) = (
+            Rc::clone(&result),
+            Rc::clone(&origins),
+            Rc::clone(&other_calls),
+        );
+        store.install_custom_function(
+            "LOOKUP.LATER",
+            CustomFunction {
+                implementation: Rc::new(move |_, origin| {
+                    seen_origins.borrow_mut().push(origin);
+                    answer.borrow().clone()
+                }),
+                volatile: false,
+            },
+        );
+        store.install_custom_function(
+            "OTHER",
+            function(move |_| {
+                seen_other.set(seen_other.get() + 1);
+                Value::Number(1.0)
+            }),
+        );
+        store.set_formula(sheet, 1, 2, "=IFERROR(lookup.later(),-1)", 0);
+        store.set_formula(sheet, 2, 2, "=C2*2", 0);
+        store.set_formula(sheet, 0, 0, "=OTHER()", 0);
+        store.commit_sources();
+        assert_eq!(text(&store, sheet, 2, 2), None);
+        assert_eq!(store.get_cell(sheet, 2, 2).num(), -2.0);
+        let calls_before = other_calls.get();
+
+        result.replace(Value::Number(21.0));
+        store.recompute_custom_callers(&["Lookup.Later".to_owned()]);
+
+        assert_eq!(store.get_cell(sheet, 2, 2).num(), 42.0);
+        assert_eq!(other_calls.get(), calls_before);
+        assert_eq!(
+            origins.borrow().last(),
+            Some(&CustomCallOrigin {
+                sheet: SheetHandle::from_raw(sheet),
+                cell: Some((1, 2)),
+            })
+        );
     }
 }

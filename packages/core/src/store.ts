@@ -75,6 +75,8 @@ import {
 } from "./store/data-engine.js";
 import {
   forgetLiveStoreEngine,
+  isDenseCellUnloaded,
+  registerHostCallerRecalculation,
   registerStoreEngine,
   replaceStoreEngine,
 } from "./store/engine-registry.js";
@@ -238,7 +240,8 @@ export class SheetwriteStore implements Store {
   /** Engine generation at construction; a different current value means the instance stopped. */
   private readonly generation = engineGeneration();
   /** Held by this store alone; {@link FAMILY_WATCHERS} holds it weakly. */
-  private readonly family_watcher: FamilyWatcher = (mask) => this.recalculate_families(mask);
+  private readonly family_watcher: FamilyWatcher = (mask) =>
+    this.recalculate_engine(() => this.data_engine.recalculateFamilies(mask));
   /** Reads the rows of the workbook's stored tables into the engine; made for the first workbook that has them. */
   private stored_tables: StoredTableLoader | undefined;
 
@@ -290,6 +293,9 @@ export class SheetwriteStore implements Store {
     this.protection_resolver = options.protectionResolver;
     this.mutation_policy = options.mutationPolicy ?? "atomic";
     registerStoreEngine(this, this.engine, this.generation);
+    registerHostCallerRecalculation(this, (names) =>
+      this.recalculate_engine(() => this.data_engine.recalculateHostCallers(names)),
+    );
     watch_engine_families(this.family_watcher);
     // Loading a workbook can call functions of families not loaded yet.
     requestEngineFamilies();
@@ -648,7 +654,8 @@ export class SheetwriteStore implements Store {
   }
 
   getCellLoadState(addr: CellAddress): CellLoadState {
-    return this.engine.getCellLoadState(addr);
+    const state = this.engine.getCellLoadState(addr);
+    return state === "loaded-empty" && isDenseCellUnloaded(this, addr) ? "unloaded" : state;
   }
 
   /** `true` when every row from `startRow` up to `endRow` (not included) is loaded for the given columns. */
@@ -718,11 +725,15 @@ export class SheetwriteStore implements Store {
     for (const listener of this.listeners) listener(event);
   }
 
-  /** Recalculates the formulas that waited on the engine families in `mask`. */
-  private recalculate_families(mask: number): void {
+  /**
+   * Runs a recalculation that no transaction started: formulas that waited on
+   * an engine family, or on async host function results. A stopped or
+   * disposed store skips it.
+   */
+  private recalculate_engine(recalculate: () => void): void {
     if (this.generation !== engineGeneration() || this.data_engine.isDisposed) return;
     try {
-      this.data_engine.recalculateFamilies(mask);
+      recalculate();
     } catch (error) {
       throw this.stop_on_trap(error);
     }
