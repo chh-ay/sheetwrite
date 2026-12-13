@@ -1,5 +1,6 @@
 ---
 title: Pivot tables
+headTitle: Pivot tables in JavaScript
 description: "Summarize a range or table into a pivot table with rows, columns, values and filters, edit it from the field list, and keep it through undo and sync."
 ---
 

@@ -538,6 +538,12 @@ interface ChartDefinition
     pivotValues?: number[];
   }
 
+interface ChartEdgeReserve
+  export interface ChartEdgeReserve {
+    readonly top: number;
+    readonly bottom: number;
+  }
+
 type ChartKind
   export type ChartKind =
     | "column"
@@ -2776,6 +2782,7 @@ interface ModelHierarchy
 interface MountedChart
   export interface MountedChart {
     resize(width: number, height: number): void;
+    reserve?(edges: ChartEdgeReserve): void;
     dispose(): void;
   }
 

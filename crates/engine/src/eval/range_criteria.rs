@@ -481,7 +481,7 @@ mod tests {
 
     /// A sheet whose columns A–E mix numbers, text, booleans, blanks and a
     /// non-finite number, which reads as `#NUM!`.
-    fn mixed_store() -> (CellStore, usize) {
+    fn mixed_store() -> (CellStore, u32) {
         let mut store = CellStore::new();
         let sheet = store.add_sheet(26, ROWS + 4);
         let texts = [
@@ -568,7 +568,7 @@ mod tests {
 
     /// A sheet of `rows` rows: row numbers in A, text, logical values,
     /// blanks and ones in B, and tenths with gaps in C.
-    fn long_store(rows: usize) -> (CellStore, usize) {
+    fn long_store(rows: usize) -> (CellStore, u32) {
         let mut store = CellStore::new();
         let sheet = store.add_sheet(4, rows);
         for row in 0..rows {

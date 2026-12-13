@@ -12,7 +12,7 @@ import { conditionalDraw } from "./conditional-draw-slot.js";
 import type { ConditionalPaint } from "./conditional-draw.js";
 import type { ExcelTextLayout, TextFrame, TextPaintKit } from "./excel-text-layout.js";
 import { formatGeneral, GENERAL_WIDTH, isGeneralCode } from "./general-format.js";
-import { formatNumber, numberFormatColor } from "./number-format.js";
+import { formatNumber, isDateOutOfRange, numberFormatColor } from "./number-format.js";
 import { KIND_ERROR } from "./store/wire-tags.js";
 import type {
   CellAlign,
@@ -1816,8 +1816,8 @@ function narrow_general(
 const OVERFLOW_ESTIMATE_SHARE = 0.8;
 
 /**
- * A number's text as it fits `available` pixels: as formatted when it fits,
- * else narrowed as Excel narrows a General number, else `#` marks.
+ * A number's text as it fits `available` pixels: as formatted when it fits, else
+ * narrowed as Excel narrows a General number, else `#` marks, as a date Excel cannot show gets.
  */
 function fitted_number_text(
   ctx: Ctx,
@@ -1829,10 +1829,10 @@ function fitted_number_text(
   available: number,
 ): string {
   measure_font_digits(ctx, state);
+  if (isDateOutOfRange(text, value, format)) return hash_run(state, available);
 
-  // Most numeric cells are comfortably wider than their formatted value.
-  // Only pay for exact measurement when a cached digit-width estimate says
-  // the run is close enough to the edge to plausibly overflow.
+  // Most numeric cells are far wider than their text, so the run is measured
+  // only when a cached digit-width estimate says it may overflow.
   const may_overflow = text.length * state.digitWidth > available * OVERFLOW_ESTIMATE_SHARE;
   if (!may_overflow || ctx.measureText(text).width <= available) return text;
 

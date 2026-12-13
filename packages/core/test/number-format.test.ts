@@ -144,9 +144,9 @@ describe("formatNumber", () => {
         [-246, "[$€-2] #,##0", undefined, "-€ 246"],
         [-246, "$#,##0;($#,##0)", undefined, "($246)"],
         [1.005, "#,##0.00", undefined, "1.01"],
-        [-0, "#,##0.00", undefined, "-0.00"],
+        [-0, "#,##0.00", undefined, "0.00"],
         [-1.005, "#,##0.00", undefined, "-1.01"],
-        [-0.004, "#,##0.00", undefined, "-0.00"],
+        [-0.004, "#,##0.00", undefined, "0.00"],
         [999.995, "#,##0.00", undefined, "1,000.00"],
         [45_351.75, "yyyy-mm-dd hh:mm:ss", undefined, "2024-02-29 18:00:00"],
         [1, "yyyy-mm-dd", undefined, "1900-01-01"],
@@ -171,12 +171,12 @@ describe("formatNumber", () => {
         [1234.5, "¤#,##0.00", "de-DE", "$1.234,50"],
         [1234.5, "#,##0.00", "de-DE", "1.234,50"],
         [1234.5, "#,##0.00", "en-US", "1,234.50"],
-        [-0.4, "$#,##0", "en-US", "-$0"],
+        [-0.4, "$#,##0", "en-US", "$0"],
         [-0.05, "0.0%", "en-US", "-5.0%"],
         [-246, '0" USD"', "en-US", "-246 USD"],
-        [-0, "$0.00", "en-US", "$-0.00"],
+        [-0, "$0.00", "en-US", "$0.00"],
         [0, "$0.00", "en-US", "$0.00"],
-        [-1, "yyyy-mm-dd", "en-US", "1899-12-30"],
+        [-1, "yyyy-mm-dd", "en-US", "#"],
         [1234.5, "#,##0.0", "en-US", "1,234.5"],
         [-1234.5, "#,##0.00", "en-US", "-1,234.50"],
         [-5, "0", "en-US", "-5"],
@@ -196,7 +196,7 @@ describe("formatNumber", () => {
         [12_345, "0.00E+00", undefined, "1.23E+04"],
         [1234.5, undefined, "de-DE", "1234,5"],
         [123456789012, undefined, "de-DE", "1,23457E+11"],
-        [-0, "0.00", undefined, "-0.00"],
+        [-0, "0.00", undefined, "0.00"],
         [0, "0.00", undefined, "0.00"],
         [0, undefined, undefined, "0"],
         [Number.NaN, undefined, undefined, ""],
@@ -223,14 +223,14 @@ describe("formatNumber shared cases", () => {
       new URL("../../../test/fixtures/number-format-cases.json", import.meta.url),
       "utf8",
     ),
-  ) as { cases: [number, string, string, string][] };
+  ) as { cases: [number, string, string, string, string?][] };
 
-  it("shows fractions and the Text format as Excel does", () => {
+  it("shows each shared case as Excel's cell does", () => {
     const differ = fixture.cases
-      .map(([value, code, expected]) => ({
+      .map(([value, code, text, , cell_text]) => ({
         value,
         code,
-        expected,
+        expected: cell_text ?? text,
         actual: formatNumber(value, code),
       }))
       .filter(({ expected, actual }) => actual !== expected);

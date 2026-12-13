@@ -3,7 +3,7 @@
 //! the matches are written out row by row. The last scan's matches are kept
 //! so a query that narrows it re-reads only them.
 
-use super::number_texts::{with_number_texts, NumberTexts, TextWalk};
+use super::number_texts::{char_mask, with_number_texts, NumberTexts, TextWalk};
 use super::*;
 use crate::cells::values_revision;
 use crate::convert::{u32_from_usize, u32_halves};
@@ -26,11 +26,11 @@ thread_local! {
 /// `[row, column, ...]` list, row by row and each row's by column number.
 pub(super) fn search(
     store: &CellStore,
-    sheet: usize,
+    sheet: SheetHandle,
     columns: &[u32],
     find: &FindQuery,
 ) -> Vec<u32> {
-    let Some(data) = store.sheets.get(sheet) else {
+    let Some(data) = store.sheets.get(sheet.index()) else {
         return Vec::new();
     };
     let key = FindKey {
@@ -68,7 +68,7 @@ struct FindKey {
     /// The store's address. A store that takes a freed one's address
     /// starts with a new sheet, which takes a new revision.
     store: usize,
-    sheet: usize,
+    sheet: SheetHandle,
     settings: FindSettings,
     revision: u64,
 }
@@ -282,8 +282,17 @@ impl<'a> FindScan<'a> {
         let Some((needle, built)) = self.find.number_needle().zip(column_texts) else {
             return false;
         };
-        for (row, text) in numbers.clone().zip(built.texts(numbers)) {
-            self.mark(slot, row, needle.finite_text_matches(text));
+        let query_mask = char_mask(needle.text.as_bytes());
+        let words = &mut self.marks[slot * self.words_per_column..][..self.words_per_column];
+        let masks = built.masks(numbers.clone());
+        if needle.text.len() == 1 && !needle.whole_cell {
+            mark_masks(words, numbers.start, masks, query_mask);
+        } else {
+            let texts = built.texts(numbers.clone());
+            let rows = masks.iter().zip(texts);
+            mark_masked_texts(words, numbers.start, rows, query_mask, |text| {
+                needle.finite_text_matches(text)
+            });
         }
         true
     }
@@ -399,6 +408,31 @@ impl<'a> FindScan<'a> {
         }
         out.truncate(written);
         out
+    }
+}
+
+/// Sets the bit of each row from `first` on whose mask in `masks` holds
+/// `query_mask`'s one character: a one-character needle matches exactly
+/// the texts that hold it.
+fn mark_masks(words: &mut [u64], first: usize, masks: &[u16], query_mask: u16) {
+    for (row, &mask) in (first..).zip(masks) {
+        words[row.div_euclid(BITS_PER_WORD)] |=
+            u64::from(mask & query_mask != 0) << row.rem_euclid(BITS_PER_WORD);
+    }
+}
+
+/// Sets the bit of each row from `first` on whose text `matches`, reading
+/// a text only when its mask holds every character of the needle's mask.
+fn mark_masked_texts<'t>(
+    words: &mut [u64],
+    first: usize,
+    rows: impl Iterator<Item = (&'t u16, &'t [u8])>,
+    query_mask: u16,
+    matches: impl Fn(&[u8]) -> bool,
+) {
+    for (row, (&mask, text)) in (first..).zip(rows) {
+        let matched = mask & query_mask == query_mask && matches(text);
+        words[row.div_euclid(BITS_PER_WORD)] |= u64::from(matched) << row.rem_euclid(BITS_PER_WORD);
     }
 }
 

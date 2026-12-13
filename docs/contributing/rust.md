@@ -16,10 +16,11 @@ bun scripts/rust-lint.ts --update    # record lower counts and shape ceilings af
 bun scripts/check-engine-exports.ts  # after build:packages: callers of generated bindings
 ```
 
-- **One lint set.** Each crate's `Cargo.toml` ends with the same `[lints]`
-  tables; `bun scripts/rust-lint.ts` fails when they differ. Change all three
-  together. The repo root holds the one `clippy.toml` and `rustfmt.toml` that
-  all three crates use.
+- **One lint set.** The root `Cargo.toml` holds the workspace's lint tables,
+  and each crate takes them with `[lints]` and `workspace = true`;
+  `bun scripts/rust-lint.ts` fails when a crate sets lints of its own. The repo
+  root also holds the one `clippy.toml` and `rustfmt.toml` that all three
+  crates use.
 - **Every build is linted.** Clippy runs on the native build with tests and
   on the shipped WASM library, with and without the `analysis` feature.
 - **Counts can only go down.** Lints that still have violations are set to
@@ -35,7 +36,7 @@ bun scripts/check-engine-exports.ts  # after build:packages: callers of generate
   batch. The shape ceilings in `scripts/rust-shape-exceptions.json` work the
   same way: they only go down, and the same batch update lowers them.
 - **Deny once clean.** When a lint reaches zero in all three crates, set it to
-  `deny` in the three tables. The lint groups and every lint without warnings
+  `deny` in the workspace table. The lint groups and every lint without warnings
   are denied already.
 - **Builds have no warnings.** CI builds the packages and runs the Rust tests
   with `RUSTFLAGS="-D warnings"`, so any compiler warning fails the pull
@@ -48,7 +49,7 @@ bun scripts/check-engine-exports.ts  # after build:packages: callers of generate
   `cargo deny` for the licenses, bans and sources of every dependency
   (`deny.toml`). `bun scripts/install-tools.ts rust-checks` installs both at
   the versions CI uses.
-- **No unused or brand-new dependencies.** The `[lints.cargo]` table denies
+- **No unused or brand-new dependencies.** The `[workspace.lints.cargo]` table denies
   `unused_dependencies`. `.cargo/config.toml` sets a minimum publish age of
   seven days, so `cargo update` resolves only to releases that old; versions
   already in a `Cargo.lock` stay. To take a newer release on purpose, such as
@@ -89,7 +90,7 @@ distinguishable from a small fixed result in a source check.
 ## Fast builds
 
 An engine build spends its time in two places: compiling the three crates
-(each has its own `target/`) and running `wasm-opt` inside `wasm-pack`. Two
+(into the workspace's one `target/`) and running `wasm-opt` inside `wasm-pack`. Two
 caches cover them. Neither changes what the build writes: the packaged `.wasm`
 files are byte-identical with and without them.
 
@@ -342,6 +343,13 @@ policy and the performance conventions above, which still apply.
   of each type that could be mixed up: a row and a column, both `u32`, travel
   as a named struct. An optional input is a named field, not a positional
   `Option`. Callbacks go last.
+- **A sheet is a `SheetHandle`.** Inside the engine a sheet travels as a
+  `SheetHandle`, never as a bare integer, and the per-sheet vectors index by
+  it; a tab position is a `usize`. An export takes the handle as the `u32`
+  JavaScript holds, named `sheet`, and converts it once, in its first line:
+  `let handle = SheetHandle::from_raw(sheet);`. Results, packed keys and
+  transfer bytes write `handle.raw()`. A handle from the host may name no
+  live sheet: ask `is_live` before indexing with it.
 - **Options are spelled out.** Build a configuration struct with every field
   named at the call site. `..Default::default()` hides the fields whose
   default could change behaviour without anyone noticing.

@@ -19,13 +19,11 @@ interface PackageManifest {
 
 const GENERATED_OUTPUTS = [
   "packages/wasm/pkg",
-  "crates/engine/target",
+  "target",
   "packages/wasm/pkg-full",
   "packages/wasm/pkg-split",
   "packages/wasm/pkg-history",
-  "crates/history/target",
   "packages/queries/pkg",
-  "crates/queries/target",
   "packages/queries/dist",
   "packages/core/dist",
   "packages/xlsx/dist",

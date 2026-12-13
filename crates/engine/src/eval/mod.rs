@@ -31,6 +31,9 @@ pub(crate) mod number_format;
 mod number_format_case_tests;
 #[cfg(test)]
 mod number_format_corpus_tests;
+pub(crate) mod number_locale;
+#[cfg(test)]
+mod number_locale_tests;
 mod operators;
 #[cfg(test)]
 mod pass_rule_tests;
@@ -73,6 +76,7 @@ use crate::cells::{encode_num, encode_str_id, payload_num, payload_str_id, Dense
 use crate::formula_slots::{FormulaId, FormulaResults, FormulaStore, FormulaWork};
 use crate::graph::DirtySeeds;
 use crate::sheet::{formula_error_with_entry, SheetData};
+use crate::sheet_handle::SheetHandle;
 use crate::sorting::{key96, sort_by_key96};
 use crate::spill::{spill_ownership_within_budget, SpillRange, VacatedSpill};
 use crate::store::names::{InPlace, NameScope};
@@ -150,12 +154,12 @@ pub(crate) struct EvalPass<'a> {
 /// Rust passes in two registers, so it costs nothing over separate arguments.
 #[derive(Clone, Copy)]
 pub(crate) struct EvalAt {
-    pub(crate) sheet: usize,
+    pub(crate) sheet: SheetHandle,
     pub(crate) depth: usize,
 }
 
 impl EvalAt {
-    pub(crate) const fn new(sheet: usize, depth: usize) -> Self {
+    pub(crate) const fn new(sheet: SheetHandle, depth: usize) -> Self {
         Self { sheet, depth }
     }
 
@@ -376,7 +380,7 @@ fn address_text(
 }
 
 struct SpillChange {
-    sheet: usize,
+    sheet: SheetHandle,
     sequence: usize,
     cells: Vec<(u32, u32)>,
     /// How many leading `cells` are spill output. The rest is the anchor,
@@ -385,14 +389,11 @@ struct SpillChange {
 }
 
 /// The bounding range of some cells of one sheet, or `None` without cells.
-fn cells_bounds(sheet: usize, cells: &[(u32, u32)]) -> Option<CellRange> {
+fn cells_bounds(sheet: SheetHandle, cells: &[(u32, u32)]) -> Option<CellRange> {
     let (&(row, column), rest) = cells.split_first()?;
-    let first = CellRange::new(sheet as u32, row, column, row, column);
+    let first = CellRange::new(sheet, row, column, row, column);
     Some(rest.iter().fold(first, |bounds, &(row, column)| {
-        range_union(
-            bounds,
-            CellRange::new(sheet as u32, row, column, row, column),
-        )
+        range_union(bounds, CellRange::new(sheet, row, column, row, column))
     }))
 }
 
@@ -408,7 +409,7 @@ fn range_union(left: CellRange, right: CellRange) -> CellRange {
 }
 
 const fn ranges_intersect(left: CellRange, right: CellRange) -> bool {
-    left.sheet == right.sheet
+    left.sheet.raw() == right.sheet.raw()
         && spans_overlap(left.row_start, left.row_end, right.row_start, right.row_end)
         && spans_overlap(left.col_start, left.col_end, right.col_start, right.col_end)
 }
@@ -472,7 +473,7 @@ impl ChangedOutputs {
             })
             .collect();
         sort_by_key96(&mut outputs, |(bounds, _)| {
-            key96(0, bounds.sheet, bounds.row_start)
+            key96(0, bounds.sheet.raw(), bounds.row_start)
         });
 
         let leaves = outputs.len().next_power_of_two();
@@ -566,7 +567,7 @@ fn stale_runtime_readers(
 /// move by. The caller keeps every shifted reference inside the sheet.
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct ConditionalPlace {
-    pub(crate) sheet: usize,
+    pub(crate) sheet: SheetHandle,
     pub(crate) target: (u32, u32),
     pub(crate) shift: (u32, u32),
 }
@@ -584,7 +585,7 @@ impl CellStore {
             return Value::Error(FormulaError::Num);
         }
 
-        let Some(data) = self.sheets.get(sheet) else {
+        let Some(data) = self.sheets.get(sheet.index()) else {
             return Value::Error(FormulaError::Ref);
         };
         if !data.cells.contains_cell(row, column) {
@@ -685,7 +686,7 @@ impl CellStore {
         if pass.results.is_settled(id) {
             let (row, column) = key.local();
             return self.eval_at(
-                EvalAt::new(key.sheet as usize, depth),
+                EvalAt::new(key.sheet, depth),
                 row as usize,
                 column as usize,
                 pass,
@@ -727,7 +728,7 @@ impl CellStore {
             return Value::Error(FormulaError::Ref);
         };
 
-        let sheet = key.sheet as usize;
+        let sheet = key.sheet;
         let local = key.local();
         let Some(entry) = self.formula_slots.get(id) else {
             return Value::Number(0.0);
@@ -778,7 +779,7 @@ impl CellStore {
     pub(crate) fn eval_ast(
         &self,
         ast: &Ast,
-        sheet: usize,
+        sheet: SheetHandle,
         pass: &mut EvalPass<'_>,
         depth: usize,
     ) -> EvalResult {
@@ -814,7 +815,7 @@ impl CellStore {
             Ast::AbsCell(sheet_ref, row, column, flags) => {
                 let (placed_row, placed_col) = place::placed_cell(*row, *column, *flags);
                 self.eval_at(
-                    EvalAt::new(sheet_ref.handle as usize, depth + 1),
+                    EvalAt::new(sheet_ref.handle, depth + 1),
                     placed_row as usize,
                     placed_col as usize,
                     pass,
@@ -857,7 +858,7 @@ impl CellStore {
                 Value::Error(FormulaError::Name)
             }
             Ast::Structured(reference) if reference.row_start == reference.row_end => self.eval_at(
-                EvalAt::new(reference.sheet as usize, depth + 1),
+                EvalAt::new(reference.sheet, depth + 1),
                 reference.row_start as usize,
                 reference.column as usize,
                 pass,
@@ -947,7 +948,7 @@ impl CellStore {
     fn eval_unknown_call_family(
         &self,
         call: &crate::calc::UnknownCall,
-        sheet: usize,
+        sheet: SheetHandle,
         pass: &mut EvalPass<'_>,
         depth: usize,
     ) -> EvalResult {
@@ -978,7 +979,7 @@ impl CellStore {
     fn eval_defined_name_family(
         &self,
         id: NameId,
-        sheet: usize,
+        sheet: SheetHandle,
         pass: &mut EvalPass<'_>,
         depth: usize,
     ) -> EvalResult {
@@ -999,7 +1000,7 @@ impl CellStore {
     fn eval_defined_name_read_family(
         &self,
         id: NameId,
-        sheet: usize,
+        sheet: SheetHandle,
         pass: &mut EvalPass<'_>,
         depth: usize,
     ) -> EvalResult {
@@ -1026,7 +1027,7 @@ impl CellStore {
     ) -> EvalResult {
         if range.row_start == range.row_end && range.col_start == range.col_end {
             self.eval_at(
-                EvalAt::new(range.sheet as usize, depth + 1),
+                EvalAt::new(range.sheet, depth + 1),
                 range.row_start as usize,
                 range.col_start as usize,
                 pass,
@@ -1288,7 +1289,7 @@ impl CellStore {
         &self,
         func: Func,
         arguments: &[Ast],
-        sheet: usize,
+        sheet: SheetHandle,
         pass: &mut EvalPass<'_>,
         depth: usize,
     ) -> EvalResult {
@@ -1583,8 +1584,8 @@ impl CellStore {
             return Err(FormulaError::Num);
         }
 
-        let sheet = range.sheet as usize;
-        let Some(data) = self.sheets.get(sheet) else {
+        let sheet = range.sheet;
+        let Some(data) = self.sheets.get(sheet.index()) else {
             return Err(FormulaError::Ref);
         };
         if data.cells.row_count() == 0

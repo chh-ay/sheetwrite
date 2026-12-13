@@ -9,7 +9,7 @@ export const SITE_URL = "https://www.sheetwrite.dev";
 
 const BRAND_SUFFIX = " — Sheetwrite";
 /** Search results cut titles at about 60 characters, so longer ones drop the brand. */
-const TITLE_LIMIT = 60;
+export const SEARCH_TITLE_LIMIT = 60;
 
 /**
  * A page's `<title>`: its name and the brand, or the name alone when both do
@@ -17,31 +17,54 @@ const TITLE_LIMIT = 60;
  */
 export function pageTitle(name: string): string {
   const branded = `${name}${BRAND_SUFFIX}`;
-  return branded.length <= TITLE_LIMIT ? branded : name;
+  return branded.length <= SEARCH_TITLE_LIMIT ? branded : name;
 }
 
-/** Where the build writes a docs page's social card: `/docs/start/first-grid/` → `/og/docs/start/first-grid.png`. */
+/**
+ * Sections whose pages show the card of the group above them: an API symbol
+ * page its entry point's card (`/docs/api/core/from-csv/` → `/docs/api/core/`),
+ * a function page its family's card. Nobody shares one of those pages on its
+ * own, and a card for each of them would outgrow the deploy's upload limit.
+ */
+const SHARED_CARD_SECTIONS = ["/docs/api/", "/docs/reference/formula-functions/"] as const;
+
+/** The page whose social card `href` shows: itself, or the group above it in a shared-card section. */
+export function cardHref(href: string): string {
+  for (const section of SHARED_CARD_SECTIONS) {
+    if (!href.startsWith(section)) continue;
+    const [group, page] = href.slice(section.length).split("/").filter(Boolean);
+    if (group !== undefined && page !== undefined) return `${section}${group}/`;
+  }
+  return href;
+}
+
+/** Where the build writes a page's social card: `/docs/start/first-grid/` → `/og/docs/start/first-grid.png`. */
 export function ogImagePath(href: string): string {
-  return `/og${href.replace(/\/$/, "")}.png`;
+  return `/og${cardHref(href).replace(/\/$/, "")}.png`;
 }
 
-/** The social-card image of a docs page; the root's og:image size tags hold for every card. */
-export function pageImageMeta(href: string, title: string) {
+/**
+ * The social-card image of a page; the root's og:image size tags hold for
+ * every card. `alt` describes the card, which is the group's card on a page
+ * that shares one.
+ */
+export function pageImageMeta(href: string, alt: string) {
   const image = `${SITE_URL}${ogImagePath(href)}`;
   return [
     { property: "og:image", content: image },
-    { property: "og:image:alt", content: title },
+    { property: "og:image:alt", content: alt },
     { name: "twitter:image", content: image },
-    { name: "twitter:image:alt", content: title },
+    { name: "twitter:image:alt", content: alt },
   ];
 }
 
 /**
  * Page title/description mirrored into the OG/Twitter card tags. Route-level
  * meta overrides the root defaults key-by-key, so every page shares one
- * social-card contract without repeating the tag list.
+ * social-card contract without repeating the tag list. A page with its own
+ * card passes its address as `card`; others keep the root's site card.
  */
-export function pageMeta(title: string, description: string) {
+export function pageMeta(title: string, description: string, card?: string) {
   return [
     { title },
     { name: "description", content: description },
@@ -49,6 +72,7 @@ export function pageMeta(title: string, description: string) {
     { property: "og:description", content: description },
     { name: "twitter:title", content: title },
     { name: "twitter:description", content: description },
+    ...(card === undefined ? [] : pageImageMeta(card, title)),
   ];
 }
 
@@ -103,6 +127,17 @@ export function documentStructuredData(page: {
 
 /** The site's name as search engines should show it, and the spellings they should match to it. */
 export const SITE_NAME = "Sheetwrite";
+
+/** The landing page's title, and the default of every page; search results cut titles at about 60 characters. */
+export const SITE_TITLE = "Sheetwrite — Excel-compatible spreadsheet for web apps";
+
+/**
+ * The landing page's description, and the default of every page. The count
+ * comes from the compatibility summary, so it stays true as checks are added.
+ */
+export function siteDescription(excelRecordedChecks: number): string {
+  return `An Excel-compatible spreadsheet for web apps: formulas that match Excel in ${excelRecordedChecks.toLocaleString("en")} recorded checks, XLSX round trips, pivot tables, charts and a fast canvas grid.`;
+}
 const SITE_ALTERNATE_NAMES = ["SheetWrite", "sheetwrite.dev"];
 const HOME_URL = `${SITE_URL}/`;
 const ORGANIZATION_ID = `${SITE_URL}/#organization`;
@@ -153,5 +188,29 @@ export function siteStructuredData(site: { description: string; version: string 
         publisher,
       },
     ],
+  });
+}
+
+/**
+ * The landing page's product entry: Sheetwrite as a free developer
+ * application, tied to the site-wide source-code entry by its `@id`.
+ */
+export function landingStructuredData(site: { description: string; version: string }): string {
+  return JSON.stringify({
+    "@context": "https://schema.org",
+    "@type": "SoftwareApplication",
+    "@id": `${SITE_URL}/#application`,
+    name: SITE_NAME,
+    description: site.description,
+    url: HOME_URL,
+    applicationCategory: "DeveloperApplication",
+    applicationSubCategory: "Spreadsheet",
+    operatingSystem: "Any",
+    softwareVersion: site.version,
+    license: "https://opensource.org/license/mit",
+    downloadUrl: "https://www.npmjs.com/package/@sheetwrite/core",
+    offers: { "@type": "Offer", price: "0", priceCurrency: "USD" },
+    isBasedOn: { "@id": `${SITE_URL}/#source` },
+    publisher: { "@id": ORGANIZATION_ID },
   });
 }

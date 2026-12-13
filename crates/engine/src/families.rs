@@ -15,7 +15,7 @@ use std::cell::Cell;
 use wasm_bindgen::prelude::wasm_bindgen;
 
 use crate::calc::{Ast, Func};
-use crate::convert::u32_from_usize;
+use crate::sheet_handle::SheetHandle;
 use crate::store::names::NameScope;
 use crate::store::CellStore;
 use crate::types::FORMULA_RECURSION_LIMIT;
@@ -102,8 +102,8 @@ impl CellStore {
     pub fn recalculate_families(&mut self, mask: u32) {
         self.reset_recalculation();
         let mut seeds = Vec::new();
-        for (index, sheet) in self.sheets.iter_mut().enumerate() {
-            let names = NameScope::new(&self.bindings, u32_from_usize(index));
+        for (handle, sheet) in SheetHandle::enumerate(self.sheets.iter_mut()) {
+            let names = NameScope::new(&self.bindings, handle);
             let keys: Vec<_> = sheet
                 .formulas
                 .iter(&self.formula_slots)
@@ -117,7 +117,7 @@ impl CellStore {
                 .collect();
             if !keys.is_empty() {
                 sheet.formulas.mark_cells_dirty(keys);
-                seeds.push(index);
+                seeds.push(handle);
             }
         }
         self.recompute_seed_sheets(&seeds);

@@ -116,7 +116,7 @@ impl CellStore {
         &mut self,
         id: &str,
         name: &str,
-        sheet: usize,
+        sheet: u32,
         row_start: usize,
         col_start: usize,
         row_end: usize,
@@ -126,6 +126,7 @@ impl CellStore {
         column_ids: Vec<String>,
         column_names: Vec<String>,
     ) -> bool {
+        let handle = SheetHandle::from_raw(sheet);
         let existing = self.bindings.tables.with_id(id).map(|(slot, _)| slot);
         if (existing.is_none() && self.bindings.tables.len() >= MAX_TABLES)
             || id.is_empty()
@@ -135,11 +136,11 @@ impl CellStore {
             || column_ids.is_empty()
             || column_ids.len() > MAX_TABLE_COLUMNS
             || column_ids.len() != column_names.len()
-            || self.sheet_alive.get(sheet) != Some(&true)
+            || !self.is_live(handle)
             || row_start > row_end
             || col_start > col_end
-            || row_end >= self.sheets[sheet].cells.row_count()
-            || col_end >= self.sheets[sheet].cells.n_cols()
+            || row_end >= self.sheets[handle].cells.row_count()
+            || col_end >= self.sheets[handle].cells.n_cols()
             || col_end - col_start + 1 != column_ids.len()
             || (header_row && totals_row && row_start == row_end)
             || !matches!(parse(name), Ok(Ast::Name(_)))
@@ -164,7 +165,7 @@ impl CellStore {
         let definition = Table {
             id: id.to_owned(),
             name: name.to_owned(),
-            sheet: sheet as u32,
+            sheet: handle,
             row_start: row_start as u32,
             col_start: col_start as u32,
             row_end: row_end as u32,

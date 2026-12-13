@@ -92,15 +92,13 @@ interface RenderFixtureOptions {
 function scenario_resources(engine: EngineId, scenario_id: ScenarioId) {
   const count = engine === "sheetwrite" ? 1 : 0;
   if (scenario_id === "formatted-paint.top-left") {
-    const [formats, formatters] = [2 * count, count];
+    const formats = 2 * count;
     return {
       resources: {
         compiledFormats: formats,
-        numberFormatters: formatters,
-        dateTimeFormatters: formatters,
+        numberFormatters: 0,
         formatCacheEntries: formats,
-        numberFormatterCacheEntries: formatters,
-        dateTimeFormatterCacheEntries: formatters,
+        numberFormatterCacheEntries: 0,
       },
     };
   }

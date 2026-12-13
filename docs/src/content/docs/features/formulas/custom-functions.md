@@ -1,6 +1,6 @@
 ---
 title: Custom functions
-description: Give formulas synchronous JavaScript functions through the functions add-on, with metadata that formula help reads.
+description: Give formulas JavaScript functions, synchronous or async, through the functions add-on, with metadata that formula help reads.
 ---
 
 ```ts prelude="core" partial="requires a grid created after this call with the inputs shown below" title="Give every grid a host function"
@@ -119,16 +119,54 @@ A name must start with a letter or `_` and contain only letters, digits, `_` and
 
 ## Arguments and results
 
-The function is synchronous. The engine calls it during recalculation.
+The engine calls the function during recalculation.
 
 - A scalar argument or a single cell arrives as a number, text, boolean, or `null` for an empty cell.
 - A range or an array of more than one cell arrives as an array of rows.
 - An omitted argument arrives as `null`.
 - An argument that is an error, or a range that contains an error, skips the call. The formula shows that error.
 
-The function returns a number, text, boolean, or `null` for an empty result. A thrown error, a promise, or any other value shows `#VALUE!`. A number that is not finite shows `#NUM!`. A failure never stops recalculation.
+The function returns a number, text, boolean, or `null` for an empty result, or a promise of one for a value that arrives later; see [Async functions](#async-functions). It can also return an error, as Excel's custom functions can: `{ kind: "error", error: "#N/A" }` shows `#N/A`. The errors it can return are `#NULL!`, `#DIV/0!`, `#VALUE!`, `#REF!`, `#NAME?`, `#NUM!` and `#N/A`. A thrown error, or any other value, shows `#VALUE!`. A number that is not finite shows `#NUM!`. A failure never stops recalculation.
 
 The function must not read calculated cells or change the store. The store is busy while it calculates. Reads that need the engine, such as `getCell`, and changes such as `applyTransaction` throw a `SheetwriteError` with code `blocked` before they reach the engine. If the function does not catch it, the formula shows `#VALUE!`. The document stays as it was. Use the arguments instead.
+
+## Async functions
+
+A function whose value comes from elsewhere, such as a server lookup, returns a promise. As in Excel, the formula shows `#BUSY!` until the promise settles, then its result, and the formulas that read the cell recalculate. `#BUSY!` passes on to those formulas like any error, so `=IFERROR(QUOTE(A2), "…")` shows the fallback while the call runs.
+
+```ts prelude="core" partial="requires initSheetwrite with functionsAddon() and a quote endpoint" title="A cancelable server lookup"
+import { functionsAddon } from "@sheetwrite/core/functions";
+
+await initSheetwrite({
+  addons: [
+    functionsAddon([
+      {
+        metadata: {
+          name: "QUOTE",
+          description: "Last price of a ticker.",
+          arguments: [{ name: "ticker", types: ["text"] }],
+          returnKind: "number",
+        },
+        cancelable: true,
+        async implementation({ signal }, ticker) {
+          const response = await fetch(`/quotes/${encodeURIComponent(String(ticker))}`, { signal });
+          if (response.status === 404) return { kind: "error", error: "#N/A" };
+          if (!response.ok) throw new Error(`Quote failed: ${response.status}`);
+          return ((await response.json()) as { price: number }).price;
+        },
+      },
+    ]),
+  ],
+});
+```
+
+- Formulas that call the function with the same arguments share one call, and its result. A later formula with those arguments shows the result at once, without a new call. A [volatile](#volatility) function calls again at each recalculation.
+- A settled call recalculates only the formulas that call the function, and the formulas that read them, in one change event. Calls that settle together recalculate together.
+- A rejected promise shows `#VALUE!`, as in Excel.
+- With `cancelable: true`, the function receives a call object first, then the formula's arguments. Its `signal` aborts when no formula waits for the result any more: the cell that asked was edited, cleared, or recalculated with other arguments, or the grid was destroyed. Its `cell` is the cell whose formula asked first, or `null` for a formula no cell holds. A result that arrives after the abort is dropped.
+- Formulas calculate whether or not they are on screen, as in Excel. To load values only for the rows on screen, and abort them when the view moves on, use a [datasource](/docs/features/data/datasources/).
+- `await whenFormulasCalculated(store)`, from `@sheetwrite/core/functions`, resolves once no call runs and every result is in its cell. Pass `grid.store` for a grid.
+- An XLSX export writes a formula that shows `#BUSY!` without a saved result, so Excel calculates it when it opens the file.
 
 ## Volatility
 

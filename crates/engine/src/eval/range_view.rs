@@ -9,6 +9,7 @@ use std::rc::Rc;
 use crate::cells::{payload_num, payload_str_id, RawCells};
 use crate::row_visibility::HiddenRowCursor;
 use crate::sheet::SheetData;
+use crate::sheet_handle::SheetHandle;
 use crate::store::CellStore;
 use crate::types::{
     CellRange, FormulaError, StringStorage, Value, KIND_BOOL, KIND_EMPTY, KIND_ERROR, KIND_FORMULA,
@@ -28,7 +29,7 @@ const COLUMN_KIND_BITS: u8 = LITERAL_KIND_BITS & !KIND_ERROR;
 pub(super) struct RangeView<'a> {
     pub(super) store: &'a CellStore,
     pub(super) data: &'a SheetData,
-    pub(super) sheet: usize,
+    pub(super) sheet: SheetHandle,
     pub(super) row_start: usize,
     pub(super) col_start: usize,
     rows: usize,
@@ -81,8 +82,8 @@ impl<'a> RangeView<'a> {
         range: CellRange,
         depth: usize,
     ) -> Result<Self, FormulaError> {
-        let sheet = range.sheet as usize;
-        let data = store.sheets.get(sheet).ok_or(FormulaError::Ref)?;
+        let sheet = range.sheet;
+        let data = store.sheets.get(sheet.index()).ok_or(FormulaError::Ref)?;
         let row_start = range.row_start as usize;
         let col_start = range.col_start as usize;
         if data.cells.row_count() == 0

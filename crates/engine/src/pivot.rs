@@ -19,9 +19,12 @@
 //! [`crate::eval::analysis::grouping`], which `GROUPBY` and `PIVOTBY` share.
 //! The output's report layout is in [`layout`].
 
+pub(crate) mod calc;
 mod cell_path;
 mod exact_sum;
+pub(crate) mod grouping;
 mod layout;
+pub(crate) mod show_as;
 mod update;
 
 use std::borrow::Cow;
@@ -37,9 +40,9 @@ use crate::eval::analysis::grouping::{
 };
 use crate::eval::Wildcard;
 use crate::float_text::NumberText;
-use crate::pivot_calc::{CalcFormula, CalculatedField};
-use crate::pivot_grouping::{automatic_date_parts, FieldGroup, GroupedSource};
-use crate::pivot_show_as::{compare_by_value, ShowAs, ShowAsAxis, ShowAsGrid};
+use crate::pivot::calc::{CalcFormula, CalculatedField};
+use crate::pivot::grouping::{automatic_date_parts, FieldGroup, GroupedSource};
+use crate::pivot::show_as::{compare_by_value, ShowAs, ShowAsAxis, ShowAsGrid};
 use crate::sorting::sort_indices_by;
 use crate::store::pivot_output::MAX_PIVOT_OUTPUT_CELLS;
 use crate::types::{FormulaError, Value};
@@ -1669,7 +1672,7 @@ pub(crate) fn field_name(header: &Value, field: usize) -> String {
 
 /// The source fields of a pivot, for the field list: each field's name and
 /// type, and the date parts Excel's automatic grouping gives it as a date
-/// field (bit `n` for [`crate::pivot_grouping::DatePart`] code `n`; 0 for a field that holds
+/// field (bit `n` for [`crate::pivot::grouping::DatePart`] code `n`; 0 for a field that holds
 /// anything but numbers).
 pub(crate) struct SourceFields {
     pub(crate) names: Vec<String>,

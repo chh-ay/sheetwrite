@@ -115,7 +115,7 @@ fn heap_memory_stats_accounts_text_name_and_structured_ref_shapes() {
                 table: 0,
                 section: TableSection::Body,
                 qualified: true,
-                sheet: 1,
+                sheet: SheetHandle::from_raw(1),
                 row_start: 0,
                 row_end: 3,
                 column: 0,
@@ -160,12 +160,28 @@ fn heap_memory_stats_accounts_cell_and_range_reference_shapes() {
         ),
         (
             "absolute cell",
-            Ast::AbsCell(SheetRef { handle: 1 }, 0, 0, RefFlags::default()),
+            Ast::AbsCell(
+                SheetRef {
+                    handle: SheetHandle::from_raw(1),
+                },
+                0,
+                0,
+                RefFlags::default(),
+            ),
             0,
         ),
         (
             "absolute range",
-            Ast::AbsRange(SheetRef { handle: 1 }, 0, 0, 1, 1, RangeFlags::default()),
+            Ast::AbsRange(
+                SheetRef {
+                    handle: SheetHandle::from_raw(1),
+                },
+                0,
+                0,
+                1,
+                1,
+                RangeFlags::default(),
+            ),
             0,
         ),
         ("inline leaf", Ast::Cell(2, 3, RefFlags::default()), 0),

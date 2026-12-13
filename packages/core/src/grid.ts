@@ -172,7 +172,12 @@ import { currentRegion, looksLikeHeader } from "./sort-target.js";
 import type { SplitBars, SplitPlacement } from "./split-bars.js";
 import { IncompleteDataError, SHEET_LIFECYCLE_MESSAGES, SheetwriteStore } from "./store.js";
 import { autoFilterBody, filterScopes } from "./store/autofilter.js";
-import { addedSheetId, storeEngine, storeGeneration } from "./store/engine-registry.js";
+import {
+  addedSheetId,
+  setDenseLoadProbe,
+  storeEngine,
+  storeGeneration,
+} from "./store/engine-registry.js";
 import {
   addRowGroup,
   collapseRowGroup,
@@ -1053,6 +1058,7 @@ export class GridImpl implements Grid {
     this.read_only = opts.readOnly ?? false;
     this.config = opts.config;
     this.overscan = opts.overscan ?? DEFAULT_OVERSCAN;
+    host.classList.add("sheetwrite");
     this.base_theme = { ...DEFAULT_THEME, ...resolveThemeFromCss(host), ...opts.theme };
 
     this.active_sheet = resolveActiveSheet(workbook.sheets, opts.workbook.activeSheet);
@@ -1212,6 +1218,15 @@ export class GridImpl implements Grid {
         },
       },
       sheet.rowCount,
+    );
+    // A dense sheet holds a cell that waits for its page as empty; the
+    // controller knows it waits, so the store reports it as the grid shows it.
+    setDenseLoadProbe(
+      this.store,
+      (address) =>
+        address.sheet === this.active_sheet &&
+        storeEngine(this.store)?.isPaged(address.sheet) === false &&
+        this.datasource_controller.isUnloaded(address.col, address.row),
     );
 
     this.search_controller = new SearchController({
@@ -1388,7 +1403,6 @@ export class GridImpl implements Grid {
     this.actions = this.build_actions();
 
     // host chrome: optional toolbar (top) + viewport (cells) + optional tab bar.
-    host.classList.add("sheetwrite");
     checkStylePart(host, "grid", "The grid");
     host.style.position = host.style.position || "relative";
     host.style.overflow = "hidden";
@@ -5333,7 +5347,7 @@ export class GridImpl implements Grid {
 
     if (is_prevented || this.hyperlink_activation === "event-only") return true;
     if (target.kind === "external") {
-      // `target` was revalidated above, so only an `https:` or `mailto:` URL
+      // `target` was revalidated above, so only an `http:`, `https:` or `mailto:` URL
       // reaches the browser; the new tab gets no handle back to this page.
       if (this.hyperlink_activation === "open") {
         this.host.ownerDocument.defaultView?.open(target.href, "_blank", "noopener,noreferrer");
@@ -6800,6 +6814,7 @@ export class GridImpl implements Grid {
     const cleanup = (operation: () => void): void => failures.run(operation);
 
     cleanup(() => this.lifetime.close());
+    cleanup(() => setDenseLoadProbe(this.store, undefined));
     cleanup(() => this.datasource_controller.destroy());
     cleanup(() => this.mutation_revisions.clear());
     cleanup(() => this.read_windows.destroy());
