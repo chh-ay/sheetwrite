@@ -22,7 +22,7 @@ Two kinds of change need one more command:
 | If you changed | Also run |
 |---|---|
 | Anything rendered in a browser | `bun run test:browser` (first time: `bun run browser:install`) |
-| Rust under `packages/wasm` | `cargo test` and `cargo test --features analysis`, from `packages/wasm` |
+| Rust under `crates/engine` | `cargo test` and `cargo test --features analysis`, from `crates/engine` |
 
 ## What `verify:ci` covers, and what it does not
 
@@ -63,7 +63,7 @@ the examples load the XLSX backend only through lazy imports
 
 When it fails, it prints `::workspace-node::<id>` before each step. Node ids are
 not always script names — `audit:javascript` is `bun scripts/dependency-audit.ts`,
-`test:rust` is `cargo test` in `packages/wasm`, and `test:rust:analysis` adds `--features analysis`. To map an id to the exact command:
+`test:rust` is `cargo test` in `crates/engine`, and `test:rust:analysis` adds `--features analysis`. To map an id to the exact command:
 
 ```sh
 bun scripts/workspace-tooling.ts verify-ci --dry-run

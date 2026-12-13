@@ -87,7 +87,7 @@ const MUTATIONS: [string, (contract: MutableContract) => void, string][] = [
       const evidence = profile?.evidence as Record<string, unknown> | undefined;
       if (evidence) evidence.paths = ["../outside"];
     },
-    "string does not match ^(packages|test|scripts)/",
+    "string does not match ^(crates|packages|test|scripts)/",
   ],
   [
     "rejects a spelling the engine does not register",

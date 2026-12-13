@@ -8,4 +8,14 @@ describe("documentation CI path classification", () => {
     expect(requiresDocumentationBuild(["new-subsystem/config.json"])).toBeTrue();
     expect(requiresDocumentationBuild([])).toBeTrue();
   });
+
+  it("skips the documentation build for Rust integration test changes only", () => {
+    expect(
+      requiresDocumentationBuild([
+        "crates/engine/tests/allocation.rs",
+        "crates/queries/tests/execution.rs",
+      ]),
+    ).toBeFalse();
+    expect(requiresDocumentationBuild(["crates/engine/src/tests/formulas_e2e.rs"])).toBeTrue();
+  });
 });

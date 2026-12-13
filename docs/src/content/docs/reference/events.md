@@ -36,7 +36,7 @@ Framework `onGridChange` / `grid-change` callbacks carry the same committed even
 | `mutation-rejected` | `{ issues: MutationIssue[] }` |
 | `active-sheet` | `{ sheet: SheetId }`, after the visible sheet changes (direct call or cross-sheet scroll). |
 | `history-step` | `{ direction: "undo" \| "redo"; step: string; range: Range \| null }`, after an undo or redo. `step` names it, such as "Paste"; `range` is the changed cells in data rows, or `null`. |
-| `hyperlink-activate` | `HyperlinkActivationEvent` |
+| `hyperlink-activate` | `HyperlinkActivationEvent`: `{ address; hyperlink; target; defaultPrevented; preventDefault() }`, before the grid follows a link. `preventDefault()` keeps it from opening or going to `target`. |
 | `theme-change` | `{ theme: Theme }`, after `setTheme` or `replaceTheme` changes the base theme. |
 | `renderer-fallback` | `{ requested: "worker"; error: SheetwriteError }`, once, when the worker renderer could not start or stopped. `error.context.failure` is `spawn`, `crash`, `protocol`, `timeout` or `fatal`. |
 | `datasource-error` | `{ request; error: SheetwriteError }`; `request` is the `DataSourceRequest` without its `signal`. `error.context` holds the request numbers, `columnBandCount` and the `start` and `end` of the first 64 column bands; read the column keys from `request`. |

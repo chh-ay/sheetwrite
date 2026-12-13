@@ -1,8 +1,8 @@
 # Rust code
 
-These rules cover the three Rust crates: the engine (`packages/wasm`), the
-version-history kernel (`packages/wasm/history`) and the query steps
-(`packages/queries/engine`). They all compile to WebAssembly and run on one
+These rules cover the three Rust crates: the engine (`crates/engine`), the
+version-history kernel (`crates/history`) and the query steps
+(`crates/queries`). They all compile to WebAssembly and run on one
 thread inside a page or a Node process. The engine is the reason people pick
 Sheetwrite, so speed, code size and predictable failure come before
 convenience. The decision behind them is on #325.
@@ -133,7 +133,7 @@ turns that off for every build. The engine builds (`build-rust` in
 `scripts/wasm-pack.ts`) also turn incremental compilation off in Cargo and in
 mbx for themselves, and fail when mbx reports an incremental compilation
 anyway (`scripts/engine-release-build.ts`). A plain `cargo build --release` in
-`packages/wasm` has no such guard, so keep the setting off.
+`crates/engine` has no such guard, so keep the setting off.
 
 mbx moves each checkout's `target/` into its cache directory and leaves a
 `target` link behind, which it prunes within the budget. Checkout tools that
@@ -195,7 +195,7 @@ What the lint set asks for, and how to satisfy it here.
   what was measured.
 - **Numbers convert through `convert.rs`.** An `as` cast can truncate, wrap,
   drop a sign or round, and says none of it. `as` and the lossy cast lints
-  are denied outside `packages/wasm/src/convert.rs`, whose functions name
+  are denied outside `crates/engine/src/convert.rs`, whose functions name
   their rule: `usize_from_u32` widens losslessly (a compile-time assertion
   proves `usize` holds every `u32`), `u32_from_usize` stops debug builds on a
   value that does not fit and saturates in release, `f64_from_usize` widens a

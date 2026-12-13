@@ -424,7 +424,7 @@ async function sort_order_check(sheetwrite: Sheetwrite): Promise<BuiltCheck> {
   sheet.results(INPUT_ROW, 8, rows);
   sheet.intro(
     "sort-order (#353): Excel's sort order",
-    "Each case of packages/wasm/src/sort_order_tests.rs is one Case number. Sorting by Case, then Value, sorts each case on its own.",
+    "Each case of crates/engine/src/sort_order_tests.rs is one Case number. Sorting by Case, then Value, sorts each case on its own.",
     [
       `Select A9:C${last + 1}. Select Data › Sort. Keep "My data has headers" checked.`,
       "Sort by Case, Smallest to Largest. Select Add Level: then by Value, A to Z (or Smallest to Largest). Select OK.",

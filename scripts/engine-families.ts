@@ -27,6 +27,7 @@ const EXPORT_PREFIX = "%";
 const IMPORT_NAMESPACE = "primary";
 const PLACEHOLDER_PREFIX = "placeholder";
 const GLUE_FILES = ["sheetwrite_wasm.js", "sheetwrite_wasm.d.ts", "sheetwrite_wasm_bg.wasm.d.ts"];
+const ENGINE_FAMILIES_SOURCE = resolve(import.meta.dir, "../crates/engine/src/families.rs");
 
 function run(command: string[]): string {
   const result = Bun.spawnSync(command, { stdout: "pipe", stderr: "pipe" });
@@ -218,7 +219,7 @@ async function check_declared_families(package_dir: string, rules: FamilyRules):
   }
 
   // The engine's own `Module` enum names the bits its residency checks use.
-  const engine_source = await readFile(resolve(package_dir, "src/families.rs"), "utf8");
+  const engine_source = await readFile(ENGINE_FAMILIES_SOURCE, "utf8");
   for (const [, variant, bit] of engine_source.matchAll(/^\s+(\w+) = (\d+),$/gmu)) {
     const family = variant?.toLowerCase() ?? "";
     if (rules[family]?.bit !== Number(bit)) {

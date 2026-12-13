@@ -5,7 +5,7 @@
  *   bun scripts/formula-signatures.ts          write the table
  *   bun scripts/formula-signatures.ts --check  fail when the table is stale
  *
- * Output: packages/wasm/src/calc/signature_table.rs, included by
+ * Output: crates/engine/src/calc/signature_table.rs, included by
  * `src/calc/signatures.rs`: the distinct argument shapes (`PROFILES`, the
  * first one checking nothing), and each function name, aliases included,
  * upper case and sorted as `registered_name_cmp` orders names (length, then
@@ -17,7 +17,7 @@ import { resolve } from "node:path";
 
 const ROOT = resolve(import.meta.dir, "..");
 const INVENTORY_PATH = resolve(ROOT, "test/conformance/formula-contract.inventory.json");
-const TABLE_PATH = resolve(ROOT, "packages/wasm/src/calc/signature_table.rs");
+const TABLE_PATH = resolve(ROOT, "crates/engine/src/calc/signature_table.rs");
 /** `max` of a function whose arguments repeat without a limit of their own, and "no index". */
 const UNBOUNDED = 255;
 

@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 
 import * as wire_tags from "../src/store/wire-tags.js";
 
-const ENGINE_TYPES = new URL("../../wasm/src/types.rs", import.meta.url);
+const ENGINE_TYPES = new URL("../../../crates/engine/src/types.rs", import.meta.url);
 const ENGINE_KIND = /^pub\(crate\) const (KIND_\w+): u8 = (\d+);$/gm;
 
 it("gives each cell kind the value the engine gives it", () => {
