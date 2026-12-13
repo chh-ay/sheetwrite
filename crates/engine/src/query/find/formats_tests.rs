@@ -103,15 +103,21 @@ fn formulas_show_the_formula_bar_text_for_dates_and_percentages_only() {
         );
         assert_eq!(
             shown(formulas.text(MORNING, 3, 1)).as_deref(),
-            Some("15.01.2026 09:30:00")
+            Some("15.01.2026  09:30:00")
         );
         assert_eq!(
             shown(formulas.text(MORNING, 3, 0)).as_deref(),
-            Some("1/15/2026 9:30:00 AM")
+            Some("1/15/2026  9:30:00 AM")
         );
         assert_eq!(
             shown(formulas.text(0.1234, 4, 1)).as_deref(),
             Some("12,34%")
+        );
+        assert!(formulas.formatted(3, 0));
+        assert_eq!(
+            shown(formulas.text(-1.0, 3, 0)),
+            None,
+            "a date Excel cannot show: the formula bar shows -1"
         );
     });
 }

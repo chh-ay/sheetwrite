@@ -160,8 +160,10 @@ impl NumberLocales {
     /// The text Excel's formula bar shows for `number` in a cell of locale
     /// `tag` with a date, time or percent `code`, or `None` for any other code,
     /// where it shows the number as stored: a date in the short date, a time
-    /// in the long time, whatever the cell's code, and a percentage with the
-    /// locale's decimal separator, as `formulaBarText` writes it.
+    /// in the long time, whatever the cell's code, two spaces between a date
+    /// and its time, and a percentage with the locale's decimal separator, as
+    /// `formulaBarText` writes it. `None` too for a date Excel cannot show,
+    /// whose number the formula bar shows as stored.
     pub(crate) fn formula_bar_text(
         &self,
         number: f64,
@@ -184,9 +186,9 @@ impl NumberLocales {
             }
             Some(DateKind::Time) if number < 1.0 => long_time.to_owned(),
             Some(_) if number.fract() == 0.0 => short_date.to_owned(),
-            Some(_) => format!("{short_date} {long_time}"),
+            Some(_) => format!("{short_date}  {long_time}"),
         };
-        Some(self.cell_text(number, Some(&shown_code), tag))
+        Some(self.cell_text(number, Some(&shown_code), tag)).filter(|text| text != "#")
     }
 }
 
