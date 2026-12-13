@@ -36,7 +36,7 @@ it("fails closed on drifted scenarios, owner accounting and optimization evidenc
     [
       (artifact) =>
         artifact.scenarios.push(structuredClone(must(artifact.scenarios[0], "scenario"))),
-      "duplicate resource scenario",
+      "scenarios has a duplicate entry",
     ],
     [
       (artifact) => {
@@ -58,7 +58,7 @@ it("fails closed on drifted scenarios, owner accounting and optimization evidenc
         scenario_of(artifact, "formula-recompute").transientPeaks.push(
           structuredClone(formula_peak(artifact)),
         ),
-      "invalid transient resource accounting",
+      "transientPeaks has a duplicate entry",
     ],
     [
       (artifact) => (optimization(artifact).observed = optimization(artifact).threshold),
@@ -69,6 +69,9 @@ it("fails closed on drifted scenarios, owner accounting and optimization evidenc
       (artifact) => (optimization(artifact).budgetAfter = optimization(artifact).budgetBefore),
       "budget was not lowered",
     ],
-    [(artifact) => (optimization(artifact).timingAfterMs = Number.NaN), "lacks finite"],
+    [
+      (artifact) => (optimization(artifact).timingAfterMs = Number.NaN),
+      "timingAfterMs must be a finite number",
+    ],
   ]);
 });

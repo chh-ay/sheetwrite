@@ -43,7 +43,9 @@ test("rebuilds the tracked evidence from the portable raw artifact", () => {
   expect(rebuild(RAW)).toEqual(ARTIFACT);
   const absolute = structuredClone(RAW);
   absolute.sides.baseline.pkg = "/tmp/checkout/packages/wasm/pkg";
-  expect(() => rebuild(absolute)).toThrow("raw package paths must be relative");
+  expect(() => rebuild(absolute)).toThrow(
+    "sides.baseline.pkg must be relative to the checkout root",
+  );
 }, 60_000);
 
 test("rejects tampered hashes, controls, boundaries and samples", () => {

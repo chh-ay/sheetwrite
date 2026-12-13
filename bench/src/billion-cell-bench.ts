@@ -20,6 +20,22 @@ import type {
   RowData,
   Workbook,
 } from "../../packages/core/src/types.js";
+import {
+  checkEvidence,
+  COUNT,
+  dict,
+  either,
+  list,
+  literal,
+  NON_NEGATIVE,
+  nullable,
+  number,
+  object,
+  oneOf,
+  type Shape,
+  text,
+  UNCHECKED,
+} from "./evidence-schema.js";
 import { nearestRankPercentile, upperMedian } from "./stats.js";
 
 export const BILLION_CELL_BENCHMARK_SCHEMA_VERSION = 2 as const;
@@ -1353,42 +1369,8 @@ function invalid(message: string): never {
   throw new Error(`Invalid billion-cell benchmark artifact: ${message}`);
 }
 
-function record(value: unknown, label: string): Record<string, unknown> {
-  if (typeof value !== "object" || value === null || Array.isArray(value))
-    invalid(`${label} missing`);
-  return value as Record<string, unknown>;
-}
-
-function finite_numbers(value: unknown, path = "artifact"): void {
-  if (typeof value === "number") {
-    if (!Number.isFinite(value)) invalid(`${path} must be finite`);
-    return;
-  }
-  if (Array.isArray(value)) {
-    value.forEach((child, index) => {
-      finite_numbers(child, `${path}[${index}]`);
-    });
-    return;
-  }
-  if (typeof value === "object" && value !== null) {
-    for (const [key, child] of Object.entries(value)) finite_numbers(child, `${path}.${key}`);
-  }
-}
-
-function non_negative_integer(value: unknown, label: string): number {
-  if (typeof value !== "number" || !Number.isSafeInteger(value) || value < 0) {
-    invalid(`${label} must be a non-negative safe integer`);
-  }
-  return value;
-}
-
 function exact(value: unknown, expected: unknown, label: string): void {
   if (value !== expected) invalid(`${label} must equal ${String(expected)}`);
-}
-
-function non_empty_string(value: unknown, label: string): void {
-  if (typeof value !== "string" || value.length === 0)
-    invalid(`${label} must be a non-empty string`);
 }
 
 /**
@@ -1406,285 +1388,259 @@ export function assertCapturedOnRunningMachine(
   exact(toolchain.architecture, process.arch, "toolchain.architecture");
 }
 
-function validate_runtime_memory(value: unknown, label: string): void {
-  const runtime = record(value, label);
-  for (const field of [
-    "usedJSHeapSize",
-    "arrayBufferBytes",
-    "externalBytes",
-    "browserBackingStoreBytes",
-    "rssBytes",
-  ]) {
-    if (runtime[field] !== null) non_negative_integer(runtime[field], `${label}.${field}`);
-  }
-}
-function is_scenario_id(value: unknown): value is BillionCellScenarioId {
-  return typeof value === "string" && BILLION_CELL_SCENARIOS.some((scenario) => scenario === value);
-}
-
-function validate_bands(
-  value: unknown,
-  column_count: number,
-  label: string,
-): readonly DataSourceColumnBand[] {
-  if (!Array.isArray(value) || value.length === 0) invalid(`${label} must contain column bands`);
-  let previous_end = -1;
-  for (let index = 0; index < value.length; index += 1) {
-    const band = record(value[index], `${label}[${index}]`);
-    const start = non_negative_integer(band.start, `${label}[${index}].start`);
-    const end = non_negative_integer(band.end, `${label}[${index}].end`);
-    if (start < previous_end || end <= start || end > column_count)
-      invalid(`${label} is not sorted/disjoint`);
-    if (!Array.isArray(band.keys) || band.keys.length !== end - start)
-      invalid(`${label} key count mismatch`);
-    for (let offset = 0; offset < band.keys.length; offset += 1) {
-      exact(band.keys[offset], `c${start + offset}`, `${label}[${index}].keys[${offset}]`);
-    }
-    previous_end = end;
-  }
-  return value as DataSourceColumnBand[];
-}
-
-function validate_resources(value: unknown, logical_cells: number, label: string): void {
-  const resources = record(value, label);
-  exact(resources.logicalCells, logical_cells, `${label}.logicalCells`);
-  const loaded_clean_cells = non_negative_integer(
-    resources.loadedCleanCells,
-    `${label}.loadedCleanCells`,
-  );
-  const dirty_cells = non_negative_integer(resources.dirtyCells, `${label}.dirtyCells`);
-  const resident_cells = non_negative_integer(resources.residentCells, `${label}.residentCells`);
-  for (const field of [
-    "residentChunks",
-    "cleanAllocatedBytes",
-    "dirtyAllocatedBytes",
-    "controllerTileMetadataBytes",
-    "controllerTileMetadataEntries",
-    "nonSchemaAllocatedBytes",
-    "unmeasuredOwnerEntries",
-  ]) {
-    non_negative_integer(resources[field], `${label}.${field}`);
-  }
-  exact(resident_cells, loaded_clean_cells + dirty_cells, `${label}.residentCells`);
-  if (resident_cells >= logical_cells)
-    invalid(`${label} conflates residency with logical addressability`);
-  if (!Array.isArray(resources.owners)) invalid(`${label}.owners missing`);
-  const names = new Set<string>();
-  const sums = { logicalBytes: 0, allocatedBytes: 0, entries: 0 };
-  for (const [index, candidate] of resources.owners.entries()) {
-    const owner = record(candidate, `${label}.owners[${index}]`);
-    if (typeof owner.owner !== "string" || names.has(owner.owner))
-      invalid(`${label} owner names must be unique`);
-    names.add(owner.owner);
-    sums.logicalBytes += non_negative_integer(
-      owner.logicalBytes,
-      `${label}.owners[${index}].logicalBytes`,
-    );
-    sums.allocatedBytes += non_negative_integer(
-      owner.allocatedBytes,
-      `${label}.owners[${index}].allocatedBytes`,
-    );
-    sums.entries += non_negative_integer(owner.entries, `${label}.owners[${index}].entries`);
-    const valid_measurements = [
-      "exact-capacity",
-      "hash-capacity-v1",
-      "typed-array-byte-length",
-      "utf16-upper-bound",
-      "entry-count-only",
-    ];
-    if (typeof owner.measurement !== "string" || !valid_measurements.includes(owner.measurement)) {
-      invalid(`${label}.owners[${index}].measurement is invalid`);
-    }
-  }
-  const owner_sums = record(resources.ownerSums, `${label}.ownerSums`);
-  exact(owner_sums.logicalBytes, sums.logicalBytes, `${label}.ownerSums.logicalBytes`);
-  exact(owner_sums.allocatedBytes, sums.allocatedBytes, `${label}.ownerSums.allocatedBytes`);
-  exact(owner_sums.entries, sums.entries, `${label}.ownerSums.entries`);
-  const wasm = record(resources.wasm, `${label}.wasm`);
-  for (const field of ["liveBytes", "allocatedBytes", "unaccountedBytes"]) {
-    non_negative_integer(wasm[field], `${label}.wasm.${field}`);
-  }
-  if (wasm.committedBytes !== null)
-    non_negative_integer(wasm.committedBytes, `${label}.wasm.committedBytes`);
-  validate_runtime_memory(resources.runtime, `${label}.runtime`);
-}
-
-function validate_traffic(value: unknown, label: string): TrafficCounters {
-  const traffic = record(value, label);
-  const counters = {
-    requests: non_negative_integer(traffic.requests, `${label}.requests`),
-    pages: non_negative_integer(traffic.pages, `${label}.pages`),
-    requestedRows: non_negative_integer(traffic.requestedRows, `${label}.requestedRows`),
-    returnedRows: non_negative_integer(traffic.returnedRows, `${label}.returnedRows`),
-    requestedCells: non_negative_integer(traffic.requestedCells, `${label}.requestedCells`),
-    returnedCells: non_negative_integer(traffic.returnedCells, `${label}.returnedCells`),
-    transferredCells: non_negative_integer(traffic.transferredCells, `${label}.transferredCells`),
-    requestedBytes: non_negative_integer(traffic.requestedBytes, `${label}.requestedBytes`),
-    returnedBytes: non_negative_integer(traffic.returnedBytes, `${label}.returnedBytes`),
-    transferredBytes: non_negative_integer(traffic.transferredBytes, `${label}.transferredBytes`),
-    explicitNullCells: non_negative_integer(
-      traffic.explicitNullCells,
-      `${label}.explicitNullCells`,
+const RUNTIME_MEMORY = object({
+  usedJSHeapSize: nullable(COUNT),
+  arrayBufferBytes: nullable(COUNT),
+  externalBytes: nullable(COUNT),
+  browserBackingStoreBytes: nullable(COUNT),
+  rssBytes: nullable(COUNT),
+});
+const BANDS = list(object({ start: COUNT, end: COUNT, keys: list(text()) }), { nonEmpty: true });
+const TRAFFIC = object(
+  Object.fromEntries(
+    [
+      "requests",
+      "pages",
+      "requestedRows",
+      "returnedRows",
+      "requestedCells",
+      "returnedCells",
+      "transferredCells",
+      "requestedBytes",
+      "returnedBytes",
+      "transferredBytes",
+      "explicitNullCells",
+    ].map((field) => [field, COUNT]),
+  ),
+);
+const RESOURCES = object({
+  ...Object.fromEntries(
+    [
+      "logicalCells",
+      "loadedCleanCells",
+      "dirtyCells",
+      "residentCells",
+      "residentChunks",
+      "cleanAllocatedBytes",
+      "dirtyAllocatedBytes",
+      "controllerTileMetadataBytes",
+      "controllerTileMetadataEntries",
+      "nonSchemaAllocatedBytes",
+      "unmeasuredOwnerEntries",
+    ].map((field) => [field, COUNT]),
+  ),
+  owners: list(
+    object({
+      owner: text(),
+      logicalBytes: COUNT,
+      allocatedBytes: COUNT,
+      entries: COUNT,
+      measurement: oneOf([
+        "exact-capacity",
+        "hash-capacity-v1",
+        "typed-array-byte-length",
+        "utf16-upper-bound",
+        "entry-count-only",
+      ]),
+    }),
+    { uniqueBy: (owner: { owner: string }) => owner.owner },
+  ),
+  ownerSums: object({ logicalBytes: COUNT, allocatedBytes: COUNT, entries: COUNT }),
+  runtime: RUNTIME_MEMORY,
+  wasm: object({
+    liveBytes: COUNT,
+    allocatedBytes: COUNT,
+    committedBytes: nullable(COUNT),
+    unaccountedBytes: COUNT,
+  }),
+  controller: nullable(
+    object({
+      loadedBands: COUNT,
+      ownedBands: COUNT,
+      visibleWaitingRows: COUNT,
+      visibleWaitingBands: COUNT,
+    }),
+  ),
+});
+const SCENARIO: Shape = object({
+  id: oneOf(BILLION_CELL_SCENARIOS),
+  status: literal("completed"),
+  runs: literal(BILLION_CELL_SAMPLE_RUNS),
+  operationCountPerRun: COUNT,
+  timing: object({
+    samplesMs: list(NON_NEGATIVE),
+    medianMs: NON_NEGATIVE,
+    p95Ms: NON_NEGATIVE,
+    minMs: NON_NEGATIVE,
+    maxMs: NON_NEGATIVE,
+  }),
+  trafficPerRun: TRAFFIC,
+  crossingsPerRun: object({
+    datasourceRequests: COUNT,
+    ffiCalls: COUNT,
+    jsToWasmBytes: COUNT,
+    wasmToJsBytes: COUNT,
+    bulkCalls: COUNT,
+    scalarCalls: COUNT,
+    totalCrossings: COUNT,
+    ffiCallsPerRequest: NON_NEGATIVE,
+  }),
+  resources: RESOURCES,
+  parameters: dict(
+    either(number(), either(text(), list(number()), "a string or numbers"), "a number or a string"),
+  ),
+});
+const SCALE = object({
+  id: oneOf(BILLION_CELL_SCALE_CONFIGS.map((scale) => scale.id)),
+  rows: COUNT,
+  columns: COUNT,
+  logicalCells: COUNT,
+  startupRuntimeBaseline: RUNTIME_MEMORY,
+  startupRuntimeMetadataBytes: COUNT,
+  protocol: object({
+    contract: literal("protocol-2-windowed"),
+    capabilities: object({ protocol: literal(2), columns: literal("windowed") }),
+    requestKeys: literal(REQUEST_KEYS),
+    pageKeys: literal(PAGE_KEYS),
+    observedBandModes: literal(["empty", "contiguous", "disjoint-frozen"]),
+    emptyDemandRequests: literal(0),
+    exchanges: list(
+      object({
+        scenario: oneOf(BILLION_CELL_SCENARIOS),
+        request: object({
+          protocol: literal(2),
+          sheet: text(),
+          start: COUNT,
+          end: COUNT,
+          columns: BANDS,
+          revision: COUNT,
+          keys: literal(REQUEST_KEYS),
+          bytes: COUNT,
+          cells: COUNT,
+        }),
+        page: object({
+          protocol: literal(2),
+          start: COUNT,
+          columns: BANDS,
+          revision: COUNT,
+          keys: literal(PAGE_KEYS),
+          rows: COUNT,
+          cells: COUNT,
+          bytes: COUNT,
+          explicitNullCells: COUNT,
+          everyRowHasEveryDeclaredKey: literal(true),
+        }),
+      }),
+      { nonEmpty: true },
     ),
-  };
-  exact(counters.pages, counters.requests, `${label}.pages`);
-  exact(counters.returnedCells, counters.requestedCells, `${label}.returnedCells`);
-  exact(counters.transferredCells, counters.returnedCells, `${label}.transferredCells`);
-  exact(counters.transferredBytes, counters.returnedBytes, `${label}.transferredBytes`);
-  return counters;
+  }),
+  scenarios: list(SCENARIO, { length: BILLION_CELL_SCENARIOS.length }),
+});
+const BILLION_CELL_ARTIFACT = object({
+  schemaVersion: literal(BILLION_CELL_BENCHMARK_SCHEMA_VERSION),
+  status: oneOf(["passed", "failed"]),
+  toolchain: object({
+    runtime: literal("bun"),
+    bunVersion: text(),
+    typescriptVersion: text(),
+    platform: text(),
+    architecture: text(),
+    resourceSchemaVersion: literal(RUNTIME_RESOURCE_SCHEMA_VERSION),
+    storeMemoryProtocolVersion: literal(STORE_MEMORY_PROTOCOL_VERSION),
+  }),
+  configuration: object({
+    sampleRuns: literal(BILLION_CELL_SAMPLE_RUNS),
+    visibleTileRows: literal(VISIBLE_TILE_ROWS),
+    visibleTileColumns: literal(VISIBLE_TILE_COLUMNS),
+    cacheBytes: literal(PAGED_CACHE_BYTES),
+    chunkRows: literal(PAGED_CHUNK_ROWS),
+    deepJumpTargetRow: literal(DEEP_JUMP_TARGET_ROW),
+    deepJumpRowFraction: literal(DEEP_JUMP_ROW_FRACTION),
+    horizontalSweepTiles: literal(HORIZONTAL_SWEEP_TILES),
+    verticalSweepTiles: literal(VERTICAL_SWEEP_TILES),
+    diagonalChurnTiles: literal(DIAGONAL_CHURN_TILES),
+    dirtyEdits: literal(DIRTY_EDIT_COUNT),
+    ownershipSumPolicy: literal(
+      "exclusive-owner-sum; runtime observations and subset counters excluded",
+    ),
+    runtimeMetadataPolicy: literal(RUNTIME_METADATA_POLICY),
+    ceilings: literal({
+      directCellAmplification: HORIZONTAL_TILE_AMPLIFICATION_LIMIT,
+      startupMedianMs: STARTUP_MEDIAN_LIMIT_MS,
+      scenarioP95Ms: SCENARIO_P95_LIMIT_MS,
+      startupMetadataBytes: STARTUP_METADATA_LIMIT_BYTES,
+      cleanAllocationBytes: CLEAN_ALLOCATION_LIMIT_BYTES,
+      loadedCleanCellsAfterChurn: LOADED_CLEAN_CELL_LIMIT,
+      dirtyCellsAfterEdits: DIRTY_EDIT_COUNT,
+      controllerTileMetadataBytes: CONTROLLER_TILE_METADATA_LIMIT_BYTES,
+      fixedWindowSlopeRatio: FIXED_WINDOW_SLOPE_LIMIT,
+      ffiCrossingsPerRequest: FFI_CROSSINGS_PER_REQUEST_LIMIT,
+    }),
+  }),
+  scales: list(SCALE, { length: BILLION_CELL_SCALE_CONFIGS.length }),
+  // Rebuilt from the measured scales and compared whole below.
+  gate: object({ status: oneOf(["passed", "failed"]), checks: UNCHECKED, failures: UNCHECKED }),
+});
+
+/** Column bands are sorted, disjoint, inside the sheet, and keyed by their column. */
+function validate_bands(bands: readonly DataSourceColumnBand[], columns: number, label: string) {
+  let previous_end = -1;
+  for (const [index, band] of bands.entries()) {
+    if (band.start < previous_end || band.end <= band.start || band.end > columns)
+      invalid(`${label} is not sorted/disjoint`);
+    if (band.keys.length !== band.end - band.start) invalid(`${label} key count mismatch`);
+    for (const [offset, key] of band.keys.entries()) {
+      exact(key, `c${band.start + offset}`, `${label}[${index}].keys[${offset}]`);
+    }
+    previous_end = band.end;
+  }
+}
+
+function validate_resources(resources: ResourceEvidence, logical_cells: number, label: string) {
+  exact(resources.logicalCells, logical_cells, `${label}.logicalCells`);
+  exact(
+    resources.residentCells,
+    resources.loadedCleanCells + resources.dirtyCells,
+    `${label}.residentCells`,
+  );
+  if (resources.residentCells >= logical_cells)
+    invalid(`${label} conflates residency with logical addressability`);
+  for (const field of ["logicalBytes", "allocatedBytes", "entries"] as const) {
+    const sum = resources.owners.reduce((total, owner) => total + owner[field], 0);
+    exact(resources.ownerSums[field], sum, `${label}.ownerSums.${field}`);
+  }
+}
+
+function validate_traffic(traffic: TrafficCounters, label: string): void {
+  exact(traffic.pages, traffic.requests, `${label}.pages`);
+  exact(traffic.returnedCells, traffic.requestedCells, `${label}.returnedCells`);
+  exact(traffic.transferredCells, traffic.returnedCells, `${label}.transferredCells`);
+  exact(traffic.transferredBytes, traffic.returnedBytes, `${label}.transferredBytes`);
 }
 
 export function validateBillionCellBenchmark(
   value: unknown,
+  file = "bench/results/billion-cell-results.json",
 ): asserts value is BillionCellBenchmarkArtifact {
-  finite_numbers(value);
-  const artifact = record(value, "artifact");
-  exact(artifact.schemaVersion, BILLION_CELL_BENCHMARK_SCHEMA_VERSION, "schemaVersion");
-  const toolchain = record(artifact.toolchain, "toolchain");
-  exact(toolchain.runtime, "bun", "toolchain.runtime");
-  non_empty_string(toolchain.bunVersion, "toolchain.bunVersion");
-  non_empty_string(toolchain.typescriptVersion, "toolchain.typescriptVersion");
-  non_empty_string(toolchain.platform, "toolchain.platform");
-  non_empty_string(toolchain.architecture, "toolchain.architecture");
-  exact(
-    toolchain.resourceSchemaVersion,
-    RUNTIME_RESOURCE_SCHEMA_VERSION,
-    "toolchain.resourceSchemaVersion",
-  );
-  exact(
-    toolchain.storeMemoryProtocolVersion,
-    STORE_MEMORY_PROTOCOL_VERSION,
-    "toolchain.storeMemoryProtocolVersion",
-  );
-  const configuration = record(artifact.configuration, "configuration");
-  exact(configuration.sampleRuns, BILLION_CELL_SAMPLE_RUNS, "configuration.sampleRuns");
-  exact(configuration.cacheBytes, PAGED_CACHE_BYTES, "configuration.cacheBytes");
-  exact(configuration.chunkRows, PAGED_CHUNK_ROWS, "configuration.chunkRows");
-  exact(configuration.visibleTileRows, VISIBLE_TILE_ROWS, "configuration.visibleTileRows");
-  exact(configuration.visibleTileColumns, VISIBLE_TILE_COLUMNS, "configuration.visibleTileColumns");
-  exact(configuration.deepJumpTargetRow, DEEP_JUMP_TARGET_ROW, "configuration.deepJumpTargetRow");
-  exact(
-    configuration.deepJumpRowFraction,
-    DEEP_JUMP_ROW_FRACTION,
-    "configuration.deepJumpRowFraction",
-  );
-  exact(
-    configuration.horizontalSweepTiles,
-    HORIZONTAL_SWEEP_TILES,
-    "configuration.horizontalSweepTiles",
-  );
-  exact(configuration.verticalSweepTiles, VERTICAL_SWEEP_TILES, "configuration.verticalSweepTiles");
-  exact(configuration.diagonalChurnTiles, DIAGONAL_CHURN_TILES, "configuration.diagonalChurnTiles");
-  exact(configuration.dirtyEdits, DIRTY_EDIT_COUNT, "configuration.dirtyEdits");
-  exact(
-    configuration.ownershipSumPolicy,
-    "exclusive-owner-sum; runtime observations and subset counters excluded",
-    "configuration.ownershipSumPolicy",
-  );
-  exact(
-    configuration.runtimeMetadataPolicy,
-    RUNTIME_METADATA_POLICY,
-    "configuration.runtimeMetadataPolicy",
-  );
-  const ceilings = record(configuration.ceilings, "configuration.ceilings");
-  const expected_ceilings = {
-    directCellAmplification: HORIZONTAL_TILE_AMPLIFICATION_LIMIT,
-    startupMedianMs: STARTUP_MEDIAN_LIMIT_MS,
-    scenarioP95Ms: SCENARIO_P95_LIMIT_MS,
-    startupMetadataBytes: STARTUP_METADATA_LIMIT_BYTES,
-    cleanAllocationBytes: CLEAN_ALLOCATION_LIMIT_BYTES,
-    loadedCleanCellsAfterChurn: LOADED_CLEAN_CELL_LIMIT,
-    dirtyCellsAfterEdits: DIRTY_EDIT_COUNT,
-    controllerTileMetadataBytes: CONTROLLER_TILE_METADATA_LIMIT_BYTES,
-    fixedWindowSlopeRatio: FIXED_WINDOW_SLOPE_LIMIT,
-    ffiCrossingsPerRequest: FFI_CROSSINGS_PER_REQUEST_LIMIT,
-  };
-  for (const [key, expected] of Object.entries(expected_ceilings))
-    exact(ceilings[key], expected, `ceilings.${key}`);
-
-  if (
-    !Array.isArray(artifact.scales) ||
-    artifact.scales.length !== BILLION_CELL_SCALE_CONFIGS.length
-  ) {
-    invalid(`scales must contain exactly ${BILLION_CELL_SCALE_CONFIGS.length} entries`);
-  }
-  for (let scale_index = 0; scale_index < BILLION_CELL_SCALE_CONFIGS.length; scale_index += 1) {
+  checkEvidence<BillionCellBenchmarkArtifact>(BILLION_CELL_ARTIFACT, value, file);
+  const artifact = value;
+  for (const [scale_index, scale] of artifact.scales.entries()) {
     const expected_scale = BILLION_CELL_SCALE_CONFIGS[scale_index]!;
-    const scale = record(artifact.scales[scale_index], `scales[${scale_index}]`);
-    exact(scale.id, expected_scale.id, `scales[${scale_index}].id`);
-    exact(scale.rows, expected_scale.rows, `scales[${scale_index}].rows`);
-    exact(scale.columns, expected_scale.columns, `scales[${scale_index}].columns`);
-    exact(scale.logicalCells, expected_scale.logicalCells, `scales[${scale_index}].logicalCells`);
-    exact(
-      expected_scale.rows * expected_scale.columns,
-      expected_scale.logicalCells,
-      `scales[${scale_index}] row/column product`,
-    );
-    non_negative_integer(
-      scale.startupRuntimeMetadataBytes,
-      `scales[${scale_index}].startupRuntimeMetadataBytes`,
-    );
-    validate_runtime_memory(
-      scale.startupRuntimeBaseline,
-      `scales[${scale_index}].startupRuntimeBaseline`,
-    );
-    const protocol = record(scale.protocol, `scales[${scale_index}].protocol`);
-    exact(protocol.contract, "protocol-2-windowed", `scales[${scale_index}].protocol.contract`);
-    const capabilities = record(
-      protocol.capabilities,
-      `scales[${scale_index}].protocol.capabilities`,
-    );
-    exact(capabilities.protocol, 2, `scales[${scale_index}].protocol.capabilities.protocol`);
-    exact(capabilities.columns, "windowed", `scales[${scale_index}].protocol.capabilities.columns`);
-    exact(protocol.emptyDemandRequests, 0, `scales[${scale_index}].protocol.emptyDemandRequests`);
-    if (JSON.stringify(protocol.requestKeys) !== JSON.stringify(REQUEST_KEYS))
-      invalid("request keys changed");
-    if (JSON.stringify(protocol.pageKeys) !== JSON.stringify(PAGE_KEYS))
-      invalid("page keys changed");
-    const expected_band_modes: BandMode[] = ["empty", "contiguous", "disjoint-frozen"];
-    if (JSON.stringify(protocol.observedBandModes) !== JSON.stringify(expected_band_modes)) {
-      invalid(
-        `protocol band modes ${JSON.stringify(protocol.observedBandModes)}; expected ${JSON.stringify(expected_band_modes)} for ${expected_scale.id}`,
-      );
+    for (const field of ["id", "rows", "columns", "logicalCells"] as const) {
+      exact(scale[field], expected_scale[field], `scales[${scale_index}].${field}`);
     }
-    if (!Array.isArray(protocol.exchanges) || protocol.exchanges.length === 0)
-      invalid("protocol exchanges missing");
     const trace_traffic = new Map<BillionCellScenarioId, MutableTrafficCounters>();
-    for (const [exchange_index, candidate] of protocol.exchanges.entries()) {
-      const exchange = record(candidate, `protocol.exchanges[${exchange_index}]`);
-      if (!is_scenario_id(exchange.scenario)) invalid("exchange scenario is invalid");
-      const scenario = exchange.scenario;
-      const request = record(exchange.request, `protocol.exchanges[${exchange_index}].request`);
-      const page = record(exchange.page, `protocol.exchanges[${exchange_index}].page`);
-      exact(request.protocol, 2, "request.protocol");
-      exact(page.protocol, 2, "page.protocol");
+    for (const { scenario, request, page } of scale.protocol.exchanges) {
       exact(page.start, request.start, "page.start");
-      const bands = validate_bands(request.columns, expected_scale.columns, "request.columns");
+      validate_bands(request.columns, expected_scale.columns, "request.columns");
       validate_bands(page.columns, expected_scale.columns, "page.columns");
       if (JSON.stringify(request.columns) !== JSON.stringify(page.columns))
         invalid("page columns differ from request");
-      const request_start = non_negative_integer(request.start, "request.start");
-      const request_end = non_negative_integer(request.end, "request.end");
-      if (request_end <= request_start) invalid("request row interval is empty");
-      const requested_rows = request_end - request_start;
-      const declared_columns = count_band_columns(bands);
-      const request_cells = non_negative_integer(request.cells, "request.cells");
-      const page_rows = non_negative_integer(page.rows, "page.rows");
-      const page_cells = non_negative_integer(page.cells, "page.cells");
-      const request_bytes = non_negative_integer(request.bytes, "request.bytes");
-      const page_bytes = non_negative_integer(page.bytes, "page.bytes");
-      const explicit_null_cells = non_negative_integer(
-        page.explicitNullCells,
-        "page.explicitNullCells",
-      );
-      exact(request_cells, requested_rows * declared_columns, "request.cells");
-      exact(page_rows, requested_rows, "page.rows");
-      exact(page_cells, request_cells, "page.cells");
-      exact(page.everyRowHasEveryDeclaredKey, true, "page.everyRowHasEveryDeclaredKey");
-      if (JSON.stringify(request.keys) !== JSON.stringify(REQUEST_KEYS))
-        invalid("request trace keys changed");
-      if (JSON.stringify(page.keys) !== JSON.stringify(PAGE_KEYS))
-        invalid("page trace keys changed");
+      if (request.end <= request.start) invalid("request row interval is empty");
+      const requested_rows = request.end - request.start;
+      exact(request.cells, requested_rows * count_band_columns(request.columns), "request.cells");
+      exact(page.rows, requested_rows, "page.rows");
+      exact(page.cells, request.cells, "page.cells");
       let counters = trace_traffic.get(scenario);
       if (!counters) {
         counters = empty_traffic();
@@ -1693,91 +1649,52 @@ export function validateBillionCellBenchmark(
       counters.requests += 1;
       counters.pages += 1;
       counters.requestedRows += requested_rows;
-      counters.returnedRows += page_rows;
-      counters.requestedCells += request_cells;
-      counters.returnedCells += page_cells;
-      counters.transferredCells += page_cells;
-      counters.requestedBytes += request_bytes;
-      counters.returnedBytes += page_bytes;
-      counters.transferredBytes += page_bytes;
-      counters.explicitNullCells += explicit_null_cells;
+      counters.returnedRows += page.rows;
+      counters.requestedCells += request.cells;
+      counters.returnedCells += page.cells;
+      counters.transferredCells += page.cells;
+      counters.requestedBytes += request.bytes;
+      counters.returnedBytes += page.bytes;
+      counters.transferredBytes += page.bytes;
+      counters.explicitNullCells += page.explicitNullCells;
     }
 
-    if (
-      !Array.isArray(scale.scenarios) ||
-      scale.scenarios.length !== BILLION_CELL_SCENARIOS.length
-    ) {
-      invalid(`scale ${expected_scale.id} scenarios missing`);
-    }
-    for (
-      let scenario_index = 0;
-      scenario_index < BILLION_CELL_SCENARIOS.length;
-      scenario_index += 1
-    ) {
+    for (const [scenario_index, scenario] of scale.scenarios.entries()) {
       const expected_id = BILLION_CELL_SCENARIOS[scenario_index]!;
-      const scenario = record(
-        scale.scenarios[scenario_index],
-        `scale ${expected_scale.id} scenario ${expected_id}`,
-      );
       exact(scenario.id, expected_id, `scenario ${expected_id}.id`);
-      exact(scenario.status, "completed", `scenario ${expected_id}.status`);
-      exact(scenario.runs, BILLION_CELL_SAMPLE_RUNS, `scenario ${expected_id}.runs`);
-      const operation_count = non_negative_integer(
-        scenario.operationCountPerRun,
-        `scenario ${expected_id}.operationCountPerRun`,
-      );
+      const operation_count = scenario.operationCountPerRun;
       exact(
         operation_count,
         EXPECTED_OPERATION_COUNTS[expected_id],
         `scenario ${expected_id}.operationCountPerRun`,
       );
-      const timing = record(scenario.timing, `scenario ${expected_id}.timing`);
-      if (
-        !Array.isArray(timing.samplesMs) ||
-        timing.samplesMs.length !== operation_count * BILLION_CELL_SAMPLE_RUNS
-      ) {
+      const { timing } = scenario;
+      if (timing.samplesMs.length !== operation_count * BILLION_CELL_SAMPLE_RUNS) {
         invalid(`scenario ${expected_id} timing sample count is inconsistent`);
       }
       const expected_timing = summarize(timing.samplesMs);
       for (const field of ["medianMs", "p95Ms", "minMs", "maxMs"] as const) {
         exact(timing[field], expected_timing[field], `scenario ${expected_id}.timing.${field}`);
       }
-      const traffic = validate_traffic(
-        scenario.trafficPerRun,
-        `scenario ${expected_id}.trafficPerRun`,
-      );
+      const traffic = scenario.trafficPerRun;
+      validate_traffic(traffic, `scenario ${expected_id}.trafficPerRun`);
       const traced = trace_traffic.get(expected_id) ?? empty_traffic();
       if (JSON.stringify(traffic) !== JSON.stringify(traced))
         invalid(`scenario ${expected_id} traffic does not match trace`);
-      const crossings = record(scenario.crossingsPerRun, `scenario ${expected_id}.crossingsPerRun`);
-      for (const field of [
-        "datasourceRequests",
-        "ffiCalls",
-        "jsToWasmBytes",
-        "wasmToJsBytes",
-        "bulkCalls",
-        "scalarCalls",
-        "totalCrossings",
-      ]) {
-        non_negative_integer(crossings[field], `scenario ${expected_id}.crossingsPerRun.${field}`);
-      }
-      const datasource_requests = non_negative_integer(
+      const crossings = scenario.crossingsPerRun;
+      exact(
         crossings.datasourceRequests,
+        traffic.requests,
         `scenario ${expected_id}.datasourceRequests`,
       );
-      const ffi_calls = non_negative_integer(
-        crossings.ffiCalls,
-        `scenario ${expected_id}.ffiCalls`,
-      );
-      exact(datasource_requests, traffic.requests, `scenario ${expected_id}.datasourceRequests`);
       exact(
         crossings.totalCrossings,
-        datasource_requests + ffi_calls,
+        crossings.datasourceRequests + crossings.ffiCalls,
         `scenario ${expected_id}.totalCrossings`,
       );
       exact(
         crossings.ffiCallsPerRequest,
-        traffic.requests === 0 ? 0 : ffi_calls / traffic.requests,
+        traffic.requests === 0 ? 0 : crossings.ffiCalls / traffic.requests,
         `scenario ${expected_id}.ffiCallsPerRequest`,
       );
       validate_resources(
@@ -1793,17 +1710,15 @@ export function validateBillionCellBenchmark(
     }
   }
 
-  const scales = artifact.scales as ScaleEvidence[];
-  const expected_checks = deriveBillionCellGateChecks(scales);
-  const gate = record(artifact.gate, "gate");
-  if (JSON.stringify(gate.checks) !== JSON.stringify(expected_checks))
+  const expected_checks = deriveBillionCellGateChecks(artifact.scales);
+  if (JSON.stringify(artifact.gate.checks) !== JSON.stringify(expected_checks))
     invalid("gate checks do not match measured evidence");
   const expected_failures = expected_checks.filter((candidate) => !candidate.passed);
-  if (JSON.stringify(gate.failures) !== JSON.stringify(expected_failures))
+  if (JSON.stringify(artifact.gate.failures) !== JSON.stringify(expected_failures))
     invalid("gate failures are incomplete");
   const expected_status = expected_failures.length === 0 ? "passed" : "failed";
   exact(artifact.status, expected_status, "status");
-  exact(gate.status, expected_status, "gate.status");
+  exact(artifact.gate.status, expected_status, "gate.status");
 }
 
 if (import.meta.main) {
