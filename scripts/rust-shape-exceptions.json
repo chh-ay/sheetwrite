@@ -1,20 +1,16 @@
 {
   "lines": {
     "crates/engine/src/cells/paged.rs": 1980,
-    "crates/engine/src/eval/array.rs": 1604,
-    "crates/engine/src/eval/dependency.rs": 1691,
-    "crates/engine/src/eval/mod.rs": 1759,
+    "crates/engine/src/eval/array.rs": 1603,
+    "crates/engine/src/eval/dependency.rs": 1690,
+    "crates/engine/src/eval/mod.rs": 1618,
     "crates/engine/src/pivot.rs": 2965,
-    "crates/engine/src/store.rs": 1835,
-    "crates/engine/src/store/names.rs": 1928,
-    "crates/engine/src/store/pivot_tests.rs": 1546,
-    "crates/engine/src/store/pivots.rs": 1885
+    "crates/engine/src/store.rs": 1828,
+    "crates/engine/src/store/names.rs": 1923,
+    "crates/engine/src/store/pivot_tests.rs": 1545,
+    "crates/engine/src/store/pivots.rs": 1884
   },
   "inline_tests": {
-    "crates/history/src/axis.rs": 1,
-    "crates/history/src/compare.rs": 1,
-    "crates/history/src/lib.rs": 1,
-    "crates/history/src/touch.rs": 1,
     "crates/engine/src/cells.rs": 3,
     "crates/engine/src/cells/paged.rs": 1,
     "crates/engine/src/data_model.rs": 1,
@@ -52,17 +48,21 @@
     "crates/engine/src/store/recalculation.rs": 1,
     "crates/engine/src/store/relationships.rs": 1,
     "crates/engine/src/store/transfer.rs": 1,
-    "crates/engine/src/window.rs": 1
+    "crates/engine/src/window.rs": 1,
+    "crates/history/src/axis.rs": 1,
+    "crates/history/src/compare.rs": 1,
+    "crates/history/src/lib.rs": 1,
+    "crates/history/src/touch.rs": 1
   },
   "flat_modules": {},
   "grouped_reexports": {
-    "crates/queries/src/lib.rs": 4,
-    "crates/queries/src/m/mod.rs": 2,
     "crates/engine/src/eval/analysis/mod.rs": 1,
     "crates/engine/src/eval/analysis/securities.rs": 1,
     "crates/engine/src/eval/mod.rs": 6,
     "crates/engine/src/lib.rs": 6,
     "crates/engine/src/pivot.rs": 2,
-    "crates/engine/src/store.rs": 1
+    "crates/engine/src/store.rs": 1,
+    "crates/queries/src/lib.rs": 4,
+    "crates/queries/src/m/mod.rs": 2
   }
 }

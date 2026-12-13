@@ -4,9 +4,10 @@
 //! a reference is `#REF!`, and its formula text stays as written.
 
 use crate::calc::{parse, serialize, shift_cols, shift_rows, translate_relative_refs};
+use crate::sheet_handle::SheetHandle;
 use crate::store::CellStore;
 
-const SHEET: u32 = 0;
+const SHEET: SheetHandle = SheetHandle::from_raw(0);
 
 #[expect(clippy::panic, reason = "a test helper: a failure fails the test")]
 fn copied(source: &str, rows: i64, columns: i64) -> String {
@@ -43,7 +44,7 @@ fn copies_move_relative_external_references_and_edits_do_not() {
 
 /// A store with one local sheet, `Report`, and the cached values of the
 /// sheet `Annual` of `Budget.xlsx`: C10 = 7 and C11 = 5.
-fn linked_store() -> (CellStore, usize, usize) {
+fn linked_store() -> (CellStore, u32, u32) {
     let mut store = CellStore::new();
     let report = store.add_sheet(1, 8);
     store.set_sheet_name(report, "report", "Report");
@@ -95,7 +96,7 @@ fn define(store: &mut CellStore, name: &str, cells: &str) -> bool {
 /// `linked_store` with the names of `Budget.xlsx` that its link part saves:
 /// `Total` (C10) and `Rows` (C10:C11) for the workbook, and `Local` (C11)
 /// for the sheet `Annual`.
-fn store_with_names() -> (CellStore, usize, usize) {
+fn store_with_names() -> (CellStore, u32, u32) {
     let (mut store, report, annual) = linked_store();
     assert!(
         define(&mut store, "[Budget.xlsx]!Total", "$C$10"),

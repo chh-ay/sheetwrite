@@ -97,7 +97,7 @@ const code = {
 
 export const Route = createFileRoute("/react")({
   head: () => ({
-    meta: pageMeta("React analytics workbench — Sheetwrite", description),
+    meta: pageMeta("React analytics workbench — Sheetwrite", description, "/react/"),
     links: [
       { rel: "stylesheet", href: artStylesheet },
       { rel: "stylesheet", href: targetsStylesheet },

@@ -11,11 +11,11 @@ use crate::types::{CellRange, ReadSet};
 
 const STORE_TAG: u32 = 0x32524d53;
 
-fn write_names(out: &mut Writer, names: &FxHashMap<String, usize>) {
+fn write_names(out: &mut Writer, names: &FxHashMap<String, SheetHandle>) {
     out.usize(names.len());
     for (name, &handle) in names {
         out.text(name);
-        out.usize(handle);
+        out.usize(handle.index());
     }
 }
 
@@ -25,9 +25,9 @@ fn write_names(out: &mut Writer, names: &FxHashMap<String, usize>) {
 #[cfg(any(target_arch = "wasm32", test))]
 // One shared check instead of a copy at every handle the decoder reads.
 #[inline(never)]
-fn sheet_handle(input: &mut Reader<'_>, sheets: usize) -> TransferResult<u32> {
-    let handle = input.u32()?;
-    if handle as usize >= sheets {
+fn sheet_handle(input: &mut Reader<'_>, sheets: usize) -> TransferResult<SheetHandle> {
+    let handle = SheetHandle::from_raw(input.u32()?);
+    if handle.index() >= sheets {
         return Err("invalid transferred sheet handle".into());
     }
 
@@ -35,16 +35,19 @@ fn sheet_handle(input: &mut Reader<'_>, sheets: usize) -> TransferResult<u32> {
 }
 
 #[cfg(any(target_arch = "wasm32", test))]
-fn read_names(input: &mut Reader<'_>, sheets: usize) -> TransferResult<FxHashMap<String, usize>> {
+fn read_names(
+    input: &mut Reader<'_>,
+    sheets: usize,
+) -> TransferResult<FxHashMap<String, SheetHandle>> {
     (0..input.count()?)
-        .map(|_| Ok((input.text()?, sheet_handle(input, sheets)? as usize)))
+        .map(|_| Ok((input.text()?, sheet_handle(input, sheets)?)))
         .collect()
 }
 
 pub(super) fn write_formula(
     out: &mut Writer,
     entry: &FormulaEntry,
-    sheet: u32,
+    sheet: SheetHandle,
     names: &WrittenNames<'_>,
 ) {
     out.text(&entry.source(names));
@@ -53,7 +56,7 @@ pub(super) fn write_formula(
     out.bool(reference.is_some());
 
     if let Some(target) = reference {
-        out.u32(target.sheet);
+        out.u32(target.sheet.raw());
         out.u32(target.row);
         out.u32(target.column);
     }
@@ -66,7 +69,7 @@ pub(super) fn write_formula(
     out.usize(entry.reads.cells.len());
 
     for key in &entry.reads.cells {
-        out.u32(key.sheet);
+        out.u32(key.sheet.raw());
         out.u32(key.row);
         out.u32(key.column);
     }
@@ -74,7 +77,7 @@ pub(super) fn write_formula(
     out.usize(entry.reads.ranges.len());
 
     for range in &entry.reads.ranges {
-        out.u32(range.sheet);
+        out.u32(range.sheet.raw());
         out.u32(range.row_start);
         out.u32(range.col_start);
         out.u32(range.row_end);
@@ -87,7 +90,7 @@ impl CellStore {
     pub(super) fn read_transfer_formula(
         &self,
         input: &mut Reader<'_>,
-        sheet: u32,
+        sheet: SheetHandle,
         row: u32,
         column: u32,
     ) -> TransferResult<FormulaEntry> {
@@ -160,7 +163,7 @@ impl CellStore {
                 source,
                 ReadSet { cells, ranges },
                 features,
-                self.name_scope(sheet as usize),
+                self.name_scope(sheet),
             )
         });
         entry.set_source_error(source_error);
@@ -181,8 +184,7 @@ impl CellStore {
         let order = (0..input.count()?)
             .map(|_| {
                 let handle = sheet_handle(input, sheets)?;
-                let index = handle as usize;
-                if !self.sheet_alive[index] || std::mem::replace(&mut placed[index], true) {
+                if !self.sheet_alive[handle] || std::mem::replace(&mut placed[handle], true) {
                     return Err("invalid transferred tab order".to_owned());
                 }
                 Ok(handle)
@@ -315,13 +317,13 @@ impl CellStore {
             return Err("invalid transferred sheet handles".into());
         }
 
-        for sheet in 0..sheets {
+        for sheet in (0..sheets).map(SheetHandle::from_index) {
             let mut data = SheetData::read_transfer(&mut input)?;
 
             for _ in 0..input.count()? {
                 let row = input.u32()?;
                 let column = input.u32()?;
-                let entry = store.read_transfer_formula(&mut input, sheet as u32, row, column)?;
+                let entry = store.read_transfer_formula(&mut input, sheet, row, column)?;
                 data.formulas
                     .insert((row, column), entry, sheet, &mut store.formula_slots);
             }
@@ -353,12 +355,12 @@ impl CellStore {
         for (scope, key, range) in ranges {
             out.bool(scope.is_some());
             if let Some(scope_sheet) = scope {
-                out.u32(scope_sheet);
+                out.u32(scope_sheet.raw());
             }
 
             out.text(&workbook_name_key(key));
             out.text(&range.name);
-            out.u32(range.sheet);
+            out.u32(range.sheet.raw());
             out.u32(range.row_start);
             out.u32(range.col_start);
             out.u32(range.row_end);
@@ -370,7 +372,7 @@ impl CellStore {
         for (scope, name, source) in formulas {
             out.bool(scope.is_some());
             if let Some(scope_sheet) = scope {
-                out.u32(scope_sheet);
+                out.u32(scope_sheet.raw());
             }
             out.text(name);
             out.text(source);
@@ -384,7 +386,7 @@ impl CellStore {
         for (_, table) in self.bindings.tables.iter() {
             out.text(&table.id);
             out.text(&table.name);
-            out.u32(table.sheet);
+            out.u32(table.sheet.raw());
             out.u32(table.row_start);
             out.u32(table.col_start);
             out.u32(table.row_end);
@@ -422,7 +424,7 @@ impl CellStore {
         let order = self.tab_order();
         out.usize(order.len());
         for &handle in order.iter() {
-            out.u32(handle);
+            out.u32(handle.raw());
         }
 
         write_names(&mut out, &self.sheet_lookup);
@@ -443,13 +445,13 @@ impl CellStore {
             out.u64(limits.max_change().to_bits());
         }
         out.usize(self.sheets.len());
-        for (sheet, data) in self.sheets.iter().enumerate() {
+        for (sheet, data) in SheetHandle::enumerate(self.sheets.iter()) {
             data.write_transfer(&mut out);
             out.usize(data.formulas.len());
             for ((row, column), entry) in data.formulas.iter(&self.formula_slots) {
                 out.u32(row);
                 out.u32(column);
-                write_formula(&mut out, entry, sheet as u32, &self.written_names());
+                write_formula(&mut out, entry, sheet, &self.written_names());
             }
         }
 
@@ -500,7 +502,9 @@ mod tests {
         let bytes = original.export_memory_state();
         let mut replacement = CellStore::read_memory_state(&bytes).expect("same-build transfer");
 
-        assert!(replacement.sheets[output].formulas.is_empty());
+        assert!(replacement.sheets[SheetHandle::from_raw(output)]
+            .formulas
+            .is_empty());
         assert_eq!(replacement.formula_source(output, 0, 0), None);
 
         assert!(replacement.set_pivots(output, &definition, vec!["pivot".into()]));
@@ -541,7 +545,6 @@ mod tests {
 
     #[test]
     fn memory_transfers_after_the_sheet_a_cell_reference_targets_is_removed() {
-        use crate::convert::u32_from_usize;
         use crate::tests::support::shown;
         use crate::types::KIND_EMPTY;
 
@@ -550,7 +553,7 @@ mod tests {
         let other = original.add_sheet(1, 1);
         original.set_number(other, 0, 0, 7.0, 0);
         // A1 refers to the other sheet's A1, and keeps style 3.
-        let reference = [u32_from_usize(other), 0, 0];
+        let reference = [other, 0, 0];
         assert_eq!(
             original.set_block_packed(
                 home,

@@ -5,20 +5,21 @@
 
 use std::cell::Cell;
 
+use crate::sheet_handle::SheetHandle;
 use crate::store::names::NAME_READS;
 use crate::store::CellStore;
 use crate::tests::support::{evaluations, number, string as text, tree_address};
 
 /// `sheet` as the scope argument of the name functions, where -1 is the
 /// workbook.
-fn sheet_scope(sheet: usize) -> i32 {
+fn sheet_scope(sheet: u32) -> i32 {
     // The tests' few sheets fit; a sheet past i32 would name no scope.
     i32::try_from(sheet).unwrap_or(i32::MAX)
 }
 
 /// A store with one sheet, `Data`, holding 1, 2, 3 in A1:A3 and 10, 20, 30
 /// in B1:B3.
-fn data_store() -> (CellStore, usize) {
+fn data_store() -> (CellStore, u32) {
     let mut store = CellStore::new();
     let sheet = store.add_sheet(6, 12);
     store.set_sheet_name(sheet, "data", "Data");
@@ -263,7 +264,7 @@ fn a_name_holds_a_union_of_areas() {
 
 /// `data_store` and a second sheet, `Other`, holding 4, 5, 6 in A1:A3 and 7
 /// in B1.
-fn two_sheet_store() -> (CellStore, usize, usize) {
+fn two_sheet_store() -> (CellStore, u32, u32) {
     let (mut store, data) = data_store();
     let other = store.add_sheet(6, 12);
     store.set_sheet_name(other, "other", "Other");
@@ -275,7 +276,7 @@ fn two_sheet_store() -> (CellStore, usize, usize) {
 }
 
 /// A sheet named `Summary`, for formulas that use names from another sheet.
-fn add_summary(store: &mut CellStore) -> usize {
+fn add_summary(store: &mut CellStore) -> u32 {
     let summary = store.add_sheet(6, 6);
     store.set_sheet_name(summary, "summary", "Summary");
     summary
@@ -461,7 +462,7 @@ fn names_follow_a_sheet_rename_and_removal() {
 /// `data_store` and a sheet `5 Day Roll` whose own names are `RollLiquids`
 /// (7) and `Rate` (10); the workbook's `Rate` is 1, and `Doubled` is
 /// `'5 Day Roll'!RollLiquids*2`. Data!D1:D5 read them through the sheet.
-fn roll_store() -> (CellStore, usize, usize) {
+fn roll_store() -> (CellStore, u32, u32) {
     let (mut store, data) = data_store();
     let roll = store.add_sheet(6, 6);
     store.set_sheet_name(roll, "roll", "5 Day Roll");
@@ -562,7 +563,7 @@ fn recursion_past_the_call_limit_is_a_num_error() {
 /// `=SUM(Rate)*A1` in D1, `=Total*2` in D2, `=B1*2` in D3, `=Ratio+1` in D4
 /// and `=Step` in D5, where `Total` is `=Rate*10`, `Step` is a LET whose own
 /// variable is spelled `Rate`, and `Ratio` is not defined yet.
-fn name_users() -> (CellStore, usize) {
+fn name_users() -> (CellStore, u32) {
     let (mut store, sheet) = data_store();
     assert!(
         store.set_named_range("Rate", -1, sheet, 0, 1, 0, 1),
@@ -641,11 +642,11 @@ fn a_name_change_binds_only_the_formulas_that_use_it() {
 /// `column`), as an address that changes when the formula is parsed again.
 fn first_operand_address(
     store: &CellStore,
-    sheet: usize,
+    sheet: u32,
     row: u32,
     column: u32,
 ) -> Option<*const crate::calc::Ast> {
-    let entry = store.sheets[sheet]
+    let entry = store.sheets[SheetHandle::from_raw(sheet)]
         .formulas
         .get((row, column), &store.formula_slots)?;
     let crate::calc::Ast::Bin(_, left, _, _) = entry.ast.as_ref()? else {

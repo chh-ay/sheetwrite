@@ -10,7 +10,7 @@ const ROWS: usize = 4;
 /// A count whose cell total overflows `usize` on every target.
 const OVERFLOWING_ROWS: usize = usize::MAX.div_euclid(COLS) + 1;
 
-fn sheet_with_reference() -> (CellStore, usize, usize) {
+fn sheet_with_reference() -> (CellStore, u32, u32) {
     let mut store = CellStore::new();
     let sheet = store.add_sheet(COLS, ROWS);
     let reader = store.add_sheet(COLS, ROWS);
@@ -23,7 +23,7 @@ fn sheet_with_reference() -> (CellStore, usize, usize) {
     (store, sheet, reader)
 }
 
-fn assert_unchanged(store: &CellStore, sheet: usize, reader: usize) {
+fn assert_unchanged(store: &CellStore, sheet: u32, reader: u32) {
     assert_eq!(store.row_count(sheet), ROWS, "the row count");
     assert_eq!(
         store.formula_source(sheet, 0, 1).as_deref(),

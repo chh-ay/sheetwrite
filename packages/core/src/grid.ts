@@ -5322,7 +5322,7 @@ export class GridImpl implements Grid {
 
     if (is_prevented || this.hyperlink_activation === "event-only") return true;
     if (target.kind === "external") {
-      // `target` was revalidated above, so only an `https:` or `mailto:` URL
+      // `target` was revalidated above, so only an `http:`, `https:` or `mailto:` URL
       // reaches the browser; the new tab gets no handle back to this page.
       if (this.hyperlink_activation === "open") {
         this.host.ownerDocument.defaultView?.open(target.href, "_blank", "noopener,noreferrer");

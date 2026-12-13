@@ -18,6 +18,7 @@ use crate::eval::{excel_date_parts, Criterion, Wildcard};
 use crate::float_text::NumberText;
 use crate::formula_slots::FormulaStore;
 use crate::sheet::{formula_error_at, SheetData};
+use crate::sheet_handle::SheetHandle;
 use crate::sort_text::push_collation_key;
 use crate::sorting::{key_index, sort_indices_by, sort_u128, sort_u64};
 use crate::store::CellStore;
@@ -70,8 +71,9 @@ impl CellStore {
 
     /// Data-row indices whose column text contains `needle` (case-insensitive).
     #[wasm_bindgen(js_name = filterRows)]
-    pub fn filter_rows(&self, sheet: usize, column: usize, needle: &str) -> Vec<u32> {
-        let Some(data) = self.sheets.get(sheet) else {
+    pub fn filter_rows(&self, sheet: u32, column: usize, needle: &str) -> Vec<u32> {
+        let handle = SheetHandle::from_raw(sheet);
+        let Some(data) = self.sheets.get(handle.index()) else {
             return Vec::new();
         };
         if column >= data.cells.n_cols() {
@@ -153,8 +155,8 @@ impl CellStore {
 /// which calls it for one key and no candidate rows.
 impl CellStore {
     /// Stable row order sorted by a column. Returns a data-row permutation.
-    pub(crate) fn sort_rows(&self, sheet: usize, column: usize, ascending: bool) -> Vec<u32> {
-        let Some(data) = self.sheets.get(sheet) else {
+    pub(crate) fn sort_rows(&self, sheet: SheetHandle, column: usize, ascending: bool) -> Vec<u32> {
+        let Some(data) = self.sheets.get(sheet.index()) else {
             return Vec::new();
         };
         if column >= data.cells.n_cols() {
@@ -433,14 +435,15 @@ impl CellStore {
     )]
     pub fn sort_rows_multi(
         &self,
-        sheet: usize,
+        sheet: u32,
         columns: &[u32],
         ascending: &[u8],
         candidates: &[u32],
         list_lengths: &[u32],
         list_entries: Vec<String>,
     ) -> Vec<u32> {
-        let Some(data) = self.sheets.get(sheet) else {
+        let handle = SheetHandle::from_raw(sheet);
+        let Some(data) = self.sheets.get(handle.index()) else {
             return Vec::new();
         };
         if columns.is_empty() {
@@ -449,7 +452,7 @@ impl CellStore {
         let mut lists = custom_lists(list_lengths, &list_entries);
         if columns.len() == 1 && candidates.is_empty() && lists.iter().all(Option::is_none) {
             return self.sort_rows(
-                sheet,
+                handle,
                 columns[0] as usize,
                 ascending.first().copied().unwrap_or(1) != 0,
             );
@@ -505,7 +508,7 @@ impl CellStore {
     )]
     pub fn filter_rows_multi(
         &self,
-        sheet: usize,
+        sheet: u32,
         columns: &[u32],
         kinds: &[u8],
         flags: &[u8],
@@ -515,7 +518,8 @@ impl CellStore {
         value_nums: &[f64],
         value_texts: Vec<String>,
     ) -> Vec<u32> {
-        let Some(data) = self.sheets.get(sheet) else {
+        let handle = SheetHandle::from_raw(sheet);
+        let Some(data) = self.sheets.get(handle.index()) else {
             return Vec::new();
         };
         if columns.len() != kinds.len()
@@ -796,7 +800,7 @@ mod packed_order_tests {
 
     /// Numbers, text, logical values, formula results (errors among them)
     /// and blanks, from few distinct values, so many rows tie on a key.
-    fn mixed_store(random: &mut Random) -> (CellStore, usize) {
+    fn mixed_store(random: &mut Random) -> (CellStore, u32) {
         let mut store = CellStore::new();
         let sheet = store.add_sheet(COLUMNS, ROWS);
         let cells = (0..COLUMNS).flat_map(|column| (0..ROWS).map(move |row| (row, column)));
@@ -823,12 +827,13 @@ mod packed_order_tests {
     /// reference order that the packed-key sorts must give.
     fn compared_order(
         store: &CellStore,
-        sheet: usize,
+        sheet: u32,
         columns: &[u32],
         ascending: &[u8],
         rows: &[u32],
     ) -> Vec<u32> {
-        let ranked = store.ranked_row_keys(&store.sheets[sheet], columns, rows, &mut []);
+        let data = &store.sheets[SheetHandle::from_raw(sheet)];
+        let ranked = store.ranked_row_keys(data, columns, rows, &mut []);
         let mut positions: Vec<usize> = (0..rows.len()).collect();
         positions.sort_by(|&left, &right| {
             (0..columns.len())
@@ -879,7 +884,11 @@ mod packed_order_tests {
                 "keys {columns:?}, ascending {ascending:?}, all rows"
             );
             assert_eq!(
-                store.sort_rows(sheet, columns[0] as usize, ascending[0] != 0),
+                store.sort_rows(
+                    SheetHandle::from_raw(sheet),
+                    columns[0] as usize,
+                    ascending[0] != 0
+                ),
                 compared_order(&store, sheet, &columns[..1], &ascending[..1], &all_rows),
                 "one key {}, ascending {}",
                 columns[0],
@@ -899,8 +908,14 @@ mod packed_order_tests {
             store.set_number(sheet, row, 0, value, 0);
         }
         store.set_string(sheet, 3, 0, "text", 0);
-        assert_eq!(store.sort_rows(sheet, 0, true), vec![2, 1, 0, 3]);
-        assert_eq!(store.sort_rows(sheet, 0, false), vec![3, 0, 1, 2]);
+        assert_eq!(
+            store.sort_rows(SheetHandle::from_raw(sheet), 0, true),
+            vec![2, 1, 0, 3]
+        );
+        assert_eq!(
+            store.sort_rows(SheetHandle::from_raw(sheet), 0, false),
+            vec![3, 0, 1, 2]
+        );
     }
 
     #[test]
@@ -912,7 +927,13 @@ mod packed_order_tests {
         for (row, &value) in values.iter().enumerate() {
             store.set_number(sheet, row, 0, value, 0);
         }
-        assert_eq!(store.sort_rows(sheet, 0, true), vec![3, 1, 2, 5, 0, 4]);
-        assert_eq!(store.sort_rows(sheet, 0, false), vec![0, 4, 5, 1, 2, 3]);
+        assert_eq!(
+            store.sort_rows(SheetHandle::from_raw(sheet), 0, true),
+            vec![3, 1, 2, 5, 0, 4]
+        );
+        assert_eq!(
+            store.sort_rows(SheetHandle::from_raw(sheet), 0, false),
+            vec![0, 4, 5, 1, 2, 3]
+        );
     }
 }

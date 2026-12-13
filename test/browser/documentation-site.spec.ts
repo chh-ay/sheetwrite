@@ -340,9 +340,10 @@ test("documentation search over the real index: typed early, ranked, keyboard dr
   const field = page.getByRole("combobox", { name: "Search documentation" });
   const results = dialog.getByRole("listbox", { name: "Search results" }).getByRole("option");
   await expect(field).toHaveValue("XLOOKUP");
+  // A function's own page ranks above the family table that lists it.
   await expect(results.first()).toHaveAttribute(
     "href",
-    "/docs/reference/formula-functions/lookup-reference/#fn-xlookup",
+    "/docs/reference/formula-functions/lookup-reference/xlookup/",
     { timeout: SEARCH_TIMEOUT_MS },
   );
 

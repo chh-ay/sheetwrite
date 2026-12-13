@@ -12,6 +12,7 @@ use wasm_bindgen::prelude::*;
 
 use crate::formula_slots::FormulaStore;
 use crate::sheet::SheetData;
+use crate::sheet_handle::SheetHandle;
 use crate::store::CellStore;
 use crate::types::{cell_key, CellKey, CellRange};
 
@@ -36,13 +37,14 @@ impl CellStore {
     )]
     pub fn formula_read_bands(
         &self,
-        sheet: usize,
+        sheet: u32,
         start_row: usize,
         end_row: usize,
         columns: &[u32],
         max_cells: usize,
     ) -> Vec<u32> {
-        let (Some(data), Ok(handle)) = (self.sheets.get(sheet), u32::try_from(sheet)) else {
+        let handle = SheetHandle::from_raw(sheet);
+        let Some(data) = self.sheets.get(handle.index()) else {
             return Vec::new();
         };
         if data.formulas.is_empty() {
@@ -78,7 +80,7 @@ struct ColumnRows {
 struct ReadWalk<'a> {
     data: &'a SheetData,
     slots: &'a FormulaStore,
-    handle: u32,
+    handle: SheetHandle,
     remaining_cells: usize,
     visited: FxHashSet<CellKey>,
     pending: Vec<CellKey>,
@@ -87,7 +89,12 @@ struct ReadWalk<'a> {
 }
 
 impl<'a> ReadWalk<'a> {
-    fn new(data: &'a SheetData, slots: &'a FormulaStore, handle: u32, max_cells: usize) -> Self {
+    fn new(
+        data: &'a SheetData,
+        slots: &'a FormulaStore,
+        handle: SheetHandle,
+        max_cells: usize,
+    ) -> Self {
         Self {
             data,
             slots,

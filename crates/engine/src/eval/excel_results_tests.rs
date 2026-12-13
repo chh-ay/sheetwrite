@@ -38,7 +38,7 @@ const DATA: &[&[&str]] = &[
 /// A workbook whose sheet `Data` holds [`DATA`], with an empty sheet
 /// `Report` of `report_cols` × `report_rows` cells for the cases. Returns
 /// the store and the report sheet.
-fn data_workbook(report_cols: usize, report_rows: usize) -> (CellStore, usize) {
+fn data_workbook(report_cols: usize, report_rows: usize) -> (CellStore, u32) {
     const DATA_COLS: usize = 6;
     const DATA_ROWS: usize = 12;
     let mut store = CellStore::new();

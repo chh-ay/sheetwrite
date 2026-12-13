@@ -1147,7 +1147,7 @@ export interface GridOptions {
    * cell menu's Open Hyperlink or `activateHyperlink`. Each emits
    * `hyperlink-activate` first; a listener that calls `preventDefault()` keeps
    * the grid from following it. `open` (default) opens a safe external target
-   * (`https:` or `mailto:`) in a new tab with `noopener,noreferrer` and goes to
+   * (`http:`, `https:` or `mailto:`) in a new tab with `noopener,noreferrer` and goes to
    * an internal target, as Excel does. `internal-navigation` goes to internal
    * targets only; `event-only` only emits the event; `disabled` rejects every
    * activation.

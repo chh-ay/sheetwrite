@@ -13,6 +13,7 @@
 use super::{Definition, NameFacts, NameScope, SheetFacts};
 use crate::calc::{Ast, Func, NameId};
 use crate::eval::{ast_calls_subtotal, ast_produces_array, Shapes};
+use crate::sheet_handle::SheetHandle;
 use crate::store::CellStore;
 use crate::types::{ast_with_names_contains_spill_ref, ast_with_names_is_volatile};
 
@@ -40,7 +41,7 @@ pub(super) fn mark_copy(tree: &mut Ast, formula: &Definition, names: NameScope<'
 
 impl CellStore {
     /// Mark the shapes of the names in each name's formula, as read from the
-    /// formula's scope (a sheet, or [`super::NO_SHEET`] for the workbook),
+    /// formula's scope (a sheet, or [`SheetHandle::NONE`] for the workbook),
     /// work out each formula's [`NameFacts`], and find the workbook formulas
     /// whose shapes depend on the reading sheet
     /// ([`Definition::sheet_shapes`]); those get their facts as each sheet
@@ -68,7 +69,7 @@ impl CellStore {
                 scoped_sheets.push(own);
             }
             if let super::DefinedName::Formula(_) = definition {
-                definitions.push((at, scope.unwrap_or(super::NO_SHEET)));
+                definitions.push((at, scope.unwrap_or(SheetHandle::NONE)));
             }
         }
         for &(at, _) in &definitions {
@@ -96,15 +97,19 @@ impl CellStore {
     /// out whether its shapes depend on the reading sheet and its facts,
     /// per sheet of `scoped_sheets` when they do. Returns whether anything
     /// changed.
-    fn mark_definition(&mut self, at: (usize, usize), sheet: u32, scoped_sheets: &[u32]) -> bool {
+    fn mark_definition(
+        &mut self,
+        at: (usize, usize),
+        sheet: SheetHandle,
+        scoped_sheets: &[SheetHandle],
+    ) -> bool {
         let Some(formula) = self.bindings.names.formula_at_position(at) else {
             return false;
         };
         let mut expression = std::mem::replace(&mut formula.expression, Ast::Missing);
         let names = NameScope::new(&self.bindings, sheet);
         let mut changed = mark_uses(&mut expression, names);
-        let sheet_shapes =
-            sheet == super::NO_SHEET && uses_sheet_shaped_name(&expression, names.table());
+        let sheet_shapes = sheet.is_none() && uses_sheet_shaped_name(&expression, names.table());
         if let Some(formula) = self.bindings.names.formula_at_position(at) {
             changed |= formula.sheet_shapes() != sheet_shapes;
             if !sheet_shapes {
@@ -134,7 +139,7 @@ impl CellStore {
 
     /// The facts of the workbook formula of `id` as each of `sheets` that
     /// reads it, rather than a definition of its own, reads it.
-    fn sheet_facts(&self, id: NameId, sheets: &[u32]) -> SheetFacts {
+    fn sheet_facts(&self, id: NameId, sheets: &[SheetHandle]) -> SheetFacts {
         let Some(entry) = self.bindings.names.entry(id) else {
             return SheetFacts::default();
         };

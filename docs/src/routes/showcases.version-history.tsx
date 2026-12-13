@@ -27,6 +27,7 @@ export const Route = createFileRoute("/showcases/version-history")({
     meta: pageMeta(
       "Version history — Sheetwrite showcases",
       "Edit a shared budget with a teammate, save named versions, compare a version with the current document by author, and restore a range or a sheet.",
+      "/showcases/version-history/",
     ),
     links: [
       { rel: "stylesheet", href: artStylesheet },

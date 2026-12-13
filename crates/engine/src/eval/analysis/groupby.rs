@@ -10,6 +10,7 @@ use super::super::Shapes;
 use super::super::{EvalAt, EvalPass};
 use super::lambda::Slot;
 use crate::calc::{lookup_func, Ast, Func};
+use crate::sheet_handle::SheetHandle;
 use crate::store::names::NameScope;
 use crate::store::CellStore;
 use crate::types::{EvalResult, FormulaError, FormulaResult, Value};
@@ -77,7 +78,7 @@ struct GroupKey {
 
 struct Context<'a, 'p> {
     store: &'a CellStore,
-    sheet: usize,
+    sheet: SheetHandle,
     pass: &'a mut EvalPass<'p>,
     /// Depth of the function call; its arguments evaluate one level deeper.
     depth: usize,
@@ -637,7 +638,7 @@ pub(crate) const fn shape(
     _: &CellStore,
     _: Function,
     _: &[Ast],
-    _: usize,
+    _: SheetHandle,
     _: &mut EvalPass<'_>,
 ) -> FormulaResult<ArrayShape> {
     Ok(ArrayShape::CELL)
@@ -647,7 +648,7 @@ pub(crate) fn bound(
     store: &CellStore,
     function: Function,
     arguments: &[Ast],
-    sheet: usize,
+    sheet: SheetHandle,
     pass: &mut EvalPass<'_>,
 ) -> Result<usize, FormulaError> {
     let is_pivot = function == Function::PIVOTBY;
@@ -1139,7 +1140,7 @@ mod tests {
     /// Sales rows: 10 regions, 100 products (each in one region), an amount of 1, and one
     /// of 4 quarters. When `rows` is a multiple of 400, each product has the same number
     /// of rows in every quarter.
-    fn sales(rows: usize, formula: &str) -> (CellStore, usize) {
+    fn sales(rows: usize, formula: &str) -> (CellStore, u32) {
         let mut store = CellStore::new();
         let sheet = store.add_sheet(16, rows);
         for row in 0..rows {

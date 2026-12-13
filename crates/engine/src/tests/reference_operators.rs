@@ -6,7 +6,7 @@
 use super::*;
 
 /// A1:E4 hold `10 * row + column`, both counted from 1: B2 is 22.
-fn grid_sheet(store: &mut CellStore, formula_rows: usize) -> usize {
+fn grid_sheet(store: &mut CellStore, formula_rows: usize) -> u32 {
     let sheet = store.add_sheet(7, 4.max(formula_rows));
     for row in 0..4 {
         for column in 0..5 {
@@ -16,7 +16,7 @@ fn grid_sheet(store: &mut CellStore, formula_rows: usize) -> usize {
     sheet
 }
 
-fn assert_results(store: &CellStore, sheet: usize, column: usize, cases: &[(&str, &str)]) {
+fn assert_results(store: &CellStore, sheet: u32, column: usize, cases: &[(&str, &str)]) {
     for (row, (formula, expected)) in cases.iter().enumerate() {
         let actual = match string(store, sheet, row, column) {
             Some(text) => text,
@@ -26,7 +26,7 @@ fn assert_results(store: &CellStore, sheet: usize, column: usize, cases: &[(&str
     }
 }
 
-fn set_formulas(store: &mut CellStore, sheet: usize, column: usize, cases: &[(&str, &str)]) {
+fn set_formulas(store: &mut CellStore, sheet: u32, column: usize, cases: &[(&str, &str)]) {
     for (row, (formula, _)) in cases.iter().enumerate() {
         store.set_formula(sheet, row, column, formula, 0);
     }
@@ -155,7 +155,7 @@ const RANGE_CASES_AT: (usize, usize) = (9, 15);
 /// A workbook whose first sheet holds [`RANGE_DATA`] and room for `cases`
 /// rows of cases, with a sheet `Data` after it and the names `pC` (A3) and
 /// `pV` (5) on the first sheet.
-fn range_workbook(cases: usize) -> (CellStore, usize) {
+fn range_workbook(cases: usize) -> (CellStore, u32) {
     let (first_row, column) = RANGE_CASES_AT;
     let mut store = CellStore::new();
     let sheet = store.add_sheet(column + 1, first_row + cases);
@@ -169,7 +169,7 @@ fn range_workbook(cases: usize) -> (CellStore, usize) {
 }
 
 /// Enters the cases from [`RANGE_CASES_AT`] and reports every mismatch.
-fn assert_range_cases(store: &mut CellStore, sheet: usize, cases: &[(&str, &str)]) {
+fn assert_range_cases(store: &mut CellStore, sheet: u32, cases: &[(&str, &str)]) {
     let (first_row, column) = RANGE_CASES_AT;
     for (offset, (formula, _)) in cases.iter().enumerate() {
         store.set_formula(sheet, first_row + offset, column, formula, 0);
@@ -355,7 +355,7 @@ fn range_operators_follow_edits_between_and_around_their_operands() {
 
 /// Sheets First, Middle and Last hold 1, 10 and 100 in A1; Summary is
 /// the fourth tab.
-fn span_workbook() -> (CellStore, [usize; 4]) {
+fn span_workbook() -> (CellStore, [u32; 4]) {
     let mut store = CellStore::new();
     let mut sheets = [0; 4];
     for (index, (name, value)) in [("First", 1.0), ("Middle", 10.0), ("Last", 100.0)]
@@ -369,10 +369,6 @@ fn span_workbook() -> (CellStore, [usize; 4]) {
     sheets[3] = store.add_sheet(3, 3);
     store.set_sheet_name(sheets[3], "Summary", "Summary");
     (store, sheets)
-}
-
-fn order(handles: &[usize]) -> Vec<u32> {
-    handles.iter().map(|&handle| handle as u32).collect()
 }
 
 #[test]
@@ -389,7 +385,7 @@ fn sheet_numbers_follow_added_and_moved_tabs() {
     let added = store.add_sheet(2, 2);
     assert_close(number(&store, summary, 0, 0), 5.0);
 
-    assert!(store.set_sheet_order(&order(&[summary, last, middle, first, added])));
+    assert!(store.set_sheet_order(&[summary, last, middle, first, added]));
     assert_close(number(&store, summary, 1, 0), 1.0);
     assert_close(number(&store, summary, 2, 0), 3.0);
 }
@@ -443,7 +439,7 @@ fn inserting_moving_and_removing_tabs_inside_a_span_patches_its_dependencies() {
     assert_close(number(&store, summary, 0, 0), 111.0);
 
     let epoch = store.graph.epoch();
-    assert!(store.set_sheet_order(&order(&[first, inserted, middle, last, summary])));
+    assert!(store.set_sheet_order(&[first, inserted, middle, last, summary]));
     assert_eq!(store.graph.epoch(), epoch, "a tab move patches the index");
     assert_close(number(&store, summary, 0, 0), 1111.0);
 
@@ -453,7 +449,7 @@ fn inserting_moving_and_removing_tabs_inside_a_span_patches_its_dependencies() {
     store.commit_sources();
     assert_close(number(&store, summary, 0, 0), 2111.0);
 
-    assert!(store.set_sheet_order(&order(&[first, inserted, last, summary, middle])));
+    assert!(store.set_sheet_order(&[first, inserted, last, summary, middle]));
     assert_close(number(&store, summary, 0, 0), 2101.0);
     store.set_number(middle, 0, 0, 5000.0, 0);
     store.commit_sources();
@@ -466,9 +462,9 @@ fn inserting_moving_and_removing_tabs_inside_a_span_patches_its_dependencies() {
         Some("=SUM(First:Last!A1)")
     );
 
-    assert!(!store.set_sheet_order(&order(&[first, last, summary])));
-    assert!(!store.set_sheet_order(&order(&[first, last, summary, middle, middle])));
-    assert!(!store.set_sheet_order(&order(&[first, last, summary, inserted])));
+    assert!(!store.set_sheet_order(&[first, last, summary]));
+    assert!(!store.set_sheet_order(&[first, last, summary, middle, middle]));
+    assert!(!store.set_sheet_order(&[first, last, summary, inserted]));
 }
 
 #[test]
@@ -479,12 +475,12 @@ fn moving_or_removing_an_endpoint_moves_the_span_edge_as_excel_does() {
     store.commit_sources();
     // Summary moves out of the way first; it never enters a span, which
     // would make the formulas read themselves.
-    assert!(store.set_sheet_order(&order(&[summary, first, middle, last])));
+    assert!(store.set_sheet_order(&[summary, first, middle, last]));
     assert_close(number(&store, summary, 0, 0), 111.0);
 
     // Moving the first endpoint past the last one drops it: its inner
     // neighbour becomes the endpoint.
-    assert!(store.set_sheet_order(&order(&[summary, middle, last, first])));
+    assert!(store.set_sheet_order(&[summary, middle, last, first]));
     let source = |store: &CellStore, row| store.formula_source(summary, row, 0);
     assert_eq!(source(&store, 0).as_deref(), Some("=SUM(Middle:Last!A1)"));
     assert_close(number(&store, summary, 0, 0), 110.0);
@@ -492,7 +488,7 @@ fn moving_or_removing_an_endpoint_moves_the_span_edge_as_excel_does() {
     assert_close(number(&store, summary, 1, 0), 10.0);
 
     // Moving an endpoint outward widens the span over the tab it passes.
-    assert!(store.set_sheet_order(&order(&[summary, middle, first, last])));
+    assert!(store.set_sheet_order(&[summary, middle, first, last]));
     assert_eq!(source(&store, 0).as_deref(), Some("=SUM(Middle:Last!A1)"));
     assert_close(number(&store, summary, 0, 0), 111.0);
 

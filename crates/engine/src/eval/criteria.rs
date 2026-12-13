@@ -4,6 +4,7 @@ use std::cmp::Ordering;
 
 use crate::calc::{Ast, CmpOp, Func, SHEET_COLS, SHEET_ROWS};
 use crate::cells::RawCells;
+use crate::sheet_handle::SheetHandle;
 use crate::store::CellStore;
 use crate::types::{
     CellRange, EvalResult, FormulaError, Value, FORMULA_RECURSION_LIMIT, KIND_NUMBER,
@@ -418,7 +419,7 @@ impl CellStore {
     fn eval_criterion(
         &self,
         ast: &Ast,
-        sheet: usize,
+        sheet: SheetHandle,
         pass: &mut EvalPass<'_>,
         depth: usize,
     ) -> Result<Criterion, FormulaError> {
@@ -458,7 +459,7 @@ impl CellStore {
     fn streamed_count_if(
         &self,
         arguments: &[Ast],
-        sheet: usize,
+        sheet: SheetHandle,
         pass: &mut EvalPass<'_>,
         depth: usize,
     ) -> Option<EvalResult> {
@@ -514,7 +515,7 @@ impl CellStore {
             return None;
         }
 
-        let cells = &self.sheets.get(range.sheet as usize)?.cells;
+        let cells = &self.sheets.get(range.sheet.index())?.cells;
         let row_start = range.row_start as usize;
         let row_end = (range.row_end as usize).min(cells.row_count().checked_sub(1)?);
         let col_end = (range.col_end as usize).min(cells.n_cols().checked_sub(1)?);
@@ -537,7 +538,7 @@ impl CellStore {
     fn streamed_count_ifs(
         &self,
         arguments: &[Ast],
-        sheet: usize,
+        sheet: SheetHandle,
         pass: &mut EvalPass<'_>,
         depth: usize,
     ) -> Option<EvalResult> {

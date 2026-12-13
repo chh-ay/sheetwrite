@@ -3,7 +3,7 @@
 //! inserted and deleted rows inside their columns
 //! (<https://support.microsoft.com/en-us/office/insert-or-delete-cells-rows-and-columns-6f40e6e4-85af-45e0-b39d-65dd504a3246>).
 
-use crate::convert::{f64_from_usize, u32_from_usize};
+use crate::convert::f64_from_usize;
 use crate::store::{CellStore, BLOCK_INVALID, BLOCK_OK};
 use crate::types::KIND_EMPTY;
 
@@ -11,7 +11,7 @@ const ROWS: usize = 30;
 const COLS: usize = 8;
 
 /// `Data` with 1 to 6 in A1:A6 and 10 in B3, and an empty `Summary`.
-fn store() -> (CellStore, usize, usize) {
+fn store() -> (CellStore, u32, u32) {
     let mut store = CellStore::new();
     let data = store.add_sheet(COLS, ROWS);
     let summary = store.add_sheet(COLS, ROWS);
@@ -25,7 +25,7 @@ fn store() -> (CellStore, usize, usize) {
 }
 
 /// Each formula in `Summary!A1`, `A2` and on, and their text after `edit`.
-fn after(formulas: &[&str], edit: impl FnOnce(&mut CellStore, usize)) -> Vec<String> {
+fn after(formulas: &[&str], edit: impl FnOnce(&mut CellStore, u32)) -> Vec<String> {
     let (mut store, data, summary) = store();
     for (row, formula) in formulas.iter().enumerate() {
         store.set_formula(summary, row, 0, formula, 0);
@@ -36,7 +36,7 @@ fn after(formulas: &[&str], edit: impl FnOnce(&mut CellStore, usize)) -> Vec<Str
         .collect()
 }
 
-fn column(store: &CellStore, sheet: usize, column: usize, rows: usize) -> Vec<Option<f64>> {
+fn column(store: &CellStore, sheet: u32, column: usize, rows: usize) -> Vec<Option<f64>> {
     (0..rows)
         .map(|row| {
             let cell = store.get_cell(sheet, row, column);
@@ -48,7 +48,7 @@ fn column(store: &CellStore, sheet: usize, column: usize, rows: usize) -> Vec<Op
 #[test]
 fn inserting_cells_shifts_down_the_cells_below_and_references_to_them() {
     // Insert two cells at A3, Shift cells down: A3:A6 move to A5:A8.
-    let insert = |store: &mut CellStore, data: usize| {
+    let insert = |store: &mut CellStore, data: u32| {
         assert_eq!(
             store.move_cells(data, 2, 0, 4, 1, data, 4, 0, true),
             BLOCK_OK
@@ -84,7 +84,7 @@ fn inserting_cells_shifts_down_the_cells_below_and_references_to_them() {
 #[test]
 fn deleting_cells_shifts_up_the_cells_below_and_loses_references_to_them() {
     // Delete A2:A3, Shift cells up: A4:A6 move to A2:A4.
-    let delete = |store: &mut CellStore, data: usize| {
+    let delete = |store: &mut CellStore, data: u32| {
         assert_eq!(
             store.move_cells(data, 3, 0, 3, 1, data, 1, 0, true),
             BLOCK_OK
@@ -178,10 +178,9 @@ fn undo_restores_the_formulas_a_deletion_changes_for_good() {
     store.set_formula(summary, 0, 0, "=Data!A2", 0);
     store.set_formula(summary, 1, 0, "=SUM(Data!A1:A6)", 0);
     store.set_formula(summary, 2, 0, "=Data!A5", 0);
-    let summary_handle = u32_from_usize(summary);
     assert_eq!(
         store.move_cells_losses(data, 3, 0, 3, 1, data, 1, 0, true),
-        [summary_handle, 0, 0],
+        [summary, 0, 0],
         "the #REF! only: the inverse insert moves A3 back to A5 and grows A1:A4 back to A1:A6",
     );
 }

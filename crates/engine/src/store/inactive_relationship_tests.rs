@@ -87,7 +87,7 @@ const MEASURES: [ExcelMeasure; 11] = [
 
 /// Orders and days on two sheets, the two relationships, and a model
 /// pivot over orders with days' week down on a third sheet.
-fn install_model() -> (CellStore, usize) {
+fn install_model() -> (CellStore, u32) {
     let mut store = CellStore::new();
     let orders = store.add_sheet(3, ORDERS.len() + 1);
     let days = store.add_sheet(2, DAYS.len() + 1);
