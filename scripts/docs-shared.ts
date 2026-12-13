@@ -110,9 +110,9 @@ export function frontmatter(
   description: string,
   details: { kind?: string; symbols?: number; headTitle?: string } = {},
 ): string {
-  const { kind, symbols, headTitle } = details;
+  const { kind, symbols, headTitle: head_title } = details;
   const head_title_line =
-    headTitle === undefined ? "" : `headTitle: ${JSON.stringify(headTitle)}\n`;
+    head_title === undefined ? "" : `headTitle: ${JSON.stringify(head_title)}\n`;
   const kind_line = kind === undefined ? "" : `kind: ${JSON.stringify(kind)}\n`;
   const symbols_line = symbols === undefined ? "" : `symbols: ${symbols}\n`;
   return `---\ntitle: ${JSON.stringify(title)}\n${head_title_line}description: ${JSON.stringify(description)}\n${kind_line}${symbols_line}---\n\n`;
