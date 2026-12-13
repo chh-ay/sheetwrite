@@ -9,6 +9,7 @@ import { focusInto } from "../focus-exit.js";
 import { createGridController, type GridController } from "../grid-controller.js";
 import { DEFAULT_THEME } from "../grid.js";
 import { sheetTabsModule } from "../lazy-ui.js";
+import { noticeCenterFor } from "../notices.js";
 import { assertRibbonConfig, chromePlaceholder } from "../ribbon/ribbon-metrics.js";
 import { Scope } from "../scope.js";
 import { changesSheetTabs, insertSheet, sheetTabActions } from "../sheet-commands.js";
@@ -373,10 +374,17 @@ export function createSpreadsheetShell(
 
   const status = createSelectionStatus(bottom_row, grid);
   lifetime.add(() => status.destroy());
+  // Work shows its progress where Excel shows Calculating, unless the host asked for the pill.
+  const notices = noticeCenterFor(grid);
+  if (notices && options.grid.progress !== "prominent") {
+    notices.setStatusSlot(status.element);
+    lifetime.add(() => notices.setStatusSlot(null));
+  }
 
   // F6 and Shift+F6 move between the shell's parts, as Excel's F6 moves
   // between the parts of its window: the ribbon or toolbar, the formula bar,
-  // the sheet, the sheet tabs and the status bar. Tab moves between cells
+  // the sheet, its notices while they show (as Office's F6 reaches its message
+  // bar), the sheet tabs and the status bar. Tab moves between cells
   // inside the sheet, so F6 is also the sheet's way out. The status bar takes
   // the focus only this way.
   status.element.tabIndex = -1;
@@ -384,11 +392,25 @@ export function createSpreadsheetShell(
     if (event.key !== "F6" || event.ctrlKey || event.metaKey || event.altKey) return;
     // The cell editor, the find bar and the grid's dialogs keep their keys.
     const target = event.target;
-    if (target instanceof Node && target !== grid_host && grid_host.contains(target)) return;
-    const regions = [toolbar_row, formula_bar.element, grid_host, tab_host, status.element].filter(
-      (region): region is HTMLElement => region !== null,
-    );
-    const at = regions.findIndex((region) => region.contains(document.activeElement));
+    const notice_region = notices?.region ?? null;
+    if (
+      target instanceof Node &&
+      target !== grid_host &&
+      grid_host.contains(target) &&
+      notice_region?.contains(target) !== true
+    ) {
+      return;
+    }
+    const regions = [
+      toolbar_row,
+      formula_bar.element,
+      grid_host,
+      notice_region,
+      tab_host,
+      status.element,
+    ].filter((region): region is HTMLElement => region !== null);
+    // The notices lie inside the grid's element: the innermost region holding the focus counts.
+    const at = regions.findLastIndex((region) => region.contains(document.activeElement));
     const step = event.shiftKey ? -1 : 1;
     const from = at === -1 ? regions.indexOf(grid_host) : at;
     for (let offset = 1; offset < regions.length; offset++) {

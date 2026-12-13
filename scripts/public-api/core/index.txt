@@ -1945,6 +1945,8 @@ interface Grid
     getSelection(): Selection | null;
     getCellMode(): CellMode;
     setSelection(sel: Selection | null): void;
+    notify(options: NoticeOptions): Notice;
+    progress(options: ProgressOptions): ProgressTask;
     getTheme(): Theme;
     getShortcutLabel(action: KeyboardAction): string;
     openKeyboardSettings(): void;
@@ -2300,6 +2302,7 @@ interface GridOptions
     datasourceStorage?: DataSourceStorageOptions;
     renderer?: "canvas"
       | "worker";
+    progress?: ProgressPresentation;
     workerUrl?: string | URL;
     presentation?: GridPresentation;
     theme?: Partial<Theme>;
@@ -2590,6 +2593,10 @@ variable ICON_NAMES
     "chartRadar",
     "chartRadarMarkers",
     "chartRadarFilled",
+    "noticeInfo",
+    "noticeSuccess",
+    "noticeWarning",
+    "noticeError",
     "autoFitRowHeight",
     "autoFitColumnWidth",
     "freezeTopRow",

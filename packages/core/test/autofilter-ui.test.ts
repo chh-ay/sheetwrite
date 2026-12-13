@@ -88,7 +88,17 @@ function mount(
   return { grid, host, store };
 }
 
-const notice = () => document.querySelector<HTMLElement>(".sheetwrite-action-status");
+/** The newest notice. */
+const notice = () => [...document.querySelectorAll<HTMLElement>(".sheetwrite-notice")].at(-1);
+/** The newest notice's words and its button's, as a user reads them. */
+const notice_text = () => {
+  const card = notice();
+  if (card === undefined) return undefined;
+  const parts = [".sheetwrite-notice-message", ".sheetwrite-notice-action"].map(
+    (selector) => card.querySelector(selector)?.textContent,
+  );
+  return parts.filter((part) => part !== undefined).join(" ");
+};
 
 const press = (target: HTMLElement, key: string, init: KeyboardEventInit = {}) =>
   target.dispatchEvent(
@@ -301,13 +311,13 @@ describe("AutoFilter in the grid", () => {
     });
     expect(await grid.actions.cut()).toBe("done");
     // Excel moves the hidden rows silently; the grid says so.
-    expect(notice()?.textContent).toBe("This cut includes 1 hidden row. Show them");
+    expect(notice_text()).toBe("This cut includes 1 hidden row. Show them");
     // Paste on A7: view row 5 is sheet row 7 below the filtered range.
     grid.setSelection({ kind: "cell", addr: { sheet: "s1", row: 5, col: 0 } });
     expect(await grid.actions.paste()).toBe("done");
     const item = (row: number) => store.getCell({ sheet: "s1", row, col: 0 }).resolved;
     expect([1, 2, 3, 6, 7, 8].map(item)).toEqual([null, null, null, "apple", "banana", "fig"]);
-    expect(notice()?.textContent).toBe("This paste moved 1 hidden row. Show them");
+    expect(notice_text()).toBe("This paste moved 1 hidden row. Show them");
 
     // Pasted in the filtered list, the cut lands on the sheet rows from B2
     // down, the hidden B3 included, as in Excel.
@@ -322,10 +332,11 @@ describe("AutoFilter in the grid", () => {
     const qty = (row: number) => store.getCell({ sheet: "s1", row, col: 1 }).resolved;
     expect([1, 2, 3].map(qty)).toEqual(["apple", "banana", "fig"]);
 
-    notice()?.querySelector("button")?.click();
+    const shown = notice();
+    shown?.querySelector<HTMLElement>(".sheetwrite-notice-action")?.click();
     await loaded();
     expect(grid.getColumnFilters().size).toBe(0);
-    expect(notice()?.hidden).toBe(true);
+    expect(shown?.isConnected).toBe(false);
   });
 
   it.each([
@@ -349,7 +360,7 @@ describe("AutoFilter in the grid", () => {
       grid.setSelection({ kind: "cell", addr: { sheet: "s1", row: 1, col: 1 } });
       expect(await grid.actions.paste()).toBe("done");
       expect([1, 2, 3, 4].map(qty)).toEqual([10, 20, 30, null]);
-      expect(notice()?.textContent).toBe(
+      expect(notice_text()).toBe(
         "This paste wrote into 1 hidden row. Paste Options › Paste into visible rows only skips them. Show them",
       );
 
@@ -393,7 +404,7 @@ describe("AutoFilter in the grid", () => {
     // Only B8 and B10 show below, so the shown rows cannot hold the three
     // values: the grid says so, and the paste stays as it was.
     grid.actions.pasteVisibleRows();
-    expect(notice()?.textContent).toStartWith(
+    expect(notice_text()).toStartWith(
       "Nothing was pasted: the paste has 3 rows, but only 2 visible rows are left from the selected cell down.",
     );
     expect([7, 8, 9].map(qty)).toEqual([10, 20, 30]);
@@ -412,7 +423,7 @@ describe("AutoFilter in the grid", () => {
     const row = grid.sheetRowOf(8)!;
     grid.setSelection({ kind: "cell", addr: { sheet: "s1", row, col: 1 } });
     expect(await grid.actions.paste()).toBe("rejected");
-    expect(notice()?.textContent).toStartWith(
+    expect(notice_text()).toStartWith(
       "Nothing was pasted: the paste has 3 rows, but only 2 rows are left from the selected cell down in the sorted view.",
     );
     expect(qty()).toEqual(before);
@@ -482,7 +493,7 @@ describe("AutoFilter in the grid", () => {
 
     grid.setSelection({ kind: "cell", addr: { sheet: "s1", row: 1, col: 1 } });
     expect(await grid.actions.paste()).toBe("rejected");
-    expect(notice()?.textContent).toBe(refused);
+    expect(notice_text()).toBe(refused);
     expect([1, 2].map(qty)).toEqual([3, 12]);
 
     stub_clipboard();
@@ -490,7 +501,7 @@ describe("AutoFilter in the grid", () => {
     expect(await grid.actions.cut()).toBe("done");
     grid.setSelection({ kind: "cell", addr: { sheet: "s1", row: 2, col: 1 } });
     expect(await grid.actions.paste()).toBe("rejected");
-    expect(notice()?.textContent).toBe(refused);
+    expect(notice_text()).toBe(refused);
     expect([1, 2].map(qty)).toEqual([3, 12]);
   });
 
@@ -504,7 +515,7 @@ describe("AutoFilter in the grid", () => {
       range: { sheet: "s1", start: { row: 1, col: 0 }, end: { row: 2, col: 0 } },
     });
     expect(await grid.actions.cut()).toBe("done");
-    expect(notice()?.textContent).toBe("This cut includes 1 hidden row. Show them");
+    expect(notice_text()).toBe("This cut includes 1 hidden row. Show them");
     notice()?.querySelector("button")?.click();
     // The grid keeps the keys, so Ctrl+Z can undo it.
     expectSame(document.activeElement, host);
@@ -532,7 +543,7 @@ describe("AutoFilter in the grid", () => {
     });
     grid.setActiveSheet("s2");
     grid.hideRows([2]);
-    document.querySelector<HTMLElement>(".sheetwrite-action-status button")?.click();
+    notice()?.querySelector<HTMLElement>(".sheetwrite-notice-action")?.click();
 
     expect(grid.hiddenRows()).toEqual([2]);
     grid.setActiveSheet("s1");

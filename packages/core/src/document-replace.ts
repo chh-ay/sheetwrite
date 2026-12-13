@@ -1,6 +1,5 @@
 import type { ClipboardController } from "./clipboard-controller.js";
 import type { DocumentController } from "./document-controller.js";
-import { h } from "./dom.js";
 import { errorMessage } from "./error-text.js";
 import { SheetwriteError } from "./errors.js";
 import type { ReadWindowController } from "./read-window-controller.js";
@@ -15,7 +14,7 @@ import { loadWorkbook } from "./workbook-io.js";
 /** Internal replacement seam. The grid keeps its session fields private. */
 export interface DocumentReplacementHost {
   readonly grid: Grid;
-  /** The grid's host, where a long replacement shows its status. */
+  /** The grid's host, `aria-busy` while a replacement runs. */
   readonly element: HTMLElement;
   readonly store: SheetwriteStore | null;
   cancelOperations(): void;
@@ -37,7 +36,7 @@ export async function replaceDocument(
     once: true,
     signal: run.signal,
   });
-  const hide_status = show_busy_status(host.element);
+  const hide_status = show_busy_status(host, run);
 
   try {
     signal?.throwIfAborted();
@@ -71,24 +70,19 @@ export async function replaceDocument(
 }
 
 /**
- * Says "Opening workbook…" in a polite status while a large workbook is read
- * and calculated, as Excel's status bar says "Calculating…". CSS shows it
- * only when the work outlasts a moment (`.sheetwrite-busy-status`), even
- * while the work keeps the main thread busy. The host is `aria-busy` until
- * the work settles, unless something else already holds it.
+ * Shows "Opening workbook" as the grid's progress while a large workbook is
+ * read and calculated, as Excel's status bar says "Calculating…"; Cancel
+ * stops the read. The host is `aria-busy` until the work settles, unless
+ * something else already holds it.
  */
-function show_busy_status(element: HTMLElement): () => void {
-  const status = h(
-    "div",
-    { class: "sheetwrite-action-status sheetwrite-busy-status", role: "status" },
-    "Opening workbook…",
-  );
-  element.appendChild(status);
+function show_busy_status(host: DocumentReplacementHost, run: Scope): () => void {
+  const progress = host.grid.progress({ message: "Opening workbook", cancel: () => run.close() });
+  const element = host.element;
   const marks_busy = !element.hasAttribute("aria-busy");
   if (marks_busy) element.setAttribute("aria-busy", "true");
 
   return () => {
-    status.remove();
+    progress.done();
     if (marks_busy) element.removeAttribute("aria-busy");
   };
 }
