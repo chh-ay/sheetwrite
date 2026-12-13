@@ -502,7 +502,9 @@ mod tests {
         let bytes = original.export_memory_state();
         let mut replacement = CellStore::read_memory_state(&bytes).expect("same-build transfer");
 
-        assert!(replacement.sheets[output].formulas.is_empty());
+        assert!(replacement.sheets[SheetHandle::from_raw(output)]
+            .formulas
+            .is_empty());
         assert_eq!(replacement.formula_source(output, 0, 0), None);
 
         assert!(replacement.set_pivots(output, &definition, vec!["pivot".into()]));

@@ -933,13 +933,19 @@ mod tests {
         store.add_sheet(1, 1);
 
         let empty = one_cell_range(KIND_EMPTY, 0);
-        assert!(store.read_range_memory(&empty, 0, 0, 0).is_ok());
+        assert!(store
+            .read_range_memory(&empty, SheetHandle::from_raw(0), 0, 0)
+            .is_ok());
 
         let missing_string = one_cell_range(KIND_STRING, encode_str_id(5));
-        assert!(store.read_range_memory(&missing_string, 0, 0, 0).is_err());
+        assert!(store
+            .read_range_memory(&missing_string, SheetHandle::from_raw(0), 0, 0)
+            .is_err());
 
         let unknown_kind = one_cell_range(KIND_FORMULA + 1, 0);
-        assert!(store.read_range_memory(&unknown_kind, 0, 0, 0).is_err());
+        assert!(store
+            .read_range_memory(&unknown_kind, SheetHandle::from_raw(0), 0, 0)
+            .is_err());
     }
 
     #[test]
@@ -949,7 +955,9 @@ mod tests {
         store.set_formula(0, 0, 0, "=1+1", 0);
         let snapshot = store.capture_range(0, 0, 0, 1, 1).expect("captured range");
         let mut bytes = snapshot.export_memory_state(0);
-        assert!(store.read_range_memory(&bytes, 0, 0, 0).is_ok());
+        assert!(store
+            .read_range_memory(&bytes, SheetHandle::from_raw(0), 0, 0)
+            .is_ok());
 
         // The formula's row follows the cells, the strings and the formula count.
         let mut prefix = Writer::new(RANGE_TAG);
@@ -963,7 +971,9 @@ mod tests {
         let row = prefix.0.len();
         bytes[row..row + 4].copy_from_slice(&1u32.to_le_bytes());
 
-        assert!(store.read_range_memory(&bytes, 0, 0, 0).is_err());
+        assert!(store
+            .read_range_memory(&bytes, SheetHandle::from_raw(0), 0, 0)
+            .is_err());
     }
 
     #[test]
@@ -981,7 +991,9 @@ mod tests {
             out.strings(&StringStorage::new());
             out.usize(0);
             assert!(
-                store.read_range_memory(&out.0, 0, 0, 0).is_err(),
+                store
+                    .read_range_memory(&out.0, SheetHandle::from_raw(0), 0, 0)
+                    .is_err(),
                 "{rows} by {columns}"
             );
         }

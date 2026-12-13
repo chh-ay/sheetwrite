@@ -177,7 +177,7 @@ mod tests {
         let mut random = Random(SEED);
         let mut cells: Vec<AbsCellKey> = (0..ITEMS)
             .map(|_| AbsCellKey {
-                sheet: random.field(),
+                sheet: SheetHandle::from_raw(random.field()),
                 row: random.field(),
                 column: random.field(),
             })

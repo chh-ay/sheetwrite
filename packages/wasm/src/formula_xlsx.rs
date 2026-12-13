@@ -1360,12 +1360,16 @@ mod tests {
         Conversion,
     };
     use crate::eval::Shapes;
+    use crate::sheet_handle::SheetHandle;
     use crate::store::names::{Bindings, NameScope};
 
     /// Runs `read` with the shapes of formulas outside any workbook.
     fn without_workbook<R>(read: impl FnOnce(Shapes<'_>) -> R) -> R {
         let bindings = Bindings::default();
-        read(Shapes::top(NameScope::new(&bindings, 0)))
+        read(Shapes::top(NameScope::new(
+            &bindings,
+            SheetHandle::from_raw(0),
+        )))
     }
 
     fn formula_from_xlsx(source: &str) -> String {

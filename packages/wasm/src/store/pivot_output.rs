@@ -660,13 +660,13 @@ mod saved {
         const NUMBERS: [f64; 4] = [0.0, 10.0, 20.0, 30.0];
         const LABEL: &str = "Label";
 
-        fn install(store: &mut CellStore, sheet: SheetHandle, anchor: (u32, u32)) -> bool {
+        fn install(store: &mut CellStore, sheet: u32, anchor: (u32, u32)) -> bool {
             let layout = [anchor.0, anchor.1, 2, 2];
             let lengths = [LABEL.len() as u32];
             store.set_saved_pivots(sheet, &layout, &KINDS, &NUMBERS, LABEL.into(), &lengths)
         }
 
-        fn store_with_sheet() -> (CellStore, usize) {
+        fn store_with_sheet() -> (CellStore, u32) {
             let mut store = CellStore::new();
             let sheet = store.add_sheet(6, 10);
             (store, sheet)

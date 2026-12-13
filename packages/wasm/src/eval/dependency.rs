@@ -1803,7 +1803,7 @@ mod tests {
     /// twenty formulas in C read A1: more changes in A's first band than an
     /// in-place patch takes, with the removal at a later row than the
     /// additions.
-    fn store_with_rebuilt_band() -> (CellStore, usize) {
+    fn store_with_rebuilt_band() -> (CellStore, u32) {
         const ADDED_READERS: usize = 20;
 
         let mut store = CellStore::new();
@@ -1841,7 +1841,7 @@ mod tests {
         let (mut matches, mut scratch) = (Vec::new(), Vec::new());
         let cells = (0..40).flat_map(|row| (0..9).map(move |column| (row, column)));
         for (row, column) in cells {
-            let cell = AbsCellKey::new(sheet, row, column);
+            let cell = AbsCellKey::new(SheetHandle::from_raw(sheet), row, column);
             index.collect_matching_range_groups(cell, &mut matches, &mut scratch);
             let mut expected: Vec<usize> = (0..index.range_groups.len())
                 .filter(|&group| index.range_groups[group].range.contains(cell))
@@ -1874,7 +1874,7 @@ mod tests {
         store.set_formula(sheet, 1, 1, "=SUM(A1:A2)", 0);
         store.recompute(sheet);
         let removed = store
-            .formula_id(AbsCellKey::new(sheet, 0, 1))
+            .formula_id(AbsCellKey::new(SheetHandle::from_raw(sheet), 0, 1))
             .expect("formula");
 
         // The removed slot is free for the next formula, at another address
@@ -1882,7 +1882,7 @@ mod tests {
         store.clear_cell(sheet, 0, 1, 0);
         store.set_formula(sheet, 2, 2, "=A2+B2", 0);
         assert_eq!(
-            store.formula_id(AbsCellKey::new(sheet, 2, 2)),
+            store.formula_id(AbsCellKey::new(SheetHandle::from_raw(sheet), 2, 2)),
             Some(removed)
         );
         store.recompute(sheet);
@@ -1977,7 +1977,7 @@ mod tests {
     }
 
     /// Sets `formula` in the first `rows` rows of column C.
-    fn set_readers(store: &mut CellStore, sheet: SheetHandle, rows: usize, formula: &str) {
+    fn set_readers(store: &mut CellStore, sheet: u32, rows: usize, formula: &str) {
         for row in 0..rows {
             store.set_formula(sheet, row, 2, formula, 0);
         }
@@ -2004,7 +2004,10 @@ mod tests {
             if row > 0 {
                 store.set_formula(sheet, row, 0, &read_of_row(reads_range, row), 0);
             }
-            affected.select(&store.sheets, AbsCellKey::new(sheet, row as u32, 0));
+            affected.select(
+                &store.sheets,
+                AbsCellKey::new(SheetHandle::from_raw(sheet), row as u32, 0),
+            );
         }
 
         let index = build_dep_index(&store.sheets, &store.formula_slots);
@@ -2018,7 +2021,7 @@ mod tests {
         );
         assert_eq!(memo.seeded.len(), ROWS - FORMULA_RECURSION_LIMIT);
         for row in 0..ROWS {
-            let key = AbsCellKey::new(sheet, row as u32, 0);
+            let key = AbsCellKey::new(SheetHandle::from_raw(sheet), row as u32, 0);
             let seeded = memo.seeded_result(store.formula_id(key).expect("formula"));
             if row < FORMULA_RECURSION_LIMIT {
                 assert!(seeded.is_none());

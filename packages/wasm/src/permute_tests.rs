@@ -9,18 +9,18 @@ const ROWS: usize = 6;
 const COLS: usize = 4;
 const STYLE: u32 = 7;
 
-fn sheet() -> (CellStore, usize) {
+fn sheet() -> (CellStore, u32) {
     let mut store = CellStore::new();
     let sheet = store.add_sheet(COLS, ROWS);
     store.set_sheet_name(sheet, "sheet1", "Sheet1");
     (store, sheet)
 }
 
-fn losses(store: &CellStore, sheet: usize, columns: usize, order: &[u32]) -> Vec<u32> {
+fn losses(store: &CellStore, sheet: u32, columns: usize, order: &[u32]) -> Vec<u32> {
     store.permute_rows_losses(sheet, 0, 0, columns, order)
 }
 
-fn column(store: &CellStore, sheet: usize, column: usize, rows: usize) -> Vec<String> {
+fn column(store: &CellStore, sheet: u32, column: usize, rows: usize) -> Vec<String> {
     (0..rows)
         .map(|row| shown(store, sheet, row, column))
         .collect()
@@ -67,7 +67,7 @@ fn references_keep_their_target() {
             &[],
             Vec::new(),
             &[0],
-            &[sheet as u32, 5, 3]
+            &[sheet, 5, 3]
         ),
         BLOCK_OK
     );
@@ -76,10 +76,7 @@ fn references_keep_their_target() {
     assert_eq!(store.permute_rows(sheet, 0, 0, 1, &[1, 0]), BLOCK_OK);
     store.recompute(sheet);
 
-    assert_eq!(
-        store.reference_target(sheet, 0, 0),
-        Some(vec![sheet as u32, 5, 3])
-    );
+    assert_eq!(store.reference_target(sheet, 0, 0), Some(vec![sheet, 5, 3]));
     assert_eq!(shown(&store, sheet, 0, 0), "42");
 }
 

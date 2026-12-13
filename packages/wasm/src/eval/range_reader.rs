@@ -10,7 +10,6 @@
 use super::preview_limits::RangeRead;
 use super::{EvalAt, EvalPass, LiteralSources};
 
-use crate::sheet_handle::SheetHandle;
 use crate::store::CellStore;
 use crate::types::{CellRange, FormulaError, Value, KIND_EMPTY};
 
@@ -242,6 +241,7 @@ mod tests {
     use super::RangeReader;
     use crate::eval::functions::FuncAccumulator;
     use crate::eval::EvalPass;
+    use crate::sheet_handle::SheetHandle;
     use crate::store::CellStore;
     use crate::types::{CellRange, FormulaError, Value};
 
@@ -300,7 +300,7 @@ mod tests {
             affected: &affected,
             results: &mut results,
         };
-        let range = CellRange::new(sheet, 0, 0, 1, (COLUMNS - 1) as u32);
+        let range = CellRange::new(SheetHandle::from_raw(sheet), 0, 0, 1, (COLUMNS - 1) as u32);
         let mut reader = RangeReader::new(&store, range, 0).unwrap();
         let mut count = 0;
         let mut sum = 0.0;
@@ -315,7 +315,7 @@ mod tests {
 
         // Extending the same multirow walk into one unknown column must still
         // stop at its first unloaded cell, not report a cached blank.
-        let range = CellRange::new(sheet, 0, 0, 1, COLUMNS as u32);
+        let range = CellRange::new(SheetHandle::from_raw(sheet), 0, 0, 1, COLUMNS as u32);
         let mut reader = RangeReader::new(&store, range, 0).unwrap();
         for _ in 0..COLUMNS {
             assert!(reader.next(&mut pass).unwrap().is_some());
@@ -342,7 +342,7 @@ mod tests {
         Ok(values)
     }
 
-    fn mixed_store() -> (CellStore, usize) {
+    fn mixed_store() -> (CellStore, u32) {
         let mut store = CellStore::new();
         let sheet = store.add_sheet(3, 12);
         store.set_number(sheet, 0, 0, 1.5, 0);
@@ -356,8 +356,8 @@ mod tests {
         (store, sheet)
     }
 
-    fn range(sheet: SheetHandle, r0: u32, c0: u32, r1: u32, c1: u32) -> CellRange {
-        CellRange::new(sheet, r0, c0, r1, c1)
+    fn range(sheet: u32, r0: u32, c0: u32, r1: u32, c1: u32) -> CellRange {
+        CellRange::new(SheetHandle::from_raw(sheet), r0, c0, r1, c1)
     }
 
     #[test]

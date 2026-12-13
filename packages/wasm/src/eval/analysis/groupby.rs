@@ -1140,7 +1140,7 @@ mod tests {
     /// Sales rows: 10 regions, 100 products (each in one region), an amount of 1, and one
     /// of 4 quarters. When `rows` is a multiple of 400, each product has the same number
     /// of rows in every quarter.
-    fn sales(rows: usize, formula: &str) -> (CellStore, usize) {
+    fn sales(rows: usize, formula: &str) -> (CellStore, u32) {
         let mut store = CellStore::new();
         let sheet = store.add_sheet(16, rows);
         for row in 0..rows {

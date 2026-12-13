@@ -30,7 +30,10 @@ fn numeric_sort_radix_boundary_matches_comparison_contract() {
             .unwrap()
             .then_with(|| left.cmp(&right))
     });
-    assert_eq!(store.sort_rows(sheet, 0, true), expected);
+    assert_eq!(
+        store.sort_rows(SheetHandle::from_raw(sheet), 0, true),
+        expected
+    );
 
     expected.sort_unstable_by(|&left, &right| {
         values[right as usize]
@@ -38,7 +41,10 @@ fn numeric_sort_radix_boundary_matches_comparison_contract() {
             .unwrap()
             .then_with(|| left.cmp(&right))
     });
-    assert_eq!(store.sort_rows(sheet, 0, false), expected);
+    assert_eq!(
+        store.sort_rows(SheetHandle::from_raw(sheet), 0, false),
+        expected
+    );
 }
 
 #[test]
@@ -151,8 +157,14 @@ fn mixed_formula_queries_order_errors_text_booleans_and_empty_aggregates() {
     store.set_number(sheet, 2, 1, 7.0, 0);
     store.recompute(sheet);
 
-    assert_eq!(store.sort_rows(sheet, 0, true), vec![4, 3, 1, 2, 0, 5]);
-    assert_eq!(store.sort_rows(sheet, 0, false), vec![0, 2, 1, 3, 4, 5]);
+    assert_eq!(
+        store.sort_rows(SheetHandle::from_raw(sheet), 0, true),
+        vec![4, 3, 1, 2, 0, 5]
+    );
+    assert_eq!(
+        store.sort_rows(SheetHandle::from_raw(sheet), 0, false),
+        vec![0, 2, 1, 3, 4, 5]
+    );
     assert_close(store.aggregate(sheet, 1, 0), 12.0);
     assert_close(store.aggregate(sheet, 1, 1), 6.0);
     assert_close(store.aggregate(sheet, 1, 2), 5.0);
@@ -375,7 +387,7 @@ fn custom_filters_match_as_countif_criteria() {
 /// numbers (`-0.0`, `0.0` and NaN included), pooled text with repeats, a blank,
 /// booleans, an error formula whose text carries no pool id, and a text formula
 /// whose result equals a stored string.
-fn fill_mixed_distinct_column(store: &mut CellStore, sheet: usize) {
+fn fill_mixed_distinct_column(store: &mut CellStore, sheet: u32) {
     store.set_string(sheet, 0, 0, "Beta", 0);
     store.set_number(sheet, 1, 0, 2.0, 0);
     store.set_string(sheet, 2, 0, "Beta", 0);
@@ -528,7 +540,7 @@ mod value_set_filter {
     /// One column of 15 rows covering every kind the filter distinguishes:
     /// numbers (`-0.0` and NaN included), pooled text, a text cell that spells a
     /// boolean, real booleans, a blank, an error formula and a text formula.
-    fn mixed_column_store() -> (CellStore, usize) {
+    fn mixed_column_store() -> (CellStore, u32) {
         let mut store = CellStore::new();
         let sheet = store.add_sheet(1, 15);
         store.set_number(sheet, 0, 0, 1.0, 0);
@@ -554,7 +566,7 @@ mod value_set_filter {
     /// [`crate::query::VALUE_SET_LINEAR_MAX`] picks take the linear scan; more take the lookup.
     fn filter_values(
         store: &CellStore,
-        sheet: usize,
+        sheet: u32,
         numbers: &[f64],
         texts: &[&str],
         include_blank: bool,
@@ -611,7 +623,7 @@ mod dense_reader_fast_paths {
     /// Column A: a literal of each kind, formulas with number, text, error
     /// and boolean results, and `=SEQUENCE(3)`, whose rows 8 and 9 are
     /// calculated cells with no source. Every written cell has its own style.
-    fn formula_column() -> (CellStore, usize) {
+    fn formula_column() -> (CellStore, u32) {
         let mut store = CellStore::new();
         let sheet = store.add_sheet(2, ROWS);
         store.set_number(sheet, 0, 0, 5.0, 1);

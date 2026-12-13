@@ -4,7 +4,7 @@
 use crate::store::CellStore;
 
 /// The cells of `sheet` that `alwaysCalculatedCells` lists, as `(row, column)`, sorted.
-fn listed(store: &mut CellStore, sheet: usize) -> Vec<(u32, u32)> {
+fn listed(store: &mut CellStore, sheet: u32) -> Vec<(u32, u32)> {
     let wanted = u32::try_from(sheet).expect("a test sheet index fits u32");
     let packed = store.always_calculated_cells();
     let mut cells: Vec<(u32, u32)> = packed

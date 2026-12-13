@@ -53,7 +53,7 @@ fn armed<T>(write: impl FnOnce() -> T) -> T {
 }
 
 /// Every cell of the column still holds 1 with style 3.
-fn assert_unchanged(store: &CellStore, sheet: usize, context: &str) {
+fn assert_unchanged(store: &CellStore, sheet: u32, context: &str) {
     for row in 0..ROWS {
         let cell = store.get_cell(sheet, row, 0);
         assert_eq!((cell.num(), cell.style()), (1.0, 3), "{context}: row {row}");

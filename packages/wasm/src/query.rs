@@ -800,7 +800,7 @@ mod packed_order_tests {
 
     /// Numbers, text, logical values, formula results (errors among them)
     /// and blanks, from few distinct values, so many rows tie on a key.
-    fn mixed_store(random: &mut Random) -> (CellStore, usize) {
+    fn mixed_store(random: &mut Random) -> (CellStore, u32) {
         let mut store = CellStore::new();
         let sheet = store.add_sheet(COLUMNS, ROWS);
         let cells = (0..COLUMNS).flat_map(|column| (0..ROWS).map(move |row| (row, column)));
@@ -827,12 +827,13 @@ mod packed_order_tests {
     /// reference order that the packed-key sorts must give.
     fn compared_order(
         store: &CellStore,
-        sheet: SheetHandle,
+        sheet: u32,
         columns: &[u32],
         ascending: &[u8],
         rows: &[u32],
     ) -> Vec<u32> {
-        let ranked = store.ranked_row_keys(&store.sheets[sheet], columns, rows, &mut []);
+        let data = &store.sheets[SheetHandle::from_raw(sheet)];
+        let ranked = store.ranked_row_keys(data, columns, rows, &mut []);
         let mut positions: Vec<usize> = (0..rows.len()).collect();
         positions.sort_by(|&left, &right| {
             (0..columns.len())
@@ -883,7 +884,11 @@ mod packed_order_tests {
                 "keys {columns:?}, ascending {ascending:?}, all rows"
             );
             assert_eq!(
-                store.sort_rows(sheet, columns[0] as usize, ascending[0] != 0),
+                store.sort_rows(
+                    SheetHandle::from_raw(sheet),
+                    columns[0] as usize,
+                    ascending[0] != 0
+                ),
                 compared_order(&store, sheet, &columns[..1], &ascending[..1], &all_rows),
                 "one key {}, ascending {}",
                 columns[0],
@@ -903,8 +908,14 @@ mod packed_order_tests {
             store.set_number(sheet, row, 0, value, 0);
         }
         store.set_string(sheet, 3, 0, "text", 0);
-        assert_eq!(store.sort_rows(sheet, 0, true), vec![2, 1, 0, 3]);
-        assert_eq!(store.sort_rows(sheet, 0, false), vec![3, 0, 1, 2]);
+        assert_eq!(
+            store.sort_rows(SheetHandle::from_raw(sheet), 0, true),
+            vec![2, 1, 0, 3]
+        );
+        assert_eq!(
+            store.sort_rows(SheetHandle::from_raw(sheet), 0, false),
+            vec![3, 0, 1, 2]
+        );
     }
 
     #[test]
@@ -916,7 +927,13 @@ mod packed_order_tests {
         for (row, &value) in values.iter().enumerate() {
             store.set_number(sheet, row, 0, value, 0);
         }
-        assert_eq!(store.sort_rows(sheet, 0, true), vec![3, 1, 2, 5, 0, 4]);
-        assert_eq!(store.sort_rows(sheet, 0, false), vec![0, 4, 5, 1, 2, 3]);
+        assert_eq!(
+            store.sort_rows(SheetHandle::from_raw(sheet), 0, true),
+            vec![3, 1, 2, 5, 0, 4]
+        );
+        assert_eq!(
+            store.sort_rows(SheetHandle::from_raw(sheet), 0, false),
+            vec![0, 4, 5, 1, 2, 3]
+        );
     }
 }

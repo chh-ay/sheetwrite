@@ -216,6 +216,7 @@ mod tests {
     use super::{Recalculation, MAX_RECTS};
     use crate::convert::u32_from_usize;
     use crate::graph::DirtyRect;
+    use crate::sheet_handle::SheetHandle;
     use crate::store::CellStore;
 
     #[test]
@@ -239,7 +240,7 @@ mod tests {
         store.commit_sources();
         let rects = store.recalculated_rects();
         // Only recomputed B1: the edited A1 holds a source value, which core matches itself.
-        assert_eq!(rects, vec![u32_from_usize(sheet), 0, 1, 1, 2]);
+        assert_eq!(rects, vec![sheet, 0, 1, 1, 2]);
         assert_eq!(store.recalculated_rect_count(), 0);
 
         store.set_recalculation_tracking(false);
@@ -257,29 +258,30 @@ mod tests {
         // Block writes seed rectangles instead of cells.
         store.begin_mutation();
         store.set_number(sheet, 9, 3, 2.0, 0);
-        store.sheets[sheet].formulas.mark_dirty_rect(DirtyRect {
-            row_start: 9,
-            col_start: 3,
-            row_end: 9,
-            col_end: 3,
-        });
+        store.sheets[SheetHandle::from_raw(sheet)]
+            .formulas
+            .mark_dirty_rect(DirtyRect {
+                row_start: 9,
+                col_start: 3,
+                row_end: 9,
+                col_end: 3,
+            });
         store.commit_sources();
         assert_eq!(store.recalculated_rects(), Vec::<u32>::new());
 
         // An emptied cell may be a vacated spill cell, so it is reported.
         store.begin_mutation();
         store.clear_cell(sheet, 9, 3, 0);
-        store.sheets[sheet].formulas.mark_dirty_rect(DirtyRect {
-            row_start: 9,
-            col_start: 3,
-            row_end: 9,
-            col_end: 3,
-        });
+        store.sheets[SheetHandle::from_raw(sheet)]
+            .formulas
+            .mark_dirty_rect(DirtyRect {
+                row_start: 9,
+                col_start: 3,
+                row_end: 9,
+                col_end: 3,
+            });
         store.commit_sources();
-        assert_eq!(
-            store.recalculated_rects(),
-            vec![u32_from_usize(sheet), 9, 10, 3, 4]
-        );
+        assert_eq!(store.recalculated_rects(), vec![sheet, 9, 10, 3, 4]);
     }
 
     #[test]
@@ -295,26 +297,22 @@ mod tests {
         store.set_number(sheet, 0, 0, 1.0, 0);
         store.commit_sources();
         let rects = store.recalculated_rects();
-        assert!(rects
-            .as_chunks::<5>()
-            .0
-            .iter()
-            .any(|rect| rect[0] == u32_from_usize(sheet)
-                && rect[1] <= 2
-                && rect[2] >= 4
-                && rect[3] <= 1
-                && rect[4] >= 2));
+        assert!(rects.as_chunks::<5>().0.iter().any(|rect| rect[0] == sheet
+            && rect[1] <= 2
+            && rect[2] >= 4
+            && rect[3] <= 1
+            && rect[4] >= 2));
     }
 
     #[test]
     fn coalesces_runs_and_requests_a_conservative_refresh_on_overflow() {
         let mut report = Recalculation::default();
-        report.cell(0, 1, 2);
-        report.cell(0, 2, 2);
+        report.cell(SheetHandle::from_raw(0), 1, 2);
+        report.cell(SheetHandle::from_raw(0), 2, 2);
         assert_eq!(report.rects, vec![0, 1, 3, 2, 3]);
 
         for row in 0..=u32_from_usize(MAX_RECTS) {
-            report.cell(1, row * 2, 0);
+            report.cell(SheetHandle::from_raw(1), row * 2, 0);
         }
         assert!(report.overflow);
         assert!(report.rects.is_empty());

@@ -389,7 +389,7 @@ mod tests {
 
     /// A: 0.1, "7", TRUE, blank, 0.2, =A1*3, =1/0 in rows 1-7. B1:B3 hold
     /// 1e16, 1, 1. Each case lists the expected display text.
-    fn store() -> (CellStore, usize) {
+    fn store() -> (CellStore, u32) {
         let mut store = CellStore::new();
         let sheet = store.add_sheet(4, 10);
         store.set_number(sheet, 0, 0, 0.1, 0);

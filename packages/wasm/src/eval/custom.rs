@@ -513,7 +513,7 @@ mod tests {
         }
     }
 
-    fn text(store: &CellStore, sheet: SheetHandle, row: usize, column: usize) -> Option<String> {
+    fn text(store: &CellStore, sheet: u32, row: usize, column: usize) -> Option<String> {
         store.get_cell(sheet, row, column).string()
     }
 

@@ -275,7 +275,7 @@ mod tests {
     const ROWS: usize = 40;
 
     /// Text, a logical value, a blank or a number, by position.
-    fn set_mixed_cell(store: &mut CellStore, sheet: SheetHandle, row: usize, column: usize) {
+    fn set_mixed_cell(store: &mut CellStore, sheet: u32, row: usize, column: usize) {
         let text = ["7", "x", ""][(row + column) % 3];
         match (row * 5 + column * 3) % 5 {
             0 => store.set_string(sheet, row, column, text, 0),
@@ -295,7 +295,7 @@ mod tests {
     /// non-finite number. F holds numbers large enough to overflow a
     /// product. G and H hold only numbers and blanks, with a non-finite
     /// number near the end of H.
-    fn mixed_store() -> (CellStore, usize) {
+    fn mixed_store() -> (CellStore, u32) {
         let mut store = CellStore::new();
         let sheet = store.add_sheet(12, ROWS + 2);
         for row in 0..ROWS {

@@ -502,6 +502,7 @@ impl CellStore {
 mod tests {
     use super::{let_resolvable, RESOLVE_LET_NAMES};
     use crate::calc::{parse, Ast, Func};
+    use crate::sheet_handle::SheetHandle;
     use crate::store::CellStore;
 
     fn let_args(source: &str) -> Vec<Ast> {
@@ -514,7 +515,7 @@ mod tests {
     #[test]
     fn only_lets_with_scalar_bindings_within_the_limits_resolve() {
         let store = CellStore::new();
-        let names = store.name_scope(0);
+        let names = store.name_scope(SheetHandle::from_raw(0));
         for source in [
             "=LET(x,1,x+1)",
             "=LET(x,A1*$C$1,y,x+1,z,y*x,x+y+z)",

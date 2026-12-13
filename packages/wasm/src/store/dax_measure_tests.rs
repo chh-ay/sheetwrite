@@ -203,7 +203,7 @@ const MEASURES: [ExcelMeasure; 21] = [
 /// pivot on `output`.
 pub(super) struct Fixture {
     pub(super) store: CellStore,
-    output: usize,
+    output: u32,
 }
 
 impl Fixture {
@@ -299,12 +299,7 @@ pub(super) struct PivotRow {
 /// A model pivot over `field`'s base table on `output`: `field`'s column
 /// (`[base, table, column]`) down, one value per measure `m0`, `m1`, …,
 /// and both grand totals.
-pub(super) fn install_pivot(
-    store: &mut CellStore,
-    output: usize,
-    field: [&str; 3],
-    measures: usize,
-) {
+pub(super) fn install_pivot(store: &mut CellStore, output: u32, field: [&str; 3], measures: usize) {
     let mut strings: Vec<String> = ["pivot", field[0], field[1], field[2]]
         .map(String::from)
         .to_vec();
@@ -334,7 +329,7 @@ pub(super) fn install_pivot(
 /// the top left of `sheet`.
 pub(super) fn install_table(
     store: &mut CellStore,
-    sheet: usize,
+    sheet: u32,
     id: &str,
     columns: &[&str],
     rows: usize,
@@ -362,9 +357,9 @@ pub(super) fn install_table(
 }
 
 /// The settled value of a cell.
-pub(super) fn settled(store: &CellStore, sheet: usize, row: usize, column: usize) -> Value {
+pub(super) fn settled(store: &CellStore, sheet: u32, row: usize, column: usize) -> Value {
     settled_cell_value(
-        &store.sheets[sheet],
+        &store.sheets[SheetHandle::from_raw(sheet)],
         &store.strings,
         row,
         column,

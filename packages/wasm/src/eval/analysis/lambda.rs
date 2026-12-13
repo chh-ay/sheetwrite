@@ -1450,7 +1450,7 @@ pub(crate) fn unbind_slots(results: &mut FormulaResults) {
 mod tests {
     use crate::store::CellStore;
 
-    fn calculate(formula: &str) -> (CellStore, usize) {
+    fn calculate(formula: &str) -> (CellStore, u32) {
         let mut store = CellStore::new();
         let sheet = store.add_sheet(32, 16);
         for row in 0..2 {

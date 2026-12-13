@@ -90,7 +90,7 @@ pub(super) type FirstValueFilter = (usize, u32, f64);
 pub(super) struct PivotPayload<'a> {
     /// Index of the pivot id in the strings sent alongside.
     pub(super) id: u32,
-    pub(super) source: usize,
+    pub(super) source: u32,
     pub(super) last_row: usize,
     pub(super) last_col: usize,
     pub(super) anchor: (u32, u32),
@@ -291,7 +291,7 @@ pub(super) fn output_options(rows: usize, columns: usize, flags: u32) -> Vec<f64
 
 /// The fixture pivot: regions down, quarters across and one sales value field
 /// per aggregation, over `rows` data rows of `source`.
-fn fixture_pivot(source: usize, rows: usize, aggregations: &[u32]) -> PivotPayload<'_> {
+fn fixture_pivot(source: u32, rows: usize, aggregations: &[u32]) -> PivotPayload<'_> {
     PivotPayload {
         source,
         last_row: rows,
@@ -306,7 +306,7 @@ fn fixture_pivot(source: usize, rows: usize, aggregations: &[u32]) -> PivotPaylo
 
 /// A store whose `source` sheet holds `rows` data rows (row `r` is in region
 /// `r % 2` and quarter `r % 3` and sells `r`), and an empty `output` sheet.
-fn fixture(rows: usize) -> (CellStore, usize, usize) {
+fn fixture(rows: usize) -> (CellStore, u32, u32) {
     let mut store = CellStore::new();
     let source = store.add_sheet(3, rows + 1);
     let output = store.add_sheet(32, rows + 10);
@@ -325,7 +325,7 @@ fn fixture(rows: usize) -> (CellStore, usize, usize) {
 }
 
 /// Installs the fixture pivot at A1 of `output` and requires its output.
-fn install(store: &mut CellStore, source: usize, output: usize, rows: usize, aggregations: &[u32]) {
+fn install(store: &mut CellStore, source: u32, output: u32, rows: usize, aggregations: &[u32]) {
     let payload = fixture_pivot(source, rows, aggregations).numbers();
     assert!(
         store.set_pivots(output, &payload, vec!["pivot".into()]),
@@ -346,7 +346,7 @@ const fn spill_status() -> u32 {
 /// SUM pivot with `value_filters`, for each size in [`WORK_FIXTURE_ROWS`].
 fn edit_work(
     value_filters: &[FirstValueFilter],
-    edit: impl Fn(&mut CellStore, usize),
+    edit: impl Fn(&mut CellStore, u32),
 ) -> [(usize, usize); 2] {
     WORK_FIXTURE_ROWS.map(|rows| {
         let (mut store, source, output) = fixture(rows);
@@ -364,15 +364,15 @@ fn edit_work(
             0,
             "the pivot computes"
         );
-        let updates = store.pivot_aggregate_updates(output, 0);
-        let reads = store.pivot_output_reads(output, 0);
+        let updates = store.pivot_aggregate_updates(SheetHandle::from_raw(output), 0);
+        let reads = store.pivot_output_reads(SheetHandle::from_raw(output), 0);
 
         edit(&mut store, source);
         store.recompute(source);
 
         (
-            store.pivot_aggregate_updates(output, 0) - updates,
-            store.pivot_output_reads(output, 0) - reads,
+            store.pivot_aggregate_updates(SheetHandle::from_raw(output), 0) - updates,
+            store.pivot_output_reads(SheetHandle::from_raw(output), 0) - reads,
         )
     })
 }
@@ -442,7 +442,7 @@ fn pivot_filter_change_moves_only_the_rows_it_adds_or_drops() {
         };
         assert!(store.set_pivots(output, &first.numbers(), vec!["pivot".into()]));
         store.recompute(output);
-        let built = store.pivot_aggregate_updates(output, 0);
+        let built = store.pivot_aggregate_updates(SheetHandle::from_raw(output), 0);
 
         let changed = PivotPayload {
             filters: changed_filters.0,
@@ -452,7 +452,7 @@ fn pivot_filter_change_moves_only_the_rows_it_adds_or_drops() {
         assert!(store.set_pivots(output, &changed.numbers(), vec!["pivot".into()]));
         store.recompute(output);
         // A rebuild would restart the count below the first build's.
-        let updates = store.pivot_aggregate_updates(output, 0);
+        let updates = store.pivot_aggregate_updates(SheetHandle::from_raw(output), 0);
         assert!(updates > built, "{case}: no rebuild");
         // A keep-list adds report filter rows above the pivot, so find the
         // grand total row by its label.
@@ -524,7 +524,7 @@ fn pivot_keep_list_change_under_a_value_filter_matches_a_fresh_pivot() {
     let every_sale = (1..=ROWS).map(|row| row as f64).collect::<Vec<_>>();
     let from_31 = (31..=ROWS).map(|row| row as f64).collect::<Vec<_>>();
     let top = [(REGION, VALUE_TOP_ITEMS, 1.0)];
-    let pivot = |source: usize, keep: &[f64]| -> Vec<f64> {
+    let pivot = |source: u32, keep: &[f64]| -> Vec<f64> {
         PivotPayload {
             filters: &[(SALES, keep)],
             value_filters: &top,
@@ -571,7 +571,9 @@ fn pivot_formula_free_output_survives_edits() {
 
     assert_eq!(store.get_cell(output, 2, 1).num(), 30_400.0);
     assert_eq!(store.formula_source(output, 0, 0), None);
-    assert!(store.sheets[output].formulas.is_empty());
+    assert!(store.sheets[SheetHandle::from_raw(output)]
+        .formulas
+        .is_empty());
 }
 
 /// Wire operators of the label and value filters the test uses.
@@ -581,7 +583,7 @@ const VALUE_GREATER: u32 = 2;
 const VALUE_TOP_ITEMS: u32 = 8;
 
 /// The output's cell text, or its number as text.
-fn shown(store: &CellStore, sheet: usize, row: usize, column: usize) -> String {
+fn shown(store: &CellStore, sheet: u32, row: usize, column: usize) -> String {
     let cell = store.get_cell(sheet, row, column);
     cell.string().unwrap_or_else(|| cell.num().to_string())
 }
@@ -823,7 +825,7 @@ fn within_ulps(left: f64, right: f64, ulps: u64) -> bool {
 
 /// A new sheet with `PIVOTBY` over the first `rows` data rows of the
 /// fixture's `source`, with the fixture pivot's keys and totals.
-fn pivotby_sheet(store: &mut CellStore, source: usize, rows: usize, function: &str) -> usize {
+fn pivotby_sheet(store: &mut CellStore, source: u32, rows: usize, function: &str) -> u32 {
     let sheet = store.add_sheet(10, 20);
     let last = rows + 1;
     store.set_sheet_name(source, "source", "Source");
@@ -1093,7 +1095,7 @@ const UNPLACED_COL: u32 = 1 << 30;
 /// both pivots show no error, and each value of the copy, which has no total
 /// row or column, equals the placed pivot's cell for the same region and
 /// quarter.
-fn assert_copy_matches_placed(store: &CellStore, output: usize) {
+fn assert_copy_matches_placed(store: &CellStore, output: u32) {
     let status = store.pivot_status(output);
     assert_eq!(status[STATUS_ERROR], 0, "the placed pivot computes");
     assert_eq!(status[STATUS_STRIDE + STATUS_ERROR], 0, "the copy computes");
@@ -1275,10 +1277,10 @@ impl LevelCase {
 /// [`assert_matches_fresh_build`].
 struct LevelStore {
     store: CellStore,
-    source: usize,
-    output: usize,
-    formula_sheet: usize,
-    fresh: usize,
+    source: u32,
+    output: u32,
+    formula_sheet: u32,
+    fresh: u32,
 }
 
 fn level_store() -> LevelStore {
@@ -1436,8 +1438,8 @@ fn assert_level_data_rows(
 /// DISTINCTCOUNT.
 fn assert_matches_fresh_build(
     store: &mut CellStore,
-    output: usize,
-    fresh: usize,
+    output: u32,
+    fresh: u32,
     payload: &[f64],
     context: &str,
 ) {

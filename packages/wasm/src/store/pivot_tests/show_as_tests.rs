@@ -20,7 +20,7 @@ const NO_BASE_ITEM: [f64; 3] = [0.0, 0.0, 0.0];
 
 /// Four sales: 1/15/2024 East 10 (cost 4), 2/10/2024 East 20 (5),
 /// 2/20/2024 West 30 (6) and 1/5/2025 West 40 (8), and an output sheet.
-fn sales_fixture() -> (CellStore, usize, usize) {
+fn sales_fixture() -> (CellStore, u32, u32) {
     let mut store = CellStore::new();
     let source = store.add_sheet(4, 5);
     let output = store.add_sheet(8, 12);
@@ -45,12 +45,7 @@ fn sales_fixture() -> (CellStore, usize, usize) {
 }
 
 /// Installs `payload` with `strings` and recomputes the output.
-fn install_sales(
-    store: &mut CellStore,
-    output: usize,
-    payload: &PivotPayload<'_>,
-    strings: &[&str],
-) {
+fn install_sales(store: &mut CellStore, output: u32, payload: &PivotPayload<'_>, strings: &[&str]) {
     let owned = strings.iter().map(|text| (*text).to_owned()).collect();
     assert!(
         store.set_pivots(output, &payload.numbers(), owned),
@@ -61,7 +56,7 @@ fn install_sales(
 
 /// The sum of Amount by `rows` over the sales fixture, with `calculations`.
 fn sales_pivot(
-    source: usize,
+    source: u32,
     rows: &'static [usize],
     calculations: &'static [f64],
 ) -> PivotPayload<'static> {
@@ -78,7 +73,7 @@ fn sales_pivot(
 }
 
 /// The text of the first seven cells of output column `column`, empty for a blank.
-fn sales_column(store: &CellStore, output: usize, column: usize) -> Vec<String> {
+fn sales_column(store: &CellStore, output: u32, column: usize) -> Vec<String> {
     (0..7)
         .map(|row| {
             if store.get_cell(output, row, column).kind() == KIND_EMPTY {

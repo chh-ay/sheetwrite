@@ -7,7 +7,7 @@
 use super::dax_measure_tests::{install_table, settled};
 use super::pivot_tests::output_options;
 use super::CellStore;
-use crate::convert::usize_from_u32;
+use crate::convert::{u32_from_usize, usize_from_u32};
 use crate::types::{FormulaError, Value};
 
 /// The serial of 2025-01-01, the dates table's first day.
@@ -372,7 +372,7 @@ fn date_key(year: i64, month: i64, day: i64) -> f64 {
 
 /// Every day of 2025 and 2026 on the `dates` sheet, one per row: date,
 /// year, month number, month name and date key.
-fn fill_dates(store: &mut CellStore, dates: usize) {
+fn fill_dates(store: &mut CellStore, dates: u32) {
     let names = [
         "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
     ];
@@ -415,7 +415,7 @@ fn fill_dates(store: &mut CellStore, dates: usize) {
 /// months down and years across, on sheets after the tables. Sales relate
 /// to the dates as `link` says. A date column record stands for what core
 /// sends for a marked date table and for a relationship key of dates.
-fn install_model(link: DateLink, measures: &[ExcelMeasure]) -> (CellStore, usize) {
+fn install_model(link: DateLink, measures: &[ExcelMeasure]) -> (CellStore, u32) {
     let mut store = CellStore::new();
     let dates = store.add_sheet(5, DAYS + 1);
     let sales = store.add_sheet(3, SALES.len() + 1);
@@ -481,7 +481,7 @@ fn install_model(link: DateLink, measures: &[ExcelMeasure]) -> (CellStore, usize
         numbers.extend([0.0; 7]);
         numbers.extend(output_options(1, 1, 0b11));
         assert!(
-            store.set_pivots(first_output + index, &numbers, strings),
+            store.set_pivots(first_output + u32_from_usize(index), &numbers, strings),
             "the pivot installs"
         );
     }
@@ -522,7 +522,7 @@ fn label_number(label: &Value) -> Option<usize> {
 fn assert_matches_excel(link: DateLink, measures: &[ExcelMeasure]) {
     let (store, first_output) = install_model(link, measures);
     for (index, entry) in measures.iter().enumerate() {
-        let output = first_output + index;
+        let output = first_output + u32_from_usize(index);
         let status = store.pivot_status(output);
         assert_eq!(status[0], 0, "{} shows output", entry.name);
         let (rows, columns) = (usize_from_u32(status[3]), usize_from_u32(status[4]));

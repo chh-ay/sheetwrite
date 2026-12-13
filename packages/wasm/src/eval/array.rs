@@ -1606,11 +1606,11 @@ mod tests {
     use crate::store::CellStore;
     use crate::types::KIND_EMPTY;
 
-    fn number(store: &CellStore, sheet: SheetHandle, row: usize, column: usize) -> f64 {
+    fn number(store: &CellStore, sheet: u32, row: usize, column: usize) -> f64 {
         store.get_cell(sheet, row, column).num()
     }
 
-    fn text(store: &CellStore, sheet: SheetHandle, row: usize, column: usize) -> Option<String> {
+    fn text(store: &CellStore, sheet: u32, row: usize, column: usize) -> Option<String> {
         store.get_cell(sheet, row, column).string()
     }
 

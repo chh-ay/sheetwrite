@@ -44,7 +44,7 @@ const REGION: usize = 0;
 const WEEK: usize = 1;
 
 /// The rows of the sales, customers and days sheets.
-fn fill_tables(store: &mut CellStore, sales: usize, customers: usize, days: usize) {
+fn fill_tables(store: &mut CellStore, sales: u32, customers: u32, days: u32) {
     for (row, entry) in SALES.iter().enumerate() {
         store.set_string(sales, row + 1, 0, entry.customer, 0);
         store.set_number(sales, row + 1, 1, entry.day, 0);
@@ -63,7 +63,7 @@ fn fill_tables(store: &mut CellStore, sales: usize, customers: usize, days: usiz
 /// Sales, customers and days on three sheets, related, with one measure
 /// and a model pivot over sales on a fourth sheet: `rows` and `columns`
 /// are model fields, both grand totals shown.
-fn install_model(formula: &str, rows: &[usize], columns: &[usize]) -> (CellStore, usize) {
+fn install_model(formula: &str, rows: &[usize], columns: &[usize]) -> (CellStore, u32) {
     let mut store = CellStore::new();
     let sales = store.add_sheet(3, SALES.len() + 1);
     let customers = store.add_sheet(2, CUSTOMERS.len() + 1);
@@ -139,7 +139,7 @@ fn install_model(formula: &str, rows: &[usize], columns: &[usize]) -> (CellStore
 }
 
 /// The pivot's output: every cell of its range, row by row.
-fn output_grid(store: &CellStore, output: usize) -> Vec<Vec<Value>> {
+fn output_grid(store: &CellStore, output: u32) -> Vec<Vec<Value>> {
     let status = store.pivot_status(output);
     assert_eq!(status[0], 0, "the pivot shows output");
     let (rows, columns) = (usize_from_u32(status[3]), usize_from_u32(status[4]));

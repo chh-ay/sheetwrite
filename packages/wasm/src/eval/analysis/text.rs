@@ -968,7 +968,7 @@ mod tests {
         assert_eq!(store.get_cell(sheet, 7, 0).num(), 0.0);
     }
 
-    fn assert_rows(store: &CellStore, sheet: SheetHandle, rows: &[[&str; 4]]) {
+    fn assert_rows(store: &CellStore, sheet: u32, rows: &[[&str; 4]]) {
         for (row, columns) in rows.iter().enumerate() {
             for (offset, expected) in columns.iter().enumerate() {
                 assert_eq!(
