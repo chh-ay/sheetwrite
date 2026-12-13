@@ -1,5 +1,9 @@
 # Contributing
 
+Contributions are always welcome, and thank you for considering one. A bug report with a small workbook that shows it, a fix to a confusing sentence in the docs, a formula that gives a different result from Excel's, or a whole feature: each one makes Sheetwrite better. If you are not sure where to start, open an issue and ask; a question is a contribution too.
+
+Everyone who takes part agrees to the [Code of Conduct](CODE_OF_CONDUCT.md). Report security vulnerabilities privately, as [SECURITY.md](SECURITY.md) describes, never in a public issue.
+
 [Architecture](docs/contributing/architecture.md) says what the engine, the store, the document controller and the grid each own, and how an edit and a frame travel through them.
 
 ## Prerequisites
