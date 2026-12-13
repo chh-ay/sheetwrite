@@ -201,8 +201,10 @@ The shell's name box works with names as Excel's does. Type a defined name and
 press Enter to select the range it refers to, on its sheet: a name scoped to the
 active sheet comes before a workbook name, and a table name selects the table's
 data rows. While the selection is exactly the range a defined name refers to,
-the name box shows that name, a sheet-scoped one first, in place of the cell's
-address. Type a new name to define it as a workbook name for the selection,
+the name box shows that name in place of the cell's address. When several
+names refer to that range, it shows the first from A to Z, as Excel does,
+whether each is a workbook name or scoped to the active sheet.
+Type a new name to define it as a workbook name for the selection,
 as one undo step that Name Manager lists. Type a union of references, such as
 `A1:A12,E1:E12,G1:G12`, to select each range as one multi-range selection; the
 first range's top-left cell is the active cell, and a part can also be the name

@@ -1,5 +1,12 @@
 import headingFont from "@docs/fonts/bricolage-grotesque-latin-650-opsz.woff2?url";
-import { SITE_NAME, SITE_URL, siteStructuredData } from "@docs/lib/seo.js";
+import { excelRecordedChecks } from "@docs/generated/compatibility-summary.json";
+import {
+  SITE_NAME,
+  SITE_TITLE,
+  SITE_URL,
+  siteDescription,
+  siteStructuredData,
+} from "@docs/lib/seo.js";
 import bodyFont from "@fontsource-variable/instrument-sans/files/instrument-sans-latin-wght-normal.woff2?url";
 import { createRootRoute, HeadContent, Outlet, ScriptOnce } from "@tanstack/solid-router";
 import type { JSX } from "solid-js";
@@ -25,10 +32,7 @@ import "virtual:expressive-code.css";
 const THEME_SCRIPT =
   '{let saved=null;try{saved=localStorage.getItem("sheetwrite-theme")}catch(error){if(!(error instanceof DOMException))throw error}document.documentElement.dataset.theme=saved??(matchMedia("(prefers-color-scheme: light)").matches?"light":"dark")}';
 
-// Kept short: search results cut long titles by pixel width, and Bing warns past about 70 characters.
-const SITE_TITLE = "Sheetwrite — Spreadsheet, data grid & workbook engine · XLSX/CSV";
-const SITE_DESCRIPTION =
-  "Spreadsheet and data-grid engine for multi-sheet workbooks, with XLSX/CSV exchange, Rust/WASM core, and React/Vue/Svelte framework adapters.";
+const SITE_DESCRIPTION = siteDescription(excelRecordedChecks);
 const SOCIAL_IMAGE_ALT =
   "Sheetwrite multi-sheet workbook with selected formula cell and sheet tabs";
 const STRUCTURED_DATA = siteStructuredData({

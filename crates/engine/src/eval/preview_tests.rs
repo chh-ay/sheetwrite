@@ -415,7 +415,7 @@ mod full_engine {
         assert!(store.insert_custom_function(
             "HOSTVALUE",
             CustomFunction {
-                implementation: Rc::new(move |_| {
+                implementation: Rc::new(move |_, _| {
                     counted.set(counted.get() + 1);
                     Value::Number(1.0)
                 }),

@@ -20,7 +20,7 @@ const description =
 
 export const Route = createFileRoute("/vanilla")({
   head: () => ({
-    meta: pageMeta("Vanilla engine workbench — Sheetwrite", description),
+    meta: pageMeta("Vanilla engine workbench — Sheetwrite", description, "/vanilla/"),
     links: [
       { rel: "stylesheet", href: artStylesheet },
       { rel: "stylesheet", href: targetsStylesheet },

@@ -1,6 +1,7 @@
 ---
 title: CSV and TSV
-description: Exchange plain table values without installing the optional XLSX package.
+headTitle: CSV and TSV import and export
+description: Import and export plain table values as CSV or TSV, without installing the optional XLSX package.
 ---
 
 ```ts compile title="Read a CSV table"

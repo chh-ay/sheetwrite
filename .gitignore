@@ -30,6 +30,8 @@ packages/core/src/generated/
 docs/src/generated/
 docs/public/llms.txt
 docs/public/llms-full.txt
+docs/public/docs/
+docs/public/docs.md
 docs/public/changelog/
 docs/contributing/excel-checks/INDEX.md
 docs/src/content/docs/api/

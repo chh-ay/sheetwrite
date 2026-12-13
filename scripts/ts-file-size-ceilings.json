@@ -90,6 +90,21 @@
       "reason": "named constants for #1363's magic numbers"
     },
     {
+      "file": "packages/core/src/datasource-controller.ts",
+      "lines": 1876,
+      "reason": "dense load state per cell for getCellLoadState"
+    },
+    {
+      "file": "packages/core/src/store.ts",
+      "lines": 1633,
+      "reason": "recalculation of async host function callers and dense load state"
+    },
+    {
+      "file": "packages/core/src/store/data-engine.ts",
+      "lines": 6514,
+      "reason": "async host function callers"
+    },
+    {
       "file": "packages/core/src/grid.ts",
       "lines": 6959,
       "reason": "links open by default and select an internal target's cells"
@@ -106,7 +121,12 @@
     },
     {
       "file": "packages/core/src/grid.ts",
-      "lines": 6978,
+      "lines": 6974,
+      "reason": "dense load state per cell for getCellLoadState"
+    },
+    {
+      "file": "packages/core/src/grid.ts",
+      "lines": 6993,
       "reason": "the freeze bars' grips"
     }
   ]

@@ -13,7 +13,11 @@ export const docsContractPath = join(generatedDataRoot, "docs-contract.json");
  * Public files the docs generator owns: the changelog feed. `.gitignore` lists
  * the same directories, and the generator removes a file once nothing produces it.
  */
-export const generatedPublicRoots = [join(repositoryRoot, "docs/public/changelog")] as const;
+export const generatedPublicRoots = [
+  join(repositoryRoot, "docs/public/changelog"),
+  // The docs pages' Markdown copies (scripts/docs-llms.ts).
+  join(repositoryRoot, "docs/public/docs"),
+] as const;
 
 /**
  * Whether the docs generator owns the content page at this absolute path
@@ -108,10 +112,12 @@ export function stableJson(value: unknown): string {
 export function frontmatter(
   title: string,
   description: string,
-  kind?: string,
-  symbols?: number,
+  details: { kind?: string; symbols?: number; headTitle?: string } = {},
 ): string {
+  const { kind, symbols, headTitle: head_title } = details;
+  const head_title_line =
+    head_title === undefined ? "" : `headTitle: ${JSON.stringify(head_title)}\n`;
   const kind_line = kind === undefined ? "" : `kind: ${JSON.stringify(kind)}\n`;
   const symbols_line = symbols === undefined ? "" : `symbols: ${symbols}\n`;
-  return `---\ntitle: ${JSON.stringify(title)}\ndescription: ${JSON.stringify(description)}\n${kind_line}${symbols_line}---\n\n`;
+  return `---\ntitle: ${JSON.stringify(title)}\n${head_title_line}description: ${JSON.stringify(description)}\n${kind_line}${symbols_line}---\n\n`;
 }
