@@ -44,19 +44,13 @@ impl CellStore {
             return Vec::new();
         };
         let mut scan = FindScan::new(self, data, &find, columns);
-        let rows = data.cells.row_count();
-        for start in (0..rows).step_by(SCAN_BLOCK_ROWS) {
-            let end = (start + SCAN_BLOCK_ROWS).min(rows);
-            scan.mark_block(start..end);
-            scan.emit_block(start);
+        for slot in 0..scan.columns.len() {
+            scan.mark_column(slot);
         }
-        scan.out
+        scan.emit()
     }
 }
 
-/// Rows a Find scan marks before it writes their matches out: 64 words of
-/// match bits per column.
-const SCAN_BLOCK_ROWS: usize = 64 * BITS_PER_WORD;
 const BITS_PER_WORD: usize = u64::BITS as usize;
 
 /// A pool string's answer in [`FindScan::string_hits`]: not read yet, then
@@ -65,22 +59,25 @@ const STRING_UNREAD: u8 = 0;
 const STRING_MISSES: u8 = 1;
 const STRING_MATCHES: u8 = 2;
 
-/// One Find scan over a sheet's columns, a block of rows at a time: each
-/// column marks its matching rows in a bitset, then the block's matches are
-/// written row by row, so the list comes out row-major without a sort.
+/// One Find scan over a sheet's columns: each column, in the order asked
+/// for, marks its matching rows in a bitset, then the matches are written
+/// row by row, so the list comes out row-major without a sort. Columns are
+/// read in the order asked for, as before, so paged storage sees the same
+/// page accesses.
 struct FindScan<'a> {
     store: &'a CellStore,
     data: &'a SheetData,
     find: &'a FindQuery,
-    /// The searched columns that the sheet has, in ascending order. A column
-    /// listed twice is searched twice, as before.
+    /// The searched columns that the sheet has, in the order asked for. A
+    /// column listed twice is searched and listed twice, as before.
     columns: Vec<u32>,
     /// Each pool string's answer, read once per scan.
     string_hits: Vec<u8>,
-    /// Match bits of the current block, [`SCAN_BLOCK_ROWS`] bits per column.
+    /// Words of match bits per column: one bit per row.
+    words_per_column: usize,
+    /// Match bits, `words_per_column` words per entry of `columns`.
     marks: Vec<u64>,
     cache: MatchCache,
-    out: Vec<u32>,
 }
 
 impl<'a> FindScan<'a> {
@@ -90,65 +87,85 @@ impl<'a> FindScan<'a> {
         find: &'a FindQuery,
         columns: &[u32],
     ) -> Self {
-        let mut columns: Vec<u32> = columns
+        let columns: Vec<u32> = columns
             .iter()
             .copied()
             .filter(|&column| (column as usize) < data.cells.n_cols())
             .collect();
-        columns.sort_unstable();
-        let words = columns.len() * (SCAN_BLOCK_ROWS / BITS_PER_WORD);
+        let words_per_column = data.cells.row_count().div_ceil(BITS_PER_WORD);
         Self {
             store,
             data,
             find,
-            columns,
             string_hits: vec![STRING_UNREAD; store.strings.len()],
-            marks: vec![0; words],
+            words_per_column,
+            marks: vec![0; columns.len() * words_per_column],
+            columns,
             cache: MatchCache::new(),
-            out: Vec::new(),
         }
     }
 
-    /// Marks the matching cells of `rows` in each column.
-    fn mark_block(&mut self, rows: Range<usize>) {
-        for slot in 0..self.columns.len() {
-            let column = self.columns[slot] as usize;
-            let words = slot * (SCAN_BLOCK_ROWS / BITS_PER_WORD);
-            match self.data.cells.dense_column(column) {
-                Some(dense) => self.mark_dense(dense.raw_slices(), column, rows.clone(), words),
-                None => self.mark_cells(column, rows.clone(), words),
+    /// Marks the matching rows of the column at `slot`, run by run: a run
+    /// of plain sources is answered from its kind bytes and payloads, any
+    /// other cell by the cell path.
+    fn mark_column(&mut self, slot: usize) {
+        let cells = &self.data.cells;
+        let base = self.columns[slot] as usize * cells.row_count();
+        let end = base + cells.row_count();
+        let mut start = base;
+        while start < end {
+            let run = cells.run(start, end);
+            let rows = run.start - base..run.end - base;
+            // A dense column's slices start at row 0, a paged run's at its own.
+            let sources = match cells.dense_column(self.columns[slot] as usize) {
+                Some(dense) => Some((dense.raw_slices(), 0)),
+                None => run.clean_sources().map(|sources| (sources, rows.start)),
+            };
+            match sources {
+                Some((sources, first)) => self.mark_sources(slot, sources, first, rows),
+                None => self.mark_cells(slot, base, rows),
             }
+            start = run.end;
         }
     }
 
-    /// [`Self::mark_block`] for a dense column, from its kind bytes and
-    /// payloads: a literal is answered from them, a formula or calculated
-    /// cell takes the cell path.
-    fn mark_dense(&mut self, cells: RawCells<'_>, column: usize, rows: Range<usize>, words: usize) {
-        let base = column * self.data.cells.row_count();
-        let start = rows.start;
+    /// Marks `rows` of the column at `slot` from `sources`, its kind bytes
+    /// and payloads from row `first` on. A local page that holds no cell has
+    /// empty slices: its rows are empty and match nothing. A formula or
+    /// calculated cell takes the cell path.
+    fn mark_sources(
+        &mut self,
+        slot: usize,
+        sources: RawCells<'_>,
+        first: usize,
+        rows: Range<usize>,
+    ) {
+        let base = self.columns[slot] as usize * self.data.cells.row_count();
         for row in rows {
-            let (raw, payload) = (cells.kinds[row], cells.payloads[row]);
+            let Some(&raw) = sources.kinds.get(row - first) else {
+                break;
+            };
+            let payload = sources.payloads[row - first];
             let matched = match self.literal_matches(raw, payload) {
                 Some(matched) => matched,
                 None => self.cell_matches(base + row),
             };
-            let offset = row - start;
-            self.marks[words + offset / BITS_PER_WORD] |=
-                u64::from(matched) << (offset % BITS_PER_WORD);
+            self.mark(slot, row, matched);
         }
     }
 
-    /// [`Self::mark_block`] for a column that is not dense, cell by cell.
-    fn mark_cells(&mut self, column: usize, rows: Range<usize>, words: usize) {
-        let base = column * self.data.cells.row_count();
-        let start = rows.start;
+    /// Marks `rows` of the column at `slot` cell by cell.
+    fn mark_cells(&mut self, slot: usize, base: usize, rows: Range<usize>) {
         for row in rows {
             let matched = self.cell_matches(base + row);
-            let offset = row - start;
-            self.marks[words + offset / BITS_PER_WORD] |=
-                u64::from(matched) << (offset % BITS_PER_WORD);
+            self.mark(slot, row, matched);
         }
+    }
+
+    #[inline]
+    fn mark(&mut self, slot: usize, row: usize, matched: bool) {
+        self.marks[slot * self.words_per_column + row / BITS_PER_WORD] |=
+            u64::from(matched) << (row % BITS_PER_WORD);
     }
 
     fn cell_matches(&mut self, index: usize) -> bool {
@@ -196,33 +213,33 @@ impl<'a> FindScan<'a> {
         matched
     }
 
-    /// Writes the block's matches from `start` out row by row, each row's in
-    /// column order, and clears the block's marks.
-    fn emit_block(&mut self, start: usize) {
-        let words_per_column = SCAN_BLOCK_ROWS / BITS_PER_WORD;
-        for word in 0..words_per_column {
-            let any = (0..self.columns.len()).fold(0, |any, slot| {
-                any | self.marks[slot * words_per_column + word]
-            });
-            let mut rows = any;
+    /// The marked cells as a flat `[row, column, ...]` list, row by row and
+    /// each row's by column number.
+    fn emit(self) -> Vec<u32> {
+        let mut order: Vec<usize> = (0..self.columns.len()).collect();
+        order.sort_by_key(|&slot| self.columns[slot]);
+        let count = self
+            .marks
+            .iter()
+            .map(|word| word.count_ones() as usize)
+            .sum::<usize>();
+        let mut out = Vec::with_capacity(count * 2);
+        for word in 0..self.words_per_column {
+            let column_word = |slot: usize| self.marks[slot * self.words_per_column + word];
+            let mut rows = order.iter().fold(0, |any, &slot| any | column_word(slot));
             while rows != 0 {
-                let bit = rows.trailing_zeros() as usize;
+                let bit = rows.trailing_zeros();
                 rows &= rows - 1;
-                let row = u32_from_usize(start + word * BITS_PER_WORD + bit);
-                self.emit_row(row, word, bit);
+                let row = u32_from_usize(word * BITS_PER_WORD) + bit;
+                let matched = order
+                    .iter()
+                    .filter(|&&slot| column_word(slot) & (1 << bit) != 0);
+                for &slot in matched {
+                    out.extend_from_slice(&[row, self.columns[slot]]);
+                }
             }
         }
-        self.marks.fill(0);
-    }
-
-    /// Writes `row`'s matches, at `bit` of `word` in each column's marks.
-    fn emit_row(&mut self, row: u32, word: usize, bit: usize) {
-        let words_per_column = SCAN_BLOCK_ROWS / BITS_PER_WORD;
-        for (slot, &column) in self.columns.iter().enumerate() {
-            if self.marks[slot * words_per_column + word] & (1 << bit) != 0 {
-                self.out.extend_from_slice(&[row, column]);
-            }
-        }
+        out
     }
 }
 
@@ -562,3 +579,7 @@ pub(super) fn cell_matches_text(
         _ => false,
     }
 }
+
+#[cfg(test)]
+#[path = "find_tests.rs"]
+mod tests;
