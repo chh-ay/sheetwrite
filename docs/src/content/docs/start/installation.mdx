@@ -103,6 +103,16 @@ Chrome and Firefox on iOS use Safari's engine, so they need iOS 18.2 too. Node 2
 
 The browser and Node versions are the first with the `Uint8Array` base64 and hex methods of ECMAScript 2026, the newest built-ins Sheetwrite calls. On an older runtime `initSheetwrite()` rejects with a `SheetwriteError` whose `code` is `"unsupported-runtime"`; see [Failure UI and retries](#failure-ui-and-retries).
 
+## Verify what you install
+
+Every `@sheetwrite/*` package is published from the repository's release workflow with npm provenance. To check the packages in your project, run this in the project folder:
+
+```sh verify
+npm audit signatures
+```
+
+npm checks each installed package's registry signature and, where the package has one, its provenance attestation. It reports lines such as "3 packages have verified registry signatures" and "2 packages have verified attestations", and names any package that fails. On a package's page on npmjs.com, the Provenance panel shows where it was built and signed: it links the build summary of the workflow run, the source commit and the build file.
+
 ## Server-rendered host boundaries
 
 The adapter host, its `Grid`, and WASM initialization are client-owned. Server rendering may produce surrounding layout and fallback content, but it must not instantiate a Sheetwrite component or call `createGrid`.
