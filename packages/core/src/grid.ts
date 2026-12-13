@@ -54,6 +54,7 @@ import { DatasourceController } from "./datasource-controller.js";
 import { EXCEL_COLUMNS, EXCEL_ROWS } from "./defined-name.js";
 import type { DialogHost } from "./dialog-host.js";
 import type { DialogSurface } from "./dialog.js";
+import { DISPOSE } from "./dispose.js";
 import { DocumentController } from "./document-controller.js";
 import {
   admitTransactionResources,
@@ -150,7 +151,7 @@ import type { CommandToolbar } from "./ribbon/command-toolbar.js";
 import { assertRibbonConfig, chromePlaceholder } from "./ribbon/ribbon-metrics.js";
 import type { Ribbon } from "./ribbon/ribbon.js";
 import { registerSheetViews, type SavedSheetView, withSheetViews } from "./saved-sheet-views.js";
-import { DISPOSE, FirstFailure, scheduleFrame, Scope, ScopeSlot } from "./scope.js";
+import { FirstFailure, scheduleFrame, Scope, ScopeSlot } from "./scope.js";
 import { SearchController } from "./search-controller.js";
 import { type CellRef, SelectionModel, type SelRect } from "./selection.js";
 import {

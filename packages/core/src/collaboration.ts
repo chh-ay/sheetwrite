@@ -1,3 +1,4 @@
+import { DISPOSE } from "./dispose.js";
 import { errorMessage } from "./error-text.js";
 import { normalizeSheetwriteError, SheetwriteError } from "./errors.js";
 import { cloneJsonValue } from "./plain-data.js";
@@ -208,7 +209,8 @@ export class PresenceCoordinator {
   }
 
   /** Calls `destroy()`, so a `using` declaration stops sharing when its scope ends. */
-  [Symbol.dispose](): void {
+  [Symbol.dispose](): void;
+  [DISPOSE](): void {
     this.destroy();
   }
 
@@ -589,7 +591,8 @@ export class CommentCoordinator {
   }
 
   /** Calls `destroy()`, so a `using` declaration stops the comments when its scope ends. */
-  [Symbol.dispose](): void {
+  [Symbol.dispose](): void;
+  [DISPOSE](): void {
     this.destroy();
   }
 

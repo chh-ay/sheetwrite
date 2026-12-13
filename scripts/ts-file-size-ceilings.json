@@ -59,14 +59,14 @@
     },
     {
       "file": "packages/core/src/grid.ts",
-      "lines": 6921,
+      "lines": 6922,
       "reason": "[Symbol.dispose] for `using`"
     },
     {
       "file": "packages/core/src/history-archive.ts",
-      "lines": 1526,
+      "lines": 1528,
       "reason": "[Symbol.dispose] for `using`"
     },
-    { "file": "packages/core/src/sync.ts", "lines": 2289, "reason": "[Symbol.dispose] for `using`" }
+    { "file": "packages/core/src/sync.ts", "lines": 2291, "reason": "[Symbol.dispose] for `using`" }
   ]
 }

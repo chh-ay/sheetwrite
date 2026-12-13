@@ -14,6 +14,7 @@ import {
   operationArrayBytes,
   partitionVersionOperations,
 } from "./atomic-batch.js";
+import { DISPOSE } from "./dispose.js";
 import { errorMessage } from "./error-text.js";
 import {
   normalizeSheetwriteError,
@@ -1072,7 +1073,8 @@ export class SyncCoordinator {
   }
 
   /** Calls `destroy()`, so a `using` declaration stops syncing when its scope ends. */
-  [Symbol.dispose](): void {
+  [Symbol.dispose](): void;
+  [DISPOSE](): void {
     this.destroy();
   }
 

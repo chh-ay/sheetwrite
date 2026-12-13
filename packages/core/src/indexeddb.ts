@@ -1,4 +1,5 @@
 import { validVersionOperationCounts } from "./atomic-batch.js";
+import { DISPOSE } from "./dispose.js";
 import { errorMessage } from "./error-text.js";
 import { type SheetwriteErrorMessage, SheetwriteError } from "./errors.js";
 import { boundedJsonByteLength, JsonByteLengthError } from "./json-bytes.js";
@@ -313,7 +314,8 @@ export class IndexedDbPendingCommitStorage implements PendingCommitStorage {
   }
 
   /** Calls `close()`, so a `using` declaration closes the database when its scope ends. */
-  [Symbol.dispose](): void {
+  [Symbol.dispose](): void;
+  [DISPOSE](): void {
     this.close();
   }
 
