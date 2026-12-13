@@ -54,9 +54,11 @@ const MC_NS = "http://schemas.openxmlformats.org/markup-compatibility/2006";
 const SLICER_SHAPE_NS = "http://schemas.microsoft.com/office/drawing/2010/slicer";
 const TIMELINE_SHAPE_NS = "http://schemas.microsoft.com/office/drawing/2012/timeslicer";
 const A14_NS = "http://schemas.microsoft.com/office/drawing/2010/main";
-const SLICER_CACHE_REL = "http://schemas.microsoft.com/office/2007/relationships/slicerCache";
+export const SLICER_CACHE_REL =
+  "http://schemas.microsoft.com/office/2007/relationships/slicerCache";
 const SLICER_REL = "http://schemas.microsoft.com/office/2007/relationships/slicer";
-const TIMELINE_CACHE_REL = "http://schemas.microsoft.com/office/2011/relationships/timelineCache";
+export const TIMELINE_CACHE_REL =
+  "http://schemas.microsoft.com/office/2011/relationships/timelineCache";
 const TIMELINE_REL = "http://schemas.microsoft.com/office/2011/relationships/timeline";
 const SLICER_CACHE_CONTENT = "application/vnd.ms-excel.slicerCache+xml";
 const SLICER_CONTENT = "application/vnd.ms-excel.slicer+xml";

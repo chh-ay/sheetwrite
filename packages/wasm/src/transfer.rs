@@ -233,38 +233,42 @@ impl Reader<'_> {
         if output.len() > self.remaining() {
             return Err("truncated engine memory transfer".into());
         }
-
-        #[cfg(target_arch = "wasm32")]
-        {
-            const CHUNK_BYTES: usize = 64 * 1024;
-            let mut written = 0;
-
-            while written < output.len() {
-                let cursor = self.offset % CHUNK_BYTES;
-                if cursor == 0 {
-                    let length = CHUNK_BYTES.min(self.remaining());
-                    self.buffer.resize(length, 0);
-                    self.source
-                        .subarray(self.offset as u32, (self.offset + length) as u32)
-                        .copy_to(&mut self.buffer);
-                }
-
-                let length = (self.buffer.len() - cursor).min(output.len() - written);
-                output[written..written + length]
-                    .copy_from_slice(&self.buffer[cursor..cursor + length]);
-                self.offset += length;
-                written += length;
-            }
-        }
-
-        #[cfg(not(target_arch = "wasm32"))]
-        {
-            let (value, rest) = self.bytes.split_at(output.len());
-            output.copy_from_slice(value);
-            self.bytes = rest;
-        }
-
+        self.copy_out(output);
         Ok(())
+    }
+
+    /// Fills `output` with the next bytes of the transfer, which holds at
+    /// least that many: chunk by chunk from the JavaScript array.
+    #[cfg(target_arch = "wasm32")]
+    fn copy_out(&mut self, output: &mut [u8]) {
+        const CHUNK_BYTES: usize = 64 * 1024;
+        let mut written = 0;
+
+        while written < output.len() {
+            let cursor = self.offset % CHUNK_BYTES;
+            if cursor == 0 {
+                let length = CHUNK_BYTES.min(self.remaining());
+                self.buffer.resize(length, 0);
+                self.source
+                    .subarray(self.offset as u32, (self.offset + length) as u32)
+                    .copy_to(&mut self.buffer);
+            }
+
+            let length = (self.buffer.len() - cursor).min(output.len() - written);
+            output[written..written + length]
+                .copy_from_slice(&self.buffer[cursor..cursor + length]);
+            self.offset += length;
+            written += length;
+        }
+    }
+
+    /// Fills `output` with the next bytes of the transfer, which holds at
+    /// least that many.
+    #[cfg(not(target_arch = "wasm32"))]
+    const fn copy_out(&mut self, output: &mut [u8]) {
+        let (value, rest) = self.bytes.split_at(output.len());
+        output.copy_from_slice(value);
+        self.bytes = rest;
     }
 
     fn fixed<const N: usize>(&mut self) -> TransferResult<[u8; N]> {
