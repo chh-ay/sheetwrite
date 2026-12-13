@@ -54,6 +54,7 @@ import { DatasourceController } from "./datasource-controller.js";
 import { EXCEL_COLUMNS, EXCEL_ROWS } from "./defined-name.js";
 import type { DialogHost } from "./dialog-host.js";
 import type { DialogSurface } from "./dialog.js";
+import { DISPOSE } from "./dispose.js";
 import { DocumentController } from "./document-controller.js";
 import {
   admitTransactionResources,
@@ -6704,6 +6705,10 @@ export class GridImpl implements Grid {
     const dashboard = attach(this, this.viewport_el, () => this.read_only);
     this.dashboard_view = dashboard;
     this.lifetime.add(() => dashboard.dispose());
+  }
+
+  [DISPOSE](): void {
+    this.destroy();
   }
 
   /**

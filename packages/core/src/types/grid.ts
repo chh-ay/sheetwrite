@@ -1379,7 +1379,7 @@ export interface GridEvents {
  * @see createGrid
  * @see Grid.applyTransaction
  */
-export interface Grid {
+export interface Grid extends Disposable {
   /** The store holding this grid's workbook data; shared with other views of it. */
   readonly store: Store;
   /** Imperative action surface for binding custom toolbars/menus. */
@@ -2060,7 +2060,7 @@ export interface Grid {
   /**
    * Free everything this grid owns: its DOM, listeners, timers, renderer,
    * worker and caches, and the store that it created. Call it when the host
-   * view is removed; a second call does nothing.
+   * view is removed (`using` calls it at the block's end); a second call does nothing.
    */
   destroy(): void;
 }

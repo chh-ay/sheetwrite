@@ -88,6 +88,26 @@ describe("Sheetwrite hover preludes", () => {
     expect(grid?.character).toBe(source.indexOf("grid"));
     expect(grid?.text).toContain("Grid");
   });
+
+  // The core prelude declares `host: HTMLElement` and `grid: Grid`.
+  const OWN_HOST =
+    'const host = document.querySelector("#grid");\nhost?.remove();\ngrid.destroy();';
+  const own_host_samples: [language: "ts" | "vue" | "svelte", source: string][] = [
+    ["ts", OWN_HOST],
+    ["vue", `<script setup lang="ts">\n${OWN_HOST}\n</script>\n<template><div /></template>`],
+    ["svelte", `<script lang="ts">\n${OWN_HOST}\n</script>`],
+  ];
+  for (const [language, source] of own_host_samples) {
+    it(`shows a ${language} sample's own declaration of a name its prelude declares`, async () => {
+      const hovers = await collectFenceHovers(source, language, engine, "core");
+      const texts = (target: string) =>
+        hovers.filter((hover) => hover.target === target).map((hover) => hover.text);
+
+      expect(texts("host")).toEqual(["const host: Element | null", "const host: Element | null"]);
+      // The rest of the prelude still types what the sample does not declare.
+      expect(texts("grid")).toEqual(["const grid: Grid"]);
+    });
+  }
 });
 
 describe("Sheetwrite hover quality", () => {
