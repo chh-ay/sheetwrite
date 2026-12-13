@@ -13,7 +13,11 @@ export const docsContractPath = join(generatedDataRoot, "docs-contract.json");
  * Public files the docs generator owns: the changelog feed. `.gitignore` lists
  * the same directories, and the generator removes a file once nothing produces it.
  */
-export const generatedPublicRoots = [join(repositoryRoot, "docs/public/changelog")] as const;
+export const generatedPublicRoots = [
+  join(repositoryRoot, "docs/public/changelog"),
+  // The docs pages' Markdown copies (scripts/docs-llms.ts).
+  join(repositoryRoot, "docs/public/docs"),
+] as const;
 
 /**
  * Whether the docs generator owns the content page at this absolute path
