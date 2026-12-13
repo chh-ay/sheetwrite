@@ -125,6 +125,11 @@
       "reason": "dense load state per cell for getCellLoadState"
     },
     {
+      "file": "packages/core/src/types/grid.ts",
+      "lines": 2098,
+      "reason": "Grid getViewState, restoreViewState, getScrollPosition and setScrollPosition"
+    },
+    {
       "file": "packages/core/src/canvas-paint.ts",
       "lines": 2667,
       "reason": "the row selection column's boxes in the row header"
@@ -141,7 +146,7 @@
     },
     {
       "file": "packages/core/src/types/grid.ts",
-      "lines": 2124,
+      "lines": 2145,
       "reason": "GridOptions.rowSelection, its event and its Grid methods"
     }
   ]

@@ -213,6 +213,7 @@ class SheetwriteError
       | "store"
       | "synchronize"
       | "transaction"
+      | "view-state"
       | "xlsx-export"
       | "xlsx-import";
     retryable?: boolean | undefined;

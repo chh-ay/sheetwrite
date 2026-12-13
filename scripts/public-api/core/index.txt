@@ -2064,6 +2064,10 @@ interface Grid
     setFrozen(rows: number, cols?: number): void;
     setZoom(zoom: number): void;
     getZoom(): number;
+    getScrollPosition(): ScrollPosition;
+    setScrollPosition(position: ScrollPosition): void;
+    getViewState(): GridViewState;
+    restoreViewState(state: GridViewState): void;
     rendererKind(): "canvas"
       | "worker";
     on<E extends keyof GridEvents>(evt: E, fn: (e: GridEvents[E]) => void): () => void;
@@ -2341,6 +2345,13 @@ type GridSkeletonOptions
 interface GridTransaction
   export interface GridTransaction {
     patches: DocumentOp[];
+  }
+
+interface GridViewState
+  export interface GridViewState {
+    readonly version: 1;
+    readonly activeSheet: SheetId;
+    readonly sheets: readonly SheetViewState[];
   }
 
 interface HighlightRange
@@ -4082,7 +4093,8 @@ variable SHEETWRITE_ERROR_OPERATIONS
     "keyboard-configure",
     "chart-view",
     "host-function",
-    "external-link"]
+    "external-link",
+    "view-state"]
 
 variable STORE_MEMORY_HASH_ESTIMATE_VERSION
   1
@@ -4129,6 +4141,14 @@ type SavedQuerySource
     readonly sourceId: string;
     readonly columns: readonly QueryColumnSpec[];
   };
+
+interface ScrollPosition
+  export interface ScrollPosition {
+    readonly row: number;
+    readonly col: number;
+    readonly rowOffset: number;
+    readonly colOffset: number;
+  }
 
 interface SearchOptions
   export interface SearchOptions {
@@ -4330,6 +4350,14 @@ interface SheetSplit
     };
   }
 
+interface SheetViewState
+  export interface SheetViewState {
+    readonly sheet: SheetId;
+    readonly selection: Selection | null;
+    readonly scroll: ScrollPosition;
+    readonly zoom: number;
+  }
+
 type SheetVisibility
   export type SheetVisibility = "visible"
     | "hidden"
@@ -4460,6 +4488,7 @@ class SheetwriteError
       | "store"
       | "synchronize"
       | "transaction"
+      | "view-state"
       | "xlsx-export"
       | "xlsx-import";
     retryable?: boolean | undefined;
