@@ -1,5 +1,6 @@
 ---
 title: XLSX export
+headTitle: Export to Excel XLSX in JavaScript
 description: Download an active-sheet table or save a workbook with formulas and supported formatting.
 ---
 

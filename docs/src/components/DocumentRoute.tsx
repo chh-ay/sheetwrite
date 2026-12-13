@@ -1,5 +1,11 @@
 import { breadcrumbsFor } from "@docs/lib/navigation.js";
-import { documentStructuredData, pageImageMeta, pageMeta, pageTitle } from "@docs/lib/seo.js";
+import {
+  cardHref,
+  documentStructuredData,
+  pageImageMeta,
+  pageMeta,
+  pageTitle,
+} from "@docs/lib/seo.js";
 import { NoHydration } from "solid-js/web";
 
 import { pageHasArt } from "../art/docs-pictures.js";
@@ -25,12 +31,17 @@ const DOCUMENT_COMPONENTS: DocumentComponents = { FormulaReference, PackageComma
 export type DocumentMetadata = DocumentRecord & { readonly href: string };
 
 export function documentHead(metadata: DocumentMetadata) {
-  const { title, description, href } = metadata;
+  const { title, headTitle: head_title, description, href } = metadata;
+  const trail = breadcrumbsFor(href, title);
+  // A shared card shows its group's page, which the trail names.
+  const card = cardHref(href);
+  const card_alt =
+    card === href ? title : (trail.find((crumb) => crumb.href === card)?.label ?? title);
   return {
     meta: [
-      ...pageMeta(pageTitle(title), description),
+      ...pageMeta(pageTitle(head_title), description),
       { property: "og:type", content: "article" },
-      ...pageImageMeta(href, title),
+      ...pageImageMeta(href, card_alt),
     ],
     // A page whose header or body shows art links its stylesheet once.
     links: [
@@ -43,7 +54,7 @@ export function documentHead(metadata: DocumentMetadata) {
           title,
           description,
           href,
-          trail: breadcrumbsFor(href, title),
+          trail,
         }),
       },
     ],

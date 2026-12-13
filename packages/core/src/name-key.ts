@@ -18,3 +18,10 @@ export function sheetNameKey(name: string): string {
 export function formulaNameKey(name: string): string {
   return name.normalize("NFC").toUpperCase();
 }
+
+/**
+ * Excel's order of defined names: A to Z, ignoring letter case and accents.
+ * Name Manager lists names in it, and the name box shows the first of the
+ * names that refer to the selection.
+ */
+export const NAME_ORDER = new Intl.Collator(undefined, { sensitivity: "base" });

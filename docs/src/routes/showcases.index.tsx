@@ -19,6 +19,7 @@ export const Route = createFileRoute("/showcases/")({
     meta: pageMeta(
       "Showcases — evaluate Sheetwrite by feature",
       "Live examples of every Sheetwrite feature: editing, formulas, pivot tables and charts, million-row scale, XLSX/CSV, offline sync and collaboration.",
+      "/showcases/",
     ),
     links: [
       { rel: "stylesheet", href: targetsStylesheet },
