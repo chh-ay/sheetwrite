@@ -444,28 +444,12 @@ impl NumberTexts {
         indices: Range<usize>,
         formatted: Option<ShownIn<'_>>,
     ) {
+        if let Some(shown) = formatted {
+            find_formatted_run_family(self, literal, indices, &shown);
+            return;
+        }
         for index in indices {
-            let number = literal.and_then(|(sources, first)| {
-                let raw = *sources.kinds.get(index - first)?;
-                (raw == KIND_NUMBER).then(|| payload_num(sources.payloads[index - first]))
-            });
-            let shown_style = formatted.as_ref().and_then(|shown| {
-                let style = shown.cells.style_at(index);
-                shown
-                    .formats
-                    .formatted(style, shown.column)
-                    .then_some((shown, style))
-            });
-            match (number, shown_style) {
-                (Some(value), Some((shown, style))) => {
-                    // A `#`-filled date keeps no text; a search reads it again.
-                    match shown.formats.text(value, style, shown.column) {
-                        Some(FormattedText::Shown(text)) => self.push_text(Some(text.as_bytes())),
-                        Some(FormattedText::Filled) | None => self.push_text(None),
-                    }
-                }
-                (plain, _) => self.push_number(plain),
-            }
+            self.push_number(literal_number(literal, index));
         }
     }
 
@@ -482,6 +466,39 @@ impl NumberTexts {
         let bytes = text.filter(|bytes| u8::try_from(bytes.len()).is_ok());
         self.bytes += ROW_BYTES + bytes.map_or(0, <[u8]>::len);
         self.building.push(bytes);
+    }
+}
+
+/// The number at `index` of `literal`, a run's kind bytes and payloads from
+/// the given index on, when the cell there is a literal number.
+fn literal_number(literal: Option<(RawCells<'_>, usize)>, index: usize) -> Option<f64> {
+    literal.and_then(|(sources, first)| {
+        let raw = *sources.kinds.get(index - first)?;
+        (raw == KIND_NUMBER).then(|| payload_num(sources.payloads[index - first]))
+    })
+}
+
+/// [`NumberTexts::push_run`] for a column whose numbers may show a number
+/// format: such a number keeps the text it shows. The text family's code:
+/// formats are set only while that family is resident.
+#[inline(never)]
+fn find_formatted_run_family(
+    texts: &mut NumberTexts,
+    literal: Option<(RawCells<'_>, usize)>,
+    indices: Range<usize>,
+    shown: &ShownIn<'_>,
+) {
+    for index in indices {
+        let number = literal_number(literal, index);
+        let style = shown.cells.style_at(index);
+        match number.filter(|_| shown.formats.formatted(style, shown.column)) {
+            // A `#`-filled date keeps no text; a search reads it again.
+            Some(value) => match shown.formats.text(value, style, shown.column) {
+                Some(FormattedText::Shown(text)) => texts.push_text(Some(text.as_bytes())),
+                Some(FormattedText::Filled) | None => texts.push_text(None),
+            },
+            None => texts.push_number(number),
+        }
     }
 }
 

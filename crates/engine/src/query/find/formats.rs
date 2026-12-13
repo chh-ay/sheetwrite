@@ -275,15 +275,20 @@ const fn is_general(code: &str) -> bool {
     code.is_empty() || code.eq_ignore_ascii_case("general")
 }
 
-/// The text family's body of the table [`CellStore::find_texts_formats`]
-/// sets: reading the locales and the codes is its code too.
+/// The text family's body of [`CellStore::find_texts_formats`]: reading
+/// the locales and the codes, and replacing the sheet's table, is its code
+/// too. Whether the table was whole and is set.
 #[inline(never)]
-fn find_formats_family(
-    store: &CellStore,
-    sheet: SheetHandle,
-    table: FormatTable,
-) -> Option<FindFormats> {
-    FindFormats::new(store, sheet, table)
+fn find_formats_family(store: &CellStore, sheet: SheetHandle, table: FormatTable) -> bool {
+    let Some(formats) = FindFormats::new(store, sheet, table) else {
+        return false;
+    };
+    FIND_FORMATS.with_borrow_mut(|tables| {
+        // One store searches at a time: another's tables are stale.
+        tables.retain(|kept| kept.store == formats.store && kept.sheet != formats.sheet);
+        tables.push(formats);
+    });
+    true
 }
 
 /// The text family's body of [`FindFormats::text`]: the number formatter is
@@ -350,7 +355,23 @@ pub(super) fn with_find_formats<R>(
 
 /// Drops the formats of every sheet, as the find bar closes.
 pub(super) fn clear_find_formats() {
-    FIND_FORMATS.set(Vec::new());
+    let tables = FIND_FORMATS.take();
+    // Tables are set only while the text family is resident, whose code
+    // drops them.
+    if !tables.is_empty() {
+        find_formats_drop_family(tables);
+    }
+}
+
+/// Drops `tables`: the text family's code, so the primary module carries
+/// none of their drop glue.
+#[inline(never)]
+#[expect(
+    clippy::needless_pass_by_value,
+    reason = "taking the tables by value is what drops them here"
+)]
+fn find_formats_drop_family(tables: Vec<FindFormats>) {
+    _ = tables;
 }
 
 #[wasm_bindgen]
@@ -391,23 +412,20 @@ impl CellStore {
             column_tags,
             formulas,
         };
+        // A table of General alone formats nothing: with no table set, none
+        // is kept or dropped, and the text family isn't needed.
+        let formats_any = table.codes.iter().any(|code| !is_general(code));
+        if !formats_any && FIND_FORMATS.with_borrow(Vec::is_empty) {
+            return true;
+        }
         // The formatter and the table are the text family's code: a table
-        // with a format waits for it.
+        // with a format waits for it. A table is set only while it is
+        // resident.
         #[cfg(feature = "analysis")]
-        if table.codes.iter().any(|code| !is_general(code))
-            && !crate::families::is_resident(crate::families::Module::Text)
-        {
+        if formats_any && !crate::families::is_resident(crate::families::Module::Text) {
             return false;
         }
-        let Some(formats) = find_formats_family(self, SheetHandle::from_raw(sheet), table) else {
-            return false;
-        };
-        FIND_FORMATS.with_borrow_mut(|tables| {
-            // One store searches at a time: another's tables are stale.
-            tables.retain(|kept| kept.store == formats.store && kept.sheet != formats.sheet);
-            tables.push(formats);
-        });
-        true
+        find_formats_family(self, SheetHandle::from_raw(sheet), table)
     }
 }
 

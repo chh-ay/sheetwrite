@@ -38,12 +38,7 @@ pub(super) fn search(
     };
     with_find_formats(store, sheet, |formats| {
         if let Some(table) = formats {
-            let chars = find.plain_chars;
-            let needed = |column: usize| {
-                columns.contains(&u32_from_usize(column))
-                    && !chars.is_some_and(|query| table.rules_out(0, column, query))
-            };
-            build_formatted_columns(store, sheet, table, needed);
+            find_formatted_texts_family(store, sheet, table, (columns, find));
         }
         let key = FindKey {
             store: std::ptr::from_ref(store).addr(),
@@ -206,7 +201,7 @@ impl<'a> FindScan<'a> {
         let chars = self.find.plain_chars;
         if let Some(formats) = self
             .formats
-            .filter(|formats| column_formatted(formats, cells, (column, chars)))
+            .filter(|formats| find_column_formatted_family(formats, cells, (column, chars)))
         {
             find_formatted_column_family(self, (slot, formats), earlier);
             return;
@@ -546,9 +541,12 @@ fn find_formatted_column_family(
 }
 
 /// Whether a cell of `column` may show a number in a number format: the
-/// column has one, or one of its cells carries a style that has one. A
-/// paged column's styles are not read up front: it may.
-fn column_formatted(
+/// column has one, or one of its cells carries a style that has one, and
+/// the query (of `chars`) holds no character its format can't show. A
+/// paged column's styles are not read up front: it may. The text family's
+/// code, as formats are set only while it is resident.
+#[inline(never)]
+fn find_column_formatted_family(
     formats: &FindFormats,
     cells: &CellStorage,
     (column, chars): (usize, Option<u128>),
@@ -575,6 +573,25 @@ fn column_formatted(
         Some(_) => false,
         None => true,
     }
+}
+
+/// Before a search of `columns` for `find`: writes the texts of the
+/// formatted columns it would format
+/// ([`build_formatted_columns`]). The text family's code: formats are set
+/// only while that family is resident.
+#[inline(never)]
+fn find_formatted_texts_family(
+    store: &CellStore,
+    sheet: SheetHandle,
+    formats: &FindFormats,
+    (columns, find): (&[u32], &FindQuery),
+) {
+    let chars = find.plain_chars;
+    let needed = |column: usize| {
+        columns.contains(&u32_from_usize(column))
+            && !chars.is_some_and(|query| formats.rules_out(0, column, query))
+    };
+    build_formatted_columns(store, sheet, formats, needed);
 }
 
 /// Sets the bit of each row from `first` on whose mask in `masks` holds
