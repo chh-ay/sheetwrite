@@ -47,7 +47,7 @@ enum SiteValue {
 /// A sheet name of a kept formula and the sheet it bound to.
 struct KeptSheet {
     name: String,
-    handle: u32,
+    handle: SheetHandle,
 }
 
 /// A parsed formula kept for the formulas after it.

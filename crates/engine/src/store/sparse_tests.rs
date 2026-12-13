@@ -1,7 +1,7 @@
 //! Sparse writes preserve scalar source replacement and paged admission rules.
 
 use super::*;
-use crate::convert::{f64_from_usize, u32_from_usize};
+use crate::convert::f64_from_usize;
 
 /// Formula evaluations that `recalculate` runs.
 fn evaluations(recalculate: impl FnOnce()) -> usize {
@@ -11,7 +11,7 @@ fn evaluations(recalculate: impl FnOnce()) -> usize {
 }
 
 /// One sheet of 100 rows whose column B doubles column A.
-fn doubling_sheet() -> (CellStore, usize) {
+fn doubling_sheet() -> (CellStore, u32) {
     let mut store = CellStore::new();
     let sheet = store.add_sheet(2, 100);
     for row in 0..100 {
@@ -285,7 +285,7 @@ fn sparse_page_load_skips_dirty_sources_and_keeps_mixed_entry_sources() {
             &[2],
             vec!["=B1*2".into()],
             &[3],
-            &[u32_from_usize(sheet), 1, 0],
+            &[sheet, 1, 0],
         ),
         BLOCK_OK
     );
@@ -294,10 +294,7 @@ fn sparse_page_load_skips_dirty_sources_and_keeps_mixed_entry_sources() {
     assert_eq!(store.get_cell(sheet, 0, 0).num(), 17.0);
     assert_eq!(store.get_cell(sheet, 0, 0).style(), 5);
     assert_eq!(store.formula_source(sheet, 1, 0).as_deref(), Some("=B1*2"));
-    assert_eq!(
-        store.reference_target(sheet, 1, 1),
-        Some(vec![u32_from_usize(sheet), 1, 0])
-    );
+    assert_eq!(store.reference_target(sheet, 1, 1), Some(vec![sheet, 1, 0]));
     assert_eq!(store.get_cell(sheet, 1, 0).num(), 12.0);
     assert_eq!(store.get_cell(sheet, 1, 1).num(), 12.0);
     assert_eq!(store.get_cell(sheet, 2, 0).string().as_deref(), Some("雪"));

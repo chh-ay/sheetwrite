@@ -113,7 +113,7 @@ macro_rules! array_hooks {
                 store: &CellStore,
                 id: u16,
                 arguments: &[Ast],
-                sheet: usize,
+                sheet: SheetHandle,
                 pass: &mut EvalPass<'_>,
             ) -> FormulaResult<ArrayShape> {
                 $family::shape(store, <$input>::of(id), arguments, sheet, pass)
@@ -123,7 +123,7 @@ macro_rules! array_hooks {
                 store: &CellStore,
                 id: u16,
                 arguments: &[Ast],
-                sheet: usize,
+                sheet: SheetHandle,
                 pass: &mut EvalPass<'_>,
             ) -> Result<usize, FormulaError> {
                 $family::bound(store, <$input>::of(id), arguments, sheet, pass)
@@ -180,6 +180,7 @@ mod units;
 
 use crate::calc::{profile_of, Ast};
 use crate::families::Module;
+use crate::sheet_handle::SheetHandle;
 use crate::store::CellStore;
 use crate::types::{EvalResult, FormulaError, FormulaResult, Value};
 
@@ -206,9 +207,9 @@ pub(super) type MatrixEvaluator =
 /// Shape and bound hooks receive the pass that asks, so work they share with
 /// the evaluation that follows, such as compiled regex programs, is done once.
 pub(super) type ShapeEvaluator =
-    fn(&CellStore, u16, &[Ast], usize, &mut EvalPass<'_>) -> FormulaResult<ArrayShape>;
+    fn(&CellStore, u16, &[Ast], SheetHandle, &mut EvalPass<'_>) -> FormulaResult<ArrayShape>;
 pub(super) type BoundEvaluator =
-    fn(&CellStore, u16, &[Ast], usize, &mut EvalPass<'_>) -> Result<usize, FormulaError>;
+    fn(&CellStore, u16, &[Ast], SheetHandle, &mut EvalPass<'_>) -> Result<usize, FormulaError>;
 
 /// Whether a call of a family's function with these arguments returns an array.
 pub(super) type ArrayTest = fn(u16, &[Ast], super::array::Shapes<'_>) -> bool;

@@ -48,7 +48,7 @@ static ALLOCATOR: CountingAllocator = CountingAllocator;
     clippy::unwrap_used,
     reason = "a test helper: the sheet's size always fits in usize, and a failure fails the test"
 )]
-fn store_with_rules() -> (CellStore, usize) {
+fn store_with_rules() -> (CellStore, u32) {
     let mut store = CellStore::new();
     let sheet = store.add_sheet(
         usize::try_from(COLS).unwrap(),
@@ -92,7 +92,7 @@ fn store_with_rules() -> (CellStore, usize) {
 /// Allocations of one window read over `rows` rows, and its packed bytes.
 fn window_allocations(
     store: &CellStore,
-    sheet: usize,
+    sheet: u32,
     rows: usize,
     columns: &[u32],
 ) -> (usize, Vec<u8>) {

@@ -9,6 +9,7 @@ use crate::cells::payload_str_id;
 use crate::convert::u32_from_usize;
 use crate::data_model::{KeyCell, KeyIndex, KeyProblem, KEY_ERROR, NO_MATCH};
 use crate::eval::settled_cell_value;
+use crate::sheet_handle::SheetHandle;
 use crate::tables::{Table, TableColumn};
 use crate::types::{string_from_pool_ref, KIND_STRING};
 
@@ -97,7 +98,7 @@ pub(crate) enum RelationshipError {
 #[derive(Clone, Copy, Debug)]
 pub(crate) enum KeyColumn {
     Cells {
-        sheet: usize,
+        sheet: SheetHandle,
         first_row: u32,
         rows: u32,
         column: u32,
@@ -139,7 +140,7 @@ impl KeyColumn {
         let first_row = table.row_start + u32::from(table.header_row);
         let end = table.row_end + 1 - u32::from(table.totals_row);
         Self::Cells {
-            sheet: table.sheet as usize,
+            sheet: table.sheet,
             first_row,
             rows: end.saturating_sub(first_row),
             column: column.column,

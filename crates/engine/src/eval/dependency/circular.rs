@@ -187,7 +187,7 @@ pub(in crate::eval) fn circular_components(
             .filter_map(|&key| {
                 Some((
                     key,
-                    sheets.get(key.sheet as usize)?.formulas.id(key.local())?,
+                    sheets.get(key.sheet.index())?.formulas.id(key.local())?,
                 ))
             })
             .collect(),

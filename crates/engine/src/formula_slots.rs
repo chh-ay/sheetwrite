@@ -5,6 +5,7 @@ use rustc_hash::FxHashMap;
 use crate::calc::{for_each_table_ref, unresolved_sheet_names, Ast, TableSection};
 use crate::convert::{div_floor, rem_floor};
 use crate::memory::{StoreMemoryStats, FORMULAS};
+use crate::sheet_handle::SheetHandle;
 use crate::types::{
     AbsCellKey, CellKey, CellRange, EvalResult, FormulaEntry, FormulaError, FormulaResult,
 };
@@ -195,7 +196,7 @@ impl Iterator for FormulaBitIds<'_> {
 struct FormulaFlagKeys<'a> {
     ids: FormulaBitIds<'a>,
     locations: &'a [AbsCellKey],
-    sheet: Option<u32>,
+    sheet: Option<SheetHandle>,
 }
 
 impl FormulaFlagKeys<'_> {
@@ -687,7 +688,10 @@ impl FormulaStore {
     }
 
     /// Enumerate volatile sources on one sheet for the edit barrier.
-    pub(crate) fn volatile_keys(&self, sheet: Option<u32>) -> impl Iterator<Item = CellKey> + '_ {
+    pub(crate) fn volatile_keys(
+        &self,
+        sheet: Option<SheetHandle>,
+    ) -> impl Iterator<Item = CellKey> + '_ {
         FormulaFlagKeys {
             ids: self.volatile.ids(),
             locations: &self.locations,
@@ -696,7 +700,10 @@ impl FormulaStore {
     }
 
     /// Enumerate SUBTOTAL sources when row visibility changes.
-    pub(crate) fn subtotal_keys(&self, sheet: Option<u32>) -> impl Iterator<Item = CellKey> + '_ {
+    pub(crate) fn subtotal_keys(
+        &self,
+        sheet: Option<SheetHandle>,
+    ) -> impl Iterator<Item = CellKey> + '_ {
         FormulaFlagKeys {
             ids: self.subtotals.ids(),
             locations: &self.locations,
@@ -758,7 +765,7 @@ impl FormulaWork {
     /// Select formula addresses; the dirty walk expands literal source seeds.
     pub(crate) fn select(&mut self, sheets: &[crate::sheet::SheetData], key: AbsCellKey) {
         if let Some(id) = sheets
-            .get(key.sheet as usize)
+            .get(key.sheet.index())
             .and_then(|sheet| sheet.formulas.id(key.local()))
         {
             self.insert(id);

@@ -2,6 +2,7 @@
 //! counted at its own size, so a definition too large to expand is refused.
 
 use crate::calc::{Ast, NameId};
+use crate::sheet_handle::SheetHandle;
 use crate::types::FORMULA_RECURSION_LIMIT;
 
 use super::{DefinedName, NameTable};
@@ -12,7 +13,7 @@ use super::{DefinedName, NameTable};
 /// undefined.
 pub(super) fn definition_size(
     table: &NameTable,
-    (scope, id): (Option<u32>, NameId),
+    (scope, id): (Option<SheetHandle>, NameId),
     depth: usize,
 ) -> usize {
     let Some(DefinedName::Formula(formula)) = table.defined_at(scope, id) else {
@@ -34,7 +35,12 @@ pub(super) fn definition_size(
 
 /// The nodes of `ast`, counting each name in it at the size of its
 /// definition in `scope`, else the workbook's.
-fn expression_size(table: &NameTable, ast: &Ast, scope: Option<u32>, depth: usize) -> usize {
+fn expression_size(
+    table: &NameTable,
+    ast: &Ast,
+    scope: Option<SheetHandle>,
+    depth: usize,
+) -> usize {
     if let Ast::DefinedName(id, _) = ast {
         let own = scope.filter(|_| table.defined_at(scope, *id).is_some());
         return definition_size(table, (own, *id), depth + 1);

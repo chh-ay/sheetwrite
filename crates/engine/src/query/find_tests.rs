@@ -52,9 +52,9 @@ enum Texts {
 const TEXT_STATES: [Texts; 3] = [Texts::Cold, Texts::Part, Texts::Warm];
 
 /// Builds the number texts of `sheet` to `state`.
-fn build_texts(store: &CellStore, sheet: usize, state: Texts) {
+fn build_texts(store: &CellStore, sheet: u32, state: Texts) {
     store.find_texts_end();
-    let rows = store.sheets[sheet].cells.row_count();
+    let rows = store.sheets[SheetHandle::from_raw(sheet)].cells.row_count();
     match state {
         Texts::Cold => {}
         Texts::Part => {
@@ -87,7 +87,7 @@ impl Random {
 /// fill only the first third of the rows, so a local sheet's later pages
 /// hold only plain values; there the last column holds only numbers, one
 /// of them infinite.
-fn mixed_store(local: bool, rows: usize) -> (CellStore, usize) {
+fn mixed_store(local: bool, rows: usize) -> (CellStore, u32) {
     let mut store = CellStore::new();
     if local {
         store.set_storage_limits(0, LOCAL_ROWS * COLUMNS);
@@ -118,7 +118,7 @@ fn mixed_store(local: bool, rows: usize) -> (CellStore, usize) {
 /// Sets a random plain value, or leaves the cell blank.
 fn set_random_literal(
     store: &mut CellStore,
-    sheet: usize,
+    sheet: u32,
     (row, column): (usize, usize),
     random: &mut Random,
 ) {
@@ -138,7 +138,7 @@ fn set_random_literal(
 
 fn set_random_cell(
     store: &mut CellStore,
-    sheet: usize,
+    sheet: u32,
     (row, column): (usize, usize),
     random: &mut Random,
 ) {
@@ -169,7 +169,7 @@ fn set_random_cell(
 /// column by column, then sorted row-major.
 fn cell_by_cell(
     store: &CellStore,
-    sheet: usize,
+    sheet: u32,
     columns: &[u32],
     query: &str,
     settings: FindSettings,
@@ -177,7 +177,7 @@ fn cell_by_cell(
     let Some(find) = FindQuery::new(query, settings) else {
         return Vec::new();
     };
-    let data = &store.sheets[sheet];
+    let data = &store.sheets[SheetHandle::from_raw(sheet)];
     let mut cache = MatchCache::new();
     let mut pairs = Vec::new();
     for &column in columns
@@ -210,7 +210,7 @@ type Between<'a> = dyn FnMut(&mut CellStore, usize) + 'a;
 /// reading; `between` runs before the search at its index.
 fn check_sequence(
     store: &mut CellStore,
-    sheet: usize,
+    sheet: u32,
     searches: &[Search],
     between: &mut Between<'_>,
 ) -> Vec<String> {
@@ -300,11 +300,11 @@ fn narrowed_searches_find_what_a_fresh_scan_finds() {
 
 /// Before the search at index 2, edits a text and a number of `sheet` and
 /// builds part of its number texts again.
-fn edit_at_step_two(store: &mut CellStore, sheet: usize, step: usize) {
+fn edit_at_step_two(store: &mut CellStore, sheet: u32, step: usize) {
     if step != 2 {
         return;
     }
-    let rows = store.sheets[sheet].cells.row_count();
+    let rows = store.sheets[SheetHandle::from_raw(sheet)].cells.row_count();
     store.set_string(sheet, rows - 1, 0, "apple", 0);
     store.set_number(sheet, 0, 3, 112.5, 0);
     store.find_texts_build(rows + 3);
@@ -374,7 +374,9 @@ fn scan_finds_what_the_cell_by_cell_reading_finds() {
     for ((local, rows), state) in states {
         let (store, sheet) = mixed_store(local, rows);
         assert_eq!(
-            store.sheets[sheet].cells.is_local_paged(),
+            store.sheets[SheetHandle::from_raw(sheet)]
+                .cells
+                .is_local_paged(),
             local,
             "the sheet's storage"
         );
