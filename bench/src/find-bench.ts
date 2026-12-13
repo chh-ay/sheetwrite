@@ -48,9 +48,11 @@ interface Keystroke {
 }
 
 const { values } = parseArgs({
-  options: { output: { type: "string" }, rows: { type: "string" } },
+  options: { output: { type: "string" }, rows: { type: "string" }, texts: { type: "string" } },
 });
 const rows = Number(values.rows ?? ROWS_DEFAULT);
+// `--texts none` alone measures an engine without number texts, such as develop's.
+const cases = TEXTS_BUILT.filter((texts) => values.texts?.split(",").includes(texts) ?? true);
 
 type CellStore = InstanceType<EngineInstance["CellStore"]>;
 
@@ -155,7 +157,7 @@ async function measure(texts: TextsBuilt) {
 }
 
 const report = [];
-for (const texts of TEXTS_BUILT) report.push(await measure(texts));
+for (const texts of cases) report.push(await measure(texts));
 const json = `${JSON.stringify({ rows, columns: COLUMNS, report }, null, 2)}\n`;
 if (values.output) writeFileSync(values.output, json);
 process.stdout.write(json);
