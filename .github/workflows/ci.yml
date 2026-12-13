@@ -116,13 +116,6 @@ jobs:
       - name: Install cargo-audit
         run: command -v cargo-audit >/dev/null || cargo install cargo-audit --version "$CARGO_AUDIT_VERSION" --locked
       - name: Rust dependency audit
-        working-directory: crates/engine
-        run: cargo audit
-      - name: History kernel dependency audit
-        working-directory: crates/history
-        run: cargo audit
-      - name: Query dependency audit
-        working-directory: crates/queries
         run: cargo audit
       - name: Rust lint
         run: bun run lint:rust
@@ -480,7 +473,7 @@ jobs:
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.cache/sheetwrite/wasm-opt
-          key: wasm-opt-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('rust-toolchain.toml', 'crates/**/Cargo.toml', 'crates/**/Cargo.lock', 'crates/**/*.rs', 'scripts/workspace-tooling.ts') }}
+          key: wasm-opt-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('rust-toolchain.toml', 'Cargo.toml', 'Cargo.lock', 'crates/**/Cargo.toml', 'crates/**/*.rs', 'scripts/workspace-tooling.ts') }}
           restore-keys: |
             wasm-opt-v1-${{ runner.os }}-${{ runner.arch }}-
       - name: Validate compatibility test set

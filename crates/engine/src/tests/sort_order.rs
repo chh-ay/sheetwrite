@@ -4,6 +4,7 @@
 //! data-row permutation ascending and, where the case gives one, descending.
 
 use crate::convert::u32_from_usize;
+use crate::sheet_handle::SheetHandle;
 use crate::store::CellStore;
 
 const SORT_COLUMN: usize = 0;
@@ -17,7 +18,7 @@ enum Entry {
     Blank,
 }
 
-fn column(entries: &[Entry]) -> (CellStore, usize) {
+fn column(entries: &[Entry]) -> (CellStore, u32) {
     let mut store = CellStore::new();
     let sheet = store.add_sheet(1, entries.len());
     for (row, entry) in entries.iter().enumerate() {
@@ -36,8 +37,8 @@ fn column(entries: &[Entry]) -> (CellStore, usize) {
 }
 
 /// The single-key path and the multi-key path must give the same order.
-fn sorted(store: &CellStore, sheet: usize, ascending: bool) -> Vec<u32> {
-    let single = store.sort_rows(sheet, SORT_COLUMN, ascending);
+fn sorted(store: &CellStore, sheet: u32, ascending: bool) -> Vec<u32> {
+    let single = store.sort_rows(SheetHandle::from_raw(sheet), SORT_COLUMN, ascending);
     let candidates: Vec<u32> = (0..u32_from_usize(single.len())).collect();
     let multi = store.sort_rows_multi(
         sheet,
@@ -142,7 +143,7 @@ fn text_characters_follow_excel_order() {
 
 /// The rows sorted by a custom list, through both the all-rows and the
 /// candidate-rows paths, which must agree.
-fn sorted_by_list(store: &CellStore, sheet: usize, list: &[&str], ascending: bool) -> Vec<u32> {
+fn sorted_by_list(store: &CellStore, sheet: u32, list: &[&str], ascending: bool) -> Vec<u32> {
     let entries: Vec<String> = list.iter().map(|entry| (*entry).to_owned()).collect();
     let lengths = [u32_from_usize(list.len())];
     let columns = [u32_from_usize(SORT_COLUMN)];

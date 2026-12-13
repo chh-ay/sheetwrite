@@ -61,6 +61,6 @@ describe("contributor and CI toolchain contract", () => {
     ) as { version: string };
     const crate_entry = `name = "sheetwrite-wasm"\nversion = "${version}"`;
     expect(readFileSync(resolve(root, "crates/engine/Cargo.toml"), "utf8")).toContain(crate_entry);
-    expect(readFileSync(resolve(root, "crates/engine/Cargo.lock"), "utf8")).toContain(crate_entry);
+    expect(readFileSync(resolve(root, "Cargo.lock"), "utf8")).toContain(crate_entry);
   });
 });

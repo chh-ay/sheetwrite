@@ -18,7 +18,7 @@ use super::matrix::EvalMatrix;
 use super::place::current_formula_origin;
 use super::{ast_produces_array, range_from_ast, CellStore, EvalAt, EvalPass};
 use crate::calc::{parse, Ast};
-use crate::convert::u32_from_usize;
+use crate::sheet_handle::SheetHandle;
 use crate::store::names::NameScope;
 use crate::types::{CellKey, FormulaError, Value, FORMULA_RECURSION_LIMIT};
 use rustc_hash::FxHashMap;
@@ -49,7 +49,7 @@ impl CustomArgument {
 /// nothing for an expression that no cell holds.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct CustomCallOrigin {
-    pub(crate) sheet: usize,
+    pub(crate) sheet: SheetHandle,
     pub(crate) cell: Option<CellKey>,
 }
 
@@ -139,10 +139,10 @@ impl CellStore {
 
     /// Marks the formulas that call a host function in `functions` as dirty,
     /// and returns their sheets.
-    fn mark_custom_callers(&mut self, functions: &[String]) -> Vec<usize> {
+    fn mark_custom_callers(&mut self, functions: &[String]) -> Vec<SheetHandle> {
         let mut sheets = Vec::new();
-        for (index, sheet) in self.sheets.iter_mut().enumerate() {
-            let scope = NameScope::new(&self.bindings, u32_from_usize(index));
+        for (index, sheet) in SheetHandle::enumerate(self.sheets.iter_mut()) {
+            let scope = NameScope::new(&self.bindings, index);
             let calls = |ast: &Ast| calls_custom(ast, scope, 0, functions);
             let keys: Vec<_> = sheet
                 .formulas
@@ -163,7 +163,10 @@ impl CellStore {
     /// volatility when it is parsed, but host functions can change after that,
     /// so this check reads the current set. It visits every formula only while
     /// a volatile host function is registered.
-    pub(super) fn with_custom_volatile_seeds(&mut self, mut seeds: Vec<usize>) -> Vec<usize> {
+    pub(super) fn with_custom_volatile_seeds(
+        &mut self,
+        mut seeds: Vec<SheetHandle>,
+    ) -> Vec<SheetHandle> {
         let Some(functions) = self.custom_functions.as_deref() else {
             return seeds;
         };
@@ -247,7 +250,7 @@ impl CellStore {
         pass: &mut EvalPass<'_>,
     ) -> Value {
         let sheet = at.sheet;
-        let Some(id) = self.bindings.names.formula_id(name, u32_from_usize(sheet)) else {
+        let Some(id) = self.bindings.names.formula_id(name, sheet) else {
             return Value::Error(FormulaError::Name);
         };
         let mut call = Vec::with_capacity(arguments.len() + 1);
@@ -509,7 +512,7 @@ mod javascript {
                     &flat.numbers,
                     &flat.text,
                     &flat.text_ends,
-                    u32_from_usize(origin.sheet),
+                    origin.sheet.raw(),
                     row,
                     column,
                 ))
@@ -565,7 +568,7 @@ mod javascript {
 
 #[cfg(test)]
 mod tests {
-    use super::{CustomArgument, CustomCallOrigin, CustomFunction};
+    use super::{CustomArgument, CustomCallOrigin, CustomFunction, SheetHandle};
     use crate::eval::matrix_resource_stats;
     use crate::types::{FormulaError, Value};
     use crate::CellStore;
@@ -579,7 +582,7 @@ mod tests {
         }
     }
 
-    fn text(store: &CellStore, sheet: usize, row: usize, column: usize) -> Option<String> {
+    fn text(store: &CellStore, sheet: u32, row: usize, column: usize) -> Option<String> {
         store.get_cell(sheet, row, column).string()
     }
 
@@ -749,7 +752,7 @@ mod tests {
         assert_eq!(
             origins.borrow().last(),
             Some(&CustomCallOrigin {
-                sheet,
+                sheet: SheetHandle::from_raw(sheet),
                 cell: Some((1, 2)),
             })
         );

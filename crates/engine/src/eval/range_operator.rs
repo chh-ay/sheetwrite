@@ -11,6 +11,7 @@
 
 use crate::calc::{Ast, Func, TrimEdges};
 use crate::convert::u32_from_usize;
+use crate::sheet_handle::SheetHandle;
 use crate::store::CellStore;
 use crate::types::{CellRange, FormulaError, ReadSet, Value, KIND_EMPTY};
 
@@ -226,7 +227,7 @@ impl CellStore {
         &self,
         arguments: &[Ast],
         edges: TrimEdges,
-        sheet: usize,
+        sheet: SheetHandle,
     ) -> Result<CellRange, FormulaError> {
         let [written] = arguments else {
             return Err(FormulaError::Value);

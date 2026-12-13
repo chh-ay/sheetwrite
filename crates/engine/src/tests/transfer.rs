@@ -37,7 +37,7 @@ fn saved_pivot_text_survives_hostile_utf16_lengths() {
 
 /// A 2x3 sheet with 5 in A1, `=A1+1` in A2 and `tail` in B3, styled 11,
 /// 12 and 13; recomputed.
-fn snapshot_store() -> (CellStore, usize) {
+fn snapshot_store() -> (CellStore, u32) {
     let mut store = CellStore::new();
     let sheet = store.add_sheet(2, 3);
     store.set_number(sheet, 0, 0, 5.0, 11);
@@ -48,7 +48,7 @@ fn snapshot_store() -> (CellStore, usize) {
 }
 
 /// The styles of A1, A2 and B3.
-fn written_styles(store: &CellStore, sheet: usize) -> [u32; 3] {
+fn written_styles(store: &CellStore, sheet: u32) -> [u32; 3] {
     [
         store.get_cell(sheet, 0, 0).style(),
         store.get_cell(sheet, 1, 0).style(),
@@ -58,7 +58,7 @@ fn written_styles(store: &CellStore, sheet: usize) -> [u32; 3] {
 
 /// Clears A1:B3, compacts the string pool and restores `snapshot` there;
 /// recomputed.
-fn clear_and_restore(store: &mut CellStore, sheet: usize, snapshot: &RangeSnapshot) {
+fn clear_and_restore(store: &mut CellStore, sheet: u32, snapshot: &RangeSnapshot) {
     assert!(
         store.clear_range(sheet, 0, 0, 2, 1, true, true),
         "the range clears"
@@ -158,7 +158,7 @@ fn mixed_block_owns_formula_and_reference_sources_and_recomputes_once() {
             &[1],
             vec!["=A1*3".to_owned()],
             &[2],
-            &[u32_from_usize(sheet), 0, 1],
+            &[sheet, 0, 1],
         ),
         0
     );
@@ -168,19 +168,13 @@ fn mixed_block_owns_formula_and_reference_sources_and_recomputes_once() {
     assert_close(number(&store, sheet, 1, 0), 6.0);
     assert_eq!(store.formula_source(sheet, 0, 1).as_deref(), Some("=A1*3"));
     assert!(store.formula_source(sheet, 1, 0).is_none());
-    assert_eq!(
-        store.reference_target(sheet, 1, 0),
-        Some(vec![u32_from_usize(sheet), 0, 1])
-    );
+    assert_eq!(store.reference_target(sheet, 1, 0), Some(vec![sheet, 0, 1]));
 
     let sources = store.capture_sources(sheet, 0, 0, 2, 2).unwrap();
     assert_eq!(sources.formula_offsets(), vec![1]);
     assert_eq!(sources.formula_sources(), vec!["=A1*3"]);
     assert_eq!(sources.reference_offsets(), vec![2]);
-    assert_eq!(
-        sources.reference_targets(),
-        vec![u32_from_usize(sheet), 0, 1]
-    );
+    assert_eq!(sources.reference_targets(), vec![sheet, 0, 1]);
 
     let reordered = store
         .capture_sources_for_rows(sheet, &[1, 0], &[1, 0])
@@ -188,10 +182,7 @@ fn mixed_block_owns_formula_and_reference_sources_and_recomputes_once() {
     assert_eq!(reordered.formula_offsets(), vec![2]);
     assert_eq!(reordered.formula_sources(), vec!["=A1*3"]);
     assert_eq!(reordered.reference_offsets(), vec![1]);
-    assert_eq!(
-        reordered.reference_targets(),
-        vec![u32_from_usize(sheet), 0, 1]
-    );
+    assert_eq!(reordered.reference_targets(), vec![sheet, 0, 1]);
     assert!(store.capture_sources_for_rows(sheet, &[2], &[0]).is_none());
 
     assert_eq!(

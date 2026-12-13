@@ -3,6 +3,7 @@
 
 use crate::cells::SourceCell;
 use crate::convert::f64_from_usize;
+use crate::sheet_handle::SheetHandle;
 use crate::store::CellStore;
 use crate::types::{KIND_NUMBER, KIND_STRING};
 
@@ -14,7 +15,7 @@ const SORT_ROWS: usize = ROWS;
 const SHORT_ROWS: usize = 40;
 
 /// The same sheet twice: dense, and converted to local pages.
-fn twin_sheets(rows: usize) -> (CellStore, usize, usize) {
+fn twin_sheets(rows: usize) -> (CellStore, u32, u32) {
     let mut store = CellStore::new();
     let dense = store.add_sheet(COLS, rows);
     let local = store.add_sheet(COLS, rows);
@@ -28,9 +29,11 @@ fn twin_sheets(rows: usize) -> (CellStore, usize, usize) {
         store.set_formula(sheet, 0, 2, &format!("=SUM(A1:A{rows})"), 0);
         store.recompute(sheet);
     }
-    store.convert_sheet_to_local_paged(local);
+    store.convert_sheet_to_local_paged(SheetHandle::from_raw(local));
     assert!(
-        store.sheets[local].cells.is_local_paged(),
+        store.sheets[SheetHandle::from_raw(local)]
+            .cells
+            .is_local_paged(),
         "the copy converts"
     );
     (store, dense, local)
@@ -39,7 +42,7 @@ fn twin_sheets(rows: usize) -> (CellStore, usize, usize) {
 /// Each cell's kind, number and text.
 type ColumnCells = Vec<(u8, f64, Option<String>)>;
 
-fn column_cells(store: &CellStore, sheet: usize, rows: usize, column: usize) -> ColumnCells {
+fn column_cells(store: &CellStore, sheet: u32, rows: usize, column: usize) -> ColumnCells {
     (0..rows)
         .map(|row| {
             let cell = store.get_cell(sheet, row, column);
@@ -54,14 +57,14 @@ fn sorts_on_a_local_sheet_match_the_dense_sheet() {
         let (store, dense, local) = twin_sheets(rows);
         for ascending in [true, false] {
             assert_eq!(
-                store.sort_rows(local, 0, ascending),
-                store.sort_rows(dense, 0, ascending),
+                store.sort_rows(SheetHandle::from_raw(local), 0, ascending),
+                store.sort_rows(SheetHandle::from_raw(dense), 0, ascending),
                 "numbers, {rows} rows, ascending {ascending}"
             );
         }
         assert_eq!(
-            store.sort_rows(local, 1, true),
-            store.sort_rows(dense, 1, true),
+            store.sort_rows(SheetHandle::from_raw(local), 1, true),
+            store.sort_rows(SheetHandle::from_raw(dense), 1, true),
             "text and blanks, {rows} rows"
         );
     }
@@ -156,7 +159,7 @@ fn column_folds_over_absent_local_pages_match_the_dense_sheet() {
         store.set_number(sheet, 0, 0, 2.5, 0);
         store.set_number(sheet, ROWS - 1, 0, -4.0, 0);
     }
-    store.convert_sheet_to_local_paged(local);
+    store.convert_sheet_to_local_paged(SheetHandle::from_raw(local));
     let folds = [
         "=SUM(A1:A9000)",
         "=COUNT(A1:A9000)",

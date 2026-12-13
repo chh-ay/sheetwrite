@@ -11,7 +11,7 @@ use super::*;
 pub(in crate::eval) fn collect_affected_formulas(
     sheets: &[SheetData],
     slots: &FormulaStore,
-    seeds: &[usize],
+    seeds: &[SheetHandle],
     index: &DepIndex,
     affected: FormulaWork,
 ) -> FormulaWork {
@@ -42,9 +42,7 @@ pub(crate) fn always_calculated_formulas(
     slots: &FormulaStore,
     index: &DepIndex,
 ) -> FormulaWork {
-    let formulas: Vec<AbsCellKey> = sheets
-        .iter()
-        .enumerate()
+    let formulas: Vec<AbsCellKey> = SheetHandle::enumerate(sheets.iter())
         .flat_map(|(sheet, data)| {
             data.formulas
                 .keys()
@@ -53,7 +51,7 @@ pub(crate) fn always_calculated_formulas(
         .collect();
     let components = circular_components(sheets, slots, index, &formulas);
     let mut seeds: Vec<AbsCellKey> = Vec::new();
-    for (sheet, data) in sheets.iter().enumerate() {
+    for (sheet, data) in SheetHandle::enumerate(sheets.iter()) {
         if data.formulas.has_volatile() {
             let volatile = data.formulas.volatile_keys(slots);
             seeds.extend(volatile.map(|cell| AbsCellKey::from_local(sheet, cell)));
@@ -112,7 +110,7 @@ impl DirtyWalk<'_> {
     fn select_cell(&mut self, cell: AbsCellKey) {
         if let Some(id) = self
             .sheets
-            .get(cell.sheet as usize)
+            .get(cell.sheet.index())
             .and_then(|sheet| sheet.formulas.id(cell.local()))
         {
             self.affected.insert(id);
@@ -153,7 +151,7 @@ impl DirtyWalk<'_> {
     fn seed_cell(&mut self, cell: AbsCellKey) {
         if let Some(id) = self
             .sheets
-            .get(cell.sheet as usize)
+            .get(cell.sheet.index())
             .and_then(|sheet| sheet.formulas.id(cell.local()))
         {
             self.affected.insert(id);
@@ -163,8 +161,8 @@ impl DirtyWalk<'_> {
         }
     }
 
-    fn seed_sheet(&mut self, seed: usize) {
-        let Some(sheet) = self.sheets.get(seed) else {
+    fn seed_sheet(&mut self, seed: SheetHandle) {
+        let Some(sheet) = self.sheets.get(seed.index()) else {
             return;
         };
         let index = self.index;
@@ -179,11 +177,11 @@ impl DirtyWalk<'_> {
                 for id in sheet.formulas.ids() {
                     self.affected.insert(id);
                 }
-                for (_, readers) in index.exact_sources_of(seed as u32) {
+                for (_, readers) in index.exact_sources_of(seed) {
                     self.select_readers(readers);
                 }
                 let groups = index.range_groups.iter().enumerate();
-                for (group, _) in groups.filter(|(_, entry)| entry.range.sheet == seed as u32) {
+                for (group, _) in groups.filter(|(_, entry)| entry.range.sheet == seed) {
                     self.fire_group(group);
                 }
             }
@@ -195,9 +193,9 @@ impl DirtyWalk<'_> {
         }
     }
 
-    fn seed_rectangles(&mut self, seed: usize, rects: &[DirtyRect]) {
+    fn seed_rectangles(&mut self, seed: SheetHandle, rects: &[DirtyRect]) {
         const ENUMERATED_RECT_CELLS: u64 = 4096;
-        let Some(sheet) = self.sheets.get(seed) else {
+        let Some(sheet) = self.sheets.get(seed.index()) else {
             return;
         };
         let index = self.index;
@@ -237,14 +235,14 @@ impl DirtyWalk<'_> {
         for cell in sheet.formulas.keys().filter(|&cell| contains(cell)) {
             self.select_cell(AbsCellKey::from_local(seed, cell));
         }
-        for (cell, readers) in index.exact_sources_of(seed as u32) {
+        for (cell, readers) in index.exact_sources_of(seed) {
             if contains(cell.local()) {
                 self.select_readers(readers);
             }
         }
         for (group, entry) in index.range_groups.iter().enumerate() {
             let range = entry.range;
-            if range.sheet == seed as u32
+            if range.sheet == seed
                 && rects.iter().filter(|rect| !is_small(rect)).any(|rect| {
                     rect.intersects(DirtyRect {
                         row_start: range.row_start,
@@ -265,7 +263,7 @@ impl DirtyWalk<'_> {
 pub(in crate::eval) fn direct_readers(
     index: &DepIndex,
     slots: &FormulaStore,
-    sheet: usize,
+    sheet: SheetHandle,
     cells: &[(u32, u32)],
 ) -> FxHashSet<AbsCellKey> {
     with_group_marks(index, |fired| {

@@ -7,6 +7,7 @@ use std::cell::Cell;
 
 use crate::calc::{StructuredRef, TableSection};
 use crate::convert::u16_from_usize;
+use crate::sheet_handle::SheetHandle;
 use crate::store::workbook_name_key;
 use crate::types::AbsCellKey;
 
@@ -30,7 +31,7 @@ pub(crate) struct TableColumn {
 pub(crate) struct Table {
     pub(crate) id: String,
     pub(crate) name: String,
-    pub(crate) sheet: u32,
+    pub(crate) sheet: SheetHandle,
     pub(crate) row_start: u32,
     pub(crate) col_start: u32,
     pub(crate) row_end: u32,

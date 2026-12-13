@@ -348,7 +348,7 @@ Paste does. Operations saved or synced by 0.7 replay with the 0.8.0 meaning.
 
 Following a link now does what Excel does. Ctrl+click (Cmd+click on macOS),
 a tap on touch, the cell menu's **Open Hyperlink** and
-`grid.activateHyperlink()` open an `https:` or `mailto:` link in a new tab,
+`grid.activateHyperlink()` open an `http:`, `https:` or `mailto:` link in a new tab,
 with `noopener,noreferrer`, and go to a link into the workbook, selecting its
 cells. In 0.7 the grid only emitted `hyperlink-activate` and left the link to
 the host. The event still comes first, and its new `preventDefault()` keeps

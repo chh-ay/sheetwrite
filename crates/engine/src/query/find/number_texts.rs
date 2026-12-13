@@ -32,7 +32,7 @@ thread_local! {
 pub(super) struct NumberTexts {
     /// The store's address, and the sheet.
     store: usize,
-    sheet: usize,
+    sheet: SheetHandle,
     /// The value revision the texts were read at.
     revision: u64,
     /// Each column's texts, `None` before it is built or for a column
@@ -156,8 +156,9 @@ impl CellStore {
     /// Starts building the number texts of `sheet` for Find, dropping any
     /// others; [`Self::find_texts_build`] builds them.
     #[wasm_bindgen(js_name = findTextsStart)]
-    pub fn find_texts_start(&self, sheet: usize) {
-        NUMBER_TEXTS.set(Some(NumberTexts::new(self, sheet)));
+    pub fn find_texts_start(&self, sheet: u32) {
+        let handle = SheetHandle::from_raw(sheet);
+        NUMBER_TEXTS.set(Some(NumberTexts::new(self, handle)));
     }
 
     /// Builds the next `cells` cells' number texts. Returns whether the
@@ -201,10 +202,10 @@ pub(super) fn built_text_bytes() -> usize {
 
 impl NumberTexts {
     /// No texts yet of `sheet` of `store`, at the value revision now.
-    fn new(store: &CellStore, sheet: usize) -> Self {
+    fn new(store: &CellStore, sheet: SheetHandle) -> Self {
         let (columns, rows) = store
             .sheets
-            .get(sheet)
+            .get(sheet.index())
             .map_or((0, 0), |data| (data.cells.n_cols(), data.cells.row_count()));
         // Every cell keeps at least its length byte.
         let skipped = columns.saturating_mul(rows) > MAX_TEXT_BYTES;
@@ -226,7 +227,7 @@ impl NumberTexts {
         if self.skipped {
             return true;
         }
-        let Some(data) = store.sheets.get(self.sheet) else {
+        let Some(data) = store.sheets.get(self.sheet.index()) else {
             return true;
         };
         let rows = data.cells.row_count();
@@ -298,7 +299,7 @@ impl NumberTexts {
 /// texts are those of what the cells hold now.
 pub(super) fn with_number_texts<R>(
     store: &CellStore,
-    sheet: usize,
+    sheet: SheetHandle,
     read: impl FnOnce(Option<&NumberTexts>) -> R,
 ) -> R {
     NUMBER_TEXTS.with_borrow(|session| {

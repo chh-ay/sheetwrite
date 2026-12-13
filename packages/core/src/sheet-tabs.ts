@@ -178,7 +178,9 @@ export class SheetTabs {
   private readonly overflow_observer: ResizeObserver | null =
     typeof ResizeObserver === "undefined"
       ? null
-      : new ResizeObserver(() => this.schedule_overflow());
+      : new ResizeObserver(() => this.schedule_overflow(true));
+  /** The strip or its active tab resized, or arrows appeared: show the active tab whole again. */
+  private reveal_active = false;
   /** The active tab, observed so the ⋯ button follows its size. */
   private observed_tab: HTMLButtonElement | null = null;
   private buttons: HTMLButtonElement[] = [];
@@ -1157,7 +1159,8 @@ export class SheetTabs {
     return arrow;
   }
 
-  private schedule_overflow(): void {
+  private schedule_overflow(reveal = false): void {
+    this.reveal_active ||= reveal;
     if (this.overflow_frame !== 0 || this.destroyed) return;
     this.overflow_frame = requestAnimationFrame(() => {
       this.overflow_frame = 0;
@@ -1179,11 +1182,13 @@ export class SheetTabs {
     if (previous.hidden === overflow) {
       previous.hidden = !overflow;
       next.hidden = !overflow;
-      // The arrows now take room at the strip's edges, which can cover the
-      // active tab's end and its ⋯ button: bring the tab back into view.
-      const active_tab = this.button_for(this.active_id);
-      if (overflow && active_tab) this.scroll_into_view(active_tab);
+      // The arrows take room at the strip's edges, over the active tab's end.
+      this.reveal_active ||= overflow;
     }
+    // As in Excel, the active tab stays whole while the strip's layout settles.
+    const active_tab = this.button_for(this.active_id);
+    if (this.reveal_active && active_tab) this.scroll_into_view(active_tab);
+    this.reveal_active = false;
     const at_start = !overflow || this.host.scrollLeft <= 1;
     const edges = this.view_edges();
     // As in Excel, no part of an inactive tab shows beside the leading arrow:
@@ -1192,7 +1197,6 @@ export class SheetTabs {
     // one wider than the strip shows its end, where its ⋯ button is, and its
     // label's start fades under the arrow.
     const cut_edge = at_start ? Number.NEGATIVE_INFINITY : edges.left;
-    const active_tab = this.button_for(this.active_id);
     let active_cut = false;
     let cover_width = 0;
     for (const tab of this.buttons) {

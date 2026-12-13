@@ -26,11 +26,11 @@ thread_local! {
 /// `[row, column, ...]` list, row by row and each row's by column number.
 pub(super) fn search(
     store: &CellStore,
-    sheet: usize,
+    sheet: SheetHandle,
     columns: &[u32],
     find: &FindQuery,
 ) -> Vec<u32> {
-    let Some(data) = store.sheets.get(sheet) else {
+    let Some(data) = store.sheets.get(sheet.index()) else {
         return Vec::new();
     };
     let key = FindKey {
@@ -68,7 +68,7 @@ struct FindKey {
     /// The store's address. A store that takes a freed one's address
     /// starts with a new sheet, which takes a new revision.
     store: usize,
-    sheet: usize,
+    sheet: SheetHandle,
     settings: FindSettings,
     revision: u64,
 }

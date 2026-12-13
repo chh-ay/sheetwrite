@@ -66,7 +66,7 @@ fn span_endpoint_name<'a>(endpoint: &'a SheetSpanEndpoint, names: &'a [String]) 
     endpoint
         .name
         .as_deref()
-        .or_else(|| names.get(endpoint.handle as usize).map(String::as_str))
+        .or_else(|| names.get(endpoint.handle.index()).map(String::as_str))
 }
 
 /// What bound references write: the current name of each sheet handle, the
@@ -219,12 +219,12 @@ fn write_bound_structured_ref(
 /// of the whole reference and returns false.
 #[inline]
 fn write_bound_sheet(
-    handle: u32,
+    handle: SheetHandle,
     quoted: bool,
     names: &WrittenNames<'_>,
     out: &mut String,
 ) -> bool {
-    let Some(name) = names.sheets.get(handle as usize) else {
+    let Some(name) = names.sheets.get(handle.index()) else {
         out.push_str("#REF!");
         return false;
     };

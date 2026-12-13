@@ -10,6 +10,7 @@ use rustc_hash::FxHashMap;
 use std::rc::Rc;
 
 use crate::calc::{Ast, Func, RangeFlags, SheetRef};
+use crate::sheet_handle::SheetHandle;
 #[cfg(feature = "analysis")]
 use crate::store::names::NameScope;
 use crate::store::CellStore;
@@ -200,7 +201,7 @@ fn charge_after_evaluation(error: FormulaError) -> Result<usize, FormulaError> {
 impl CellStore {
     /// The range that the anchor of `A1#` spills into now, or `#REF!` when
     /// the anchor holds no spill.
-    pub(super) fn spill_reference(&self, arguments: &[Ast], formula_sheet: usize) -> Ast {
+    pub(super) fn spill_reference(&self, arguments: &[Ast], formula_sheet: SheetHandle) -> Ast {
         let (sheet, row, column) = match arguments {
             [Ast::Cell(row, column, flags)] => {
                 let (placed_row, placed_col) = placed_cell(*row, *column, *flags);
@@ -208,20 +209,18 @@ impl CellStore {
             }
             [Ast::AbsCell(sheet, row, column, flags)] => {
                 let (placed_row, placed_col) = placed_cell(*row, *column, *flags);
-                (sheet.handle as usize, placed_row, placed_col)
+                (sheet.handle, placed_row, placed_col)
             }
             _ => return Ast::InvalidRef,
         };
         let Some(range) = self
             .sheets
-            .get(sheet)
+            .get(sheet.index())
             .and_then(|data| data.spill.installed((row, column)))
         else {
             return Ast::InvalidRef;
         };
-        let sheet_ref = SheetRef {
-            handle: sheet as u32,
-        };
+        let sheet_ref = SheetRef { handle: sheet };
         Ast::AbsRange(
             sheet_ref,
             row,
@@ -235,7 +234,7 @@ impl CellStore {
     pub(super) fn dynamic_array_bound(
         &self,
         ast: &Ast,
-        formula_sheet: usize,
+        formula_sheet: SheetHandle,
         pass: &mut EvalPass<'_>,
     ) -> Option<Result<usize, FormulaError>> {
         match ast {
@@ -423,7 +422,7 @@ impl CellStore {
     fn lifted_bound(
         &self,
         ast: &Ast,
-        formula_sheet: usize,
+        formula_sheet: SheetHandle,
         pass: &mut EvalPass<'_>,
     ) -> Result<usize, FormulaError> {
         match self.matrix_shape(ast, formula_sheet, pass) {
@@ -437,7 +436,7 @@ impl CellStore {
     pub(super) fn eval_dynamic_array(
         &self,
         ast: &Ast,
-        sheet: usize,
+        sheet: SheetHandle,
         pass: &mut EvalPass<'_>,
         depth: usize,
     ) -> Option<Result<EvalMatrix, FormulaError>> {
@@ -452,7 +451,7 @@ impl CellStore {
     pub(super) fn eval_rows(
         &self,
         ast: &Ast,
-        sheet: usize,
+        sheet: SheetHandle,
         pass: &mut EvalPass<'_>,
         depth: usize,
     ) -> Option<Result<ValueRows, FormulaError>> {
@@ -465,7 +464,7 @@ impl CellStore {
     fn eval_array<T: ArrayResult>(
         &self,
         ast: &Ast,
-        sheet: usize,
+        sheet: SheetHandle,
         pass: &mut EvalPass<'_>,
         depth: usize,
     ) -> Option<Result<T, FormulaError>> {
@@ -671,7 +670,7 @@ impl CellStore {
     fn eval_rows_arg(
         &self,
         ast: &Ast,
-        sheet: usize,
+        sheet: SheetHandle,
         pass: &mut EvalPass<'_>,
         depth: usize,
     ) -> Result<ValueRows, FormulaError> {
@@ -688,7 +687,7 @@ impl CellStore {
     fn eval_array_matrix_arg(
         &self,
         ast: &Ast,
-        sheet: usize,
+        sheet: SheetHandle,
         pass: &mut EvalPass<'_>,
         depth: usize,
     ) -> Result<EvalMatrix, FormulaError> {
@@ -703,7 +702,7 @@ impl CellStore {
     fn source_shape(
         &self,
         ast: &Ast,
-        formula_sheet: usize,
+        formula_sheet: SheetHandle,
         pass: &mut EvalPass<'_>,
     ) -> FormulaResult<ArrayShape> {
         match self.matrix_shape(ast, formula_sheet, pass) {
@@ -722,7 +721,7 @@ impl CellStore {
     pub(super) fn matrix_shape(
         &self,
         ast: &Ast,
-        formula_sheet: usize,
+        formula_sheet: SheetHandle,
         pass: &mut EvalPass<'_>,
     ) -> FormulaResult<ArrayShape> {
         match ast {
@@ -943,7 +942,7 @@ impl CellStore {
         };
         let data = self
             .sheets
-            .get(range.sheet as usize)
+            .get(range.sheet.index())
             .ok_or(FormulaError::Ref)?;
         if data.cells.row_count() == 0
             || data.cells.n_cols() == 0
@@ -962,7 +961,7 @@ impl CellStore {
     fn scalar_array_arg(
         &self,
         ast: &Ast,
-        sheet: usize,
+        sheet: SheetHandle,
         pass: &mut EvalPass<'_>,
         depth: usize,
     ) -> Value {
@@ -986,7 +985,7 @@ impl CellStore {
     fn eval_filter(
         &self,
         arguments: &[Ast],
-        sheet: usize,
+        sheet: SheetHandle,
         pass: &mut EvalPass<'_>,
         depth: usize,
     ) -> Result<ValueRows, FormulaError> {
@@ -1066,7 +1065,7 @@ impl CellStore {
     fn eval_sort(
         &self,
         arguments: &[Ast],
-        sheet: usize,
+        sheet: SheetHandle,
         pass: &mut EvalPass<'_>,
         depth: usize,
     ) -> Result<ValueRows, FormulaError> {
@@ -1178,7 +1177,7 @@ impl CellStore {
     fn eval_unique(
         &self,
         arguments: &[Ast],
-        sheet: usize,
+        sheet: SheetHandle,
         pass: &mut EvalPass<'_>,
         depth: usize,
     ) -> Result<ValueRows, FormulaError> {
@@ -1238,7 +1237,7 @@ impl CellStore {
     fn eval_transpose(
         &self,
         arguments: &[Ast],
-        sheet: usize,
+        sheet: SheetHandle,
         pass: &mut EvalPass<'_>,
         depth: usize,
     ) -> Result<EvalMatrix, FormulaError> {
@@ -1266,7 +1265,7 @@ impl CellStore {
     fn eval_trim_range(
         &self,
         arguments: &[Ast],
-        sheet: usize,
+        sheet: SheetHandle,
         pass: &mut EvalPass<'_>,
         depth: usize,
     ) -> Result<EvalMatrix, FormulaError> {
@@ -1315,7 +1314,7 @@ impl CellStore {
     fn trim_mode(
         &self,
         mode_arg: Option<&Ast>,
-        sheet: usize,
+        sheet: SheetHandle,
         pass: &mut EvalPass<'_>,
         depth: usize,
     ) -> Result<u8, FormulaError> {
@@ -1334,7 +1333,7 @@ impl CellStore {
     fn eval_sequence(
         &self,
         arguments: &[Ast],
-        sheet: usize,
+        sheet: SheetHandle,
         pass: &mut EvalPass<'_>,
         depth: usize,
     ) -> Result<EvalMatrix, FormulaError> {
@@ -1607,11 +1606,11 @@ mod tests {
     use crate::store::CellStore;
     use crate::types::KIND_EMPTY;
 
-    fn number(store: &CellStore, sheet: usize, row: usize, column: usize) -> f64 {
+    fn number(store: &CellStore, sheet: u32, row: usize, column: usize) -> f64 {
         store.get_cell(sheet, row, column).num()
     }
 
-    fn text(store: &CellStore, sheet: usize, row: usize, column: usize) -> Option<String> {
+    fn text(store: &CellStore, sheet: u32, row: usize, column: usize) -> Option<String> {
         store.get_cell(sheet, row, column).string()
     }
 

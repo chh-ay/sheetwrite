@@ -2,6 +2,7 @@
 
 use crate::calc::{Ast, Func, NameId, SHEET_COLS, SHEET_ROWS};
 use crate::convert::usize_from_u32;
+use crate::sheet_handle::SheetHandle;
 use crate::store::names::NameScope;
 use crate::store::CellStore;
 use crate::types::{CellRange, FormulaError, Value};
@@ -490,7 +491,7 @@ impl CellStore {
     pub(super) fn eval_matrix_arg(
         &self,
         ast: &Ast,
-        formula_sheet: usize,
+        formula_sheet: SheetHandle,
         pass: &mut EvalPass<'_>,
         depth: usize,
     ) -> Result<EvalMatrix, FormulaError> {
