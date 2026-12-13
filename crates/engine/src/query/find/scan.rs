@@ -4,7 +4,9 @@
 //! so a query that narrows it re-reads only them.
 
 use super::formats::{with_find_formats, FindFormats, FormattedText};
-use super::number_texts::{char_mask, with_number_texts, NumberTexts, TextWalk};
+use super::number_texts::{
+    build_formatted_columns, char_mask, with_number_texts, NumberTexts, TextWalk,
+};
 use super::*;
 use crate::cells::{values_revision, CellStorage};
 use crate::convert::{u32_from_usize, u32_halves};
@@ -35,6 +37,14 @@ pub(super) fn search(
         return Vec::new();
     };
     with_find_formats(store, sheet, |formats| {
+        if let Some(table) = formats {
+            let chars = find.plain_chars;
+            let needed = |column: usize| {
+                columns.contains(&u32_from_usize(column))
+                    && !chars.is_some_and(|query| table.rules_out(0, column, query))
+            };
+            build_formatted_columns(store, sheet, table, needed);
+        }
         let key = FindKey {
             store: std::ptr::from_ref(store).addr(),
             sheet,
