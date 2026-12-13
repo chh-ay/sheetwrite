@@ -20,6 +20,7 @@ import type { ClientBox, ContextMenu } from "./context-menu.js";
 import type { CustomEditorController } from "./custom-editor.js";
 import type { CustomList } from "./custom-lists.js";
 import { isDashboard } from "./dashboard.js";
+import { datePickerChoice } from "./date-entry.js";
 import { dateToSerial } from "./date-serial.js";
 import type { DialogSurface } from "./dialog.js";
 import type { EditDraftSink } from "./edit-draft.js";
@@ -131,6 +132,8 @@ interface InteractionDependencies {
   geometry: GeometryLayoutController;
   grid: Grid;
   customEditors: ReadonlyMap<string, CellEditor>;
+  /** `GridOptions.datePicker`: the built-in picker, the host's editor for date cells, or none. */
+  datePicker: () => boolean | CellEditor;
   highlightCells: (ranges: HighlightRange[] | null) => void;
   columnHeader: (col: number) => string;
   toViewRow: (dataRow: number) => number | null;
@@ -1011,16 +1014,12 @@ export class InteractionSessions {
     const formula = this.deps.store.getFormula(data_addr);
     const cell = this.deps.store.getCell(data_addr);
     const current = cell.resolved;
+    const number_format = this.number_format_of(cell.style, column);
     const text =
       initial ??
       formula ??
       cell.error ??
-      cellEditText(
-        current,
-        column.type,
-        this.number_format_of(cell.style, column),
-        column.numberLocale,
-      );
+      cellEditText(current, column.type, number_format, column.numberLocale);
     const origin = this.deps.viewOrigin();
 
     const validation_rule = sheet.validationRules?.find(
@@ -1028,7 +1027,9 @@ export class InteractionSessions {
         rangeContains(rule.range, data_addr) &&
         (rule.condition.kind === "list" || rule.condition.kind === "checkbox"),
     );
-    const custom = column.editor ? this.deps.customEditors.get(column.editor) : undefined;
+    const plain = formula === null && validation_rule === undefined;
+    const date = datePickerChoice(this.deps.datePicker(), column, number_format, plain);
+    const custom = column.editor ? this.deps.customEditors.get(column.editor) : date?.editor;
     // A list opens only on request (its arrow, Alt+Down or typing); F2 and a
     // double-click edit the text, as in Excel. A checkbox opens on any edit.
     const condition = validation_rule?.condition;
@@ -1170,6 +1171,8 @@ export class InteractionSessions {
       onMode: () => this.report_cell_mode(),
       onRefuse: (message) => this.refuse_formula(message),
       functions: this.call_functions(),
+      date: date?.entry,
+      rightToLeft: this.deps.geometry.rightToLeft,
     });
     // A formula bar showing the draft starts from the opened text, completed or not.
     this.deps.editDraft.text(this.editor.value);

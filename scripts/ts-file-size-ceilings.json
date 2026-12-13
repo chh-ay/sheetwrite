@@ -88,6 +88,11 @@
       "file": "packages/core/src/overlay-painter.ts",
       "lines": 2227,
       "reason": "named constants for #1363's magic numbers"
+    },
+    {
+      "file": "packages/core/src/types/grid.ts",
+      "lines": 2074,
+      "reason": "GridOptions.datePicker, beside editors"
     }
   ]
 }

@@ -1457,6 +1457,7 @@ export class GridImpl implements Grid {
       geometry: this.geometry,
       grid: this,
       customEditors: this.custom_editors,
+      datePicker: () => opts.datePicker ?? true,
       highlightCells: (ranges) => this.highlightCells(ranges),
       columnHeader: (col) => this.column_header(col),
       toViewRow: (row) => this.to_view_row(row),

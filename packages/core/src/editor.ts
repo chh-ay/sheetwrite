@@ -1,4 +1,6 @@
 import { cellPadding } from "./canvas-paint.js";
+import type { DateEntry } from "./date-entry.js";
+import type { DatePicker } from "./date-picker.js";
 import { h } from "./dom.js";
 import {
   EDIT_SURFACE_ATTRIBUTE,
@@ -14,6 +16,7 @@ import type { AssistDeps } from "./formula-help.js";
 import { toggleReferenceAnchors } from "./formula-references.js";
 import { type FormulaDiagnostic, formulaEntry } from "./formula-syntax.js";
 import type { FormulaFunctionMetadata } from "./functions/types.js";
+import { datePickerModule } from "./lazy-ui.js";
 import type { CellAlign, CellFormat } from "./types/cell.js";
 import type { CellMode } from "./types/grid.js";
 import type { Theme } from "./types/render.js";
@@ -172,6 +175,20 @@ export interface BeginEditOptions {
    * counts Enter checks; empty until the list has loaded.
    */
   functions?: () => ReadonlyMap<string, FormulaFunctionMetadata>;
+  /**
+   * A date or time cell's picker (`date-picker.ts`), which opens under the
+   * editor in Edit mode (F2, double-click, a tap) and on Alt+Down. Typed
+   * entry shows none until Alt+Down, so typing down a column stays plain.
+   */
+  date?: DateEntry;
+  /** The sheet is right-to-left: the row headers are on the right, and the picker aligns to the cell's right. */
+  rightToLeft?: boolean;
+}
+
+/** Where the editor sits: its cell's box, widened when its text needs more room. */
+interface EditorSpan {
+  readonly x: number;
+  readonly w: number;
 }
 
 /** What the textarea's last sizing depended on; equal inputs give the same height. */
@@ -230,6 +247,18 @@ export class EditController {
   private refusing = false;
   /** Measures the edited line's width without laying the page out; see {@link reveal_line_end}. */
   private measure_context: CanvasRenderingContext2D | null | undefined;
+  /** The edited cell's box, which {@link position} last gave. */
+  private cell_rect: EditRect | null = null;
+  /** The editor's left edge and width as last written. */
+  private span: EditorSpan | null = null;
+  /** The viewport's room for a widened editor, read once per position; see {@link fit}. */
+  private room: { readonly low: number; readonly high: number } | null = null;
+  /** The date picker, made when a date cell's edit first shows it. */
+  private picker: DatePicker | null = null;
+  /** A touch screen's date edit: the keyboard stays down until the picker's Type. */
+  private touch_date = false;
+  /** The editor's focus is moved on purpose: the blur that causes ends no edit. */
+  private refocusing = false;
 
   constructor(host: HTMLElement, assist?: AssistDeps, focusHome?: HTMLElement) {
     this.host = host;
@@ -314,7 +343,98 @@ export class EditController {
     if (opts.focus && opts.entering) this.auto_complete(ta);
     if (opts.focus) this.attach_assist();
     this.report_mode();
+    if (opts.date !== undefined && opts.focus && !opts.entering) {
+      // A phone keeps its keyboard down for the picker; its Type brings it up.
+      this.touch_date = matchMedia("(pointer: coarse)").matches;
+      if (this.touch_date) ta.inputMode = "none";
+      this.open_picker(false);
+    }
   }
+
+  /** Show the date picker under the editor, with the focus in it when `focus`. */
+  private open_picker(focus: boolean): void {
+    const ta = this.textarea;
+    const opts = this.opts;
+    const entry = opts?.date;
+    if (ta === null || opts === null || entry === undefined) return;
+    if (this.picker?.isOpen) {
+      if (focus) this.picker.focus();
+      return;
+    }
+    datePickerModule.load().then(
+      (module) => {
+        if (this.textarea !== ta) return;
+        const picker = (this.picker ??= new module.DatePicker(this.host));
+        picker.open({
+          entry,
+          text: ta.value,
+          rect: this.editor_box(ta),
+          focus,
+          touch: this.touch_date,
+          rightToLeft: opts.rightToLeft === true,
+          onPick: this.on_pick,
+          onCommit: (navigate) => this.commit(navigate),
+          onCancel: () => this.cancel(),
+          onReturn: this.on_picker_return,
+          onLeave: this.on_picker_leave,
+        });
+      },
+      (error: unknown) => {
+        // Without its picker, a phone's date edit needs the keyboard back.
+        if (this.textarea === ta) ta.inputMode = "text";
+        reportError(error);
+      },
+    );
+  }
+
+  /** The editor's box, which the picker opens under. */
+  private editor_box(ta: HTMLTextAreaElement): EditRect {
+    const rect = this.cell_rect ?? this.opts?.rect;
+    const span = this.span;
+    return {
+      x: span?.x ?? rect?.x ?? 0,
+      y: rect?.y ?? 0,
+      w: span?.w ?? rect?.w ?? 0,
+      h: Number.parseFloat(ta.style.height) || (rect?.h ?? 0),
+    };
+  }
+
+  /** A day or time chosen in the picker: the editor shows its text, as if typed. */
+  private readonly on_pick = (text: string): void => {
+    const ta = this.textarea;
+    if (ta === null) return;
+    ta.value = text;
+    ta.setSelectionRange(text.length, text.length);
+    this.ref_start = -1;
+    this.completion = null;
+    this.resize();
+    this.opts?.onText(text);
+    this.report_mode();
+  };
+
+  /**
+   * Back from the picker to the text; Type on a touch screen also brings the
+   * keyboard up, and closes a bottom sheet, which would cover the editor.
+   */
+  private readonly on_picker_return = (type: boolean): void => {
+    const ta = this.textarea;
+    if (ta === null) return;
+    if (type && this.picker?.isSheet) this.picker.close();
+    if (type && ta.inputMode === "none") {
+      ta.inputMode = "text";
+      // A field the keyboard was down for shows it only when it is focused again.
+      this.refocusing = true;
+      ta.blur();
+      this.refocusing = false;
+    }
+    ta.focus();
+  };
+
+  /** The focus left the picker: the edit stays open in the editor or another edit surface, else commits. */
+  private readonly on_picker_leave = (next: EventTarget | null): void => {
+    if (next === this.textarea || is_edit_surface(next)) return;
+    this.commit("none");
+  };
 
   /**
    * Scroll the editor so the caret at the end of a last line wider than the
@@ -337,7 +457,7 @@ export class EditController {
     if (context === null) return;
     context.font = opts.look?.font ?? opts.theme.font;
     // The text box: the cell less the editor's padding and border on each side (grid.css).
-    const room = opts.rect.w - 2 * (opts.look?.pad ?? cellPadding(1));
+    const room = (this.span?.w ?? opts.rect.w) - 2 * (opts.look?.pad ?? cellPadding(1));
     const overflow = context.measureText(line).width + CARET_WIDTH - room;
     if (overflow > 0) ta.scrollLeft = overflow;
   }
@@ -353,9 +473,10 @@ export class EditController {
       ta.value = value;
       this.ref_start = -1;
       this.completion = null;
-      // Mirrored text resizes only when it gains or loses a line, so typing
-      // in the other surface lays this one out only at a line break.
-      if (this.sizing?.lines !== lineCount(value)) this.resize();
+      // Mirrored text resizes only when it gains or loses a line or outgrows
+      // its box, so typing in the other surface lays this one out rarely.
+      this.resize();
+      this.picker?.sync(value);
     }
     ta.setSelectionRange(selectionStart, selectionEnd);
     this.report_mode();
@@ -365,9 +486,24 @@ export class EditController {
   position(rect: EditRect): void {
     const ta = this.textarea;
     if (!ta) return;
-    ta.style.left = `${rect.x}px`;
+    this.cell_rect = rect;
+    this.room = null;
     ta.style.top = `${rect.y}px`;
-    const width = `${rect.w}px`;
+    this.place(ta, rect, true);
+    this.assist?.reposition();
+    this.opts?.complete?.reposition(ta);
+  }
+
+  /**
+   * Lay the editor over its cell, widened over its neighbours while its
+   * text is wider than the cell, as Excel's editor grows; nothing is laid
+   * out unless its width or lines changed. `moved`: the cell moved, so the
+   * left edge is written even when the span is the same.
+   */
+  private place(ta: HTMLTextAreaElement, rect: EditRect, moved: boolean): void {
+    const span = this.fit(ta, rect);
+    if (moved || span.x !== this.span?.x) ta.style.left = `${span.x}px`;
+    const width = `${span.w}px`;
     const sizing = this.sizing;
     if (
       sizing === null ||
@@ -384,8 +520,55 @@ export class EditController {
       }
       this.size(rect.h);
     }
-    this.assist?.reposition();
-    this.opts?.complete?.reposition(ta);
+    const resized = span.x !== this.span?.x || span.w !== this.span.w;
+    this.span = span;
+    if ((moved || resized) && this.picker?.isOpen) this.picker.position(this.editor_box(ta));
+  }
+
+  /**
+   * The editor's span for its text. Text that fits the cell keeps the cell's
+   * box and reads no layout. Wider text widens the editor to fit, up to the
+   * viewport less its row headers: right-aligned text grows to the left and
+   * centred text both ways, as in Excel, and an editor that would cross the
+   * viewport's edge moves inside it, so the text near the edge stays seen.
+   */
+  private fit(ta: HTMLTextAreaElement, rect: EditRect): EditorSpan {
+    const opts = this.opts;
+    if (opts === null) return { x: rect.x, w: rect.w };
+    const pad = opts.look?.pad ?? cellPadding(1);
+    const needed = Math.ceil(this.widest_line(ta.value, opts) + 2 * pad + CARET_WIDTH);
+    if (needed <= rect.w) return { x: rect.x, w: rect.w };
+
+    const is_rtl = opts.rightToLeft === true;
+    if (this.room === null) {
+      const header = opts.theme.rowHeaderWidth;
+      this.room = {
+        low: is_rtl ? 0 : header,
+        high: this.host.clientWidth - (is_rtl ? header : 0),
+      };
+    }
+    const { low, high } = this.room;
+    const w = Math.min(needed, high - low);
+    if (w <= rect.w) return { x: rect.x, w: rect.w };
+    const align = opts.look?.align ?? "left";
+    const centred = EDITOR_TEXT_ALIGN[align] === "center";
+    const grows_left = align === "right" || (is_rtl && EDITOR_TEXT_ALIGN[align] === "left");
+    let x = rect.x;
+    if (centred) x = rect.x - (w - rect.w) / 2;
+    else if (grows_left) x = rect.x + rect.w - w;
+    return { x: Math.max(low, Math.min(x, high - w)), w };
+  }
+
+  /** The width of the text's widest line in the editor's font, measured off the page. */
+  private widest_line(text: string, opts: BeginEditOptions): number {
+    if (text === "") return 0;
+    this.measure_context ??= h("canvas").getContext("2d");
+    const context = this.measure_context;
+    if (context === null) return 0;
+    context.font = opts.look?.font ?? opts.theme.font;
+    let widest = 0;
+    for (const line of text.split("\n")) widest = Math.max(widest, context.measureText(line).width);
+    return widest;
   }
 
   get value(): string {
@@ -461,6 +644,7 @@ export class EditController {
     this.resize();
     if (this.assist_attached) this.assist?.update();
     this.opts?.onText(ta.value);
+    this.picker?.sync(ta.value);
     this.report_mode();
   };
 
@@ -487,7 +671,8 @@ export class EditController {
   }
 
   private resize(): void {
-    if (this.textarea && this.opts) this.size(this.opts.rect.h);
+    const rect = this.cell_rect;
+    if (this.textarea && rect) this.place(this.textarea, rect, false);
   }
 
   /**
@@ -620,6 +805,20 @@ export class EditController {
       e.stopPropagation();
       return;
     }
+    // A date cell's Alt+Down opens its picker, with the focus in the calendar.
+    if (
+      this.opts?.date !== undefined &&
+      e.key === "ArrowDown" &&
+      e.altKey &&
+      !e.ctrlKey &&
+      !e.metaKey &&
+      !e.shiftKey
+    ) {
+      e.preventDefault();
+      e.stopPropagation();
+      this.open_picker(true);
+      return;
+    }
     // AutoComplete's list takes its keys once Alt+Down moved into it.
     if (this.textarea && this.opts?.complete?.keyDown(e, this.textarea)) {
       e.preventDefault();
@@ -672,7 +871,7 @@ export class EditController {
   };
 
   private readonly on_blur = (event: FocusEvent): void => {
-    if (!this.textarea || this.tearing_down || this.refusing) return;
+    if (!this.textarea || this.tearing_down || this.refusing || this.refocusing) return;
     // Moving into a formula bar keeps the edit open there, as in Excel.
     if (is_edit_surface(event.relatedTarget)) {
       this.detach_assist();
@@ -693,6 +892,7 @@ export class EditController {
     this.tearing_down = true;
     this.detach_assist();
     this.opts?.complete?.close();
+    this.picker?.close();
     ta.removeEventListener("compositionstart", this.on_composition_start);
     ta.removeEventListener("compositionend", this.on_composition_end);
     ta.removeEventListener("keydown", this.on_key_down);
@@ -711,6 +911,10 @@ export class EditController {
     this.metrics = null;
     this.metrics_line_height = "";
     this.sizing = null;
+    this.cell_rect = null;
+    this.span = null;
+    this.room = null;
+    this.touch_date = false;
     this.entering = false;
     this.completion = null;
     this.reported_mode = null;

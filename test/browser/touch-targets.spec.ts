@@ -1019,6 +1019,62 @@ test.describe("on a touch screen", () => {
     expect(overlapping(await reach_boxes(page, selector))).toEqual([]);
   });
 
+  test("an editor at the screen's right edge shows its whole text, and the date picker's controls are 44 px targets inside the screen down to 320 px", async ({
+    page,
+  }) => {
+    await page.goto("/showcases/spreadsheet/");
+    await expect(page.getByRole("button", { name: "Narrow" })).toBeEnabled({ timeout: 30_000 });
+    // A 12-hour date and time in the last column, whose editor text is wider
+    // than the cell; the name box scrolls the cell to the screen's right edge.
+    await page.evaluate(() => {
+      const grid = window.__sheetwriteSpreadsheetGrid;
+      if (!grid) throw new Error("The spreadsheet showcase has not published its grid");
+      const addr = { sheet: grid.getActiveSheet(), row: 1, col: 6 };
+      grid.applyTransaction({
+        patches: [
+          {
+            op: "set",
+            addr,
+            value: { kind: "literal", value: 46_349.375 },
+            style: { numberFormat: "m/d/yyyy h:mm AM/PM" },
+          },
+        ],
+      });
+    });
+    const open = async (): Promise<void> => {
+      const name_box = page.getByRole("textbox", { name: "Cell reference" }).first();
+      await name_box.fill("G2");
+      await name_box.press("Enter");
+      await page.keyboard.press("F2");
+      await expect(page.locator(".sheetwrite-date-picker")).toBeVisible();
+      await nextFrames(page);
+    };
+
+    for (const width of [390, 320]) {
+      await page.setViewportSize({ width, height: 844 });
+      await open();
+      const fit = await page.evaluate(() => {
+        const editor = document.querySelector<HTMLTextAreaElement>(".sheetwrite-editor");
+        const picker = document.querySelector(".sheetwrite-date-picker");
+        if (!editor || !picker) throw new Error("The editor or its date picker is missing");
+        const cell = editor.getBoundingClientRect();
+        const box = picker.getBoundingClientRect();
+        return {
+          editorInside: cell.left >= 0 && cell.right <= innerWidth,
+          textHidden: editor.scrollWidth - editor.clientWidth,
+          pickerInside: box.left >= 0 && box.right <= innerWidth,
+        };
+      });
+      expect(fit).toEqual({ editorInside: true, textHidden: 0, pickerInside: true });
+      const controls = await hit_areas(page, ".sheetwrite-date-picker :is(button, input)", {
+        scroll: false,
+      });
+      expect(too_small_for_touch(controls)).toEqual([]);
+      expect(overlapping(controls)).toEqual([]);
+      await page.keyboard.press("Escape");
+    }
+  });
+
   test("a name box and formula bar mounted outside the shell are 44 px targets", async ({
     page,
   }) => {

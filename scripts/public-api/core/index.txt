@@ -2302,6 +2302,7 @@ interface GridOptions
     transactionResourceLimits?: Partial<TransactionResourceLimits>;
     renderers?: Record<string, CellRenderer>;
     editors?: Record<string, CellEditor>;
+    datePicker?: boolean | CellEditor;
     overscan?: number;
     minColumns?: number;
     config?: GridConfig;

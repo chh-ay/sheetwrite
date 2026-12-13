@@ -4,7 +4,8 @@ import { scheduleFrame } from "./scope.js";
 /**
  * Grid UI that loads on first use, so it stays out of the first load: the
  * context menu, the sheet tabs, the note popover, the list dropdown, the
- * custom-editor host and the object layer. Each module loads once per page.
+ * custom-editor host, the date picker and the object layer. Each module
+ * loads once per page.
  * The grid preloads them all once it has painted and the page is idle, or at
  * once when a pointer or focus first reaches it, so a first right-click or tab
  * switch finds its code already there.
@@ -15,6 +16,7 @@ export const sheetTabsModule = lazyModule(() => import("./sheet-tabs.js"));
 export const notePopoverModule = lazyModule(() => import("./note-popover.js"));
 export const validationEditorModule = lazyModule(() => import("./validation-editor.js"));
 export const customEditorModule = lazyModule(() => import("./custom-editor.js"));
+export const datePickerModule = lazyModule(() => import("./date-picker.js"));
 export const objectLayerModule = lazyModule(() => import("./object-layer.js"));
 
 const GRID_UI_MODULES = [
@@ -23,6 +25,7 @@ const GRID_UI_MODULES = [
   notePopoverModule,
   validationEditorModule,
   customEditorModule,
+  datePickerModule,
   objectLayerModule,
 ] as const;
 

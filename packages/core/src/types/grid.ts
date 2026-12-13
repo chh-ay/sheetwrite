@@ -1141,6 +1141,14 @@ export interface GridOptions {
   /** Named custom editors resolved from each column's `editor` field. */
   editors?: Record<string, CellEditor>;
   /**
+   * The date and time picker of cells formatted as a date or time (default
+   * true). It opens under the cell editor on F2, a double-click or a tap,
+   * and on Alt+Down while typing; typed entry works as without it. `false`
+   * turns it off; a {@link CellEditor} edits those cells in its place. A
+   * column's own `editor`, a formula and a list rule keep their edit.
+   */
+  datePicker?: boolean | CellEditor;
+  /**
    * Extra row and visible-column positions painted on each viewport edge.
    * Defaults to 6; use 0 to disable the buffer.
    */
