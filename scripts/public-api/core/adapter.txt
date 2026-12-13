@@ -15,6 +15,28 @@ interface AdapterGridInput
 variable DEFAULT_SIMPLE_COLUMN_WIDTH
   120
 
+variable GRID_ADAPTER_EVENTS
+  {
+    readonly onGridChange: "grid-change";
+    readonly onRowDelta: "row-delta";
+    readonly onSelectionChange: "selection-change";
+    readonly onViewportChange: "viewport-change";
+    readonly onEditBegin: "edit-begin";
+    readonly onEditCommit: "edit-commit";
+    readonly onSearch: "search";
+    readonly onActiveSheetChange: "active-sheet-change";
+    readonly onCommandStateChange: "command-state-change";
+    readonly onMutationRejected: "mutation-rejected";
+    readonly onRendererFallback: "renderer-fallback";
+    readonly onDatasourceError: "datasource-error";
+    readonly onLoadingChange: "loading-change";
+    readonly onExportError: "export-error";
+    readonly onKeyBindingsChange: "key-bindings-change";
+    readonly onCustomListsChange: "custom-lists-change";
+    readonly onReady: "ready";
+    readonly onInitializationError: "initialization-error";
+  }
+
 variable GRID_OPTION_POLICY
   {
     readonly workbook: "reset";
@@ -38,6 +60,14 @@ variable GRID_OPTION_POLICY
     readonly minColumns: "live";
   }
 
+type GridAdapterEventForwarders
+  export type GridAdapterEventForwarders<Id extends RowBridgeId = RowBridgeId> = {
+    [Name in GridAdapterEventHandlerName]: GridAdapterEventHandlers<Id>[Name];
+  };
+
+type GridAdapterEventHandlerName
+  export type GridAdapterEventHandlerName = keyof typeof GRID_ADAPTER_EVENTS;
+
 interface GridAdapterEventHandlers
   export interface GridAdapterEventHandlers<Id extends RowBridgeId = RowBridgeId> {
     onGridChange?: (event: ChangeEvent) => void;
@@ -59,6 +89,9 @@ interface GridAdapterEventHandlers
     onReady?: (event: GridReadyEvent) => void;
     onInitializationError?: (error: SheetwriteError) => void;
   }
+
+type GridAdapterEventName
+  export type GridAdapterEventName = (typeof GRID_ADAPTER_EVENTS)[GridAdapterEventHandlerName];
 
 interface GridController
   export interface GridController {
@@ -648,6 +681,9 @@ function createSimpleRowBridge
 function extractGridOptions
   (source: Record<string, unknown>): GridOptions
 
+function forwardAdapterEvents
+  <Id extends RowBridgeId = RowBridgeId>(current: () => GridAdapterEventHandlers<Id> | null | undefined): GridAdapterEventHandlers<Id>
+
 function getGridResetReason
   (previous: GridOptions, next: GridOptions): GridResetReason
     | null
@@ -663,3 +699,6 @@ function isSheetwriteError
 
 function rowBridgeTransactionId
   (transaction: Pick<Transaction, "patches" | "epoch">): string
+
+function withoutAdapterEventHandlers
+  <Props extends object>(props: Props): Omit<Props, GridAdapterEventHandlerName>
