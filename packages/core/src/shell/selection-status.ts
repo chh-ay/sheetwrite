@@ -143,6 +143,9 @@ function describe_records(grid: Grid, scope: FilterScope): string {
   return `${found} of ${body.end - body.start + 1} records found`;
 }
 
+/** The status's least width, its cell mode's, on its host (shell.css reads it beside the tabs). */
+const STATUS_LEAST_WIDTH = "--sheetwrite-shell-status-least";
+
 /**
  * Creates a status line for the grid's selection and cell mode. It is an
  * `<output role="status">` that names Excel's cell mode (Ready, Enter, Edit or
@@ -207,10 +210,13 @@ export function createSelectionStatus(host: HTMLElement, grid: Grid): ShellPiece
     fit_frame = 0;
     // The line may narrow to its cell mode and its end padding, and no
     // further, so the tab strip beside it narrows and scrolls before the mode
-    // is cut.
+    // is cut. The width is set on the host, where the strip reads it too.
     const mode_right = mode.getBoundingClientRect().right;
     const end_padding = Number.parseFloat(getComputedStyle(output).paddingInlineEnd) || 0;
-    output.style.minWidth = `${Math.ceil(mode_right - output.getBoundingClientRect().left + end_padding)}px`;
+    host.style.setProperty(
+      STATUS_LEAST_WIDTH,
+      `${Math.ceil(mode_right - output.getBoundingClientRect().left + end_padding)}px`,
+    );
     for (const element of drop_order) element.classList.remove("sheetwrite-shell-status-dropped");
     for (const element of drop_order) {
       if (parts.scrollWidth <= parts.clientWidth) break;
@@ -298,8 +304,12 @@ export function createSelectionStatus(host: HTMLElement, grid: Grid): ShellPiece
     show();
     summarize();
   };
+  output.style.minWidth = `var(${STATUS_LEAST_WIDTH}, 0px)`;
   host.appendChild(output);
-  lifetime.add(() => output.remove());
+  lifetime.add(() => {
+    output.remove();
+    host.style.removeProperty(STATUS_LEAST_WIDTH);
+  });
   lifetime.add(grid.on("selection", (event) => on_selection(event.selection)));
   lifetime.add(grid.on("change", on_change));
   lifetime.add(

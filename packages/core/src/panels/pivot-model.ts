@@ -1,6 +1,7 @@
 // Field-list edits of a pivot definition, as plain data. Each function returns
 // the next definition, which the field list commits with ONE `setPivot`.
 
+import type { ModelTableColumns } from "../data-model.js";
 import { PIVOT_CALCULATED_FIELD_BASE, PIVOT_GROUP_FIELD_BASE } from "../pivot-calculations.js";
 import type { CellScalar } from "../types/cell.js";
 import type { TableColumnRef, TableRelationship } from "../types/data-model.js";
@@ -10,7 +11,6 @@ import type {
   PivotFieldType,
   PivotSource,
 } from "../types/pivot.js";
-import type { WorkbookTable } from "../types/table.js";
 
 /** The four areas of the field list, in the order Excel shows them. */
 export type PivotArea = "filters" | "columns" | "rows" | "values";
@@ -312,11 +312,11 @@ export function baseTable(source: PivotSource): string | undefined {
  * to the one side, nearest first; the tables a model pivot can read beside
  * its base table.
  */
-export function relatedTables(
+export function relatedTables<T extends ModelTableColumns>(
   base: string,
-  tables: readonly WorkbookTable[],
+  tables: readonly T[],
   relationships: readonly TableRelationship[],
-): WorkbookTable[] {
+): T[] {
   const reached = [base];
   for (let next = 0; next < reached.length; next++) {
     for (const relationship of relationships) {
@@ -334,7 +334,7 @@ export function relatedTables(
  */
 function model_source_of(
   pivot: PivotDefinition,
-  tables: readonly WorkbookTable[],
+  tables: readonly ModelTableColumns[],
 ): { table: string; fields: TableColumnRef[] } | null {
   const source = pivot.source;
   if (source.invalid || "range" in source) return null;
@@ -359,7 +359,7 @@ function model_source_of(
  */
 export function withModelField(
   pivot: PivotDefinition,
-  tables: readonly WorkbookTable[],
+  tables: readonly ModelTableColumns[],
   column: TableColumnRef,
 ): { pivot: PivotDefinition; field: number } | null {
   const model = model_source_of(pivot, tables);
@@ -382,7 +382,7 @@ export function withModelField(
  */
 function level_fields(
   pivot: PivotDefinition,
-  tables: readonly WorkbookTable[],
+  tables: readonly ModelTableColumns[],
   levels: readonly TableColumnRef[],
 ): number[] | null {
   const model = model_source_of(pivot, tables);
@@ -404,7 +404,7 @@ function level_fields(
  */
 export function hierarchyAxis(
   pivot: PivotDefinition,
-  tables: readonly WorkbookTable[],
+  tables: readonly ModelTableColumns[],
   levels: readonly TableColumnRef[],
 ): "rows" | "columns" | null {
   const fields = level_fields(pivot, tables, levels);
@@ -424,7 +424,7 @@ export function hierarchyAxis(
  */
 export function withHierarchyLevels(
   pivot: PivotDefinition,
-  tables: readonly WorkbookTable[],
+  tables: readonly ModelTableColumns[],
   levels: readonly TableColumnRef[],
   axis: "rows" | "columns",
 ): PivotDefinition | null {
@@ -441,7 +441,7 @@ export function withHierarchyLevels(
 /** `pivot` without the fields of a hierarchy's `levels` anywhere. */
 export function withoutHierarchyLevels(
   pivot: PivotDefinition,
-  tables: readonly WorkbookTable[],
+  tables: readonly ModelTableColumns[],
   levels: readonly TableColumnRef[],
 ): PivotDefinition {
   const fields = level_fields(pivot, tables, levels) ?? [];
@@ -455,7 +455,7 @@ export function withoutHierarchyLevels(
  */
 export function withMeasureValue(
   pivot: PivotDefinition,
-  tables: readonly WorkbookTable[],
+  tables: readonly ModelTableColumns[],
   id: string,
 ): PivotDefinition | null {
   if (pivot.values.some((value) => "measure" in value && value.measure === id)) return null;

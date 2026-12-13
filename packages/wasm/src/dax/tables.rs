@@ -337,20 +337,19 @@ impl<C: CellFilter> Evaluator<'_, '_, C> {
         if let Err(error) = removed {
             return Value::Error(error);
         }
-        for argument in added {
-            match argument {
-                FilterArgument::Add(filter) => {
-                    // As in Excel's model, a filter on a date table's date
-                    // column replaces every filter on that table: a month
-                    // filter does not cut a year to date down to that month.
-                    if filter.on_date_column(self.model) {
-                        let table = filter.table();
-                        inner.remove(self.model, self.cell, |column| column.table == table);
-                    }
-                    inner.replace(self.model, self.cell, filter);
-                }
-                FilterArgument::Remove(..) | FilterArgument::Activate(_) => {}
+        let filters = added.into_iter().filter_map(|argument| match argument {
+            FilterArgument::Add(filter) => Some(filter),
+            FilterArgument::Remove(..) | FilterArgument::Activate(_) => None,
+        });
+        for filter in filters {
+            // As in Excel's model, a filter on a date table's date column
+            // replaces every filter on that table: a month filter does not
+            // cut a year to date down to that month.
+            if filter.on_date_column(self.model) {
+                let table = filter.table();
+                inner.remove(self.model, self.cell, |column| column.table == table);
             }
+            inner.replace(self.model, self.cell, filter);
         }
         let frames = std::mem::take(&mut self.frames);
         let value = self.shared_value(expression, &inner, |evaluator| {

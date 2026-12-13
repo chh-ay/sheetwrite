@@ -3,6 +3,7 @@
 //! reader that gives the cache their settled values.
 
 use super::*;
+use crate::store::model_source::model_column_items;
 
 /// The `sheet` of a stored table's [`SourceRect`], which is on no sheet.
 const NO_SHEET: usize = usize::MAX;
@@ -165,5 +166,30 @@ impl PivotSource for StoreSource<'_> {
             self.rect.col_start as usize + field,
             self.slots,
         )
+    }
+}
+
+impl CellStore {
+    /// The distinct values of source field `field` of model pivot `index` on
+    /// `sheet`, at most `limit` (see [`model_column_items`]): the items a
+    /// filter on the field lists. No cells for another source or field.
+    pub(super) fn pivot_field_items(
+        &self,
+        sheet: usize,
+        index: usize,
+        field: usize,
+        limit: usize,
+    ) -> PivotOutput {
+        let column = self
+            .pivots
+            .as_deref()
+            .and_then(|registry| registry.sheets.get(&sheet)?.get(index))
+            .and_then(|pivot| match &pivot.saved.source {
+                SourceRef::Model { fields, .. } => fields.get(field),
+                SourceRef::Range { .. } | SourceRef::Table(_) | SourceRef::Invalid => None,
+            });
+        column.map_or_else(PivotOutput::default, |found| {
+            model_column_items(self, found, limit)
+        })
     }
 }

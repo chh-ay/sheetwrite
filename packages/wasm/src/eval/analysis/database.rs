@@ -160,6 +160,15 @@ fn aggregate(
     tally.finish(function)
 }
 
+/// DGET's value: a blank field reads as 0.
+fn blank_as_zero(value: Value) -> Value {
+    if matches!(value, Value::Blank) {
+        Value::number(0.0)
+    } else {
+        value
+    }
+}
+
 /// What a database function has gathered from the matching records so far.
 struct DatabaseTally {
     /// Matching records, or values the function counts.
@@ -254,13 +263,7 @@ impl DatabaseTally {
             Function::DGET => {
                 return self
                     .single
-                    .map_or(Value::Error(FormulaError::Value), |value| {
-                        if matches!(value, Value::Blank) {
-                            Value::number(0.0)
-                        } else {
-                            value
-                        }
-                    })
+                    .map_or(Value::Error(FormulaError::Value), blank_as_zero)
             }
             Function::DCOUNT | Function::DCOUNTA => self.count as f64,
             Function::DSUM => self.total,

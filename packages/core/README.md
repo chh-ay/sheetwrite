@@ -46,7 +46,7 @@ const grid = createGrid(document.querySelector("#grid")!, {
 
 Framework users should normally install only `@sheetwrite/react`, `@sheetwrite/vue`, or `@sheetwrite/svelte` and import that package's `styles.css`; the adapters initialize WASM automatically.
 
-`styles.css` imports every part of the stylesheet. To ship less CSS, import only the parts your grid uses from `@sheetwrite/core/styles/` (`grid.css` first); see [Stylesheet parts](https://www.sheetwrite.dev/docs/features/formatting/styles/#stylesheet-parts).
+`styles.css` holds every part of the stylesheet in one file, so a shadow root can also adopt it as a CSS module script. To ship less CSS, import only the parts your grid uses from `@sheetwrite/core/styles/` (`grid.css` first); see [Stylesheet parts](https://www.sheetwrite.dev/docs/features/formatting/styles/#stylesheet-parts).
 
 ## New in 0.7.0
 

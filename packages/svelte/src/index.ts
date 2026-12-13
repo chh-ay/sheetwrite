@@ -17,7 +17,7 @@ export type {
   RowBridgeProjection,
   SimpleColumn,
 } from "@sheetwrite/core/adapter";
-export type { SheetwriteGridProps } from "./Grid.svelte";
+export type { SheetwriteGridProps, SheetwriteProps } from "./props.js";
 /**
  * Advanced component for an existing workbook or datasource.
  *
@@ -36,7 +36,6 @@ export type { SheetwriteGridProps } from "./Grid.svelte";
  * @see /docs/frameworks/svelte/
  */
 export { default as SheetwriteGrid } from "./Grid.svelte";
-export type { SheetwriteProps } from "./Sheetwrite.svelte";
 /**
  * Convenience component for local object rows. Bind `grid` to access the live `Grid`.
  *

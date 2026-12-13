@@ -23,6 +23,7 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import { type Node, ScriptKind } from "typescript/ast";
 import {
   isIdentifier,
+  isImportAttribute,
   isJsxAttribute,
   isObjectLiteralExpression,
   isPropertyAssignment,
@@ -122,6 +123,8 @@ const PARSER_IDLE_MS = 1000;
  * server about 150 MiB smaller; 32 or fewer get slower as the program is rebuilt more often.
  */
 const SAMPLES_PER_PROJECT = 64;
+/** Longest one batch may take; a batch takes seconds. */
+const BATCH_TIMEOUT_MS = 5 * 60_000;
 /**
  * In a program shared by many samples the 7.1 server sometimes prints a member's
  * declared owner instead of the instantiated one (`Array<T>.length` for
@@ -296,6 +299,8 @@ class LanguageServer {
   private readonly versions = new Map<string, number>();
   private next_id = 1;
   private buffered = Buffer.alloc(0);
+  /** Why the server no longer answers; every later request fails with it. */
+  private failure: Error | undefined;
 
   constructor(executable: string) {
     this.child = spawn(executable, ["--lsp", "--stdio"], {
@@ -313,10 +318,17 @@ class LanguageServer {
     });
     this.child.stdout?.on("data", (chunk: Buffer) => this.receive(chunk));
     this.child.on("exit", (code: number | null) => {
-      const failure = new Error(`TypeScript 7.1 language server exited with code ${code}`);
-      for (const request of this.pending.values()) request.reject(failure);
-      this.pending.clear();
+      this.fail(new Error(`TypeScript 7.1 language server exited with code ${code}`));
     });
+  }
+
+  /** Stops the server. The requests in flight and every later one fail with `failure`. */
+  fail(failure: Error): void {
+    if (this.failure) return;
+    this.failure = failure;
+    for (const request of this.pending.values()) request.reject(failure);
+    this.pending.clear();
+    this.child.kill();
   }
 
   async initialize(rootDirectory: string): Promise<void> {
@@ -427,6 +439,7 @@ class LanguageServer {
   }
 
   private request(method: string, params: unknown): Promise<unknown> {
+    if (this.failure) return Promise.reject(this.failure);
     const id = this.next_id++;
     if (this.pending.size === 0) this.set_referenced(true);
     // The docs tsconfig targets ES2022, which has no Promise.withResolvers.
@@ -664,13 +677,27 @@ export class NativeTypeEngine {
             this.pending.splice(index, 1);
           } else index += 1;
         }
+        // A fresh directory per batch: its tsconfig is new, so no change needs announcing.
+        const batch = `batch-${this.batches++}`;
+        // The server has no request timeout of its own, so a batch that outlives the
+        // limit stops it, and its samples fail by name instead of waiting on a pipe.
+        let watchdog: NodeJS.Timeout | undefined;
+        const expired = new Promise<never>((_, reject) => {
+          watchdog = setTimeout(() => {
+            const failure = new Error(
+              `Code hovers ${batch}: the TypeScript language server did not finish in ${BATCH_TIMEOUT_MS / 60_000} minutes`,
+            );
+            server.fail(failure);
+            reject(failure);
+          }, BATCH_TIMEOUT_MS);
+        });
         try {
-          // A fresh directory per batch: its tsconfig is new, so no change needs announcing.
-          await this.analyze_together(server, samples, `batch-${this.batches++}`);
+          await Promise.race([this.analyze_together(server, samples, batch), expired]);
         } catch (error) {
           const failure = error instanceof Error ? error : new Error(String(error));
           for (const sample of samples) sample.reject(failure);
         } finally {
+          clearTimeout(watchdog);
           this.declaration_hovers.clear();
           this.declaration_docs.clear();
           this.declaration_files.clear();
@@ -1005,7 +1032,10 @@ export class NativeTypeEngine {
       const identifiers: NativeIdentifier[] = [];
       const property_names = new Set<Node>();
       const jsx_attribute_names = new Set<Node>();
+      // An import attribute's key (`type` in `with { type: "css" }`) names nothing a hover can show.
+      const attribute_keys = new Set<Node>();
       const visit = (node: Node, parent?: Node): void => {
+        if (isImportAttribute(node)) attribute_keys.add(node.name);
         if (
           (isPropertyAssignment(node) || isShorthandPropertyAssignment(node)) &&
           parent !== undefined &&
@@ -1014,7 +1044,11 @@ export class NativeTypeEngine {
           property_names.add(node.name);
         }
         if (isJsxAttribute(node)) jsx_attribute_names.add(node.name);
-        if (isIdentifier(node) && !this.options.internalIdentifier.test(node.text)) {
+        if (
+          isIdentifier(node) &&
+          !attribute_keys.has(node) &&
+          !this.options.internalIdentifier.test(node.text)
+        ) {
           const start = offset + node.getStart(source_file);
           identifiers.push({
             text: node.text,

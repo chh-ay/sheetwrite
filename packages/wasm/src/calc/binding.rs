@@ -45,12 +45,10 @@ pub(crate) fn bind_sheet_refs(
     if let Ast::SheetSpan(span) = ast {
         let mut changed = false;
         for endpoint in [&mut span.first, &mut span.last] {
-            if let Some(name) = endpoint.name.as_deref() {
-                if let Some(handle) = resolve(name) {
-                    endpoint.handle = handle;
-                    endpoint.name = None;
-                    changed = true;
-                }
+            if let Some(handle) = endpoint.name.as_deref().and_then(resolve) {
+                endpoint.handle = handle;
+                endpoint.name = None;
+                changed = true;
             }
         }
         if span.first.handle != UNRESOLVED_SHEET && span.last.handle != UNRESOLVED_SHEET {

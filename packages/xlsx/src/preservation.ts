@@ -230,7 +230,8 @@ const X15_NS = "http://schemas.microsoft.com/office/spreadsheetml/2010/11/main";
 
 /**
  * Whether the kept data model `model` still fits `snapshot`: its data model,
- * queries and the sheets of the model's worksheet tables are as imported.
+ * queries and the sheets of the model's worksheet tables are as imported,
+ * and no model pivot needs the model Sheetwrite writes with it.
  */
 function kept_model_fresh(
   model: XlsxSourceDataModel,
@@ -239,6 +240,7 @@ function kept_model_fresh(
 ): boolean {
   return (
     model.digest === modelDigest(snapshot) &&
+    !snapshot.sheets.some((sheet) => sheet.pivots?.some((pivot) => "model" in pivot.source)) &&
     model.sheets.every((dependency) => {
       const sheet = sheets.get(dependency.sheetId);
       return (
@@ -250,9 +252,31 @@ function kept_model_fresh(
   );
 }
 
-/** Report the tables a stale kept data model held that only Excel's model has. */
-function model_loss(context: XlsxCodecContext, graph: XlsxSourceGraph): void {
-  const model_only = graph.dataModel?.tables.filter((table) => table.modelOnly) ?? [];
+/**
+ * Whether `snapshot` keeps Excel's model part and it still fits: the export
+ * then writes it back as it is.
+ */
+export function keptDataModelFresh(snapshot: WorkbookSnapshot): boolean {
+  const model = snapshot.workbook.xlsxSource?.graphs.find((graph) => graph.dataModel)?.dataModel;
+  const sheets = new Map(snapshot.sheets.map((sheet) => [sheet.id, sheet]));
+  return model !== undefined && kept_model_fresh(model, snapshot, sheets);
+}
+
+/**
+ * Report the tables a stale kept data model held that only Excel's model
+ * has. The workbook's stored tables are left to the model writer, which
+ * writes them back or reports each one it cannot.
+ */
+function model_loss(
+  context: XlsxCodecContext,
+  graph: XlsxSourceGraph,
+  snapshot: WorkbookSnapshot,
+): void {
+  const stored = new Set(
+    (snapshot.workbook.dataModel?.storedTables ?? []).map((table) => table.source.table),
+  );
+  const model_only =
+    graph.dataModel?.tables.filter((table) => table.modelOnly && !stored.has(table.id)) ?? [];
   for (const table of model_only) {
     emitWarning(context, {
       code: "model-loss",
@@ -261,7 +285,8 @@ function model_loss(context: XlsxCodecContext, graph: XlsxSourceGraph): void {
       part: graph.target,
     });
   }
-  if (model_only.length === 0) {
+  // With stored tables, the model writer writes the part again, or reports what it loses.
+  if (model_only.length === 0 && stored.size === 0) {
     drop_warning(context, graph.target, "the data model, its queries or a table it loads changed");
   }
 }
@@ -286,11 +311,22 @@ function model_extension(model: XlsxSourceDataModel): string {
   );
 }
 
+/** A kept PivotTable part: a pivot Sheetwrite cannot represent, such as one over Excel's data model. */
+const PIVOT_TABLE_PART = /^xl\/pivotTables\/pivotTable\d+\.xml$/u;
+
+/**
+ * Report a kept graph the export drops. Dropping a kept PivotTable loses a
+ * live pivot of the opened file, so the warning names it for the confirm
+ * before the file is written; its last values stay as cells.
+ */
 function drop_warning(context: XlsxCodecContext, part: string, reason: string): void {
   emitWarning(context, {
     code: "unsupported-feature",
     message: `Preserved XLSX part graph ${part} was dropped: ${reason}`,
     part,
+    ...(PIVOT_TABLE_PART.test(part)
+      ? { lost: "PivotTable from Excel (its last values stay as cells)" }
+      : {}),
   });
 }
 
@@ -832,7 +868,7 @@ function select_preserved(
       !kept_model_fresh(graph.dataModel, snapshot, sheets) &&
       !(loading && graph.dataModel.tables.some((table) => table.modelOnly))
     ) {
-      model_loss(context, graph);
+      model_loss(context, graph, snapshot);
       continue;
     }
 

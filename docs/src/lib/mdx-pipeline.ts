@@ -428,10 +428,14 @@ function mark_short_inline_code() {
   };
 }
 
+/** Text beside a link that leaves it a paragraph of its own: space, or its closing stop. */
+const LINK_ROW_TAIL = /^\s*[.!?]?\s*$/;
+
 /**
- * A link that is a list item's or paragraph's whole content ("See also" and
- * next-step lists, "Read the notes") is a control of its own, not a link in
- * running text; the class gives it a 44 px row on phones.
+ * A link that is a list item's or paragraph's whole content, its closing stop
+ * aside ("See also" and next-step lists, "Read the notes", "Try it live: …."),
+ * is a control of its own, not a link in running text; the class gives it a
+ * 44 px row on phones.
  */
 function mark_link_rows() {
   return (tree: HastNode): void => {
@@ -440,7 +444,7 @@ function mark_link_rows() {
         if (child.tagName === "pre") continue;
         if (child.tagName === "li" || child.tagName === "p") {
           const content = (child.children ?? []).filter(
-            (part) => part.type !== "text" || (part.value ?? "").trim() !== "",
+            (part) => part.type !== "text" || !LINK_ROW_TAIL.test(part.value ?? ""),
           );
           const link = content[0];
           if (content.length === 1 && link?.tagName === "a") {

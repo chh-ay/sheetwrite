@@ -6,6 +6,7 @@
  */
 
 import { readExcelTableDefinitions } from "../src/model/relationship-import.js";
+import { isUnreadableStore, readStoredTables } from "../src/model/stored-table-read.js";
 import {
   type XmlElement,
   xmlAttribute,
@@ -155,7 +156,24 @@ function worksheet_tables(files: Files): Map<string, readonly string[]> {
   return tables;
 }
 
-/** The declarations' rules: each model table loads a worksheet table, each relationship joins model columns. */
+/** The columns of model table `name` as its table store in the model part lists them. */
+function model_table_columns(files: Files, name: string): readonly string[] | undefined {
+  const part = files["xl/model/item.data"];
+  if (!part) return undefined;
+  try {
+    const [table] = readStoredTables(part, [{ id: name, name }], 1 << 26);
+    return table?.columns.map((column) => column.name);
+  } catch (error) {
+    if (isUnreadableStore(error)) return undefined;
+    throw error;
+  }
+}
+
+/**
+ * The declarations' rules: each model table loads a worksheet table, or is
+ * one its query loads into the model alone, and each relationship joins
+ * model columns.
+ */
 function declaration_problems(files: Files, workbook: XmlElement, model: XmlElement): string[] {
   const problems: string[] = [];
   const connections = partXml(files, "xl/connections.xml");
@@ -202,7 +220,14 @@ function declaration_problems(files: Files, workbook: XmlElement, model: XmlElem
       source !== undefined
         ? /^(.+)\[\]$/.exec(names.get(source) ?? source)?.[1]
         : filling && filled.get(xmlAttribute(filling, "id") ?? "");
-    const worksheet = target === undefined ? undefined : tables.get(target.toLowerCase());
+    // A table its query loads into the model alone fills no worksheet table; its columns are
+    // the model's own.
+    const model_only = connection && xmlAttribute(connection, "type") === "100" && !filling;
+    const worksheet = model_only
+      ? model_table_columns(files, name)
+      : target === undefined
+        ? undefined
+        : tables.get(target.toLowerCase());
     if (worksheet === undefined) {
       problems.push(
         `${WORKBOOK}: model table ${name} does not load a worksheet table through its connection`,

@@ -1344,18 +1344,15 @@ impl StringStorage {
     pub(crate) fn intern(&mut self, text: &str) -> u32 {
         let hash = string_hash(text);
 
-        if let Some(slot) = self.lookup.get(&hash) {
-            match slot {
-                InternSlot::One(id) if self.get(*id) == Some(text) => return *id,
-                InternSlot::Many(ids) => {
-                    for &id in ids {
-                        if self.get(id) == Some(text) {
-                            return id;
-                        }
-                    }
-                }
-                _ => {}
+        let found = match self.lookup.get(&hash) {
+            Some(InternSlot::One(id)) => (self.get(*id) == Some(text)).then_some(*id),
+            Some(InternSlot::Many(ids)) => {
+                ids.iter().copied().find(|&id| self.get(id) == Some(text))
             }
+            None => None,
+        };
+        if let Some(id) = found {
+            return id;
         }
 
         let id = self.push(text);

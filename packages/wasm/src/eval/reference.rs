@@ -519,12 +519,7 @@ impl CellStore {
             match arguments.get(index) {
                 None | Some(Ast::Missing) => Ok(default),
                 Some(expression) => {
-                    let value = self.eval_ast(expression, sheet, pass, depth + 1);
-                    let number = number_from_value(&value)?.trunc();
-                    if number < i64::MIN as f64 || number >= i64::MAX as f64 {
-                        return Err(FormulaError::Ref);
-                    }
-                    Ok(number as i64)
+                    offset_count(&self.eval_ast(expression, sheet, pass, depth + 1))
                 }
             }
         };
@@ -904,4 +899,14 @@ impl CellStore {
             sheet_name.as_deref(),
         )?))
     }
+}
+
+/// An `OFFSET` count or size from its argument's `value`, truncated;
+/// `#REF!` outside `i64`.
+fn offset_count(value: &Value) -> Result<i64, FormulaError> {
+    let number = number_from_value(value)?.trunc();
+    if number < i64::MIN as f64 || number >= i64::MAX as f64 {
+        return Err(FormulaError::Ref);
+    }
+    Ok(number as i64)
 }

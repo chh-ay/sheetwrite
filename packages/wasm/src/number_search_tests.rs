@@ -45,23 +45,25 @@ fn numeric_matches_equal_matching_the_number_text() {
         ".",
         "0.30000000000000004",
     ];
+    let flags = [false, true].into_iter().flat_map(|case_insensitive| {
+        [false, true].map(|whole_cell| (case_insensitive, whole_cell))
+    });
     for number in numbers {
         let text = NumberText::of(number);
-        for needle in needles {
-            for case_insensitive in [false, true] {
-                for whole_cell in [false, true] {
-                    let text_needle = TextNeedle {
-                        text: needle,
-                        case_insensitive,
-                        whole_cell,
-                    };
-                    assert_eq!(
-                        text_needle.matches_number(number),
-                        text_needle.matches(text.as_str()),
-                        "{number:?} {needle:?} case_insensitive={case_insensitive} whole_cell={whole_cell}"
-                    );
-                }
-            }
+        let searches = needles
+            .into_iter()
+            .flat_map(|needle| flags.clone().map(move |flag| (needle, flag)));
+        for (needle, (case_insensitive, whole_cell)) in searches {
+            let text_needle = TextNeedle {
+                text: needle,
+                case_insensitive,
+                whole_cell,
+            };
+            assert_eq!(
+                text_needle.matches_number(number),
+                text_needle.matches(text.as_str()),
+                "{number:?} {needle:?} case_insensitive={case_insensitive} whole_cell={whole_cell}"
+            );
         }
     }
 }

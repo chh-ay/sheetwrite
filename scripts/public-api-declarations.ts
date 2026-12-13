@@ -242,6 +242,17 @@ async function is_private_symbol(symbol: ApiSymbol, project: Project): Promise<b
   );
 }
 
+/**
+ * A member's name as its declaration writes it. The checker names a
+ * symbol-keyed member `__@dispose@` and a number that changes between runs, so
+ * `[Symbol.dispose]` comes from the source.
+ */
+async function member_name(symbol: ApiSymbol, project: Project): Promise<string> {
+  if (!symbol.name.startsWith("__@")) return symbol.name;
+  const declaration = (await declarationsOf(symbol, project))[0];
+  return (declaration as Partial<NamedElement> | undefined)?.name?.getText() ?? symbol.name;
+}
+
 async function public_property_signature(
   symbol: ApiSymbol,
   project: Project,
@@ -253,7 +264,7 @@ async function public_property_signature(
   const checker = project.checker;
   const type = await checker.getTypeOfSymbolAtLocation(symbol, location);
   const optional = symbol.flags & SymbolFlags.Optional ? "?" : "";
-  return `${prefix}${symbol.name}${optional}: ${await checker.typeToString(
+  return `${prefix}${await member_name(symbol, project)}${optional}: ${await checker.typeToString(
     type,
     location,
     TYPE_STRING_FLAGS,
@@ -273,7 +284,10 @@ export async function memberDocumentation(
   const collect_from_type = async (type: Type, construct_name = "new"): Promise<void> => {
     for (const property of await checker.getPropertiesOfType(type)) {
       if ((await is_private_symbol(property, project)) || property.name === "prototype") continue;
-      record(property.name, (await symbolDocumentation(property, project)).trim());
+      record(
+        await member_name(property, project),
+        (await symbolDocumentation(property, project)).trim(),
+      );
     }
     const signature_kinds = [
       [SignatureKind.Call, "call"],
@@ -430,7 +444,7 @@ async function interface_signature(
   for (const property of await checker.getPropertiesOfType(
     await checker.getDeclaredTypeOfSymbol(symbol),
   )) {
-    const name = property.name;
+    const name = await member_name(property, project);
     if (seen.has(name) || (await is_private_symbol(property, project)) || name === "prototype") {
       continue;
     }

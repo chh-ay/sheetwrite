@@ -6,7 +6,7 @@ import {
   isInterfaceDeclaration,
   isTypeAliasDeclaration,
 } from "typescript/ast/is";
-import { API, type Project, type Symbol as ApiSymbol } from "typescript/async";
+import type { Project, Symbol as ApiSymbol } from "typescript/async";
 import { createFileSystemLayer } from "typescript/fs";
 
 import { PUBLIC_TYPE_DOMAINS } from "./check-import-cycles.js";
@@ -32,6 +32,7 @@ import {
   unstableErrorContract,
 } from "./public-api-declarations.js";
 import { readJson } from "./script-io.js";
+import { withTypeScriptApi } from "./typescript-api.js";
 
 export type ApiEntryClassification = "supported" | "internal" | "asset" | "test-only";
 
@@ -287,10 +288,22 @@ async function resolve_entries(
 /**
  * Compiler options the manifest has always been rendered with. TypeScript 7
  * only analyzes configured projects, so each entry point is served through a
- * single-root project file carrying exactly these options.
+ * single-root project file carrying exactly these options. `lib` is the
+ * target's own library plus the one that declares `Symbol.dispose` and
+ * `Symbol.asyncDispose`: without them a member with such a key has no name
+ * the checker can resolve, and the manifest would leave it out.
  */
 const ENTRY_COMPILER_OPTIONS = {
   allowJs: false,
+  lib: [
+    "es2022",
+    "dom",
+    "dom.iterable",
+    "dom.asynciterable",
+    "webworker.importscripts",
+    "scripthost",
+    "esnext.disposable",
+  ],
   module: "esnext",
   moduleResolution: "bundler",
   noEmit: true,
@@ -565,8 +578,7 @@ export async function analyzePublicApi(repositoryRoot: string): Promise<PublicAp
     ),
   ].map((source, index) => entry_project_file(repositoryRoot, index, source));
   const config_by_source = new Map(project_files.map((file) => [file.source, file.configFileName]));
-  const api = new API({ cwd: repositoryRoot });
-  try {
+  await withTypeScriptApi("public API analysis", repositoryRoot, async (api) => {
     const snapshot = await api.createSnapshot({
       fileSystem: createFileSystemLayer(
         project_files.map((file) => [file.configFileName, file.contents]),
@@ -596,9 +608,7 @@ export async function analyzePublicApi(repositoryRoot: string): Promise<PublicAp
     } finally {
       await snapshot.dispose();
     }
-  } finally {
-    await api.close();
-  }
+  });
 
   const manifest: PublicApiManifest = { formatVersion: 2, packages };
   issues.push(...validateManifest(manifest));

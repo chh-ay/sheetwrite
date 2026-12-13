@@ -7,6 +7,8 @@
 
 use std::rc::Rc;
 
+use rustc_hash::FxHashSet;
+
 use super::model_items::{model_items, ItemField, ItemSource, MappedRelationship, ModelItems};
 use super::pivots::source::SourceRect;
 use super::pivots::PivotOutput;
@@ -114,9 +116,11 @@ impl<'a> ModelSource<'a> {
 
             let mut step = route;
             while let (Some(relationship), None) = (routes[step].2, &hops[step]) {
-                if let Some(one) = store.table_by_id(&relationship.to.table) {
-                    dependencies.push(SourceRect::table(one));
-                }
+                dependencies.extend(
+                    store
+                        .table_by_id(&relationship.to.table)
+                        .map(SourceRect::table),
+                );
                 let RelationshipRows { rows, from } =
                     store.relationship_rows(relationship).map_err(model_error)?;
                 hops[step] = Some(Hop {
@@ -131,13 +135,15 @@ impl<'a> ModelSource<'a> {
         let reads_calculated = fields
             .iter()
             .any(|field| matches!(field.column, FieldColumn::Calculated(_)));
-        if reads_calculated {
-            // A calculated column may read any table.
-            for (_, table) in store.bindings.tables.iter() {
-                let rect = SourceRect::table(table);
-                if !dependencies.contains(&rect) {
-                    dependencies.push(rect);
-                }
+        // A calculated column may read any table.
+        let any_table = reads_calculated
+            .then(|| store.bindings.tables.iter())
+            .into_iter()
+            .flatten();
+        for (_, table) in any_table {
+            let rect = SourceRect::table(table);
+            if !dependencies.contains(&rect) {
+                dependencies.push(rect);
             }
         }
         Ok(Self {
@@ -389,6 +395,51 @@ impl CellStore {
         }
         output
     }
+}
+
+/// An item's identity among a column's values: equal values list once,
+/// 0 and -0 as one.
+#[derive(Hash, Eq, PartialEq)]
+enum ItemKey {
+    Blank,
+    Number(u64),
+    Bool(bool),
+    Text(Rc<str>),
+    Error(FormulaError),
+}
+
+/// The distinct values of the model column `column` names, down the rows of
+/// its own table, workbook or stored, or of a calculated column, first seen
+/// first, at most `limit`: the items a filter on a model field lists. No
+/// cells for a column the model does not hold.
+pub(super) fn model_column_items(
+    store: &CellStore,
+    column: &ColumnRef,
+    limit: usize,
+) -> PivotOutput {
+    let mut output = PivotOutput::default();
+    let Ok(field) = model_field(store, column, 0) else {
+        return output;
+    };
+    let mut seen = FxHashSet::default();
+    for row in 0..field.rows {
+        if seen.len() >= limit {
+            break;
+        }
+        let value = field.column.value(store, row);
+        let key = match &value {
+            Value::Blank => ItemKey::Blank,
+            // Adding 0 turns -0 into 0, so the two list once.
+            Value::Number(number) => ItemKey::Number((number + 0.0).to_bits()),
+            Value::Bool(flag) => ItemKey::Bool(*flag),
+            Value::Text(text) => ItemKey::Text(Rc::clone(text)),
+            Value::Error(error) => ItemKey::Error(*error),
+        };
+        if seen.insert(key) {
+            output.push(&value);
+        }
+    }
+    output
 }
 
 /// The error value a pivot or measure shows for a relationship whose keys
