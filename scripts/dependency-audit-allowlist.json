@@ -1,9 +1,0 @@
-{
-  "policy": {
-    "scope": "Every dependency in the frozen Bun lockfile (a strict superset of production dependencies)",
-    "failSeverities": ["low", "moderate", "high", "critical"],
-    "allowanceRequirements": ["advisory", "package", "owner", "rationale", "expires"],
-    "maximumAllowanceDays": 90
-  },
-  "allowlist": []
-}

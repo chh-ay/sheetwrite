@@ -1,9 +1,0 @@
-{
-  "extends": "./tsconfig.base.json",
-  "compilerOptions": {
-    "noEmit": true,
-    "jsx": "react-jsx",
-    "types": ["bun", "node"]
-  },
-  "include": ["scripts", "test/browser"]
-}

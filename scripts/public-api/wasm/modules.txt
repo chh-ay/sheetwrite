@@ -1,5 +1,0 @@
-variable engineModules
-  EngineModules
-
-variable historyModule
-  WebAssembly.Module
