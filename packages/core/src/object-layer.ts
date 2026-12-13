@@ -123,6 +123,11 @@ export interface ObjectLayerOptions {
   openPivotChartField: (chart: ChartDefinition, button: PivotChartFieldButton, at: DOMRect) => void;
   /** Whether a key press is the grid's undo or redo shortcut, which works with an object focused. */
   isHistoryShortcut: (event: KeyboardEvent) => boolean;
+  /**
+   * Run the grid's Copy, Cut or Paste for a key press on a focused picture;
+   * returns whether the key was one of them.
+   */
+  pictureClipboardKey: (event: KeyboardEvent, picture: PictureRef) => boolean;
   /** Pictures on the active sheet, in drawing order, drawn under its charts and slicers. */
   pictures: () => readonly SheetPicture[];
   /** The workbook's image with ID `id`. */
@@ -414,6 +419,22 @@ export class ObjectLayer {
   /** Select the picture `id` on the active sheet, or deselect with `null`. */
   selectPicture(id: string | null, focus = false): void {
     this.select_key(id === null ? null : `picture:${id}`, focus);
+  }
+
+  /** The size a picture on the active sheet shows at now, in CSS pixels. */
+  pictureSize(picture: SheetPicture): { width: number; height: number } {
+    const { width, height } = this.box_anchor({ kind: "picture", id: picture.id, picture });
+    return { width, height };
+  }
+
+  /** An anchor of `picture`'s mode, `size` large, with its top-left corner at the top-left of `at`. */
+  pictureAnchorAt(
+    picture: SheetPicture,
+    at: { readonly row: number; readonly col: number },
+    size: { readonly width: number; readonly height: number },
+  ): PictureAnchor {
+    const box = { row: at.row, col: at.col, offsetX: 0, offsetY: 0, ...size };
+    return this.picture_anchor(picture, box);
   }
 
   /** Select the object of `key`, or deselect with `null`. */
@@ -1138,6 +1159,10 @@ export class ObjectLayer {
     // A slicer's buttons and its time level menu take their own keys.
     if (event.target !== entry.frame) return;
     event.stopPropagation();
+    if (is_picture(entry.object) && this.options.pictureClipboardKey(event, this.ref_of(entry))) {
+      event.preventDefault();
+      return;
+    }
     if (event.ctrlKey || event.metaKey || event.altKey) return;
 
     // Shift+F10 and the ContextMenu key open the menu at the chart, as on a cell.

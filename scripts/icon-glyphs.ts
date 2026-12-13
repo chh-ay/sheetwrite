@@ -1386,6 +1386,16 @@ export const ICON_ROWS: readonly (readonly Glyph[])[] = [
         "m16.5 9.5 5 5m0-5-5 5",
       ],
     ],
+    // Insert › Pictures: a landscape in its frame, the hills tinted under the sun.
+    [
+      "picture",
+      [
+        tint("M3.5 16 8.5 11l4.5 4.5 2.5-2.5 4.5 4.5V19h-16.5Z"),
+        frame(3, 5, 18, 14),
+        "m3.5 16 5-5 4.5 4.5 2.5-2.5 4.5 4.5",
+        bold("M16.5 9h.01"),
+      ],
+    ],
   ],
   // Cells and panes, continued (the rows and columns row is full). This is
   // the sheet's last row: later glyphs take free cells in their family's row.

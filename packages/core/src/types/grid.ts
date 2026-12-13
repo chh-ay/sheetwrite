@@ -506,16 +506,29 @@ export interface GridActions {
    * needed.
    */
   filterBySelection(): void;
-  /** Copy the focused rectangle to the system clipboard. Never rejects. */
+  /**
+   * Copy the focused rectangle to the system clipboard, or the selected
+   * picture as a PNG image. Never rejects.
+   */
   copy(): Promise<ClipboardOutcome>;
   /**
    * Copy the focused rectangle and mark it with a moving border; the next
    * paste moves its cells, as in Excel. Esc or another edit ends the cut.
-   * Never rejects.
+   * With a picture selected, copy the picture and remove it. Never rejects.
    */
   cut(): Promise<ClipboardOutcome>;
-  /** Paste at the focus cell. Never rejects. */
+  /**
+   * Paste at the focus cell. An image on the clipboard, with no cells
+   * copied beside it, becomes a picture there. Never rejects.
+   */
   paste(): Promise<ClipboardOutcome>;
+  /**
+   * Insert › Pictures: open the browser's file picker and insert each chosen
+   * image as a picture at the active cell, as `insertPicture` does. Call it
+   * from a click or key handler, which the picker needs. Does nothing on a
+   * read-only grid.
+   */
+  insertPictures(): void;
   /** Paste keeping only resolved values — no formulas, no styles (Ctrl+Shift+V). Never rejects. */
   pasteValues(): Promise<ClipboardOutcome>;
   /**
@@ -1314,6 +1327,10 @@ export type SheetLifecycleResult = ApplyTransactionResult & { readonly sheet: Sh
 export interface InsertPictureOptions {
   /** The cell of its top-left corner; default: the active cell. */
   at?: CellAddress;
+  /** Distance of that corner from the cell's left edge, in CSS pixels; default 0. */
+  offsetX?: number;
+  /** Distance of that corner from the cell's top edge, in CSS pixels; default 0. */
+  offsetY?: number;
   /** Its alt text, as Excel's Alt Text sets it. */
   altText?: string;
   /** Its name; default: the next free "Picture N" of its sheet. */

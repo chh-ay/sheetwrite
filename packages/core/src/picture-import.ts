@@ -182,7 +182,7 @@ async function media_id(bytes: Bytes): Promise<string> {
 let fallback_id = 0;
 
 /** A new picture ID, unique on any sheet. */
-function create_picture_id(): string {
+export function createPictureId(): string {
   if (typeof crypto !== "undefined" && typeof crypto.randomUUID === "function") {
     return `picture-${crypto.randomUUID()}`;
   }
@@ -191,7 +191,7 @@ function create_picture_id(): string {
 }
 
 /** The next free "Picture N" name on a sheet, as Excel names an inserted picture. */
-function next_picture_name(pictures: readonly SheetPicture[] | undefined): string {
+export function nextPictureName(pictures: readonly SheetPicture[] | undefined): string {
   let highest = 0;
   for (const picture of pictures ?? []) {
     const match = /^Picture (\d+)$/.exec(picture.name ?? "");
@@ -208,6 +208,9 @@ export interface PicturePlacement {
   readonly pictures: readonly SheetPicture[] | undefined;
   /** The size of the visible cells in document pixels, which a large image is scaled to fit. */
   readonly visible: { readonly width: number; readonly height: number };
+  /** Where in the cell its corner is, in document pixels; default 0. */
+  readonly offsetX?: number;
+  readonly offsetY?: number;
   readonly altText?: string;
   readonly name?: string;
 }
@@ -228,18 +231,55 @@ export async function planPictureInsert(
       ? Math.min(1, visible.width / media.width, visible.height / media.height)
       : 1;
   const picture: SheetPicture = {
-    id: create_picture_id(),
+    id: createPictureId(),
     media: media.id,
     anchor: {
       kind: "oneCell",
-      from: { row: at.row, col: at.col, offsetX: 0, offsetY: 0 },
+      from: {
+        row: at.row,
+        col: at.col,
+        offsetX: Math.max(0, Math.round(placement.offsetX ?? 0)),
+        offsetY: Math.max(0, Math.round(placement.offsetY ?? 0)),
+      },
       width: Math.max(1, Math.round(media.width * scale)),
       height: Math.max(1, Math.round(media.height * scale)),
     },
-    name: placement.name ?? next_picture_name(placement.pictures),
+    name: placement.name ?? nextPictureName(placement.pictures),
     ...(placement.altText === undefined ? {} : { altText: placement.altText }),
   };
   return { media, picture };
+}
+
+/**
+ * A picture's image as PNG, the image format every application pastes from
+ * the clipboard. A PNG is its own bytes; any other format is drawn once at
+ * its own size and encoded.
+ */
+export async function pictureAsPng(media: WorkbookMedia): Promise<Blob> {
+  const bytes = Uint8Array.fromBase64(media.data);
+  if (media.type === "image/png") return new Blob([bytes], { type: "image/png" });
+  const source = new Blob([bytes], { type: media.type });
+  let drawable: ImageBitmap | HTMLImageElement;
+  if (media.type === "image/svg+xml") {
+    // An SVG draws only through an image element.
+    const image = new Image(media.width, media.height);
+    const url = URL.createObjectURL(source);
+    try {
+      image.src = url;
+      await image.decode();
+    } finally {
+      URL.revokeObjectURL(url);
+    }
+    drawable = image;
+  } else {
+    drawable = await createImageBitmap(source);
+  }
+  const canvas = new OffscreenCanvas(media.width, media.height);
+  const context = canvas.getContext("2d");
+  if (!context) throw refuse("decode", "canvas");
+  context.drawImage(drawable, 0, 0, media.width, media.height);
+  if (drawable instanceof ImageBitmap) drawable.close();
+  return canvas.convertToBlob({ type: "image/png" });
 }
 
 /**

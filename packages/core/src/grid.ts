@@ -131,6 +131,7 @@ import {
   showChartElements,
   showFormatChart,
 } from "./panels/panel-loader.js";
+import type { PictureInput } from "./picture-input.js";
 import type { PivotExpandButton, PivotFieldButton } from "./pivot-buttons.js";
 import { type FitWidths, registerPivotFitHost } from "./pivot-fit.js";
 import { pivotRegion } from "./pivot-styles.js";
@@ -1006,6 +1007,11 @@ export class GridImpl implements Grid {
   private pending_chart: string | null = null;
   /** The picture `selectPicture` picked while the object layer's code was loading. */
   private pending_picture: string | null = null;
+  /** Pictures' files, pastes and copies, once their code is here; it loads with the first. */
+  private picture_input: PictureInput | null = null;
+  private picture_input_load: Promise<PictureInput> | null = null;
+  /** Insert › Pictures' file picker, made on first use. */
+  private picture_picker: HTMLInputElement | null = null;
   private readonly panel_host: HTMLDivElement;
   /** The side panel's width, kept for every panel this grid opens. */
   private readonly panel_width: PanelWidth;
@@ -1307,6 +1313,8 @@ export class GridImpl implements Grid {
       onPasteRefused: (reason) => {
         this.action_feedback.show(`Nothing was pasted: ${reason}`, "warning");
       },
+      pastePicture: async (image, token) =>
+        (await this.picture_inputs()).paste(image, token, this.picture_cell()),
       validationReads: () => storeEngine(this.store)?.validationReads,
       // Excel's cut moves, and its paste writes into, the rows a filter or
       // Hide Rows hides without a word; say so. Show them clears the filters
@@ -1798,11 +1806,22 @@ export class GridImpl implements Grid {
         const action = this.keymap.action(event);
         return action === "undo" || action === "redo";
       },
+      pictureClipboardKey: (event, picture) => {
+        const action = this.keymap.action(event);
+        if (action === "copy" || action === "cut") {
+          this.run_keyboard_clipboard(this.copy_picture(picture, action === "cut"));
+        } else if (action === "paste") {
+          this.run_keyboard_clipboard(this.clipboard.paste());
+        } else return false;
+        return true;
+      },
       pictures: () => this.sheet_by_id(this.active_sheet)?.pictures ?? [],
       media: (id) => this.store.getWorkbook().media?.find((entry) => entry.id === id),
       setPicture: (picture) => this.setPicture(picture, this.active_sheet),
       removePicture: (id) => this.removePicture(id, this.active_sheet),
       onSelectPicture: (picture) => {
+        // Copy writes the clipboard inside the key's gesture, so its code is here first.
+        if (picture) void this.picture_inputs();
         for (const fn of this.listeners["picture-select"]) fn(picture);
       },
     };
@@ -1926,6 +1945,20 @@ export class GridImpl implements Grid {
     this.apply_layout();
     this.scroller.addEventListener("scroll", this.on_scroll, {
       passive: true,
+      signal: this.lifetime.signal,
+    });
+    // Image files dropped on the cells become pictures where they drop.
+    this.scroller.addEventListener(
+      "dragover",
+      (event) => {
+        if (!this.takes_picture_drop(event)) return;
+        // Taking the drag shows the copy cursor and keeps the browser from opening the file.
+        event.preventDefault();
+        if (event.dataTransfer) event.dataTransfer.dropEffect = "copy";
+      },
+      { signal: this.lifetime.signal },
+    );
+    this.scroller.addEventListener("drop", (event) => this.drop_pictures(event), {
       signal: this.lifetime.signal,
     });
 
@@ -6010,9 +6043,10 @@ export class GridImpl implements Grid {
       clearFilters: () => clearFilters(this.auto_filter()),
       reapplyFilter: () => reapplyFilter(this.auto_filter()),
       filterBySelection: () => filterBySelection(this.auto_filter()),
-      copy: () => this.clipboard.copy(),
-      cut: () => this.clipboard.cut(),
+      copy: () => this.copy_selection(false),
+      cut: () => this.copy_selection(true),
       paste: () => this.clipboard.paste(),
+      insertPictures: () => this.pick_pictures(),
       pasteValues: () => this.clipboard.pasteValues(),
       pasteSpecial: (options) => this.clipboard.pasteSpecial(options),
       pasteVisibleRows: () => this.clipboard.pasteShownRows(),
@@ -6863,16 +6897,121 @@ export class GridImpl implements Grid {
   }
 
   /**
-   * A clipboard shortcut has no caller to await it. Its outcomes need no
-   * message (the shortcut itself is the fallback the menu messages suggest),
-   * but a failure is a bug: tell the user, and let the error reach the host.
+   * A clipboard shortcut, a drop or a picked file has no caller to await it.
+   * Its outcomes need no message (the shortcut itself is the fallback the
+   * menu messages suggest), but a failure is a bug: tell the user, and let
+   * the error reach the host.
    */
-  private run_keyboard_clipboard(action: Promise<ClipboardOutcome>): void {
+  private run_keyboard_clipboard(action: Promise<unknown>): void {
     void action.then(undefined, (error: unknown) => {
       if (this.lifetime.closed) return;
       this.action_feedback.show(`The command did not finish: ${errorDetail(error)}`);
       throw error;
     });
+  }
+
+  /** The picture code, made on first use; Copy uses it at once once it is here. */
+  private picture_inputs(): Promise<PictureInput> {
+    this.picture_input_load ??= import("./picture-input.js").then(({ PictureInput }) => {
+      this.picture_input = new PictureInput({
+        readOnly: () => this.read_only,
+        pictures: (sheet) => this.sheet_by_id(sheet)?.pictures,
+        media: (id) => this.store.getWorkbook().media?.find((entry) => entry.id === id),
+        insert: (source, options) => this.insertPicture(source, options),
+        pictureSize: (picture) => this.object_layer?.pictureSize(picture) ?? null,
+        anchorAt: (picture, at, size) =>
+          this.object_layer?.pictureAnchorAt(picture, at, size) ?? null,
+        commit: (operations) => this.document.commit(operations, "api"),
+        select: (ref) => this.selectPicture(ref.id, ref.sheet),
+        show: (message) => this.action_feedback.show(message),
+      });
+      return this.picture_input;
+    });
+    return this.picture_input_load;
+  }
+
+  /** Where a pasted or picked picture goes: the active cell. */
+  private picture_cell(): CellAddress {
+    return this.getActiveSheetCell() ?? { sheet: this.active_sheet, row: 0, col: 0 };
+  }
+
+  /** Copy or Cut: the selected picture when there is one, else the cells. */
+  private copy_selection(cut: boolean): Promise<ClipboardOutcome> {
+    const picture = this.getSelectedPicture();
+    if (picture) return this.copy_picture(picture, cut);
+    return cut ? this.clipboard.cut() : this.clipboard.copy();
+  }
+
+  private copy_picture(picture: PictureRef, cut: boolean): Promise<ClipboardOutcome> {
+    // A copy of anything else ends a cut, as in Excel.
+    this.clipboard.cancelCut();
+    // Called at once when the code is here, the clipboard write keeps the gesture.
+    if (this.picture_input) return this.picture_input.copy(picture, cut);
+    return this.picture_inputs().then((input) => input.copy(picture, cut));
+  }
+
+  /** Insert › Pictures: the file picker, then each chosen image at the active cell. */
+  private pick_pictures(): void {
+    if (this.read_only) return;
+    let picker = this.picture_picker;
+    if (!picker) {
+      const input = h("input", {
+        type: "file",
+        accept: "image/png,image/jpeg,image/gif,image/webp,image/bmp,image/svg+xml,.svg",
+        multiple: true,
+        hidden: true,
+      });
+      input.addEventListener("change", () => {
+        const files = [...(input.files ?? [])];
+        // Picking the same file again must fire `change` again.
+        input.value = "";
+        const at = this.picture_cell();
+        this.run_keyboard_clipboard(
+          this.picture_inputs().then((pictures) => pictures.insertFiles(files, at)),
+        );
+      });
+      this.host.append(input);
+      picker = this.picture_picker = input;
+    }
+    picker.click();
+  }
+
+  /** Whether a drag over the cells carries files a writable grid takes as pictures. */
+  private takes_picture_drop(event: DragEvent): boolean {
+    return (
+      !this.read_only &&
+      (event.dataTransfer?.types.includes("Files") ?? false) &&
+      this.interactions.cellAtPointer(event.clientX, event.clientY) !== null
+    );
+  }
+
+  /**
+   * Insert the image files of a drop as pictures, the first with its corner
+   * where it dropped. Other files are ignored, as Excel ignores them.
+   */
+  private drop_pictures(event: DragEvent): void {
+    if (!this.takes_picture_drop(event)) return;
+    event.preventDefault();
+    const files = [...(event.dataTransfer?.files ?? [])].filter(
+      (file) => file.type.startsWith("image/") || file.name.toLowerCase().endsWith(".svg"),
+    );
+    const cell = this.interactions.cellAtPointer(event.clientX, event.clientY);
+    if (files.length === 0 || !cell) return;
+    const viewport = this.viewport_el.getBoundingClientRect();
+    const box = this.screen_rect(
+      cell.row,
+      cell.col,
+      this.geometry.toContent(this.scroller.scrollTop),
+      this.scroll_left(),
+    );
+    const at = { sheet: this.active_sheet, row: this.to_data_row(cell.row), col: cell.col };
+    const offset = {
+      x: Math.max(0, (this.geometry.viewportX(event.clientX, viewport) - box.x) / this.zoom),
+      y: Math.max(0, (event.clientY - viewport.top - box.y) / this.zoom),
+    };
+    this.run_keyboard_clipboard(
+      this.picture_inputs().then((pictures) => pictures.insertFiles(files, at, offset)),
+    );
   }
 
   /** Opens the history panel or its Save Version form; the history add-on sets it. */
