@@ -395,35 +395,35 @@ impl Fixture {
         // The report filter rows, "Column Labels", the column labels, then
         // the value captions. Each value's grand total column is headed
         // "Total <caption>".
-        for row in header_rows..rows {
+        let cells =
+            (header_rows..rows).flat_map(|row| (1..columns).map(move |column| (row, column)));
+        for (row, column) in cells {
             let row_label = settled(&self.store, self.output, row, 0);
-            for column in 1..columns {
-                let slot = (column - 1) % VALUES.len();
-                let label = settled(&self.store, self.output, page_rows + 1, column - slot);
-                let grand = matches!(&label, Value::Text(text) if text.starts_with("Total "));
-                let col_label = if grand {
-                    Value::text("Grand Total")
-                } else {
-                    label
-                };
-                let (region, month) = if self.transposed {
-                    (&col_label, &row_label)
-                } else {
-                    (&row_label, &col_label)
-                };
-                let actual = settled(&self.store, self.output, row, column);
-                let expected = self.expected(VALUES[slot], region, month);
-                match (&actual, &expected) {
-                    (Value::Number(actual_number), Value::Number(expected_number)) => {
-                        assert!(
-                            (actual_number - expected_number).abs() < 1e-9,
-                            "{region:?} {month:?} slot {slot}: {actual_number} vs {expected_number}"
-                        );
-                    }
-                    _ => assert_eq!(actual, expected, "{region:?} {month:?} slot {slot}"),
+            let slot = (column - 1) % VALUES.len();
+            let label = settled(&self.store, self.output, page_rows + 1, column - slot);
+            let grand = matches!(&label, Value::Text(text) if text.starts_with("Total "));
+            let col_label = if grand {
+                Value::text("Grand Total")
+            } else {
+                label
+            };
+            let (region, month) = if self.transposed {
+                (&col_label, &row_label)
+            } else {
+                (&row_label, &col_label)
+            };
+            let actual = settled(&self.store, self.output, row, column);
+            let expected = self.expected(VALUES[slot], region, month);
+            match (&actual, &expected) {
+                (Value::Number(actual_number), Value::Number(expected_number)) => {
+                    assert!(
+                        (actual_number - expected_number).abs() < 1e-9,
+                        "{region:?} {month:?} slot {slot}: {actual_number} vs {expected_number}"
+                    );
                 }
-                checked += 1;
+                _ => assert_eq!(actual, expected, "{region:?} {month:?} slot {slot}"),
             }
+            checked += 1;
         }
         assert!(checked >= VALUES.len() * 6, "the pivot has measure cells");
     }

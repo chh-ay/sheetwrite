@@ -202,6 +202,24 @@ export function dialogTabs(id: string, label: string): DialogTabs {
   const tabs: HTMLButtonElement[] = [];
   const panels: HTMLElement[] = [];
 
+  // A strip that scrolls marks the ends that hide tabs ("start", "end"), and
+  // the stylesheet fades them, so a cut tab shows that more follows.
+  const mark_cut_ends = (): void => {
+    const hidden = list.scrollWidth - list.clientWidth;
+    // Right to left, scrollLeft runs from 0 down to minus the hidden width.
+    const scrolled = Math.abs(list.scrollLeft);
+    const ends = [scrolled > 1 && "start", scrolled < hidden - 1 && "end"].filter(Boolean);
+    if (ends.length > 0) list.dataset.more = ends.join(" ");
+    else delete list.dataset.more;
+  };
+  list.addEventListener("scroll", mark_cut_ends, { passive: true });
+  // The strip is built before its dialog opens, so it measures once laid
+  // out, and again as the dialog's width changes, until the dialog closes.
+  new ResizeObserver((_, observer) => {
+    if (list.isConnected) mark_cut_ends();
+    else observer.disconnect();
+  }).observe(list);
+
   const show = (index: number, focus = false): void => {
     for (const [at, tab] of tabs.entries()) {
       const selected = at === index;

@@ -26,7 +26,7 @@ const STORED_METHOD = 0;
  * first load already has it.
  */
 async function part_bytes(part: XlsxSourcePart): Promise<Uint8Array> {
-  const compressed = Uint8Array.from(atob(part.data), (character) => character.charCodeAt(0));
+  const compressed = Uint8Array.fromBase64(part.data);
   if (part.method === STORED_METHOD) return compressed;
   const inflate = new DecompressionStream("deflate-raw");
   const writer = inflate.writable.getWriter();

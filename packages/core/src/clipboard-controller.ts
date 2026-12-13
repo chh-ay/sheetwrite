@@ -643,9 +643,7 @@ function parse_clipboard_value(value: unknown): CellValue | null {
 function create_clipboard_token(): string {
   const bytes = new Uint8Array(32);
   globalThis.crypto.getRandomValues(bytes);
-  let token = "";
-  for (const byte of bytes) token += byte.toString(16).padStart(2, "0");
-  return token;
+  return bytes.toHex();
 }
 
 function external_formula_source(source: string | null): string | null {
