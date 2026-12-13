@@ -50,6 +50,24 @@ fn reference_start(tokens: &[Spanned<'_>], cell: usize) -> Option<usize> {
     Some(token.start)
 }
 
+/// Where the reference that the `#` after `cell` follows starts: the cell,
+/// or the written range that ends with it (`A1:Y1#`, which Excel writes as
+/// `_xlfn.ANCHORARRAY(A1:Y1)`), with its sheet. A cell after a chain
+/// (`A1:A2:Y1#`) is the anchor alone, as the formula reads it.
+fn spill_reference_start(tokens: &[Spanned<'_>], cell: usize) -> Option<usize> {
+    let start = reference_start(tokens, cell)?;
+    let ends_range = start == tokens[cell].start
+        && cell >= 2
+        && matches!(tokens[cell - 1].tok, Ok(Tok::Colon))
+        && !(cell >= 3 && matches!(tokens[cell - 3].tok, Ok(Tok::Colon)));
+    Some(
+        ends_range
+            .then(|| reference_start(tokens, cell - 2))
+            .flatten()
+            .unwrap_or(start),
+    )
+}
+
 /// The reference inside an `_xlfn.ANCHORARRAY(...)` call, as byte offsets.
 struct AnchorReference {
     /// The reference text.
@@ -69,8 +87,19 @@ fn anchor_reference(tokens: &[Spanned<'_>], function: usize) -> Option<AnchorRef
         argument
     };
     let start = reference_start(tokens, cell)?;
-    let end = tokens.get(cell)?;
-    let close = tokens.get(cell + 1)?;
+    // `_xlfn.ANCHORARRAY(A1:Y1)`, Excel's `A1:Y1#`, ends with a second cell.
+    let range_end = matches!(tokens.get(cell + 1)?.tok, Ok(Tok::Colon))
+        .then(|| cell + 2)
+        .filter(|&last| {
+            tokens
+                .get(last)
+                .and_then(identifier)
+                .and_then(parse_a1)
+                .is_some()
+        });
+    let end_index = range_end.unwrap_or(cell);
+    let end = tokens.get(end_index)?;
+    let close = tokens.get(end_index + 1)?;
     matches!(close.tok, Ok(Tok::RParen)).then_some(AnchorReference {
         reference: start..end.end,
         call_end: close.end,
@@ -980,7 +1009,7 @@ fn changed_names_in(source: &str, tokens: &[Spanned<'_>]) -> Option<String> {
             tokens.get(index + 1).map(|token| &token.tok),
             Some(Ok(Tok::Hash))
         ) {
-            if let Some(start) = reference_start(tokens, index) {
+            if let Some(start) = spill_reference_start(tokens, index) {
                 let output = changed_output(&mut result, source, previous, start);
                 output.push_str("_xlfn.ANCHORARRAY(");
                 output.push_str(&source[start..token.end]);
@@ -1473,6 +1502,11 @@ mod tests {
             (
                 "=SUM(A1:XLOOKUP(3,A1:A5,A1:A5))",
                 "=SUM(A1:_xlfn.XLOOKUP(3,A1:A5,A1:A5))",
+            ),
+            ("=ROWS(A1:Y1#)", "=ROWS(_xlfn.ANCHORARRAY(A1:Y1))"),
+            (
+                "=ROWS(Data!$A$1:Y1#)",
+                "=ROWS(_xlfn.ANCHORARRAY(Data!$A$1:Y1))",
             ),
         ];
         for (plain, xlsx) in cases {

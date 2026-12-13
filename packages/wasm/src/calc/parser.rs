@@ -237,7 +237,18 @@ impl<'a> Parser<'a, '_> {
     #[cfg(feature = "analysis")]
     #[cold]
     #[inline(never)]
-    fn called_value_family(&mut self, mut value: Ast, depth: usize) -> Result<Ast, String> {
+    fn called_value_family(&mut self, value: Ast, depth: usize) -> Result<Ast, String> {
+        let called = self.call_suffix_family(value, depth)?;
+        Ok(self.percent_suffix(called))
+    }
+
+    /// `value` called with the argument lists after it. A call binds tighter
+    /// than the reference operators, as Excel reads `A1:LAMBDA(r,r)(A3)`;
+    /// out of line for the reason [`Self::called_value_family`] is.
+    #[cfg(feature = "analysis")]
+    #[cold]
+    #[inline(never)]
+    fn call_suffix_family(&mut self, mut value: Ast, depth: usize) -> Result<Ast, String> {
         while matches!(self.peek(), Some(Tok::LParen)) {
             let _ = self.next();
             let mut arguments = vec![value];
@@ -261,7 +272,18 @@ impl<'a> Parser<'a, '_> {
                 args: arguments.into(),
             }));
         }
-        Ok(self.percent_suffix(value))
+        Ok(value)
+    }
+
+    /// A primary and the calls of it after it (`LAMBDA(r,r)(A3)`), which
+    /// the reference operators take as one operand.
+    fn called_primary_at(&mut self, depth: usize) -> Result<Ast, String> {
+        let value = self.primary_at(depth)?;
+        #[cfg(feature = "analysis")]
+        if matches!(self.peek(), Some(Tok::LParen)) {
+            return self.call_suffix_family(value, depth);
+        }
+        Ok(value)
     }
 
     fn unary_at(&mut self, depth: usize) -> Result<Ast, String> {
@@ -287,7 +309,7 @@ impl<'a> Parser<'a, '_> {
     /// tighter than every operator except `:`. Almost every operand is one
     /// primary, which one look at the token after it tells.
     fn reference_at(&mut self, depth: usize) -> Result<Ast, String> {
-        let value = self.primary_at(depth)?;
+        let value = self.called_primary_at(depth)?;
         match self.peek() {
             Some(Tok::Colon) => self.chained_reference_at(value, depth),
             Some(Tok::Intersect) => self.intersection_at(value, depth),
@@ -310,7 +332,7 @@ impl<'a> Parser<'a, '_> {
     /// or `A1:INDEX(B1:B9,3)`. The two ends of a written range, such as
     /// `A1:A2`, are one primary already.
     fn range_at(&mut self, depth: usize) -> Result<Ast, String> {
-        let value = self.primary_at(depth)?;
+        let value = self.called_primary_at(depth)?;
         if matches!(self.peek(), Some(Tok::Colon)) {
             return self.range_chain_at(value, depth);
         }
@@ -330,7 +352,7 @@ impl<'a> Parser<'a, '_> {
                     return Err(missing_area_end(":"));
                 }
                 Some(Tok::Op('@')) => self.single_at(depth + 1)?,
-                Some(_) => self.primary_at(depth + 1)?,
+                Some(_) => self.called_primary_at(depth + 1)?,
             };
             operands.push(operand);
         }
@@ -407,7 +429,7 @@ impl<'a> Parser<'a, '_> {
         let range = Ast::Range(first_row, first_column, last_row, last_column, flags);
         Ok(Some(match edges {
             Some(trim) => trimmed(trim, range),
-            None => range,
+            None => self.spill_suffix(range),
         }))
     }
 
@@ -640,6 +662,10 @@ impl<'a> Parser<'a, '_> {
         }
         if let Some(CellRef { row, column, flags }) = parse_a1(name.as_ref()) {
             Ok(self.spill_suffix(Ast::Cell(row, column, flags)))
+        } else if name.strip_suffix('.').and_then(parse_a1).is_some() {
+            // `C1. :C8`: the dot of a trim operator cut off from its colon,
+            // which Excel refuses; no name ends a cell with a dot.
+            Err(NOT_EXPECTED.into())
         } else {
             self.features.names = true;
             Ok(Ast::Name((name.into_owned()).into()))
@@ -691,6 +717,9 @@ impl<'a> Parser<'a, '_> {
         Ok(if let Some(known) = func {
             Ast::call(known, arguments)
         } else {
+            if is_trim_function(&name) {
+                return Err(NOT_EXPECTED.into());
+            }
             self.features.names = true;
             Ast::UnknownFunc(Box::new(UnknownCall {
                 name: name.into_owned(),
@@ -789,7 +818,7 @@ impl<'a> Parser<'a, '_> {
         };
         Ok(match trim {
             Some(edges) => trimmed(edges, range),
-            None => range,
+            None => self.spill_suffix(range),
         })
     }
 
@@ -899,7 +928,8 @@ impl<'a> Parser<'a, '_> {
     }
 
     /// `A1#` refers to the whole spill of the formula in A1. It is stored as
-    /// `ANCHORARRAY(A1)`, the form that XLSX files use.
+    /// `ANCHORARRAY(A1)`, the form that XLSX files use. Excel also takes `#`
+    /// after a range (`A1:Y1#`, `ANCHORARRAY(A1:Y1)`), which is `#REF!`.
     fn spill_suffix(&mut self, anchor: Ast) -> Ast {
         if matches!(self.peek(), Some(Tok::Hash)) {
             let _ = self.next();
@@ -962,6 +992,17 @@ const LONE_AXIS: &str = "A column or row needs a range such as A:A or 1:1.";
 const NOT_EXPECTED: &str = "This is not expected here.";
 const MISSING_CLOSE_PAREN: &str = "Add ) to close the (.";
 const TOO_MANY_ARGUMENTS: &str = "A function takes at most 255 arguments.";
+
+/// Whether `name` is the function an XLSX file stores a trim reference as
+/// (`_xlfn._TRO_ALL`, or without its prefix), which Excel refuses typed: a
+/// formula writes the operator (`C1.:.C8`).
+#[cold]
+#[inline(never)]
+fn is_trim_function(name: &str) -> bool {
+    let upper = name.to_ascii_uppercase();
+    let bare = upper.strip_prefix("_XLFN.").unwrap_or(&upper);
+    matches!(bare, "_TRO_ALL" | "_TRO_LEADING" | "_TRO_TRAILING")
+}
 
 /// `range` without the blank edges `edges` names: a trim reference.
 fn trimmed(edges: TrimEdges, range: Ast) -> Ast {
