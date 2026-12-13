@@ -191,6 +191,10 @@ interface Grid {
   hideRows(rows: readonly number[]): void;
   showRows(rows?: readonly number[]): void;
   hiddenRows(): readonly number[];
+  getSelectedRows(sheet?: SheetId): number[];
+  setSelectedRows(rows: readonly number[], sheet?: SheetId): void;
+  selectAllRows(options?: { visibleOnly?: boolean }): void;
+  clearRowSelection(): void;
   sheetRowOf(viewRow: number): number | null;
   viewRowOf(sheetRow: number): number | null;
   hideColumns(cols?: readonly number[]): void;
@@ -283,6 +287,7 @@ interface Grid {
 | [`setAutoFilter(range)`](/docs/api/core/grid/#grid-set-auto-filter) / `getAutoFilter()` / `reapplyFilter()` | Excel's AutoFilter: filter buttons on the first row of a range, whose rows below are the only ones column filters hide. `setAutoFilter(null)` turns it off; `reapplyFilter()` filters again after edits. |
 | [`distinctValues(col, limit?)`](/docs/api/core/grid/#grid-distinct-values) | First-seen distinct values for building filter menus. |
 | [`hideRows(rows)`](/docs/api/core/grid/#grid-hide-rows) / `showRows(rows?)` / `hiddenRows()` | Explicit row visibility separate from sort/filter state. |
+| [`getSelectedRows(sheet?)`](/docs/api/core/grid/#grid-get-selected-rows) / `setSelectedRows(rows, sheet?)` / `selectAllRows({ visibleOnly? })` / `clearRowSelection()` | The rows checked in the `rowSelection` column; see [Pick rows with checkboxes](/docs/features/grid/selection-and-keyboard/#pick-rows-with-checkboxes). |
 | [`sheetRowOf(viewRow)`](/docs/api/core/grid/#grid-sheet-row-of) / [`viewRowOf(sheetRow)`](/docs/api/core/grid/#grid-view-row-of) | Map between displayed rows, which selections and `scrollToCell` use, and data rows, which A1 references and the row headers use. They differ under a filter, hidden rows or a view sort. Constant time. |
 | [`goToCell(addr)`](/docs/api/core/grid/#grid-go-to-cell) / [`getActiveSheetCell()`](/docs/api/core/grid/#grid-get-active-sheet-cell) / [`getActiveCellInput()`](/docs/api/core/grid/#grid-get-active-cell-input) | Make a sheet cell the active cell, as Excel's Name Box and Go To do, also on a row a filter or Hide Rows hides. A hidden active cell shows no selection: `getSelection()` is null and the `selection` event's `sheetFocus` names it. The formula bar shows it; typing or F2 edits it there (a grid without a formula bar does not edit it from the keyboard); Copy, Cut and Delete act on it; Up and Down go to the nearest row that shows, and Left and Right stay on its row. |
 | [`hideColumns(cols?)`](/docs/api/core/grid/#grid-hide-columns) / `showColumns(cols?)` / `hiddenColumns()` | Bulk-safe persisted column visibility; omitted arguments target the focused column for hide and every column for show. |

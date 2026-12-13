@@ -13,6 +13,7 @@ import type { ConditionalPaint } from "./conditional-draw.js";
 import type { ExcelTextLayout, TextFrame, TextPaintKit } from "./excel-text-layout.js";
 import { formatGeneral, GENERAL_WIDTH, isGeneralCode } from "./general-format.js";
 import { formatNumber, numberFormatColor } from "./number-format.js";
+import { checkBoxSize, paintRowCheck } from "./row-check-paint.js";
 import { KIND_ERROR } from "./store/wire-tags.js";
 import type {
   CellAlign,
@@ -1722,6 +1723,23 @@ export function paintFrame(
     ctx.lineTo(g - 0.5, height);
     ctx.stroke();
 
+    // The row selection column: its select-all box in the corner, then each
+    // row's box beside its number, which centres in the rest of the gutter.
+    const checks = viewport.rowChecks;
+    const number_left = checks?.width ?? 0;
+    if (checks !== undefined) {
+      const box = checkBoxSize(checks.width, row_height);
+      paintRowCheck(
+        ctx,
+        theme,
+        checks.width / 2,
+        header_height / 2,
+        box,
+        checks.all,
+        checks.allFocused,
+      );
+    }
+
     // Row numbers stay below the column header, like the cell body: a row
     // scrolled half under the header must not paint its number in the corner.
     ctx.beginPath();
@@ -1748,7 +1766,23 @@ export function paintFrame(
         number - 1 >= filtered_rows.start &&
         number - 1 <= filtered_rows.end;
       apply_fill(ctx, state, listed ? theme.selectionBorder : theme.headerFg);
-      fill_aligned_text(ctx, String(number), "center", 0, g, cy, 0, state.mirrorDpr);
+      fill_aligned_text(
+        ctx,
+        String(number),
+        "center",
+        number_left,
+        g - number_left,
+        cy,
+        0,
+        state.mirrorDpr,
+      );
+      const check = checks?.states[ri] ?? 2;
+      if (checks !== undefined && check !== 2) {
+        const box = checkBoxSize(checks.width, band_height);
+        paintRowCheck(ctx, theme, checks.width / 2, cy, box, check, checks.focus === ri);
+        // The next number's fill.
+        state.lastFill = "";
+      }
     }
 
     ctx.restore();

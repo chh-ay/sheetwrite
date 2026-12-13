@@ -130,6 +130,7 @@ const ADAPTER_DOC_CONTRACT = {
     "datasourceStorage",
     "presentation",
     "editors",
+    "rowSelection",
     "renderer",
     "workerUrl",
     "renderers",

@@ -901,6 +901,18 @@
   --sheetwrite-icon-x: -10.5;
   --sheetwrite-icon-y: -21;
 }
+.sheetwrite-icon[data-icon="selectAllRows"] {
+  --sheetwrite-icon-x: -12;
+  --sheetwrite-icon-y: -21;
+}
+.sheetwrite-icon[data-icon="selectVisibleRows"] {
+  --sheetwrite-icon-x: -13.5;
+  --sheetwrite-icon-y: -21;
+}
+.sheetwrite-icon[data-icon="clearRowSelection"] {
+  --sheetwrite-icon-x: -15;
+  --sheetwrite-icon-y: -21;
+}
 .sheetwrite-icon[data-icon="autoFitRowHeight"] {
   --sheetwrite-icon-x: 0;
   --sheetwrite-icon-y: -22.5;

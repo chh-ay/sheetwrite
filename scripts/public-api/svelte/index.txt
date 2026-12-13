@@ -88,6 +88,12 @@ interface Grid
     hideRows(rows: readonly number[]): void;
     showRows(rows?: readonly number[]): void;
     hiddenRows(): readonly number[];
+    getSelectedRows(sheet?: SheetId): number[];
+    setSelectedRows(rows: readonly number[], sheet?: SheetId): void;
+    selectAllRows(options?: {
+      visibleOnly?: boolean;
+    }): void;
+    clearRowSelection(): void;
     canPasteVisibleRows(): boolean;
     sheetRowOf(viewRow: number): number | null;
     viewRowOf(sheetRow: number): number | null;
@@ -261,6 +267,7 @@ interface SheetwriteGridProps
     addons?: GridOptions["addons"];
     renderers?: GridOptions["renderers"];
     editors?: GridOptions["editors"];
+    rowSelection?: GridOptions["rowSelection"];
     overscan?: GridOptions["overscan"];
     minColumns?: GridOptions["minColumns"];
     config?: GridOptions["config"];
@@ -284,6 +291,7 @@ interface SheetwriteGridProps
     onReady?: (event: GridReadyEvent) => void;
     onRendererFallback?: (event: GridEvents["renderer-fallback"]) => void;
     onRowDelta?: RowBridgeHandler<Id>;
+    onRowSelectionChange?: (event: GridEvents["row-selection-change"]) => void;
     onSearch?: (result: GridEvents["search"]) => void;
     onSelectionChange?: (selection: Selection | null) => void;
     onViewportChange?: (event: GridEvents["scroll"]) => void;

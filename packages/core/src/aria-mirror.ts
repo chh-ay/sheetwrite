@@ -1,5 +1,6 @@
 import { cellDisplayText, isLoadingCell } from "./canvas-paint.js";
 import { h } from "./dom.js";
+import type { RowSelection } from "./row-selection.js";
 import type { CellRef } from "./selection.js";
 import type { Column } from "./types/cell.js";
 import type { Selection } from "./types/coordinates.js";
@@ -50,10 +51,38 @@ interface MirrorCell extends Keyed {
   selected: boolean;
 }
 
+/**
+ * The row selection column's checkbox in a mirror row or the header row:
+ * its gridcell (columnheader) and the checkbox in it, and the state written.
+ */
+interface MirrorCheck {
+  readonly cell: HTMLDivElement;
+  readonly box: HTMLSpanElement;
+  checked: boolean | "mixed" | null;
+  label: string;
+}
+
 /** A mirror row, keyed by its view row, and its cells (see {@link MirrorHeader}). */
 interface MirrorRow extends Keyed {
   selected: boolean;
   cells: MirrorCell[];
+  check: MirrorCheck | null;
+}
+
+/** A checkbox node in a cell of `role`, first in `parent`. */
+function make_check(parent: HTMLElement, role: string, id: string, label: string): MirrorCheck {
+  const box = h("span", { role: "checkbox", id, "aria-checked": "false", "aria-label": label });
+  const cell = h("div", { role }, box);
+  parent.insertBefore(cell, parent.firstChild);
+  return { cell, box, checked: false, label };
+}
+
+/** Write a checkbox's state; null leaves its cell empty, for a row with no checkbox. */
+function write_check(check: MirrorCheck, checked: boolean | "mixed" | null): void {
+  if (checked === check.checked) return;
+  check.checked = checked;
+  check.box.hidden = checked === null;
+  if (checked !== null) check.box.setAttribute("aria-checked", String(checked));
 }
 
 /**
@@ -114,6 +143,8 @@ export interface AriaMirrorDeps {
   /** The description of the cell at view `row`, `col`: its note and input message. */
   descriptionAt: (row: number, col: number) => string | null;
   selection: () => Selection | null;
+  /** The row selection column, while `GridOptions.rowSelection` is on. */
+  rowSelection: RowSelection | null;
 }
 
 /**
@@ -140,6 +171,12 @@ export class AriaMirror {
   /** The painted window's columns, parallel to `cols`. */
   private readonly columns: (Column | undefined)[] = [];
   private readonly selection: () => Selection | null;
+  private readonly row_selection: RowSelection | null;
+  /** Each captured row's checkbox state, parallel to `row_keys`; null where it has none. */
+  private readonly row_checks: (boolean | null)[] = [];
+  private all_check: boolean | "mixed" = false;
+  /** The select-all box in the header row, made with it. */
+  private head_check: MirrorCheck | null = null;
   private key = "";
   private version = 0;
 
@@ -179,6 +216,7 @@ export class AriaMirror {
     this.column_header = deps.columnHeader;
     this.column = deps.column;
     this.selection = deps.selection;
+    this.row_selection = deps.rowSelection;
 
     const aria = h("div", {
       class: "sheetwrite-aria",
@@ -296,6 +334,20 @@ export class AriaMirror {
         focus_row_shown = true;
     }
     this.focus_id = focus_row_shown && focus_col_shown ? focus_id : "";
+    // The keyboard on a checkbox puts the screen reader there instead of on the active cell.
+    const row_selection = this.row_selection;
+    if (row_selection !== null) {
+      const check_focus = row_selection.checkFocus;
+      if (check_focus === "all") this.focus_id = `${this.aria.id}-check-all`;
+      else if (check_focus === "row" && focus_row_shown) {
+        this.focus_id = `${this.aria.id}-check-${this.focus_row}`;
+      }
+      this.all_check = row_selection.allState();
+      this.row_checks.length = this.row_keys.length;
+      for (const [index, row] of this.row_keys.entries()) {
+        this.row_checks[index] = row_selection.rowState(row);
+      }
+    }
 
     const cells = n_rows * n_cols;
     this.cell_texts.length = cells;
@@ -403,6 +455,7 @@ export class AriaMirror {
     this.patch_headers();
     for (const [row_index, mirror_row] of this.rows.entries())
       this.patch_row(mirror_row, row_index);
+    if (this.head_check !== null) write_check(this.head_check, this.all_check);
     this.write_active_descendant(this.focus_id);
   }
 
@@ -430,6 +483,14 @@ export class AriaMirror {
       head_row.setAttribute("aria-rowindex", "1");
       this.aria.appendChild(head_row);
       this.head_row = head_row;
+      if (this.row_selection !== null) {
+        this.head_check = make_check(
+          head_row,
+          "columnheader",
+          `${this.aria.id}-check-all`,
+          "Select all rows",
+        );
+      }
     }
     const n_cols = this.cols.length;
     const col_at = (index: number) => this.cols[index] ?? -1;
@@ -454,7 +515,11 @@ export class AriaMirror {
         const el = node("row");
         el.setAttribute("aria-rowindex", String(row + 2));
         const cells = reconcile(el, [], n_cols, col_at, cell_of(row));
-        return { el, key: row, selected: false, cells };
+        const check =
+          this.row_selection === null
+            ? null
+            : make_check(el, "gridcell", `${this.aria.id}-check-${row}`, this.check_label(row));
+        return { el, key: row, selected: false, cells, check };
       },
     );
     for (const mirror_row of this.rows) {
@@ -490,6 +555,14 @@ export class AriaMirror {
     const selected = this.selected_row === row;
     if (selected !== mirror_row.selected) write_selected(mirror_row.el, selected);
     mirror_row.selected = selected;
+    const check = mirror_row.check;
+    if (check !== null) {
+      write_check(check, this.row_checks[row_index] ?? null);
+      // A filter or a sort can put another sheet row at this view row.
+      const label = this.check_label(row);
+      if (label !== check.label) check.box.setAttribute("aria-label", label);
+      check.label = label;
+    }
 
     const n_cols = this.cols.length;
     for (const [column_index, cell] of mirror_row.cells.entries()) {
@@ -507,6 +580,12 @@ export class AriaMirror {
       cell.description = description;
       cell.selected = focused;
     }
+  }
+
+  /** A row's checkbox name, with the number its row header shows. */
+  private check_label(row: number): string {
+    const sheet_row = this.row_selection?.sheetRowOf(row) ?? row;
+    return `Select row ${sheet_row + 1}`;
   }
 
   destroy(): void {

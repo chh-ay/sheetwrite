@@ -873,6 +873,18 @@
       "column": 7,
       "row": 14
     },
+    "selectAllRows": {
+      "column": 8,
+      "row": 14
+    },
+    "selectVisibleRows": {
+      "column": 9,
+      "row": 14
+    },
+    "clearRowSelection": {
+      "column": 10,
+      "row": 14
+    },
     "autoFitRowHeight": {
       "column": 0,
       "row": 15

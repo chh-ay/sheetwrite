@@ -103,6 +103,26 @@
       "file": "packages/core/src/types/grid.ts",
       "lines": 2077,
       "reason": "hyperlinkActivation \"open\" and the event's preventDefault"
+    },
+    {
+      "file": "packages/core/src/canvas-paint.ts",
+      "lines": 2691,
+      "reason": "the row selection column's boxes in the row header"
+    },
+    {
+      "file": "packages/core/src/grid.ts",
+      "lines": 7043,
+      "reason": "GridOptions.rowSelection: its controller, gutter width and API"
+    },
+    {
+      "file": "packages/core/src/interaction-sessions.ts",
+      "lines": 2904,
+      "reason": "the row selection column's pointer, menu and keys"
+    },
+    {
+      "file": "packages/core/src/types/grid.ts",
+      "lines": 2124,
+      "reason": "GridOptions.rowSelection, its event and its Grid methods"
     }
   ]
 }

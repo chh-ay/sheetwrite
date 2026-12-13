@@ -94,6 +94,8 @@ export interface SheetwriteGridProps<Id extends RowBridgeId = RowBridgeId> {
   renderers?: Record<string, CellRenderer>;
   /** Named custom editors registered when the Grid is created. */
   editors?: GridOptions["editors"];
+  /** A checkbox column in the row header for picking rows; off by default. */
+  rowSelection?: GridOptions["rowSelection"];
   /** Extra rows painted above and below the viewport. */
   overscan?: number;
   /** Minimum rendered column count, including empty padding columns. */
@@ -169,6 +171,8 @@ export interface SheetwriteGridEmits<Id extends RowBridgeId = RowBridgeId> {
   "key-bindings-change": GridEvents["key-bindings-change"];
   /** The user changed a list in the Custom Lists dialog. */
   "custom-lists-change": GridEvents["custom-lists-change"];
+  /** The rows checked in the row selection column changed. */
+  "row-selection-change": GridEvents["row-selection-change"];
   /** The adapter published a ready Grid generation. */
   ready: GridReadyEvent;
   /** WASM initialization failed while the component stayed mounted. */
@@ -227,6 +231,10 @@ const grid_props = {
   addons: { type: Object as PropType<GridOptions["addons"]>, default: undefined },
   renderers: { type: Object as PropType<Record<string, CellRenderer>>, default: undefined },
   editors: { type: Object as PropType<GridOptions["editors"]>, default: undefined },
+  rowSelection: {
+    type: [Boolean, Object] as PropType<GridOptions["rowSelection"]>,
+    default: undefined,
+  },
   overscan: { type: Number, default: undefined },
   minColumns: { type: Number, default: undefined },
   config: { type: Object as PropType<GridOptions["config"]>, default: undefined },
@@ -256,6 +264,7 @@ const grid_emits = {
   "export-error": (_event: GridEvents["export-error"]) => true,
   "key-bindings-change": (_event: GridEvents["key-bindings-change"]) => true,
   "custom-lists-change": (_event: GridEvents["custom-lists-change"]) => true,
+  "row-selection-change": (_event: GridEvents["row-selection-change"]) => true,
   ready: (_event: GridReadyEvent) => true,
   "initialization-error": (_error: SheetwriteError) => true,
 } satisfies Record<GridAdapterEventName, (payload: never) => boolean>;
@@ -309,6 +318,7 @@ const SheetwriteGridComponent = defineComponent({
       onExportError: (event) => emit("export-error", event),
       onKeyBindingsChange: (event) => emit("key-bindings-change", event),
       onCustomListsChange: (event) => emit("custom-lists-change", event),
+      onRowSelectionChange: (event) => emit("row-selection-change", event),
       onReady(event) {
         // A ready listener that throws must reach the controller, which then
         // retires the Grid. Vue's `emit` catches listener errors, so this calls

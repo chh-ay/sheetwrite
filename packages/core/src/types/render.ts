@@ -135,6 +135,26 @@ export interface Viewport {
    * the filter button, as in Excel.
    */
   filterHeaders?: readonly FilterHeaderSpan[];
+  /** The row selection column's checkboxes, while `GridOptions.rowSelection` is on. */
+  rowChecks?: RowChecks;
+}
+
+/**
+ * The row selection column (`GridOptions.rowSelection`): the checkboxes at
+ * the start of the row header, each row's state window-aligned like
+ * `Viewport.rowNumbers`, and the select-all box in the corner above them.
+ */
+export interface RowChecks {
+  /** The column's width in CSS pixels, at the start of `Theme.rowHeaderWidth`. */
+  readonly width: number;
+  /** Per painted row: 0 unchecked, 1 checked, 2 no checkbox (an AutoFilter's header row). */
+  readonly states: Uint8Array;
+  /** The select-all box: 0 none checked, 1 every row it covers checked, 2 some (mixed). */
+  readonly all: 0 | 1 | 2;
+  /** The window index of the row whose checkbox has the keyboard focus, or -1. */
+  readonly focus: number;
+  /** The select-all box has the keyboard focus. */
+  readonly allFocused: boolean;
 }
 
 /** A run of header cells with filter buttons: one view row, from `start` to `end` columns. */
@@ -162,6 +182,8 @@ export interface PanePaint {
   filteredRows?: { start: number; end: number };
   /** The filter button header cells, like `Viewport.filterHeaders`. */
   filterHeaders?: readonly FilterHeaderSpan[];
+  /** The row selection column, like `Viewport.rowChecks`. */
+  rowChecks?: RowChecks;
 }
 
 export interface Renderer {

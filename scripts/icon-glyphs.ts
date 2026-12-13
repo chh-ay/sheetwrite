@@ -1342,6 +1342,37 @@ export const ICON_ROWS: readonly (readonly Glyph[])[] = [
       ],
     ],
     ["chartRadarFilled", [guide(RADAR_WEB), tint(RADAR_SHAPE), RADAR_SHAPE]],
+    // The row selection column's menu (beside Find & Select): rows as lines,
+    // each with its checkbox. Select all rows checks every box; Select
+    // visible rows checks the rows a filter leaves, the hidden one between
+    // them dotted; Clear selection empties them, with Delete's cross.
+    [
+      "selectAllRows",
+      [
+        tint(`${frame(3, 3.5, 5, 5)}${frame(3, 9.5, 5, 5)}${frame(3, 15.5, 5, 5)}`),
+        `${frame(3, 3.5, 5, 5)}${frame(3, 9.5, 5, 5)}${frame(3, 15.5, 5, 5)}`,
+        "m4.5 6 1 1 1.5-1.5m-2.5 6.5 1 1 1.5-1.5m-2.5 6.5 1 1 1.5-1.5",
+        "M11 6h10M11 12h10M11 18h10",
+      ],
+    ],
+    [
+      "selectVisibleRows",
+      [
+        tint(`${frame(3, 3.5, 5, 5)}${frame(3, 15.5, 5, 5)}`),
+        `${frame(3, 3.5, 5, 5)}${frame(3, 15.5, 5, 5)}`,
+        "m4.5 6 1 1 1.5-1.5m-2.5 12.5 1 1 1.5-1.5",
+        "M11 6h10M11 18h10",
+        guide("M3 12h18"),
+      ],
+    ],
+    [
+      "clearRowSelection",
+      [
+        `${frame(3, 3.5, 5, 5)}${frame(3, 9.5, 5, 5)}${frame(3, 15.5, 5, 5)}`,
+        "M11 6h3.5M11 12h3.5M11 18h3.5",
+        "m16.5 9.5 5 5m0-5-5 5",
+      ],
+    ],
   ],
   // Cells and panes, continued (the rows and columns row is full). This is
   // the sheet's last row: later glyphs take free cells in their family's row.
