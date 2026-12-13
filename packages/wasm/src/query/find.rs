@@ -299,7 +299,17 @@ impl TextNeedle<'_> {
         if value.is_finite() && !self.text.bytes().all(is_number_text_byte) {
             return false;
         }
-        self.matches(NumberText::of(value).as_str())
+        let text = NumberText::of(value);
+        if !value.is_finite() {
+            return self.matches(text.as_str());
+        }
+        // Digits, `-` and `.` have no case, so a finite number compares its
+        // bytes as they are.
+        let (hay, needle) = (text.as_str().as_bytes(), self.text.as_bytes());
+        if self.whole_cell {
+            return hay == needle;
+        }
+        needle.is_empty() || hay.windows(needle.len()).any(|window| window == needle)
     }
 }
 
