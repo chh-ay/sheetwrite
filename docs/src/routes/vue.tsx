@@ -98,7 +98,7 @@ const code = {
 
 export const Route = createFileRoute("/vue")({
   head: () => ({
-    meta: pageMeta("Vue business workbench — Sheetwrite", description),
+    meta: pageMeta("Vue business workbench — Sheetwrite", description, "/vue/"),
     links: [
       { rel: "stylesheet", href: artStylesheet },
       { rel: "stylesheet", href: targetsStylesheet },

@@ -73,7 +73,7 @@ const code = {
 
 export const Route = createFileRoute("/svelte")({
   head: () => ({
-    meta: pageMeta("Svelte offline workbench — Sheetwrite", description),
+    meta: pageMeta("Svelte offline workbench — Sheetwrite", description, "/svelte/"),
     links: [
       { rel: "stylesheet", href: artStylesheet },
       { rel: "stylesheet", href: targetsStylesheet },

@@ -52,6 +52,7 @@ export const Route = createFileRoute("/showcases/analysis")({
     meta: pageMeta(
       "Pivot tables, charts and dashboards — Sheetwrite showcases",
       "A pivot table and live chart over two years of orders, a pivot across related tables with a DAX measure, and a dashboard that slicers filter.",
+      "/showcases/analysis/",
     ),
     links: [
       { rel: "stylesheet", href: artStylesheet },

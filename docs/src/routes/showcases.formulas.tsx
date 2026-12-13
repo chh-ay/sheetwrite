@@ -29,6 +29,7 @@ export const Route = createFileRoute("/showcases/formulas")({
     meta: pageMeta(
       "Excel formulas, calculated live — Sheetwrite showcases",
       "Thirteen live formulas over 20,000 orders, from GROUPBY, PIVOTBY and LAMBDA to LINEST and NPV, then each Excel function family calculated live.",
+      "/showcases/formulas/",
     ),
     links: [
       { rel: "stylesheet", href: artStylesheet },

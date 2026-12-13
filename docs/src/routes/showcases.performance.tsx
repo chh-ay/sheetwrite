@@ -45,6 +45,7 @@ export const Route = createFileRoute("/showcases/performance")({
     meta: pageMeta(
       "One-billion-address Grid — Sheetwrite showcases",
       "A live grid over 1,000,000 rows by 1,000 columns in your browser, and a cell edit under 100,000 formulas with each recalculation timed.",
+      "/showcases/performance/",
     ),
     links: [
       { rel: "stylesheet", href: artStylesheet },

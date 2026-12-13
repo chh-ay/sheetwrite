@@ -36,6 +36,7 @@ export const Route = createFileRoute("/showcases/collaboration")({
     meta: pageMeta(
       "Live collaboration and storage — Sheetwrite showcases",
       "Two live clients edit one workbook, offline and back, and converge with no lost updates; or save a ledger to the browser's database and reopen it.",
+      "/showcases/collaboration/",
     ),
     links: [
       { rel: "stylesheet", href: artStylesheet },
