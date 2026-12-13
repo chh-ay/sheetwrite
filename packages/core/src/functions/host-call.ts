@@ -1,6 +1,6 @@
 import type { FormulaArgument, FormulaFunction, FormulaScalar } from "./types.js";
 
-/** Cell kinds in the flat argument buffers; `packages/wasm/src/eval/custom.rs` writes the same codes. */
+/** Cell kinds in the flat argument buffers; `crates/engine/src/eval/custom.rs` writes the same codes. */
 const KIND_NUMBER = 1;
 const KIND_TEXT = 2;
 const KIND_BOOLEAN = 3;
@@ -13,7 +13,7 @@ const VALUE_ERROR = "e";
 
 /**
  * What the engine calls: every argument in flat buffers, as documented on the
- * `HostCallback` import in `packages/wasm/src/eval/custom.rs`. The buffers are
+ * `HostCallback` import in `crates/engine/src/eval/custom.rs`. The buffers are
  * views into engine memory, so they are read before the host function runs.
  */
 export type HostCall = (

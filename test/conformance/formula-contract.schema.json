@@ -73,7 +73,7 @@
     "id": { "type": "string", "pattern": "^[a-z][a-z0-9-]*$" },
     "path": {
       "type": "string",
-      "pattern": "^(packages|test|scripts)/[A-Za-z0-9._/-]+$"
+      "pattern": "^(crates|packages|test|scripts)/[A-Za-z0-9._/-]+$"
     },
     "parserRules": {
       "type": "object",

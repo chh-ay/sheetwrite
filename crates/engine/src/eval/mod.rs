@@ -1197,7 +1197,7 @@ impl CellStore {
     /// no function grows near 100,000 bytes, the size from which
     /// JavaScriptCore never compiles a WebAssembly function with its
     /// optimizing tier. wasm-opt inlines one-caller functions after LLVM, so
-    /// `packages/wasm/Cargo.toml` passes it `--no-inline=*_family`, and the
+    /// `crates/engine/Cargo.toml` passes it `--no-inline=*_family`, and the
     /// suffix keeps these out of line too.
     #[expect(
         clippy::wildcard_enum_match_arm,
