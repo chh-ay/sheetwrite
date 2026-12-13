@@ -760,7 +760,7 @@ html:has(.sw-nav-dialog[open]) {
   :is(.sw-nav-dialog__sections a[aria-current], .sw-sidebar__nav a[aria-current="page"])::before {
   position: absolute;
   inset: 0 -100vw;
-  z-index: -1;
+  z-index: var(--sw-z-behind);
   background: var(--sw-accent-soft);
   content: "";
 }
