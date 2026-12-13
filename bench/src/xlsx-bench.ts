@@ -245,10 +245,18 @@ interface WorkerRun {
   readonly root: string;
 }
 
-/** One fresh worker process; `collector_off` turns JavaScriptCore's garbage collector off in it. */
+/** JavaScriptCore's collector off: heap growth across the operation is every byte it allocated. */
+const COLLECTOR_OFF_ENV = { BUN_JSC_useGC: "0" };
+/**
+ * JavaScriptCore's compilation on the main thread only. Code it compiles concurrently keeps
+ * the values it profiled reachable, which a forced collection then counts as retained.
+ */
+const CONCURRENT_JIT_OFF_ENV = { BUN_JSC_useConcurrentJIT: "0" };
+
+/** One fresh worker process, with `env_overrides` added to this process's environment. */
 async function spawn_worker(
   run: WorkerRun,
-  collector_off: boolean,
+  env_overrides: Readonly<Record<string, string>>,
 ): Promise<{ report: WorkerReport; wall_ms: number }> {
   const { engine, scenario, mode, root } = run;
   const started = performance.now();
@@ -273,7 +281,7 @@ async function spawn_worker(
       cwd: root,
       stdout: "pipe",
       stderr: "pipe",
-      env: collector_off ? { ...process.env, BUN_JSC_useGC: "0" } : process.env,
+      env: { ...process.env, ...env_overrides },
     },
   );
   const [stdout, stderr, exit_code] = await Promise.all([
@@ -302,18 +310,33 @@ async function run_worker(
   root: string,
 ): Promise<XlsxRawSample> {
   const run = { engine, scenario, mode, root };
-  const { report, wall_ms } = await spawn_worker(run, false);
+  const { report, wall_ms } = await spawn_worker(run, {});
   // Without collections, the heap and ArrayBuffer growth across the operation is every byte it
   // allocated; in the timed run it would also depend on when the last collection happened.
-  const { report: uncollected } = await spawn_worker(run, true);
+  const { report: uncollected } = await spawn_worker(run, COLLECTOR_OFF_ENV);
+  // The retained reading needs main-thread compilation, which would change the timed run.
+  const { report: retained } = await spawn_worker(run, CONCURRENT_JIT_OFF_ENV);
   // The baseline codec stamps the export time into its output, so only the current one compares.
-  if (engine === "current" && uncollected.checksum !== report.checksum) {
-    throw new Error(
-      `${engine} ${scenario.operation}:${scenario.name} changed its output with the collector off`,
-    );
+  if (engine === "current") {
+    for (const [variant, other] of [
+      ["with the collector off", uncollected],
+      ["with concurrent compilation off", retained],
+    ] as const) {
+      if (other.checksum !== report.checksum) {
+        throw new Error(
+          `${engine} ${scenario.operation}:${scenario.name} changed its output ${variant}`,
+        );
+      }
+    }
   }
   return {
     ...report,
+    heapBeforeBytes: retained.heapBeforeBytes,
+    heapAfterBytes: retained.heapAfterBytes,
+    heapRetainedBytes: retained.heapRetainedBytes,
+    arrayBuffersBeforeBytes: retained.arrayBuffersBeforeBytes,
+    arrayBuffersAfterBytes: retained.arrayBuffersAfterBytes,
+    arrayBuffersRetainedBytes: retained.arrayBuffersRetainedBytes,
     round,
     processWallMs: wall_ms,
     allocatedBytes:
@@ -585,7 +608,7 @@ export async function runXlsxBenchmark(options: RunOptions): Promise<XlsxBenchma
       memory:
         "Peak RSS is Linux /proc/self/status VmHWM (or process.resourceUsage maxRSS fallback) from the same fresh worker process; reported gate value is the largest raw peak.",
       allocation:
-        "Allocated bytes is max(0, heapUsed after-before) plus max(0, arrayBuffers after-before) in a second fresh worker per sample that runs the same operation with JavaScriptCore's collector off (BUN_JSC_useGC=0), so it counts every byte the operation allocates and does not depend on when the last collection ran; time, RSS and retained bytes come from the first worker. Retained-after-GC delta uses the same formula in the first worker, between a forced GC before the operation and a second forced GC after clearing completed operation frames; output checksums are retained, but operation results are released.",
+        "Allocated bytes is max(0, heapUsed after-before) plus max(0, arrayBuffers after-before) in a second fresh worker per sample that runs the same operation with JavaScriptCore's collector off (BUN_JSC_useGC=0), so it counts every byte the operation allocates and does not depend on when the last collection ran; time and RSS come from the first worker. Retained-after-GC delta uses the same formula in a third fresh worker run with JavaScriptCore's concurrent compilation off (BUN_JSC_useConcurrentJIT=0), between a forced GC before the operation and a second forced GC after clearing completed operation frames, so values that concurrently compiled code profiled are not counted; the heap and ArrayBuffer before, after and retained readings all come from that worker. Output checksums are retained, but operation results are released.",
     },
     scenarios: [
       ...PERFORMANCE_SCENARIOS.map((scenario) => `${scenario.operation}:${scenario.name}`),
