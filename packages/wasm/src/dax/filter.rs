@@ -98,7 +98,7 @@ impl RowSet {
 
     pub(crate) fn len(&self) -> usize {
         let data = match &self.listing {
-            Listing::All(count) => crate::convert::usize_from_u32(*count),
+            Listing::All(count) => usize_from_u32(*count),
             Listing::Listed(rows) => rows.len(),
         };
         data + usize::from(self.blank_row)
