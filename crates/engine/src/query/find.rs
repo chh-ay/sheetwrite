@@ -3,6 +3,7 @@
 
 use super::*;
 
+mod formats;
 mod number_texts;
 mod scan;
 
@@ -288,6 +289,9 @@ struct FindQuery {
     /// Whether the plain text holds only the bytes a finite number's text
     /// can (digits, `-` and `.`): no finite number matches any other.
     number_needle: bool,
+    /// The plain text's ASCII characters ([`formats::ascii_set`]); `None`
+    /// for a pattern, whose wildcards make characters optional.
+    plain_chars: Option<u128>,
 }
 
 impl FindQuery {
@@ -310,10 +314,15 @@ impl FindQuery {
         };
         let number_needle =
             matches!(&text, FindText::Plain(needle) if needle.bytes().all(is_number_text_byte));
+        let plain_chars = match &text {
+            FindText::Plain(needle) => Some(formats::ascii_set(needle)),
+            FindText::Pattern(_) => None,
+        };
         Some(Self {
             text,
             settings,
             number_needle,
+            plain_chars,
         })
     }
 
@@ -371,6 +380,14 @@ impl FindQuery {
             Some((needle, text)) => self.needle(needle).finite_text_matches(text),
             None => self.number_matches(number),
         }
+    }
+
+    /// Whether a cell Excel fills with `#`, a date it cannot show, matches:
+    /// as Excel's Find reads it, a plain query of only `#`, as a part of the
+    /// cell and never the whole cell, whatever the fill's length.
+    fn matches_fill(&self) -> bool {
+        matches!(&self.text, FindText::Plain(needle) if needle.bytes().all(|byte| byte == b'#'))
+            && !self.settings.whole_cell
     }
 
     fn matches_text(&self, text: &str) -> bool {

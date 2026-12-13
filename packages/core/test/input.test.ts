@@ -162,7 +162,7 @@ describe("pointer input: mouse parity", () => {
 
     grid.beginEdit(0, 1);
     const timed = host.querySelector<HTMLTextAreaElement>("textarea.sheetwrite-editor");
-    expect(timed?.value).toBe("3/1/2024 12:00:00 PM");
+    expect(timed?.value).toBe("3/1/2024  12:00:00 PM");
     timed?.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
     expect(store.getCell(cell).resolved).toBe(45_352.5);
   });

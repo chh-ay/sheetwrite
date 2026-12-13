@@ -5,13 +5,6 @@
 //! and hands them to the engine as a [`NumberLocales`] table; cells then
 //! format by their column's tag. TEXT keeps US English, as without a table.
 //! The cases both sides read are in `test/fixtures/number-locale-cases.json`.
-#![cfg_attr(
-    not(test),
-    expect(
-        dead_code,
-        reason = "find's formatted texts add the binding that passes the table and formats by column"
-    )
-)]
 
 use rustc_hash::FxHashMap;
 
@@ -167,8 +160,10 @@ impl NumberLocales {
     /// The text Excel's formula bar shows for `number` in a cell of locale
     /// `tag` with a date, time or percent `code`, or `None` for any other code,
     /// where it shows the number as stored: a date in the short date, a time
-    /// in the long time, whatever the cell's code, and a percentage with the
-    /// locale's decimal separator, as `formulaBarText` writes it.
+    /// in the long time, whatever the cell's code, two spaces between a date
+    /// and its time, and a percentage with the locale's decimal separator, as
+    /// `formulaBarText` writes it. `None` too for a date Excel cannot show,
+    /// whose number the formula bar shows as stored.
     pub(crate) fn formula_bar_text(
         &self,
         number: f64,
@@ -182,6 +177,7 @@ impl NumberLocales {
                 (locale.short_date.as_str(), locale.long_time.as_str())
             });
         let shown_code = match date_kind(code) {
+            // Keep in step with `formula_bar_shows`.
             None => {
                 return code.ends_with('%').then(|| {
                     let percent = significant(number * 100.0).to_string();
@@ -190,10 +186,17 @@ impl NumberLocales {
             }
             Some(DateKind::Time) if number < 1.0 => long_time.to_owned(),
             Some(_) if number.fract() == 0.0 => short_date.to_owned(),
-            Some(_) => format!("{short_date} {long_time}"),
+            Some(_) => format!("{short_date}  {long_time}"),
         };
-        Some(self.cell_text(number, Some(&shown_code), tag))
+        Some(self.cell_text(number, Some(&shown_code), tag)).filter(|text| text != "#")
     }
+}
+
+/// Whether the formula bar shows a number with `code` as other than the
+/// number as stored: a date, a time or a percentage, as
+/// [`NumberLocales::formula_bar_text`] writes them.
+pub(crate) fn formula_bar_shows(code: &str) -> bool {
+    date_kind(code).is_some() || code.ends_with('%')
 }
 
 /// `text` with its decimal point written as `decimal`.
