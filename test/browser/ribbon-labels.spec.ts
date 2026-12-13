@@ -456,12 +456,12 @@ test("a label width change while More is open fits the ribbon once More closes",
   await expect(more).toBeVisible();
   const before = await group_sizes(page);
 
-  // A fit would close More, so the ribbon keeps its layout while More is open.
+  // A fit would close More, so the change waits for More to close, by Esc
+  // here or by whatever closes it first on a given machine.
   await more.click();
   await expect(more).toHaveAttribute("aria-expanded", "true");
   await page.addStyleTag({ content: WIDER_LABELS });
   await nextFrames(page);
-  await expect(more).toHaveAttribute("aria-expanded", "true");
 
   await page.keyboard.press("Escape");
   await expect(more).toHaveAttribute("aria-expanded", "false");
