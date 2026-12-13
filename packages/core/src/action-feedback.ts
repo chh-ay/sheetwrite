@@ -1,6 +1,7 @@
-import { h } from "./dom.js";
-import { isAbortError, type Scope } from "./scope.js";
+import type { NoticeCenter } from "./notices.js";
+import { isAbortError } from "./scope.js";
 import type { ClipboardOutcome, Grid } from "./types/grid.js";
+import type { NoticeAction, NoticeKind } from "./types/notice.js";
 
 /**
  * What a user reads when a built-in command cannot finish. Outcomes not
@@ -13,9 +14,6 @@ const CLIPBOARD_MESSAGES: Partial<Record<ClipboardOutcome, string>> = {
   unsupported:
     "This browser cannot use the clipboard from a menu. Use the keyboard shortcut instead.",
 };
-
-/** How long a message stays before it clears itself. */
-const MESSAGE_MS = 6000;
 
 function is_clipboard_outcome(value: unknown): value is ClipboardOutcome {
   return (
@@ -36,28 +34,13 @@ export function errorDetail(cause: unknown): string {
  * One feedback channel per grid for its built-in toolbar, context menu and
  * find bar: a command already running ignores a second start, its button
  * shows that it is busy, and a failure or a refused clipboard becomes one
- * readable alert instead of a silent no-op. An abort is not a failure, and
- * after the grid's scope closes the channel shows nothing.
+ * notice instead of a silent no-op. An abort is not a failure, and after the
+ * grid's scope closes the notices show nothing.
  */
 class ActionFeedback {
-  private readonly el: HTMLElement;
-  /** The grid's element, which gets the keyboard back after a notice's button runs. */
-  private readonly host: HTMLElement;
-  private readonly lifetime: Scope;
   private readonly running = new Set<string>();
-  private timer: number | undefined;
 
-  constructor(host: HTMLElement, lifetime: Scope) {
-    this.host = host;
-    this.el = h("div", {
-      class: "sheetwrite-toast sheetwrite-action-status",
-      role: "alert",
-      hidden: true,
-    });
-    host.appendChild(this.el);
-    this.lifetime = lifetime;
-    lifetime.add(() => this.destroy());
-  }
+  constructor(private readonly notices: NoticeCenter) {}
 
   isRunning(key: string): boolean {
     return this.running.has(key);
@@ -84,10 +67,12 @@ class ActionFeedback {
       const outcome = await command();
       if (is_clipboard_outcome(outcome)) {
         const message = CLIPBOARD_MESSAGES[outcome];
-        if (message !== undefined) this.show(message);
+        if (message !== undefined) this.show(message, "warning");
       }
     } catch (cause) {
-      if (!isAbortError(cause)) this.show(`The command did not finish: ${errorDetail(cause)}`);
+      if (!isAbortError(cause)) {
+        this.show(`The command did not finish: ${errorDetail(cause)}`, "error");
+      }
     } finally {
       this.running.delete(key);
       button?.removeAttribute("aria-busy");
@@ -101,50 +86,17 @@ class ActionFeedback {
     }
   }
 
-  /**
-   * Show `message`, with a button that runs `action` and clears the message
-   * when one is given.
-   */
-  show(message: string, action?: { readonly label: string; readonly run: () => void }): void {
-    // A command that settles after destroy must not start a timer on a removed element.
-    if (this.lifetime.closed) return;
-    this.el.textContent = message;
-    if (action) {
-      const button = h(
-        "button",
-        { type: "button", class: "sheetwrite-action-status-button" },
-        action.label,
-      );
-      button.addEventListener("click", () => {
-        this.clear();
-        action.run();
-        // The button hides with the notice: the grid keeps the keys, so Ctrl+Z undoes the action.
-        this.host.focus({ preventScroll: true });
-      });
-      this.el.append(" ", button);
-    }
-    this.el.hidden = false;
-    window.clearTimeout(this.timer);
-    this.timer = window.setTimeout(() => this.clear(), MESSAGE_MS);
-  }
-
-  clear(): void {
-    window.clearTimeout(this.timer);
-    this.el.hidden = true;
-    this.el.textContent = "";
-  }
-
-  private destroy(): void {
-    window.clearTimeout(this.timer);
-    this.el.remove();
+  /** Show the outcome `message` as a notice of `kind`, with a button that runs `action` when one is given. */
+  show(message: string, kind: NoticeKind, action?: NoticeAction): void {
+    this.notices.notify(action === undefined ? { message, kind } : { message, kind, action });
   }
 }
 
 /** Feedback channels by grid, so shell chrome built outside the grid finds its grid's channel. */
 const channels = new WeakMap<Grid, ActionFeedback>();
 
-function attachActionFeedback(grid: Grid, host: HTMLElement, lifetime: Scope): ActionFeedback {
-  const feedback = new ActionFeedback(host, lifetime);
+function attachActionFeedback(grid: Grid, notices: NoticeCenter): ActionFeedback {
+  const feedback = new ActionFeedback(notices);
   channels.set(grid, feedback);
   return feedback;
 }

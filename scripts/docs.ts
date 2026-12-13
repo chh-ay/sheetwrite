@@ -131,6 +131,7 @@ const ADAPTER_DOC_CONTRACT = {
     "presentation",
     "editors",
     "renderer",
+    "progress",
     "workerUrl",
     "renderers",
     "protectionResolver",

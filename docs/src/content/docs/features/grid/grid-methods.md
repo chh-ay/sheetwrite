@@ -227,6 +227,8 @@ interface Grid {
   getShortcutLabel(action: KeyboardAction): string;
   openKeyboardSettings(): void;
   openPanel(panel: GridPanel | null): void;
+  notify(options: NoticeOptions): Notice;
+  progress(options: ProgressOptions): ProgressTask;
 
   // Lifecycle and resources
   on<E extends keyof GridEvents>(evt: E, fn: (e: GridEvents[E]) => void): () => void;

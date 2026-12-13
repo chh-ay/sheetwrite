@@ -118,6 +118,7 @@ import {
 import { type MergeWarning, mergeSelection } from "./merge-command.js";
 import { MutationRevisionIndex, type MutationRevisionStats } from "./mutation-revision-index.js";
 import type { NoteCell, NotedCell, NotePopover, NotePopoverDependencies } from "./note-popover.js";
+import { attachNoticeCenter, type NoticeCenter } from "./notices.js";
 import { trimNumberFormatCaches } from "./number-format.js";
 import type { ObjectLayer, ObjectLayerOptions } from "./object-layer.js";
 import { editedCells, isAxisEdit, movedBlock } from "./operation-facts.js";
@@ -253,6 +254,7 @@ import type {
   SelectionSummary,
   SheetLifecycleResult,
 } from "./types/grid.js";
+import type { Notice, NoticeOptions, ProgressOptions, ProgressTask } from "./types/notice.js";
 import type { PivotDefinition, PivotResultView, PivotSourceField } from "./types/pivot.js";
 import type { CellRenderer, FilterHeaderSpan, Renderer, Theme } from "./types/render.js";
 import type { SheetSlicer } from "./types/slicer.js";
@@ -814,6 +816,7 @@ export class GridImpl implements Grid {
   /** What the note popover is made with, but its theme, which is the current one then. */
   private readonly note_options: Omit<NotePopoverDependencies, "theme">;
   private readonly action_feedback: ActionFeedback;
+  private readonly notices: NoticeCenter;
   /** A skeleton `renderGridSkeleton` put in the host; it covers it until the first frame. */
   private skeleton: HTMLElement | null;
   /** The renderer has drawn the grid's first frame. */
@@ -969,6 +972,7 @@ export class GridImpl implements Grid {
   private readonly on_scroll = () => {
     this.read_windows.noteViewportMoved();
     this.schedule_render();
+    this.notices.reposition();
   };
   private readonly dispose_store: () => void;
   /** The object layer, made once its code is here; it loads with the first chart. */
@@ -1267,7 +1271,7 @@ export class GridImpl implements Grid {
         this.validation_refused_notice(refused, warned);
       },
       onPasteRefused: (reason) => {
-        this.action_feedback.show(`Nothing was pasted: ${reason}`);
+        this.action_feedback.show(`Nothing was pasted: ${reason}`, "warning");
       },
       validationReads: () => storeEngine(this.store)?.validationReads,
       // Excel's cut moves, and its paste writes into, the rows a filter or
@@ -1284,6 +1288,7 @@ export class GridImpl implements Grid {
             : step === "paste"
               ? `This paste moved ${rows}.`
               : `This paste wrote into ${rows}. Paste Options › Paste into visible rows only skips them.`,
+          "info",
           {
             label: "Show them",
             run: () => {
@@ -1393,7 +1398,18 @@ export class GridImpl implements Grid {
       host.setAttribute("aria-description", GRID_EXIT_HINT);
       this.lifetime.add(() => host.removeAttribute("aria-description"));
     }
-    this.action_feedback = attachActionFeedback(this, host, this.lifetime);
+    this.notices = attachNoticeCenter(this, {
+      host,
+      lifetime: this.lifetime,
+      icons: () => this.config?.icons,
+      focusGrid: () => host.focus({ preventScroll: true }),
+      activeCellRect: () => {
+        const focus = this.selection.focusCell;
+        return focus ? this.cell_client_rect(focus.row, focus.col) : null;
+      },
+      headerHeight: () => this.theme.headerHeight,
+    });
+    this.action_feedback = attachActionFeedback(this, this.notices);
     first_frame_waiters.set(this, []);
     this.skeleton = host.querySelector<HTMLElement>(":scope > .sheetwrite-skeleton");
     this.lifetime.add(() => this.remove_skeleton());
@@ -3029,7 +3045,7 @@ export class GridImpl implements Grid {
       start: { row, col },
       end: { row, col },
     }));
-    this.action_feedback.show(parts.join(" "), {
+    this.action_feedback.show(parts.join(" "), "warning", {
       label: "Select them",
       run: () => this.setSelection({ kind: "multi", ranges }),
     });
@@ -3245,6 +3261,7 @@ export class GridImpl implements Grid {
 
   private emit_selection(): void {
     this.aria_mirror.bumpVersion();
+    this.notices.reposition();
     const selection = this.getSelection();
 
     // One thing is selected at a time: a new cell selection, by any route,
@@ -4181,6 +4198,14 @@ export class GridImpl implements Grid {
     return this.interactions.cellMode;
   }
 
+  notify(options: NoticeOptions): Notice {
+    return this.notices.notify(options);
+  }
+
+  progress(options: ProgressOptions): ProgressTask {
+    return this.notices.progress(options);
+  }
+
   setSelection(sel: Selection | null): void {
     // The host's selection replaces a hidden active cell, an empty one too.
     this.hidden_active = null;
@@ -4247,6 +4272,7 @@ export class GridImpl implements Grid {
       this.set_toolbar_height(0);
       this.action_feedback.show(
         `The ${ribbon ? "ribbon" : "toolbar"} could not load: ${errorDetail(error)}`,
+        "error",
       );
       throw error;
     };
@@ -4302,7 +4328,7 @@ export class GridImpl implements Grid {
       (error: unknown) => {
         if (build.closed) return;
         // Tell the user; the load error still reaches the host.
-        this.action_feedback.show(`The find bar could not load: ${errorDetail(error)}`);
+        this.action_feedback.show(`The find bar could not load: ${errorDetail(error)}`, "error");
         throw error;
       },
     );
@@ -4374,7 +4400,7 @@ export class GridImpl implements Grid {
       commit: (op) => this.document.commit([op], "structure"),
       setColumnFilter: (table_id, col, filter) =>
         setColumnFilterIn(this.auto_filter(), table_id, col, filter),
-      feedback: (message) => this.action_feedback.show(message),
+      feedback: (message) => this.action_feedback.show(message, "warning"),
       anchor: (row, col) => {
         const view_row = this.to_view_row(row);
         return view_row === null ? null : this.cell_client_rect(view_row, col);
@@ -4434,7 +4460,7 @@ export class GridImpl implements Grid {
       (error: unknown) => {
         if (build.closed) return;
         // Tell the user; the load error still reaches the host.
-        this.action_feedback.show(`The filter could not load: ${errorDetail(error)}`);
+        this.action_feedback.show(`The filter could not load: ${errorDetail(error)}`, "error");
         throw error;
       },
     );
@@ -5093,7 +5119,7 @@ export class GridImpl implements Grid {
   private report_rejected_insert(outcome: ApplyTransactionResult): void {
     if (outcome.status !== "rejected") return;
     const issue = outcome.issues.find((candidate) => candidate.kind === "resource-limit");
-    if (issue) this.action_feedback.show(issue.message);
+    if (issue) this.action_feedback.show(issue.message, "error");
   }
 
   removeRows(at: number, count = 1): void {
@@ -5865,18 +5891,24 @@ export class GridImpl implements Grid {
       pasteVisibleRows: () => this.clipboard.pasteShownRows(),
       clearContents: () => this.clear_selection(),
       exportCsv: (filename) => {
-        try {
-          this.exportCsv(filename ?? "sheetwrite.csv");
-        } catch (error) {
-          this.emit_export_error(error, "csv");
-        }
+        const run = (): void => {
+          try {
+            this.exportCsv(filename ?? "sheetwrite.csv");
+          } catch (error) {
+            this.emit_export_error(error, "csv", run);
+          }
+        };
+        run();
       },
       // Resolves when the download is handed to the browser; never rejects,
       // because a failure is reported once through `export-error`.
-      exportXlsx: (filename) =>
-        this.exportXlsx(filename ?? "sheetwrite.xlsx").catch((error: unknown) => {
-          this.emit_export_error(error, "xlsx");
-        }),
+      exportXlsx: (filename) => {
+        const run = (): Promise<void> =>
+          this.exportXlsx(filename ?? "sheetwrite.xlsx").catch((error: unknown) => {
+            this.emit_export_error(error, "xlsx", () => void run());
+          });
+        return run();
+      },
       importXlsx: async () => {
         // File selection is optional chrome, not part of initial grid delivery.
         const { pickXlsxWorkbook: pick_xlsx_workbook } = await import("./workbook-io.js");
@@ -6612,11 +6644,15 @@ export class GridImpl implements Grid {
     this.queue_command_state_change();
   }
 
-  private emit_export_error(error: unknown, format: "csv" | "xlsx"): void {
+  /** Reports a failed export once, with Try again, which runs `retry`. */
+  private emit_export_error(error: unknown, format: "csv" | "xlsx", retry: () => void): void {
     if (this.lifetime.closed) return;
     const operation = format === "csv" ? "delimited-export" : "xlsx-export";
     const failure = normalizeSheetwriteError(error, "export-failed", operation, { format });
-    this.action_feedback.show(`Export failed: ${failure.message} Try again.`);
+    this.action_feedback.show(`Export failed: ${failure.message}`, "error", {
+      label: "Try again",
+      run: retry,
+    });
     for (const listener of this.listeners["export-error"]) {
       listener({ format, error: failure });
     }
@@ -6658,6 +6694,7 @@ export class GridImpl implements Grid {
   async exportXlsx(filename: string): Promise<void> {
     // Destroy aborts the export; its listeners on the signal go with this scope.
     const run = (this.document_operations ??= new ScopeSlot(this.lifetime)).current().child();
+    const progress = this.notices.progress({ message: `Exporting ${filename}` });
     try {
       this.require_complete_sheet();
 
@@ -6665,6 +6702,7 @@ export class GridImpl implements Grid {
       const { exportWorkbookFile: export_workbook_file } = await import("./workbook-io.js");
       await export_workbook_file(this, filename, run, this.lifetime);
     } finally {
+      progress.done();
       run.close();
     }
   }
@@ -6701,7 +6739,7 @@ export class GridImpl implements Grid {
   private run_keyboard_clipboard(action: Promise<ClipboardOutcome>): void {
     void action.then(undefined, (error: unknown) => {
       if (this.lifetime.closed) return;
-      this.action_feedback.show(`The command did not finish: ${errorDetail(error)}`);
+      this.action_feedback.show(`The command did not finish: ${errorDetail(error)}`, "error");
       throw error;
     });
   }

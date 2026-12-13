@@ -112,6 +112,7 @@ const SheetwriteGridComponent = forwardRef<Grid, SheetwriteGridProps>(
       datasource,
       datasourceStorage: datasource_storage,
       renderer,
+      progress,
       workerUrl: worker_url,
       presentation,
       theme,

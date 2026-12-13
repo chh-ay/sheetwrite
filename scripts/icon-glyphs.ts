@@ -60,7 +60,8 @@ const COLUMNS_FILL = "M7 12h2.5v8H7ZM11.5 7H14v13h-2.5ZM16 10h2.5v10H16Z";
 const PIE = "M20 12a8 8 0 1 1-16 0 8 8 0 0 1 16 0Z";
 /** The notice glyphs' shapes: a circle, a warning triangle and a stop sign's octagon. */
 const CIRCLE = "M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0Z";
-const TRIANGLE = "M10.3 4.3 2.7 17.5a2 2 0 0 0 1.7 3h15.2a2 2 0 0 0 1.7-3L13.7 4.3a2 2 0 0 0-3.4 0Z";
+const TRIANGLE =
+  "M10.3 4.3 2.7 17.5a2 2 0 0 0 1.7 3h15.2a2 2 0 0 0 1.7-3L13.7 4.3a2 2 0 0 0-3.4 0Z";
 const OCTAGON = "M8.3 3h7.4L21 8.3v7.4L15.7 21H8.3L3 15.7V8.3Z";
 /**
  * Paste's board, narrowed and open at its bottom right, where each paste

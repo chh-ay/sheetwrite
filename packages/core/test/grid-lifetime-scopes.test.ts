@@ -1,6 +1,5 @@
 import { afterEach, beforeAll, describe, expect, it } from "bun:test";
 
-import { actionFeedbackFor } from "../src/action-feedback.js";
 import { createGrid, initSheetwrite } from "../src/grid.js";
 import { createSpreadsheetShell } from "../src/shell.js";
 import { installCanvasTestStubs } from "../src/testing.js";
@@ -261,7 +260,7 @@ describe("grid destroy", () => {
       summary = grid.summarizeSelection().catch((error: unknown) => error);
       grid.autoFitColumns();
       grid.actions.exportCsv("lifetime.csv");
-      actionFeedbackFor(grid)?.show("Saved.");
+      grid.notify({ message: "Saved.", kind: "success" });
       grid.openPanel({
         title: "Notes",
         render: () => {

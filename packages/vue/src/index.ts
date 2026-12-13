@@ -72,6 +72,8 @@ export interface SheetwriteGridProps<Id extends RowBridgeId = RowBridgeId> {
   rowBridge?: RowBridge<Id>;
   /** Paint backend; defaults to main-thread canvas. */
   renderer?: GridOptions["renderer"];
+  /** Where work shows its progress: the shell's status bar or a pill under the headers. */
+  progress?: GridOptions["progress"];
   /** Browser-fetchable worker module URL. */
   workerUrl?: GridOptions["workerUrl"];
   /** Positional spreadsheet or semantic data-grid headers. */
@@ -201,6 +203,7 @@ const grid_props = {
   },
   rowBridge: { type: Object as PropType<RowBridge>, default: undefined },
   renderer: { type: String as PropType<GridOptions["renderer"]>, default: undefined },
+  progress: { type: String as PropType<GridOptions["progress"]>, default: undefined },
   workerUrl: {
     type: [String, URL] as unknown as PropType<GridOptions["workerUrl"]>,
     default: undefined,

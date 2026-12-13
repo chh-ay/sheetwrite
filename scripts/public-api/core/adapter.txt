@@ -44,6 +44,7 @@ variable GRID_OPTION_POLICY
     readonly datasource: "reset";
     readonly datasourceStorage: "reset";
     readonly renderer: "reset";
+    readonly progress: "reset";
     readonly workerUrl: "reset";
     readonly presentation: "reset";
     readonly renderers: "reset";
