@@ -47,7 +47,7 @@ use crate::calc::{
     RefFlags, WrittenNames, SHEET_COLS, SHEET_ROWS,
 };
 use crate::cell_move::{move_cell_refs, CellMove};
-use crate::eval::{current_formula_origin, read_shifted, shifted_cell, shifted_range};
+use crate::eval::place::{current_formula_origin, read_shifted, shifted_cell, shifted_range};
 use crate::formula_rewrite::write_references;
 use crate::formula_slots::{FormulaId, FormulaStore};
 use crate::graph::SheetFormulas;
@@ -1554,7 +1554,7 @@ impl CellStore {
         }
         let names = NameScope::new(&self.bindings, at.sheet);
         self.formula_slots.get_mut(formula).and_then(|entry| {
-            crate::eval::with_formula_origin((at.row, at.column), || entry.rebound(names))
+            crate::eval::place::with_formula_origin((at.row, at.column), || entry.rebound(names))
         })
     }
 

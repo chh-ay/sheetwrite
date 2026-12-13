@@ -8,6 +8,7 @@
 //! engine: each is called from one place and marked `#[inline(always)]`, so
 //! the pass compiles to one function as before.
 
+use super::place::FormulaOriginGuard;
 use super::*;
 
 /// The state of one dynamic-array settle: which anchors ran and when, which

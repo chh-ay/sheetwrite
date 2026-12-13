@@ -436,7 +436,7 @@ impl CellStore {
         let ids = &self.sheet_ids;
         let lookup = &self.sheet_lookup;
         let names = NameScope::new(&self.bindings, location.sheet);
-        crate::eval::with_formula_origin((location.row, location.column), || {
+        crate::eval::place::with_formula_origin((location.row, location.column), || {
             entry.bind_sheets(
                 names,
                 &|name| {
@@ -542,7 +542,7 @@ fn replaced_sheet_spans(
     names: NameScope<'_>,
 ) -> Option<FormulaEntry> {
     let mut placed = entry.clone();
-    let changed = crate::eval::with_formula_origin(key, || {
+    let changed = crate::eval::place::with_formula_origin(key, || {
         placed.refresh_sheet_spans(order, sheet_names, names)
     });
     changed.then_some(placed)

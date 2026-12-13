@@ -34,6 +34,7 @@ mod number_format_corpus_tests;
 mod operators;
 #[cfg(test)]
 mod pass_rule_tests;
+pub(crate) mod place;
 mod preview;
 mod preview_limits;
 #[cfg(test)]
@@ -62,11 +63,12 @@ mod value;
 mod wildcard;
 
 use rustc_hash::{FxHashMap, FxHashSet};
+#[cfg(test)]
 use std::cell::Cell;
 use std::cmp::Ordering;
 use std::ops::Range;
 
-use crate::calc::{write_col, Ast, Func, NameId, RangeFlags, RefFlags, SHEET_COLS, SHEET_ROWS};
+use crate::calc::{write_col, Ast, Func, NameId, SHEET_COLS, SHEET_ROWS};
 use crate::cells::{encode_num, encode_str_id, payload_num, payload_str_id, DenseSourceRun};
 use crate::formula_slots::{FormulaId, FormulaResults, FormulaStore, FormulaWork};
 use crate::graph::DirtySeeds;
@@ -77,9 +79,9 @@ use crate::spill::{spill_ownership_within_budget, SpillRange, VacatedSpill};
 use crate::store::names::{InPlace, NameScope};
 use crate::store::CellStore;
 use crate::types::{
-    cell_key, string_from_pool_ref, AbsCellKey, CellKey, CellRange, EvalResult, FormulaError,
-    FormulaResult, StringStorage, Value, FORMULA_RECURSION_LIMIT, KIND_BOOL, KIND_EMPTY,
-    KIND_ERROR, KIND_FORMULA, KIND_NUMBER, KIND_STRING, RANGE_CELL_LIMIT,
+    cell_key, string_from_pool_ref, AbsCellKey, CellRange, EvalResult, FormulaError, FormulaResult,
+    StringStorage, Value, FORMULA_RECURSION_LIMIT, KIND_BOOL, KIND_EMPTY, KIND_ERROR, KIND_FORMULA,
+    KIND_NUMBER, KIND_STRING, RANGE_CELL_LIMIT,
 };
 
 use areas::has_areas;
@@ -126,151 +128,11 @@ pub(crate) use wildcard::Wildcard;
 const LET_BINDING_LIMIT: usize = 126;
 const LET_EXPANDED_NODE_LIMIT: usize = 16_384;
 
-/// Where the expression being evaluated reads its cells from. One
-/// thread-local holds both parts, so a positional name's read finds the cell
-/// and sets the shift with one lookup: on some targets each lookup is a call.
-struct EvaluationPlace {
-    /// The cell whose formula is being evaluated. Each evaluation sets it
-    /// and its guard restores the enclosing value, so nested evaluations keep
-    /// a stack on the native stack without a heap list.
-    origin: Cell<Option<CellKey>>,
-    /// Rows and columns that relative references of the expression being
-    /// evaluated move by. A conditional-format rule's one parsed expression
-    /// is written for the rule range's top-left cell; at every other cell it
-    /// reads with that cell's distance from it. A defined name's formula is
-    /// written for A1 and reads with the reading cell's row and column. Only
-    /// [`read_shifted`] sets it, and the evaluation of a formula cell reads
-    /// (0, 0) under any enclosing shift.
-    shift: Cell<(u32, u32)>,
-}
-
-thread_local! {
-    static EVALUATION_PLACE: EvaluationPlace = const {
-        EvaluationPlace {
-            origin: Cell::new(None),
-            shift: Cell::new((0, 0)),
-        }
-    };
-}
-
 #[cfg(test)]
 thread_local! {
     /// Formula evaluations on this thread. Tests read it to count how often a
     /// formula ran, which no value can show.
     pub(crate) static FORMULA_EVALUATIONS: Cell<usize> = const { Cell::new(0) };
-}
-
-/// Sets the formula origin for one evaluation or binding and restores the
-/// enclosing origin when dropped.
-pub(crate) struct FormulaOriginGuard {
-    enclosing: Option<CellKey>,
-}
-
-impl FormulaOriginGuard {
-    pub(crate) fn push(origin: CellKey) -> Self {
-        let enclosing = EVALUATION_PLACE.with(|place| place.origin.replace(Some(origin)));
-        Self { enclosing }
-    }
-}
-
-impl Drop for FormulaOriginGuard {
-    fn drop(&mut self) {
-        let enclosing = self.enclosing;
-        EVALUATION_PLACE.with(|place| place.origin.set(enclosing));
-    }
-}
-
-/// The cell whose formula is being evaluated, or nothing outside a formula.
-pub(crate) fn current_formula_origin() -> Option<CellKey> {
-    EVALUATION_PLACE.with(|place| place.origin.get())
-}
-
-/// Run `bind` as the formula at `origin`, for work on a formula outside
-/// evaluation that reads its defined names: a name whose formula is
-/// relative to the cell that uses it is placed for `origin`.
-pub(crate) fn with_formula_origin<R>(origin: CellKey, bind: impl FnOnce() -> R) -> R {
-    let _origin = FormulaOriginGuard::push(origin);
-    bind()
-}
-
-/// Run `read` with relative references moved by `shift`, then restore the
-/// enclosing shift. A shift of (0, 0) reads a tree this evaluation parsed
-/// itself, such as INDIRECT's text: it is placed for the target cell already,
-/// so a conditional-format shift must not move it again.
-pub(crate) fn read_shifted<T>(shift: (u32, u32), read: impl FnOnce() -> T) -> T {
-    // The read runs outside the thread-local's access, so its value goes
-    // straight to the caller instead of through the access's result. The
-    // two accesses, and a positional name's read of the origin, share one
-    // thread-local, so the compiler looks it up once where it sees them
-    // together: on some targets each lookup is a call.
-    let enclosing = EVALUATION_PLACE.with(|place| place.shift.replace(shift));
-    let value = read();
-    EVALUATION_PLACE.with(|place| place.shift.set(enclosing));
-    value
-}
-
-/// The rows and columns relative references move by in this evaluation;
-/// see [`EvaluationPlace::shift`].
-#[inline]
-pub(crate) fn reference_shift() -> (u32, u32) {
-    EVALUATION_PLACE.with(|place| place.shift.get())
-}
-
-/// The cell at (`row`, `column`) with its relative axes moved by `shift` and
-/// its `$` axes as written. The caller keeps every moved axis in the sheet.
-#[inline]
-pub(crate) const fn shifted_cell(
-    (row_shift, col_shift): (u32, u32),
-    row: u32,
-    column: u32,
-    flags: RefFlags,
-) -> (u32, u32) {
-    (
-        if flags.row_abs() {
-            row
-        } else {
-            row.wrapping_add(row_shift)
-        },
-        if flags.col_abs() {
-            column
-        } else {
-            column.wrapping_add(col_shift)
-        },
-    )
-}
-
-/// The range from `start` to `end` on `sheet` with its relative axes moved
-/// by `shift`; see [`shifted_cell`].
-#[inline]
-pub(crate) const fn shifted_range(
-    shift: (u32, u32),
-    sheet: SheetHandle,
-    (row_start, col_start): (u32, u32),
-    (row_end, col_end): (u32, u32),
-    flags: RangeFlags,
-) -> CellRange {
-    let start = shifted_cell(shift, row_start, col_start, flags.start);
-    let end = shifted_cell(shift, row_end, col_end, flags.end);
-    CellRange::new(sheet, start.0, start.1, end.0, end.1)
-}
-
-/// Where a reference node's cell is read in this evaluation: its relative
-/// axes moved by the reference shift, its `$` axes as written. The caller
-/// that sets a shift keeps every shifted reference inside the sheet.
-#[inline]
-pub(crate) fn placed_cell(row: u32, column: u32, flags: RefFlags) -> (u32, u32) {
-    shifted_cell(reference_shift(), row, column, flags)
-}
-
-/// The range a reference node names in this evaluation; see [`placed_cell`].
-#[inline]
-pub(crate) fn placed_range(
-    sheet: SheetHandle,
-    start: (u32, u32),
-    end: (u32, u32),
-    flags: RangeFlags,
-) -> CellRange {
-    shifted_range(reference_shift(), sheet, start, end, flags)
 }
 
 /// State shared by every evaluation in one recompute pass: the formulas the
@@ -775,7 +637,7 @@ impl CellStore {
             // a defined name reads before the pass has computed it, reads its
             // own references where they are written. Top-level evaluations
             // start unshifted.
-            if reference_shift() != (0, 0) {
+            if place::reference_shift() != (0, 0) {
                 return self.eval_unshifted_family(id, pass, depth + 1);
             }
             return self.eval_formula_id(id, pass, depth + 1);
@@ -802,7 +664,7 @@ impl CellStore {
         pass: &mut EvalPass<'_>,
         depth: usize,
     ) -> EvalResult {
-        read_shifted((0, 0), || self.eval_formula_id(id, pass, depth))
+        place::read_shifted((0, 0), || self.eval_formula_id(id, pass, depth))
     }
 
     /// Evaluate a selected id without repeating its address-index lookup.
@@ -871,7 +733,7 @@ impl CellStore {
         let Some(ast) = &entry.ast else {
             return Value::Error(entry.source_error().unwrap_or(FormulaError::Value));
         };
-        let _origin = FormulaOriginGuard::push(local);
+        let _origin = place::FormulaOriginGuard::push(local);
         let result = if entry.has_spill_refs() {
             let resolved = self.resolve_spill_refs(ast, sheet, pass, depth + 1);
             if range_from_ast(&resolved, self.name_scope(sheet)).is_some() {
@@ -907,8 +769,8 @@ impl CellStore {
             affected: &affected,
             results,
         };
-        let _origin = FormulaOriginGuard::push(target);
-        read_shifted(shift, || self.eval_ast(ast, sheet, &mut pass, 0))
+        let _origin = place::FormulaOriginGuard::push(target);
+        place::read_shifted(shift, || self.eval_ast(ast, sheet, &mut pass, 0))
     }
 
     pub(crate) fn eval_ast(
@@ -939,7 +801,7 @@ impl CellStore {
                 values.first().cloned().unwrap_or(Value::Blank)
             }
             Ast::Cell(row, column, flags) => {
-                let (placed_row, placed_col) = placed_cell(*row, *column, *flags);
+                let (placed_row, placed_col) = place::placed_cell(*row, *column, *flags);
                 self.eval_at(
                     EvalAt::new(sheet, depth + 1),
                     placed_row as usize,
@@ -948,7 +810,7 @@ impl CellStore {
                 )
             }
             Ast::AbsCell(sheet_ref, row, column, flags) => {
-                let (placed_row, placed_col) = placed_cell(*row, *column, *flags);
+                let (placed_row, placed_col) = place::placed_cell(*row, *column, *flags);
                 self.eval_at(
                     EvalAt::new(sheet_ref.handle, depth + 1),
                     placed_row as usize,
@@ -1122,7 +984,7 @@ impl CellStore {
             Some(InPlace::Range(range)) => self.named_range_value(range, pass, depth),
             Some(InPlace::Formula(expression)) => self.eval_ast(expression, sheet, pass, depth + 1),
             Some(InPlace::Shifted(expression, shift)) => {
-                read_shifted(shift, || self.eval_ast(expression, sheet, pass, depth + 1))
+                place::read_shifted(shift, || self.eval_ast(expression, sheet, pass, depth + 1))
             }
             None => self.eval_defined_name_read_family(id, sheet, pass, depth),
         }

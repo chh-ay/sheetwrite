@@ -34,10 +34,9 @@ use crate::types::{CellRange, EvalResult, FormulaError, Value};
 
 use super::lookup::{option_code, positive_index};
 use super::matrix::{optional_ast, range_from_ast, EvalMatrix, SPILL_MAX_COLS, SPILL_MAX_ROWS};
+use super::place::{current_formula_origin, read_shifted};
 use super::value::{bool_from_value, number_from_value, text_from_value};
-use super::{
-    address_text, current_formula_origin, read_shifted, sheet_envelopes, EvalAt, EvalPass,
-};
+use super::{address_text, sheet_envelopes, EvalAt, EvalPass};
 
 const OFFSET_MIN_ARGS: usize = 3;
 const OFFSET_MAX_ARGS: usize = 5;

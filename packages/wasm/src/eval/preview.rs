@@ -25,8 +25,9 @@ use crate::store::names::shapes;
 use crate::store::CellStore;
 use crate::types::{FormulaError, Value, KIND_BOOL, KIND_EMPTY, KIND_NUMBER, KIND_STRING};
 
+use super::place::FormulaOriginGuard;
 use super::preview_limits::PreviewScope;
-use super::{ast_produces_array, EvalPass, FormulaOriginGuard};
+use super::{ast_produces_array, EvalPass};
 
 /// Formula text longer than this many UTF-16 units is not previewed.
 const PREVIEW_SOURCE_UNITS: usize = 8_192;

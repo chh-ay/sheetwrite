@@ -23,12 +23,12 @@ use super::matrix::{
     intersection_range, optional_ast, range_from_ast, EvalMatrix, SPILL_MAX_RECOMPUTE_CELLS,
     UNKNOWN_SIZE_PRECHARGE,
 };
+use super::place::placed_cell;
 use super::range_view::{RowReader, ValueRows};
 use super::reference::{is_runtime_reference, RewriteAt, RewriteScope};
 use super::shape::ArrayShape;
 use super::value::{bool_from_value, compare_values, number_from_value};
-use super::{expand_let_ast, ExpandedLet};
-use super::{placed_cell, EvalAt, EvalPass};
+use super::{expand_let_ast, EvalAt, EvalPass, ExpandedLet};
 
 mod items;
 mod produces;
