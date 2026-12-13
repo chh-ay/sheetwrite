@@ -18,7 +18,18 @@ import {
 import { EngineHiddenRows } from "./engine-hidden-rows.js";
 import type { SheetRegistry } from "./sheet-registry.js";
 import { sortKeyArguments } from "./sort-key-arguments.js";
-import { KIND_NUMBER, KIND_STRING, KIND_BOOL } from "./wire-tags.js";
+import {
+  FILTER_COMPARE,
+  FILTER_CONTAINS,
+  FILTER_CUSTOM,
+  FILTER_EMPTY,
+  FILTER_MONTHS,
+  FILTER_NON_EMPTY,
+  FILTER_VALUES,
+  KIND_BOOL,
+  KIND_NUMBER,
+  KIND_STRING,
+} from "./wire-tags.js";
 
 const EMPTY_U32 = new Uint32Array(0);
 const EMPTY_FILTERS: ReadonlyMap<number, ColumnFilter> = new Map();
@@ -481,7 +492,7 @@ export class StoreViewState {
       cols[i] = col;
       switch (filter.kind) {
         case "values": {
-          kinds[i] = 0;
+          kinds[i] = FILTER_VALUES;
           let includes_null = false;
           let number_count = 0;
           let text_count = 0;
@@ -505,24 +516,24 @@ export class StoreViewState {
           break;
         }
         case "contains":
-          kinds[i] = 1;
+          kinds[i] = FILTER_CONTAINS;
           flags[i] = filter.matchCase ? 1 : 0;
           text_counts[i] = 1;
           value_texts.push(filter.text);
           break;
         case "compare":
-          kinds[i] = 2;
+          kinds[i] = FILTER_COMPARE;
           flags[i] = COMPARE_OP[filter.op];
           nums[i] = filter.value;
           break;
         case "empty":
-          kinds[i] = 3;
+          kinds[i] = FILTER_EMPTY;
           break;
         case "nonEmpty":
-          kinds[i] = 4;
+          kinds[i] = FILTER_NON_EMPTY;
           break;
         case "custom":
-          kinds[i] = 5;
+          kinds[i] = FILTER_CUSTOM;
           flags[i] = filter.join === "or" ? 1 : 0;
           text_counts[i] = filter.conditions.length;
           for (const condition of filter.conditions)
@@ -532,11 +543,11 @@ export class StoreViewState {
           // Relative spans compare serials; periods match months in Rust.
           const span = dynamicDateSpan(filter.type, new Date());
           if ("months" in span) {
-            kinds[i] = 6;
+            kinds[i] = FILTER_MONTHS;
             num_counts[i] = span.months.length;
             value_nums.push(...span.months);
           } else {
-            kinds[i] = 5;
+            kinds[i] = FILTER_CUSTOM;
             text_counts[i] = 2;
             value_texts.push(`>=${span.start}`, `<${span.end}`);
           }
