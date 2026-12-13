@@ -126,6 +126,11 @@
     },
     { "file": "packages/core/src/grid.ts", "lines": 6975, "reason": "GridOptions.datePicker" },
     {
+      "file": "packages/core/src/interaction-sessions.ts",
+      "lines": 2901,
+      "reason": "a date cell's picker"
+    },
+    {
       "file": "packages/core/src/types/grid.ts",
       "lines": 2085,
       "reason": "GridOptions.datePicker"
