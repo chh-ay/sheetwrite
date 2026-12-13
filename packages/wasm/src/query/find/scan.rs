@@ -3,7 +3,7 @@
 //! the matches are written out row by row. The last scan's matches are kept
 //! so a query that narrows it re-reads only them.
 
-use super::number_texts::{with_number_texts, ColumnTexts, NumberTexts, TextWalk};
+use super::number_texts::{with_number_texts, NumberTexts, TextWalk};
 use super::*;
 use crate::cells::values_revision;
 use crate::convert::u32_from_usize;
