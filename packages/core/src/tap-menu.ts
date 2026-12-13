@@ -21,15 +21,28 @@ export class TapMenu {
    * passes null: it only counts toward a double tap, and costs no listener.
    */
   press(down: PointerEvent, slop: number, open: (() => void) | null): void {
+    this.follow(down, slop, open === null ? null : () => this.wait_then(open));
+  }
+
+  /**
+   * Note a touch press whose tap runs `run` as soon as it ends, within the
+   * tap's user activation, so `run` may open a window. A scroll, or the second
+   * tap of a double tap, runs nothing.
+   */
+  tap(down: PointerEvent, slop: number, run: () => void): void {
+    this.follow(down, slop, run);
+  }
+
+  private follow(down: PointerEvent, slop: number, on_tap: (() => void) | null): void {
     this.cancel();
     const is_second_tap = down.timeStamp - this.last_press < DOUBLE_TAP_MS;
     this.last_press = down.timeStamp;
-    if (open === null || is_second_tap) return;
+    if (on_tap === null || is_second_tap) return;
     const end = (up: PointerEvent): void => {
       if (up.pointerId !== down.pointerId) return;
       this.cancel();
       const travel = Math.hypot(up.clientX - down.clientX, up.clientY - down.clientY);
-      if (up.type === "pointerup" && travel <= slop) this.wait_then(open);
+      if (up.type === "pointerup" && travel <= slop) on_tap();
     };
     document.addEventListener("pointerup", end, true);
     document.addEventListener("pointercancel", end, true);
