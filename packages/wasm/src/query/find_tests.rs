@@ -19,7 +19,7 @@ const WORDS: [&str; 8] = [
     "a?c",
     "~x",
 ];
-const QUERIES: [&str; 14] = [
+const QUERIES: [&str; 16] = [
     "a",
     "app",
     "APPLE",
@@ -27,6 +27,8 @@ const QUERIES: [&str; 14] = [
     "1",
     "12",
     "-0.5",
+    ".375",
+    "12.5",
     "TRUE",
     "#DIV",
     "a*",
@@ -35,6 +37,43 @@ const QUERIES: [&str; 14] = [
     "~*",
     "~~x",
 ];
+
+/// How far the find bar has built a sheet's number texts.
+#[derive(Clone, Copy, Debug)]
+enum Texts {
+    /// Not started: every number's text is written as it is compared.
+    Cold,
+    /// Part built: the first columns and part of the next.
+    Part,
+    /// Every column built.
+    Warm,
+}
+
+const TEXT_STATES: [Texts; 3] = [Texts::Cold, Texts::Part, Texts::Warm];
+
+/// Builds the number texts of `sheet` to `state`.
+fn build_texts(store: &CellStore, sheet: usize, state: Texts) {
+    store.find_texts_end();
+    let rows = store.sheets[sheet].cells.row_count();
+    match state {
+        Texts::Cold => {}
+        Texts::Part => {
+            store.find_texts_start(sheet);
+            store.find_texts_build(rows + rows.div_euclid(2) + 7);
+        }
+        Texts::Warm => {
+            store.find_texts_start(sheet);
+            while !store.find_texts_build(rows.div_euclid(3) + 1) {}
+            assert!(
+                store
+                    .find_texts_stats()
+                    .first()
+                    .is_some_and(|&bytes| bytes > 0),
+                "the texts are built"
+            );
+        }
+    }
+}
 
 /// A deterministic xorshift generator, so a failure reproduces.
 struct Random(u64);
@@ -205,20 +244,44 @@ fn narrowed_searches_find_what_a_fresh_scan_finds() {
         ("App", true, false, false),
         ("Appl", true, true, false),
     ];
+    let digits: [Search; 5] = [
+        ("1", true, false, false),
+        ("12", true, false, false),
+        ("12.", true, false, false),
+        ("12.5", true, false, false),
+        ("12.5", true, true, false),
+    ];
     let mut failures = Vec::new();
     for (local, rows) in [(false, DENSE_ROWS), (true, LOCAL_ROWS)] {
         let (mut store, sheet) = mixed_store(local, rows);
-        failures.extend(check_sequence(&mut store, sheet, &typed, &mut |_, _| {}));
-        failures.extend(check_sequence(&mut store, sheet, &switches, &mut |_, _| {}));
-        let mut edit = |store: &mut CellStore, step: usize| {
-            if step == 2 {
-                store.set_string(sheet, rows - 1, 0, "apple", 0);
-                store.set_string(sheet, 0, 3, "pineapple", 0);
-            }
-        };
-        failures.extend(check_sequence(&mut store, sheet, &typed, &mut edit));
+        for state in TEXT_STATES {
+            build_texts(&store, sheet, state);
+            failures.extend(check_sequence(&mut store, sheet, &typed, &mut |_, _| {}));
+            failures.extend(check_sequence(&mut store, sheet, &switches, &mut |_, _| {}));
+            failures.extend(check_sequence(&mut store, sheet, &digits, &mut |_, _| {}));
+        }
+        // An edit between keystrokes, with the texts warm before it and
+        // built again, in part, after it.
+        let mut edit = |store: &mut CellStore, step: usize| edit_at_step_two(store, sheet, step);
+        for state in TEXT_STATES {
+            build_texts(&store, sheet, state);
+            failures.extend(check_sequence(&mut store, sheet, &typed, &mut edit));
+            failures.extend(check_sequence(&mut store, sheet, &digits, &mut edit));
+        }
     }
     assert!(failures.is_empty(), "{}", failures.join("\n"));
+}
+
+/// Before the search at index 2, edits a text and a number of `sheet` and
+/// builds part of its number texts again.
+fn edit_at_step_two(store: &mut CellStore, sheet: usize, step: usize) {
+    if step != 2 {
+        return;
+    }
+    let rows = store.sheets[sheet].cells.row_count();
+    store.set_string(sheet, rows - 1, 0, "apple", 0);
+    store.set_number(sheet, 0, 3, 112.5, 0);
+    store.find_texts_build(rows + 3);
 }
 
 /// A renamed sheet or table changes the text of a formula that names it
@@ -279,13 +342,17 @@ fn narrowed_searches_read_renamed_formula_text() {
 fn scan_finds_what_the_cell_by_cell_reading_finds() {
     let column_lists: [&[u32]; 3] = [&[0, 1, 2, 3], &[3, 1, 9, 0], &[2, 2, 0]];
     let mut failures = Vec::new();
-    for (local, rows) in [(false, DENSE_ROWS), (true, LOCAL_ROWS)] {
+    let states = [(false, DENSE_ROWS), (true, LOCAL_ROWS)]
+        .into_iter()
+        .flat_map(|sheet| TEXT_STATES.map(move |state| (sheet, state)));
+    for ((local, rows), state) in states {
         let (store, sheet) = mixed_store(local, rows);
         assert_eq!(
             store.sheets[sheet].cells.is_local_paged(),
             local,
             "the sheet's storage"
         );
+        build_texts(&store, sheet, state);
         let settings = [false, true].into_iter().flat_map(|case_insensitive| {
             [false, true].into_iter().flat_map(move |whole_cell| {
                 [LookIn::Values, LookIn::Formulas].map(|look_in| FindSettings {
@@ -312,7 +379,7 @@ fn scan_finds_what_the_cell_by_cell_reading_finds() {
             );
             if found != cell_by_cell(&store, sheet, columns, query, settings) {
                 failures.push(format!(
-                    "local={local} {query:?} columns={columns:?} case_insensitive={} whole_cell={} formulas={formulas}",
+                    "local={local} texts={state:?} {query:?} columns={columns:?} case_insensitive={} whole_cell={} formulas={formulas}",
                     settings.case_insensitive, settings.whole_cell
                 ));
             }

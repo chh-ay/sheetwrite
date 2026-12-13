@@ -2,8 +2,9 @@
 //! cache over the string pool, and the `search` export.
 
 use super::*;
-use crate::cells::values_revision;
-use crate::convert::u32_from_usize;
+
+mod number_texts;
+mod scan;
 
 #[wasm_bindgen]
 impl CellStore {
@@ -41,301 +42,8 @@ impl CellStore {
             return Vec::new();
         };
 
-        let Some(data) = self.sheets.get(sheet) else {
-            return Vec::new();
-        };
-        let key = FindKey {
-            store: std::ptr::from_ref(self).addr(),
-            sheet,
-            settings,
-            revision: values_revision(),
-        };
-        let mut scan = FindScan::new(self, data, &find, columns);
-        let previous = FIND_MEMO
-            .take()
-            .filter(|memo| memo.narrows(&key, &scan.columns, &find));
-        let earlier = previous.as_ref().map(|memo| memo.marks.as_slice());
-        for slot in 0..scan.columns.len() {
-            scan.mark_column(slot, earlier);
-        }
-        let found = scan.emit();
-        if let FindText::Plain(needle) = &find.text {
-            FIND_MEMO.set(Some(FindMemo {
-                key,
-                columns: scan.columns,
-                needle: needle.clone(),
-                marks: scan.marks,
-            }));
-        }
-        found
+        scan::search(self, sheet, columns, &find)
     }
-}
-
-thread_local! {
-    /// The last Find scan's matches, so the next query can re-read only
-    /// them when it narrows this one ([`FindMemo::narrows`]).
-    static FIND_MEMO: Cell<Option<FindMemo>> = const { Cell::new(None) };
-}
-
-/// What a Find scan's matches hold for: the store and sheet, the settings,
-/// and the value revision ([`values_revision`]) they were read at.
-#[derive(Clone, Copy, PartialEq, Eq)]
-struct FindKey {
-    /// The store's address. A store that takes a freed one's address
-    /// starts with a new sheet, which takes a new revision.
-    store: usize,
-    sheet: usize,
-    settings: FindSettings,
-    revision: u64,
-}
-
-/// A Find scan's matches, kept for the next query.
-struct FindMemo {
-    key: FindKey,
-    /// The searched columns, as the scan kept them.
-    columns: Vec<u32>,
-    /// The plain text searched for, as compared (lowercased when the
-    /// search ignores case).
-    needle: String,
-    /// The scan's match bits, by column and row.
-    marks: Vec<u64>,
-}
-
-impl FindMemo {
-    /// Whether `find`, over `columns` at `key`, finds only cells these
-    /// matches hold. Nothing a cell shows changed since (the same value
-    /// revision), and both queries are plain text with the same settings,
-    /// not the whole cell, the new one holding the old one: a text that
-    /// holds the new one holds the old one. A formula whose text changes (a
-    /// renamed sheet or table) is recalculated, which takes a new revision
-    /// too, so a search in formulas narrows the same way.
-    fn narrows(&self, key: &FindKey, columns: &[u32], find: &FindQuery) -> bool {
-        let FindText::Plain(needle) = &find.text else {
-            return false;
-        };
-        self.key == *key
-            && !key.settings.whole_cell
-            && needle.contains(self.needle.as_str())
-            && self.columns == columns
-    }
-}
-
-const BITS_PER_WORD: usize = usize_from_u32(u64::BITS);
-
-/// A pool string's answer in [`FindScan::string_hits`]: not read yet, then
-/// whether it matches.
-const STRING_UNREAD: u8 = 0;
-const STRING_MISSES: u8 = 1;
-const STRING_MATCHES: u8 = 2;
-
-/// One Find scan over a sheet's columns: each column, in the order asked
-/// for, marks its matching rows in a bitset, then the matches are written
-/// row by row, so the list comes out row-major without a sort. Columns are
-/// read in the order asked for, as before, so paged storage sees the same
-/// page accesses.
-struct FindScan<'a> {
-    store: &'a CellStore,
-    data: &'a SheetData,
-    find: &'a FindQuery,
-    /// The searched columns that the sheet has, in the order asked for. A
-    /// column listed twice is searched and listed twice, as before.
-    columns: Vec<u32>,
-    /// Each pool string's answer, read once per scan.
-    string_hits: Vec<u8>,
-    /// Words of match bits per column: one bit per row.
-    words_per_column: usize,
-    /// Match bits, `words_per_column` words per entry of `columns`.
-    marks: Vec<u64>,
-    cache: MatchCache,
-}
-
-impl<'a> FindScan<'a> {
-    fn new(store: &'a CellStore, data: &'a SheetData, find: &'a FindQuery, asked: &[u32]) -> Self {
-        let columns: Vec<u32> = asked
-            .iter()
-            .copied()
-            .filter(|&column| usize_from_u32(column) < data.cells.n_cols())
-            .collect();
-        let words_per_column = data.cells.row_count().div_ceil(BITS_PER_WORD);
-        let marks = vec![0; columns.len() * words_per_column];
-        Self {
-            store,
-            data,
-            find,
-            columns,
-            string_hits: vec![STRING_UNREAD; store.strings.len()],
-            words_per_column,
-            marks,
-            cache: MatchCache::new(),
-        }
-    }
-
-    /// Marks the matching rows of the column at `slot`, run by run: a run
-    /// of plain sources is answered from its kind bytes and payloads, any
-    /// other cell by the cell path.
-    ///
-    /// With `previous`, an earlier scan's match bits over the same columns,
-    /// only the rows it marks are read again.
-    fn mark_column(&mut self, slot: usize, previous: Option<&[u64]>) {
-        let cells = &self.data.cells;
-        let column = usize_from_u32(self.columns[slot]);
-        let base = column * cells.row_count();
-        let end = base + cells.row_count();
-        let earlier =
-            previous.map(|marks| &marks[slot * self.words_per_column..][..self.words_per_column]);
-        let mut start = base;
-        while start < end {
-            let run = cells.run(start, end);
-            let rows = run.start - base..run.end - base;
-            start = run.end;
-            // A dense column's slices start at row 0, a paged run's at its own.
-            let literal = match cells.dense_column(column) {
-                Some(dense) => Some((dense.raw_slices(), 0)),
-                None => run.clean_sources().map(|sources| (sources, rows.start)),
-            };
-            let Some(words) = earlier else {
-                self.mark_rows(slot, literal, rows.clone(), rows);
-                continue;
-            };
-            let marked = rows_marked(words, rows.clone());
-            self.mark_rows(slot, literal, rows, marked);
-        }
-    }
-
-    /// Marks `rows`, rows of one run of the column at `slot`, from
-    /// `literal`: the run's kind bytes and payloads from the given row on,
-    /// when its cells are plain sources. A local page that holds no cell
-    /// has empty slices: its rows are empty and match nothing. A formula or
-    /// calculated cell, and every cell of any other run, takes the cell
-    /// path.
-    fn mark_rows(
-        &mut self,
-        slot: usize,
-        literal: Option<(RawCells<'_>, usize)>,
-        run: Range<usize>,
-        rows: impl Iterator<Item = usize>,
-    ) {
-        let base = usize_from_u32(self.columns[slot]) * self.data.cells.row_count();
-        let Some((sources, first)) = literal else {
-            for row in rows {
-                let matched = self.cell_matches(base + row);
-                self.mark(slot, row, matched);
-            }
-            return;
-        };
-        // Rows past the slices of a run are empty.
-        let held = run.start..run.end.min(first + sources.kinds.len());
-        for row in rows.take_while(|row| held.contains(row)) {
-            let (raw, payload) = (sources.kinds[row - first], sources.payloads[row - first]);
-            let matched = match self.literal_matches(raw, payload) {
-                Some(matched) => matched,
-                None => self.cell_matches(base + row),
-            };
-            self.mark(slot, row, matched);
-        }
-    }
-
-    #[inline]
-    fn mark(&mut self, slot: usize, row: usize, matched: bool) {
-        self.marks[slot * self.words_per_column + row.div_euclid(BITS_PER_WORD)] |=
-            u64::from(matched) << row.rem_euclid(BITS_PER_WORD);
-    }
-
-    fn cell_matches(&mut self, index: usize) -> bool {
-        let cell = FilterCell {
-            data: self.data,
-            store: self.store,
-            index,
-        };
-        self.find.cell_matches(cell, &mut self.cache)
-    }
-
-    /// The answer for a literal cell of a dense column, from its raw kind
-    /// byte and payload; `None` for a formula or calculated cell. A literal
-    /// shows its value under either Look in.
-    #[inline]
-    fn literal_matches(&mut self, raw: u8, payload: u64) -> Option<bool> {
-        match raw {
-            KIND_STRING => Some(self.string_matches(payload_str_id(payload))),
-            KIND_NUMBER => Some(self.find.number_matches(payload_num(payload))),
-            KIND_BOOL => Some(
-                self.find
-                    .matches_text(boolean_text(payload_num(payload) != 0.0)),
-            ),
-            KIND_EMPTY => Some(false),
-            _ => None,
-        }
-    }
-
-    /// Whether pool string `id` matches, read once per scan.
-    #[inline]
-    fn string_matches(&mut self, id: u32) -> bool {
-        let slot = usize_from_u32(id);
-        let Some(&known) = self.string_hits.get(slot) else {
-            return false;
-        };
-        if known != STRING_UNREAD {
-            return known == STRING_MATCHES;
-        }
-        let matched = string_from_pool_ref(&self.store.strings, id)
-            .is_some_and(|text| self.find.matches_text(text));
-        self.string_hits[slot] = if matched {
-            STRING_MATCHES
-        } else {
-            STRING_MISSES
-        };
-        matched
-    }
-
-    /// The marked cells as a flat `[row, column, ...]` list, row by row and
-    /// each row's by column number.
-    fn emit(&self) -> Vec<u32> {
-        let mut order: Vec<usize> = (0..self.columns.len()).collect();
-        order.sort_by_key(|&slot| self.columns[slot]);
-        let count = self
-            .marks
-            .iter()
-            .map(|word| usize_from_u32(word.count_ones()))
-            .sum::<usize>();
-        let mut out = Vec::with_capacity(count * 2);
-        for word in 0..self.words_per_column {
-            let column_word = |slot: usize| self.marks[slot * self.words_per_column + word];
-            let any_column = order.iter().fold(0, |any, &slot| any | column_word(slot));
-            let first_row = u32_from_usize(word * BITS_PER_WORD);
-            // Each row's matches in column order.
-            let cells = set_bits(any_column).flat_map(|bit| {
-                let in_row = order
-                    .iter()
-                    .filter(move |&&slot| column_word(slot) & (1 << bit) != 0);
-                in_row.map(move |&slot| (first_row + bit, slot))
-            });
-            for (row, slot) in cells {
-                out.extend_from_slice(&[row, self.columns[slot]]);
-            }
-        }
-        out
-    }
-}
-
-/// The rows of `rows` that `words`, one bit per row of a column, marks.
-fn rows_marked(words: &[u64], rows: Range<usize>) -> impl Iterator<Item = usize> + '_ {
-    let first_word = rows.start.div_euclid(BITS_PER_WORD);
-    let last_word = rows.end.div_ceil(BITS_PER_WORD).min(words.len());
-    (first_word..last_word)
-        .flat_map(move |word| {
-            set_bits(words[word]).map(move |bit| word * BITS_PER_WORD + usize_from_u32(bit))
-        })
-        .filter(move |row| rows.contains(row))
-}
-
-/// The positions of the set bits of `bits`, lowest first.
-fn set_bits(bits: u64) -> impl Iterator<Item = u32> {
-    let mut left = bits;
-    std::iter::from_fn(move || {
-        let bit = (left != 0).then(|| left.trailing_zeros())?;
-        left &= left - 1;
-        Some(bit)
-    })
 }
 
 /// What a text match compares a cell with: the needle, which the caller has
@@ -405,9 +113,15 @@ impl TextNeedle<'_> {
         if !value.is_finite() {
             return self.matches(text.as_str());
         }
-        // Digits, `-` and `.` have no case, so a finite number compares its
-        // bytes as they are.
-        let (hay, needle) = (text.as_str().as_bytes(), self.text.as_bytes());
+        self.finite_text_matches(text.as_str().as_bytes())
+    }
+
+    /// Whether `hay`, a finite number's text, matches a needle of only
+    /// number-text bytes. Digits, `-` and `.` have no case, so the bytes
+    /// compare as they are.
+    #[inline]
+    fn finite_text_matches(self, hay: &[u8]) -> bool {
+        let needle = self.text.as_bytes();
         if self.whole_cell {
             return hay == needle;
         }
@@ -613,6 +327,25 @@ impl FindQuery {
                 NumberText::of(number).as_str(),
                 !self.settings.case_insensitive,
             ),
+        }
+    }
+
+    /// [`Self::number_matches`] for a number whose text `built` may give:
+    /// a finite number's text written ahead by the find bar, which a plain
+    /// query of number-text bytes compares without writing it again.
+    #[inline]
+    fn built_number_matches<'t>(
+        &self,
+        number: f64,
+        built: impl FnOnce() -> Option<&'t [u8]>,
+    ) -> bool {
+        let built_text = match &self.text {
+            FindText::Plain(needle) if self.number_needle => built().map(|text| (needle, text)),
+            FindText::Plain(_) | FindText::Pattern(_) => None,
+        };
+        match built_text {
+            Some((needle, text)) => self.needle(needle).finite_text_matches(text),
+            None => self.number_matches(number),
         }
     }
 
