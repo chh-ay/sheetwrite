@@ -34,7 +34,7 @@ function visible_code(format: string): string {
  * that shows a date or a time, or a `date` column without a format, which
  * shows `m/d/yyyy`. A text column stores what is typed, so it has none.
  */
-export function dateEntryOf(
+function date_entry_of(
   type: CellFormat,
   format: string | undefined,
   locale: string | undefined,
@@ -68,7 +68,7 @@ export function datePickerChoice(
   plain: boolean,
 ): DatePickerChoice | null {
   if (option === false || !plain || column.editor !== undefined) return null;
-  const entry = dateEntryOf(column.type, format, column.numberLocale);
+  const entry = date_entry_of(column.type, format, column.numberLocale);
   if (entry === null) return null;
   return option === true ? { entry, editor: undefined } : { entry: undefined, editor: option };
 }
