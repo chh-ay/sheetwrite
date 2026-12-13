@@ -1,6 +1,7 @@
 /**
- * Fails the docs build when a prerendered page carries a render error, or
- * shows Markdown backticks as text in a caption or on an API reference page.
+ * Fails the docs build when a prerendered page carries a render error, holds
+ * an icon that draws nothing, or shows Markdown backticks as text in a
+ * caption or on an API reference page.
  *
  * A component that throws while the server renders a page does not stop the
  * build: Solid serializes the error into the page's hydration data
@@ -14,9 +15,13 @@
  * API reference pages are generated from doc comments; a comment the
  * generator misreads shows its backticks, or only an empty pair of them.
  *
+ * An icon is a `<use>` of a symbol in the site's sprite file. A name the
+ * sprite does not have, or an address the build did not write, draws an
+ * empty box and reports nothing in the browser.
+ *
  *   bun scripts/docs-render-errors.ts <static root>
  */
-import { readdirSync, readFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join, relative, resolve } from "node:path";
 
 /** An error object as Seroval writes it into a page's hydration script. */
@@ -57,6 +62,35 @@ export function apiPageBackticks(html: string): string[] {
     .filter((text) => text.includes("`"));
 }
 
+/** A `<use>` of an element in another file of the site, or of an element of the page itself. */
+const USE_REFERENCE = /<use\b[^>]*\bhref="([^"#]*)#([^"]+)"/g;
+const ELEMENT_ID = /\bid="([^"]+)"/g;
+
+/** The ids a page or an SVG file gives its elements. */
+export function elementIds(markup: string): Set<string> {
+  return new Set([...markup.matchAll(ELEMENT_ID)].map(([, id]) => id ?? ""));
+}
+
+/**
+ * Each icon on a page that would draw nothing: its `<use>` names a file the
+ * site does not have, or an id the file (or, without a file, the page) does
+ * not define. `ids_of` answers a site path with the ids its file defines,
+ * and `undefined` when the site has no such file.
+ */
+export function brokenIconReferences(
+  html: string,
+  ids_of: (path: string) => ReadonlySet<string> | undefined,
+): string[] {
+  const own_ids = elementIds(html);
+  const broken = new Set<string>();
+  for (const [, path = "", id = ""] of html.matchAll(USE_REFERENCE)) {
+    const ids = path === "" ? own_ids : ids_of(path);
+    if (ids === undefined) broken.add(`${path} (no such file)`);
+    else if (!ids.has(id)) broken.add(`${path}#${id}`);
+  }
+  return [...broken];
+}
+
 function html_files(directory: string): string[] {
   return readdirSync(directory, { withFileTypes: true }).flatMap((entry) => {
     const path = join(directory, entry.name);
@@ -67,11 +101,20 @@ function html_files(directory: string): string[] {
 
 if (import.meta.main) {
   const root = resolve(process.argv[2] ?? "docs/dist/client");
+  const sprite_ids = new Map<string, ReadonlySet<string> | undefined>();
+  const ids_of = (path: string): ReadonlySet<string> | undefined => {
+    if (!sprite_ids.has(path)) {
+      const file = join(root, path);
+      sprite_ids.set(path, existsSync(file) ? elementIds(readFileSync(file, "utf8")) : undefined);
+    }
+    return sprite_ids.get(path);
+  };
   const issues = html_files(root).flatMap((file) => {
     const html = readFileSync(file, "utf8");
     const page = relative(root, file);
     return [
       ...renderErrors(html),
+      ...brokenIconReferences(html, ids_of).map((icon) => `icon draws nothing: ${icon}`),
       ...captionBackticks(html).map((caption) => `caption shows backticks as text: ${caption}`),
       ...(page.startsWith("docs/api/") ? apiPageBackticks(html) : []).map(
         (text) => `API reference shows backticks as text: ${text}`,
@@ -80,7 +123,11 @@ if (import.meta.main) {
   });
   if (issues.length > 0) {
     process.stderr.write(`${issues.join("\n")}\n`);
-    throw new Error(`${issues.length} render errors or unrendered backticks in prerendered pages`);
+    throw new Error(
+      `${issues.length} render errors, empty icons or unrendered backticks in prerendered pages`,
+    );
   }
-  process.stdout.write("No prerendered page carries a render error or unrendered backticks\n");
+  process.stdout.write(
+    "No prerendered page carries a render error, an empty icon or unrendered backticks\n",
+  );
 }

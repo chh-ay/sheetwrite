@@ -12,7 +12,6 @@ import { createRootRoute, HeadContent, Outlet, ScriptOnce } from "@tanstack/soli
 import type { JSX } from "solid-js";
 
 import corePackage from "../../../packages/core/package.json" with { type: "json" };
-import { IconSprite } from "../components/IconSprite.js";
 
 import performanceStylesheet from "../styles/performance.css?url";
 import siteCoreStylesheet from "../styles/site-core.css?url";
@@ -155,10 +154,7 @@ function RootDocument(props: { children?: JSX.Element }) {
         {/* Sets the theme before first paint. */}
         <ScriptOnce>{THEME_SCRIPT}</ScriptOnce>
       </head>
-      <body>
-        <IconSprite />
-        {props.children}
-      </body>
+      <body>{props.children}</body>
     </html>
   );
 }
