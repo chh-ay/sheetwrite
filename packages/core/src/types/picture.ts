@@ -26,9 +26,10 @@ export interface WorkbookMedia {
   /** Intrinsic height in pixels, read from the image's header. */
   height: number;
   /**
-   * An SVG's PNG rendition, base64, which Excel and other applications
-   * without SVG show; the insert draws it, and an XLSX import keeps the
-   * file's. Only `image/svg+xml` media has one.
+   * The PNG rendition, base64, of an SVG or a WebP, formats Excel does not
+   * show: Excel shows the PNG, and an XLSX file carries it in place of a
+   * WebP and beside an SVG. The insert draws it; an XLSX import keeps an
+   * SVG's. Only `image/svg+xml` and `image/webp` media have one.
    */
   fallback?: string;
 }

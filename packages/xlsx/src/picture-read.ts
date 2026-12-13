@@ -162,7 +162,7 @@ async function image_part(
 
 /**
  * The image a picture shows, as workbook media: an SVG with the PNG Excel
- * stores beside it, or a PNG, JPEG, GIF or WebP alone. Every part is read
+ * stores beside it, or a PNG, JPEG or GIF alone. Every part is read
  * as untrusted: its format and size come from its own header, never from
  * the file name or content type.
  */
@@ -172,8 +172,10 @@ async function read_media(
   blip: XmlElement,
 ): Promise<{ media: WorkbookMedia; targets: string[] } | undefined> {
   const shown = await image_part(package_file, relationships, xmlAttribute(blip, "embed"));
-  // The blip itself is the rendition every reader shows, never an SVG.
-  if (!shown || shown.type === "image/svg+xml") return undefined;
+  // The blip itself is the rendition every reader shows, never an SVG. A
+  // WebP blip, which Excel cannot draw, came from another application and
+  // stays a kept part, written back as that application wrote it.
+  if (!shown || shown.type === "image/svg+xml" || shown.type === "image/webp") return undefined;
   const svg_blip = extension(blip, SVG_BLIP_URI);
   const svg_element = svg_blip && xmlChild(svg_blip, "svgBlip");
   const svg =

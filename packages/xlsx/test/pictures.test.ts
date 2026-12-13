@@ -239,4 +239,65 @@ describe("pictures in XLSX", () => {
     expect(kept).toContain("xl/media/sheetwrite-image1.png");
     expect(kept).toContain("xl/media/sheetwrite-image2.jpeg");
   });
+
+  it("writes a WebP picture as its PNG, which Excel draws, and leaves out one without a PNG", async () => {
+    // RIFF, WEBP and a VP8X header: a 20 by 20 image, as far as a header reader looks.
+    const webp = new Uint8Array(30);
+    webp.set(new TextEncoder().encode("RIFF"));
+    webp.set(new TextEncoder().encode("WEBPVP8X"), 8);
+    webp.set([19, 0, 0, 19, 0, 0], 24);
+    const drawn = await media(webp, "image/webp", 20, 20, png(20, 20));
+    const bare = await media(webp, "image/webp", 20, 20);
+    const anchor = {
+      kind: "oneCell" as const,
+      from: { row: 0, col: 0, offsetX: 0, offsetY: 0 },
+      width: 20,
+      height: 20,
+    };
+    const snapshot = book(
+      [
+        sheet("s1", "Report", [], {
+          rowCount: 5,
+          columns: columns(3),
+          pictures: [{ id: "p1", media: drawn.id, name: "Purple", anchor }],
+        }),
+        // A second picture of the same image shares its one PNG.
+        sheet("s2", "Copy", [], {
+          rowCount: 5,
+          columns: columns(3),
+          pictures: [{ id: "p2", media: drawn.id, name: "Twin", anchor }],
+        }),
+      ],
+      { media: [drawn] },
+    );
+    const { warnings, onWarning: on_warning } = collectWarnings();
+
+    const bytes = await toXlsxWorkbook(snapshot, { onWarning: on_warning });
+    const without_png = await toXlsxWorkbook(
+      book(
+        [
+          sheet("s1", "Report", [], {
+            rowCount: 5,
+            columns: columns(3),
+            pictures: [{ id: "p1", media: bare.id, anchor }],
+          }),
+        ],
+        {
+          media: [bare],
+        },
+      ),
+      { onWarning: on_warning },
+    );
+
+    expect(partNames(bytes).filter((name) => name.startsWith("xl/media/"))).toEqual([
+      "xl/media/sheetwrite-image1.png",
+    ]);
+    const restored = await fromXlsxWorkbook(withoutSidecar(bytes));
+    expect(restored.workbook.media?.map((entry) => entry.type)).toEqual(["image/png"]);
+    expect(sheetAt(restored).pictures?.[0]?.name).toBe("Purple");
+    expect(partNames(without_png).some((name) => name.startsWith("xl/media/"))).toBe(false);
+    expect(warnings.map((warning) => warning.message)).toEqual([
+      "A WebP picture without its PNG rendition is not written; Excel needs the PNG",
+    ]);
+  });
 });

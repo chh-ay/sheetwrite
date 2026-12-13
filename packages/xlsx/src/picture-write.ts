@@ -95,8 +95,8 @@ function anchor_xml(anchor: PictureAnchor, pic: string): string {
  * The pictures of a workbook as Excel's parts: each image once under
  * `xl/media`, however many pictures show it, and each picture as an anchor
  * for its sheet's drawing. An SVG is written with its PNG fallback, which
- * Excel shows where it has no SVG and needs in every file; an SVG without
- * one is left out with a warning.
+ * Excel shows and needs in every file, and a WebP as its PNG fallback alone,
+ * as Excel draws no WebP; one without a fallback is left out with a warning.
  */
 export class PictureParts {
   readonly parts: ZipPart[] = [];
@@ -137,18 +137,24 @@ export class PictureParts {
     if (written) return written;
     const media = this.#media.get(id);
     if (!media) return undefined;
-    if (media.type === "image/svg+xml" && media.fallback === undefined) {
+    // Excel shows neither SVG nor WebP: it draws an SVG's PNG and has no WebP.
+    const shown_by_excel = media.type !== "image/svg+xml" && media.type !== "image/webp";
+    if (!shown_by_excel && media.fallback === undefined) {
       emitWarning(this.#context, {
         code: "unsupported-feature",
-        message: "An SVG picture without its PNG rendition is not written; Excel needs the PNG",
+        message: `A ${media.type === "image/webp" ? "WebP" : "SVG"} picture without its PNG rendition is not written; Excel needs the PNG`,
         sheet: sheet.name,
       });
       return undefined;
     }
-    const parts =
-      media.fallback === undefined
-        ? { shown: this.#add(media.data, media.type) }
-        : { shown: this.#add(media.fallback, "image/png"), svg: this.#add(media.data, media.type) };
+    let parts: MediaParts;
+    if (media.fallback === undefined) parts = { shown: this.#add(media.data, media.type) };
+    else if (media.type === "image/svg+xml") {
+      parts = {
+        shown: this.#add(media.fallback, "image/png"),
+        svg: this.#add(media.data, media.type),
+      };
+    } else parts = { shown: this.#add(media.fallback, "image/png") };
     this.#written.set(id, parts);
     return parts;
   }

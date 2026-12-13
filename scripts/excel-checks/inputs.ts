@@ -297,7 +297,14 @@ function xlsx_pictures(): WorkbookSnapshot {
     32,
     solid_png(64, 64, [31, 111, 209]),
   );
-  const purple = media_of(Buffer.from(PURPLE_WEBP, "base64"), "image/webp", 20, 20);
+  // As an insert keeps it: the WebP, and the PNG that Excel draws in its place.
+  const purple = media_of(
+    Buffer.from(PURPLE_WEBP, "base64"),
+    "image/webp",
+    20,
+    20,
+    solid_png(20, 20, [138, 61, 199]),
+  );
   const pictures = [
     {
       id: "green",

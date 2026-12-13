@@ -110,7 +110,7 @@ describe("picture bytes", () => {
     expect(sanitizeMedia({ ...media(png(4, 2), "image/png", 4, 2), id: "picture" })).toBeNull();
   });
 
-  it("keeps an SVG's PNG rendition, and refuses one that is not a PNG or on another format", () => {
+  it("keeps an SVG's or a WebP's PNG rendition, and refuses one that is not a PNG or on another format", () => {
     const svg = media(
       text('<svg xmlns="http://www.w3.org/2000/svg" width="8" height="4"/>'),
       "image/svg+xml",
@@ -123,6 +123,14 @@ describe("picture bytes", () => {
     expect(sanitizeMedia({ ...svg, fallback: jpeg(16, 8).toBase64() })).toBeNull();
     expect(sanitizeMedia({ ...svg, fallback: text("<html/>").toBase64() })).toBeNull();
     expect(sanitizeMedia({ ...media(png(4, 2), "image/png", 4, 2), fallback })).toBeNull();
+    const webp = new Uint8Array(30);
+    webp.set(text("RIFF"));
+    webp.set(text("WEBPVP8X"), 8);
+    webp.set([7, 0, 0, 3, 0, 0], 24);
+    expect(sanitizeMedia({ ...media(webp, "image/webp", 8, 4), fallback })).toMatchObject({
+      type: "image/webp",
+      fallback,
+    });
   });
 });
 

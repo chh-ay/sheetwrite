@@ -14,7 +14,7 @@ Sheet `Pictures` holds four pictures:
 - `Green`, a 96 by 48 PNG over B2:D5, placed **Move and size with cells**, with the alt text "A green band," and, on a second line, "which moves and sizes with cells B2:D5".
 - `Orange`, a 24 by 16 JPEG at B8, 8 pixels right and 4 down, shown 72 by 48 pixels, placed **Move but don't size with cells**, marked as decorative, its aspect ratio not locked.
 - `Blue`, a 32 by 32 SVG with a 64 by 64 PNG beside it, 384 pixels from the left and 40 from the top, shown 64 by 64, placed **Don't move or size with cells**, with the alt text "A blue square".
-- `Purple`, a 20 by 20 WebP at B12, shown 40 by 40, placed **Move but don't size with cells**, with the alt text "A purple square".
+- `Purple`, a 20 by 20 WebP at B12, shown 40 by 40, placed **Move but don't size with cells**, with the alt text "A purple square". Excel draws no WebP, so Sheetwrite writes it as its PNG.
 
 1. Open the file. Write down whether Excel shows a repair message, and whether each picture shows: a green band, an orange box, a blue square and a purple square.
 2. For each picture, right-click it and open **Size and Properties** (**Format Picture › Size & Properties**). Write down its Height and Width, whether **Lock aspect ratio** is checked, and its **Properties** placement.
@@ -25,9 +25,9 @@ Sheet `Pictures` holds four pictures:
 
 Expected:
 
-- Excel opens the file without a repair message and shows the four pictures. If Excel repairs the file or shows no purple square, Sheetwrite writes WebP pictures as PNG instead.
+- Excel opens the file without a repair message and shows the four pictures, Purple as a purple square.
 - Green is placed Move and size with cells, Orange Move but don't size with cells, Blue Don't move or size with cells. Lock aspect ratio is checked for Green and Blue and cleared for Orange.
 - Green's alt text is the two lines; Orange is marked as decorative; Blue's alt text is "A blue square".
 - Blue is an SVG: Graphics Format shows for it.
-- After step 5, Green moved down and grew taller and wider; Orange moved down but kept its size; Blue did not move or change.
-- After import, Sheetwrite has the four pictures with the same placements, sizes, alt text and decorative mark, Blue's image is the SVG with its PNG, and Purple's is the WebP.
+- After step 5, Green did not move, as its top row is above the inserted rows, and grew taller and wider; Orange and Purple moved down and kept their sizes; Blue did not move or change.
+- After import, Sheetwrite has the four pictures with the same placements, sizes, alt text and decorative mark, Blue's image is the SVG with its PNG, and Purple's is the PNG.

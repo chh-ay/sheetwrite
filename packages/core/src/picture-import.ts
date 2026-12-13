@@ -155,38 +155,15 @@ export async function planPictureInsert(
 
 /**
  * A picture's image as PNG, the image format every application pastes from
- * the clipboard. A PNG is its own bytes; any other format is drawn once at
- * its own size and encoded.
+ * the clipboard: a PNG's own bytes, an SVG's or a WebP's fallback, or a JPEG
+ * or GIF drawn once as `png_rendition` draws a fallback.
  */
 export async function pictureAsPng(media: WorkbookMedia): Promise<Blob> {
-  // An SVG's fallback is that PNG, drawn once already.
-  if (media.fallback !== undefined) {
-    return new Blob([Uint8Array.fromBase64(media.fallback)], { type: "image/png" });
-  }
-  const bytes = Uint8Array.fromBase64(media.data);
-  if (media.type === "image/png") return new Blob([bytes], { type: "image/png" });
-  const source = new Blob([bytes], { type: media.type });
-  let drawable: ImageBitmap | HTMLImageElement;
-  if (media.type === "image/svg+xml") {
-    // An SVG draws only through an image element.
-    const image = new Image(media.width, media.height);
-    const url = URL.createObjectURL(source);
-    try {
-      image.src = url;
-      await image.decode();
-    } finally {
-      URL.revokeObjectURL(url);
-    }
-    drawable = image;
-  } else {
-    drawable = await createImageBitmap(source);
-  }
-  const canvas = new OffscreenCanvas(media.width, media.height);
-  const context = canvas.getContext("2d");
-  if (!context) throw refuse("decode", "canvas");
-  context.drawImage(drawable, 0, 0, media.width, media.height);
-  if (drawable instanceof ImageBitmap) drawable.close();
-  return canvas.convertToBlob({ type: "image/png" });
+  // An SVG's or a WebP's fallback is that PNG, drawn once already.
+  const png = media.fallback ?? (media.type === "image/png" ? media.data : null);
+  if (png !== null) return new Blob([Uint8Array.fromBase64(png)], { type: "image/png" });
+  const source = new Blob([Uint8Array.fromBase64(media.data)], { type: media.type });
+  return new Blob([await png_rendition(source, media)], { type: "image/png" });
 }
 
 /**
@@ -208,8 +185,12 @@ async function read_picture(source: PictureSource): Promise<WorkbookMedia> {
   }
 
   const type = header.type;
-  // Drawing an SVG's fallback decodes it in full; anything else decodes alone.
-  const fallback = type === "image/svg+xml" ? await svg_png(bytes, header) : null;
+  // Excel shows neither SVG nor WebP, so each gets a PNG; drawing it decodes
+  // the image in full, and anything else decodes alone.
+  const fallback =
+    type === "image/svg+xml" || type === "image/webp"
+      ? await png_rendition(new Blob([bytes], { type }), header)
+      : null;
   if (!fallback) await decode(new Blob([bytes], { type }));
   return {
     id: await mediaId(bytes),
@@ -221,34 +202,55 @@ async function read_picture(source: PictureSource): Promise<WorkbookMedia> {
   };
 }
 
-/** The longest side of an SVG's PNG rendition: sharp at the sizes a picture shows, and small. */
+/** The longest side of a PNG rendition: sharp at the sizes a picture shows, and small. */
 const MAX_FALLBACK_SIDE = 2048;
 
 /**
- * An SVG drawn once as PNG, at its own size or smaller in proportion: the
- * rendition Excel shows where it has no SVG, as Excel stores one beside
- * every SVG it inserts.
+ * An SVG or a WebP drawn once as PNG, at its own size or smaller in
+ * proportion, and smaller again until the PNG is within a picture's bytes:
+ * the rendition Excel shows, as Excel stores one beside every SVG it
+ * inserts and has no WebP at all.
  */
-async function svg_png(bytes: Bytes, size: { width: number; height: number }): Promise<Bytes> {
-  const scale = Math.min(1, MAX_FALLBACK_SIDE / Math.max(size.width, size.height, 1));
-  const width = Math.max(1, Math.round(size.width * scale));
-  const height = Math.max(1, Math.round(size.height * scale));
-  // An SVG decodes only through an image element.
-  const image = new Image(width, height);
-  const url = URL.createObjectURL(new Blob([bytes], { type: "image/svg+xml" }));
-  try {
-    image.src = url;
-    await image.decode();
-  } catch (error) {
-    throw refuse("decode", error instanceof Error ? error.name : "decode");
-  } finally {
-    URL.revokeObjectURL(url);
+async function png_rendition(
+  source: Blob,
+  size: { width: number; height: number },
+): Promise<Bytes> {
+  let drawable: HTMLImageElement | ImageBitmap;
+  if (source.type === "image/svg+xml") {
+    // An SVG decodes only through an image element.
+    const image = new Image(size.width, size.height);
+    const url = URL.createObjectURL(source);
+    try {
+      image.src = url;
+      await image.decode();
+    } catch (error) {
+      throw refuse("decode", error instanceof Error ? error.name : "decode");
+    } finally {
+      URL.revokeObjectURL(url);
+    }
+    drawable = image;
+  } else {
+    try {
+      drawable = await createImageBitmap(source);
+    } catch (error) {
+      throw refuse("decode", error instanceof Error ? error.name : "decode");
+    }
   }
-  const canvas = new OffscreenCanvas(width, height);
-  const context = canvas.getContext("2d");
-  if (!context) throw refuse("decode", "canvas");
-  context.drawImage(image, 0, 0, width, height);
-  const png = await canvas.convertToBlob({ type: "image/png" });
-  if (png.size > MAX_PICTURE_BYTES) throw refuse("size", "png");
-  return new Uint8Array(await png.arrayBuffer());
+  try {
+    let scale = Math.min(1, MAX_FALLBACK_SIDE / Math.max(size.width, size.height, 1));
+    for (;;) {
+      const width = Math.max(1, Math.round(size.width * scale));
+      const height = Math.max(1, Math.round(size.height * scale));
+      const canvas = new OffscreenCanvas(width, height);
+      const context = canvas.getContext("2d");
+      if (!context) throw refuse("decode", "canvas");
+      context.drawImage(drawable, 0, 0, width, height);
+      const png = await canvas.convertToBlob({ type: "image/png" });
+      if (png.size <= MAX_PICTURE_BYTES) return new Uint8Array(await png.arrayBuffer());
+      if (width === 1 && height === 1) throw refuse("size", "png");
+      scale /= 2;
+    }
+  } finally {
+    if (drawable instanceof ImageBitmap) drawable.close();
+  }
 }

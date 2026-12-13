@@ -212,11 +212,10 @@ export function sanitizeMedia(value: unknown): WorkbookMedia | null {
   ) {
     return null;
   }
-  // Only an SVG has a fallback, and it must be a PNG within the same limits.
+  // Only an SVG or a WebP has a fallback, and it must be a PNG within the same limits.
   const { fallback } = record;
-  if (fallback !== undefined && (header.type !== "image/svg+xml" || !is_png_base64(fallback))) {
-    return null;
-  }
+  const takes_fallback = header.type === "image/svg+xml" || header.type === "image/webp";
+  if (fallback !== undefined && (!takes_fallback || !is_png_base64(fallback))) return null;
   return {
     id: record.id,
     type: header.type,
