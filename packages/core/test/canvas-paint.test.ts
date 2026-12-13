@@ -114,7 +114,7 @@ function make_recording_ctx(): RecordingCtx {
     if (state) ctx.font = state.font;
   };
   for (const op of ["setTransform", "setLineDash", "roundRect", "fill", "closePath", "translate"]) {
-    ctx[op] = () => { };
+    ctx[op] = () => {};
   }
   return ctx;
 }

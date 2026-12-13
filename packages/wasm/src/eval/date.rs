@@ -460,6 +460,9 @@ fn run_len(code: &[u8], index: usize) -> usize {
         .count()
 }
 
+/// Excel's last date, 31 December 9999, as a day count.
+const LAST_DAY: u64 = MAX_DATE_SERIAL as u64;
+
 /// `section` in lowercase, in `short` when it fits so that the usual short
 /// code needs no allocation. Lowercase only changes ASCII letters, so its
 /// byte positions are the section's: codes match on the lowercase bytes,
@@ -498,8 +501,7 @@ pub(super) fn format_date_serial(
 /// show it; `None` when the section has no date or time code. An unshowable
 /// serial is written as serial 0 or the last date, only to find the codes.
 fn date_text(serial: f64, section: &str) -> Option<(String, bool)> {
-    let shows_serial = serial >= 0.0;
-    let written_serial = if shows_serial { serial } else { 0.0 };
+    let written_serial = serial.max(0.0);
     let mut short = [0u8; SHORT_CODE_LEN];
     let mut long = Vec::new();
     let code = lowercase(section, &mut short, &mut long);
@@ -512,10 +514,9 @@ fn date_text(serial: f64, section: &str) -> Option<(String, bool)> {
     let fraction_scale = 10u64.pow(fraction_digits as u32);
     let units = (written_serial * SECONDS_PER_DAY as f64 * fraction_scale as f64).round() as u64;
     let seconds = units.div_euclid(fraction_scale);
-    let rounded_days = seconds.div_euclid(SECONDS_PER_DAY as u64);
-    let in_range = shows_serial && rounded_days <= MAX_DATE_SERIAL as u64;
-    let days = rounded_days.min(MAX_DATE_SERIAL as u64);
-    let YearMonthDay { year, month, day } = excel_date_parts(days as f64)?;
+    let days = seconds.div_euclid(SECONDS_PER_DAY as u64);
+    let in_range = serial >= 0.0 && days <= LAST_DAY;
+    let YearMonthDay { year, month, day } = excel_date_parts(days.min(LAST_DAY) as f64)?;
     let day_seconds = seconds % SECONDS_PER_DAY as u64;
     let hour = day_seconds.div_euclid(SECONDS_PER_HOUR);
     let month_name = packed_name(MONTH_NAMES, &MONTH_NAME_ENDS, month as usize - 1);
@@ -575,10 +576,8 @@ fn date_text(serial: f64, section: &str) -> Option<(String, bool)> {
         }
         index += used;
     }
-    has_code
-        .then(|| String::from_utf8(shown).ok())
-        .flatten()
-        .map(|text| (text, in_range))
+    let text = String::from_utf8(shown).ok()?;
+    has_code.then_some((text, in_range))
 }
 
 fn days_in_month(year: i64, month: i64) -> i64 {
