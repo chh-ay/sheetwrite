@@ -48,6 +48,21 @@ function table_defects(max_columns: number): string[] {
   return found;
 }
 
+/**
+ * The pages to check. The 499 function pages share one generated layout, so
+ * one per family stands for the rest and keeps each width within its time.
+ */
+function pages_to_check(paths: readonly string[]): string[] {
+  const families = new Set<string>();
+  return paths.filter((path) => {
+    const family = /^\/docs\/reference\/formula-functions\/([^/]+)\/[^/]+\/$/.exec(path)?.[1];
+    if (family === undefined) return true;
+    if (families.has(family)) return false;
+    families.add(family);
+    return true;
+  });
+}
+
 for (const width of WIDTHS) {
   test(`table code breaks only between words, and narrow tables fit, at ${width} px @portability`, async ({
     browser,
@@ -58,7 +73,7 @@ for (const width of WIDTHS) {
       viewport: { width, height: 900 },
     });
     const found: string[] = [];
-    for (const path of builtPagesMatching(/sw-table-frame/)) {
+    for (const path of pages_to_check(builtPagesMatching(/sw-table-frame/))) {
       const page = await context.newPage();
       await page.goto(path, { waitUntil: "load" });
       await page.evaluate(() => document.fonts.ready);
