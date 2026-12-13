@@ -124,6 +124,11 @@
       "lines": 6974,
       "reason": "dense load state per cell for getCellLoadState"
     },
+    {
+      "file": "packages/core/src/types/grid.ts",
+      "lines": 2098,
+      "reason": "Grid getViewState, restoreViewState, getScrollPosition and setScrollPosition"
+    },
     { "file": "packages/core/src/grid.ts", "lines": 6975, "reason": "GridOptions.datePicker" },
     {
       "file": "packages/core/src/interaction-sessions.ts",
@@ -132,7 +137,7 @@
     },
     {
       "file": "packages/core/src/types/grid.ts",
-      "lines": 2085,
+      "lines": 2106,
       "reason": "GridOptions.datePicker"
     }
   ]
