@@ -8,6 +8,22 @@ import {
   type TransientResourcePeak,
 } from "@sheetwrite/core";
 
+import {
+  asserted,
+  checkEvidence,
+  COUNT,
+  evidenceError,
+  list,
+  literal,
+  NON_NEGATIVE,
+  nullable,
+  number,
+  object,
+  oneOf,
+  optional,
+  refine,
+  text,
+} from "./evidence-schema.js";
 import type { BenchmarkMode } from "./gate-protocol.js";
 
 export const RESOURCE_BENCHMARK_SCHEMA_VERSION = 1 as const;
@@ -93,130 +109,169 @@ const OPERATION_BY_SCENARIO: Record<ResourceScenarioId, RuntimeResourceOperation
   teardown: "teardown",
 };
 
-export function validateResourceBenchmark(
-  artifact: ResourceBenchmarkArtifact,
-  expectedMode: BenchmarkMode = artifact.mode,
-): void {
-  if (artifact.schemaVersion !== RESOURCE_BENCHMARK_SCHEMA_VERSION) {
-    throw new Error(`unsupported resource benchmark schema ${artifact.schemaVersion}`);
-  }
-  if (artifact.resourceSchemaVersion !== RUNTIME_RESOURCE_SCHEMA_VERSION) {
-    throw new Error(`resource schema drift ${artifact.resourceSchemaVersion}`);
-  }
-  if (artifact.mode !== expectedMode) {
-    throw new Error(`resource benchmark mode ${artifact.mode}; expected ${expectedMode}`);
-  }
-  if (!artifact.provenance.commit || !artifact.provenance.runtime) {
-    throw new Error("resource benchmark provenance is incomplete");
-  }
-  if (!artifact.provenance.forcedGcCheckpoints.includes("settled")) {
-    throw new Error("resource benchmark must declare its settled forced-GC checkpoint");
-  }
+const PHASES = ["before", "peak", "settled", "after-destroy"] as const;
+const SNAPSHOT = asserted((value) =>
+  assertRuntimeResourceSnapshot(value as RuntimeResourceSnapshot),
+);
+const SCENARIO = object({
+  id: oneOf(RESOURCE_FULL_SCENARIOS),
+  operation: text(),
+  durationMs: NON_NEGATIVE,
+  phases: object({
+    before: SNAPSHOT,
+    peak: SNAPSHOT,
+    settled: SNAPSHOT,
+    "after-destroy": optional(SNAPSHOT),
+  }),
+  deltas: list(
+    object({
+      schemaVersion: literal(RUNTIME_RESOURCE_SCHEMA_VERSION),
+      operation: text(),
+      from: oneOf(PHASES),
+      to: oneOf(PHASES),
+      owners: list(
+        object({
+          owner: text(),
+          logicalBytes: number({ integer: true }),
+          allocatedBytes: number({ integer: true }),
+          entries: number({ integer: true }),
+        }),
+      ),
+      runtime: object({
+        usedJSHeapSize: nullable(number()),
+        arrayBufferBytes: nullable(number()),
+        externalBytes: nullable(number()),
+        browserBackingStoreBytes: nullable(number()),
+      }),
+    }),
+  ),
+  transientPeaks: list(
+    object({
+      owner: text(),
+      peakBytes: COUNT,
+      allocations: COUNT,
+      measurement: literal("instrumented-operation-peak"),
+    }),
+    { uniqueBy: (peak: TransientResourcePeak) => peak.owner },
+  ),
+  sentinel: text(),
+});
+const OPTIMIZATION = object({
+  owner: text(),
+  scenario: oneOf(RESOURCE_FULL_SCENARIOS),
+  admissionRule: oneOf([
+    "settled-owner-share",
+    "capacity-slack",
+    "transient-peak",
+    "boundary-amplification",
+    "timing-profile",
+  ] satisfies ResourceAdmissionRule[]),
+  observed: number(),
+  threshold: number(),
+  unit: oneOf(["ratio", "bytes", "calls", "milliseconds"]),
+  before: COUNT,
+  timingBeforeMs: NON_NEGATIVE,
+  timingAfterMs: NON_NEGATIVE,
+  after: COUNT,
+  budgetBefore: number({ integer: true }),
+  budgetAfter: number({ integer: true }),
+  profileArtifact: nullable(text()),
+});
+const RESOURCE_ARTIFACT = object({
+  schemaVersion: literal(RESOURCE_BENCHMARK_SCHEMA_VERSION),
+  resourceSchemaVersion: literal(RUNTIME_RESOURCE_SCHEMA_VERSION),
+  mode: oneOf(["full", "smoke"]),
+  provenance: object({
+    commit: text(),
+    runtime: text(),
+    forcedGcCheckpoints: refine(
+      list(oneOf(PHASES)),
+      (value) => (value as string[]).includes("settled"),
+      "must include the settled checkpoint",
+    ),
+  }),
+  scenarios: list(SCENARIO, { uniqueBy: (scenario: ResourceScenarioResult) => scenario.id }),
+  optimizations: list(OPTIMIZATION, {
+    uniqueBy: (optimization: ResourceOptimizationEvidence) => optimization.owner,
+  }),
+});
 
-  const expected = expectedMode === "full" ? RESOURCE_FULL_SCENARIOS : RESOURCE_SMOKE_SCENARIOS;
-  const scenarios = new Map<ResourceScenarioId, ResourceScenarioResult>();
-  for (const scenario of artifact.scenarios) {
-    if (scenarios.has(scenario.id)) throw new Error(`duplicate resource scenario ${scenario.id}`);
-    scenarios.set(scenario.id, scenario);
+export function validateResourceBenchmark(
+  value: unknown,
+  expectedMode: BenchmarkMode,
+  file = "bench/results/resource-results.json",
+): asserts value is ResourceBenchmarkArtifact {
+  checkEvidence<ResourceBenchmarkArtifact>(RESOURCE_ARTIFACT, value, file);
+  if (value.mode !== expectedMode) throw evidenceError(file, "mode", `must be ${expectedMode}`);
+
+  const measured = new Set<ResourceScenarioId>();
+  for (const [index, scenario] of value.scenarios.entries()) {
+    const field = `scenarios[${index}]`;
+    measured.add(scenario.id);
     if (scenario.operation !== OPERATION_BY_SCENARIO[scenario.id]) {
-      throw new Error(`${scenario.id} operation is ${scenario.operation}`);
+      throw evidenceError(
+        file,
+        `${field}.operation`,
+        `must be ${OPERATION_BY_SCENARIO[scenario.id]}`,
+      );
     }
-    if (!Number.isFinite(scenario.durationMs) || scenario.durationMs < 0) {
-      throw new Error(`${scenario.id} duration must be finite and non-negative`);
-    }
-    if (!scenario.sentinel) throw new Error(`${scenario.id} sentinel is empty`);
-    for (const phase of ["before", "peak", "settled"] as const) {
-      const snapshot = scenario.phases[phase];
-      if (!snapshot) throw new Error(`${scenario.id} is missing ${phase}`);
-      assertRuntimeResourceSnapshot(snapshot);
+    for (const [phase, snapshot] of Object.entries(scenario.phases)) {
       if (snapshot.operation !== scenario.operation || snapshot.phase !== phase) {
-        throw new Error(`${scenario.id} ${phase} snapshot identity drift`);
+        throw evidenceError(file, `${field}.phases.${phase}`, "names another operation or phase");
       }
     }
-    if (scenario.id === "teardown") {
-      const destroyed = scenario.phases["after-destroy"];
-      if (!destroyed) throw new Error("teardown is missing after-destroy");
-      assertRuntimeResourceSnapshot(destroyed);
-      if (destroyed.operation !== "teardown" || destroyed.phase !== "after-destroy") {
-        throw new Error("teardown after-destroy snapshot identity drift");
-      }
-    }
-    const transient_owners = new Set<string>();
-    for (const transient of scenario.transientPeaks) {
-      if (
-        !transient.owner ||
-        transient_owners.has(transient.owner) ||
-        transient.measurement !== "instrumented-operation-peak" ||
-        !Number.isSafeInteger(transient.peakBytes) ||
-        transient.peakBytes < 0 ||
-        !Number.isSafeInteger(transient.allocations) ||
-        transient.allocations < 0
-      ) {
-        throw new Error(`${scenario.id} has invalid transient resource accounting`);
-      }
-      transient_owners.add(transient.owner);
+    if ((scenario.id === "teardown") !== (scenario.phases["after-destroy"] !== undefined)) {
+      throw evidenceError(file, `${field}.phases`, "has after-destroy for teardown only");
     }
     if (scenario.id === "formula-recompute" && scenario.transientPeaks.length === 0) {
-      throw new Error("formula-recompute is missing transient matrix accounting");
+      throw evidenceError(file, `${field}.transientPeaks`, "must account the transient matrices");
     }
-    for (const delta of scenario.deltas) {
-      if (
-        delta.schemaVersion !== RUNTIME_RESOURCE_SCHEMA_VERSION ||
-        delta.operation !== scenario.operation
-      ) {
-        throw new Error(`${scenario.id} phase delta identity drift`);
+    for (const [delta_index, delta] of scenario.deltas.entries()) {
+      if (delta.operation !== scenario.operation) {
+        throw evidenceError(
+          file,
+          `${field}.deltas[${delta_index}].operation`,
+          `must be ${scenario.operation}`,
+        );
       }
     }
   }
+  const expected = expectedMode === "full" ? RESOURCE_FULL_SCENARIOS : RESOURCE_SMOKE_SCENARIOS;
   for (const id of expected) {
-    if (!scenarios.has(id)) throw new Error(`missing resource scenario ${id}`);
+    if (!measured.has(id))
+      throw evidenceError(file, "scenarios", `missing resource scenario ${id}`);
   }
-  if (scenarios.size !== expected.length) {
-    throw new Error(`unexpected resource scenarios for ${expectedMode}`);
+  if (measured.size !== expected.length) {
+    throw evidenceError(file, "scenarios", `must be exactly the ${expectedMode} scenarios`);
   }
-  const optimization_owners = new Set<string>();
-  for (const optimization of artifact.optimizations) {
-    if (optimization_owners.has(optimization.owner)) {
-      throw new Error(`duplicate optimization owner ${optimization.owner}`);
+
+  for (const [index, optimization] of value.optimizations.entries()) {
+    const field = `optimizations[${index}]`;
+    if (!measured.has(optimization.scenario)) {
+      throw evidenceError(file, `${field}.scenario`, "was not measured");
     }
-    optimization_owners.add(optimization.owner);
-    if (!scenarios.has(optimization.scenario)) {
-      throw new Error(`optimization scenario ${optimization.scenario} was not measured`);
+    if (optimization.observed <= optimization.threshold) {
+      throw evidenceError(file, `${field}.observed`, "did not cross its admission threshold");
     }
-    if (
-      !Number.isFinite(optimization.observed) ||
-      !Number.isFinite(optimization.threshold) ||
-      optimization.observed <= optimization.threshold
-    ) {
-      throw new Error(`${optimization.owner} did not cross its admission threshold`);
+    if (optimization.after >= optimization.before) {
+      throw evidenceError(file, `${field}.after`, "lacks a lower before/after measurement");
     }
     if (
-      !Number.isSafeInteger(optimization.before) ||
-      !Number.isSafeInteger(optimization.after) ||
-      optimization.before < 0 ||
-      optimization.after < 0 ||
-      optimization.after >= optimization.before
-    ) {
-      throw new Error(`${optimization.owner} lacks a lower before/after measurement`);
-    }
-    if (
-      !Number.isSafeInteger(optimization.budgetBefore) ||
-      !Number.isSafeInteger(optimization.budgetAfter) ||
       optimization.budgetAfter < optimization.after ||
       optimization.budgetAfter >= optimization.budgetBefore
     ) {
-      throw new Error(`${optimization.owner} budget was not lowered around the measured result`);
+      throw evidenceError(
+        file,
+        `${field}.budgetAfter`,
+        "budget was not lowered around the measured result",
+      );
     }
-    if (
-      !Number.isFinite(optimization.timingBeforeMs) ||
-      !Number.isFinite(optimization.timingAfterMs) ||
-      optimization.timingBeforeMs < 0 ||
-      optimization.timingAfterMs < 0
-    ) {
-      throw new Error(`${optimization.owner} lacks finite before/after timing`);
-    }
-    if (optimization.admissionRule === "timing-profile" && !optimization.profileArtifact) {
-      throw new Error(`${optimization.owner} timing admission requires a CPU profile`);
+    if (optimization.admissionRule === "timing-profile" && optimization.profileArtifact === null) {
+      throw evidenceError(
+        file,
+        `${field}.profileArtifact`,
+        "timing admission requires a CPU profile",
+      );
     }
   }
 }

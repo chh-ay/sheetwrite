@@ -51,6 +51,8 @@
     "loader-browser.mjs",
     "loader-node.mjs",
     "loader-state.mjs",
+    "engine-files.mjs",
+    "history-file.mjs",
     "families.mjs",
     "cell-blocks.mjs",
     "formula-batches.mjs",
@@ -63,6 +65,7 @@
     "pkg/sheetwrite_modules.js",
     "pkg/sheetwrite_modules_workerd.js",
     "pkg/sheetwrite_modules_bun.js",
+    "pkg/sheetwrite_files_bun.js",
     "modules.d.ts",
     "pkg/families/*.wasm",
     "history.mjs",
@@ -78,9 +81,19 @@
   },
   "sideEffects": false,
   "scripts": {
-    "build": "mkdir -p pkg-full && SHEETWRITE_LINK_MAP=\"$PWD/pkg-full/link.map\" bun ../../scripts/wasm-pack.ts build --target web --out-dir pkg-full -- --features analysis && bun ../../scripts/wasm-pack.ts build history --target web --out-dir ../pkg-history && bun ../../scripts/engine-families.ts .",
+    "build": "mkdir -p pkg-full && SHEETWRITE_LINK_MAP=\"$PWD/pkg-full/link.map\" bun ../../scripts/wasm-pack.ts build ../../crates/engine --target web --out-dir ../../packages/wasm/pkg-full -- --features analysis && bun ../../scripts/wasm-pack.ts build ../../crates/history --target web --out-dir ../../packages/wasm/pkg-history && bun ../../scripts/engine-families.ts .",
     "prepublishOnly": "bun run build",
     "typecheck": "tsc --noEmit -p tsconfig.json",
-    "clean": "rm -rf pkg pkg-full pkg-split pkg-history target history/target"
+    "clean": "rm -rf pkg pkg-full pkg-split pkg-history ../../crates/engine/target ../../crates/history/target"
+  },
+  "imports": {
+    "#engine-files": {
+      "bun": "./pkg/sheetwrite_files_bun.js",
+      "default": "./engine-files.mjs"
+    },
+    "#history-file": {
+      "bun": "./pkg/sheetwrite_files_bun.js",
+      "default": "./history-file.mjs"
+    }
   }
 }

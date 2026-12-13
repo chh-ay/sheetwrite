@@ -72,7 +72,25 @@ import {
 } from "../../packages/core/src/sync-entry.js";
 import { installCanvasTestStubs } from "../../packages/core/src/testing.js";
 import { optionValue } from "./cli-options.js";
-import { assertFiniteNonNegative, type BenchmarkMode, validateRawStat } from "./gate-protocol.js";
+import {
+  boolean,
+  checkEvidence,
+  dict,
+  ISO_TIMESTAMP,
+  list,
+  literal,
+  NON_NEGATIVE,
+  object,
+  oneOf,
+  optional,
+  text,
+} from "./evidence-schema.js";
+import {
+  assertFiniteNonNegative,
+  type BenchmarkMode,
+  STAT_SHAPE,
+  validateRawStat,
+} from "./gate-protocol.js";
 import { type ProtocolCaptureMeta, protocolCaptureMeta } from "./protocol-meta.js";
 import { collect, forceGc, now, type Stat, summarize } from "./stats.js";
 
@@ -1886,46 +1904,48 @@ export const CORE_PATH_SCENARIO_RUNNERS: Readonly<
   "row-resize-1m": (_scale, plan) => resize_first_row("row-resize-1m", plan),
 };
 
+const TIMED = { samplesMs: list(NON_NEGATIVE, { nonEmpty: true }), timing: STAT_SHAPE };
+
 /** Fail-closed validation of a completed artifact, mirroring the raw evidence. */
 export function validateCorePathsBenchmark(
   result: CorePathsBenchmarkArtifact,
-  expectedMode: BenchmarkMode = result.mode,
-  expectedIds: readonly CorePathScenarioId[] = CORE_PATH_SCENARIOS,
+  expectedMode: BenchmarkMode,
+  expectedIds: readonly CorePathScenarioId[],
 ): void {
-  if (result.schemaVersion !== CORE_PATHS_BENCHMARK_SCHEMA_VERSION) {
-    fail(`core paths artifact schema version is ${result.schemaVersion}`);
-  }
-  if (result.protocol !== PROTOCOL) fail(`core paths artifact protocol is ${result.protocol}`);
-  if (result.mode !== expectedMode) fail(`core paths artifact mode is ${result.mode}`);
-  if (result.metadata.commit.length === 0) fail("core paths artifact carries no commit");
-  const observed = result.scenarios.map((scenario) => scenario.id);
-  for (const id of expectedIds) {
-    const matches = observed.filter((candidate) => candidate === id).length;
-    if (matches !== 1) {
-      fail(`core paths artifact contains ${matches} results for scenario ${id}`);
-    }
-  }
-  if (observed.length !== expectedIds.length) {
-    fail(`core paths artifact contains ${observed.length} scenario results`);
-  }
+  const shape = object({
+    schemaVersion: literal(CORE_PATHS_BENCHMARK_SCHEMA_VERSION),
+    protocol: literal(PROTOCOL),
+    mode: literal(expectedMode),
+    metadata: object({ commit: text(), dirty: boolean(), timestamp: ISO_TIMESTAMP }),
+    toolchain: object({
+      bun: text(),
+      nodeCompat: text(),
+      nodeLoader: optional(text()),
+      platform: text(),
+      arch: text(),
+      cpu: text(),
+    }),
+    methodology: object({ timing: text(), scope: text() }),
+    scale: literal(expectedMode === "smoke" ? SMOKE_SCALE : FULL_SCALE),
+    scenarios: list(
+      object({
+        id: oneOf(expectedIds),
+        unit: text(),
+        ...TIMED,
+        counters: dict(NON_NEGATIVE),
+        variants: optional(list(object({ id: text(), ...TIMED }))),
+        observations: optional(dict(text())),
+        validation: text(),
+      }),
+      { length: expectedIds.length, uniqueBy: (scenario: { id: string }) => scenario.id },
+    ),
+  });
+  checkEvidence(shape, result, "core paths artifact");
   for (const scenario of result.scenarios) {
     validateRawStat(scenario.samplesMs, scenario.timing, scenario.id);
-    if (scenario.samplesMs.length === 0) fail(`${scenario.id} carries no samples`);
-    if (scenario.unit.length === 0 || scenario.validation.length === 0) {
-      fail(`${scenario.id} does not describe what it measured`);
-    }
-    for (const [name, value] of Object.entries(scenario.counters)) {
-      assertFiniteNonNegative(value, `${scenario.id}.counters.${name}`);
-    }
-    for (const [name, value] of Object.entries(scenario.observations ?? {})) {
-      if (value.length === 0) fail(`${scenario.id}.observations.${name} is empty`);
-    }
     for (const entry of scenario.variants ?? []) {
       validateRawStat(entry.samplesMs, entry.timing, `${scenario.id}:${entry.id}`);
     }
-  }
-  if (result.toolchain.bun.length === 0 || result.toolchain.nodeCompat.length === 0) {
-    fail("core paths artifact carries no toolchain versions");
   }
   if (
     result.toolchain.nodeLoader !== undefined &&

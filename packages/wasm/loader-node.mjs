@@ -1,5 +1,6 @@
 import { readFileSync } from "node:fs";
-import { fileURLToPath } from "node:url";
+
+import { engineFile, familyFile } from "#engine-files";
 
 import { createFamilyLoader, FAMILY_BITS, FAMILY_NAMES } from "./families.mjs";
 import { createLoader, engineModulesOf } from "./loader-state.mjs";
@@ -22,18 +23,12 @@ export { FAMILY_BITS, FAMILY_NAMES } from "./families.mjs";
  * than the read itself.
  */
 function read_bundled_engine() {
-  return readFileSync(new URL("./pkg/sheetwrite_wasm_bg.wasm", import.meta.url));
+  return readFileSync(engineFile());
 }
 
-/**
- * One family module's bytes. The path is built at run time on purpose: a
- * server bundle, such as Next's, rewrites a literal `new URL()` of a `.wasm`
- * file to its public asset path, which is no file on the server.
- * @param {string} name
- */
+/** One family module's bytes. @param {string} name */
 function read_family(name) {
-  const file = `./pkg/families/${name}.wasm`;
-  return readFileSync(fileURLToPath(new URL(file, import.meta.url).href));
+  return readFileSync(familyFile(name));
 }
 
 /**

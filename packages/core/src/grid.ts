@@ -826,7 +826,7 @@ export class GridImpl implements Grid {
   private is_first_frame_held = false;
   private config: GridConfig | undefined;
   private readonly presentation: GridPresentation;
-  private readonly hyperlink_activation: "event-only" | "internal-navigation" | "disabled";
+  private readonly hyperlink_activation: NonNullable<GridOptions["hyperlinkActivation"]>;
   private toolbar_height = 0;
   private readonly viewport_el: HTMLDivElement;
   private readonly custom_renderers = new Map<string, CellRenderer>();
@@ -1011,8 +1011,9 @@ export class GridImpl implements Grid {
     this.presentation = opts.presentation ?? "spreadsheet";
     this.hyperlink_activation =
       opts.hyperlinkActivation === undefined
-        ? "event-only"
-        : opts.hyperlinkActivation === "event-only" ||
+        ? "open"
+        : opts.hyperlinkActivation === "open" ||
+            opts.hyperlinkActivation === "event-only" ||
             opts.hyperlinkActivation === "internal-navigation" ||
             opts.hyperlinkActivation === "disabled"
           ? opts.hyperlinkActivation
@@ -1583,6 +1584,7 @@ export class GridImpl implements Grid {
           return false;
         }
       },
+      hasHyperlink: (addr) => this.getHyperlink(addr) !== null,
       canActivateHyperlinks: this.hyperlink_activation !== "disabled",
       scheduleRender: () => this.schedule_render(),
       undo: () => this.undo(),
@@ -4284,13 +4286,11 @@ export class GridImpl implements Grid {
       ({ FindBar: FindBarClass }) => {
         if (build.closed) return;
         if (!this.find_bar) {
-          const find_bar = new FindBarClass(
-            this.host,
-            this.base_theme,
-            this,
-            this.read_only,
-            this.config?.icons,
-          );
+          const find_bar = new FindBarClass(this.host, this.base_theme, this, {
+            readOnly: this.read_only,
+            icons: this.config?.icons,
+            session: this.search_controller,
+          });
           this.find_bar = find_bar;
           build.add(() => {
             find_bar.destroy();
@@ -5290,16 +5290,48 @@ export class GridImpl implements Grid {
     const hyperlink = hyperlinkAt(this.store.getWorkbook(), addr);
     if (!hyperlink) return false;
     const target = resolveHyperlinkTarget(this.store.getWorkbook(), hyperlink.target);
-    for (const listener of this.listeners["hyperlink-activate"]) {
-      listener({ address: { ...addr }, hyperlink, target });
+    let is_prevented = false;
+    const event = {
+      address: { ...addr },
+      hyperlink,
+      target,
+      get defaultPrevented() {
+        return is_prevented;
+      },
+      preventDefault: () => {
+        is_prevented = true;
+      },
+    };
+    for (const listener of this.listeners["hyperlink-activate"]) listener(event);
+
+    if (is_prevented || this.hyperlink_activation === "event-only") return true;
+    if (target.kind === "external") {
+      // `target` was revalidated above, so only an `https:` or `mailto:` URL
+      // reaches the browser; the new tab gets no handle back to this page.
+      if (this.hyperlink_activation === "open") {
+        this.host.ownerDocument.defaultView?.open(target.href, "_blank", "noopener,noreferrer");
+      }
+      return true;
     }
-    if (target.kind === "internal" && this.hyperlink_activation === "internal-navigation") {
-      // The link names a sheet row; a filter or view sort may show it at
-      // another view row, or not at all.
-      const { address } = target;
-      if (address.sheet !== this.active_sheet) this.setActiveSheet(address.sheet);
-      const row = this.to_view_row(address.row);
-      if (row !== null) this.scrollToCell({ ...address, row });
+
+    // As in Excel, the link's cells are selected. `goToCell` selects the first
+    // one, scrolled into view and in view rows, or nothing when its row is
+    // hidden; a range is selected whole when the view shows its rows together.
+    if (!this.goToCell(target.address) || hyperlink.target.kind !== "internal") return true;
+    const { start, end } = hyperlink.target.range;
+    const first = this.to_view_row(start.row);
+    const last = this.to_view_row(end.row);
+    if (
+      (end.row !== start.row || end.col !== start.col) &&
+      first !== null &&
+      last !== null &&
+      last - first === end.row - start.row
+    ) {
+      const sheet = target.address.sheet;
+      this.setSelection({
+        kind: "range",
+        range: { sheet, start: { row: first, col: start.col }, end: { row: last, col: end.col } },
+      });
     }
     return true;
   }

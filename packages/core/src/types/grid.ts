@@ -1122,11 +1122,16 @@ export interface GridOptions {
   /** Disables mutating interactions while preserving navigation and selection. */
   readOnly?: boolean;
   /**
-   * Hyperlink activation never opens a browser URL. `event-only` (default)
-   * emits a safe resolved target; `internal-navigation` additionally moves to
-   * stable internal destinations; `disabled` rejects every activation request.
+   * What following a link does, by Ctrl+click (Cmd+click on macOS), a tap, the
+   * cell menu's Open Hyperlink or `activateHyperlink`. Each emits
+   * `hyperlink-activate` first; a listener that calls `preventDefault()` keeps
+   * the grid from following it. `open` (default) opens a safe external target
+   * (`https:` or `mailto:`) in a new tab with `noopener,noreferrer` and goes to
+   * an internal target, as Excel does. `internal-navigation` goes to internal
+   * targets only; `event-only` only emits the event; `disabled` rejects every
+   * activation.
    */
-  hyperlinkActivation?: "event-only" | "internal-navigation" | "disabled";
+  hyperlinkActivation?: "open" | "event-only" | "internal-navigation" | "disabled";
   /**
    * Host-owned client UX permission check. Servers must independently authorize
    * every submitted operation; this resolver is not an authentication boundary.
@@ -1257,6 +1262,10 @@ interface HyperlinkActivationEvent {
   readonly address: CellAddress;
   readonly hyperlink: CellHyperlink;
   readonly target: ResolvedHyperlinkTarget;
+  /** True once a listener called `preventDefault()`. */
+  readonly defaultPrevented: boolean;
+  /** Keep the grid from opening or going to the target; the host follows it, or not. */
+  preventDefault(): void;
 }
 
 /** Payload map for events emitted by a Grid. */
@@ -1877,8 +1886,10 @@ export interface Grid extends Disposable {
   /** The hyperlink covering `addr`, or null. */
   getHyperlink(addr: CellAddress): CellHyperlink | null;
   /**
-   * Validate and emit a host-owned activation event. External targets are never
-   * opened by Sheetwrite; internal navigation occurs only under the explicit policy.
+   * Follow the link covering `addr` under `hyperlinkActivation`: emit
+   * `hyperlink-activate` with the revalidated target, then, unless a listener
+   * prevented it, open or go to it. False when no link covers `addr` or
+   * activation is disabled.
    */
   activateHyperlink(addr: CellAddress): boolean;
   /** Add a data validation rule on the active sheet, or replace the one with the same id. */

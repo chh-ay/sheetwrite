@@ -9,7 +9,6 @@ import {
   currentFormulaSourceProvenance,
   currentRunnerProvenance,
   DEFAULT_SAMPLES,
-  exactInteger,
   type FormulaAllocationSample,
   type FormulaAllocationStat,
   type FormulaBenchmarkResult,
@@ -420,9 +419,6 @@ function allocation_at(store: CellStore): FormulaAllocationSample {
     peakTransientBytes: transient[1]!,
     transientAllocations: transient[2]!,
   };
-  exactInteger(sample.retainedBytes, "allocation.retainedBytes");
-  exactInteger(sample.peakTransientBytes, "allocation.peakTransientBytes");
-  exactInteger(sample.transientAllocations, "allocation.transientAllocations");
   return sample;
 }
 

@@ -12,7 +12,7 @@ const WILDCARD = /[*?]/u;
 const REGEX_SYNTAX = /[\\^$.*+?()[\]{}|/]/gu;
 
 /** Whether `query` uses Excel's wildcards, as the engine's Find reads them. */
-function has_wildcards(query: string): boolean {
+export function hasWildcards(query: string): boolean {
   return WILDCARD.test(query) || query.includes("~~");
 }
 
@@ -213,7 +213,7 @@ function wildcard_pattern(query: string, match_case: boolean): WildcardPattern {
  * `wholeCell`. Text without wildcards matches as a plain substring.
  */
 export function findMatcher(query: string, opts: ReplaceOptions = {}): (text: string) => boolean {
-  if (has_wildcards(query)) {
+  if (hasWildcards(query)) {
     return new WildcardPattern(query, opts.matchCase === true).matcher(opts.wholeCell !== true);
   }
   if (opts.matchCase) {
@@ -275,7 +275,7 @@ export function replaceInText(
   opts: ReplaceOptions = {},
 ): string | null {
   if (query === "") return null;
-  if (has_wildcards(query)) return replace_wildcards(text, query, replacement, opts);
+  if (hasWildcards(query)) return replace_wildcards(text, query, replacement, opts);
 
   if (opts.wholeCell) {
     const equal = opts.matchCase ? text === query : text.toLowerCase() === query.toLowerCase();

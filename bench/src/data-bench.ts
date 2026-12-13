@@ -65,14 +65,29 @@ import {
 } from "./dataset.js";
 // Side-effecting DOM bootstrap MUST be first so Handsontable boots headlessly.
 import { resetBenchmarkDocument } from "./dom-setup.js";
-import { validateEngineVersions } from "./engine-versions.js";
+import { SEMVER_VERSION } from "./engine-versions.js";
 import {
-  assertFiniteNonNegative,
-  assertGateIdentity,
+  boolean,
+  checkEvidence,
+  COUNT,
+  dict,
+  ISO_TIMESTAMP,
+  list,
+  literal,
+  NON_NEGATIVE,
+  number,
+  object,
+  oneOf,
+  optional,
+  type Shape,
+  text,
+} from "./evidence-schema.js";
+import {
   type BenchmarkMode,
   type GateIdentity,
   MATRIX_IDS,
   DATA_GATE_PROTOCOL_VERSION,
+  STAT_FIELDS,
   validateExactMatrix,
   validateRawStat,
 } from "./gate-protocol.js";
@@ -151,8 +166,6 @@ export const QUERY_SCENARIOS = [
   "ingest-numeric-only",
 ] as const;
 export type QueryScenario = (typeof QUERY_SCENARIOS)[number];
-/** {@link QUERY_SCENARIOS} as plain strings, for membership tests over observed keys. */
-const QUERY_SCENARIO_NAMES: readonly string[] = QUERY_SCENARIOS;
 
 const VALUE_SET_SCENARIOS = [
   "filter-value-set-10",
@@ -544,33 +557,15 @@ export function expectedDataMatrixKeys(mode: BenchmarkMode): string[] {
 /**
  * Query scenarios run on the Sheetwrite engine only, so they are validated per
  * row instead of through the exact cross-engine matrix: every scenario declared
- * for that row and mode must carry a finite sample, and an engine without a
- * query engine must report none. Rows recorded before the section existed omit
- * it and skip these checks.
+ * for that row and mode must carry a sample, and no other.
  */
-function validate_engine_queries(
-  engine: EngineId,
+function validate_sheetwrite_queries(
   rows: number,
-  row: EngineResult,
+  queries: NonNullable<EngineResult["queries"]>,
   mode: BenchmarkMode,
 ): void {
-  const queries = row.queries;
-  if (engine !== "sheetwrite") {
-    if (queries !== undefined && Object.keys(queries).length > 0) {
-      throw new Error(`data ${engine} ${rows} must not report query scenarios`);
-    }
-    return;
-  }
-  if (queries === undefined) {
-    throw new Error(`data sheetwrite ${rows} is missing its query scenarios`);
-  }
-  for (const scenario of Object.keys(queries)) {
-    if (!QUERY_SCENARIO_NAMES.includes(scenario)) {
-      throw new Error(`data sheetwrite ${rows} reported an undeclared query scenario: ${scenario}`);
-    }
-  }
   for (const scenario of QUERY_SCENARIOS) {
-    const key = dataMatrixKey(engine, rows, scenario);
+    const key = dataMatrixKey("sheetwrite", rows, scenario);
     const stat = queries[scenario];
     if (stat === undefined) {
       if (measures_query_scenario(scenario, rows, mode)) throw new Error(`${key} is missing`);
@@ -581,7 +576,6 @@ function validate_engine_queries(
         `data sheetwrite ${rows} reported query scenario ${scenario} outside its declared rows`,
       );
     }
-    if (!Array.isArray(stat.samples)) throw new Error(`${key}.samples are missing`);
     validateRawStat(stat.samples, stat, key);
     if (stat.p95 >= ABSOLUTE_SAMPLE_CEILING_MS) {
       throw new Error(`${key} exceeded the 30 second absolute safety ceiling`);
@@ -589,33 +583,66 @@ function validate_engine_queries(
   }
 }
 
-export function validateDataBenchmark(
-  result: DataBenchmarkResult,
-  expectedMode: BenchmarkMode = result.mode,
-): void {
-  assertGateIdentity("data", expectedMode, result);
-  validateEngineVersions(result.meta.engineVersions, ["sheetwrite", "handsontable"]);
-  for (const field of ["bun", "platform", "arch"] as const) {
-    if (typeof result.meta[field] !== "string" || result.meta[field].length === 0) {
-      throw new Error(`data metadata.${field} must be a non-empty string`);
-    }
-  }
-  // Numbers sampled without a GC before each sample come from another method.
-  if (result.meta.gcBetweenSamples !== true) {
-    throw new Error("data metadata.gcBetweenSamples must be true");
-  }
-  if (result.meta.freshDocumentBetweenIngestSamples !== true) {
-    throw new Error("data metadata.freshDocumentBetweenIngestSamples must be true");
-  }
-  const expected_sheetwrite_rows = expectedMode === "smoke" ? [1_000] : [...SHEETWRITE_ROWS];
-  const expected_handsontable_rows = expectedMode === "smoke" ? [] : [...HANDSONTABLE_ROWS];
-  if (
-    JSON.stringify(result.meta.sheetwriteRows) !== JSON.stringify(expected_sheetwrite_rows) ||
-    JSON.stringify(result.meta.handsontableRows) !== JSON.stringify(expected_handsontable_rows)
-  ) {
-    throw new Error(`data ${expectedMode} metadata does not match its declared row matrices`);
-  }
+const DATA_STAT = object({ ...STAT_FIELDS, samples: list(NON_NEGATIVE) });
+const QUERY_SCENARIO = oneOf(QUERY_SCENARIOS);
 
+/** One engine's row; only Sheetwrite has a query engine and WASM memory. */
+function data_row(engine: EngineId): Shape {
+  const sheetwrite = engine === "sheetwrite";
+  return object({
+    rows: number({ min: 1, integer: true }),
+    stats: object(Object.fromEntries(WORKLOADS.map((workload) => [workload, DATA_STAT]))),
+    notes: dict(text(), oneOf(WORKLOADS)),
+    queryResources: sheetwrite
+      ? object({
+          composedFilterMatches: COUNT,
+          containsCacheConstructions: COUNT,
+          lowDistinctCount: COUNT,
+          highDistinctCount: COUNT,
+          ownedDistinctStrings: COUNT,
+        })
+      : literal(null),
+    queries: sheetwrite ? dict(DATA_STAT, QUERY_SCENARIO) : optional(literal({})),
+    memory: object({
+      heapDeltaBytes: NON_NEGATIVE,
+      wasmDeltaBytes: sheetwrite ? NON_NEGATIVE : literal(null),
+    }),
+  });
+}
+
+function data_shape(mode: BenchmarkMode): Shape {
+  return object({
+    protocolVersion: literal(DATA_GATE_PROTOCOL_VERSION),
+    mode: literal(mode),
+    matrixId: literal(MATRIX_IDS.data[mode]),
+    meta: object({
+      engineVersions: object({ sheetwrite: SEMVER_VERSION, handsontable: SEMVER_VERSION }),
+      bun: text(),
+      platform: text(),
+      arch: text(),
+      commit: text(),
+      dirty: boolean(),
+      timestamp: ISO_TIMESTAMP,
+      sheetwriteRows: literal(mode === "smoke" ? [1_000] : SHEETWRITE_ROWS),
+      handsontableRows: literal(mode === "smoke" ? [] : HANDSONTABLE_ROWS),
+      queryFixtures: optional(dict(text(), QUERY_SCENARIO)),
+      // Numbers sampled without a GC before each sample come from another method.
+      gcBetweenSamples: literal(true),
+      freshDocumentBetweenIngestSamples: literal(true),
+    }),
+    sheetwrite: dict(data_row("sheetwrite")),
+    handsontable: dict(data_row("handsontable")),
+  });
+}
+const DATA_SHAPES = { smoke: data_shape("smoke"), full: data_shape("full") };
+
+export function validateDataBenchmark(
+  value: unknown,
+  expectedMode: BenchmarkMode,
+  file = "bench/results/data-results.json",
+): asserts value is DataBenchmarkResult {
+  checkEvidence<DataBenchmarkResult>(DATA_SHAPES[expectedMode], value, file);
+  const result = value;
   const result_families = [
     ["sheetwrite", result.sheetwrite],
     ["handsontable", result.handsontable],
@@ -624,7 +651,7 @@ export function validateDataBenchmark(
   for (const [engine, records] of result_families) {
     for (const [rows_text, row] of Object.entries(records)) {
       const rows = Number(rows_text);
-      if (!Number.isInteger(rows) || rows <= 0 || row.rows !== rows) {
+      if (row.rows !== rows) {
         throw new Error(`data ${engine} row identity is malformed: ${rows_text}`);
       }
       for (const workload of Object.keys(row.stats)) {
@@ -641,21 +668,13 @@ export function validateDataBenchmark(
       for (const workload of WORKLOADS) {
         const key = dataMatrixKey(engine, rows, workload);
         const stat = row.stats[workload];
-        if (!Array.isArray(stat.samples)) throw new Error(`${key}.samples are missing`);
         validateRawStat(stat.samples, stat, key);
         if (stat.p95 >= ABSOLUTE_SAMPLE_CEILING_MS) {
           throw new Error(`${key} exceeded the 30 second absolute safety ceiling`);
         }
       }
       if (engine === "sheetwrite") {
-        const resources = row.queryResources;
-        if (!resources) throw new Error(`${engine} ${rows} query resources are missing`);
-        for (const [name, value] of Object.entries(resources)) {
-          assertFiniteNonNegative(value, `${engine} ${rows} queryResources.${name}`);
-          if (!Number.isInteger(value)) {
-            throw new Error(`${engine} ${rows} queryResources.${name} must be an integer`);
-          }
-        }
+        const resources = row.queryResources!;
         if (
           resources.composedFilterMatches <= 0 ||
           resources.composedFilterMatches > rows ||
@@ -667,25 +686,14 @@ export function validateDataBenchmark(
         ) {
           throw new Error(`${engine} ${rows} query resource counters violate structural bounds`);
         }
-      } else if (row.queryResources !== null) {
-        throw new Error(`${engine} ${rows} queryResources must be null`);
+        validate_sheetwrite_queries(rows, row.queries!, expectedMode);
       }
-      validate_engine_queries(engine, rows, row, expectedMode);
       const memory_key = dataMatrixKey(engine, rows, "memory");
-      assertFiniteNonNegative(row.memory.heapDeltaBytes, `${memory_key}.heapDeltaBytes`);
       if (row.memory.heapDeltaBytes >= 2 * 1024 * 1024 * 1024) {
         throw new Error(`${memory_key} exceeded the 2 GiB heap safety ceiling`);
       }
-      if (engine === "sheetwrite") {
-        if (row.memory.wasmDeltaBytes === null) {
-          throw new Error(`${memory_key}.wasmDeltaBytes is missing`);
-        }
-        assertFiniteNonNegative(row.memory.wasmDeltaBytes, `${memory_key}.wasmDeltaBytes`);
-        if (row.memory.wasmDeltaBytes >= 1024 * 1024 * 1024) {
-          throw new Error(`${memory_key} exceeded the 1 GiB WASM safety ceiling`);
-        }
-      } else if (row.memory.wasmDeltaBytes !== null) {
-        throw new Error(`${memory_key}.wasmDeltaBytes must be null for handsontable`);
+      if ((row.memory.wasmDeltaBytes ?? 0) >= 1024 * 1024 * 1024) {
+        throw new Error(`${memory_key} exceeded the 1 GiB WASM safety ceiling`);
       }
     }
   }
