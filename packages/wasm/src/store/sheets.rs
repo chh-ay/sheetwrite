@@ -7,11 +7,11 @@ use super::*;
 impl CellStore {
     /// Allocate a sheet grid and return its numeric handle.
     #[wasm_bindgen(js_name = addSheet)]
-    pub fn add_sheet(&mut self, n_cols: usize, row_count: usize) -> usize {
+    pub fn add_sheet(&mut self, n_cols: usize, row_count: usize) -> u32 {
         match self.try_add_sheet(n_cols, row_count) {
-            Ok(index) => {
+            Ok(sheet) => {
                 self.recompute_with_volatile_sheets(Vec::new());
-                index
+                sheet.raw()
             }
             Err(error) => wasm_bindgen::throw_str(&error),
         }
@@ -30,7 +30,7 @@ impl CellStore {
         chunk_rows: usize,
         byte_budget: usize,
         max_dirty_cells: usize,
-    ) -> usize {
+    ) -> u32 {
         let shape = PagedShape {
             n_cols,
             row_count,
@@ -39,9 +39,9 @@ impl CellStore {
             max_dirty_cells,
         };
         match self.try_add_paged_sheet(shape) {
-            Ok(index) => {
+            Ok(sheet) => {
                 self.recompute_with_volatile_sheets(Vec::new());
-                index
+                sheet.raw()
             }
             Err(error) => wasm_bindgen::throw_str(&error),
         }
@@ -50,8 +50,8 @@ impl CellStore {
     /// Like [`Self::add_paged_sheet`], but returns an error, such as an
     /// unsupported chunk size, instead of throwing a JavaScript exception, and
     /// does not recalculate volatile formulas.
-    pub(crate) fn try_add_paged_sheet(&mut self, shape: PagedShape) -> Result<usize, String> {
-        let index = self.sheets.len();
+    pub(crate) fn try_add_paged_sheet(&mut self, shape: PagedShape) -> Result<SheetHandle, String> {
+        let sheet = SheetHandle::from_index(self.sheets.len());
         // Zero asks for the default page and dirty overlay sizes.
         self.sheets.push(SheetData::new_paged(PagedShape {
             chunk_rows: if shape.chunk_rows == 0 {
@@ -69,17 +69,18 @@ impl CellStore {
         self.sheet_names.push(String::new());
         self.sheet_alive.push(true);
         if let Some(order) = &mut self.sheet_order {
-            order.push(index as u32);
+            order.push(sheet);
         }
 
-        Ok(index)
+        Ok(sheet)
     }
 
     /// Gives the live `sheet` its stable `id` and display `name`, replacing
     /// earlier ones. Returns false, changing nothing, when another sheet holds
     /// `id` or the name is refused (see `admitted_sheet_name_key`).
     #[wasm_bindgen(js_name = setSheetName)]
-    pub fn set_sheet_name(&mut self, sheet: SheetHandle, id: &str, name: &str) -> bool {
+    pub fn set_sheet_name(&mut self, sheet: u32, id: &str, name: &str) -> bool {
+        let sheet = SheetHandle::from_raw(sheet);
         if self
             .sheet_ids
             .get(id)
@@ -108,7 +109,8 @@ impl CellStore {
     /// reference. Returns false, changing nothing, when `id` is not the sheet's
     /// or the name is refused (see `admitted_sheet_name_key`).
     #[wasm_bindgen(js_name = renameSheet)]
-    pub fn rename_sheet(&mut self, sheet: SheetHandle, id: &str, name: &str) -> bool {
+    pub fn rename_sheet(&mut self, sheet: u32, id: &str, name: &str) -> bool {
+        let sheet = SheetHandle::from_raw(sheet);
         if self.sheet_ids.get(id) != Some(&sheet) {
             return false;
         }
@@ -118,16 +120,16 @@ impl CellStore {
 
         let mut affected = Vec::new();
 
-        for (formula_sheet, data) in self.sheets.iter_mut().enumerate() {
+        for (formula_sheet, data) in SheetHandle::enumerate(self.sheets.iter_mut()) {
             if !self.sheet_alive[formula_sheet] {
                 continue;
             }
 
             let mut changed = false;
-            let names = NameScope::new(&self.bindings, formula_sheet as u32);
+            let names = NameScope::new(&self.bindings, formula_sheet);
             data.formulas
                 .rewrite_entries(&mut self.formula_slots, |entry| {
-                    changed |= entry.rename_sheet(sheet as u32, name, names);
+                    changed |= entry.rename_sheet(sheet, name, names);
                 });
 
             if changed {
@@ -139,7 +141,7 @@ impl CellStore {
         self.sheet_lookup.retain(|_, handle| *handle != sheet);
         let old_name = std::mem::replace(&mut self.sheet_names[sheet], name.to_owned());
         self.sheet_lookup.insert(name_key, sheet);
-        self.rename_sheet_in_named_formulas(sheet as u32, &old_name, name);
+        self.rename_sheet_in_named_formulas(sheet, &old_name, name);
         for pending_sheet in self.bind_pending_sheet_formulas(id, name) {
             if !affected.contains(&pending_sheet) {
                 affected.push(pending_sheet);
@@ -154,23 +156,24 @@ impl CellStore {
 
     /// Tombstone a stable sheet handle and invalidate every formula reference to it.
     #[wasm_bindgen(js_name = removeSheet)]
-    pub fn remove_sheet(&mut self, sheet: SheetHandle) -> bool {
-        if self.sheet_alive.get(sheet) != Some(&true) {
+    pub fn remove_sheet(&mut self, sheet: u32) -> bool {
+        let sheet = SheetHandle::from_raw(sheet);
+        if self.sheet_alive.get(sheet.index()) != Some(&true) {
             return false;
         }
 
         let mut affected = Vec::new();
 
-        for (formula_sheet, data) in self.sheets.iter_mut().enumerate() {
+        for (formula_sheet, data) in SheetHandle::enumerate(self.sheets.iter_mut()) {
             if formula_sheet == sheet || !self.sheet_alive[formula_sheet] {
                 continue;
             }
 
             let mut changed = false;
-            let names = NameScope::new(&self.bindings, formula_sheet as u32);
+            let names = NameScope::new(&self.bindings, formula_sheet);
             data.formulas
                 .rewrite_entries(&mut self.formula_slots, |entry| {
-                    changed |= entry.invalidate_sheet(sheet as u32, names);
+                    changed |= entry.invalidate_sheet(sheet, names);
                 });
 
             if changed {
@@ -181,24 +184,24 @@ impl CellStore {
 
         let mut changed_names = Vec::new();
         self.bindings.names.settled().retain(&mut |scope, spelling, definition| {
-            let removed = scope == Some(sheet as u32)
-                || matches!(definition, names::DefinedName::Range(range) if range.sheet == sheet as u32);
+            let removed = scope == Some(sheet)
+                || matches!(definition, names::DefinedName::Range(range) if range.sheet == sheet);
             if removed {
                 changed_names.push(workbook_name_key(spelling));
             }
             !removed
         });
-        self.remove_sheet_from_named_formulas(sheet as u32, &mut changed_names);
+        self.remove_sheet_from_named_formulas(sheet, &mut changed_names);
         self.bindings
             .names
-            .forget_qualifying_sheet(sheet as u32, &mut changed_names);
+            .forget_qualifying_sheet(sheet, &mut changed_names);
 
         // The references to these tables are on the removed sheet, so the
         // walk above already made them `#REF!`.
         let tables_before = self.bindings.tables.len();
         self.bindings
             .tables
-            .retain_mut(|table| table.sheet != sheet as u32);
+            .retain_mut(|table| table.sheet != sheet);
         if self.bindings.tables.len() != tables_before {
             self.add_names_over_tables(&mut changed_names);
         }
@@ -214,7 +217,7 @@ impl CellStore {
         self.sheet_alive[sheet] = false;
         self.forget_pivot_sheet(sheet);
         if let Some(order) = &mut self.sheet_order {
-            order.retain(|&tab| tab != sheet as u32);
+            order.retain(|&tab| tab != sheet);
         }
         for span_sheet in self.refresh_sheet_spans() {
             if !affected.contains(&span_sheet) {
@@ -257,11 +260,16 @@ impl CellStore {
         if !valid {
             return false;
         }
-        if order == current.as_ref() {
+        if order
+            .iter()
+            .copied()
+            .eq(current.iter().map(|tab| tab.raw()))
+        {
             return true;
         }
 
-        self.sheet_order = Some(Box::new(order.to_vec()));
+        let tabs = order.iter().copied().map(SheetHandle::from_raw).collect();
+        self.sheet_order = Some(Box::new(tabs));
         let affected = self.refresh_sheet_spans();
         self.recompute_with_volatile_sheets(affected);
         true
@@ -271,8 +279,9 @@ impl CellStore {
     /// reference. A tab move can rewrite their text, so the host records
     /// their sources before the move to undo it exactly.
     #[wasm_bindgen(js_name = sheetSpanFormulaCells)]
-    pub fn sheet_span_formula_cells(&self, sheet: SheetHandle) -> Vec<u32> {
-        let Some(data) = self.sheets.get(sheet) else {
+    pub fn sheet_span_formula_cells(&self, sheet: u32) -> Vec<u32> {
+        let sheet = SheetHandle::from_raw(sheet);
+        let Some(data) = self.sheets.get(sheet.index()) else {
             return Vec::new();
         };
         data.formulas
@@ -286,9 +295,10 @@ impl CellStore {
     ///
     /// @enginePublic Engine hosts can read sheet dimensions without core metadata.
     #[wasm_bindgen(js_name = rowCount)]
-    pub fn row_count(&self, sheet: SheetHandle) -> usize {
+    pub fn row_count(&self, sheet: u32) -> usize {
+        let sheet = SheetHandle::from_raw(sheet);
         self.sheets
-            .get(sheet)
+            .get(sheet.index())
             .map_or(0, |data| data.cells.row_count())
     }
 
@@ -296,8 +306,11 @@ impl CellStore {
     ///
     /// @enginePublic Engine hosts can read sheet dimensions without core metadata.
     #[wasm_bindgen(js_name = colCount)]
-    pub fn col_count(&self, sheet: SheetHandle) -> usize {
-        self.sheets.get(sheet).map_or(0, |data| data.cells.n_cols())
+    pub fn col_count(&self, sheet: u32) -> usize {
+        let sheet = SheetHandle::from_raw(sheet);
+        self.sheets
+            .get(sheet.index())
+            .map_or(0, |data| data.cells.n_cols())
     }
 }
 
@@ -306,7 +319,7 @@ impl CellStore {
         &mut self,
         n_cols: usize,
         row_count: usize,
-    ) -> Result<usize, String> {
+    ) -> Result<SheetHandle, String> {
         let cells = n_cols.saturating_mul(row_count);
         let sheet = if self.dense_cells_fit(None, cells) {
             SheetData::try_new(n_cols, row_count)?
@@ -318,14 +331,14 @@ impl CellStore {
                 self.local_paged_cell_limit
             ));
         };
-        let index = self.sheets.len();
+        let handle = SheetHandle::from_index(self.sheets.len());
         self.sheets.push(sheet);
         self.sheet_names.push(String::new());
         self.sheet_alive.push(true);
         if let Some(order) = &mut self.sheet_order {
-            order.push(index as u32);
+            order.push(handle);
         }
-        Ok(index)
+        Ok(handle)
     }
 
     /// Moves a dense sheet to local pages, as growing past the dense cap does.
@@ -339,13 +352,10 @@ impl CellStore {
 
     /// Whether dense sheets fit the dense-cell limit with one sheet, `sheet`
     /// when it exists already, holding `cells` cells densely.
-    pub(super) fn dense_cells_fit(&self, sheet: Option<usize>, cells: usize) -> bool {
-        let others = self
-            .sheets
-            .iter()
-            .enumerate()
-            .filter(|&(index, data)| {
-                Some(index) != sheet && self.sheet_alive[index] && !data.cells.is_paged()
+    pub(super) fn dense_cells_fit(&self, sheet: Option<SheetHandle>, cells: usize) -> bool {
+        let others = SheetHandle::enumerate(self.sheets.iter())
+            .filter(|&(other, data)| {
+                Some(other) != sheet && self.sheet_alive[other] && !data.cells.is_paged()
             })
             .map(|(_, data)| data.cells.row_count().saturating_mul(data.cells.n_cols()))
             .fold(0usize, usize::saturating_add);
@@ -354,12 +364,9 @@ impl CellStore {
 
     /// Whether local sheets fit the local-cell limit with one sheet,
     /// `sheet` when it exists already, holding `cells` logical cells.
-    pub(super) fn local_paged_cells_fit(&self, sheet: Option<usize>, cells: usize) -> bool {
-        let others = self
-            .sheets
-            .iter()
-            .enumerate()
-            .filter(|&(index, _)| Some(index) != sheet && self.sheet_alive[index])
+    pub(super) fn local_paged_cells_fit(&self, sheet: Option<SheetHandle>, cells: usize) -> bool {
+        let others = SheetHandle::enumerate(self.sheets.iter())
+            .filter(|&(other, _)| Some(other) != sheet && self.sheet_alive[other])
             .map(|(_, data)| data.cells.local_paged_cells())
             .fold(0usize, usize::saturating_add);
         others.saturating_add(cells) <= self.local_paged_cell_limit
@@ -369,7 +376,7 @@ impl CellStore {
     /// nonempty and held by no other sheet, case-insensitively. Returns the
     /// name's lookup key when admitted.
     fn admitted_sheet_name_key(&self, sheet: SheetHandle, name: &str) -> Option<String> {
-        if name.is_empty() || self.sheet_alive.get(sheet) != Some(&true) {
+        if name.is_empty() || self.sheet_alive.get(sheet.index()) != Some(&true) {
             return None;
         }
 
@@ -386,7 +393,7 @@ impl CellStore {
     /// names the sheet are visited, through the unresolved-sheet index. The
     /// index holds stable formula ids, so it stays correct when formulas move
     /// between cells.
-    fn bind_pending_sheet_formulas(&mut self, id: &str, name: &str) -> Vec<usize> {
+    fn bind_pending_sheet_formulas(&mut self, id: &str, name: &str) -> Vec<SheetHandle> {
         let keys = [sheet_name_key(name), sheet_name_key(id)];
         let users = self.formula_slots.unresolved_sheet_users(&keys);
         if users.is_empty() {
@@ -398,7 +405,7 @@ impl CellStore {
             let Some(location) = self.formula_slots.location(formula) else {
                 continue;
             };
-            let sheet = location.sheet as usize;
+            let sheet = location.sheet;
             let Some(entry) = self.sheet_bound_entry(formula, location, &order) else {
                 continue;
             };
@@ -424,7 +431,7 @@ impl CellStore {
         &mut self,
         formula: FormulaId,
         location: AbsCellKey,
-        order: &[u32],
+        order: &[SheetHandle],
     ) -> Option<FormulaEntry> {
         let entry = self.formula_slots.get_mut(formula)?;
         let ids = &self.sheet_ids;
@@ -436,7 +443,7 @@ impl CellStore {
                 &|name| {
                     ids.get(name)
                         .or_else(|| lookup.get(&sheet_name_key(name)))
-                        .map(|&handle| handle as u32)
+                        .copied()
                 },
                 &|span| place_span(span, order),
             )
@@ -444,11 +451,11 @@ impl CellStore {
     }
 
     /// Resolve a sheet id or case-insensitive name to its stable handle.
-    pub(super) fn sheet_handle(&self, name: &str) -> Option<u32> {
+    pub(super) fn sheet_handle(&self, name: &str) -> Option<SheetHandle> {
         self.sheet_ids
             .get(name)
             .or_else(|| self.sheet_lookup.get(&sheet_name_key(name)))
-            .map(|&index| index as u32)
+            .copied()
     }
 
     /// Binds the sheet references of a tree parsed outside a cell, such as a
@@ -465,12 +472,12 @@ impl CellStore {
     }
 
     /// Live sheet handles in tab order.
-    pub(crate) fn tab_order(&self) -> Cow<'_, [u32]> {
+    pub(crate) fn tab_order(&self) -> Cow<'_, [SheetHandle]> {
         match &self.sheet_order {
             Some(order) => Cow::Borrowed(order.as_slice()),
             None => Cow::Owned(
-                (0..self.sheet_alive.len() as u32)
-                    .filter(|&handle| self.sheet_alive[handle as usize])
+                SheetHandle::all(&self.sheet_alive)
+                    .filter(|&handle| self.sheet_alive[handle])
                     .collect(),
             ),
         }
@@ -482,15 +489,15 @@ impl CellStore {
     /// changed formula is replaced through the dependency index, which
     /// patches only that formula's reads, and is marked dirty. Returns the
     /// sheets whose formulas changed.
-    fn refresh_sheet_spans(&mut self) -> Vec<usize> {
+    fn refresh_sheet_spans(&mut self) -> Vec<SheetHandle> {
         let mut affected = Vec::new();
         let order = self.tab_order().into_owned();
 
-        for (sheet, data) in self.sheets.iter_mut().enumerate() {
+        for (sheet, data) in SheetHandle::enumerate(self.sheets.iter_mut()) {
             if !self.sheet_alive[sheet] {
                 continue;
             }
-            let names = NameScope::new(&self.bindings, sheet as u32);
+            let names = NameScope::new(&self.bindings, sheet);
             let refreshed: Vec<_> = data
                 .formulas
                 .iter(&self.formula_slots)
@@ -524,7 +531,7 @@ impl CellStore {
 fn replaced_sheet_spans(
     entry: &FormulaEntry,
     key: CellKey,
-    order: &[u32],
+    order: &[SheetHandle],
     sheet_names: &[String],
     names: NameScope<'_>,
 ) -> Option<FormulaEntry> {

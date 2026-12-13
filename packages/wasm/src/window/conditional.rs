@@ -51,7 +51,7 @@ pub(super) struct WindowRows<F> {
 /// window. A matched stop-if-true rule ends the cell.
 pub(super) fn cond_matches_for_window<F: Fn(usize) -> u32>(
     store: &CellStore,
-    sheet_index: usize,
+    sheet_index: SheetHandle,
     rows: &WindowRows<F>,
     columns: &[u32],
     cells: &WindowCells,
@@ -369,7 +369,7 @@ pub(super) fn visit_rule_values<'a>(
     rule: &CondRule,
     visit: &mut dyn FnMut(Shown<'a>),
 ) {
-    let Some(data) = store.sheets.get(sheet) else {
+    let Some(data) = store.sheets.get(sheet.index()) else {
         return;
     };
     let single = [[rule.r0, rule.c0, rule.r1, rule.c1]];

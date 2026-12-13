@@ -24,10 +24,10 @@
 use std::cell::RefCell;
 use std::rc::Rc;
 
-use crate::sheet_handle::SheetHandle;
 use crate::calc::{
     parse_a1, sheet_name_key, write_col, Ast, CellRef, Func, RangeFlags, RefFlags, SheetRef,
 };
+use crate::sheet_handle::SheetHandle;
 use crate::store::names::NameScope;
 use crate::store::CellStore;
 use crate::types::{CellRange, EvalResult, FormulaError, Value};
@@ -183,7 +183,7 @@ fn rewrite_replaces(ast: &Ast) -> bool {
     }
 }
 
-const fn sheet_ref(handle: u32) -> SheetRef {
+const fn sheet_ref(handle: SheetHandle) -> SheetRef {
     SheetRef { handle }
 }
 
@@ -311,7 +311,7 @@ impl CellStore {
     ) -> Value {
         match self.runtime_range(func, arguments, at, pass) {
             Ok(range) if is_single_cell(range) => self.eval_at(
-                EvalAt::new(range.sheet as usize, at.depth + 1),
+                EvalAt::new(range.sheet, at.depth + 1),
                 range.row_start as usize,
                 range.col_start as usize,
                 pass,
@@ -622,7 +622,7 @@ impl CellStore {
             ));
         }
         let (row, column) = current_formula_origin().unwrap_or_default();
-        let entry = self.parse_formula_entry(source, sheet as u32, row, column);
+        let entry = self.parse_formula_entry(source, sheet, row, column);
         entry
             .ast
             .as_ref()
@@ -631,7 +631,11 @@ impl CellStore {
             .ok_or(FormulaError::Ref)
     }
 
-    fn indirect_named_reference(&self, text: &str, formula_sheet: SheetHandle) -> Option<CellRange> {
+    fn indirect_named_reference(
+        &self,
+        text: &str,
+        formula_sheet: SheetHandle,
+    ) -> Option<CellRange> {
         let (sheet, name) = match text.rsplit_once('!') {
             Some((qualifier, name)) => {
                 let unquoted = qualifier
@@ -647,7 +651,7 @@ impl CellStore {
             None => (formula_sheet, text),
         };
         let (row, column) = current_formula_origin().unwrap_or_default();
-        let entry = self.parse_formula_entry(name, sheet as u32, row, column);
+        let entry = self.parse_formula_entry(name, sheet, row, column);
         match entry.ast.as_ref()? {
             Ast::Structured(_) => range_from_ast(entry.ast.as_ref()?, self.name_scope(sheet)),
             Ast::DefinedName(id, _) => self.name_scope(sheet).read(*id).range(),
@@ -852,7 +856,7 @@ impl CellStore {
             return Err(FormulaError::Value);
         }
         if let Some(range) = range_from_ast(&arguments[0], self.name_scope(sheet)) {
-            if self.sheets.get(range.sheet as usize).is_none() {
+            if self.sheets.get(range.sheet.index()).is_none() {
                 return Err(FormulaError::Ref);
             }
             let (start, end) = if is_rows {

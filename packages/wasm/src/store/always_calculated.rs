@@ -21,7 +21,7 @@ impl CellStore {
         let formulas = always_calculated_formulas(&self.sheets, &self.formula_slots, index);
         let mut cells = Vec::with_capacity(formulas.len() * 3);
         for key in formulas.keys(&self.formula_slots) {
-            cells.extend([key.sheet, key.row, key.column]);
+            cells.extend([key.sheet.raw(), key.row, key.column]);
         }
         cells
     }

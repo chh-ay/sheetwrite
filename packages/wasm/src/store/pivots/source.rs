@@ -5,9 +5,6 @@
 use super::*;
 use crate::store::model_source::model_column_items;
 
-/// The `sheet` of a stored table's [`SourceRect`], which is on no sheet.
-const NO_SHEET: usize = usize::MAX;
-
 /// The source cells a cache was built from: an optional header row, then
 /// `rows` data rows from `first`, over `columns` columns from `col_start`.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -25,7 +22,7 @@ impl SourceRect {
         let first = table.row_start + u32::from(table.header_row);
         let end = table.row_end + 1 - u32::from(table.totals_row);
         Self {
-            sheet: table.sheet as usize,
+            sheet: table.sheet,
             header: table.header_row.then_some(table.row_start),
             first,
             rows: end.saturating_sub(first),
@@ -38,7 +35,7 @@ impl SourceRect {
     /// them, so a pivot over one rebuilds only when the store replaces it.
     pub(super) const fn stored(rows: u32, columns: u32) -> Self {
         Self {
-            sheet: NO_SHEET,
+            sheet: SheetHandle::NONE,
             header: None,
             first: 0,
             rows,

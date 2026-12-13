@@ -247,7 +247,7 @@ impl CellRange {
     }
 
     pub(crate) const fn contains(self, cell: AbsCellKey) -> bool {
-        cell.sheet == self.sheet
+        cell.sheet.raw() == self.sheet.raw()
             && within(cell.row, self.row_start, self.row_end)
             && within(cell.column, self.col_start, self.col_end)
     }
@@ -293,9 +293,10 @@ impl ReadSet {
                 column: placed_col,
             }
         };
-        let placed_range = |sheet: SheetHandle, start: (u32, u32), end: (u32, u32), flags: RangeFlags| {
-            shifted_range(shift, sheet, start, end, flags)
-        };
+        let placed_range =
+            |sheet: SheetHandle, start: (u32, u32), end: (u32, u32), flags: RangeFlags| {
+                shifted_range(shift, sheet, start, end, flags)
+            };
         match ast {
             Ast::LetSlot { expression, .. } => self.collect(expression, names, shift),
             Ast::DefinedName(id, _) => self.collect_name(*id, names, shift),
@@ -1028,9 +1029,10 @@ impl FormulaEntry {
     pub(crate) fn bind_tables(&mut self, at: AbsCellKey, names: NameScope<'_>) -> Option<Self> {
         let ast = self.ast.as_mut()?;
         let tables = names.tables();
-        let bind = |reference: &UnresolvedStructuredRef, sheet: SheetHandle, row: u32, column: u32| {
-            tables.bind(reference.written(), AbsCellKey { sheet, row, column })
-        };
+        let bind =
+            |reference: &UnresolvedStructuredRef, sheet: SheetHandle, row: u32, column: u32| {
+                tables.bind(reference.written(), AbsCellKey { sheet, row, column })
+            };
         if !resolve_structured_refs(ast, at.sheet, at.row, at.column, &bind) {
             return None;
         }
@@ -1103,7 +1105,12 @@ impl FormulaEntry {
     /// Follow the rename of the sheet `handle` to `name`. A name qualified
     /// by that sheet (`Sheet2!Rate`) keeps reading it and is written with
     /// the new name.
-    pub(crate) fn rename_sheet(&mut self, handle: u32, name: &str, names: NameScope<'_>) -> bool {
+    pub(crate) fn rename_sheet(
+        &mut self,
+        handle: SheetHandle,
+        name: &str,
+        names: NameScope<'_>,
+    ) -> bool {
         let uses_names = self.uses_names();
         self.rewrite_ast(names, |ast| {
             rename_sheet_refs(ast, handle, name)
@@ -1114,7 +1121,7 @@ impl FormulaEntry {
     /// Make the references to the removed sheet `handle` `#REF!`, as Excel
     /// does; a name qualified by it reads and is written as `#REF!` too.
     /// Only a formula that may use a name is walked for qualified names.
-    pub(crate) fn invalidate_sheet(&mut self, handle: u32, names: NameScope<'_>) -> bool {
+    pub(crate) fn invalidate_sheet(&mut self, handle: SheetHandle, names: NameScope<'_>) -> bool {
         let uses_names = self.uses_names();
         self.rewrite_ast(names, |ast| {
             invalidate_sheet_refs(ast, handle)
@@ -1148,7 +1155,7 @@ impl FormulaEntry {
     pub(crate) fn relink_sheet(
         &mut self,
         key: &str,
-        handle: Option<u32>,
+        handle: Option<SheetHandle>,
         names: NameScope<'_>,
         sheet_names: &[String],
     ) -> bool {
@@ -1170,7 +1177,7 @@ impl FormulaEntry {
     /// anything changed.
     pub(crate) fn refresh_sheet_spans(
         &mut self,
-        order: &[u32],
+        order: &[SheetHandle],
         sheet_names: &[String],
         names: NameScope<'_>,
     ) -> bool {

@@ -17,10 +17,10 @@
 
 use std::ptr;
 
-use crate::sheet_handle::SheetHandle;
 use crate::calc::{Ast, Func};
 use crate::convert::usize_from_u32;
 use crate::memory::MemoryOwnerStats;
+use crate::sheet_handle::SheetHandle;
 use crate::store::names::NameScope;
 use crate::store::CellStore;
 use crate::types::{EvalResult, FormulaError, Value};

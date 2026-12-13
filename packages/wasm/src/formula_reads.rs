@@ -10,9 +10,9 @@ use rustc_hash::FxHashSet;
 
 use wasm_bindgen::prelude::*;
 
-use crate::sheet_handle::SheetHandle;
 use crate::formula_slots::FormulaStore;
 use crate::sheet::SheetData;
+use crate::sheet_handle::SheetHandle;
 use crate::store::CellStore;
 use crate::types::{cell_key, CellKey, CellRange};
 
@@ -44,13 +44,13 @@ impl CellStore {
         max_cells: usize,
     ) -> Vec<u32> {
         let sheet = SheetHandle::from_raw(sheet);
-        let (Some(data), Ok(handle)) = (self.sheets.get(sheet), u32::try_from(sheet)) else {
+        let Some(data) = self.sheets.get(sheet.index()) else {
             return Vec::new();
         };
         if data.formulas.is_empty() {
             return Vec::new();
         }
-        let mut walk = ReadWalk::new(data, &self.formula_slots, handle, max_cells);
+        let mut walk = ReadWalk::new(data, &self.formula_slots, sheet, max_cells);
         let clamped_end_row = end_row.min(data.cells.row_count());
         for &column in columns {
             let keys =
@@ -80,7 +80,7 @@ struct ColumnRows {
 struct ReadWalk<'a> {
     data: &'a SheetData,
     slots: &'a FormulaStore,
-    handle: u32,
+    handle: SheetHandle,
     remaining_cells: usize,
     visited: FxHashSet<CellKey>,
     pending: Vec<CellKey>,
@@ -89,7 +89,12 @@ struct ReadWalk<'a> {
 }
 
 impl<'a> ReadWalk<'a> {
-    fn new(data: &'a SheetData, slots: &'a FormulaStore, handle: u32, max_cells: usize) -> Self {
+    fn new(
+        data: &'a SheetData,
+        slots: &'a FormulaStore,
+        handle: SheetHandle,
+        max_cells: usize,
+    ) -> Self {
         Self {
             data,
             slots,

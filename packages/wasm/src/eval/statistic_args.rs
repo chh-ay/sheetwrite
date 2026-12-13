@@ -12,8 +12,8 @@
 
 use std::rc::Rc;
 
-use crate::sheet_handle::SheetHandle;
 use crate::calc::{Ast, Func};
+use crate::sheet_handle::SheetHandle;
 use crate::store::CellStore;
 use crate::types::{
     CellRange, EvalResult, FormulaError, Value, FORMULA_RECURSION_LIMIT, MAX_FUNCTION_ARGS,

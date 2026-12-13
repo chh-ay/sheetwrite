@@ -10,7 +10,6 @@ use rustc_hash::{FxHashMap, FxHashSet};
 
 use wasm_bindgen::prelude::*;
 
-use crate::sheet_handle::SheetHandle;
 use crate::cells::{
     dense_resolved, payload_is_str, payload_num, payload_str_id, source_kind, CellRun, RawCells,
 };
@@ -19,6 +18,7 @@ use crate::eval::{excel_date_parts, Criterion, Wildcard};
 use crate::float_text::NumberText;
 use crate::formula_slots::FormulaStore;
 use crate::sheet::{formula_error_at, SheetData};
+use crate::sheet_handle::SheetHandle;
 use crate::sort_text::push_collation_key;
 use crate::sorting::{key_index, sort_indices_by, sort_u128, sort_u64};
 use crate::store::CellStore;
@@ -73,7 +73,7 @@ impl CellStore {
     #[wasm_bindgen(js_name = filterRows)]
     pub fn filter_rows(&self, sheet: u32, column: usize, needle: &str) -> Vec<u32> {
         let sheet = SheetHandle::from_raw(sheet);
-        let Some(data) = self.sheets.get(sheet) else {
+        let Some(data) = self.sheets.get(sheet.index()) else {
             return Vec::new();
         };
         if column >= data.cells.n_cols() {
@@ -156,7 +156,7 @@ impl CellStore {
 impl CellStore {
     /// Stable row order sorted by a column. Returns a data-row permutation.
     pub(crate) fn sort_rows(&self, sheet: SheetHandle, column: usize, ascending: bool) -> Vec<u32> {
-        let Some(data) = self.sheets.get(sheet) else {
+        let Some(data) = self.sheets.get(sheet.index()) else {
             return Vec::new();
         };
         if column >= data.cells.n_cols() {
@@ -443,7 +443,7 @@ impl CellStore {
         list_entries: Vec<String>,
     ) -> Vec<u32> {
         let sheet = SheetHandle::from_raw(sheet);
-        let Some(data) = self.sheets.get(sheet) else {
+        let Some(data) = self.sheets.get(sheet.index()) else {
             return Vec::new();
         };
         if columns.is_empty() {
@@ -519,7 +519,7 @@ impl CellStore {
         value_texts: Vec<String>,
     ) -> Vec<u32> {
         let sheet = SheetHandle::from_raw(sheet);
-        let Some(data) = self.sheets.get(sheet) else {
+        let Some(data) = self.sheets.get(sheet.index()) else {
             return Vec::new();
         };
         if columns.len() != kinds.len()

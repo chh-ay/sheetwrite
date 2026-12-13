@@ -20,13 +20,13 @@
 use rustc_hash::FxHashMap;
 use wasm_bindgen::prelude::*;
 
-use crate::sheet_handle::SheetHandle;
 use crate::calc::{
     sheet_name_needs_quotes, shift_range, Ast, RangeFlags, SheetRef, SHEET_COLS, SHEET_ROWS,
 };
 use crate::cells::StyledCell;
 use crate::graph::DirtyRect;
 use crate::permute::{MovedColumn, PERMUTE_PARTIAL_SPILL};
+use crate::sheet_handle::SheetHandle;
 use crate::store::{CellStore, RangeWriteAt, BLOCK_INVALID, BLOCK_OK, BLOCK_RESOURCE_LIMIT};
 use crate::types::{cell_key, FormulaEntry, KIND_FORMULA};
 
@@ -60,7 +60,7 @@ pub(crate) struct CellMove {
 enum Fate {
     Kept,
     /// Sheet, first row, first column, last row, last column.
-    Moved(u32, u32, u32, u32, u32),
+    Moved(SheetHandle, u32, u32, u32, u32),
     Lost,
 }
 
@@ -76,12 +76,12 @@ impl CellMove {
     ) -> Self {
         Self {
             from: BlockAt {
-                sheet: 0,
+                sheet: SheetHandle::from_raw(0),
                 row,
                 column,
             },
             to: BlockAt {
-                sheet: 0,
+                sheet: SheetHandle::from_raw(0),
                 row: to_row,
                 column: to_col,
             },
@@ -108,7 +108,7 @@ impl CellMove {
 
     /// Whether the block at `at` holds the cell.
     const fn holds(&self, at: BlockAt, sheet: SheetHandle, row: u32, column: u32) -> bool {
-        sheet == at.sheet
+        sheet.raw() == at.sheet.raw()
             && row >= at.row
             && row - at.row < self.rows
             && column >= at.column
@@ -136,15 +136,15 @@ impl CellMove {
         sheet: SheetHandle,
         start: (u32, u32),
         end: (u32, u32),
-    ) -> Option<[u32; 5]> {
+    ) -> Option<(SheetHandle, [u32; 4])> {
         match self.fate(sheet, start, end) {
-            Fate::Moved(to_sheet, r0, c0, r1, c1) => Some([to_sheet, r0, c0, r1, c1]),
+            Fate::Moved(to_sheet, r0, c0, r1, c1) => Some((to_sheet, [r0, c0, r1, c1])),
             Fate::Kept | Fate::Lost => None,
         }
     }
 
     const fn quoted(&self, sheet: SheetHandle) -> bool {
-        if sheet == self.to.sheet {
+        if sheet.raw() == self.to.sheet.raw() {
             self.to_quoted
         } else {
             self.from_quoted
@@ -268,11 +268,11 @@ fn moved_edge((start, end): (u32, u32), (from, count, to): (u32, u32, u32)) -> O
 type RefVisit<'a> = dyn FnMut(&mut Ast) -> bool + 'a;
 
 /// Whether the formula cell at `[sheet, row, column]` stays out of a losses walk.
-type CellFilter<'a> = dyn Fn(u32, u32, u32) -> bool + 'a;
+type CellFilter<'a> = dyn Fn(SheetHandle, u32, u32) -> bool + 'a;
 
 /// A change of a formula's tree on its sheet and its inverse; returns whether
 /// the change touched the tree.
-type RoundTrip<'a> = dyn Fn(&mut Ast, u32) -> bool + 'a;
+type RoundTrip<'a> = dyn Fn(&mut Ast, SheetHandle) -> bool + 'a;
 
 /// Run `visit` on every cell and range reference of `ast`, and return whether
 /// any visit changed one. Every other node kind is walked through its
@@ -431,7 +431,8 @@ impl CellStore {
         let sheet = SheetHandle::from_raw(sheet);
         let to_sheet = SheetHandle::from_raw(to_sheet);
         let Some(edit) = self.cell_move(
-            [sheet, row, column, rows, columns, to_sheet, to_row, to_col],
+            [sheet, to_sheet],
+            [row, column, rows, columns, to_row, to_col],
             shift,
         ) else {
             return BLOCK_INVALID;
@@ -486,7 +487,8 @@ impl CellStore {
         let sheet = SheetHandle::from_raw(sheet);
         let to_sheet = SheetHandle::from_raw(to_sheet);
         let Some(edit) = self.cell_move(
-            [sheet, row, column, rows, columns, to_sheet, to_row, to_col],
+            [sheet, to_sheet],
+            [row, column, rows, columns, to_row, to_col],
             shift,
         ) else {
             return Vec::new();
@@ -517,13 +519,9 @@ impl CellStore {
         round_trip: &RoundTrip<'_>,
     ) -> Vec<u32> {
         let mut losses = Vec::new();
-        let live_sheets = self
-            .sheets
-            .iter()
-            .enumerate()
+        let live_sheets = SheetHandle::enumerate(self.sheets.iter())
             .filter(|&(sheet, _)| self.sheet_alive[sheet]);
-        let formulas = live_sheets.flat_map(|(index, data)| {
-            let sheet = index as u32;
+        let formulas = live_sheets.flat_map(|(sheet, data)| {
             data.formulas
                 .iter(&self.formula_slots)
                 .map(move |((row, column), entry)| (sheet, row, column, entry))
@@ -537,7 +535,7 @@ impl CellStore {
             }
             let mut moved = ast.clone();
             if round_trip(&mut moved, sheet) && moved != *ast {
-                losses.extend_from_slice(&[sheet, row, column]);
+                losses.extend_from_slice(&[sheet.raw(), row, column]);
             }
         }
         losses
@@ -546,8 +544,12 @@ impl CellStore {
     /// The move of a block, when both blocks lie on live sheets; a shift
     /// also needs one sheet, one axis, and every cell between the blocks.
     #[inline(never)]
-    fn cell_move(&self, at: [usize; 8], shift: bool) -> Option<CellMove> {
-        let [sheet, row, column, rows, columns, to_sheet, to_row, to_col] = at;
+    fn cell_move(
+        &self,
+        [sheet, to_sheet]: [SheetHandle; 2],
+        [row, column, rows, columns, to_row, to_col]: [usize; 6],
+        shift: bool,
+    ) -> Option<CellMove> {
         if !(self.block_fits(sheet, (row, column), (rows, columns))
             && self.block_fits(to_sheet, (to_row, to_col), (rows, columns)))
         {
@@ -564,19 +566,19 @@ impl CellStore {
                 return None;
             }
         }
-        let quoted = |handle: usize| {
+        let quoted = |handle: SheetHandle| {
             self.sheet_names
-                .get(handle)
+                .get(handle.index())
                 .is_some_and(|name| sheet_name_needs_quotes(name))
         };
         Some(CellMove {
             from: BlockAt {
-                sheet: SheetHandle::try_from(sheet).ok()?,
+                sheet,
                 row: u32::try_from(row).ok()?,
                 column: u32::try_from(column).ok()?,
             },
             to: BlockAt {
-                sheet: SheetHandle::try_from(to_sheet).ok()?,
+                sheet: to_sheet,
                 row: u32::try_from(to_row).ok()?,
                 column: u32::try_from(to_col).ok()?,
             },
@@ -596,7 +598,11 @@ impl CellStore {
         (row, column): (usize, usize),
         (rows, columns): (usize, usize),
     ) -> bool {
-        let Some(data) = self.sheets.get(sheet).filter(|_| self.sheet_alive[sheet]) else {
+        let Some(data) = self
+            .sheets
+            .get(sheet.index())
+            .filter(|_| self.sheet_alive[sheet])
+        else {
             return false;
         };
         let (sheet_rows, sheet_cols) = (data.cells.row_count(), data.cells.n_cols());
@@ -615,7 +621,7 @@ impl CellStore {
     }
 
     fn can_dirty(&self, at: BlockAt, edit: &CellMove) -> bool {
-        self.sheets[at.sheet as usize].cells.can_dirty_rect(
+        self.sheets[at.sheet].cells.can_dirty_rect(
             at.row as usize,
             at.column as usize,
             edit.rows as usize,
@@ -636,7 +642,7 @@ impl CellStore {
         ) else {
             return false;
         };
-        let spill = &self.sheets[from.sheet as usize].spill;
+        let spill = &self.sheets[from.sheet].spill;
         let mut inside = true;
         spill.for_each_anchor_intersecting(&[rect], |anchor| {
             inside &= edit.holds(from, from.sheet, anchor.0, anchor.1);
@@ -648,7 +654,7 @@ impl CellStore {
     /// moves empties the deleted cells the block does not land on.
     fn clear_shift_gap(&mut self, edit: &CellMove, revision: Option<u64>) -> bool {
         let (from, to) = (edit.from, edit.to);
-        let sheet = from.sheet as usize;
+        let sheet = from.sheet;
         if !edit.shift {
             return true;
         }
@@ -699,7 +705,7 @@ impl CellStore {
         let empty = vec![StyledCell::EMPTY; edit.rows as usize];
         let cleared = (from.column..from.column + edit.columns).all(|column| {
             let at = RangeWriteAt {
-                sheet: from.sheet as usize,
+                sheet: from.sheet,
                 start: (from.row as usize, column as usize),
                 revision,
             };
@@ -708,7 +714,7 @@ impl CellStore {
         cleared
             && (to.column..).zip(moved_columns).all(|(column, moved)| {
                 let at = RangeWriteAt {
-                    sheet: to.sheet as usize,
+                    sheet: to.sheet,
                     start: (to.row as usize, column as usize),
                     revision,
                 };
@@ -727,7 +733,7 @@ impl CellStore {
     ) {
         let MovedColumn { slots, sources } = moved_column;
         let (from, to) = (edit.from, edit.to);
-        let data = &self.sheets[from.sheet as usize];
+        let data = &self.sheets[from.sheet];
         let (row, column) = (from.row + row_offset, from.column + col_offset);
         let index = data.cells.index(row as usize, column as usize);
         let kind = data.cells.source_kind_at(index);

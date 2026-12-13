@@ -6,9 +6,9 @@
 
 use super::matrix::{optional_ast, range_from_ast};
 use super::{address_text, current_formula_origin, EvalAt, EvalPass};
-use crate::sheet_handle::SheetHandle;
 use crate::calc::{sheet_name_key, Ast, Func};
-use crate::convert::{f64_from_usize, u32_from_usize, usize_from_u32};
+use crate::convert::{f64_from_usize, usize_from_u32};
+use crate::sheet_handle::SheetHandle;
 use crate::store::CellStore;
 use crate::types::{cell_key, AbsCellKey, EvalResult, FormulaError, Value};
 
@@ -93,8 +93,12 @@ impl CellStore {
             },
         };
 
-        let target = usize_from_u32(range.sheet);
-        let in_bounds = self.sheet_alive.get(target).copied().unwrap_or_default()
+        let target = range.sheet;
+        let in_bounds = self
+            .sheet_alive
+            .get(target.index())
+            .copied()
+            .unwrap_or_default()
             && self.sheets[target].cells.contains_cell(
                 usize_from_u32(range.row_start),
                 usize_from_u32(range.col_start),
@@ -123,7 +127,7 @@ impl CellStore {
     ) -> Result<Value, FormulaError> {
         let EvalAt { sheet, depth } = at;
         let cell = self.reference_cell(reference, sheet, pass, depth)?;
-        let data = &self.sheets[usize_from_u32(cell.sheet)];
+        let data = &self.sheets[cell.sheet];
         if !data
             .cells
             .is_loaded(usize_from_u32(cell.row), usize_from_u32(cell.column))
@@ -200,16 +204,12 @@ impl CellStore {
             self.reference_cell(reference, sheet, pass, depth)?
         } else {
             let (row, column) = current_formula_origin().ok_or(FormulaError::Value)?;
-            AbsCellKey {
-                sheet: u32_from_usize(sheet),
-                row,
-                column,
-            }
+            AbsCellKey { sheet, row, column }
         };
 
         let contents = |pass: &mut EvalPass<'_>| {
             self.eval_at(
-                EvalAt::new(usize_from_u32(cell.sheet), depth + 1),
+                EvalAt::new(cell.sheet, depth + 1),
                 usize_from_u32(cell.row),
                 usize_from_u32(cell.column),
                 pass,
@@ -218,8 +218,8 @@ impl CellStore {
 
         match info_type.to_ascii_lowercase().as_str() {
             "address" => {
-                let other_sheet = (usize_from_u32(cell.sheet) != sheet)
-                    .then(|| self.sheet_names[usize_from_u32(cell.sheet)].as_str());
+                let other_sheet =
+                    (cell.sheet != sheet).then(|| self.sheet_names[cell.sheet].as_str());
                 address_text(
                     usize_from_u32(cell.row),
                     usize_from_u32(cell.column),
@@ -266,11 +266,9 @@ impl CellStore {
         let target = match arguments {
             [] => sheet,
             [Ast::InvalidRef] => return Err(FormulaError::Ref),
-            [Ast::SheetSpan(span)] => {
-                usize_from_u32(*span.sheets.first().ok_or(FormulaError::Ref)?)
-            }
+            [Ast::SheetSpan(span)] => *span.sheets.first().ok_or(FormulaError::Ref)?,
             [value] => match range_from_ast(value, self.name_scope(sheet)) {
-                Some(range) => usize_from_u32(range.sheet),
+                Some(range) => range.sheet,
                 None => match self.eval_ast(value, sheet, pass, depth + 1) {
                     Value::Error(error) => return Err(error),
                     Value::Text(name) => self.sheet_named(&name).ok_or(FormulaError::Na)?,
@@ -284,18 +282,23 @@ impl CellStore {
 
         self.tab_order()
             .iter()
-            .position(|&handle| usize_from_u32(handle) == target)
+            .position(|&handle| handle == target)
             .map(|index| Value::number(f64_from_usize(index + 1)))
             .ok_or(FormulaError::Ref)
     }
 
     /// The live sheet whose name matches `name`, ignoring case as Excel
     /// does.
-    fn sheet_named(&self, name: &str) -> Option<usize> {
+    fn sheet_named(&self, name: &str) -> Option<SheetHandle> {
         self.sheet_lookup
             .get(&sheet_name_key(name))
             .copied()
-            .filter(|&handle| self.sheet_alive.get(handle).copied().unwrap_or_default())
+            .filter(|&handle| {
+                self.sheet_alive
+                    .get(handle.index())
+                    .copied()
+                    .unwrap_or_default()
+            })
     }
 
     /// SHEETS([reference]): every sheet of the workbook, or the sheets a
@@ -478,7 +481,7 @@ impl CellStore {
     ) -> Option<Value> {
         let range = range_from_ast(argument, self.name_scope(sheet))?;
         Some(self.eval_at(
-            EvalAt::new(usize_from_u32(range.sheet), depth + 1),
+            EvalAt::new(range.sheet, depth + 1),
             usize_from_u32(range.row_start),
             usize_from_u32(range.col_start),
             pass,

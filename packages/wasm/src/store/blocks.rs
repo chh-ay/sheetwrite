@@ -257,7 +257,10 @@ impl<'a> BlockSources<'a> {
         self.reference_offsets
             .iter()
             .zip(targets)
-            .map(|(&offset, &[sheet, row, column])| (offset, AbsCellKey { sheet, row, column }))
+            .map(|(&offset, &[sheet, row, column])| {
+                let sheet = SheetHandle::from_raw(sheet);
+                (offset, AbsCellKey { sheet, row, column })
+            })
     }
 
     /// The offsets of every formula and reference, or `None` when one is
@@ -480,7 +483,7 @@ impl CellStore {
     )]
     pub fn set_sparse_block(
         &mut self,
-        sheet: SheetHandle,
+        sheet: u32,
         start_row: usize,
         start_col: usize,
         rows: usize,
@@ -497,7 +500,7 @@ impl CellStore {
         reference_targets: &[u32],
     ) -> u32 {
         self.write_sparse_block(&SparseBlock {
-            sheet,
+            sheet: SheetHandle::from_raw(sheet),
             start_row,
             start_col,
             rows,
@@ -537,7 +540,7 @@ impl CellStore {
     )]
     pub fn set_block_packed(
         &mut self,
-        sheet: SheetHandle,
+        sheet: u32,
         start_row: usize,
         start_col: usize,
         rows: usize,
@@ -554,7 +557,7 @@ impl CellStore {
     ) -> u32 {
         self.write_packed_block(&PackedBlock {
             order: BlockInputOrder::RowMajor,
-            sheet,
+            sheet: SheetHandle::from_raw(sheet),
             start_row,
             start_col,
             rows,
@@ -590,7 +593,7 @@ impl CellStore {
     )]
     pub fn set_column_block_packed(
         &mut self,
-        sheet: SheetHandle,
+        sheet: u32,
         start_row: usize,
         start_col: usize,
         rows: usize,
@@ -607,7 +610,7 @@ impl CellStore {
     ) -> u32 {
         self.write_packed_block(&PackedBlock {
             order: BlockInputOrder::ColumnMajor,
-            sheet,
+            sheet: SheetHandle::from_raw(sheet),
             start_row,
             start_col,
             rows,
@@ -640,7 +643,7 @@ impl CellStore {
         } else {
             self.local_dirty_revision()
         };
-        let Some(existing) = self.sheets.get(block.sheet) else {
+        let Some(existing) = self.sheets.get(block.sheet.index()) else {
             return BLOCK_INVALID;
         };
         if !block.shape_fits(existing) {
@@ -762,7 +765,7 @@ impl CellStore {
             let key = cell_key(row, column)?;
             prepared.insert(
                 offset,
-                self.parse_formula_entry(source, block.sheet as u32, key.0, key.1),
+                self.parse_formula_entry(source, block.sheet, key.0, key.1),
             );
         }
         for (offset, target) in sources.references() {
@@ -818,8 +821,8 @@ impl CellStore {
     /// The entry of a reference to `target`, or `None` when its sheet was
     /// deleted or the cell lies past that sheet's edge.
     pub(super) fn reference_entry(&self, target: AbsCellKey) -> Option<FormulaEntry> {
-        let live = self.sheet_alive.get(target.sheet as usize) == Some(&true)
-            && self.sheets[target.sheet as usize]
+        let live = self.sheet_alive.get(target.sheet.index()) == Some(&true)
+            && self.sheets[target.sheet]
                 .cells
                 .contains_cell(target.row as usize, target.column as usize);
         live.then(|| FormulaEntry::reference(target))
@@ -857,7 +860,7 @@ impl CellStore {
             return BLOCK_INVALID;
         };
         let dirty_revision = self.local_dirty_revision();
-        let Some(existing) = self.sheets.get(block.sheet) else {
+        let Some(existing) = self.sheets.get(block.sheet.index()) else {
             return BLOCK_INVALID;
         };
         if !block.shape_fits(existing) {
@@ -981,7 +984,7 @@ impl CellStore {
             let key = block.cell_key(offset)?;
             entries.insert(
                 key,
-                self.parse_formula_entry(source, block.sheet as u32, key.0, key.1),
+                self.parse_formula_entry(source, block.sheet, key.0, key.1),
             );
         }
         for (offset, target) in sources.references() {

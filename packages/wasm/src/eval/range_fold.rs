@@ -9,9 +9,9 @@ use super::range_reader::RangeReader;
 use super::value::aggregate_number;
 use super::{literal_cell_value, produces_array_with, EvalPass, Shapes};
 
-use crate::sheet_handle::SheetHandle;
 use crate::calc::{Ast, Func};
 use crate::cells::{payload_num, CellStorage, RawCells};
+use crate::sheet_handle::SheetHandle;
 use crate::store::names::NameScope;
 use crate::store::CellStore;
 use crate::types::{
@@ -167,7 +167,7 @@ impl CellStore {
         let mut reader = RangeReader::new(self, range, depth)?;
         let (rows, columns) = reader.shape();
 
-        let data = &self.sheets[range.sheet as usize];
+        let data = &self.sheets[range.sheet];
         let dense = data.cells.dense_sources();
         if columns == 1 && dense.is_none() && depth < FORMULA_RECURSION_LIMIT {
             let start = data

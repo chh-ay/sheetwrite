@@ -40,7 +40,7 @@ impl CellStore {
             return Vec::new();
         };
 
-        let Some(data) = self.sheets.get(sheet) else {
+        let Some(data) = self.sheets.get(sheet.index()) else {
             return Vec::new();
         };
         let mut pairs: Vec<(u32, u32)> = Vec::new();

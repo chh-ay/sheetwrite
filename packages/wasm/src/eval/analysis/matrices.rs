@@ -1,8 +1,8 @@
 //! Matrix product, inverse, determinant, and identity matrices. Results use
 //! the shape, byte, and spill limits of the built-in arrays.
 
-use crate::sheet_handle::SheetHandle;
 use crate::calc::Ast;
+use crate::sheet_handle::SheetHandle;
 use crate::store::CellStore;
 use crate::types::{EvalResult, FormulaError, FormulaResult, Value};
 

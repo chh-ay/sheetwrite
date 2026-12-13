@@ -124,7 +124,7 @@ pub(crate) struct SheetSpanRef {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct NamedRangeRef {
     pub name: String,
-    pub scope: Option<u32>,
+    pub scope: Option<SheetHandle>,
     pub sheet: SheetHandle,
     pub row_start: u32,
     pub col_start: u32,

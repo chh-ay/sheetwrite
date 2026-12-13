@@ -9,14 +9,13 @@
 //! the pass compiles to one function as before.
 
 use super::*;
-use crate::convert::usize_from_u32;
 
 /// The state of one dynamic-array settle: which anchors ran and when, which
 /// readers came back, and the work spent on spills. Dropped with the pass.
 #[derive(Default)]
 struct SpillSettle {
     processed_arrays: FxHashSet<AbsCellKey>,
-    seeded_sheets: FxHashSet<usize>,
+    seeded_sheets: FxHashSet<SheetHandle>,
     spill_work: usize,
     // Spills are evaluated in cell order, so a spill can read another spill
     // before that one is installed. `evaluated_at` and the change log find
@@ -45,7 +44,7 @@ struct SpillSettle {
 /// spill changes, in evaluation order.
 #[derive(Default)]
 struct RoundChanges {
-    changed_sheets: FxHashSet<usize>,
+    changed_sheets: FxHashSet<SheetHandle>,
     spill_changes: Vec<SpillChange>,
 }
 
@@ -61,7 +60,7 @@ impl CellStore {
     /// Recalculates the formulas that the dirty cells of the `seeds` sheets
     /// affect. It does not settle pivot tables, which is why the pivot settle
     /// loops call it between their own steps.
-    pub(crate) fn recompute_formulas(&mut self, seeds: &[usize]) {
+    pub(crate) fn recompute_formulas(&mut self, seeds: &[SheetHandle]) {
         if seeds.is_empty() {
             return;
         }
@@ -151,7 +150,7 @@ impl CellStore {
     /// Selects the anchors whose spilled range holds a dirty cell of the
     /// `seeds` sheets: the cell invalidates that anchor.
     #[inline(always)]
-    fn select_spills_over_dirty_cells(&self, seeds: &[usize], affected: &mut FormulaWork) {
+    fn select_spills_over_dirty_cells(&self, seeds: &[SheetHandle], affected: &mut FormulaWork) {
         for &sheet in seeds {
             self.select_sheet_spills_over_dirty_cells(sheet, affected);
         }
@@ -259,7 +258,7 @@ impl CellStore {
             .filter_map(|key| {
                 let entry = self
                     .sheets
-                    .get(usize_from_u32(key.sheet))?
+                    .get(key.sheet.index())?
                     .formulas
                     .get(key.local(), &self.formula_slots)?;
 
@@ -272,7 +271,7 @@ impl CellStore {
                     affected,
                     results: memo,
                 };
-                self.dynamic_array_bound(ast, usize_from_u32(key.sheet), &mut pass)
+                self.dynamic_array_bound(ast, key.sheet, &mut pass)
                     .is_some()
                     .then(|| PendingAnchor {
                         key,
@@ -281,7 +280,7 @@ impl CellStore {
             })
             .collect();
         sort_by_key96(&mut pending, |anchor| {
-            key96(anchor.key.sheet, anchor.key.row, anchor.key.column)
+            key96(anchor.key.sheet.raw(), anchor.key.row, anchor.key.column)
         });
         pending
     }
@@ -319,7 +318,7 @@ impl CellStore {
         settle.evaluated_at.insert(key, sequence);
 
         let local = key.local();
-        let output_sheet = usize_from_u32(key.sheet);
+        let output_sheet = key.sheet;
         let data = &mut self.sheets[output_sheet];
         data.spill
             .vacate(local, &mut data.cells, &mut settle.vacated_spill);
@@ -397,7 +396,7 @@ impl CellStore {
             key,
             has_spill_refs,
         } = anchor;
-        let output_sheet = usize_from_u32(key.sheet);
+        let output_sheet = key.sheet;
         let array_bound = self.dynamic_array_bound(ast, output_sheet, pass);
         if settle.cyclic.contains(&key) {
             return Err(FormulaError::Cycle);
@@ -467,7 +466,7 @@ impl CellStore {
         settle: &mut SpillSettle,
     ) {
         let local = key.local();
-        let output_sheet = usize_from_u32(key.sheet);
+        let output_sheet = key.sheet;
         let vacated_range = settle.vacated_spill.range();
         // Formulas that use `A1#` read only the anchor cell. The anchor counts
         // as changed when its spill range or spilled cells changed. A new
@@ -607,17 +606,16 @@ impl CellStore {
     /// another sheet changed. A barrier without changes does no work,
     /// volatile formulas included.
     pub(crate) fn recompute_changed(&mut self) {
-        let mut seeds: Vec<usize> = self
-            .sheets
-            .iter()
-            .enumerate()
+        let mut seeds: Vec<SheetHandle> = SheetHandle::enumerate(self.sheets.iter())
             .filter_map(|(sheet, data)| data.formulas.has_dirty().then_some(sheet))
             .collect();
 
         if !seeds.is_empty() {
-            seeds.extend(self.sheets.iter().enumerate().filter_map(|(sheet, data)| {
-                (data.formulas.has_volatile() && !data.formulas.has_dirty()).then_some(sheet)
-            }));
+            seeds.extend(
+                SheetHandle::enumerate(self.sheets.iter()).filter_map(|(sheet, data)| {
+                    (data.formulas.has_volatile() && !data.formulas.has_dirty()).then_some(sheet)
+                }),
+            );
             #[cfg(feature = "host-functions")]
             {
                 seeds = self.with_custom_volatile_seeds(seeds);
@@ -631,10 +629,7 @@ impl CellStore {
     /// dependents at the instant the host already stored. Pending source
     /// changes of those sheets join the same pass.
     pub(crate) fn recompute_volatile_formulas(&mut self) {
-        let volatile_sheets: Vec<usize> = self
-            .sheets
-            .iter()
-            .enumerate()
+        let volatile_sheets: Vec<SheetHandle> = SheetHandle::enumerate(self.sheets.iter())
             .filter_map(|(sheet, data)| data.formulas.has_volatile().then_some(sheet))
             .collect();
         #[cfg(feature = "host-functions")]
@@ -649,7 +644,7 @@ impl CellStore {
     /// affect. A pass with volatile formulas reads the host clock once, as
     /// Excel does, so all NOW and TODAY formulas of the pass see the same
     /// instant. A pass without volatile formulas never reads the clock.
-    pub(crate) fn recompute_seed_sheets(&mut self, seeds: &[usize]) {
+    pub(crate) fn recompute_seed_sheets(&mut self, seeds: &[SheetHandle]) {
         // Without formulas or pivot tables an edit can change no calculated
         // value, so the barrier only ends the pass. Doing that here keeps the
         // formula pass, the largest function of the engine, out of plain value
@@ -662,7 +657,7 @@ impl CellStore {
 
         let has_volatile = seeds.iter().any(|&sheet| {
             self.sheets
-                .get(sheet)
+                .get(sheet.index())
                 .is_some_and(|data| data.formulas.has_volatile())
         });
         if has_volatile {
@@ -674,9 +669,11 @@ impl CellStore {
             // Runtime references can reach another volatile sheet without a
             // static graph edge. Evaluate both in one pass to expose cycles.
             let mut volatile_seeds = seeds.to_vec();
-            volatile_seeds.extend(self.sheets.iter().enumerate().filter_map(|(sheet, data)| {
-                (data.formulas.has_volatile() && !seeds.contains(&sheet)).then_some(sheet)
-            }));
+            volatile_seeds.extend(SheetHandle::enumerate(self.sheets.iter()).filter_map(
+                |(sheet, data)| {
+                    (data.formulas.has_volatile() && !seeds.contains(&sheet)).then_some(sheet)
+                },
+            ));
             self.recompute_at_volatile_serial(&volatile_seeds);
             return;
         }
@@ -687,7 +684,7 @@ impl CellStore {
     /// Recalculates the formulas of `seeds`, then the pivot tables whose
     /// sources or outputs the pass changed (the default engine places saved
     /// output). A workbook without pivots skips the pivot step entirely.
-    fn recompute_at_volatile_serial(&mut self, seeds: &[usize]) {
+    fn recompute_at_volatile_serial(&mut self, seeds: &[SheetHandle]) {
         self.recompute_formulas(seeds);
 
         if self.pivots.is_some() {
@@ -700,7 +697,7 @@ impl CellStore {
     /// the dirty seeds.
     fn finish_recompute<I>(&mut self, sheets: I, affected: Option<&FormulaWork>)
     where
-        I: IntoIterator<Item = usize> + Clone,
+        I: IntoIterator<Item = SheetHandle> + Clone,
     {
         if let (Some(changes), Some(work)) = (self.recalculation.as_deref_mut(), affected) {
             for key in work.keys(&self.formula_slots) {
@@ -712,7 +709,7 @@ impl CellStore {
         }
 
         for sheet in sheets {
-            let Some(data) = self.sheets.get_mut(sheet) else {
+            let Some(data) = self.sheets.get_mut(sheet.index()) else {
                 continue;
             };
             if let Some(changes) = self.recalculation.as_deref_mut() {
@@ -730,7 +727,7 @@ impl CellStore {
     /// values, so the pass only clears the dirty seeds and drops the formula
     /// state: the dependency index, the formula store and the results of the
     /// last pass, with their cached range sums.
-    fn finish_formula_free_pass(&mut self, seeds: &[usize]) {
+    fn finish_formula_free_pass(&mut self, seeds: &[SheetHandle]) {
         self.finish_recompute(seeds.iter().copied(), None);
         self.graph.invalidate();
         self.formula_slots = FormulaStore::default();
@@ -744,7 +741,7 @@ impl CellStore {
         vacated: &VacatedSpill,
         results: &mut FormulaResults,
     ) -> Vec<(u32, u32)> {
-        let sheet = key.sheet as usize;
+        let sheet = key.sheet;
         let local = key.local();
         let Some(id) = self.formula_id(key) else {
             return Vec::new();
@@ -953,8 +950,8 @@ impl CellStore {
             Value::Text(text) => Some(self.intern(text)),
             Value::Number(_) | Value::Bool(_) | Value::Blank | Value::Error(_) => None,
         };
-        let sheet = key.sheet as usize;
-        let Some(data) = self.sheets.get_mut(sheet) else {
+        let sheet = key.sheet;
+        let Some(data) = self.sheets.get_mut(sheet.index()) else {
             return;
         };
 

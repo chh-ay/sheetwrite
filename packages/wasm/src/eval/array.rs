@@ -9,8 +9,8 @@ use std::cmp::Ordering;
 use rustc_hash::FxHashMap;
 use std::rc::Rc;
 
-use crate::sheet_handle::SheetHandle;
 use crate::calc::{Ast, Func, RangeFlags, SheetRef};
+use crate::sheet_handle::SheetHandle;
 #[cfg(feature = "analysis")]
 use crate::store::names::NameScope;
 use crate::store::CellStore;
@@ -209,20 +209,18 @@ impl CellStore {
             }
             [Ast::AbsCell(sheet, row, column, flags)] => {
                 let (placed_row, placed_col) = placed_cell(*row, *column, *flags);
-                (sheet.handle as usize, placed_row, placed_col)
+                (sheet.handle, placed_row, placed_col)
             }
             _ => return Ast::InvalidRef,
         };
         let Some(range) = self
             .sheets
-            .get(sheet)
+            .get(sheet.index())
             .and_then(|data| data.spill.installed((row, column)))
         else {
             return Ast::InvalidRef;
         };
-        let sheet_ref = SheetRef {
-            handle: sheet as u32,
-        };
+        let sheet_ref = SheetRef { handle: sheet };
         Ast::AbsRange(
             sheet_ref,
             row,
@@ -944,7 +942,7 @@ impl CellStore {
         };
         let data = self
             .sheets
-            .get(range.sheet as usize)
+            .get(range.sheet.index())
             .ok_or(FormulaError::Ref)?;
         if data.cells.row_count() == 0
             || data.cells.n_cols() == 0

@@ -3,11 +3,11 @@
 use wasm_bindgen::prelude::*;
 
 use super::CellStore;
-use crate::sheet_handle::SheetHandle;
 use crate::cells::CellStorage;
 use crate::convert::{u32_from_usize, usize_from_u32};
 use crate::graph::{DirtyRect, DirtySeeds};
 use crate::sheet::SheetData;
+use crate::sheet_handle::SheetHandle;
 use crate::types::KIND_EMPTY;
 
 /// At most 80 KiB of rectangle coordinates; overflow requests a conservative refresh.
@@ -47,7 +47,7 @@ fn merge_rect(last: &mut [u32; RECT_WIDTH], rect: &[u32; RECT_WIDTH]) -> bool {
 impl Recalculation {
     /// Add one recomputed formula or changed spill/pivot cell.
     pub(crate) fn cell(&mut self, sheet: SheetHandle, row: u32, column: u32) {
-        self.rect([sheet, row, row + 1, column, column + 1]);
+        self.rect([sheet.raw(), row, row + 1, column, column + 1]);
     }
 
     /// Add a `[sheet, row_start, row_end, col_start, col_end]` half-open
@@ -77,10 +77,9 @@ impl Recalculation {
     /// is a direct edit, which core matches itself, so only seeds that may be
     /// empty are reported: an unrelated literal edit then reports nothing.
     pub(crate) fn dirty_seeds(&mut self, sheet: SheetHandle, data: &SheetData) {
-        let sheet_id = u32_from_usize(sheet);
         match data.formulas.dirty_seeds() {
             DirtySeeds::All => self.rect([
-                sheet_id,
+                sheet.raw(),
                 0,
                 u32_from_usize(data.cells.row_count()),
                 0,
@@ -97,7 +96,7 @@ impl Recalculation {
                     may_be_vacated(&data.cells, cell)
                 });
                 for &(row, column) in vacated {
-                    self.cell(sheet_id, row, column);
+                    self.cell(sheet, row, column);
                 }
             }
             DirtySeeds::Ranges(rects) => {
@@ -106,7 +105,7 @@ impl Recalculation {
                     .filter(|&&rect| may_be_vacated(&data.cells, rect));
                 for &rect in vacated {
                     self.rect([
-                        sheet_id,
+                        sheet.raw(),
                         rect.row_start,
                         rect.row_end.saturating_add(1),
                         rect.col_start,
@@ -206,7 +205,7 @@ impl CellStore {
     pub(crate) fn record_recalculated_cells(&mut self, sheet: SheetHandle, cells: &[(u32, u32)]) {
         if let Some(changes) = self.recalculation.as_deref_mut() {
             for &(row, column) in cells {
-                changes.cell(u32_from_usize(sheet), row, column);
+                changes.cell(sheet, row, column);
             }
         }
     }

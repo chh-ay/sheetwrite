@@ -9,8 +9,8 @@
 //! every other position gives `#VALUE!`, as a union does in Excel. A defined
 //! name whose formula is a union (`Data!$A$1,Data!$A$3`) reads as that union.
 
-use crate::sheet_handle::SheetHandle;
 use crate::calc::{Ast, Func, NameId, SheetSpanRef};
+use crate::sheet_handle::SheetHandle;
 use crate::store::names::{NameFacts, NameScope};
 use crate::store::CellStore;
 use crate::types::{CellRange, FormulaError, FormulaResult, Value, FORMULA_RECURSION_LIMIT};
@@ -137,7 +137,7 @@ impl CellStore {
         match intersection_range(operands, self.name_scope(sheet)) {
             Ok(range) if range.row_start == range.row_end && range.col_start == range.col_end => {
                 self.eval_at(
-                    EvalAt::new(range.sheet as usize, depth + 1),
+                    EvalAt::new(range.sheet, depth + 1),
                     range.row_start as usize,
                     range.col_start as usize,
                     pass,
@@ -182,7 +182,7 @@ impl CellStore {
         if let Some(range) = reference {
             return match intersected_cell(range, current_formula_origin()) {
                 Some((row, column)) => self.eval_at(
-                    EvalAt::new(range.sheet as usize, depth + 1),
+                    EvalAt::new(range.sheet, depth + 1),
                     row as usize,
                     column as usize,
                     pass,
@@ -414,7 +414,7 @@ impl CellStore {
     /// depth to read it at.
     fn sheet_span_ranges(&self, span: &SheetSpanRef, depth: usize) -> Vec<AreaRange> {
         let placed = placed_range(
-            0,
+            SheetHandle::from_raw(0),
             (span.row_start, span.col_start),
             (span.row_end, span.col_end),
             span.flags,
@@ -425,7 +425,7 @@ impl CellStore {
                 // Sheets here have their own sizes, unlike Excel's fixed
                 // grid: cells beyond a smaller sheet are blank, so they
                 // add nothing instead of turning the span into #REF!.
-                self.sheets.get(handle as usize).is_some_and(|data| {
+                self.sheets.get(handle.index()).is_some_and(|data| {
                     (placed.row_start as usize) < data.cells.row_count()
                         && (placed.col_start as usize) < data.cells.n_cols()
                 })

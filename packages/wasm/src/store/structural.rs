@@ -8,8 +8,9 @@ impl CellStore {
     /// Insert `count` rows at `at`. Returns `false` and changes nothing when
     /// the sheet is missing or cannot hold the rows.
     #[wasm_bindgen(js_name = addRows)]
-    pub fn add_rows(&mut self, sheet: SheetHandle, at: usize, count: usize) -> bool {
-        let Some(data) = self.sheets.get(sheet) else {
+    pub fn add_rows(&mut self, sheet: u32, at: usize, count: usize) -> bool {
+        let sheet = SheetHandle::from_raw(sheet);
+        let Some(data) = self.sheets.get(sheet.index()) else {
             return false;
         };
         let rows = data.cells.row_count();
@@ -28,7 +29,7 @@ impl CellStore {
         {
             return false;
         }
-        self.rewrite_formula_rows(sheet as u32, clamped_at as u32, count as i64);
+        self.rewrite_formula_rows(sheet, clamped_at as u32, count as i64);
         self.graph.invalidate();
         self.shift_pivots(
             sheet,
@@ -43,8 +44,9 @@ impl CellStore {
     /// `false` and changes nothing when the sheet is missing or the edit is
     /// refused.
     #[wasm_bindgen(js_name = removeRows)]
-    pub fn remove_rows(&mut self, sheet: SheetHandle, at: usize, count: usize) -> bool {
-        let Some(data) = self.sheets.get(sheet) else {
+    pub fn remove_rows(&mut self, sheet: u32, at: usize, count: usize) -> bool {
+        let sheet = SheetHandle::from_raw(sheet);
+        let Some(data) = self.sheets.get(sheet.index()) else {
             return false;
         };
         let (rows, columns) = (data.cells.row_count(), data.cells.n_cols());
@@ -59,7 +61,7 @@ impl CellStore {
         {
             return false;
         }
-        self.rewrite_formula_rows(sheet as u32, at as u32, -(clamped_count as i64));
+        self.rewrite_formula_rows(sheet, at as u32, -(clamped_count as i64));
         self.graph.invalidate();
         self.shift_pivots(
             sheet,
@@ -73,8 +75,9 @@ impl CellStore {
     /// Insert `count` columns at `at`. Returns `false` and changes nothing
     /// when the sheet is missing or cannot hold the columns.
     #[wasm_bindgen(js_name = insertCols)]
-    pub fn insert_cols(&mut self, sheet: SheetHandle, at: usize, count: usize) -> bool {
-        let Some(data) = self.sheets.get(sheet) else {
+    pub fn insert_cols(&mut self, sheet: u32, at: usize, count: usize) -> bool {
+        let sheet = SheetHandle::from_raw(sheet);
+        let Some(data) = self.sheets.get(sheet.index()) else {
             return false;
         };
         let (rows, columns) = (data.cells.row_count(), data.cells.n_cols());
@@ -92,7 +95,7 @@ impl CellStore {
         {
             return false;
         }
-        self.rewrite_formula_cols(sheet as u32, clamped_at as u32, count as i64);
+        self.rewrite_formula_cols(sheet, clamped_at as u32, count as i64);
         self.graph.invalidate();
         self.shift_pivots(
             sheet,
@@ -107,8 +110,9 @@ impl CellStore {
     /// `false` and changes nothing when the sheet is missing or the edit is
     /// refused.
     #[wasm_bindgen(js_name = removeCols)]
-    pub fn remove_cols(&mut self, sheet: SheetHandle, at: usize, count: usize) -> bool {
-        let Some(data) = self.sheets.get(sheet) else {
+    pub fn remove_cols(&mut self, sheet: u32, at: usize, count: usize) -> bool {
+        let sheet = SheetHandle::from_raw(sheet);
+        let Some(data) = self.sheets.get(sheet.index()) else {
             return false;
         };
         let (rows, columns) = (data.cells.row_count(), data.cells.n_cols());
@@ -123,7 +127,7 @@ impl CellStore {
         {
             return false;
         }
-        self.rewrite_formula_cols(sheet as u32, at as u32, -(clamped_count as i64));
+        self.rewrite_formula_cols(sheet, at as u32, -(clamped_count as i64));
         self.graph.invalidate();
         self.shift_pivots(
             sheet,
@@ -165,9 +169,9 @@ impl CellStore {
         let shift = |entry: &mut FormulaEntry, names| {
             entry.shift_rows(at, delta, names, edited_sheet);
         };
-        for (formula_sheet, sheet) in self.sheets.iter_mut().enumerate() {
-            if formula_sheet as u32 != edited_sheet {
-                let names = NameScope::new(&self.bindings, formula_sheet as u32);
+        for (formula_sheet, sheet) in SheetHandle::enumerate(self.sheets.iter_mut()) {
+            if formula_sheet != edited_sheet {
+                let names = NameScope::new(&self.bindings, formula_sheet);
                 sheet
                     .formulas
                     .rewrite_entries(&mut self.formula_slots, |entry| shift(entry, names));
@@ -186,9 +190,9 @@ impl CellStore {
         let shift = |entry: &mut FormulaEntry, names| {
             entry.shift_cols(at, delta, names, edited_sheet);
         };
-        for (formula_sheet, sheet) in self.sheets.iter_mut().enumerate() {
-            if formula_sheet as u32 != edited_sheet {
-                let names = NameScope::new(&self.bindings, formula_sheet as u32);
+        for (formula_sheet, sheet) in SheetHandle::enumerate(self.sheets.iter_mut()) {
+            if formula_sheet != edited_sheet {
+                let names = NameScope::new(&self.bindings, formula_sheet);
                 sheet
                     .formulas
                     .rewrite_entries(&mut self.formula_slots, |entry| shift(entry, names));
@@ -212,8 +216,8 @@ impl CellStore {
         columns: bool,
         block: (u32, u32, u32),
     ) {
-        for (formula_sheet, sheet) in self.sheets.iter_mut().enumerate() {
-            let names = NameScope::new(&self.bindings, formula_sheet as u32);
+        for (formula_sheet, sheet) in SheetHandle::enumerate(self.sheets.iter_mut()) {
+            let names = NameScope::new(&self.bindings, formula_sheet);
             sheet
                 .formulas
                 .rewrite_entries(&mut self.formula_slots, |entry| {
@@ -250,8 +254,8 @@ impl CellStore {
         } else {
             pivot_output::ShiftAxis::Rows
         };
-        self.shift_pivots(edited_sheet as usize, axis, from, -i64::from(count));
-        self.shift_pivots(edited_sheet as usize, axis, to, i64::from(count));
+        self.shift_pivots(edited_sheet, axis, from, -i64::from(count));
+        self.shift_pivots(edited_sheet, axis, to, i64::from(count));
 
         let mut changed = Vec::new();
         self.move_named_references(edited_sheet, columns, block, &mut changed);
@@ -262,8 +266,8 @@ impl CellStore {
     /// Follow a block of cells that moves, in every formula and defined
     /// name of the workbook. The cells themselves move afterwards.
     pub(crate) fn move_cell_references(&mut self, edit: &CellMove) {
-        for (formula_sheet, sheet) in self.sheets.iter_mut().enumerate() {
-            let names = NameScope::new(&self.bindings, formula_sheet as u32);
+        for (formula_sheet, sheet) in SheetHandle::enumerate(self.sheets.iter_mut()) {
+            let names = NameScope::new(&self.bindings, formula_sheet);
             sheet
                 .formulas
                 .rewrite_entries(&mut self.formula_slots, |entry| {
@@ -279,12 +283,12 @@ impl CellStore {
 
     /// Remove reference cells whose target an edit deleted.
     pub(crate) fn drop_invalid_references(&mut self) {
-        for (sheet_index, sheet) in self.sheets.iter_mut().enumerate() {
+        for (handle, sheet) in SheetHandle::enumerate(self.sheets.iter_mut()) {
             let invalid: Vec<_> = sheet
                 .formulas
                 .iter(&self.formula_slots)
                 .filter_map(|(key, entry)| {
-                    (entry.is_reference() && entry.reference_target(sheet_index as u32).is_none())
+                    (entry.is_reference() && entry.reference_target(handle).is_none())
                         .then_some(key)
                 })
                 .collect();

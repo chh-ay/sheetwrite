@@ -18,8 +18,8 @@ use super::super::matrix::{
 use super::super::shape::{ArrayShape, Extent};
 use super::super::value::{bool_from_value, compare_values, number_from_value};
 use super::super::{EvalAt, EvalPass};
-use crate::sheet_handle::SheetHandle;
 use crate::calc::{Ast, Func};
+use crate::sheet_handle::SheetHandle;
 use crate::store::CellStore;
 use crate::types::{FormulaError, FormulaResult, Value, MAX_FUNCTION_ARGS};
 

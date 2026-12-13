@@ -13,8 +13,8 @@
 
 use std::cmp::Ordering;
 
-use crate::sheet_handle::SheetHandle;
 use crate::calc::{Ast, Func};
+use crate::sheet_handle::SheetHandle;
 use crate::store::CellStore;
 use crate::types::{FormulaError, FormulaResult, Value};
 

@@ -7,12 +7,12 @@
 
 use rustc_hash::FxHashMap;
 
-use crate::sheet_handle::SheetHandle;
 #[cfg(any(target_arch = "wasm32", test))]
 use crate::calc::SHEET_COLS;
 use crate::cells::CellStorage;
 use crate::graph::{DirtyRect, SheetFormulas};
 use crate::memory::{StoreMemoryStats, SPILL_BLOCKERS, SPILL_OWNERS, SPILL_RANGES};
+use crate::sheet_handle::SheetHandle;
 use crate::transfer::Writer;
 #[cfg(any(target_arch = "wasm32", test))]
 use crate::transfer::{Reader, TransferResult};

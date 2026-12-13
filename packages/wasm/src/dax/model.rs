@@ -8,13 +8,13 @@ use std::rc::Rc;
 
 use rustc_hash::FxHashMap;
 
-use crate::sheet_handle::SheetHandle;
 use crate::cells::payload_num;
 use crate::convert::{u32_from_usize, usize_from_u32};
 use crate::data_model::{BLANK_KEY, KEY_ERROR, NO_MATCH};
 use crate::eval::settled_cell_value;
 use crate::formula_slots::FormulaStore;
 use crate::sheet::SheetData;
+use crate::sheet_handle::SheetHandle;
 use crate::store::relationships::{ColumnRef, Relationship};
 use crate::store::stored_tables::StoredColumn;
 use crate::store::CellStore;
@@ -431,7 +431,7 @@ impl<'s> Model<'s> {
         sheet_column: u32,
     ) -> ColumnCells<'s> {
         ColumnCells {
-            sheet: &self.store.sheets[usize_from_u32(sheet)],
+            sheet: &self.store.sheets[sheet],
             strings: &self.store.strings,
             slots: &self.store.formula_slots,
             first_row: usize_from_u32(first_row),

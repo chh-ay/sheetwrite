@@ -2,8 +2,8 @@
 
 use std::cmp::Ordering;
 
-use crate::sheet_handle::SheetHandle;
 use crate::calc::{Ast, CmpOp, Op};
+use crate::sheet_handle::SheetHandle;
 use crate::store::CellStore;
 use crate::types::{FormulaError, Value, FORMULA_RECURSION_LIMIT};
 

@@ -19,9 +19,9 @@ use super::range_view::{LiteralColumn, LiteralColumns, RangeView};
 use super::value::aggregate_number;
 use super::EvalPass;
 
-use crate::sheet_handle::SheetHandle;
 use crate::calc::Ast;
 use crate::cells::{payload_num, payload_str_id};
+use crate::sheet_handle::SheetHandle;
 use crate::store::CellStore;
 use crate::types::{
     string_from_pool_ref, EvalResult, FormulaError, StringStorage, Value, KIND_EMPTY, KIND_NUMBER,

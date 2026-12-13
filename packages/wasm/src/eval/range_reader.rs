@@ -300,7 +300,7 @@ mod tests {
             affected: &affected,
             results: &mut results,
         };
-        let range = CellRange::new(sheet as u32, 0, 0, 1, (COLUMNS - 1) as u32);
+        let range = CellRange::new(sheet, 0, 0, 1, (COLUMNS - 1) as u32);
         let mut reader = RangeReader::new(&store, range, 0).unwrap();
         let mut count = 0;
         let mut sum = 0.0;
@@ -315,7 +315,7 @@ mod tests {
 
         // Extending the same multirow walk into one unknown column must still
         // stop at its first unloaded cell, not report a cached blank.
-        let range = CellRange::new(sheet as u32, 0, 0, 1, COLUMNS as u32);
+        let range = CellRange::new(sheet, 0, 0, 1, COLUMNS as u32);
         let mut reader = RangeReader::new(&store, range, 0).unwrap();
         for _ in 0..COLUMNS {
             assert!(reader.next(&mut pass).unwrap().is_some());
@@ -357,7 +357,7 @@ mod tests {
     }
 
     fn range(sheet: SheetHandle, r0: u32, c0: u32, r1: u32, c1: u32) -> CellRange {
-        CellRange::new(sheet as u32, r0, c0, r1, c1)
+        CellRange::new(sheet, r0, c0, r1, c1)
     }
 
     #[test]

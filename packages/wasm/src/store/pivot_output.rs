@@ -12,6 +12,7 @@ use super::CellStore;
 use crate::eval::calculated_slot;
 use crate::graph::{DirtyRect, DirtySeeds};
 use crate::sheet::SheetData;
+use crate::sheet_handle::SheetHandle;
 use crate::spill::{spill_ownership_within_budget, SpillRange, VacatedSpill};
 use crate::types::{CellKey, FormulaError, FormulaResult, StringStorage, Value, KIND_EMPTY};
 
@@ -111,7 +112,7 @@ impl CellStore {
     /// spill does.
     pub(super) fn place_pivot_output<V: Borrow<Value>>(
         &mut self,
-        owner: usize,
+        owner: SheetHandle,
         range: SpillRange,
         value_at: impl Fn(usize) -> V,
     ) -> OutputPlacement {
@@ -201,7 +202,7 @@ impl CellStore {
     /// anchor lies outside the sheet.
     pub(super) fn show_output_error(
         &mut self,
-        owner: usize,
+        owner: SheetHandle,
         anchor: CellKey,
         error: FormulaError,
         attempt: Option<SpillRange>,
@@ -232,7 +233,7 @@ impl CellStore {
     /// Removes the installed output of the pivot at `anchor`, but not its
     /// anchor value. Returns the cleared cells and the anchors they may
     /// unblock.
-    fn vacate_pivot(&mut self, owner: usize, anchor: CellKey) -> Vec<CellKey> {
+    fn vacate_pivot(&mut self, owner: SheetHandle, anchor: CellKey) -> Vec<CellKey> {
         let data = &mut self.sheets[owner];
         let vacated_range = data.spill.installed(anchor);
         let mut changed = data.spill.clear(anchor, &mut data.cells);
@@ -243,7 +244,7 @@ impl CellStore {
     }
 
     /// Removes a deleted pivot's output, attempt and anchor value.
-    pub(super) fn remove_pivot_output(&mut self, owner: usize, anchor: CellKey) {
+    pub(super) fn remove_pivot_output(&mut self, owner: SheetHandle, anchor: CellKey) {
         let mut changed = self.vacate_pivot(owner, anchor);
         let data = &mut self.sheets[owner];
         data.spill.forget(anchor, &mut data.cells);
@@ -265,7 +266,11 @@ impl CellStore {
     /// pivots whose source holds them, update. Returns whether any changed.
     /// The pass that follows reports them to chart tracking as dirty seeds:
     /// output cells have no source value, so the report lists each one once.
-    pub(super) fn mark_pivot_cells_dirty(&mut self, owner: usize, changed: Vec<CellKey>) -> bool {
+    pub(super) fn mark_pivot_cells_dirty(
+        &mut self,
+        owner: SheetHandle,
+        changed: Vec<CellKey>,
+    ) -> bool {
         let any = !changed.is_empty();
         self.sheets[owner].formulas.mark_cells_dirty(changed);
         any
@@ -282,6 +287,7 @@ mod saved {
     use super::{
         attempt_cut, shift_anchor, CellStore, OutputPlacement, ShiftAxis, MAX_PIVOT_OUTPUT_CELLS,
     };
+    use crate::sheet_handle::SheetHandle;
     use crate::spill::SpillRange;
     use crate::types::{CellKey, FormulaError, Value};
 
@@ -446,14 +452,20 @@ mod saved {
         )]
         pub fn set_saved_pivots(
             &mut self,
-            sheet: SheetHandle,
+            sheet: u32,
             layout: &[u32],
             kinds: &[u8],
             numbers: &[f64],
             text: String,
             text_lengths: &[u32],
         ) -> bool {
-            if !self.sheet_alive.get(sheet).copied().unwrap_or(false) {
+            let sheet = SheetHandle::from_raw(sheet);
+            if !self
+                .sheet_alive
+                .get(sheet.index())
+                .copied()
+                .unwrap_or(false)
+            {
                 return false;
             }
             let texts = utf16_slices(&text, text_lengths, text_lengths.len());
@@ -509,12 +521,12 @@ mod saved {
             sheets: I,
             _affected: Option<&crate::formula_slots::FormulaWork>,
         ) where
-            I: IntoIterator<Item = usize>,
+            I: IntoIterator<Item = SheetHandle>,
         {
             let Some(registry) = self.pivots.as_deref_mut() else {
                 return;
             };
-            let finished: Vec<usize> = sheets.into_iter().collect();
+            let finished: Vec<SheetHandle> = sheets.into_iter().collect();
             let attempted = registry
                 .pivots
                 .iter_mut()
@@ -552,7 +564,7 @@ mod saved {
 
         /// Places each pending output of `registry`; returns the sheets whose
         /// cells changed.
-        fn place_pending_saved_outputs(&mut self, registry: &mut SavedPivots) -> Vec<usize> {
+        fn place_pending_saved_outputs(&mut self, registry: &mut SavedPivots) -> Vec<SheetHandle> {
             let mut changed = Vec::new();
             for pivot in registry.pivots.iter_mut().filter(|pivot| pivot.is_pending) {
                 let placed = self.place_saved_output(pivot);
@@ -596,7 +608,13 @@ mod saved {
         /// insert or delete, by the rule core uses. The edit cleared the
         /// sheet's spills, so they are placed again; core resends them and
         /// drops saved output the edit cut.
-        pub(crate) fn shift_pivots(&mut self, sheet: SheetHandle, axis: ShiftAxis, at: u32, delta: i64) {
+        pub(crate) fn shift_pivots(
+            &mut self,
+            sheet: SheetHandle,
+            axis: ShiftAxis,
+            at: u32,
+            delta: i64,
+        ) {
             let extent_after = match axis {
                 ShiftAxis::Rows => self.sheets[sheet].cells.row_count(),
                 ShiftAxis::Cols => self.sheets[sheet].cells.n_cols(),

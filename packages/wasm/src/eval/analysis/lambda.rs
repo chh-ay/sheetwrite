@@ -14,8 +14,8 @@
 //! checks read it through [`Shapes`]: the frame while a call runs, and the
 //! arguments' shapes when a call's own shape is decided before it runs.
 
-use crate::sheet_handle::SheetHandle;
 use crate::formula_slots::{FormulaResults, FormulaWork};
+use crate::sheet_handle::SheetHandle;
 use std::rc::Rc;
 
 use super::super::array::ast_produces_array;

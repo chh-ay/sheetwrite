@@ -5,7 +5,6 @@ use wasm_bindgen::prelude::*;
 
 use super::CellStore;
 use crate::sheet_handle::SheetHandle;
-use crate::convert::u32_from_usize;
 use crate::types::{CellKey, FormulaEntry};
 
 #[wasm_bindgen]
@@ -26,11 +25,17 @@ impl CellStore {
     #[wasm_bindgen(js_name = setRowVisibility)]
     pub fn set_row_visibility(
         &mut self,
-        sheet: SheetHandle,
+        sheet: u32,
         manual: &[u32],
         kept: Option<Vec<u32>>,
     ) -> bool {
-        if !self.sheet_alive.get(sheet).copied().unwrap_or_default() {
+        let sheet = SheetHandle::from_raw(sheet);
+        if !self
+            .sheet_alive
+            .get(sheet.index())
+            .copied()
+            .unwrap_or_default()
+        {
             return false;
         }
         let data = &mut self.sheets[sheet];
@@ -47,7 +52,7 @@ impl CellStore {
             Some(true) => {}
         }
 
-        let seeds = self.mark_hidden_row_readers_dirty(u32_from_usize(sheet));
+        let seeds = self.mark_hidden_row_readers_dirty(sheet);
         let is_batch_open = self.active_mutation_revision.is_some() || self.loading_page > 0;
         if !seeds.is_empty() && !is_batch_open {
             self.recompute_seed_sheets(&seeds);
@@ -70,7 +75,7 @@ impl CellStore {
     /// Marks the SUBTOTAL and AGGREGATE formulas that read `sheet` dirty and
     /// returns the sheets that hold them. A volatile formula can reach any
     /// sheet through OFFSET or INDIRECT, so it counts as a reader.
-    fn mark_hidden_row_readers_dirty(&mut self, sheet: SheetHandle) -> Vec<usize> {
+    fn mark_hidden_row_readers_dirty(&mut self, sheet: SheetHandle) -> Vec<SheetHandle> {
         let reads_sheet = |entry: &FormulaEntry| {
             entry.volatile()
                 || entry.reads.ranges.iter().any(|range| range.sheet == sheet)
@@ -78,7 +83,7 @@ impl CellStore {
         };
 
         let mut seeds = Vec::new();
-        for (index, data) in self.sheets.iter_mut().enumerate() {
+        for (holder, data) in SheetHandle::enumerate(self.sheets.iter_mut()) {
             let Some(keys) = data.formulas.subtotal_keys(&self.formula_slots) else {
                 continue;
             };
@@ -94,7 +99,7 @@ impl CellStore {
             }
 
             data.formulas.mark_cells_dirty(readers);
-            seeds.push(index);
+            seeds.push(holder);
         }
         seeds
     }

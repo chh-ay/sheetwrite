@@ -3,8 +3,8 @@
 use std::cell::RefCell;
 use std::cmp::Ordering;
 
-use crate::sheet_handle::SheetHandle;
 use crate::formula_slots::{FormulaBits, FormulaId, FormulaResults, FormulaStore, FormulaWork};
+use crate::sheet_handle::SheetHandle;
 use rustc_hash::FxHashSet;
 
 use crate::graph::{offset_or_search, DirtyRect, DirtySeeds, FORMULA_INDEX_PAGE_ROWS};
@@ -230,9 +230,8 @@ fn exact_column_sources(
 ) -> impl Iterator<Item = (AbsCellKey, &[FormulaId])> + '_ {
     let column_index = column.column;
     column.bands.iter().flat_map(move |band| {
-        band.edges().map(move |(row, readers)| {
-            (AbsCellKey::new(sheet as usize, row, column_index), readers)
-        })
+        band.edges()
+            .map(move |(row, readers)| (AbsCellKey::new(sheet, row, column_index), readers))
     })
 }
 
@@ -278,7 +277,7 @@ impl DepIndex {
         matches.clear();
         row_matches.clear();
 
-        let Some(sheet) = self.range_sheets.get(cell.sheet as usize) else {
+        let Some(sheet) = self.range_sheets.get(cell.sheet.index()) else {
             return;
         };
 
@@ -539,7 +538,11 @@ impl DepIndex {
             u128::from(change.added) << 32 | u128::from(change.reader.raw())
         });
         sort_by_key96(changes, |change| {
-            key96(change.source.sheet, change.source.column, change.source.row)
+            key96(
+                change.source.sheet.raw(),
+                change.source.column,
+                change.source.row,
+            )
         });
         let mut edges = Vec::new();
         for run in changes.chunk_by(|left, right| {
@@ -790,7 +793,7 @@ impl DepIndex {
         {
             let Some(sheet) = self
                 .range_sheets
-                .get_mut(groups[ids[0]].range.sheet as usize)
+                .get_mut(groups[ids[0]].range.sheet.index())
             else {
                 continue;
             };
@@ -888,7 +891,7 @@ impl DepIndex {
         for interval in later {
             interval.group += 1;
         }
-        if let Some(sheet) = self.range_sheets.get_mut(range.sheet as usize) {
+        if let Some(sheet) = self.range_sheets.get_mut(range.sheet.index()) {
             reserve_one(&mut sheet.row_intervals);
             reserve_one(&mut sheet.col_intervals);
             merge_intervals(
@@ -1073,7 +1076,7 @@ fn range_sheet_indexes(groups: &[RangeGroup], sheet_count: usize) -> Vec<RangeSh
         .map(|_| RangeSheetIndex::default())
         .collect();
     for (group, RangeGroup { range, .. }) in groups.iter().enumerate() {
-        if let Some(sheet) = sheets.get_mut(range.sheet as usize) {
+        if let Some(sheet) = sheets.get_mut(range.sheet.index()) {
             sheet
                 .row_intervals
                 .push(RangeInterval::new(range.row_start, range.row_end, group));
@@ -1250,7 +1253,7 @@ fn with_group_marks<R>(index: &DepIndex, walk: impl FnOnce(&mut GroupMarks) -> R
 
 fn formula_exists(sheets: &[SheetData], key: AbsCellKey) -> bool {
     sheets
-        .get(key.sheet as usize)
+        .get(key.sheet.index())
         .is_some_and(|sheet| sheet.formulas.contains(key.local()))
 }
 
@@ -1532,7 +1535,7 @@ impl DependencyFrame<'_> {
     }
 }
 
-const fn column_major(key: AbsCellKey) -> (u32, u32, u32) {
+const fn column_major(key: AbsCellKey) -> (SheetHandle, u32, u32) {
     (key.sheet, key.column, key.row)
 }
 
@@ -1572,7 +1575,7 @@ impl<'a> DependencyDepthWalk<'a> {
                     let key = slots.location(id)?;
                     debug_assert_eq!(
                         sheets
-                            .get(key.sheet as usize)
+                            .get(key.sheet.index())
                             .and_then(|sheet| sheet.formulas.id(key.local())),
                         Some(id),
                         "an occupied formula slot is indexed at its location"
@@ -1752,7 +1755,7 @@ mod tests {
             .flat_map(|column| {
                 column.bands.iter().flat_map(move |band| {
                     band.edges().map(move |(row, readers)| SourceReaders {
-                        source: AbsCellKey::new(column.sheet as usize, row, column.column),
+                        source: AbsCellKey::new(column.sheet, row, column.column),
                         readers: sorted_readers(readers),
                     })
                 })

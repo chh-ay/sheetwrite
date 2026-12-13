@@ -11,12 +11,12 @@ use rustc_hash::FxHashMap;
 
 use wasm_bindgen::prelude::*;
 
-use crate::sheet_handle::SheetHandle;
 use crate::calc::{move_refs, moved_index};
 use crate::cells::StyledCell;
 use crate::formula_rewrite::sort_formula;
 use crate::graph::DirtyRect;
 use crate::row_order::order_targets;
+use crate::sheet_handle::SheetHandle;
 use crate::store::{CellStore, RangeWriteAt, BLOCK_INVALID, BLOCK_OK, BLOCK_RESOURCE_LIMIT};
 use crate::types::{cell_key, AbsCellKey, CellKey, FormulaEntry, KIND_EMPTY, KIND_FORMULA};
 
@@ -137,8 +137,7 @@ impl CellStore {
         count: u32,
         to: u32,
     ) -> Vec<u32> {
-        let sheet = SheetHandle::from_raw(sheet);
-        let edited = sheet as u32;
+        let edited = SheetHandle::from_raw(sheet);
         self.formula_losses(&|_, _, _| false, &|ast, formula_sheet| {
             move_refs(ast, edited, formula_sheet, columns, (from, count, to)) && {
                 move_refs(ast, edited, formula_sheet, columns, (to, count, from));
@@ -198,7 +197,7 @@ impl CellStore {
         (row, column): (usize, usize),
         row_delta: i32,
     ) -> bool {
-        let Some(text) = self.formula_source(sheet, row, column) else {
+        let Some(text) = self.formula_source(sheet.raw(), row, column) else {
             return false;
         };
         let moved = sort_formula(&text, row_delta);
@@ -220,7 +219,7 @@ impl CellStore {
     #[wasm_bindgen(js_name = currentRegion)]
     pub fn current_region(&self, sheet: u32, row: usize, column: usize) -> Vec<u32> {
         let sheet = SheetHandle::from_raw(sheet);
-        let Some(data) = self.sheets.get(sheet) else {
+        let Some(data) = self.sheets.get(sheet.index()) else {
             return Vec::new();
         };
         let rows = data.cells.row_count();
@@ -269,7 +268,7 @@ impl CellStore {
     /// Whether the rectangle lies on the sheet and `order` names each of its
     /// rows exactly once.
     fn permutation_fits(&self, block: PermutedBlock, order: &[u32]) -> bool {
-        let Some(data) = self.sheets.get(block.sheet) else {
+        let Some(data) = self.sheets.get(block.sheet.index()) else {
             return false;
         };
         let fits = block.rows > 0
@@ -448,7 +447,7 @@ impl CellStore {
         column: usize,
         row_delta: i32,
     ) -> Option<MovedSource> {
-        if let Some(text) = self.formula_source(sheet, row, column) {
+        if let Some(text) = self.formula_source(sheet.raw(), row, column) {
             let shifted_text = if row_delta == 0 {
                 text
             } else {
@@ -457,9 +456,9 @@ impl CellStore {
             return Some(MovedSource::Formula(shifted_text));
         }
 
-        let target = self.reference_target(sheet, row, column)?;
+        let target = self.reference_target(sheet.raw(), row, column)?;
         Some(MovedSource::Reference(AbsCellKey {
-            sheet: target[0],
+            sheet: SheetHandle::from_raw(target[0]),
             row: target[1],
             column: target[2],
         }))
@@ -474,7 +473,11 @@ impl CellStore {
         columns: bool,
         (from, count, to): (usize, usize, usize),
     ) -> u32 {
-        let Some(data) = self.sheets.get(sheet).filter(|_| self.sheet_alive[sheet]) else {
+        let Some(data) = self
+            .sheets
+            .get(sheet.index())
+            .filter(|_| self.sheet_alive[sheet])
+        else {
             return BLOCK_INVALID;
         };
         let (rows, column_count) = (data.cells.row_count(), data.cells.n_cols());
@@ -510,7 +513,7 @@ impl CellStore {
             return BLOCK_RESOURCE_LIMIT;
         }
 
-        self.move_references(sheet as u32, columns, block);
+        self.move_references(sheet, columns, block);
         let order = moved_order(start, span, block);
         let written = rect_size.0 == 0
             || rect_size.1 == 0
@@ -534,11 +537,14 @@ impl CellStore {
         }
     }
 
-    fn source_entry(&self, sheet: SheetHandle, key: (u32, u32), moved: MovedSource) -> FormulaEntry {
+    fn source_entry(
+        &self,
+        sheet: SheetHandle,
+        key: (u32, u32),
+        moved: MovedSource,
+    ) -> FormulaEntry {
         match moved {
-            MovedSource::Formula(text) => {
-                self.parse_formula_entry(&text, sheet as u32, key.0, key.1)
-            }
+            MovedSource::Formula(text) => self.parse_formula_entry(&text, sheet, key.0, key.1),
             MovedSource::Reference(target) => FormulaEntry::reference(target),
         }
     }

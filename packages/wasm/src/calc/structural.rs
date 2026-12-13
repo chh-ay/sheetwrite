@@ -145,8 +145,8 @@ pub(crate) fn rewrite_own_sheet_axis(ast: &mut Ast, axis: Axis, change: AxisChan
         AxisEdit {
             axis,
             change,
-            formula_sheet: 0,
-            edited_sheet: 0,
+            formula_sheet: SheetHandle::from_raw(0),
+            edited_sheet: SheetHandle::from_raw(0),
         },
     )
 }

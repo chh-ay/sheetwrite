@@ -21,8 +21,8 @@
 
 use std::rc::Rc;
 
-use crate::sheet_handle::SheetHandle;
 use crate::calc::{ArrayLiteral, Ast, Func};
+use crate::sheet_handle::SheetHandle;
 use crate::store::CellStore;
 use crate::types::{CellRange, FormulaError, FormulaResult, Value};
 

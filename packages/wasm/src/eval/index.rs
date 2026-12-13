@@ -9,8 +9,8 @@
 
 use std::ops::Range;
 
-use crate::sheet_handle::SheetHandle;
 use crate::calc::Ast;
+use crate::sheet_handle::SheetHandle;
 use crate::store::CellStore;
 use crate::types::{CellRange, EvalResult, FormulaError, FormulaResult, Value};
 

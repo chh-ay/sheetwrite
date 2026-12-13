@@ -66,7 +66,7 @@ impl CellStore {
     #[wasm_bindgen(js_name = aggregate)]
     pub fn aggregate(&self, sheet: u32, column: usize, op: u8) -> f64 {
         let sheet = SheetHandle::from_raw(sheet);
-        let Some(data) = self.sheets.get(sheet) else {
+        let Some(data) = self.sheets.get(sheet.index()) else {
             return 0.0;
         };
         if column >= data.cells.n_cols() {

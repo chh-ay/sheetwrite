@@ -9,8 +9,8 @@ use super::super::value::{bool_from_value, compare_values, number_from_value, te
 use super::super::Shapes;
 use super::super::{EvalAt, EvalPass};
 use super::lambda::Slot;
-use crate::sheet_handle::SheetHandle;
 use crate::calc::{lookup_func, Ast, Func};
+use crate::sheet_handle::SheetHandle;
 use crate::store::names::NameScope;
 use crate::store::CellStore;
 use crate::types::{EvalResult, FormulaError, FormulaResult, Value};
@@ -638,7 +638,7 @@ pub(crate) const fn shape(
     _: &CellStore,
     _: Function,
     _: &[Ast],
-    _: usize,
+    _: SheetHandle,
     _: &mut EvalPass<'_>,
 ) -> FormulaResult<ArrayShape> {
     Ok(ArrayShape::CELL)

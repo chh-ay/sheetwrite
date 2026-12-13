@@ -4,13 +4,13 @@
 //! [`FormulaGraph`] owns the workbook dependency index and keeps it in step
 //! with entry replacements, dropping it for rewrites it cannot patch.
 
-use crate::sheet_handle::SheetHandle;
 use crate::eval::{build_dep_index, DepIndex, FormulaOriginGuard};
 use crate::formula_slots::{FormulaId, FormulaStore};
 use crate::memory::{
     StoreMemoryStats, DEPENDENCY_EDGES, DEPENDENCY_NODES, FORMULAS, SHEET_INDEXES_METADATA,
 };
 use crate::sheet::SheetData;
+use crate::sheet_handle::SheetHandle;
 use crate::store::names::NameScope;
 use crate::transfer::Writer;
 #[cfg(any(target_arch = "wasm32", test))]
@@ -578,7 +578,7 @@ impl SheetFormulas {
     /// is not reused until the pending graph edits own the removed formula's
     /// reads.
     pub(crate) fn remove(&mut self, key: CellKey, slots: &mut FormulaStore) {
-        self.replace(key, None, 0, slots);
+        self.replace(key, None, SheetHandle::from_raw(0), slots);
     }
 
     /// Stores `entry` at `key`, or removes the formula there for `None`.
@@ -801,7 +801,7 @@ impl SheetFormulas {
             // moved-out ones.
             let moved = relocate(key, entry);
             if let Some(key) = moved.filter(|&key| self.index_id(key, id)) {
-                slots.relocate(id, AbsCellKey::from_local(previous.sheet as usize, key));
+                slots.relocate(id, AbsCellKey::from_local(previous.sheet, key));
                 slots.refresh_flags(id);
                 self.volatile_count += usize::from(slots.is_volatile(id));
                 self.subtotal_count += usize::from(slots.is_subtotal(id));
@@ -1091,7 +1091,7 @@ impl FormulaGraph {
     ) {
         let stores_formula = entry.is_some();
         let Replacement { previous, changed } =
-            formulas.replace(at.local(), entry, at.sheet as usize, slots);
+            formulas.replace(at.local(), entry, at.sheet, slots);
         // A literal written where no formula was (the bulk-load case) leaves
         // the index with no change to record.
         if !stores_formula && previous.is_none() {
@@ -1195,7 +1195,7 @@ mod tests {
             occupied += 1;
             let indexed = store
                 .sheets
-                .get(key.sheet as usize)
+                .get(key.sheet.index())
                 .and_then(|sheet| sheet.formulas.id(key.local()));
             assert_eq!(indexed, Some(id), "{step}: slot {id:?} at {key:?}");
         }

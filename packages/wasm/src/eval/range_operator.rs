@@ -9,9 +9,9 @@
 //! OFFSET they are not volatile: a formula depends on every cell either
 //! can cover (`ReadSet`), so an edit there recalculates it.
 
-use crate::sheet_handle::SheetHandle;
 use crate::calc::{Ast, Func, TrimEdges};
 use crate::convert::u32_from_usize;
+use crate::sheet_handle::SheetHandle;
 use crate::store::CellStore;
 use crate::types::{CellRange, FormulaError, ReadSet, Value, KIND_EMPTY};
 

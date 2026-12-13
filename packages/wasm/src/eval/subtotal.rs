@@ -2,9 +2,9 @@
 //! the sheet's view hides, and cells whose formula calls SUBTOTAL or
 //! AGGREGATE, which Excel skips so that a subtotal is not counted twice.
 
-use crate::sheet_handle::SheetHandle;
 use crate::calc::{Ast, Func};
-use crate::convert::{excel_integer, u32_from_usize, usize_from_u32};
+use crate::convert::{excel_integer, u32_from_usize};
+use crate::sheet_handle::SheetHandle;
 use crate::store::names::{NameFacts, NameScope};
 use crate::store::CellStore;
 use crate::types::{
@@ -242,7 +242,7 @@ impl SubtotalReader<'_> {
         }
         self.cells += cells;
 
-        let data = &self.store.sheets[usize_from_u32(range.sheet)];
+        let data = &self.store.sheets[range.sheet];
         let skipped = self.skipped;
         let slots = &self.store.formula_slots;
         let mut hidden = if skips {

@@ -5,9 +5,9 @@
 
 use std::cell::Cell;
 
-use crate::sheet_handle::SheetHandle;
 use crate::calc::{StructuredRef, TableSection};
 use crate::convert::u16_from_usize;
+use crate::sheet_handle::SheetHandle;
 use crate::store::workbook_name_key;
 use crate::types::AbsCellKey;
 

@@ -1,7 +1,6 @@
 //! Binding parsed names to sheets, spans, defined names and tables.
 
 use super::*;
-use crate::convert::usize_from_u32;
 
 /// Bind the detached sheet references of a tree to sheet handles: a
 /// sheet-qualified cell or range whose sheet `resolve` finds gets its
@@ -51,7 +50,7 @@ pub(crate) fn bind_sheet_refs(
                 changed = true;
             }
         }
-        if span.first.handle != UNRESOLVED_SHEET && span.last.handle != UNRESOLVED_SHEET {
+        if !span.first.handle.is_none() && !span.last.handle.is_none() {
             changed |= place_span(span);
         }
         return changed;
@@ -91,14 +90,14 @@ pub(crate) fn unresolved_sheet_names(ast: &Ast, out: &mut Vec<String>) {
     }
 }
 
-fn tab_position(order: &[u32], handle: u32) -> Option<usize> {
+fn tab_position(order: &[SheetHandle], handle: SheetHandle) -> Option<usize> {
     order.iter().position(|&tab| tab == handle)
 }
 
 /// Gives a span with resolved endpoints the sheets between them in tab
 /// order. Endpoints written in reverse tab order are swapped, so `first` is
 /// always the earlier tab. Fails when an endpoint is not in `order`.
-pub(crate) fn place_span(span: &mut SheetSpanRef, order: &[u32]) -> bool {
+pub(crate) fn place_span(span: &mut SheetSpanRef, order: &[SheetHandle]) -> bool {
     let (Some(mut start), Some(mut end)) = (
         tab_position(order, span.first.handle),
         tab_position(order, span.last.handle),
@@ -127,7 +126,7 @@ pub(crate) fn ast_contains_sheet_span(ast: &Ast) -> bool {
 /// endpoint moved past the other endpoint leaves the span, so its inner
 /// neighbour becomes the endpoint. A span without surviving sheets becomes
 /// `#REF!`. `names` holds the sheet name of each handle.
-pub(crate) fn refresh_sheet_spans(ast: &mut Ast, order: &[u32], names: &[String]) -> bool {
+pub(crate) fn refresh_sheet_spans(ast: &mut Ast, order: &[SheetHandle], names: &[String]) -> bool {
     match ast {
         Ast::SheetSpan(span) => {
             if let Some(changed) = refresh_span(span, order, names) {
@@ -173,8 +172,8 @@ pub(crate) fn refresh_sheet_spans(ast: &mut Ast, order: &[u32], names: &[String]
 }
 
 /// Whether `span` changed, or `None` when none of its sheets is left.
-fn refresh_span(span: &mut SheetSpanRef, order: &[u32], names: &[String]) -> Option<bool> {
-    let survivors: Vec<(u32, usize)> = span
+fn refresh_span(span: &mut SheetSpanRef, order: &[SheetHandle], names: &[String]) -> Option<bool> {
+    let survivors: Vec<(SheetHandle, usize)> = span
         .sheets
         .iter()
         .filter_map(|&handle| tab_position(order, handle).map(|position| (handle, position)))
@@ -201,7 +200,7 @@ fn refresh_span(span: &mut SheetSpanRef, order: &[u32], names: &[String]) -> Opt
 
     for (endpoint, handle) in [(&mut span.first, first), (&mut span.last, last)] {
         if endpoint.handle != handle {
-            let name = names.get(usize_from_u32(handle)).map_or("", String::as_str);
+            let name = names.get(handle.index()).map_or("", String::as_str);
             endpoint.handle = handle;
             endpoint.name = None;
             endpoint.quoted = sheet_name_needs_quotes(name);
@@ -319,7 +318,7 @@ pub(crate) fn resolve_structured_refs<F>(
     resolve: &F,
 ) -> bool
 where
-    F: Fn(&UnresolvedStructuredRef, u32, u32, u32) -> Option<StructuredRef> + ?Sized,
+    F: Fn(&UnresolvedStructuredRef, SheetHandle, u32, u32) -> Option<StructuredRef> + ?Sized,
 {
     // Every other node holds table references only through its children.
     if let Ast::UnresolvedStructured(reference) = ast {

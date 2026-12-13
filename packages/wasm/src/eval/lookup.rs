@@ -10,8 +10,8 @@ use std::cell::OnceCell;
 use std::cmp::Ordering;
 use std::ops::Range;
 
-use crate::sheet_handle::SheetHandle;
 use crate::cells::{payload_num, CellStorage, RawCells};
+use crate::sheet_handle::SheetHandle;
 use crate::types::{
     string_from_pool_ref, FormulaError, FormulaResult, StringStorage, Value, KIND_BOOL, KIND_ERROR,
     KIND_NUMBER, KIND_STRING,
@@ -704,8 +704,8 @@ impl CellStore {
         range: CellRange,
         depth: usize,
     ) -> Result<Option<StorageRange>, FormulaError> {
-        let sheet = range.sheet as usize;
-        let Some(data) = self.sheets.get(sheet) else {
+        let sheet = range.sheet;
+        let Some(data) = self.sheets.get(sheet.index()) else {
             return Err(FormulaError::Ref);
         };
         if data.cells.row_count() == 0

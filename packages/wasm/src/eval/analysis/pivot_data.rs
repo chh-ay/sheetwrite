@@ -3,8 +3,8 @@
 
 use std::borrow::Cow;
 
-use crate::sheet_handle::SheetHandle;
 use crate::calc::{Ast, Func};
+use crate::sheet_handle::SheetHandle;
 use crate::store::names::{NameFacts, NameScope};
 use crate::store::CellStore;
 use crate::types::{FormulaError, Value};
@@ -93,7 +93,7 @@ fn pivot_data(
     }
 
     store.pivot_data(
-        pivot_cell.sheet as usize,
+        pivot_cell.sheet,
         (pivot_cell.row_start, pivot_cell.col_start),
         &data_field,
         &items,

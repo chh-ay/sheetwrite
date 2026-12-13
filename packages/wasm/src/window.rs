@@ -5,10 +5,10 @@ use rustc_hash::FxHashMap;
 use std::cell::RefCell;
 use std::rc::Rc;
 
-use crate::sheet_handle::SheetHandle;
 use crate::eval::statistics::percentile;
 use crate::eval::ConditionalPlace;
 use crate::formula_slots::{FormulaResults, FormulaStore};
+use crate::sheet_handle::SheetHandle;
 use wasm_bindgen::prelude::*;
 
 use crate::calc::{relative_reach, translate_relative_refs, Ast, Func, SHEET_COLS, SHEET_ROWS};
@@ -346,7 +346,7 @@ impl CondRule {
 /// rules, and parsed ASTs would otherwise need their own codec.
 #[derive(Default)]
 pub(crate) struct ConditionalRules {
-    by_sheet: FxHashMap<usize, Vec<CondRule>>,
+    by_sheet: FxHashMap<SheetHandle, Vec<CondRule>>,
 }
 
 impl ConditionalRules {
@@ -455,7 +455,7 @@ impl ThresholdInput<'_> {
 /// `source` parsed for `sheet` at A1; `None` when it is too long or does not parse.
 fn conditional_formula(store: &CellStore, source: &str, sheet: SheetHandle) -> Option<Ast> {
     (source.len() <= MAX_CONDITIONAL_FORMULA_BYTES)
-        .then(|| store.parse_formula_entry(source, sheet as u32, 0, 0).ast)
+        .then(|| store.parse_formula_entry(source, sheet, 0, 0).ast)
         .flatten()
 }
 
@@ -540,7 +540,7 @@ impl CellStore {
     )]
     pub fn set_conditional_rules(
         &mut self,
-        sheet: SheetHandle,
+        sheet: u32,
         kinds: &[u8],
         bounds: &[u32],
         nums: &[f64],
@@ -550,7 +550,8 @@ impl CellStore {
         threshold_formulas: Vec<String>,
         areas: &[u32],
     ) {
-        if self.sheets.get(sheet).is_none() {
+        let sheet = SheetHandle::from_raw(sheet);
+        if self.sheets.get(sheet.index()).is_none() {
             return;
         }
 
@@ -633,12 +634,13 @@ impl CellStore {
     #[wasm_bindgen(js_name = getWindow)]
     pub fn get_window(
         &self,
-        sheet: SheetHandle,
+        sheet: u32,
         row_start: usize,
         row_end: usize,
         columns: &[u32],
     ) -> WindowView {
-        let Some(data) = self.sheets.get(sheet) else {
+        let sheet = SheetHandle::from_raw(sheet);
+        let Some(data) = self.sheets.get(sheet.index()) else {
             return WindowView::empty(self.strings.epoch);
         };
         let clamped_row_start = row_start.min(data.cells.row_count());
@@ -684,8 +686,9 @@ impl CellStore {
     /// Bulk read of an explicit row list (sorted/filtered views) — same output
     /// shape as `get_window`, rows taken from `rows` rather than a range.
     #[wasm_bindgen(js_name = getWindowRows)]
-    pub fn get_window_rows(&self, sheet: SheetHandle, rows: &[u32], columns: &[u32]) -> WindowView {
-        let Some(data) = self.sheets.get(sheet) else {
+    pub fn get_window_rows(&self, sheet: u32, rows: &[u32], columns: &[u32]) -> WindowView {
+        let sheet = SheetHandle::from_raw(sheet);
+        let Some(data) = self.sheets.get(sheet.index()) else {
             return WindowView::empty(self.strings.epoch);
         };
         let n_cols = columns.len();
@@ -1157,7 +1160,7 @@ fn average_bound(numbers: &[f64], below: bool, std_devs: f64) -> f64 {
 /// top-left cell.
 fn scale_thresholds(
     store: &CellStore,
-    (sheet, rule): (usize, &CondRule),
+    (sheet, rule): (SheetHandle, &CondRule),
     points: &[Threshold],
     results: &mut FormulaResults,
 ) -> Vec<f64> {
