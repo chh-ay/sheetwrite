@@ -1,15 +1,8 @@
 //! The number formats and locales of a Find session: the text a formatted
 //! number shows, which Find compares in place of the number's own text. The
-//! host passes them for the searched sheet ([`CellStore::find_texts_formats`])
+//! host passes them for each searched sheet ([`CellStore::find_texts_formats`])
 //! before a search, in the style ids the cells carry and each column's own
 //! format and locale, and again when any of them changes.
-#![cfg_attr(
-    not(test),
-    expect(
-        dead_code,
-        reason = "the scan compares formatted numbers by these texts"
-    )
-)]
 
 use super::*;
 use crate::eval::number_locale::{formula_bar_shows, NumberLocale, NumberLocales};
@@ -24,8 +17,9 @@ const DAYS: usize = 7;
 const LOCALE_FIELDS: usize = 6 + 2 * MONTHS + 2 * DAYS;
 
 thread_local! {
-    /// The formats of the Find session; none while the find bar is closed.
-    static FIND_FORMATS: RefCell<Option<FindFormats>> = const { RefCell::new(None) };
+    /// The formats of each sheet of the Find session, which a workbook
+    /// search reads in turn; none while the find bar is closed.
+    static FIND_FORMATS: RefCell<Vec<FindFormats>> = const { RefCell::new(Vec::new()) };
     /// The tables passed so far, which numbers each table.
     static GENERATIONS: Cell<u64> = const { Cell::new(0) };
 }
@@ -73,12 +67,12 @@ impl FindFormats {
     /// The formats of `sheet` of `store`, or `None` when an index points
     /// past its table or the locale table is not whole.
     fn new(store: &CellStore, sheet: SheetHandle, table: FormatTable) -> Option<Self> {
-        let rows = table.locales.chunks_exact(LOCALE_FIELDS);
-        if !rows.remainder().is_empty() {
+        let (rows, rest) = table.locales.as_chunks::<LOCALE_FIELDS>();
+        if !rest.is_empty() {
             return None;
         }
         let in_table = |index: u32, length: usize| usize_from_u32(index) <= length;
-        let tag_count = table.locales.len() / LOCALE_FIELDS;
+        let tag_count = rows.len();
         let codes = &table.codes;
         if !table
             .style_codes
@@ -92,12 +86,8 @@ impl FindFormats {
         {
             return None;
         }
-        let mut tags = Vec::with_capacity(tag_count);
-        let mut locales = Vec::with_capacity(tag_count);
-        for row in rows {
-            tags.push(row[0].clone());
-            locales.push((row[0].clone(), locale_of(&row[1..])?));
-        }
+        let tags = rows.iter().map(|row| row[0].clone()).collect();
+        let locales = rows.iter().map(|row| (row[0].clone(), locale_of(row)));
         let shows: Vec<bool> = codes
             .iter()
             .map(|code| {
@@ -120,13 +110,13 @@ impl FindFormats {
             generation,
             locales: NumberLocales::new(locales),
             tags,
+            codes: table.codes,
             shows,
             style_codes: table.style_codes,
             any_style_shows,
             column_codes: table.column_codes,
             column_tags: table.column_tags,
             formulas: table.formulas,
-            codes: table.codes,
         })
     }
 
@@ -163,7 +153,7 @@ impl FindFormats {
     /// `column`: what the cell shows under Look in: Values, what the formula
     /// bar shows under Look in: Formulas. `None` when [`Self::formatted`] is
     /// false: Find compares the number's own text.
-    pub(super) fn text(&self, number: f64, style_id: u32, column: usize) -> Option<String> {
+    pub(super) fn text(&self, number: f64, style_id: u32, column: usize) -> Option<FormattedText> {
         let index = self
             .code_index(style_id, column)
             .filter(|&index| self.index_shows(index))?;
@@ -173,11 +163,17 @@ impl FindFormats {
             .get(column)
             .and_then(|&tag| tag.checked_sub(1))
             .map(|tag| self.tags[usize_from_u32(tag)].as_str());
-        if self.formulas {
-            self.locales.formula_bar_text(number, code, tag)
+        let text = if self.formulas {
+            self.locales.formula_bar_text(number, code, tag)?
         } else {
-            Some(self.locales.cell_text(number, Some(code), tag))
-        }
+            self.locales.cell_text(number, Some(code), tag)
+        };
+        // A date Excel cannot show is written as one `#`, the cell's fill.
+        Some(if text == "#" {
+            FormattedText::Filled
+        } else {
+            FormattedText::Shown(text)
+        })
     }
 
     /// The code index plus one of a cell: its style's, else its column's.
@@ -196,20 +192,30 @@ impl FindFormats {
     }
 }
 
-/// A locale from its packed strings after the tag.
-fn locale_of(fields: &[String]) -> Option<NumberLocale> {
-    let names = |from: usize, count: usize| fields.get(from..from + count).map(<[String]>::to_vec);
-    Some(NumberLocale {
-        decimal: fields[0].clone(),
-        group: fields[1].clone(),
-        date_separator: fields[2].clone(),
-        short_date: fields[3].clone(),
-        long_time: fields[4].clone(),
-        month_names: names(5, MONTHS)?.try_into().ok()?,
-        month_abbreviations: names(5 + MONTHS, MONTHS)?.try_into().ok()?,
-        day_names: names(5 + 2 * MONTHS, DAYS)?.try_into().ok()?,
-        day_abbreviations: names(5 + 2 * MONTHS + DAYS, DAYS)?.try_into().ok()?,
-    })
+/// A locale from its packed strings.
+fn locale_of(row: &[String; LOCALE_FIELDS]) -> NumberLocale {
+    const NAMES: usize = 6;
+    let name = |at: usize| row[NAMES + at].clone();
+    NumberLocale {
+        decimal: row[1].clone(),
+        group: row[2].clone(),
+        date_separator: row[3].clone(),
+        short_date: row[4].clone(),
+        long_time: row[5].clone(),
+        month_names: std::array::from_fn(name),
+        month_abbreviations: std::array::from_fn(|month| name(MONTHS + month)),
+        day_names: std::array::from_fn(|day| name(2 * MONTHS + day)),
+        day_abbreviations: std::array::from_fn(|day| name(2 * MONTHS + DAYS + day)),
+    }
+}
+
+/// The text Find compares for a formatted number.
+pub(super) enum FormattedText {
+    /// The text the cell (or under Look in: Formulas, the formula bar) shows.
+    Shown(String),
+    /// A date Excel cannot show, whose cell it fills with `#`: Excel's Find
+    /// matches it with a query of `#` only, as part of the cell.
+    Filled,
 }
 
 /// Calls `read` with the formats of `sheet` of `store`, or `None` when the
@@ -219,16 +225,19 @@ pub(super) fn with_find_formats<R>(
     sheet: SheetHandle,
     read: impl FnOnce(Option<&FindFormats>) -> R,
 ) -> R {
-    FIND_FORMATS.with_borrow(|formats| {
-        read(formats.as_ref().filter(|formats| {
-            formats.store == std::ptr::from_ref(store).addr() && formats.sheet == sheet
-        }))
+    let address = std::ptr::from_ref(store).addr();
+    FIND_FORMATS.with_borrow(|tables| {
+        read(
+            tables
+                .iter()
+                .find(|table| table.store == address && table.sheet == sheet),
+        )
     })
 }
 
-/// Drops the formats, as the find bar closes.
+/// Drops the formats of every sheet, as the find bar closes.
 pub(super) fn clear_find_formats() {
-    FIND_FORMATS.set(None);
+    FIND_FORMATS.set(Vec::new());
 }
 
 #[wasm_bindgen]
@@ -269,7 +278,11 @@ impl CellStore {
         let Some(formats) = FindFormats::new(self, SheetHandle::from_raw(sheet), table) else {
             return false;
         };
-        FIND_FORMATS.set(Some(formats));
+        FIND_FORMATS.with_borrow_mut(|tables| {
+            // One store searches at a time: another's tables are stale.
+            tables.retain(|kept| kept.store == formats.store && kept.sheet != formats.sheet);
+            tables.push(formats);
+        });
         true
     }
 }

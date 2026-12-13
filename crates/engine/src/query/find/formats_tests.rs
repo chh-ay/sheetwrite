@@ -4,55 +4,34 @@
 
 use super::*;
 
-/// de-DE as the host packs it.
-const GERMAN: [&str; LOCALE_FIELDS] = [
-    "de-DE",
-    ",",
-    ".",
-    ".",
-    "dd.mm.yyyy",
-    "hh:mm:ss",
-    "Januar",
-    "Februar",
-    "März",
-    "April",
-    "Mai",
-    "Juni",
-    "Juli",
-    "August",
-    "September",
-    "Oktober",
-    "November",
-    "Dezember",
-    "Jan",
-    "Feb",
-    "Mrz",
-    "Apr",
-    "Mai",
-    "Jun",
-    "Jul",
-    "Aug",
-    "Sep",
-    "Okt",
-    "Nov",
-    "Dez",
-    "Sonntag",
-    "Montag",
-    "Dienstag",
-    "Mittwoch",
-    "Donnerstag",
-    "Freitag",
-    "Samstag",
-    "So",
-    "Mo",
-    "Di",
-    "Mi",
-    "Do",
-    "Fr",
-    "Sa",
-];
+/// de-DE's separators, short date and long time as the host packs them,
+/// with names a test can tell from US English's (`month1`, `mon1`, ...).
+fn packed_locale() -> Vec<String> {
+    let mut packed = strings(&["de-DE", ",", ".", ".", "dd.mm.yyyy", "hh:mm:ss"]);
+    for (prefix, count) in [
+        ("month", MONTHS),
+        ("mon", MONTHS),
+        ("day", DAYS),
+        ("dy", DAYS),
+    ] {
+        packed.extend((1..=count).map(|number| format!("{prefix}{number}")));
+    }
+    packed
+}
+
 /// January 15, 2026 at 9:30.
 const MORNING: f64 = 46_037.395_833_333_336;
+
+/// What a test reads for a cell Excel fills with `#`.
+const FILLED: &str = "(filled with #)";
+
+/// The text a cell is compared by, [`FILLED`] for a filled one.
+fn shown(text: Option<FormattedText>) -> Option<String> {
+    text.map(|compared| match compared {
+        FormattedText::Shown(shown) => shown,
+        FormattedText::Filled => FILLED.to_owned(),
+    })
+}
 
 fn strings(texts: &[&str]) -> Vec<String> {
     texts.iter().map(|&text| text.to_owned()).collect()
@@ -63,7 +42,7 @@ fn strings(texts: &[&str]) -> Vec<String> {
 fn pass_formats(store: &CellStore, sheet: u32, formulas: bool) -> bool {
     store.find_texts_formats(
         sheet,
-        strings(&GERMAN),
+        packed_locale(),
         strings(&["#,##0.00", "General", "d-mmm-yy", "0.0%", "0.000"]),
         vec![0, 1, 2, 3, 4],
         vec![0, 1, 5],
@@ -86,13 +65,25 @@ fn values_show_the_style_format_else_the_column_format_in_its_locale() {
     assert!(pass_formats(&store, sheet, false));
     read_formats(&store, sheet, |values| {
         assert!(!values.formatted(0, 0), "General compares the number");
-        assert_eq!(values.text(1234.5, 0, 0), None);
-        assert_eq!(values.text(1234.5, 1, 0).as_deref(), Some("1,234.50"));
-        assert_eq!(values.text(1234.5, 0, 1).as_deref(), Some("1.234,50"));
-        assert_eq!(values.text(1234.5, 0, 2).as_deref(), Some("1234.500"));
+        assert_eq!(shown(values.text(1234.5, 0, 0)), None);
+        assert_eq!(
+            shown(values.text(1234.5, 1, 0)).as_deref(),
+            Some("1,234.50")
+        );
+        assert_eq!(
+            shown(values.text(1234.5, 0, 1)).as_deref(),
+            Some("1.234,50")
+        );
+        assert_eq!(
+            shown(values.text(1234.5, 0, 2)).as_deref(),
+            Some("1234.500")
+        );
         assert!(!values.formatted(2, 1), "an explicit General style wins");
-        assert_eq!(values.text(MORNING, 3, 1).as_deref(), Some("15-Jan-26"));
-        assert_eq!(values.text(-1.0, 3, 0).as_deref(), Some("#"));
+        assert_eq!(
+            shown(values.text(MORNING, 3, 1)).as_deref(),
+            Some("15-mon1-26")
+        );
+        assert_eq!(shown(values.text(-1.0, 3, 0)).as_deref(), Some(FILLED));
         assert!(values.column_may_format(0), "a style can sit in any column");
     });
 }
@@ -105,39 +96,48 @@ fn formulas_show_the_formula_bar_text_for_dates_and_percentages_only() {
     read_formats(&store, sheet, |formulas| {
         assert!(formulas.look_in_formulas());
         assert!(!formulas.formatted(1, 1), "the stored number");
-        assert_eq!(formulas.text(1234.5, 1, 1), None);
+        assert_eq!(shown(formulas.text(1234.5, 1, 1)), None);
         assert!(
             !formulas.formatted(0, 2),
             "a number code keeps the stored number"
         );
         assert_eq!(
-            formulas.text(MORNING, 3, 1).as_deref(),
+            shown(formulas.text(MORNING, 3, 1)).as_deref(),
             Some("15.01.2026 09:30:00")
         );
         assert_eq!(
-            formulas.text(MORNING, 3, 0).as_deref(),
+            shown(formulas.text(MORNING, 3, 0)).as_deref(),
             Some("1/15/2026 9:30:00 AM")
         );
-        assert_eq!(formulas.text(0.1234, 4, 1).as_deref(), Some("12,34%"));
+        assert_eq!(
+            shown(formulas.text(0.1234, 4, 1)).as_deref(),
+            Some("12,34%")
+        );
     });
 }
 
 #[test]
-fn each_table_is_for_its_sheet_and_numbered_anew() {
+fn each_sheet_keeps_its_table_until_it_is_passed_again() {
     let mut store = CellStore::new();
     let sheet = store.add_sheet(3, 1);
     let other = store.add_sheet(3, 1);
     assert!(pass_formats(&store, sheet, false));
     let first = read_formats(&store, sheet, FindFormats::generation);
     with_find_formats(&store, SheetHandle::from_raw(other), |formats| {
-        assert!(formats.is_none())
+        assert!(formats.is_none());
     });
+    assert!(pass_formats(&store, other, true));
+    assert_eq!(read_formats(&store, sheet, FindFormats::generation), first);
+    assert!(!read_formats(&store, sheet, FindFormats::look_in_formulas));
+    assert!(read_formats(&store, other, FindFormats::look_in_formulas));
     assert!(pass_formats(&store, sheet, false));
     assert_ne!(read_formats(&store, sheet, FindFormats::generation), first);
     store.find_texts_end();
-    with_find_formats(&store, SheetHandle::from_raw(sheet), |formats| {
-        assert!(formats.is_none())
-    });
+    for kept in [sheet, other] {
+        with_find_formats(&store, SheetHandle::from_raw(kept), |formats| {
+            assert!(formats.is_none());
+        });
+    }
 }
 
 #[test]
@@ -146,7 +146,7 @@ fn a_malformed_table_changes_nothing() {
     let sheet = store.add_sheet(3, 1);
     assert!(pass_formats(&store, sheet, false));
     let kept = read_formats(&store, sheet, FindFormats::generation);
-    let mut short = strings(&GERMAN);
+    let mut short = packed_locale();
     short.pop();
     assert!(!store.find_texts_formats(
         sheet,
