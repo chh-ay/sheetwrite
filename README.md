@@ -10,15 +10,13 @@
 </p>
 
 <p align="center">
-  <a href="https://www.sheetwrite.dev/docs/">Documentation</a> ·
-  <a href="https://www.sheetwrite.dev/showcases/">Live showcases</a> ·
-  <a href="https://www.sheetwrite.dev/docs/releases/">Release notes</a> ·
-  <a href="https://www.sheetwrite.dev/docs/performance/">Performance</a> ·
-  <a href="https://www.npmjs.com/package/@sheetwrite/core">npm</a>
+  <a href="https://www.sheetwrite.dev/docs/">Docs</a> ·
+  <a href="https://www.sheetwrite.dev/showcases/">Showcases</a> ·
+  <a href="https://www.sheetwrite.dev/docs/releases/">Releases</a> ·
+  <a href="https://www.sheetwrite.dev/docs/performance/">Performance</a>
 </p>
 
 <p align="center">
-  <a href="https://www.npmjs.com/package/@sheetwrite/core"><img src="https://img.shields.io/npm/v/@sheetwrite/core?label=npm" alt="npm version"></a>
   <a href="https://github.com/chh-ay/sheetwrite/actions/workflows/ci.yml?query=branch%3Adevelop"><img src="https://github.com/chh-ay/sheetwrite/actions/workflows/ci.yml/badge.svg?branch=develop" alt="CI"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/licence-MIT-blue" alt="MIT licence"></a>
 </p>
@@ -34,7 +32,7 @@ in the browser or headless on a server, under the MIT licence.
 
 ## What sets it apart
 
-**An engine verified against Excel**
+**🧮 An engine verified against Excel**
 
 - **499 functions** in one Rust/WASM engine, each family loaded the first time a formula needs it.
   [Function reference](https://www.sheetwrite.dev/docs/reference/formula-functions/)
@@ -48,7 +46,7 @@ in the browser or headless on a server, under the MIT licence.
   [Dynamic arrays](https://www.sheetwrite.dev/docs/features/formulas/dynamic-arrays-and-spills/) ·
   [LAMBDA](https://www.sheetwrite.dev/docs/features/formulas/analysis-formulas/#your-own-functions-lambda-map-reduce-scan-byrow)
 
-**Excel files, round trip**
+**📄 Excel files, round trip**
 
 - **XLSX import and export** with styles, number formats, tables, names, validation, notes and
   hyperlinks. [Import](https://www.sheetwrite.dev/docs/import-export/xlsx-import/) ·
@@ -66,7 +64,7 @@ in the browser or headless on a server, under the MIT licence.
 - **CSV and TSV**, with formula injection kept out of exports.
   [CSV and TSV](https://www.sheetwrite.dev/docs/import-export/csv-and-tsv/)
 
-**Analysis**
+**📊 Analysis**
 
 - **PivotTables** with Show Values As, grouping, calculated fields and Excel's report layouts.
   [PivotTables](https://www.sheetwrite.dev/docs/features/analysis/pivot-tables/)
@@ -78,7 +76,7 @@ in the browser or headless on a server, under the MIT licence.
   [Slicers and timelines](https://www.sheetwrite.dev/docs/features/analysis/pivot-tables/#slicers-and-timelines) ·
   [Dashboards](https://www.sheetwrite.dev/docs/features/analysis/dashboards/)
 
-**Scale**
+**⚡ Scale**
 
 - **A canvas grid over a columnar engine**: it draws only the cells in view, sheets go to
   1,048,576 rows as Excel's do, and a paged datasource streams a million rows.
@@ -89,14 +87,14 @@ in the browser or headless on a server, under the MIT licence.
 - **Rendering in a Web Worker**, off the page's main thread.
   [Worker rendering](https://www.sheetwrite.dev/docs/features/worker-rendering/)
 
-**Collaboration and history**
+**🤝 Collaboration and history**
 
 - **Live collaboration** with presence and comments, ordered and acknowledged writes, and conflict
   reload. [Collaboration](https://www.sheetwrite.dev/docs/features/collaboration/)
 - **Version history**: named versions to compare and restore.
   [Version archives](https://www.sheetwrite.dev/docs/features/data/persistence/#opt-in-version-archives)
 
-**Runs anywhere**
+**🌍 Runs anywhere**
 
 - **Browsers**: Chrome 140, Edge 140, Firefox 133, Safari 18.2 or later.
   [Supported browsers](https://www.sheetwrite.dev/docs/start/installation/#supported-browsers)
@@ -141,7 +139,7 @@ in the browser or headless on a server, under the MIT licence.
   [Theme](https://www.sheetwrite.dev/docs/features/formatting/styles/#theme) ·
   [Shadow DOM](https://www.sheetwrite.dev/docs/features/formatting/styles/#shadow-dom)
 
-## Quick start
+## 🚀 Quick start
 
 With React (Vue and Svelte export the same `Sheetwrite` component):
 
@@ -186,19 +184,19 @@ The grid fills its host, so give `#grid` a height. [Your first grid](https://www
 goes on from here, and [Installation](https://www.sheetwrite.dev/docs/start/installation/) covers
 bundlers, servers and loading the engine yourself.
 
-## Packages
+## 📦 Packages
 
-| Package | Purpose |
-|---|---|
-| `@sheetwrite/core` | The grid, ribbon, store, formulas, views, export and theming |
-| `@sheetwrite/wasm` | The Rust/WASM engine with every function, loaded by family; installs with the core |
-| `@sheetwrite/xlsx` | XLSX import and export, installed as an add-on |
-| `@sheetwrite/charts` | Live charts and SVG chart drawing |
-| `@sheetwrite/queries` | Refreshes a workbook's saved queries into tables |
-| `@sheetwrite/formula-assist` | Suggests the rest of a formula in the formula bar, learned from the workbook |
-| `@sheetwrite/react` | React `Sheetwrite` and `SheetwriteGrid` |
-| `@sheetwrite/vue` | Vue `Sheetwrite` and `SheetwriteGrid` |
-| `@sheetwrite/svelte` | Svelte `Sheetwrite` and `SheetwriteGrid` |
+| Package | Version | What it's for |
+|---|---|---|
+| [`@sheetwrite/core`](https://www.npmjs.com/package/@sheetwrite/core) | [![core version on npm](https://img.shields.io/npm/v/@sheetwrite/core)](https://www.npmjs.com/package/@sheetwrite/core) | The grid, ribbon, store and formulas. Start here for plain JavaScript; every adapter installs it |
+| [`@sheetwrite/react`](https://www.npmjs.com/package/@sheetwrite/react) | [![react version on npm](https://img.shields.io/npm/v/@sheetwrite/react)](https://www.npmjs.com/package/@sheetwrite/react) | React components, `Sheetwrite` and `SheetwriteGrid` |
+| [`@sheetwrite/vue`](https://www.npmjs.com/package/@sheetwrite/vue) | [![vue version on npm](https://img.shields.io/npm/v/@sheetwrite/vue)](https://www.npmjs.com/package/@sheetwrite/vue) | Vue components, `Sheetwrite` and `SheetwriteGrid` |
+| [`@sheetwrite/svelte`](https://www.npmjs.com/package/@sheetwrite/svelte) | [![svelte version on npm](https://img.shields.io/npm/v/@sheetwrite/svelte)](https://www.npmjs.com/package/@sheetwrite/svelte) | Svelte components, `Sheetwrite` and `SheetwriteGrid` |
+| [`@sheetwrite/wasm`](https://www.npmjs.com/package/@sheetwrite/wasm) | [![wasm version on npm](https://img.shields.io/npm/v/@sheetwrite/wasm)](https://www.npmjs.com/package/@sheetwrite/wasm) | The Rust/WASM engine. Installs with the core; add it yourself to call the engine directly or pass its compiled modules |
+| [`@sheetwrite/xlsx`](https://www.npmjs.com/package/@sheetwrite/xlsx) | [![xlsx version on npm](https://img.shields.io/npm/v/@sheetwrite/xlsx)](https://www.npmjs.com/package/@sheetwrite/xlsx) | Add it when users open or save Excel files. CSV and TSV need no add-on |
+| [`@sheetwrite/charts`](https://www.npmjs.com/package/@sheetwrite/charts) | [![charts version on npm](https://img.shields.io/npm/v/@sheetwrite/charts)](https://www.npmjs.com/package/@sheetwrite/charts) | Add it when workbooks show charts |
+| [`@sheetwrite/queries`](https://www.npmjs.com/package/@sheetwrite/queries) | [![queries version on npm](https://img.shields.io/npm/v/@sheetwrite/queries)](https://www.npmjs.com/package/@sheetwrite/queries) | Add it when workbooks refresh saved queries into tables |
+| [`@sheetwrite/formula-assist`](https://www.npmjs.com/package/@sheetwrite/formula-assist) | [![formula-assist version on npm](https://img.shields.io/npm/v/@sheetwrite/formula-assist)](https://www.npmjs.com/package/@sheetwrite/formula-assist) | Add it for formula bar suggestions, learned from the workbook and accepted with Tab |
 
 The add-ons are optional, and the core does not depend on them; each one's docs page shows how to
 install it.
@@ -214,7 +212,7 @@ What Sheetwrite does not do as Excel does is listed in
 check behind the numbers above is in the
 [compatibility results](https://www.sheetwrite.dev/docs/reference/compatibility-results/).
 
-## For AI agents
+## 🤖 For AI agents
 
 Point your agent at [`/llms.txt`](https://www.sheetwrite.dev/llms.txt): it indexes the
 task-oriented docs and links [`/llms-full.txt`](https://www.sheetwrite.dev/llms-full.txt), which
@@ -226,7 +224,7 @@ The [release notes](https://www.sheetwrite.dev/docs/releases/) list each release
 measured performance and upgrade steps. Each package also has a `CHANGELOG.md`, linked from the
 root [changelog](CHANGELOG.md).
 
-## Contributing
+## 🙌 Contributing
 
 Contributions are always welcome: bug reports, docs fixes, Excel differences and features.
 [CONTRIBUTING.md](CONTRIBUTING.md) has the setup and the checks to run, and everyone who takes
