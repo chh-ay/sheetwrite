@@ -24,7 +24,7 @@
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset=".github/readme/preview-dark.webp">
-    <img src=".github/readme/preview-light.webp" width="900" alt="Sheetwrite running a workbook: the ribbon, a PivotTable of revenue by month and region, its PivotChart, a slicer and a timeline.">
+    <img src=".github/readme/preview-light.webp" width="900" alt="Sheetwrite running a workbook: the ribbon, a PivotTable of revenue by month and region, its PivotChart and a slicer.">
   </picture>
 </p>
 
