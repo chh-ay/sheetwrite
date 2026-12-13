@@ -41,7 +41,7 @@ type CellScalar
     | null;
 
 interface Grid
-  export interface Grid {
+  export interface Grid extends Disposable {
     readonly store: Store;
     readonly actions: GridActions;
     getRuntimeResourceSnapshot(operation: RuntimeResourceOperation, phase: RuntimeResourcePhase, runtime?: RuntimeMemoryObservation): Promise<RuntimeResourceSnapshot>;

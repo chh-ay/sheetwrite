@@ -426,6 +426,33 @@ describe("SheetwriteStore", () => {
     expect(store.getCell({ sheet: "summary", row: 1, col: 0 }).resolved).toBe(7);
   });
 
+  it("reads a range's values row by row across read chunks, and stops when the caller does", () => {
+    const rows = 5_000;
+    const store = new SheetwriteStore(makeWorkbook(rows), makeColumnarData(rows));
+    // Corners in either order; 5,000 rows span two of the engine reads.
+    const values = store
+      .cellValues({ sheet: "s1", start: { row: rows - 1, col: 1 }, end: { row: 4_094, col: 0 } })
+      .toArray();
+
+    expect(values.length).toBe((rows - 4_094) * 2);
+    expect(values.slice(0, 4)).toEqual([
+      { row: 4_094, col: 0, value: "Customer 4094" },
+      { row: 4_094, col: 1, value: 40_940.5 },
+      { row: 4_095, col: 0, value: "Customer 4095" },
+      { row: 4_095, col: 1, value: 40_950.5 },
+    ]);
+    expect(values.at(-1)).toEqual({ row: rows - 1, col: 1, value: (rows - 1) * 10 + 0.5 });
+    expect(
+      store
+        .cellValues({ sheet: "s1", start: { row: 0, col: 1 }, end: { row: rows - 1, col: 1 } })
+        .filter((cell) => (cell.value as number) > 100)
+        .take(2)
+        .map((cell) => cell.row)
+        .toArray(),
+    ).toEqual([10, 11]);
+    store.dispose();
+  });
+
   it("preserves boolean literals and formulas through windows, queries, and snapshots", () => {
     const store = new SheetwriteStore(makeWorkbook(6));
     store.applyTransaction({

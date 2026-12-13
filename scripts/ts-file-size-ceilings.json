@@ -57,6 +57,22 @@
       "lines": 6500,
       "reason": "module header (#1363)"
     },
-    { "file": "packages/core/src/grid.ts", "lines": 6918, "reason": "EngineSource import" }
+    {
+      "file": "packages/core/src/grid.ts",
+      "lines": 6922,
+      "reason": "[Symbol.dispose] for `using`"
+    },
+    {
+      "file": "packages/core/src/history-archive.ts",
+      "lines": 1528,
+      "reason": "[Symbol.dispose] for `using`"
+    },
+    { "file": "packages/core/src/store.ts", "lines": 1615, "reason": "cellValues range reader" },
+    {
+      "file": "packages/core/src/store.ts",
+      "lines": 1622,
+      "reason": "[Symbol.dispose] for `using`"
+    },
+    { "file": "packages/core/src/grid.ts", "lines": 6923, "reason": "EngineSource import" }
   ]
 }

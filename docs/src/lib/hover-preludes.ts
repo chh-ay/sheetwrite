@@ -140,6 +140,30 @@ export function resolveHoverPrelude(name: string): string {
   return prelude;
 }
 
+/** A prelude line that declares host state: `declare const grid: Grid;`. */
+const DECLARATION_LINE = /^declare (?:const|let|function) ([A-Za-z_$][\w$]*)/;
+
+/**
+ * `prelude` without the host state a sample declares itself; `declared` holds
+ * the names the sample binds. Two declarations of one name are an error to the
+ * compiler, and where the sample then uses the name, the hover shows the
+ * first, the prelude's: a sample's `const host = document.querySelector("#grid")`
+ * hovered as the prelude's `HTMLElement`.
+ *
+ * The prelude's imports stay. A sample that imports a name again gets the same
+ * symbol, and a sample that lists an API type (`interface Theme { … }`) keeps
+ * the hover of the type itself on that name, with its documentation.
+ */
+export function preludeWithout(prelude: string, declared: ReadonlySet<string>): string {
+  return prelude
+    .split("\n")
+    .filter((line) => {
+      const name = DECLARATION_LINE.exec(line)?.[1];
+      return name === undefined || !declared.has(name);
+    })
+    .join("\n");
+}
+
 export interface OriginalPosition {
   line: number;
   character: number;
