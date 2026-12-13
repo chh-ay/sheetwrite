@@ -229,10 +229,7 @@ impl TableSlots {
     /// Keep the tables for which `keep` returns true; it may edit them.
     pub(crate) fn retain_mut(&mut self, mut keep: impl FnMut(&mut Table) -> bool) {
         for slot in &mut self.slots {
-            if let Some(table) = slot {
-                if keep(table) {
-                    continue;
-                }
+            if slot.as_mut().is_some_and(|table| !keep(table)) {
                 *slot = None;
             }
         }

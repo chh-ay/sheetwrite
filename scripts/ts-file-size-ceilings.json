@@ -56,6 +56,7 @@
       "file": "packages/core/src/store/data-engine.ts",
       "lines": 6500,
       "reason": "module header (#1363)"
-    }
+    },
+    { "file": "packages/core/src/store.ts", "lines": 1615, "reason": "cellValues range reader" }
   ]
 }

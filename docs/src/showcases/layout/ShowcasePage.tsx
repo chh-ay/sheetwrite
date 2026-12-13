@@ -124,6 +124,17 @@ const TABS_SCRIPT = `(() => {
   };
   addEventListener("hashchange", sync);
   sync();
+  // The product's strip fades an end that hides tabs (grid.css), once the
+  // end is marked, as its dialog tabs mark theirs.
+  const mark = () => {
+    const hidden = list.scrollWidth - list.clientWidth;
+    const scrolled = Math.abs(list.scrollLeft);
+    const ends = [scrolled > 1 && "start", scrolled < hidden - 1 && "end"].filter(Boolean);
+    if (ends.length > 0) list.dataset.more = ends.join(" ");
+    else delete list.dataset.more;
+  };
+  list.addEventListener("scroll", mark, { passive: true });
+  new ResizeObserver(mark).observe(list);
   list.addEventListener("keydown", (event) => {
     const from = tabs.indexOf(document.activeElement);
     const to = { ArrowRight: from + 1, ArrowLeft: from - 1, Home: 0, End: tabs.length - 1 }[event.key];

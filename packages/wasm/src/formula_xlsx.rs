@@ -167,12 +167,14 @@ impl<'t, 's> TokenView<'t, 's> {
         for (index, token) in tokens.iter().enumerate() {
             if matches!(token.tok, Ok(Tok::LParen | Tok::LBrace)) {
                 open.push(index);
-            } else if matches!(token.tok, Ok(Tok::RParen | Tok::RBrace)) {
-                if let Some(slot) = open.pop().and_then(|start| closes.get_mut(start)) {
-                    *slot = index;
-                }
-            } else {
-                // Any other token leaves the nesting unchanged.
+                continue;
+            }
+            // Any other token than a close leaves the nesting unchanged.
+            if !matches!(token.tok, Ok(Tok::RParen | Tok::RBrace)) {
+                continue;
+            }
+            if let Some(slot) = open.pop().and_then(|start| closes.get_mut(start)) {
+                *slot = index;
             }
         }
         Self { tokens, closes }
@@ -834,6 +836,44 @@ struct Frame {
     argument_start: usize,
 }
 
+/// Pushes to `bindings` the names that a `LAMBDA` (when `lambda`) or `LET`
+/// call, which ends at token `end`, declares with its `arguments`: each
+/// parameter, or each name of a `LET` pair, as one token. A name is in
+/// scope from the next argument after its value (the body, for a
+/// `LAMBDA`) to the end of the call.
+fn push_bindings<'a>(
+    bindings: &mut Vec<Binding<'a>>,
+    tokens: &'a [Spanned<'_>],
+    arguments: &[(usize, usize)],
+    lambda: bool,
+    end: usize,
+) {
+    let Some(body) = arguments.last() else {
+        return;
+    };
+    for (position, &(start, stop)) in arguments.iter().enumerate().take(arguments.len() - 1) {
+        if (!lambda && position % 2 != 0) || stop != start + 1 {
+            continue;
+        }
+        let Some(parameter) = identifier(&tokens[start]) else {
+            continue;
+        };
+        let scope_start = if lambda {
+            body.0
+        } else {
+            arguments
+                .get(position + 2)
+                .map_or(end, |argument| argument.0)
+        };
+        bindings.push(Binding {
+            name: strip_prefix(parameter),
+            declaration: start,
+            start: scope_start,
+            end,
+        });
+    }
+}
+
 fn bindings<'a>(tokens: &'a [Spanned<'_>]) -> Vec<Binding<'a>> {
     if !tokens.iter().any(|token| {
         identifier(token).is_some_and(|name| {
@@ -875,35 +915,7 @@ fn bindings<'a>(tokens: &'a [Spanned<'_>]) -> Vec<Binding<'a>> {
                 if !lambda && !bare_name.eq_ignore_ascii_case("LET") {
                     continue;
                 }
-                let Some(body) = frame.arguments.last() else {
-                    continue;
-                };
-                for (position, &(start, end)) in frame
-                    .arguments
-                    .iter()
-                    .enumerate()
-                    .take(frame.arguments.len() - 1)
-                {
-                    if (!lambda && position % 2 != 0) || end != start + 1 {
-                        continue;
-                    }
-                    let Some(parameter) = identifier(&tokens[start]) else {
-                        continue;
-                    };
-                    bindings.push(Binding {
-                        name: strip_prefix(parameter),
-                        declaration: start,
-                        start: if lambda {
-                            body.0
-                        } else {
-                            frame
-                                .arguments
-                                .get(position + 2)
-                                .map_or(index, |argument| argument.0)
-                        },
-                        end: index,
-                    });
-                }
+                push_bindings(&mut bindings, tokens, &frame.arguments, lambda, index);
             }
             _ => {}
         }

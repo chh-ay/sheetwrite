@@ -156,6 +156,26 @@ export interface SpreadsheetShell {
   destroy(): void;
 }
 
+/**
+ * The width a tab strip needs to show its scroll arrows, its + and its active
+ * tab whole, so its end controls never lie over the tab in use: the strip
+ * without its other tabs. The arrows show only while the tabs overflow;
+ * hidden, they count at the + button's size, which tabs.css gives them.
+ */
+function least_tabs_width(strip: HTMLElement): number {
+  const list = strip.querySelector<HTMLElement>(".sheetwrite-tablist");
+  const active = strip
+    .querySelector(".sheetwrite-tab-active")
+    ?.closest<HTMLElement>(".sheetwrite-tab-item");
+  const previous = strip.querySelector<HTMLElement>(".sheetwrite-tab-scroll-previous");
+  const end = strip.querySelector<HTMLElement>(".sheetwrite-tab-end");
+  if (!list || !active || !previous || !end) return 0;
+  const add_width = strip.querySelector<HTMLElement>(".sheetwrite-tab-add")?.offsetWidth ?? 0;
+  const end_gap = Number.parseFloat(getComputedStyle(end).columnGap) || 0;
+  const hidden_arrows = previous.hidden ? 2 * add_width + end_gap : 0;
+  return strip.scrollWidth - list.offsetWidth + active.offsetWidth + hidden_arrows;
+}
+
 /** On the shell while tabs that show with its first frame load; shell.css hides the shell meanwhile. */
 const SHELL_TABS_LOADING_CLASS = "sheetwrite-shell-tabs-loading";
 
@@ -277,13 +297,15 @@ export function createSpreadsheetShell(
   let tab_host: HTMLDivElement | null = null;
   let tabs: SheetTabs | null = null;
   lifetime.add(() => tabs?.destroy());
-  // The tab strip's own width sets its floor beside the status (shell.css):
-  // half the row, or its own width if that is less. Measured once a frame at
-  // most, after the tabs change or the strip is resized.
+  // The tab strip's own width and its least width set its floor beside the
+  // status (shell.css). Measured once a frame at most, after the tabs change
+  // or the strip is resized.
   let measure_frame = 0;
   const measure_tabs = (): void => {
     measure_frame = 0;
-    tab_host?.style.setProperty("--sheetwrite-shell-tabs-width", `${tab_host.scrollWidth}px`);
+    if (!tab_host) return;
+    tab_host.style.setProperty("--sheetwrite-shell-tabs-width", `${tab_host.scrollWidth}px`);
+    tab_host.style.setProperty("--sheetwrite-shell-tabs-least", `${least_tabs_width(tab_host)}px`);
   };
   const schedule_measure = (): void => {
     if (measure_frame === 0) measure_frame = requestAnimationFrame(measure_tabs);
