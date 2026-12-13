@@ -1049,6 +1049,7 @@ export class GridImpl implements Grid {
     this.read_only = opts.readOnly ?? false;
     this.config = opts.config;
     this.overscan = opts.overscan ?? DEFAULT_OVERSCAN;
+    host.classList.add("sheetwrite");
     this.base_theme = { ...DEFAULT_THEME, ...resolveThemeFromCss(host), ...opts.theme };
 
     this.active_sheet = resolveActiveSheet(workbook.sheets, opts.workbook.activeSheet);
@@ -1383,7 +1384,6 @@ export class GridImpl implements Grid {
     this.actions = this.build_actions();
 
     // host chrome: optional toolbar (top) + viewport (cells) + optional tab bar.
-    host.classList.add("sheetwrite");
     checkStylePart(host, "grid", "The grid");
     host.style.position = host.style.position || "relative";
     host.style.overflow = "hidden";
