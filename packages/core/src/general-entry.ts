@@ -181,7 +181,7 @@ interface ShortDate {
 }
 
 /** The short date of `locale`; US English when unset. */
-function shortDateOf(locale: string | undefined): ShortDate {
+function short_date_of(locale: string | undefined): ShortDate {
   const { shortDate: code, dateSeparator: separator } = numberLocale(locale);
   const order = code.startsWith("y") ? "ymd" : code.startsWith("d") ? "dmy" : "mdy";
   return { order, separator, code };
@@ -195,7 +195,7 @@ function shortDateOf(locale: string | undefined): ShortDate {
  * @param locale - BCP 47 locale, such as a column's `numberLocale`.
  */
 export function shortDateFormat(locale?: string): string {
-  return shortDateOf(locale).code;
+  return short_date_of(locale).code;
 }
 
 /** The date `day` of `month` in the current year, shown as `d-mmm`, or null. */
@@ -342,7 +342,7 @@ export function parseGeneralNumber(text: string, locale?: string): GeneralNumber
 
   const time = general_time(text);
   if (time !== null) return time;
-  const dates = shortDateOf(locale);
+  const dates = short_date_of(locale);
   const date = general_date(text, dates);
   if (date !== null) return date;
 

@@ -194,13 +194,13 @@ function intl_short_date(locale: string): { shortDate: string; dateSeparator: st
   const sign = separator.length === 1 ? separator : "/";
   const day = padded ? "dd" : "d";
   const month = padded ? "mm" : "m";
-  const shortDate =
+  const short_date =
     order === "dmy"
       ? `${day}${sign}${month}${sign}yyyy`
       : order === "ymd"
         ? `yyyy${sign}${month}${sign}${day}`
         : `${month}${sign}${day}${sign}yyyy`;
-  return { shortDate, dateSeparator: sign };
+  return { shortDate: short_date, dateSeparator: sign };
 }
 
 function intl_locale(locale: string): NumberLocale {
