@@ -1,5 +1,5 @@
-# Clippy settings for the three Rust crates (packages/wasm,
-# packages/wasm/history, packages/queries/engine). Clippy reads the nearest
+# Clippy settings for the three Rust crates (crates/engine,
+# crates/history, crates/queries). Clippy reads the nearest
 # clippy.toml above each crate, so this one file covers all three.
 # Policy: docs/contributing/rust.md.
 

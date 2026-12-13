@@ -7,7 +7,7 @@ const HERE = dirname(fileURLToPath(import.meta.url));
 const REPOSITORY_ROOT = resolve(HERE, "..");
 const INVENTORY_PATH = "test/conformance/formula-contract.inventory.json";
 const SCHEMA_PATH = "test/conformance/formula-contract.schema.json";
-const ANALYSIS_PATH = "packages/wasm/src/eval/analysis";
+const ANALYSIS_PATH = "crates/engine/src/eval/analysis";
 const REQUIRED_TARGET_HASH = "3efef696839478b92b59a004537f9ede7fa803f9749042bb830b664086495e80";
 const UNSUPPORTED_CATEGORY_HASH =
   "aeed224539d371f2678a516d91eb4fd400957baeaef0e2b9a50f700ab0ed9094";
@@ -548,7 +548,7 @@ export async function validateFormulaContractRepository(
   const [schema_source, inventory_source, parser_source, analysis_sources] = await Promise.all([
     readFile(resolve(root, SCHEMA_PATH), "utf8"),
     inventoryOverride === undefined ? readFile(resolve(root, INVENTORY_PATH), "utf8") : undefined,
-    readFile(resolve(root, "packages/wasm/src/calc/functions.rs"), "utf8"),
+    readFile(resolve(root, "crates/engine/src/calc/functions.rs"), "utf8"),
     read_analysis_sources(root),
   ]);
   let schema: unknown;

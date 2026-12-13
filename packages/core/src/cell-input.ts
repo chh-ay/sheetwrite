@@ -106,6 +106,23 @@ function date_kind_of(format: string | undefined): "date" | "time" | null {
   return kind;
 }
 
+/** Most characters a plain shortest number text of at most 15 significant digits has. */
+const PLAIN_15_DIGITS_LENGTH = 15;
+
+/**
+ * `percent` rounded to Excel's 15 significant digits, as the shortest text:
+ * `Number(percent.toPrecision(15))` printed. A shortest text of at most 15
+ * digits is that already: it lies within half a unit in the last place of
+ * the binary value, far closer than any other 15-digit decimal, so rounding
+ * to 15 digits gives it back. Find writes this per cell, and the shortest
+ * text is several times cheaper than `toPrecision`.
+ */
+function percent_text(percent: number): string {
+  const shortest = String(percent);
+  if (shortest.length <= PLAIN_15_DIGITS_LENGTH && !shortest.includes("e")) return shortest;
+  return String(Number(percent.toPrecision(15)));
+}
+
 /**
  * The text Excel's formula bar shows for a number in a date, time or percent
  * format (`1/15/2026`, `9:30:00 PM`, `12%`), or null for any other format,
@@ -123,7 +140,7 @@ export function formulaBarText(
   const shown = numberLocale(locale);
   if (kind === null) {
     if (!numberFormat?.endsWith("%")) return null;
-    const percent = String(Number((value * 100).toPrecision(15)));
+    const percent = percent_text(value * 100);
     return `${shown.decimal === "." ? percent : percent.replace(".", shown.decimal)}%`;
   }
   if (kind === "date" || (kind === "time" && value >= 1)) {

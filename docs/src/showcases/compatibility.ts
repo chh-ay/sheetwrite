@@ -87,7 +87,7 @@ export const COMPATIBILITY_FIXTURES: readonly CompatibilityFixture[] = [
   {
     id: "formula-engine-vectors",
     kind: "original-test",
-    path: "packages/wasm/src/tests/formulas_e2e.rs",
+    path: "crates/engine/src/tests/formulas_e2e.rs",
     producer: SHEETWRITE_PRODUCER,
     license: "MIT",
     provenance:
@@ -444,7 +444,7 @@ export const COMPATIBILITY_INVENTORY: readonly CompatibilityRecord[] = [
     source:
       "https://docs.oasis-open.org/office/OpenDocument/v1.3/os/part4-formula/OpenDocument-v1.3-os-part4-formula.html",
     evidence: [
-      "packages/wasm/src/tests/formulas_e2e.rs",
+      "crates/engine/src/tests/formulas_e2e.rs",
       "packages/core/test/formula-matrix.test.ts",
     ],
     fixtureIds: ["formula-engine-vectors", "formula-document-vectors"],
@@ -468,9 +468,9 @@ export const COMPATIBILITY_INVENTORY: readonly CompatibilityRecord[] = [
     source:
       "https://support.microsoft.com/en-us/office/dynamic-array-formulas-and-spilled-array-behavior-205c6b06-03ba-4151-89a1-87a7eb36e531",
     evidence: [
-      "packages/wasm/src/tests/spill.rs",
-      "packages/wasm/src/tests/reference_operators.rs",
-      "packages/wasm/src/formula_xlsx.rs",
+      "crates/engine/src/tests/spill.rs",
+      "crates/engine/src/tests/reference_operators.rs",
+      "crates/engine/src/formula_xlsx.rs",
       "packages/core/test/formula-matrix.test.ts",
       "packages/xlsx/test/dynamic-array.test.ts",
       "packages/xlsx/test/formula-source-preservation.test.ts",
@@ -498,7 +498,7 @@ export const COMPATIBILITY_INVENTORY: readonly CompatibilityRecord[] = [
     source:
       "https://support.microsoft.com/en-us/office/let-function-34842dd8-b92b-4d3f-b325-b8b8f9908999",
     evidence: [
-      "packages/wasm/src/tests/formulas_e2e.rs",
+      "crates/engine/src/tests/formulas_e2e.rs",
       "docs/src/content/docs/features/formulas/authoring-and-references.md",
     ],
     fixtureIds: ["formula-engine-vectors"],
@@ -523,8 +523,8 @@ export const COMPATIBILITY_INVENTORY: readonly CompatibilityRecord[] = [
     source:
       "https://support.microsoft.com/en-us/office/lambda-function-bd212d27-1cd1-4321-a34a-ccbf254b8b67",
     evidence: [
-      "packages/wasm/src/eval/analysis/lambda.rs",
-      "packages/wasm/src/named_formula_tests.rs",
+      "crates/engine/src/eval/analysis/lambda.rs",
+      "crates/engine/src/named_formula_tests.rs",
       "packages/xlsx/test/ooxml-fidelity.test.ts",
       "packages/core/test/side-panel.test.ts",
       "docs/src/content/docs/features/formulas/analysis-formulas.md",
@@ -550,7 +550,7 @@ export const COMPATIBILITY_INVENTORY: readonly CompatibilityRecord[] = [
       "Tests check 3-D references in SUM, COUNT, MAX and AVERAGE, and #VALUE! for a 3-D reference anywhere else, such as VLOOKUP or a bare reference. The engine also admits them in the other aggregate functions Excel lets read them; those functions have no 3-D test. References to other workbooks are a separate record.",
     source: "https://learn.microsoft.com/en-us/openspecs/office_standards/ms-xlsx/",
     evidence: [
-      "packages/wasm/src/tests/reference_operators.rs",
+      "crates/engine/src/tests/reference_operators.rs",
       "packages/xlsx/test/worksheet-lifecycle.test.ts",
       "packages/xlsx/test/formula-source-preservation.test.ts",
     ],
@@ -739,7 +739,7 @@ export const COMPATIBILITY_INVENTORY: readonly CompatibilityRecord[] = [
     source: "https://ecma-international.org/publications-and-standards/standards/ecma-376/",
     evidence: [
       "packages/core/test/workbook-table.test.ts",
-      "packages/wasm/src/tests/tables.rs",
+      "crates/engine/src/tests/tables.rs",
       "packages/xlsx/test/workbook-table.test.ts",
       "packages/xlsx/test/preservation.test.ts",
     ],
@@ -834,7 +834,7 @@ export const COMPATIBILITY_INVENTORY: readonly CompatibilityRecord[] = [
     source: "https://ecma-international.org/publications-and-standards/standards/ecma-376/",
     evidence: [
       "packages/core/test/conditional-format.test.ts",
-      "packages/wasm/src/tests/window.rs",
+      "crates/engine/src/tests/window.rs",
       "packages/xlsx/test/hyperlink-conditional.test.ts",
     ],
     fixtureIds: ["hyperlink-conditional-vectors", "excel-checks-pending"],

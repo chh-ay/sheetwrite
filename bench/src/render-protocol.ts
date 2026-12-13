@@ -1,5 +1,22 @@
-import { validateEngineVersions } from "./engine-versions.js";
-import { bool, finite, record } from "./harness.js";
+import { SEMVER_VERSION } from "./engine-versions.js";
+import {
+  boolean,
+  checkEvidence,
+  COUNT,
+  dict,
+  evidenceError,
+  list,
+  literal,
+  NON_NEGATIVE,
+  nullable,
+  number,
+  object,
+  oneOf,
+  optional,
+  refine,
+  text,
+  variant,
+} from "./evidence-schema.js";
 import type { AggregateSample } from "./stats.js";
 import { counterbalancedOrder, summarizeFinite } from "./stats.js";
 
@@ -122,6 +139,9 @@ export interface RenderResourceMetrics {
   readonly numberFormatters: number;
   readonly formatCacheEntries: number;
   readonly numberFormatterCacheEntries: number;
+  /** Captured before month and day names came from the locale table; no longer counted. */
+  readonly dateTimeFormatters?: number;
+  readonly dateTimeFormatterCacheEntries?: number;
 }
 
 export interface MergeIndexResourceMetrics {
@@ -360,505 +380,323 @@ export function summarizeCompleteness(
 }
 
 export interface ParseRenderOptions {
+  /** The file the artifact was read from, named in every rejection. */
+  readonly file?: string;
   readonly expectedRunId?: string;
   readonly nowMs?: number;
   readonly maxAgeMs?: number;
 }
 
-function array(value: unknown, path: string): unknown[] {
-  if (!Array.isArray(value)) throw new TypeError(`${path} must be an array`);
-  return value;
-}
-
-function text(value: unknown, path: string, allow_empty = false): string {
-  if (typeof value !== "string" || (!allow_empty && value.length === 0)) {
-    throw new TypeError(`${path} must be ${allow_empty ? "a string" : "a non-empty string"}`);
-  }
-  return value;
-}
-
-function integer(value: unknown, path: string, minimum = 0): number {
-  const parsed = finite(value, path, minimum);
-  if (!Number.isInteger(parsed)) throw new TypeError(`${path} must be an integer`);
-  return parsed;
-}
-
-function nullable_finite(value: unknown, path: string): number | null {
-  return value === null ? null : finite(value, path);
-}
-
-function enum_value<T extends string>(value: unknown, allowed: readonly T[], path: string): T {
-  if (typeof value !== "string" || !allowed.includes(value as T)) {
-    throw new TypeError(`${path} must be one of: ${allowed.join(", ")}`);
-  }
-  return value as T;
-}
-
-function string_array(value: unknown, path: string): string[] {
-  return array(value, path).map((entry, index) => text(entry, `${path}[${index}]`, true));
-}
-
-function parse_observation(value: unknown, path: string): ValidationObservation {
-  const input = record(value, path);
-  return {
-    checkpoint: text(input.checkpoint, `${path}.checkpoint`),
-    expected: text(input.expected, `${path}.expected`, true),
-    observed: text(input.observed, `${path}.observed`, true),
-    passed: bool(input.passed, `${path}.passed`),
-  };
-}
-
-function parse_memory(value: unknown, path: string): MemoryDelta {
-  const input = record(value, path);
-  const before_bytes = nullable_finite(input.beforeBytes, `${path}.beforeBytes`);
-  const after_bytes = nullable_finite(input.afterBytes, `${path}.afterBytes`);
-  const delta_bytes = nullable_finite(input.deltaBytes, `${path}.deltaBytes`);
-  const null_values = [before_bytes, after_bytes, delta_bytes].filter(
-    (entry) => entry === null,
-  ).length;
-  if (null_values !== 0 && null_values !== 3) {
-    throw new TypeError(`${path} must contain either three numeric values or three null values`);
-  }
-  if (before_bytes !== null && after_bytes !== null && delta_bytes !== after_bytes - before_bytes) {
-    throw new TypeError(`${path}.deltaBytes does not match before/after values`);
-  }
-  return { beforeBytes: before_bytes, afterBytes: after_bytes, deltaBytes: delta_bytes };
-}
-
-function parse_resources(value: unknown, path: string): RenderResourceMetrics {
-  const input = record(value, path);
-  return {
-    compiledFormats: integer(input.compiledFormats, `${path}.compiledFormats`, 0),
-    numberFormatters: integer(input.numberFormatters, `${path}.numberFormatters`, 0),
-    formatCacheEntries: integer(input.formatCacheEntries, `${path}.formatCacheEntries`, 0),
-    numberFormatterCacheEntries: integer(
-      input.numberFormatterCacheEntries,
-      `${path}.numberFormatterCacheEntries`,
-      0,
+const POSITIVE_INTEGER = number({ min: 1, integer: true });
+const ENGINE = oneOf(ENGINE_IDS);
+const SCENARIO_ID = oneOf(ALL_RENDER_SCENARIOS.map((scenario) => scenario.id));
+const WINDOW_TRANSFER = object({
+  logicalFrames: POSITIVE_INTEGER,
+  windowReadRequests: COUNT,
+  logicalWindowReads: COUNT,
+  copiedBytes: COUNT,
+  outputAllocationEvents: COUNT,
+  copiedBytesPerLogicalFrame: NON_NEGATIVE,
+  outputAllocationEventsPerLogicalFrame: NON_NEGATIVE,
+  copiedBytesPerLogicalRead: nullable(number()),
+  outputAllocationEventsPerLogicalRead: nullable(number()),
+});
+const MEASURED_SAMPLE = object({
+  index: COUNT,
+  durationMs: NON_NEGATIVE,
+  operationCount: POSITIVE_INTEGER,
+  perOperationMs: NON_NEGATIVE,
+  windowTransfer: optional(WINDOW_TRANSFER),
+});
+const SCENARIO_FIELDS = {
+  runId: text(),
+  round: POSITIVE_INTEGER,
+  engine: ENGINE,
+  rows: POSITIVE_INTEGER,
+  scenarioId: SCENARIO_ID,
+  group: oneOf(ALL_RENDER_SCENARIOS.map((scenario) => scenario.group)),
+  dataValidity: optional(oneOf(["product-valid", "pixel-data-invalid"])),
+  validation: list(
+    object({
+      checkpoint: text(),
+      expected: text({ empty: true }),
+      observed: text({ empty: true }),
+      passed: boolean(),
+    }),
+  ),
+  memory: object({
+    beforeBytes: nullable(number()),
+    afterBytes: nullable(number()),
+    deltaBytes: nullable(number()),
+  }),
+};
+const SCENARIO_RESULT = variant("status", {
+  success: object({
+    ...SCENARIO_FIELDS,
+    status: literal("success"),
+    operationCount: POSITIVE_INTEGER,
+    rawSamples: list(MEASURED_SAMPLE),
+    medianMs: NON_NEGATIVE,
+    p95Ms: NON_NEGATIVE,
+    madMs: NON_NEGATIVE,
+    resources: optional(
+      object({
+        compiledFormats: COUNT,
+        numberFormatters: COUNT,
+        formatCacheEntries: COUNT,
+        numberFormatterCacheEntries: COUNT,
+        // Earlier artifacts counted Intl date formatters, which no longer exist.
+        dateTimeFormatters: optional(COUNT),
+        dateTimeFormatterCacheEntries: optional(COUNT),
+      }),
     ),
-  };
-}
+    mergeResources: optional(object({ indexConstructions: COUNT, candidatesExamined: COUNT })),
+    windowTransfer: optional(WINDOW_TRANSFER),
+  }),
+  failed: object({
+    ...SCENARIO_FIELDS,
+    status: literal("failed"),
+    stage: oneOf(["build", "launch", "mount", "warmup", "measure", "validate", "teardown"]),
+    errorClass: text(),
+    message: text(),
+    timeout: boolean(),
+    crash: boolean(),
+    consoleErrors: list(text({ empty: true })),
+    pageErrors: list(text({ empty: true })),
+    partialSamples: list(MEASURED_SAMPLE),
+  }),
+});
+const UNIQUE = { nonEmpty: true, uniqueBy: (entry: string | number) => entry };
+const KEYS = list(text({ empty: true }));
+const RENDER_ARTIFACT = object({
+  protocolVersion: literal(RENDER_PROTOCOL_VERSION),
+  runId: text(),
+  metadata: object({
+    commit: text(),
+    dirty: boolean(),
+    timestamp: refine(
+      text(),
+      (value) => Number.isFinite(Date.parse(value as string)),
+      "must be an ISO timestamp",
+    ),
+    bunVersion: text(),
+    nodeVersion: text(),
+    browserVersion: text(),
+    os: text(),
+    arch: text(),
+    cpu: text(),
+    engineVersions: object({ sheetwrite: SEMVER_VERSION, handsontable: SEMVER_VERSION }),
+    datasetSeed: COUNT,
+    datasetHashes: dict(text()),
+    viewport: object({ width: POSITIVE_INTEGER, height: POSITIVE_INTEGER }),
+    measuredSamples: POSITIVE_INTEGER,
+    warmupSamples: COUNT,
+    minimumSampleDurationMs: number({ min: RENDER_MINIMUM_SAMPLE_MS }),
+    rounds: POSITIVE_INTEGER,
+    orderSeed: COUNT,
+    engineOrder: list(list(ENGINE)),
+    launchAttempts: list(
+      object({
+        round: POSITIVE_INTEGER,
+        engine: ENGINE,
+        rows: POSITIVE_INTEGER,
+        attempt: POSITIVE_INTEGER,
+        success: boolean(),
+        errorClass: nullable(text()),
+        message: nullable(text()),
+      }),
+    ),
+    windowTransferScenarioOrder: optional(list(list(oneOf(WINDOW_TRANSFER_SCENARIO_IDS)))),
+  }),
+  config: object({
+    engines: list(ENGINE, UNIQUE),
+    rows: list(POSITIVE_INTEGER, UNIQUE),
+    scenarios: list(SCENARIO_ID, UNIQUE),
+  }),
+  results: list(SCENARIO_RESULT),
+  completeness: object({
+    expectedKeys: KEYS,
+    observedKeys: KEYS,
+    missingKeys: KEYS,
+    duplicateKeys: KEYS,
+    unexpectedKeys: KEYS,
+    failedKeys: KEYS,
+    complete: boolean(),
+    successful: boolean(),
+  }),
+  reproductionCommands: KEYS,
+});
 
-function parse_merge_resources(value: unknown, path: string): MergeIndexResourceMetrics {
-  const input = record(value, path);
-  return {
-    indexConstructions: integer(input.indexConstructions, `${path}.indexConstructions`, 0),
-    candidatesExamined: integer(input.candidatesExamined, `${path}.candidatesExamined`, 0),
-  };
-}
-
-function parse_window_transfer_metrics(value: unknown, path: string): WindowTransferMetrics {
-  const input = record(value, path);
-  const counters = {
-    logicalFrames: integer(input.logicalFrames, `${path}.logicalFrames`, 1),
-    windowReadRequests: integer(input.windowReadRequests, `${path}.windowReadRequests`, 0),
-    logicalWindowReads: integer(input.logicalWindowReads, `${path}.logicalWindowReads`, 0),
-    copiedBytes: integer(input.copiedBytes, `${path}.copiedBytes`, 0),
-    outputAllocationEvents: integer(
-      input.outputAllocationEvents,
-      `${path}.outputAllocationEvents`,
-      0,
-    ),
-  };
-  const expected = createWindowTransferMetrics(counters);
-  const observed = {
-    copiedBytesPerLogicalFrame: finite(
-      input.copiedBytesPerLogicalFrame,
-      `${path}.copiedBytesPerLogicalFrame`,
-      0,
-    ),
-    outputAllocationEventsPerLogicalFrame: finite(
-      input.outputAllocationEventsPerLogicalFrame,
-      `${path}.outputAllocationEventsPerLogicalFrame`,
-      0,
-    ),
-    copiedBytesPerLogicalRead: nullable_finite(
-      input.copiedBytesPerLogicalRead,
-      `${path}.copiedBytesPerLogicalRead`,
-    ),
-    outputAllocationEventsPerLogicalRead: nullable_finite(
-      input.outputAllocationEventsPerLogicalRead,
-      `${path}.outputAllocationEventsPerLogicalRead`,
-    ),
-  };
-  for (const field of [
-    "copiedBytesPerLogicalFrame",
-    "outputAllocationEventsPerLogicalFrame",
-    "copiedBytesPerLogicalRead",
-    "outputAllocationEventsPerLogicalRead",
-  ] as const) {
-    if (observed[field] !== expected[field]) {
-      throw new TypeError(`${path}.${field} does not match its exact counters`);
+function check_window_transfer(metrics: WindowTransferMetrics, file: string, field: string): void {
+  const expected = createWindowTransferMetrics(metrics);
+  for (const key of Object.keys(expected) as (keyof WindowTransferMetrics)[]) {
+    if (metrics[key] !== expected[key]) {
+      throw evidenceError(file, `${field}.${key}`, "does not match its exact counters");
     }
   }
-  return expected;
 }
 
-function parse_sample(value: unknown, path: string): MeasuredSample {
-  const input = record(value, path);
-  const duration_ms = finite(input.durationMs, `${path}.durationMs`, 0);
-  const operation_count = integer(input.operationCount, `${path}.operationCount`, 1);
-  const per_operation_ms = finite(input.perOperationMs, `${path}.perOperationMs`, 0);
-  const expected_per_operation = duration_ms / operation_count;
-  if (
-    Math.abs(per_operation_ms - expected_per_operation) >
-    Number.EPSILON * Math.max(1, duration_ms)
-  ) {
-    throw new TypeError(`${path}.perOperationMs does not match durationMs / operationCount`);
+function check_samples(samples: readonly MeasuredSample[], file: string, field: string): void {
+  for (const [index, sample] of samples.entries()) {
+    const at = `${field}[${index}]`;
+    const expected_per_operation = sample.durationMs / sample.operationCount;
+    if (
+      Math.abs(sample.perOperationMs - expected_per_operation) >
+      Number.EPSILON * Math.max(1, sample.durationMs)
+    ) {
+      throw evidenceError(file, `${at}.perOperationMs`, "must be durationMs / operationCount");
+    }
+    if (sample.windowTransfer !== undefined) {
+      check_window_transfer(sample.windowTransfer, file, `${at}.windowTransfer`);
+    }
   }
-  return {
-    index: integer(input.index, `${path}.index`, 0),
-    durationMs: duration_ms,
-    operationCount: operation_count,
-    perOperationMs: per_operation_ms,
-    ...(input.windowTransfer === undefined
-      ? {}
-      : {
-          windowTransfer: parse_window_transfer_metrics(
-            input.windowTransfer,
-            `${path}.windowTransfer`,
-          ),
-        }),
-  };
 }
 
-function parse_identity(value: Record<string, unknown>, path: string): ScenarioIdentity {
-  const scenario_id = enum_value(
-    value.scenarioId,
-    ALL_RENDER_SCENARIOS.map((scenario) => scenario.id),
-    `${path}.scenarioId`,
-  );
-  const group = enum_value(
-    value.group,
-    ALL_RENDER_SCENARIOS.map((scenario) => scenario.group),
-    `${path}.group`,
-  );
-  if (group !== scenarioGroup(scenario_id)) {
-    throw new TypeError(`${path}.group does not match scenario ${scenario_id}`);
+/** The rules of one scenario result its shape cannot state. */
+function check_scenario(
+  result: ScenarioResult,
+  measured_samples: number,
+  minimum_sample_ms: number,
+  file: string,
+  field: string,
+): void {
+  if (result.group !== scenarioGroup(result.scenarioId)) {
+    throw evidenceError(file, `${field}.group`, `must be ${scenarioGroup(result.scenarioId)}`);
   }
-  const expected_data_validity = scenarioDataValidity(scenario_id);
-  const data_validity =
-    value.dataValidity === undefined
-      ? undefined
-      : enum_value(
-          value.dataValidity,
-          ["product-valid", "pixel-data-invalid"],
-          `${path}.dataValidity`,
-        );
-  if (data_validity !== expected_data_validity) {
-    throw new TypeError(
+  const expected_data_validity = scenarioDataValidity(result.scenarioId);
+  if (result.dataValidity !== expected_data_validity) {
+    throw evidenceError(
+      file,
+      `${field}.dataValidity`,
       expected_data_validity === undefined
-        ? `${path}.dataValidity is reserved for window-transfer diagnostics`
-        : `${path}.dataValidity must be ${expected_data_validity} for ${scenario_id}`,
+        ? "is reserved for window-transfer diagnostics"
+        : `must be ${expected_data_validity} for ${result.scenarioId}`,
     );
   }
-  return {
-    runId: text(value.runId, `${path}.runId`),
-    round: integer(value.round, `${path}.round`, 1),
-    engine: enum_value(value.engine, ENGINE_IDS, `${path}.engine`),
-    rows: integer(value.rows, `${path}.rows`, 1),
-    scenarioId: scenario_id,
-    group,
-    ...(data_validity === undefined ? {} : { dataValidity: data_validity }),
-  };
-}
-
-export function parseScenarioResult(
-  value: unknown,
-  measuredSamples: number,
-  minimumSampleDurationMs: number,
-  path = "result",
-): ScenarioResult {
-  const input = record(value, path);
-  const identity = parse_identity(input, path);
-  const status = enum_value(input.status, ["success", "failed"], `${path}.status`);
-  const validation = array(input.validation, `${path}.validation`).map((entry, index) =>
-    parse_observation(entry, `${path}.validation[${index}]`),
-  );
-  const memory = parse_memory(input.memory, `${path}.memory`);
-
-  if (status === "failed") {
-    return {
-      ...identity,
-      status,
-      stage: enum_value(
-        input.stage,
-        ["build", "launch", "mount", "warmup", "measure", "validate", "teardown"],
-        `${path}.stage`,
-      ),
-      errorClass: text(input.errorClass, `${path}.errorClass`),
-      message: text(input.message, `${path}.message`),
-      timeout: bool(input.timeout, `${path}.timeout`),
-      crash: bool(input.crash, `${path}.crash`),
-      consoleErrors: string_array(input.consoleErrors, `${path}.consoleErrors`),
-      pageErrors: string_array(input.pageErrors, `${path}.pageErrors`),
-      partialSamples: array(input.partialSamples, `${path}.partialSamples`).map((entry, index) =>
-        parse_sample(entry, `${path}.partialSamples[${index}]`),
-      ),
-      validation,
-      memory,
-    };
+  const {
+    beforeBytes: before_bytes,
+    afterBytes: after_bytes,
+    deltaBytes: delta_bytes,
+  } = result.memory;
+  const null_values = [before_bytes, after_bytes, delta_bytes].filter((entry) => entry === null);
+  if (null_values.length !== 0 && null_values.length !== 3) {
+    throw evidenceError(file, `${field}.memory`, "must hold three numbers or three nulls");
+  }
+  if (before_bytes !== null && after_bytes !== null && delta_bytes !== after_bytes - before_bytes) {
+    throw evidenceError(file, `${field}.memory.deltaBytes`, "must be afterBytes - beforeBytes");
+  }
+  if (result.status === "failed") {
+    check_samples(result.partialSamples, file, `${field}.partialSamples`);
+    return;
   }
 
-  const raw_samples = array(input.rawSamples, `${path}.rawSamples`).map((entry, index) =>
-    parse_sample(entry, `${path}.rawSamples[${index}]`),
-  );
-  if (raw_samples.length !== measuredSamples) {
-    throw new TypeError(`${path}.rawSamples must contain ${measuredSamples} samples`);
+  const samples = result.rawSamples;
+  check_samples(samples, file, `${field}.rawSamples`);
+  if (samples.length !== measured_samples) {
+    throw evidenceError(file, `${field}.rawSamples`, `must contain ${measured_samples} samples`);
   }
-  for (const [index, sample] of raw_samples.entries()) {
-    if (sample.index !== index)
-      throw new TypeError(`${path}.rawSamples indices must be contiguous`);
-    if (sample.durationMs < minimumSampleDurationMs) {
-      throw new TypeError(
-        `${path}.rawSamples[${index}] is below the ${minimumSampleDurationMs} ms aggregate minimum`,
+  for (const [index, sample] of samples.entries()) {
+    if (sample.index !== index) {
+      throw evidenceError(file, `${field}.rawSamples[${index}].index`, `must be ${index}`);
+    }
+    if (sample.durationMs < minimum_sample_ms) {
+      throw evidenceError(
+        file,
+        `${field}.rawSamples[${index}]`,
+        `is below the ${minimum_sample_ms} ms aggregate minimum`,
       );
     }
   }
-  if (validation.length === 0 || validation.some((observation) => !observation.passed)) {
-    throw new TypeError(`${path}.validation must contain only passing checkpoints for success`);
+  if (result.validation.length === 0 || result.validation.some((check) => !check.passed)) {
+    throw evidenceError(file, `${field}.validation`, "must hold only passing checkpoints");
   }
-  const summary = summarizeFinite(raw_samples.map((sample) => sample.perOperationMs));
-  const operation_count = raw_samples.reduce((total, sample) => total + sample.operationCount, 0);
-  const is_window_transfer_diagnostic = identity.dataValidity !== undefined;
-  let window_transfer: WindowTransferMetrics | undefined;
-  if (is_window_transfer_diagnostic) {
-    if (identity.engine !== "sheetwrite") {
-      throw new TypeError(`${path} window-transfer diagnostics require the sheetwrite engine`);
+  if (result.dataValidity === undefined) {
+    if (
+      result.windowTransfer !== undefined ||
+      samples.some((sample) => sample.windowTransfer !== undefined)
+    ) {
+      throw evidenceError(
+        file,
+        `${field}.windowTransfer`,
+        "is reserved for the controlled diagnostic pair",
+      );
     }
-    const sample_metrics = raw_samples.map((sample, index) => {
+  } else {
+    if (result.engine !== "sheetwrite") {
+      throw evidenceError(file, `${field}.engine`, "must be sheetwrite for window transfer");
+    }
+    const totals = {
+      logicalFrames: 0,
+      windowReadRequests: 0,
+      logicalWindowReads: 0,
+      copiedBytes: 0,
+      outputAllocationEvents: 0,
+    };
+    for (const [index, sample] of samples.entries()) {
+      const at = `${field}.rawSamples[${index}].windowTransfer`;
       const metrics = sample.windowTransfer;
-      if (!metrics) {
-        throw new TypeError(`${path}.rawSamples[${index}].windowTransfer is required`);
-      }
+      if (metrics === undefined) throw evidenceError(file, at, "is required");
       if (
         metrics.logicalFrames !== sample.operationCount ||
         metrics.windowReadRequests !== metrics.logicalFrames
       ) {
-        throw new TypeError(
-          `${path}.rawSamples[${index}].windowTransfer must account for every timed frame`,
+        throw evidenceError(file, at, "must account for every timed frame");
+      }
+      const reads_nothing =
+        metrics.logicalWindowReads === 0 &&
+        metrics.copiedBytes === 0 &&
+        metrics.outputAllocationEvents === 0;
+      const reads_every_frame =
+        metrics.logicalWindowReads === metrics.logicalFrames &&
+        metrics.copiedBytes > 0 &&
+        metrics.outputAllocationEvents > 0;
+      if (result.dataValidity === "product-valid" ? !reads_every_frame : !reads_nothing) {
+        throw evidenceError(
+          file,
+          at,
+          result.dataValidity === "product-valid"
+            ? "is missing baseline read counters"
+            : "upper bound performed a fresh read",
         );
       }
-      if (identity.dataValidity === "product-valid") {
-        if (
-          metrics.logicalWindowReads !== metrics.logicalFrames ||
-          metrics.copiedBytes <= 0 ||
-          metrics.outputAllocationEvents <= 0
-        ) {
-          throw new TypeError(
-            `${path}.rawSamples[${index}].windowTransfer is missing baseline read counters`,
-          );
-        }
-      } else if (
-        metrics.logicalWindowReads !== 0 ||
-        metrics.copiedBytes !== 0 ||
-        metrics.outputAllocationEvents !== 0
-      ) {
-        throw new TypeError(
-          `${path}.rawSamples[${index}].windowTransfer upper bound performed a fresh read`,
+      for (const key of Object.keys(totals) as (keyof typeof totals)[]) totals[key] += metrics[key];
+    }
+    const expected = createWindowTransferMetrics(totals);
+    const recorded = result.windowTransfer;
+    if (recorded === undefined) throw evidenceError(file, `${field}.windowTransfer`, "is required");
+    for (const key of Object.keys(expected) as (keyof WindowTransferMetrics)[]) {
+      if (recorded[key] !== expected[key]) {
+        throw evidenceError(
+          file,
+          `${field}.windowTransfer.${key}`,
+          "does not match its raw samples",
         );
-      }
-      return metrics;
-    });
-    const expected_window_transfer = createWindowTransferMetrics({
-      logicalFrames: sample_metrics.reduce((sum, metrics) => sum + metrics.logicalFrames, 0),
-      windowReadRequests: sample_metrics.reduce(
-        (sum, metrics) => sum + metrics.windowReadRequests,
-        0,
-      ),
-      logicalWindowReads: sample_metrics.reduce(
-        (sum, metrics) => sum + metrics.logicalWindowReads,
-        0,
-      ),
-      copiedBytes: sample_metrics.reduce((sum, metrics) => sum + metrics.copiedBytes, 0),
-      outputAllocationEvents: sample_metrics.reduce(
-        (sum, metrics) => sum + metrics.outputAllocationEvents,
-        0,
-      ),
-    });
-    window_transfer = parse_window_transfer_metrics(input.windowTransfer, `${path}.windowTransfer`);
-    for (const field of Object.keys(expected_window_transfer) as (keyof WindowTransferMetrics)[]) {
-      if (window_transfer[field] !== expected_window_transfer[field]) {
-        throw new TypeError(`${path}.windowTransfer does not match its raw samples`);
       }
     }
-  } else if (
-    input.windowTransfer !== undefined ||
-    raw_samples.some((sample) => sample.windowTransfer !== undefined)
-  ) {
-    throw new TypeError(`${path}.windowTransfer is reserved for the controlled diagnostic pair`);
   }
-  const median_ms = finite(input.medianMs, `${path}.medianMs`, 0);
-  const p95_ms = finite(input.p95Ms, `${path}.p95Ms`, 0);
-  const mad_ms = finite(input.madMs, `${path}.madMs`, 0);
+  const summary = summarizeFinite(samples.map((sample) => sample.perOperationMs));
+  const operation_count = samples.reduce((total, sample) => total + sample.operationCount, 0);
   if (
-    input.operationCount !== operation_count ||
-    median_ms !== summary.median ||
-    p95_ms !== summary.p95 ||
-    mad_ms !== summary.mad
+    result.operationCount !== operation_count ||
+    result.medianMs !== summary.median ||
+    result.p95Ms !== summary.p95 ||
+    result.madMs !== summary.mad
   ) {
-    throw new TypeError(`${path} summary does not match its raw samples`);
+    throw evidenceError(file, field, "summary does not match its raw samples");
   }
-  return {
-    ...identity,
-    status,
-    operationCount: operation_count,
-    rawSamples: raw_samples,
-    medianMs: median_ms,
-    p95Ms: p95_ms,
-    madMs: mad_ms,
-    validation,
-    memory,
-    ...(input.resources === undefined
-      ? {}
-      : { resources: parse_resources(input.resources, `${path}.resources`) }),
-    ...(input.mergeResources === undefined
-      ? {}
-      : {
-          mergeResources: parse_merge_resources(input.mergeResources, `${path}.mergeResources`),
-        }),
-    ...(window_transfer === undefined ? {} : { windowTransfer: window_transfer }),
-  };
 }
 
-function parse_launch_attempt(value: unknown, path: string): BrowserLaunchAttempt {
-  const input = record(value, path);
-  const success = bool(input.success, `${path}.success`);
-  const error_class =
-    input.errorClass === null ? null : text(input.errorClass, `${path}.errorClass`);
-  const message = input.message === null ? null : text(input.message, `${path}.message`);
-  if (success !== (error_class === null && message === null)) {
-    throw new TypeError(`${path} success/error fields are inconsistent`);
-  }
-  return {
-    round: integer(input.round, `${path}.round`, 1),
-    engine: enum_value(input.engine, ENGINE_IDS, `${path}.engine`),
-    rows: integer(input.rows, `${path}.rows`, 1),
-    attempt: integer(input.attempt, `${path}.attempt`, 1),
-    success,
-    errorClass: error_class,
-    message,
-  };
-}
-
-function parse_metadata(value: unknown, path: string): RenderRunMetadata {
-  const input = record(value, path);
-  const engine_versions = record(input.engineVersions, `${path}.engineVersions`);
-  validateEngineVersions(engine_versions, ENGINE_IDS);
-  const hashes = record(input.datasetHashes, `${path}.datasetHashes`);
-  const viewport = record(input.viewport, `${path}.viewport`);
-  const engine_order = array(input.engineOrder, `${path}.engineOrder`).map((entry, round) =>
-    array(entry, `${path}.engineOrder[${round}]`).map((engine, index) =>
-      enum_value(engine, ENGINE_IDS, `${path}.engineOrder[${round}][${index}]`),
-    ),
-  );
-  const window_transfer_scenario_order =
-    input.windowTransferScenarioOrder === undefined
-      ? undefined
-      : array(input.windowTransferScenarioOrder, `${path}.windowTransferScenarioOrder`).map(
-          (entry, round) =>
-            array(entry, `${path}.windowTransferScenarioOrder[${round}]`).map((scenario, index) =>
-              enum_value(
-                scenario,
-                WINDOW_TRANSFER_SCENARIO_IDS,
-                `${path}.windowTransferScenarioOrder[${round}][${index}]`,
-              ),
-            ),
-        );
-  const metadata: RenderRunMetadata = {
-    commit: text(input.commit, `${path}.commit`),
-    dirty: bool(input.dirty, `${path}.dirty`),
-    timestamp: text(input.timestamp, `${path}.timestamp`),
-    bunVersion: text(input.bunVersion, `${path}.bunVersion`),
-    nodeVersion: text(input.nodeVersion, `${path}.nodeVersion`),
-    browserVersion: text(input.browserVersion, `${path}.browserVersion`),
-    os: text(input.os, `${path}.os`),
-    arch: text(input.arch, `${path}.arch`),
-    cpu: text(input.cpu, `${path}.cpu`),
-    engineVersions: {
-      sheetwrite: text(engine_versions.sheetwrite, `${path}.engineVersions.sheetwrite`),
-      handsontable: text(engine_versions.handsontable, `${path}.engineVersions.handsontable`),
-    },
-    datasetSeed: integer(input.datasetSeed, `${path}.datasetSeed`),
-    datasetHashes: Object.fromEntries(
-      Object.entries(hashes).map(([rows, hash]) => [
-        rows,
-        text(hash, `${path}.datasetHashes.${rows}`),
-      ]),
-    ),
-    viewport: {
-      width: integer(viewport.width, `${path}.viewport.width`, 1),
-      height: integer(viewport.height, `${path}.viewport.height`, 1),
-    },
-    measuredSamples: integer(input.measuredSamples, `${path}.measuredSamples`, 1),
-    warmupSamples: integer(input.warmupSamples, `${path}.warmupSamples`, 0),
-    minimumSampleDurationMs: finite(
-      input.minimumSampleDurationMs,
-      `${path}.minimumSampleDurationMs`,
-      RENDER_MINIMUM_SAMPLE_MS,
-    ),
-    rounds: integer(input.rounds, `${path}.rounds`, 1),
-    orderSeed: integer(input.orderSeed, `${path}.orderSeed`),
-    engineOrder: engine_order,
-    launchAttempts: array(input.launchAttempts, `${path}.launchAttempts`).map((entry, index) =>
-      parse_launch_attempt(entry, `${path}.launchAttempts[${index}]`),
-    ),
-    ...(window_transfer_scenario_order === undefined
-      ? {}
-      : { windowTransferScenarioOrder: window_transfer_scenario_order }),
-  };
-  if (!Number.isFinite(Date.parse(metadata.timestamp))) {
-    throw new TypeError(`${path}.timestamp must be an ISO timestamp`);
-  }
-  if (metadata.engineOrder.length !== metadata.rounds) {
-    throw new TypeError(`${path}.engineOrder must contain one order per round`);
-  }
-  return metadata;
-}
-
-function parse_config(value: unknown, path: string): RenderRunConfig {
-  const input = record(value, path);
-  const engines = array(input.engines, `${path}.engines`).map((engine, index) =>
-    enum_value(engine, ENGINE_IDS, `${path}.engines[${index}]`),
-  );
-  const rows = array(input.rows, `${path}.rows`).map((count, index) =>
-    integer(count, `${path}.rows[${index}]`, 1),
-  );
-  const scenarios = array(input.scenarios, `${path}.scenarios`).map((scenario, index) =>
-    enum_value(
-      scenario,
-      ALL_RENDER_SCENARIOS.map((entry) => entry.id),
-      `${path}.scenarios[${index}]`,
-    ),
-  );
-  if (engines.length === 0 || new Set(engines).size !== engines.length) {
-    throw new TypeError(`${path}.engines must be non-empty and unique`);
-  }
-  if (rows.length === 0 || new Set(rows).size !== rows.length) {
-    throw new TypeError(`${path}.rows must be non-empty and unique`);
-  }
-  if (scenarios.length === 0 || new Set(scenarios).size !== scenarios.length) {
-    throw new TypeError(`${path}.scenarios must be non-empty and unique`);
-  }
-  return { engines, rows, scenarios };
-}
-
-function parse_completeness(value: unknown, path: string): CompletenessSummary {
-  const input = record(value, path);
-  return {
-    expectedKeys: string_array(input.expectedKeys, `${path}.expectedKeys`),
-    observedKeys: string_array(input.observedKeys, `${path}.observedKeys`),
-    missingKeys: string_array(input.missingKeys, `${path}.missingKeys`),
-    duplicateKeys: string_array(input.duplicateKeys, `${path}.duplicateKeys`),
-    unexpectedKeys: string_array(input.unexpectedKeys, `${path}.unexpectedKeys`),
-    failedKeys: string_array(input.failedKeys, `${path}.failedKeys`),
-    complete: bool(input.complete, `${path}.complete`),
-    successful: bool(input.successful, `${path}.successful`),
-  };
-}
-
-function equal_string_arrays(left: readonly string[], right: readonly string[]): boolean {
-  return left.length === right.length && left.every((value, index) => value === right[index]);
+/** Checks one scenario result, read from `field` of `file`. */
+export function parseScenarioResult(
+  value: unknown,
+  measuredSamples: number,
+  minimumSampleDurationMs: number,
+  file = "render scenario result",
+  field = "",
+): ScenarioResult {
+  checkEvidence<ScenarioResult>(SCENARIO_RESULT, value, file, field);
+  check_scenario(value, measuredSamples, minimumSampleDurationMs, file, field);
+  return value;
 }
 
 export interface WindowTransferComparison {
@@ -934,87 +772,92 @@ export function parseRenderArtifact(
   value: unknown,
   options: ParseRenderOptions = {},
 ): RenderBenchmarkArtifact {
-  const input = record(value, "artifact");
-  const protocol_version = integer(input.protocolVersion, "artifact.protocolVersion", 1);
-  if (protocol_version !== RENDER_PROTOCOL_VERSION) {
-    throw new TypeError(`unsupported render protocol version: ${protocol_version}`);
-  }
-  const run_id = text(input.runId, "artifact.runId");
-  if (options.expectedRunId !== undefined && run_id !== options.expectedRunId) {
-    throw new TypeError(
-      `stale render result: expected run ${options.expectedRunId}, observed ${run_id}`,
+  const file = options.file ?? "render artifact";
+  checkEvidence<RenderBenchmarkArtifact>(RENDER_ARTIFACT, value, file);
+  const { metadata, config, results, completeness } = value;
+  if (options.expectedRunId !== undefined && value.runId !== options.expectedRunId) {
+    throw evidenceError(
+      file,
+      "runId",
+      `is a stale render result: expected run ${options.expectedRunId}, observed ${value.runId}`,
     );
   }
-  const metadata = parse_metadata(input.metadata, "artifact.metadata");
-  if (options.maxAgeMs !== undefined) {
-    const now_ms = options.nowMs ?? Date.now();
-    if (now_ms - Date.parse(metadata.timestamp) > options.maxAgeMs) {
-      throw new TypeError(`stale render result timestamp: ${metadata.timestamp}`);
-    }
+  if (
+    options.maxAgeMs !== undefined &&
+    (options.nowMs ?? Date.now()) - Date.parse(metadata.timestamp) > options.maxAgeMs
+  ) {
+    throw evidenceError(file, "metadata.timestamp", "is a stale render result timestamp");
   }
-  const config = parse_config(input.config, "artifact.config");
+  if (metadata.engineOrder.length !== metadata.rounds) {
+    throw evidenceError(file, "metadata.engineOrder", "must hold one order per round");
+  }
   const configured_window_transfer_scenarios = config.scenarios.filter((scenario) =>
     WINDOW_TRANSFER_SCENARIO_IDS.includes(scenario as WindowTransferScenarioId),
   );
   if (configured_window_transfer_scenarios.length === 0) {
     if (metadata.windowTransferScenarioOrder !== undefined) {
-      throw new TypeError(
-        "artifact.metadata.windowTransferScenarioOrder is reserved for the diagnostic pair",
+      throw evidenceError(
+        file,
+        "metadata.windowTransferScenarioOrder",
+        "is reserved for the diagnostic pair",
       );
     }
   } else {
-    if (
-      configured_window_transfer_scenarios.length !== WINDOW_TRANSFER_SCENARIO_IDS.length ||
-      !WINDOW_TRANSFER_SCENARIO_IDS.every((scenario) =>
-        configured_window_transfer_scenarios.includes(scenario),
-      )
-    ) {
-      throw new TypeError("window-transfer baseline and upper-bound scenarios must run together");
+    if (configured_window_transfer_scenarios.length !== WINDOW_TRANSFER_SCENARIO_IDS.length) {
+      throw evidenceError(
+        file,
+        "config.scenarios",
+        "must run the window-transfer baseline and upper bound together",
+      );
     }
     if (config.engines.length !== 1 || config.engines[0] !== "sheetwrite") {
-      throw new TypeError("window-transfer diagnostics support only the sheetwrite engine");
+      throw evidenceError(file, "config.engines", "must be only sheetwrite for window transfer");
     }
     const expected_order = counterbalancedOrder(
       WINDOW_TRANSFER_SCENARIO_IDS,
       metadata.rounds,
       WINDOW_TRANSFER_ORDER_SEED,
     );
-    if (
-      metadata.windowTransferScenarioOrder === undefined ||
-      metadata.windowTransferScenarioOrder.length !== expected_order.length ||
-      metadata.windowTransferScenarioOrder.some(
-        (order, round) =>
-          order.length !== expected_order[round]!.length ||
-          order.some((scenario, index) => scenario !== expected_order[round]![index]),
-      )
-    ) {
-      throw new TypeError(
-        "artifact.metadata.windowTransferScenarioOrder is not the required counterbalance",
+    if (JSON.stringify(metadata.windowTransferScenarioOrder) !== JSON.stringify(expected_order)) {
+      throw evidenceError(
+        file,
+        "metadata.windowTransferScenarioOrder",
+        "is not the required counterbalance",
       );
     }
   }
-  for (const engine of config.engines) {
-    for (const order of metadata.engineOrder) {
-      if (!order.includes(engine) || order.length !== config.engines.length) {
-        throw new TypeError("artifact.metadata.engineOrder does not match configured engines");
-      }
+  for (const [round, order] of metadata.engineOrder.entries()) {
+    if (
+      order.length !== config.engines.length ||
+      config.engines.some((engine) => !order.includes(engine))
+    ) {
+      throw evidenceError(
+        file,
+        `metadata.engineOrder[${round}]`,
+        "must order the configured engines",
+      );
     }
   }
   for (const rows of config.rows) {
     if (metadata.datasetHashes[String(rows)] === undefined) {
-      throw new TypeError(`artifact.metadata.datasetHashes is missing ${rows}`);
+      throw evidenceError(file, "metadata.datasetHashes", `is missing ${rows}`);
     }
   }
-  const results = array(input.results, "artifact.results").map((entry, index) =>
-    parseScenarioResult(
-      entry,
-      metadata.measuredSamples,
-      metadata.minimumSampleDurationMs,
-      `artifact.results[${index}]`,
-    ),
-  );
-  if (results.some((result) => result.runId !== run_id)) {
-    throw new TypeError("artifact contains a stale scenario run ID");
+  for (const [index, attempt] of metadata.launchAttempts.entries()) {
+    if (attempt.success !== (attempt.errorClass === null && attempt.message === null)) {
+      throw evidenceError(
+        file,
+        `metadata.launchAttempts[${index}]`,
+        "success and error fields disagree",
+      );
+    }
+  }
+  for (const [index, result] of results.entries()) {
+    const field = `results[${index}]`;
+    check_scenario(result, metadata.measuredSamples, metadata.minimumSampleDurationMs, file, field);
+    if (result.runId !== value.runId) {
+      throw evidenceError(file, `${field}.runId`, "is a stale scenario run ID");
+    }
   }
   for (let round = 1; round <= metadata.rounds; round++) {
     for (const engine of config.engines) {
@@ -1023,20 +866,25 @@ export function parseRenderArtifact(
           (attempt) =>
             attempt.round === round && attempt.engine === engine && attempt.rows === rows,
         );
+        const browser_process = `round ${round}, ${engine}, ${rows} rows`;
         if (attempts.length === 0 || attempts.length > RENDER_MAX_LAUNCH_ATTEMPTS) {
-          throw new TypeError(
-            `artifact.metadata.launchAttempts must record 1-${RENDER_MAX_LAUNCH_ATTEMPTS} attempts per browser process`,
+          throw evidenceError(
+            file,
+            "metadata.launchAttempts",
+            `must record 1-${RENDER_MAX_LAUNCH_ATTEMPTS} attempts for ${browser_process}`,
           );
         }
-        if (attempts.some((attempt, index) => attempt.attempt !== index + 1)) {
-          throw new TypeError("artifact.metadata.launchAttempts must be contiguous");
-        }
-        if (attempts.slice(0, -1).some((attempt) => attempt.success)) {
-          throw new TypeError(
-            "artifact.metadata.launchAttempts continued after a successful launch",
+        if (
+          attempts.some((attempt, index) => attempt.attempt !== index + 1) ||
+          attempts.slice(0, -1).some((attempt) => attempt.success)
+        ) {
+          throw evidenceError(
+            file,
+            "metadata.launchAttempts",
+            `must count up to the first success for ${browser_process}`,
           );
         }
-        if (!attempts.at(-1)!.success) {
+        if (attempts.at(-1)?.success !== true) {
           const combination = results.filter(
             (result) => result.round === round && result.engine === engine && result.rows === rows,
           );
@@ -1044,50 +892,29 @@ export function parseRenderArtifact(
             combination.length !== config.scenarios.length ||
             combination.some((result) => result.status !== "failed" || result.stage !== "launch")
           ) {
-            throw new TypeError(
-              "artifact results must preserve an exhausted browser launch failure",
+            throw evidenceError(
+              file,
+              "results",
+              `must keep the exhausted launch failure of ${browser_process}`,
             );
           }
         }
       }
     }
   }
-  const completeness = parse_completeness(input.completeness, "artifact.completeness");
   const actual_completeness = summarizeCompleteness(config, metadata.rounds, results);
-  for (const field of [
-    "expectedKeys",
-    "observedKeys",
-    "missingKeys",
-    "duplicateKeys",
-    "unexpectedKeys",
-    "failedKeys",
-  ] as const) {
-    if (!equal_string_arrays(completeness[field], actual_completeness[field])) {
-      throw new TypeError(`artifact.completeness.${field} does not match results`);
+  for (const field of Object.keys(actual_completeness) as (keyof CompletenessSummary)[]) {
+    if (JSON.stringify(completeness[field]) !== JSON.stringify(actual_completeness[field])) {
+      throw evidenceError(file, `completeness.${field}`, "does not match the results");
     }
   }
-  if (
-    completeness.complete !== actual_completeness.complete ||
-    completeness.successful !== actual_completeness.successful
-  ) {
-    throw new TypeError("artifact.completeness flags do not match results");
-  }
   if (!completeness.complete) {
-    throw new TypeError("render artifact matrix is incomplete or duplicated");
+    throw evidenceError(file, "completeness", "render artifact matrix is incomplete or duplicated");
   }
-  const artifact: RenderBenchmarkArtifact = {
-    protocolVersion: RENDER_PROTOCOL_VERSION,
-    runId: run_id,
-    metadata,
-    config,
-    results,
-    completeness,
-    reproductionCommands: string_array(input.reproductionCommands, "artifact.reproductionCommands"),
-  };
   if (completeness.successful && configured_window_transfer_scenarios.length > 0) {
-    summarizeWindowTransferComparisons(artifact);
+    summarizeWindowTransferComparisons(value);
   }
-  return artifact;
+  return value;
 }
 
 export function parseRenderArtifactJson(

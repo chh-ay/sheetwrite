@@ -1997,3 +1997,32 @@ describe("a sheet named History", () => {
     store.dispose();
   });
 });
+
+describe("a date format on a number past the calendar", () => {
+  /**
+   * Goal: a grid shows a date-formatted number too large for any calendar
+   * date without failing, as Excel shows it: a cell filled with #. Method:
+   * open a grid whose date column holds 1e9 and -1e9, and read the text
+   * each cell shows.
+   */
+  it("opens the grid and fills the cells with #", () => {
+    const workbook = makeWorkbook(2);
+    workbook.sheets[0]!.columns[1] = {
+      key: "amount",
+      header: "Amount",
+      width: 120,
+      type: "general",
+      numberFormat: "d-mmm-yy",
+    };
+    const grid = createGrid(mountHost(), {
+      workbook,
+      data: { rowCount: 2, columns: { name: ["a", "b"], amount: [1e9, -1e9], city: ["", ""] } },
+    });
+    try {
+      expect(grid.getCellText({ sheet: "s1", row: 0, col: 1 })).toBe("#");
+      expect(grid.getCellText({ sheet: "s1", row: 1, col: 1 })).toBe("#");
+    } finally {
+      grid.destroy();
+    }
+  });
+});

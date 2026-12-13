@@ -1,5 +1,5 @@
 // Unless marked JS-only, these values cross the WASM boundary and must change
-// together with their Rust owner. Cell kinds mirror packages/wasm/src/types.rs;
+// together with their Rust owner. Cell kinds mirror crates/engine/src/types.rs;
 // bulk store paths, window reads and the paint worker all encode cells with
 // these tags.
 export const KIND_EMPTY = 0 as const;
@@ -12,7 +12,7 @@ export const KIND_FORMULA = 8 as const;
 
 /**
  * Error sentinels by engine `FormulaError` slot (`FormulaError::slot` in
- * packages/wasm/src/types.rs). A `KIND_ERROR` cell's number is its slot;
+ * crates/engine/src/types.rs). A `KIND_ERROR` cell's number is its slot;
  * `pivotStatus` sends slot + 1.
  */
 export const ERROR_SENTINELS: readonly string[] = [
@@ -29,7 +29,7 @@ export const ERROR_SENTINELS: readonly string[] = [
   "#NULL!",
 ];
 
-/** Column filter kinds read by `filterRowsMulti` (`FILTER_*` in packages/wasm/src/query/filter.rs). */
+/** Column filter kinds read by `filterRowsMulti` (`FILTER_*` in crates/engine/src/query/filter.rs). */
 export const FILTER_VALUES = 0 as const;
 export const FILTER_CONTAINS = 1 as const;
 export const FILTER_COMPARE = 2 as const;
@@ -40,7 +40,7 @@ export const FILTER_MONTHS = 6 as const;
 
 /**
  * What follows a persisted cell in `persisted_cell_data`
- * (packages/wasm/src/store/range_transfer.rs):
+ * (crates/engine/src/store/range_transfer.rs):
  * nothing, its formula text, or the sheet, row and column it refers to.
  */
 export const PERSISTED_SOURCE_NONE = 0 as const;
@@ -51,12 +51,12 @@ export const NO_STRING = 0xffffffff as const;
 
 /** Missing row or column result of a spill-anchor lookup. */
 export const NO_CELL_COORDINATE = 0xffffffff as const;
-/** Paged cell states returned by `cell_state` in packages/wasm/src/store.rs. */
+/** Paged cell states returned by `cell_state` in crates/engine/src/store.rs. */
 export const CELL_STATE_UNLOADED = 0 as const;
 export const CELL_STATE_LOADED_EMPTY = 1 as const;
 export const CELL_STATE_LOCAL_EDIT = 3 as const;
 
-/** Rule kinds read by `set_conditional_rules` in packages/wasm/src/window.rs. */
+/** Rule kinds read by `set_conditional_rules` in crates/engine/src/window.rs. */
 export const CONDITIONAL_GREATER_THAN = 0 as const;
 export const CONDITIONAL_LESS_THAN = 1 as const;
 export const CONDITIONAL_EQUAL_NUMBER = 2 as const;
@@ -69,7 +69,7 @@ export const CONDITIONAL_AVERAGE = 8 as const;
 export const CONDITIONAL_DUPLICATES = 9 as const;
 /** A colour scale, data bar or icon set; its thresholds travel separately. */
 export const CONDITIONAL_SCALE = 10 as const;
-/** Rule flag bits read by `set_conditional_rules` in packages/wasm/src/window.rs. */
+/** Rule flag bits read by `set_conditional_rules` in crates/engine/src/window.rs. */
 export const CONDITIONAL_MATCH_CASE = 1 as const;
 export const CONDITIONAL_STOP_IF_TRUE = 2 as const;
 export const CONDITIONAL_PERCENT = 4 as const;
