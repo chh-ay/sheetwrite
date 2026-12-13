@@ -139,6 +139,11 @@
       "file": "packages/core/src/types/grid.ts",
       "lines": 2106,
       "reason": "GridOptions.datePicker"
+    },
+    {
+      "file": "packages/core/src/canvas-paint.ts",
+      "lines": 2663,
+      "reason": "cells draw under the row gutter, so a sideways blit keeps what a full repaint paints"
     }
   ]
 }
