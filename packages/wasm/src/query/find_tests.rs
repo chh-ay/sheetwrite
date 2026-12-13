@@ -19,13 +19,15 @@ const WORDS: [&str; 8] = [
     "a?c",
     "~x",
 ];
-const QUERIES: [&str; 16] = [
+const QUERIES: [&str; 18] = [
     "a",
     "app",
     "APPLE",
     "apple pie",
     "1",
     "12",
+    ".",
+    "-",
     "-0.5",
     ".375",
     "12.5",

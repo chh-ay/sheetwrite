@@ -15,6 +15,28 @@ use std::cell::RefCell;
 /// A sheet whose number texts would pass this many bytes keeps none: a
 /// search writes each number's text as it compares it.
 const MAX_TEXT_BYTES: usize = 64 * 1024 * 1024;
+/// Bytes each row keeps besides its text: its length and its [`char_mask`].
+const ROW_BYTES: usize = 3;
+/// [`char_mask`]'s bits for `-` and `.`; the digits take bits 0 to 9.
+const MINUS_BIT: u16 = 1 << 10;
+const POINT_BIT: u16 = 1 << 11;
+
+/// The characters a number's text holds, one bit each: a digit's own
+/// bit, [`MINUS_BIT`] and [`POINT_BIT`]. A text holds a needle only when
+/// it holds each of the needle's characters, so a search tests the masks
+/// before it compares texts, and a one-character needle tests them alone.
+/// Other bytes set no bit: a finite number's text has none.
+pub(super) fn char_mask(text: &[u8]) -> u16 {
+    text.iter().fold(0, |mask, &byte| {
+        mask | match byte {
+            b'0'..=b'9' => 1 << (byte - b'0'),
+            b'-' => MINUS_BIT,
+            b'.' => POINT_BIT,
+            _ => 0,
+        }
+    })
+}
+
 /// Rows a row's text offset is counted from: each block of this many rows
 /// keeps the offset of its first row's text.
 const BLOCK_ROWS: usize = 64;
@@ -83,6 +105,8 @@ impl<'c> TextWalk<'c> {
 pub(super) struct ColumnTexts {
     /// Each row's text length, [`NOT_KEPT`] for a row that keeps none.
     lengths: Vec<u8>,
+    /// Each row's [`char_mask`], 0 for a row that keeps none.
+    masks: Vec<u16>,
     /// The offset in `text` of each block's first row.
     block_starts: Vec<u32>,
     text: Vec<u8>,
@@ -94,6 +118,7 @@ impl ColumnTexts {
     const fn new() -> Self {
         Self {
             lengths: Vec::new(),
+            masks: Vec::new(),
             block_starts: Vec::new(),
             text: Vec::new(),
             any_number: false,
@@ -117,6 +142,11 @@ impl ColumnTexts {
             offset += usize::from(length);
             &self.text[start..offset]
         })
+    }
+
+    /// The [`char_mask`] of each row of `rows`.
+    pub(super) fn masks(&self, rows: Range<usize>) -> &[u16] {
+        &self.masks[rows]
     }
 
     /// A reader of this column's texts from `row` on.
@@ -143,9 +173,11 @@ impl ColumnTexts {
         }
         let Some(bytes) = text else {
             self.lengths.push(0);
+            self.masks.push(0);
             return;
         };
         self.lengths.push(bytes.len() as u8);
+        self.masks.push(char_mask(bytes));
         self.text.extend_from_slice(bytes);
         self.any_number = true;
     }
@@ -206,8 +238,8 @@ impl NumberTexts {
             .sheets
             .get(sheet)
             .map_or((0, 0), |data| (data.cells.n_cols(), data.cells.row_count()));
-        // Every cell keeps at least its length byte.
-        let skipped = columns.saturating_mul(rows) > MAX_TEXT_BYTES;
+        // Every cell keeps at least its row bytes.
+        let skipped = columns.saturating_mul(rows).saturating_mul(ROW_BYTES) > MAX_TEXT_BYTES;
         let built = if skipped { 0 } else { columns };
         Self {
             store: std::ptr::from_ref(store).addr(),
@@ -289,7 +321,7 @@ impl NumberTexts {
     fn push_number(&mut self, number: Option<f64>) {
         let written = number.filter(|value| value.is_finite()).map(NumberText::of);
         let bytes = written.as_ref().map(|text| text.as_str().as_bytes());
-        self.bytes += 1 + bytes.map_or(0, <[u8]>::len);
+        self.bytes += ROW_BYTES + bytes.map_or(0, <[u8]>::len);
         self.building.push(bytes);
     }
 }
