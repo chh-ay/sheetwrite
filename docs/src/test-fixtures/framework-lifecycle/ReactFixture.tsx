@@ -12,7 +12,9 @@ import {
 } from "./fixture.js";
 
 export default function ReactFixture() {
-  const [wasm_source, set_wasm_source] = useState<Uint8Array | undefined>(INVALID_WASM_SOURCE);
+  const [wasm_source, set_wasm_source] = useState<Uint8Array<ArrayBuffer> | undefined>(
+    INVALID_WASM_SOURCE,
+  );
   const [data, set_data] = useState(LIFECYCLE_DATA);
   const [mounted, set_mounted] = useState(true);
   const [status, set_status] = useState<"loading" | "error" | "ready">("loading");

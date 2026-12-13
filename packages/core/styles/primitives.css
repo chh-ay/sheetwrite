@@ -1085,15 +1085,19 @@ button.sheetwrite-chip {
   flex: 1 1 auto;
 }
 
-/* Roving focus moves DOM focus to a row; it looks like the pointer's row. */
+/* Roving focus moves DOM focus to a row; it looks like the pointer's row.
+   On that fill (the grid line colour in a grid's menus), its muted hint
+   takes the secondary ink, which keeps 4.5:1. */
 .sheetwrite-row:focus,
 .sheetwrite-row[data-active],
 .sheetwrite-row[aria-expanded="true"] {
+  --sheetwrite-color-text-tertiary: var(--sheetwrite-color-text-secondary);
   background-color: var(--sheetwrite-color-fill-hover);
 }
 
 @media (hover: hover) {
   .sheetwrite-row:hover {
+    --sheetwrite-color-text-tertiary: var(--sheetwrite-color-text-secondary);
     background-color: var(--sheetwrite-color-fill-hover);
   }
 }
@@ -1187,7 +1191,10 @@ tr.sheetwrite-row > th {
   }
 }
 
+/* On the selected row's tint, muted text (an open editor's labels and note)
+   takes the secondary ink, which keeps 4.5:1 there; tertiary does not. */
 .sheetwrite-list-row[aria-selected="true"] {
+  --sheetwrite-color-text-tertiary: var(--sheetwrite-color-text-secondary);
   background-color: var(--sheetwrite-list-selected-bg, var(--sheetwrite-color-fill-selected));
 }
 
@@ -1295,6 +1302,55 @@ tr.sheetwrite-row > th {
   .sheetwrite-list-pick {
     margin-block: calc(-1 * var(--sheetwrite-space-md));
   }
+}
+
+/* A sideways scroller fades the ends that hide its content (scroll-ends.ts
+   marks them in data-more), so an item cut by an edge shows that more
+   follows: a dialog's tab strip, a timeline's band. */
+.sheetwrite-scroll-fade {
+  --sheetwrite-scroll-fade: var(--sheetwrite-size-control);
+}
+
+.sheetwrite-scroll-fade[data-more="end"] {
+  mask-image: linear-gradient(
+    to right,
+    currentColor calc(100% - var(--sheetwrite-scroll-fade)),
+    transparent
+  );
+}
+
+.sheetwrite-scroll-fade[data-more="start"] {
+  mask-image: linear-gradient(
+    to left,
+    currentColor calc(100% - var(--sheetwrite-scroll-fade)),
+    transparent
+  );
+}
+
+.sheetwrite-scroll-fade[data-more="start end"] {
+  mask-image: linear-gradient(
+    to right,
+    transparent,
+    currentColor var(--sheetwrite-scroll-fade),
+    currentColor calc(100% - var(--sheetwrite-scroll-fade)),
+    transparent
+  );
+}
+
+.sheetwrite-scroll-fade:dir(rtl)[data-more="end"] {
+  mask-image: linear-gradient(
+    to left,
+    currentColor calc(100% - var(--sheetwrite-scroll-fade)),
+    transparent
+  );
+}
+
+.sheetwrite-scroll-fade:dir(rtl)[data-more="start"] {
+  mask-image: linear-gradient(
+    to right,
+    currentColor calc(100% - var(--sheetwrite-scroll-fade)),
+    transparent
+  );
 }
 
 .sheetwrite-separator {

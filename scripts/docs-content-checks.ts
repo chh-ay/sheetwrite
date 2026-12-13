@@ -438,6 +438,7 @@ const SNIPPET_COMPILER_OPTIONS = {
     "@sheetwrite/react": ["../packages/react/dist/index.d.ts"],
     "@sheetwrite/svelte": ["../packages/svelte/src/index.ts"],
     "@sheetwrite/vue": ["../packages/vue/dist/index.d.ts"],
+    "@sheetwrite/wasm/modules": ["../packages/wasm/modules.d.ts"],
     "@sheetwrite/xlsx": ["../packages/xlsx/dist/index.d.ts"],
   },
   skipLibCheck: false,

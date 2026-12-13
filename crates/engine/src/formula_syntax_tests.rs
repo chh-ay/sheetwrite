@@ -128,6 +128,13 @@ fn ranges_chain_and_trim_their_blank_edges() {
         ("=ROWS(Data!C1.:.C8)", "=ROWS(Data!C1.:.C8)"),
         ("=ROWS(C1:.C4:C8)", "=ROWS(C1:.C4:C8)"),
         ("=ROWS(C1.:.C8 C4:D4)", "=ROWS(C1.:.C8 C4:D4)"),
+        ("=SUM(C1..C8)", "=SUM(C1:C8)"),
+        ("=SUM(A1..B3)", "=SUM(A1:B3)"),
+        ("=SUM($A$1..A3)", "=SUM($A$1:A3)"),
+        ("=ROWS(C1.. C8)", "=ROWS(C1:C8)"),
+        ("=SUM(Data!A1..A3)", "=SUM(Data!A1:A3)"),
+        ("=ROWS(A1:Y1#)", "=ROWS(A1:Y1#)"),
+        ("=ROWS(Data!A1:Y1#)", "=ROWS(Data!A1:Y1#)"),
     ] {
         assert_eq!(round_trip(source), written, "{source}");
     }
@@ -147,6 +154,10 @@ fn ranges_chain_and_trim_their_blank_edges() {
         "=ROWS((C1):.C8)",
         "=ROWS(Data!C1.:.Data!C8)",
         "=ROWS(First:Last!C1:.C8)",
+        "=_xlfn._TRO_ALL(C1:C8)",
+        "=_TRO_LEADING(C1:C8)",
+        "=ROWS(C1. :C8)",
+        "=SUM(C1...C8)",
     ] {
         assert!(parse(source).is_err(), "{source}");
     }

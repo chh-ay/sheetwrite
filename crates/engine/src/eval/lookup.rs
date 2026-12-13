@@ -63,6 +63,15 @@ pub(super) enum ListPart {
     FirstRow = 2,
 }
 
+/// Where XLOOKUP found its key: the position in its lookup array, none when
+/// the key is missing, the array's length, and whether the array is a
+/// column, so a return range gives the row at that position.
+pub(super) struct XlookupFound {
+    pub(super) position: Option<usize>,
+    pub(super) len: usize,
+    pub(super) down: bool,
+}
+
 /// What a lookup searches for and how: the key and its [`LookupModes`].
 #[derive(Clone, Copy)]
 struct LookupQuery<'a> {
@@ -513,41 +522,62 @@ impl CellStore {
                 Ok(cell.unwrap_or(Value::Error(FormulaError::Ref)))
             }
             Func::XLookup => {
-                if !(3..=6).contains(&arguments.len()) {
-                    return Err(FormulaError::Value);
-                }
-                let key = scalar(&arguments[0], pass);
-                if let Value::Error(error) = key {
-                    return Err(error);
-                }
-                let lookup = self.lookup_arg(&arguments[1], at.deeper(), ListPart::Whole, pass)?;
+                let found = self.xlookup_position(arguments, at, pass)?;
                 let result = self.lookup_arg(&arguments[2], at.deeper(), ListPart::Whole, pass)?;
-                let (lookup_rows, lookup_cols) = lookup.shape();
-                if lookup.len() != result.len() || (lookup_rows != 1 && lookup_cols != 1) {
+                if result.len() != found.len {
                     return Err(FormulaError::Value);
                 }
-                let modes = lookup_modes(
-                    optional_ast(arguments, 4).map(|argument| scalar(argument, pass)),
-                    optional_ast(arguments, 5).map(|argument| scalar(argument, pass)),
-                )?;
-                match self.search_lookup_arg(
-                    &lookup,
-                    ListPart::Whole,
-                    LookupQuery { key: &key, modes },
-                    pass,
-                ) {
-                    Ok(Some(index)) => Ok(result
+                Ok(match found.position {
+                    Some(index) => result
                         .value(self, index)
-                        .unwrap_or(Value::Error(FormulaError::Ref))),
-                    Ok(None) => Ok(optional_ast(arguments, 3)
+                        .unwrap_or(Value::Error(FormulaError::Ref)),
+                    None => optional_ast(arguments, 3)
                         .map_or(Value::Error(FormulaError::Na), |argument| {
                             scalar(argument, pass)
-                        })),
-                    Err(error) => Err(error),
-                }
+                        }),
+                })
             }
             _ => Err(FormulaError::Value),
         }
+    }
+
+    /// Where XLOOKUP finds its key in its lookup array, a row or a column,
+    /// with the array's length, which its return array must have.
+    pub(super) fn xlookup_position(
+        &self,
+        arguments: &[Ast],
+        at: EvalAt,
+        pass: &mut EvalPass<'_>,
+    ) -> Result<XlookupFound, FormulaError> {
+        if !(3..=6).contains(&arguments.len()) {
+            return Err(FormulaError::Value);
+        }
+        let scalar =
+            |ast: &Ast, pass: &mut EvalPass<'_>| self.eval_ast(ast, at.sheet, pass, at.depth + 1);
+        let key = scalar(&arguments[0], pass);
+        if let Value::Error(error) = key {
+            return Err(error);
+        }
+        let lookup = self.lookup_arg(&arguments[1], at.deeper(), ListPart::Whole, pass)?;
+        let (lookup_rows, lookup_cols) = lookup.shape();
+        if lookup_rows != 1 && lookup_cols != 1 {
+            return Err(FormulaError::Value);
+        }
+        let modes = lookup_modes(
+            optional_ast(arguments, 4).map(|argument| scalar(argument, pass)),
+            optional_ast(arguments, 5).map(|argument| scalar(argument, pass)),
+        )?;
+        let position = self.search_lookup_arg(
+            &lookup,
+            ListPart::Whole,
+            LookupQuery { key: &key, modes },
+            pass,
+        )?;
+        Ok(XlookupFound {
+            position,
+            len: lookup.len(),
+            down: lookup_cols == 1,
+        })
     }
 
     /// Searches the `part` list of `arg`: in place for a stored range, with

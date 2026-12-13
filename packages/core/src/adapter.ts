@@ -1,4 +1,5 @@
 import { fadeOutCover } from "./cover.js";
+import type { EngineSource } from "./engine.js";
 import { errorMessage } from "./error-text.js";
 import { SheetwriteError } from "./errors.js";
 import { initSheetwrite, isSheetwriteReady, whenFirstFramePainted } from "./grid.js";
@@ -157,7 +158,7 @@ export interface SheetwriteInitializationProps {
    * warning, and a different source while initialization is in flight makes
    * that call fail with `initialization-failed`.
    */
-  wasmSource?: BufferSource | URL | string | Request | WebAssembly.Module;
+  wasmSource?: EngineSource;
   /** Called when WASM initialization fails while the adapter is mounted. */
   onInitializationError?: (error: SheetwriteError) => void;
 }

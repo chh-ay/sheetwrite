@@ -238,47 +238,51 @@ describe("grid destroy", () => {
     probe = lifetime;
     const host = mount_host();
     lifetime.trackListeners(host);
-    const grid = createGrid(host, {
-      workbook: makeWorkbook(ROWS),
-      data: makeColumnarData(ROWS),
-      config: { ribbon: true },
-    });
-    await import("../src/ribbon/ribbon.js");
-    grid.actions.find();
-    await import("../src/find-bar.js");
-    await mount_turns();
+    let summary: Promise<unknown>;
+    // `using` destroys the grid where its block ends.
+    {
+      using grid = createGrid(host, {
+        workbook: makeWorkbook(ROWS),
+        data: makeColumnarData(ROWS),
+        config: { ribbon: true },
+      });
+      await import("../src/ribbon/ribbon.js");
+      grid.actions.find();
+      await import("../src/find-bar.js");
+      await mount_turns();
 
-    // Work in flight at destroy: a summary between chunks, an auto-fit
-    // between frames, an export before its URL is revoked, a feedback
-    // message, an open side panel and an open context menu.
-    grid.setSelection({
-      kind: "range",
-      range: { sheet: "s1", start: { row: 0, col: 0 }, end: { row: ROWS - 1, col: 2 } },
-    });
-    const summary = grid.summarizeSelection().catch((error: unknown) => error);
-    grid.autoFitColumns();
-    grid.actions.exportCsv("lifetime.csv");
-    actionFeedbackFor(grid)?.show("Saved.");
-    grid.openPanel({
-      title: "Notes",
-      render: () => {
-        const panel = new AbortController();
-        document.addEventListener("keydown", () => {}, { signal: panel.signal });
-        return () => panel.abort();
-      },
-    });
-    host
-      .querySelector(".sheetwrite-scroller")
-      ?.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, clientX: 120, clientY: 60 }));
+      // Work in flight at destroy: a summary between chunks, an auto-fit
+      // between frames, an export before its URL is revoked, a feedback
+      // message, an open side panel and an open context menu.
+      grid.setSelection({
+        kind: "range",
+        range: { sheet: "s1", start: { row: 0, col: 0 }, end: { row: ROWS - 1, col: 2 } },
+      });
+      summary = grid.summarizeSelection().catch((error: unknown) => error);
+      grid.autoFitColumns();
+      grid.actions.exportCsv("lifetime.csv");
+      actionFeedbackFor(grid)?.show("Saved.");
+      grid.openPanel({
+        title: "Notes",
+        render: () => {
+          const panel = new AbortController();
+          document.addEventListener("keydown", () => {}, { signal: panel.signal });
+          return () => panel.abort();
+        },
+      });
+      host
+        .querySelector(".sheetwrite-scroller")
+        ?.dispatchEvent(
+          new MouseEvent("contextmenu", { bubbles: true, clientX: 120, clientY: 60 }),
+        );
 
-    const before = lifetime.live();
-    expect(before.timers).toBeGreaterThan(0);
-    expect(before.frames).toBeGreaterThan(0);
-    expect(before.listeners).toBeGreaterThan(0);
-    expect(before.observers).toBeGreaterThan(0);
-    expect(before.objectUrls).toBeGreaterThan(0);
-
-    grid.destroy();
+      const before = lifetime.live();
+      expect(before.timers).toBeGreaterThan(0);
+      expect(before.frames).toBeGreaterThan(0);
+      expect(before.listeners).toBeGreaterThan(0);
+      expect(before.observers).toBeGreaterThan(0);
+      expect(before.objectUrls).toBeGreaterThan(0);
+    }
     lifetime.markDestroyed();
 
     expect(lifetime.live()).toEqual({
@@ -300,12 +304,14 @@ describe("grid destroy", () => {
   it("drops shell chrome that loads after the shell is destroyed", async () => {
     restore_canvas = installCanvasTestStubs();
     const host = mount_host();
-    const shell = createSpreadsheetShell(host, {
-      grid: { workbook: makeWorkbook(3) },
-      ribbon: true,
-    });
-    const toolbar_row = shell.element.querySelector(".sheetwrite-shell-toolbar-row");
-    shell.destroy();
+    let toolbar_row: Element | null;
+    {
+      using shell = createSpreadsheetShell(host, {
+        grid: { workbook: makeWorkbook(3) },
+        ribbon: true,
+      });
+      toolbar_row = shell.element.querySelector(".sheetwrite-shell-toolbar-row");
+    }
     // A live shell's ribbon loads within the same wait.
     const live = createSpreadsheetShell(mount_host(), {
       grid: { workbook: makeWorkbook(3) },

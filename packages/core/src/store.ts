@@ -18,6 +18,7 @@ import {
   findMeasure,
   findModelTable,
 } from "./data-model.js";
+import { DISPOSE } from "./dispose.js";
 import { DocumentController, type RollbackCapture } from "./document-controller.js";
 import {
   assertWorkbookAllocationLimits,
@@ -1366,6 +1367,12 @@ export class SheetwriteStore implements Store {
     } catch (error) {
       throw this.stop_on_trap(error);
     }
+  }
+
+  /** Calls `dispose()`, so `using store = new SheetwriteStore(…)` frees the engine memory when its scope ends, also on a throw. */
+  [Symbol.dispose](): void;
+  [DISPOSE](): void {
+    this.dispose();
   }
 
   /** Frees the engine memory this store holds; do not use the store afterwards. */

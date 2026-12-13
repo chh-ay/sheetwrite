@@ -802,7 +802,6 @@
    sideways (src/dialog-fields.ts brings the shown tab into view) and never
    breaks a label. */
 .sheetwrite-dialog-tabs {
-  --sheetwrite-tabs-fade: var(--sheetwrite-size-control);
   display: flex;
   gap: var(--sheetwrite-space-xs);
   min-width: 0;
@@ -810,50 +809,6 @@
   overscroll-behavior-x: contain;
   scrollbar-width: none;
   border-bottom: var(--sheetwrite-hairline) solid var(--sheetwrite-color-divider);
-}
-
-/* An end that hides tabs fades out (src/dialog-fields.ts marks it), so a cut
-   tab shows that more follows. */
-.sheetwrite-dialog-tabs[data-more="end"] {
-  mask-image: linear-gradient(
-    to right,
-    currentColor calc(100% - var(--sheetwrite-tabs-fade)),
-    transparent
-  );
-}
-
-.sheetwrite-dialog-tabs[data-more="start"] {
-  mask-image: linear-gradient(
-    to left,
-    currentColor calc(100% - var(--sheetwrite-tabs-fade)),
-    transparent
-  );
-}
-
-.sheetwrite-dialog-tabs[data-more="start end"] {
-  mask-image: linear-gradient(
-    to right,
-    transparent,
-    currentColor var(--sheetwrite-tabs-fade),
-    currentColor calc(100% - var(--sheetwrite-tabs-fade)),
-    transparent
-  );
-}
-
-.sheetwrite-dialog-tabs:dir(rtl)[data-more="end"] {
-  mask-image: linear-gradient(
-    to left,
-    currentColor calc(100% - var(--sheetwrite-tabs-fade)),
-    transparent
-  );
-}
-
-.sheetwrite-dialog-tabs:dir(rtl)[data-more="start"] {
-  mask-image: linear-gradient(
-    to right,
-    currentColor calc(100% - var(--sheetwrite-tabs-fade)),
-    transparent
-  );
 }
 
 .sheetwrite-dialog-tab {
@@ -1734,10 +1689,11 @@
   display: grid;
 }
 
+/* The sample text keeps 4.5:1 on the preview's fill. */
 .sheetwrite-format-cells-border-cells > span {
   display: grid;
   place-items: center;
-  color: var(--sheetwrite-color-text-tertiary);
+  color: var(--sheetwrite-color-text-secondary);
 }
 
 /* Fill: the palette, and beside it Pattern Color, Pattern Style and the

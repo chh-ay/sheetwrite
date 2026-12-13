@@ -26,6 +26,15 @@ Expected for the range operator: each formula shows the value in the second colu
 | `=SUM(A1:OFFSET(A1,2,0))` | 6 |
 | `=SUM(A1:IF(TRUE,A3,A4))` | 6 |
 | `=SUM(A1:CHOOSE(2,A2,A4))` | 10 |
+| `=SUM(A1:XLOOKUP(3,A1:A5,A1:A5))` | 6 |
+| `=SUM(XLOOKUP(2,A1:A5,A1:A5):XLOOKUP(4,A1:A5,A1:A5))` | 9 |
+| `=SUM(A1:XLOOKUP(3,A1:A5,A1:B5))` | 66 |
+| `=SUM(A1:XLOOKUP(20,B1:B3,A1:A3))` | 3 |
+| `=SUM(A1:XLOOKUP(9,A1:A5,A1:A5,A4))` | 10 |
+| `=SUM(A1:LAMBDA(r,r)(A3))` | 6 |
+| `=SUM(LAMBDA(r,r)(A2):A4)` | 9 |
+| `=SUM(A1:LAMBDA(r,OFFSET(r,1,0))(A2))` | 6 |
+| `=SUM(A1:LAMBDA(x,A3)(1))` | 6 |
 | `=LET(x,A3,SUM(A1:x))` | 6 |
 | `=SUM(A1:pC)` | 6 |
 | `=SUM(pC:A5)` | 12 |
@@ -38,6 +47,20 @@ Expected for the range operator: each formula shows the value in the second colu
 | `=SUM(A1:pV)` | `#VALUE!` |
 | `=SUM(A1:nope)` | `#NAME?` |
 | `=SUM(A1:Sheet2!A3)` | `#VALUE!` |
+| `=SUM(A1:XLOOKUP(9,A1:A5,A1:A5))` | `#N/A` |
+| `=SUM(A1:XLOOKUP(9,A1:A5,A1:A5,7))` | `#VALUE!` |
+| `=SUM(A1:XLOOKUP(3,A1:A5,{1;2;3;4;5}))` | `#VALUE!` |
+| `=SUM(A1:LAMBDA(x,x)(3))` | `#VALUE!` |
+
+XLOOKUP gives the cell of its return range where it finds the key, or the row of a return range as tall as a lookup column, and its fourth argument when the key is missing. A return array that is no reference gives `#VALUE!`.
+
+Expected for Lotus's range and the spill of a range: Excel reads `..` after a cell as `:` and shows the formula with `:` (`=SUM(C1..C8)` shows as `=SUM(C1:C8)`, and so does `=SUM(C1.. C8)`). It shows `A1:Y1#` as typed and stores it as `_xlfn.ANCHORARRAY(A1:Y1)`, the spill of a range, which is `#REF!` even with a spilling formula in Y1 (type `=SEQUENCE(3)` there first).
+
+| Formula | Shows |
+|---|---|
+| `=SUM(C1..C8)` | 6 |
+| `=SUM(A1..B3)` | 66 |
+| `=ROWS(A1:Y1#)` | `#REF!` |
 
 Expected for the trim references: each formula shows the value in the second column; the formula bar drops spaces around the operator (`C1 :. C8` shows as `C1:.C8`); and the file stores `C1:.C8` as `_xlfn._TRO_TRAILING(C1:C8)`, `C1.:C8` as `_xlfn._TRO_LEADING(C1:C8)` and `C1.:.C8` as `_xlfn._TRO_ALL(C1:C8)`, with any sheet inside the call. A defined name `=Sheet1!$C$1:.$C$8` is stored as `_xlfn._TRO_TRAILING(Sheet1!$C$1:$C$8)` in `xl/workbook.xml`.
 
@@ -57,6 +80,5 @@ Expected for the trim references: each formula shows the value in the second col
 
 A cell that holds a formula is not blank to a trim reference, even when the formula returns `""`: with `=""` in C9, `=ROWS(C1:.C9)` shows 9, while `=ROWS(TRIMRANGE(C1:C9))` shows 7.
 
-4. Type each of these formulas. Expected: Excel refuses every one: `=SUM(A1:5)`, `=SUM(A1:(1+2))`, `=SUM(A1:"A3")`, `=SUM(A1:{1})`, `=SUM(A1:#N/A)`, `=SUM(A1:-A3)`, `=SUM(A1:SUM(A2))`, `=ROWS(C1:.INDEX(C:C,8))`, `=LET(x,C8,ROWS(C1:.x))`, `=ROWS(C1:C4:.C8)`, `=ROWS(C1: .C8)`, `=ROWS((C1):.C8)`, `=ROWS(Sheet1!C1.:.Sheet1!C8)`, `=ROWS(Sheet1:Sheet2!C1:.C8)` and `=_xlfn._TRO_ALL(C1:C8)`.
+4. Type each of these formulas. Expected: Excel refuses every one: `=SUM(A1:5)`, `=SUM(A1:(1+2))`, `=SUM(A1:"A3")`, `=SUM(A1:{1})`, `=SUM(A1:#N/A)`, `=SUM(A1:-A3)`, `=SUM(A1:SUM(A2))`, `=ROWS(C1:.INDEX(C:C,8))`, `=LET(x,C8,ROWS(C1:.x))`, `=ROWS(C1:C4:.C8)`, `=ROWS(C1: .C8)`, `=ROWS((C1):.C8)`, `=ROWS(Sheet1!C1.:.Sheet1!C8)`, `=ROWS(Sheet1:Sheet2!C1:.C8)`, `=_xlfn._TRO_ALL(C1:C8)`, `=ROWS(C1. :C8)` and `=SUM(C1...C8)`.
 
-Not covered: Excel also takes `C1..C8` as `C1:C8` and `A1:Y1#` as the spill of `A1:Y1`; Sheetwrite does not read either. Excel takes the reference that XLOOKUP or a LAMBDA call returns on either side of `:` (`=SUM(A1:XLOOKUP(3,A1:A5,A1:A5))` and `=SUM(A1:LAMBDA(r,r)(A3))` show 6), where Sheetwrite gives `#VALUE!`. Sheetwrite takes the typed `=_xlfn._TRO_ALL(C1:C8)` as an unknown function (`#NAME?`) and `=ROWS(C1. :C8)` as a name `C1.` before `:`, which Excel refuses.

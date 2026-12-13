@@ -1,7 +1,34 @@
+import { FAMILY_NAMES } from "./families.mjs";
+
 const DIFFERENT_SOURCE_IN_FLIGHT =
   "Sheetwrite: concurrent load() with a different source while initialization is in flight";
 const DIFFERENT_SOURCE_AFTER_INIT =
   "Sheetwrite: load() called with a different source after initialization; keeping the first module.";
+
+/**
+ * The compiled engine a host handed over (`{ engine, families }`), checked: the primary and every
+ * family must be a `WebAssembly.Module`. Undefined for any other source (a URL, a `Request`,
+ * bytes, or the primary module alone).
+ * @param {unknown} source
+ * @returns {{ engine: WebAssembly.Module, families: Readonly<Record<string, WebAssembly.Module>> } | undefined}
+ */
+export function engineModulesOf(source) {
+  if (typeof source !== "object" || source === null || !("families" in source)) return undefined;
+  const { engine, families } = /** @type {{ engine?: unknown, families?: unknown }} */ (source);
+  const given = typeof families === "object" && families !== null ? families : {};
+  const missing = FAMILY_NAMES.filter(
+    (name) => !(/** @type {Record<string, unknown>} */ (given)[name] instanceof WebAssembly.Module),
+  );
+  if (!(engine instanceof WebAssembly.Module)) missing.unshift("engine");
+  if (missing.length > 0) {
+    throw new TypeError(
+      `Sheetwrite: the compiled engine needs a WebAssembly.Module for ${missing.join(", ")}`,
+    );
+  }
+  return /** @type {{ engine: WebAssembly.Module, families: Readonly<Record<string, WebAssembly.Module>> }} */ (
+    source
+  );
+}
 
 /**
  * Own the environment-neutral initialization lifecycle.

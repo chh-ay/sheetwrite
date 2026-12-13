@@ -24,6 +24,7 @@ interface HistoryAddonOptions
 class HistoryArchive
   class HistoryArchive {
     constructor(options: HistoryArchiveOptions, limits: Readonly<HistoryLimits>, manifest: HistoryManifest);
+    [Symbol.dispose]: () => void;
     deleteVersion: (id: string, signal?: AbortSignal) => Promise<void>;
     diffVersions: (request: HistoryDiffRequest) => Promise<HistoryDiffPage>;
     initialize: (snapshot: WorkbookSnapshot, time: number, signal?: AbortSignal) => Promise<void>;

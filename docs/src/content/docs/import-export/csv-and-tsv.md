@@ -40,7 +40,8 @@ const workbook: Workbook = {
     { key: "total", header: "Total", width: 100, type: "number" },
   ] }],
 };
-const store = new SheetwriteStore(workbook, {
+// `using` frees the store's WASM memory at the end of the scope, also when a line throws.
+using store = new SheetwriteStore(workbook, {
   rowCount: 2, columns: { customer: ["Ada", "Lin"], total: new Float64Array([120, 75]) },
 });
 const sheet = workbook.sheets[0];
@@ -49,7 +50,6 @@ const csv = toCsv(sheet, store);
 const tsv = toTsv({ sheet: "s", start: { row: 0, col: 0 }, end: { row: 1, col: 1 } }, store);
 downloadBytes(csv, "sales.csv", "text/csv");
 console.log(JSON.stringify(tsv)); // "Ada\t120\r\nLin\t75"
-store.dispose(); // a store holds WASM memory until you dispose it
 ```
 
 </details>

@@ -50,6 +50,16 @@ function PendingPlayground(props: Readonly<{ children?: JSX.Element; example: Ex
     <section aria-busy="true" aria-label={title() ?? "Runnable example"} class="sw-playground">
       <div class="sw-playground__bar">
         <span class="sw-playground__title">{title() ?? "Example"}</span>
+        {/* The playground's buttons, inert, so the bar wraps as the loaded one does on a phone. */}
+        <span aria-hidden="true" class="sw-button" data-size="sm" inert>
+          Run
+        </span>
+        <span aria-hidden="true" class="sw-button" data-size="sm" inert>
+          Reset
+        </span>
+        <span aria-hidden="true" class="sw-button" data-size="sm" inert>
+          Check types
+        </span>
       </div>
       <div class="sw-playground__pending">{props.children}</div>
       <p class="sw-playground__hint">{EDITOR_HINT}</p>
