@@ -290,7 +290,7 @@ interface SheetwriteGridProps
     renderers?: Record<string, CellRenderer>;
     theme?: Partial<Theme>;
     transactionResourceLimits?: Partial<TransactionResourceLimits>;
-    wasmSource?: BufferSource | URL | string | Request | WebAssembly.Module;
+    wasmSource?: EngineSource;
     workbook: Workbook;
     workerUrl?: string | URL;
   }

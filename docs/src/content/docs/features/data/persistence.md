@@ -220,7 +220,7 @@ compared in windows of at most 65,536 cells by a small, history-only WASM kernel
 (`@sheetwrite/wasm/history`, about 17 KB gzip). The kernel has no formula engine. It
 loads the first time a diff runs, so a grid that never compares versions downloads
 nothing for it. Pass `kernel` to load its WASM from a URL your bundler emitted for
-`@sheetwrite/wasm/history/wasm`.
+`@sheetwrite/wasm/history.wasm`.
 
 Checkpoint cell pages are content-addressed, so the compare reads only the pages
 that can differ. A page of the later version is skipped when all its cells meet,

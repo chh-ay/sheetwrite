@@ -61,7 +61,13 @@ export {
   WORKBOOK_SCHEMA_VERSION,
 } from "./document-protocol.js";
 
-export { type EngineFamily, type EngineOptions, loadEngineFamilies } from "./engine.js";
+export {
+  type EngineFamily,
+  type EngineModules,
+  type EngineOptions,
+  type EngineSource,
+  loadEngineFamilies,
+} from "./engine.js";
 
 export { type EngineMemoryReleaseReport, releaseEngineMemory } from "./engine-memory.js";
 
