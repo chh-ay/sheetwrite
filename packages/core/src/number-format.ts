@@ -1086,6 +1086,16 @@ export function formatNumber(value: number | string, format?: string, locale = "
   return cacheable ? remember_number_text(format_code, locale, value, text) : text;
 }
 
+/**
+ * {@link formatNumber} of a number, without its shared text cache: for a
+ * pass over a whole column, such as Find's, whose values would only push out
+ * the ones on screen.
+ */
+export function formatNumberUncached(value: number, format: string, locale = "en-US"): string {
+  if (!Number.isFinite(value)) return "";
+  return render_number_text(value, isGeneralCode(format) ? undefined : format, locale);
+}
+
 /** Uncached format core; `formatNumber` owns the shared text cache. */
 function render_number_text(value: number, code: string | undefined, locale: string): string {
   if (!code) return formatGeneral(value, GENERAL_WIDTH, locale) ?? "";

@@ -1,5 +1,19 @@
 import { join, resolve } from "node:path";
 
+import {
+  boolean,
+  checkEvidence,
+  evidenceError,
+  list,
+  literal,
+  number,
+  object,
+  oneOf,
+  refine,
+  SHA256,
+  type Shape,
+  text,
+} from "../bench/src/evidence-schema.js";
 import { readJson } from "./script-io.js";
 import { runCommand } from "./size-install.js";
 import {
@@ -11,8 +25,6 @@ import {
   type BundlerEvidence,
   bundlerEvidenceRoot,
   type BundlerModuleAttribution,
-  type BundlerProvenance,
-  isNonNegativeInteger,
   SIZE_PROTOCOL_VERSION,
 } from "./size-report.js";
 
@@ -53,242 +65,141 @@ const SYNC_ENTRY_MODULE_PATTERN = new RegExp(
   `(?:^|/)(?:dist|src)/(?:${SYNC_ENTRY_MODULES.join("|")})\\.(?:js|ts)$`,
 );
 
-export function validateBundlerEvidence(value: unknown): BundlerEvidence {
-  if (value === null || typeof value !== "object") throw new Error("Bundler evidence is malformed");
-  const candidate = value as Record<string, unknown>;
-  if (candidate.schemaVersion !== SIZE_PROTOCOL_VERSION) {
-    throw new Error(`Bundler evidence protocol mismatch: ${String(candidate.schemaVersion)}`);
-  }
-  if (!(["next", "vite", "webpack"] as unknown[]).includes(candidate.bundler)) {
-    throw new Error(`Unknown bundler evidence owner: ${String(candidate.bundler)}`);
-  }
-  if (
-    typeof candidate.version !== "string" ||
-    candidate.version.length === 0 ||
-    !Array.isArray(candidate.assets)
-  ) {
-    throw new Error("Bundler evidence has invalid version or assets");
-  }
-  const bundler = candidate.bundler as BundlerEvidence["bundler"];
-  const seen = new Set<string>();
-  const assets = candidate.assets.map((value, index) => {
-    if (value === null || typeof value !== "object") {
-      throw new Error(`${bundler} asset ${index} is malformed`);
-    }
-    const asset = value as Record<string, unknown>;
-    if (
-      typeof asset.path !== "string" ||
-      asset.path.length === 0 ||
-      !(asset.kind === "javascript" || asset.kind === "css" || asset.kind === "wasm") ||
-      typeof asset.owner !== "string" ||
-      asset.owner.length === 0 ||
-      asset.owner === "unclassified" ||
-      !Array.isArray(asset.roles) ||
-      asset.roles.length === 0 ||
-      !asset.roles.every((role) => typeof role === "string" && role.length > 0)
-    ) {
-      throw new Error(`${bundler} asset ${index} is missing path, kind, owner, or roles`);
-    }
-    if (seen.has(asset.path)) throw new Error(`${bundler} contains duplicate asset ${asset.path}`);
-    seen.add(asset.path);
-    return {
-      path: asset.path,
-      kind: asset.kind,
-      owner: asset.owner,
-      roles: [...new Set(asset.roles as string[])].sort(),
-    } as BundlerAsset;
+const INITIAL_ROLES: Readonly<Record<string, true>> = {
+  "core-initial": true,
+  "react-initial": true,
+  "vue-initial": true,
+  "svelte-initial": true,
+  "shell-initial": true,
+};
+const OWNER = refine(text(), (owner) => owner !== "unclassified", "must not be unclassified");
+const GENERATED_BYTES = number({ min: 1, integer: true });
+/** Built on first use: `size-report.ts`, which owns the protocol version, imports this module. */
+const bundler_evidence_shape = (): Shape =>
+  object({
+    schemaVersion: literal(SIZE_PROTOCOL_VERSION),
+    bundler: oneOf(["next", "vite", "webpack"]),
+    version: text(),
+    assets: list(
+      object({
+        path: text(),
+        kind: oneOf(["javascript", "css", "wasm"]),
+        owner: OWNER,
+        roles: list(text(), { nonEmpty: true }),
+      }),
+      { uniqueBy: (asset: BundlerAsset) => asset.path },
+    ),
+    provenance: object({
+      buildMode: text(),
+      minified: boolean(),
+      minifier: object({ name: text(), version: text() }),
+      externals: list(text(), { uniqueBy: (external: string) => external }),
+      target: text(),
+      sourceMaps: literal(BUNDLER_SOURCE_MAP_MODE),
+      attributionMethod: literal(ATTRIBUTION_METHOD),
+    }),
+    attribution: list(
+      object({
+        name: text(),
+        entry: text(),
+        eagerImports: list(text(), { nonEmpty: true }),
+        assets: list(object({ path: text(), sha256: SHA256 }), {
+          nonEmpty: true,
+          uniqueBy: (asset: { path: string }) => asset.path,
+        }),
+        generatedBytes: GENERATED_BYTES,
+        modules: list(
+          object({
+            id: text(),
+            owner: OWNER,
+            attribution: oneOf(["source-map", "opaque-asset"]),
+            rawBytes: GENERATED_BYTES,
+            gzipBytes: GENERATED_BYTES,
+            brotliBytes: GENERATED_BYTES,
+          }),
+          { nonEmpty: true, uniqueBy: (module: BundlerModuleAttribution) => module.id },
+        ),
+      }),
+      { nonEmpty: true, uniqueBy: (entry: BundlerEntryAttribution) => entry.name },
+    ),
   });
+
+/** Checks one bundler's evidence file and returns it with its lists in canonical order. */
+export function validateBundlerEvidence(
+  value: unknown,
+  file = "bundler evidence",
+): BundlerEvidence {
+  checkEvidence<BundlerEvidence>(bundler_evidence_shape(), value, file);
+  const { bundler } = value;
+  const assets = value.assets.map((asset) => ({
+    ...asset,
+    roles: [...new Set(asset.roles)].sort(),
+  }));
   for (const role of required_bundler_roles[bundler]) {
     if (!assets.some((asset) => asset.roles.includes(role))) {
-      throw new Error(`${bundler} is missing required ${role} asset ownership`);
+      throw evidenceError(file, "assets", `missing required ${role} asset ownership`);
     }
   }
   if (!assets.some((asset) => asset.kind === "wasm")) {
-    throw new Error(`${bundler} is missing a required WASM asset`);
+    throw evidenceError(file, "assets", "missing a required WASM asset");
   }
-  const initial_roles = new Set([
-    "core-initial",
-    "react-initial",
-    "vue-initial",
-    "svelte-initial",
-    "shell-initial",
-  ]);
-  for (const asset of assets) {
+  for (const [index, asset] of assets.entries()) {
     if (
       asset.roles.some((role) => ASYNC_ROLES[role] === true) &&
-      asset.roles.some((role) => initial_roles.has(role))
+      asset.roles.some((role) => INITIAL_ROLES[role] === true)
     ) {
-      throw new Error(`${bundler} async asset ${asset.path} leaked into an initial entry`);
+      throw evidenceError(file, `assets[${index}]`, "async asset leaked into an initial entry");
     }
   }
 
-  if (candidate.provenance === null || typeof candidate.provenance !== "object") {
-    throw new Error(`${bundler} is missing build provenance`);
-  }
-  const provenance_value = candidate.provenance as Record<string, unknown>;
-  const minifier_value = provenance_value.minifier;
-  if (
-    typeof provenance_value.buildMode !== "string" ||
-    provenance_value.buildMode.length === 0 ||
-    typeof provenance_value.minified !== "boolean" ||
-    minifier_value === null ||
-    typeof minifier_value !== "object" ||
-    typeof (minifier_value as Record<string, unknown>).name !== "string" ||
-    (minifier_value as Record<string, unknown>).name === "" ||
-    typeof (minifier_value as Record<string, unknown>).version !== "string" ||
-    (minifier_value as Record<string, unknown>).version === "" ||
-    !Array.isArray(provenance_value.externals) ||
-    !provenance_value.externals.every(
-      (external) => typeof external === "string" && external.length > 0,
-    ) ||
-    typeof provenance_value.target !== "string" ||
-    provenance_value.target.length === 0 ||
-    provenance_value.sourceMaps !== BUNDLER_SOURCE_MAP_MODE ||
-    provenance_value.attributionMethod !== ATTRIBUTION_METHOD
-  ) {
-    throw new Error(`${bundler} build provenance is malformed or unsupported`);
-  }
-  const externals = provenance_value.externals as string[];
-  if (new Set(externals).size !== externals.length) {
-    throw new Error(`${bundler} build provenance contains duplicate externals`);
-  }
-  const provenance: BundlerProvenance = {
-    buildMode: provenance_value.buildMode,
-    minified: provenance_value.minified,
-    minifier: {
-      name: (minifier_value as Record<string, unknown>).name as string,
-      version: (minifier_value as Record<string, unknown>).version as string,
-    },
-    externals: [...externals].sort(),
-    target: provenance_value.target,
-    sourceMaps: provenance_value.sourceMaps,
-    attributionMethod: provenance_value.attributionMethod,
-  };
-
-  if (!Array.isArray(candidate.attribution) || candidate.attribution.length === 0) {
-    throw new Error(`${bundler} is missing module attribution`);
-  }
   const asset_by_path = new Map(assets.map((asset) => [asset.path, asset]));
-  const seen_entries = new Set<string>();
-  const attribution = candidate.attribution.map((value, entry_index) => {
-    if (value === null || typeof value !== "object") {
-      throw new Error(`${bundler} attribution entry ${entry_index} is malformed`);
-    }
-    const entry = value as Record<string, unknown>;
-    if (
-      typeof entry.name !== "string" ||
-      entry.name.length === 0 ||
-      typeof entry.entry !== "string" ||
-      entry.entry.length === 0 ||
-      !Array.isArray(entry.eagerImports) ||
-      entry.eagerImports.length === 0 ||
-      !entry.eagerImports.every(
-        (specifier) => typeof specifier === "string" && specifier.length > 0,
-      ) ||
-      !Array.isArray(entry.assets) ||
-      entry.assets.length === 0 ||
-      !entry.assets.every(
-        (asset) =>
-          asset !== null &&
-          typeof asset === "object" &&
-          typeof (asset as Record<string, unknown>).path === "string" &&
-          ((asset as Record<string, unknown>).path as string).length > 0 &&
-          typeof (asset as Record<string, unknown>).sha256 === "string" &&
-          /^[a-f0-9]{64}$/.test((asset as Record<string, unknown>).sha256 as string),
-      ) ||
-      !isNonNegativeInteger(entry.generatedBytes) ||
-      entry.generatedBytes === 0 ||
-      !Array.isArray(entry.modules) ||
-      entry.modules.length === 0
-    ) {
-      throw new Error(`${bundler} attribution entry ${entry_index} is incomplete`);
-    }
-    if (seen_entries.has(entry.name)) {
-      throw new Error(`${bundler} contains duplicate attribution entry ${entry.name}`);
-    }
-    seen_entries.add(entry.name);
-    const attributed_assets = (entry.assets as Array<Record<string, unknown>>).map((asset) => ({
-      path: asset.path as string,
-      sha256: asset.sha256 as string,
-    }));
-    const attributed_paths = attributed_assets.map((asset) => asset.path);
-    if (new Set(attributed_paths).size !== attributed_paths.length) {
-      throw new Error(`${bundler} ${entry.name} contains duplicate attributed assets`);
-    }
-    for (const { path } of attributed_assets) {
-      const asset = asset_by_path.get(path);
-      if (asset === undefined || asset.kind !== "javascript") {
-        throw new Error(`${bundler} ${entry.name} attributes unknown JavaScript asset ${path}`);
-      }
-    }
-    const seen_modules = new Set<string>();
-    const modules = entry.modules.map((value, module_index) => {
-      if (value === null || typeof value !== "object") {
-        throw new Error(`${bundler} ${entry.name} module ${module_index} is malformed`);
-      }
-      const module = value as Record<string, unknown>;
-      if (
-        typeof module.id !== "string" ||
-        module.id.length === 0 ||
-        typeof module.owner !== "string" ||
-        module.owner.length === 0 ||
-        module.owner === "unclassified" ||
-        !(module.attribution === "source-map" || module.attribution === "opaque-asset") ||
-        !isNonNegativeInteger(module.rawBytes) ||
-        module.rawBytes === 0 ||
-        !isNonNegativeInteger(module.gzipBytes) ||
-        module.gzipBytes === 0 ||
-        !isNonNegativeInteger(module.brotliBytes) ||
-        module.brotliBytes === 0
-      ) {
-        throw new Error(`${bundler} ${entry.name} module ${module_index} lacks ownership or sizes`);
-      }
-      const opaque_identity =
-        module.owner === `${bundler}:opaque-framework` &&
-        (module.id as string).startsWith(`${bundler}:opaque/`);
-      if ((module.attribution === "opaque-asset") !== opaque_identity) {
-        throw new Error(
-          `${bundler} ${entry.name} module ${module_index} has invalid opaque ownership`,
+  for (const [entry_index, entry] of value.attribution.entries()) {
+    const field = `attribution[${entry_index}]`;
+    for (const [asset_index, { path }] of entry.assets.entries()) {
+      if (asset_by_path.get(path)?.kind !== "javascript") {
+        throw evidenceError(
+          file,
+          `${field}.assets[${asset_index}].path`,
+          "must be a JavaScript asset of the evidence",
         );
       }
-      if (seen_modules.has(module.id)) {
-        throw new Error(`${bundler} ${entry.name} contains duplicate module ${module.id}`);
+    }
+    for (const [module_index, module] of entry.modules.entries()) {
+      const opaque_identity =
+        module.owner === `${bundler}:opaque-framework` &&
+        module.id.startsWith(`${bundler}:opaque/`);
+      if ((module.attribution === "opaque-asset") !== opaque_identity) {
+        throw evidenceError(
+          file,
+          `${field}.modules[${module_index}]`,
+          `opaque-asset attribution must name ${bundler}:opaque-framework and a ${bundler}:opaque/ id`,
+        );
       }
-      seen_modules.add(module.id);
-      return {
-        id: module.id,
-        owner: module.owner,
-        attribution: module.attribution,
-        rawBytes: module.rawBytes,
-        gzipBytes: module.gzipBytes,
-        brotliBytes: module.brotliBytes,
-      } as BundlerModuleAttribution;
-    });
-    const attributed_bytes = modules.reduce((sum, module) => sum + module.rawBytes, 0);
+    }
+    const attributed_bytes = entry.modules.reduce((sum, module) => sum + module.rawBytes, 0);
     if (attributed_bytes !== entry.generatedBytes) {
-      throw new Error(
-        `${bundler} ${entry.name} module bytes ${attributed_bytes} do not equal generated bytes ${entry.generatedBytes}`,
+      throw evidenceError(
+        file,
+        `${field}.generatedBytes`,
+        `must equal the module bytes ${attributed_bytes}`,
       );
     }
-    return {
-      name: entry.name,
-      entry: entry.entry,
-      eagerImports: [...new Set(entry.eagerImports as string[])].sort(),
-      assets: attributed_assets.sort((left, right) => left.path.localeCompare(right.path)),
-      generatedBytes: entry.generatedBytes,
-      modules: modules.sort((left, right) => left.id.localeCompare(right.id)),
-    } as BundlerEntryAttribution;
-  });
-  if (!seen_entries.has(COMPARABLE_ENTRY)) {
-    throw new Error(`${bundler} is missing ${COMPARABLE_ENTRY} module attribution`);
+  }
+  if (!value.attribution.some((entry) => entry.name === COMPARABLE_ENTRY)) {
+    throw evidenceError(file, "attribution", `missing ${COMPARABLE_ENTRY} module attribution`);
   }
   return {
     schemaVersion: SIZE_PROTOCOL_VERSION,
     bundler,
-    version: candidate.version,
+    version: value.version,
     assets,
-    provenance,
-    attribution,
+    provenance: { ...value.provenance, externals: [...value.provenance.externals].sort() },
+    attribution: value.attribution.map((entry) => ({
+      ...entry,
+      eagerImports: [...new Set(entry.eagerImports)].sort(),
+      assets: [...entry.assets].sort((left, right) => left.path.localeCompare(right.path)),
+      modules: [...entry.modules].sort((left, right) => left.id.localeCompare(right.id)),
+    })),
   };
 }
 
@@ -420,7 +331,12 @@ export async function loadBundlerEvidence(
   const evidence: BundlerEvidence[] = [];
   for (const bundler of ["vite", "webpack", "next"] as const) {
     const path = join(bundlerEvidenceRoot, `${bundler}.json`);
-    evidence.push(validateBundlerEvidence(await readJson<unknown>(path)));
+    evidence.push(
+      validateBundlerEvidence(
+        await readJson<unknown>(path),
+        `test-results/bundlers/${bundler}.json`,
+      ),
+    );
   }
   validateComparableAttribution(evidence);
   return evidence;

@@ -149,15 +149,12 @@ describe("formula benchmark schema", () => {
       ],
       [
         (result) => Object.defineProperty(named(result), "size", { value: "1000" }),
-        "formula workload contains a malformed identity",
+        "size must be an integer >= 1",
       ],
-      [
-        (result) => (first_workload(result).samplesMs = []),
-        "must contain 2 post-warmup raw samples",
-      ],
+      [(result) => (first_workload(result).samplesMs = []), "samplesMs must contain 2 entries"],
       [
         (result) => (first_workload(result).allocationSamples = []),
-        "allocationSamples must contain 2 raw samples",
+        "allocationSamples must contain 2 entries",
       ],
       [
         (result) => (first_workload(result).stat = { ...first_workload(result).stat, stddev: 0.1 }),
@@ -281,7 +278,7 @@ describe("release baseline capture", () => {
   it("leaves out expanded rows an earlier release's engine cannot run, never core rows", () => {
     expect(() => validateFormulaCapture(capture("history-diff", true))).not.toThrow();
     expect(() => validateFormulaCapture(capture("history-diff", false))).toThrow(
-      "formula workload",
+      "workloads matrix is not exact",
     );
     expect(() => validateFormulaCapture(capture("linear-chain", true))).toThrow();
   });
