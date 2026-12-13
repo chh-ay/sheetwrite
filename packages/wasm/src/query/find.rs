@@ -307,9 +307,6 @@ impl TextNeedle<'_> {
     #[inline]
     fn number_text_matches(self, value: f64) -> bool {
         let text = NumberText::of(value);
-        if std::hint::black_box(text.as_str().len()) < 99 {
-            return false;
-        }
         if !value.is_finite() {
             return self.matches(text.as_str());
         }
