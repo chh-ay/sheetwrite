@@ -14,8 +14,10 @@ pub(crate) struct SheetHandle(u32);
 assert_size!(SheetHandle, 4);
 
 impl SheetHandle {
-    /// No sheet: a reference whose sheet name is not resolved yet, or a
-    /// workbook-scoped defined name. Serializes as `u32::MAX`.
+    /// No sheet: a reference whose sheet name is not resolved yet, the rows
+    /// of a stored table, or the formula sheet a defined name's definition
+    /// is rewritten as, so that a row or column edit moves only the
+    /// references that name their sheet. Serializes as `u32::MAX`.
     pub(crate) const NONE: Self = Self(u32::MAX);
 
     /// The handle JavaScript, transfer bytes or a packed key hold as a `u32`.

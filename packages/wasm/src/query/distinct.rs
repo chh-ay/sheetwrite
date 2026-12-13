@@ -138,8 +138,8 @@ impl CellStore {
         rows: Option<Vec<u32>>,
         counted: bool,
     ) -> DistinctColumn {
-        let sheet = SheetHandle::from_raw(sheet);
-        let Some(data) = self.sheets.get(sheet.index()) else {
+        let handle = SheetHandle::from_raw(sheet);
+        let Some(data) = self.sheets.get(handle.index()) else {
             return DistinctColumn::default();
         };
         if column >= data.cells.n_cols() {

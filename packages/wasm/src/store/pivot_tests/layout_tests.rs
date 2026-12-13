@@ -388,54 +388,40 @@ const AREA_BLANK: u32 = 8;
 #[test]
 fn pivot_cell_paths_and_detail_rows_follow_the_report_layout() {
     let (mut store, source, output) = layout_store();
+    let handle = SheetHandle::from_raw(output);
     let compact = [COMPACT_TOP; 2];
     let payload = PivotPayload {
         row_levels: &compact,
         ..layout_pivot(source, &[LAYOUT_REGION, LAYOUT_CITY])
     };
     installed_grid(&mut store, output, &payload, &["pivot"]);
-    let mut path = store.pivot_cell_path(SheetHandle::from_raw(output), 0, 3, 0);
+    let mut path = store.pivot_cell_path(handle, 0, 3, 0);
     // NYC: a row label of the City field, depth 2, with its two row items.
     assert_eq!(
         path.take_numbers()[..7],
         [AREA_ROW_LABEL, 0, 1, 2, 0, 2, 0].map(f64::from)
     );
     assert_eq!(
-        store
-            .pivot_cell_path(SheetHandle::from_raw(output), 0, 1, 1)
-            .take_numbers()[0],
+        store.pivot_cell_path(handle, 0, 1, 1).take_numbers()[0],
         f64::from(AREA_VALUE)
     );
+    assert_eq!(store.pivot_detail_rows(handle, 0, 1, 1), [0, 1], "East");
+    assert_eq!(store.pivot_detail_rows(handle, 0, 3, 1), [1], "NYC");
     assert_eq!(
-        store.pivot_detail_rows(SheetHandle::from_raw(output), 0, 1, 1),
-        [0, 1],
-        "East"
-    );
-    assert_eq!(
-        store.pivot_detail_rows(SheetHandle::from_raw(output), 0, 3, 1),
-        [1],
-        "NYC"
-    );
-    assert_eq!(
-        store.pivot_detail_rows(SheetHandle::from_raw(output), 0, 8, 1),
+        store.pivot_detail_rows(handle, 0, 8, 1),
         [0, 1, 2, 3],
         "Grand Total"
     );
     assert!(
-        store
-            .pivot_detail_rows(SheetHandle::from_raw(output), 0, 2, 0)
-            .is_empty(),
+        store.pivot_detail_rows(handle, 0, 2, 0).is_empty(),
         "a label lists none"
     );
     // Region items have buttons; City is innermost.
     assert_eq!(
-        store.pivot_expand_buttons(SheetHandle::from_raw(output), 0, 0, 9),
+        store.pivot_expand_buttons(handle, 0, 0, 9),
         [1, 0, 0, 1, 4, 0, 0, 1, 6, 0, 0, 1]
     );
-    assert_eq!(
-        store.pivot_expand_buttons(SheetHandle::from_raw(output), 0, 5, 9),
-        [6, 0, 0, 1]
-    );
+    assert_eq!(store.pivot_expand_buttons(handle, 0, 5, 9), [6, 0, 0, 1]);
 
     let tabular = [LEVEL_TABULAR | LEVEL_SUBTOTAL; 2];
     let payload = PivotPayload {
@@ -445,21 +431,16 @@ fn pivot_cell_paths_and_detail_rows_follow_the_report_layout() {
     installed_grid(&mut store, output, &payload, &["pivot"]);
     // Row 3 is "East Total": its value lists East's rows; its blank City cell is blank.
     assert_eq!(
-        store.pivot_detail_rows(SheetHandle::from_raw(output), 0, 3, 2),
+        store.pivot_detail_rows(handle, 0, 3, 2),
         [0, 1],
         "East Total"
     );
     assert_eq!(
-        store
-            .pivot_cell_path(SheetHandle::from_raw(output), 0, 3, 1)
-            .take_numbers()[0],
+        store.pivot_cell_path(handle, 0, 3, 1).take_numbers()[0],
         f64::from(AREA_BLANK)
     );
     // East's label starts on Boston's row, in the Region column.
-    assert_eq!(
-        store.pivot_expand_buttons(SheetHandle::from_raw(output), 0, 0, 3),
-        [1, 0, 0, 1]
-    );
+    assert_eq!(store.pivot_expand_buttons(handle, 0, 0, 3), [1, 0, 0, 1]);
 
     // A collapsed East shows one row with its total and keeps its rows.
     let collapsed = [1.0, LAYOUT_REGION as f64, 0.0, 1.0, ITEM_TEXT, 1.0];
@@ -471,14 +452,11 @@ fn pivot_cell_paths_and_detail_rows_follow_the_report_layout() {
     let shown = installed_grid(&mut store, output, &payload, &["pivot", "East"]);
     assert_eq!(shown[2], ["North", "5"]);
     assert_eq!(
-        store.pivot_detail_rows(SheetHandle::from_raw(output), 0, 1, 1),
+        store.pivot_detail_rows(handle, 0, 1, 1),
         [0, 1],
         "collapsed East"
     );
-    assert_eq!(
-        &store.pivot_expand_buttons(SheetHandle::from_raw(output), 0, 1, 2),
-        &[1, 0, 1, 1]
-    );
+    assert_eq!(&store.pivot_expand_buttons(handle, 0, 1, 2), &[1, 0, 1, 1]);
 }
 
 /// Excel's manual item order: typing an item's name over another item's

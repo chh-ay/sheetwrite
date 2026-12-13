@@ -459,17 +459,12 @@ mod saved {
             text: String,
             text_lengths: &[u32],
         ) -> bool {
-            let sheet = SheetHandle::from_raw(sheet);
-            if !self
-                .sheet_alive
-                .get(sheet.index())
-                .copied()
-                .unwrap_or(false)
-            {
+            let handle = SheetHandle::from_raw(sheet);
+            if !self.is_live(handle) {
                 return false;
             }
             let texts = utf16_slices(&text, text_lengths, text_lengths.len());
-            let Some(incoming) = decode(sheet, layout, kinds, numbers, &texts) else {
+            let Some(incoming) = decode(handle, layout, kinds, numbers, &texts) else {
                 return false;
             };
             if incoming.is_empty() && self.pivots.is_none() {
@@ -479,14 +474,14 @@ mod saved {
             let mut registry = self.pivots.take().unwrap_or_default();
             let (mut previous, others): (Vec<_>, Vec<_>) = std::mem::take(&mut registry.pivots)
                 .into_iter()
-                .partition(|pivot| pivot.sheet == sheet);
+                .partition(|pivot| pivot.sheet == handle);
             registry.pivots = others;
             for pivot in incoming {
-                let kept = self.keep_saved_output(sheet, &mut previous, pivot);
+                let kept = self.keep_saved_output(handle, &mut previous, pivot);
                 registry.pivots.push(kept);
             }
             for removed in previous {
-                self.remove_pivot_output(sheet, removed.anchor);
+                self.remove_pivot_output(handle, removed.anchor);
             }
 
             self.pivots = (!registry.pivots.is_empty()).then_some(registry);

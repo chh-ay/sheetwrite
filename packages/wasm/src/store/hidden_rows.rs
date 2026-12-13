@@ -29,16 +29,11 @@ impl CellStore {
         manual: &[u32],
         kept: Option<Vec<u32>>,
     ) -> bool {
-        let sheet = SheetHandle::from_raw(sheet);
-        if !self
-            .sheet_alive
-            .get(sheet.index())
-            .copied()
-            .unwrap_or_default()
-        {
+        let handle = SheetHandle::from_raw(sheet);
+        if !self.is_live(handle) {
             return false;
         }
-        let data = &mut self.sheets[sheet];
+        let data = &mut self.sheets[handle];
         let Ok(row_count) = u32::try_from(data.cells.row_count()) else {
             return false;
         };
@@ -52,7 +47,7 @@ impl CellStore {
             Some(true) => {}
         }
 
-        let seeds = self.mark_hidden_row_readers_dirty(sheet);
+        let seeds = self.mark_hidden_row_readers_dirty(handle);
         let is_batch_open = self.active_mutation_revision.is_some() || self.loading_page > 0;
         if !seeds.is_empty() && !is_batch_open {
             self.recompute_seed_sheets(&seeds);

@@ -11,11 +11,11 @@ impl CellStore {
     /// without weakening the old gate.
     #[wasm_bindgen(js_name = setSpillBlockers)]
     pub fn set_spill_blockers(&mut self, sheet: u32, bounds: &[u32]) -> bool {
-        let sheet = SheetHandle::from_raw(sheet);
+        let handle = SheetHandle::from_raw(sheet);
         if !bounds.len().is_multiple_of(4) || bounds.len().div_euclid(4) > 100_000 {
             return false;
         }
-        let Some(data) = self.sheets.get(sheet.index()) else {
+        let Some(data) = self.sheets.get(handle.index()) else {
             return false;
         };
         let mut blockers = Vec::with_capacity(bounds.len().div_euclid(4));
@@ -35,7 +35,7 @@ impl CellStore {
                 col_end: range[3],
             });
         }
-        let data = &mut self.sheets[sheet];
+        let data = &mut self.sheets[handle];
         if data.spill.set_blockers(blockers) {
             data.formulas.mark_all_dirty();
         }
@@ -46,9 +46,9 @@ impl CellStore {
     /// materialized spill; the column comes from `spillAnchorCol`.
     #[wasm_bindgen(js_name = spillAnchorRow)]
     pub fn spill_anchor_row(&self, sheet: u32, row: usize, column: usize) -> u32 {
-        let sheet = SheetHandle::from_raw(sheet);
+        let handle = SheetHandle::from_raw(sheet);
         cell_key(row, column)
-            .and_then(|cell| self.sheets.get(sheet.index())?.spill.owner(cell))
+            .and_then(|cell| self.sheets.get(handle.index())?.spill.owner(cell))
             .map_or(u32::MAX, |anchor| anchor.0)
     }
 
@@ -56,9 +56,9 @@ impl CellStore {
     /// a materialized spill; the row comes from `spillAnchorRow`.
     #[wasm_bindgen(js_name = spillAnchorCol)]
     pub fn spill_anchor_col(&self, sheet: u32, row: usize, column: usize) -> u32 {
-        let sheet = SheetHandle::from_raw(sheet);
+        let handle = SheetHandle::from_raw(sheet);
         cell_key(row, column)
-            .and_then(|cell| self.sheets.get(sheet.index())?.spill.owner(cell))
+            .and_then(|cell| self.sheets.get(handle.index())?.spill.owner(cell))
             .map_or(u32::MAX, |anchor| anchor.1)
     }
 
@@ -67,8 +67,8 @@ impl CellStore {
     /// export writes each one as a dynamic array with its values.
     #[wasm_bindgen(js_name = spillRanges)]
     pub fn spill_ranges(&self, sheet: u32) -> Vec<u32> {
-        let sheet = SheetHandle::from_raw(sheet);
-        let Some(data) = self.sheets.get(sheet.index()) else {
+        let handle = SheetHandle::from_raw(sheet);
+        let Some(data) = self.sheets.get(handle.index()) else {
             return Vec::new();
         };
         data.spill
@@ -83,8 +83,8 @@ impl CellStore {
     /// its size beside the anchor's `#SPILL!`, as Excel does.
     #[wasm_bindgen(js_name = blockedSpillRanges)]
     pub fn blocked_spill_ranges(&self, sheet: u32) -> Vec<u32> {
-        let sheet = SheetHandle::from_raw(sheet);
-        let Some(data) = self.sheets.get(sheet.index()) else {
+        let handle = SheetHandle::from_raw(sheet);
+        let Some(data) = self.sheets.get(handle.index()) else {
             return Vec::new();
         };
         data.spill
@@ -103,8 +103,8 @@ impl CellStore {
         row_end: usize,
         columns: &[u32],
     ) -> Vec<u8> {
-        let sheet = SheetHandle::from_raw(sheet);
-        let Some(data) = self.sheets.get(sheet.index()) else {
+        let handle = SheetHandle::from_raw(sheet);
+        let Some(data) = self.sheets.get(handle.index()) else {
             return Vec::new();
         };
         let clamped_row_start = row_start.min(data.cells.row_count());

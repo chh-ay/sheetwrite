@@ -94,11 +94,7 @@ impl CellStore {
         };
 
         let target = range.sheet;
-        let in_bounds = self
-            .sheet_alive
-            .get(target.index())
-            .copied()
-            .unwrap_or_default()
+        let in_bounds = self.is_live(target)
             && self.sheets[target].cells.contains_cell(
                 usize_from_u32(range.row_start),
                 usize_from_u32(range.col_start),
@@ -293,12 +289,7 @@ impl CellStore {
         self.sheet_lookup
             .get(&sheet_name_key(name))
             .copied()
-            .filter(|&handle| {
-                self.sheet_alive
-                    .get(handle.index())
-                    .copied()
-                    .unwrap_or_default()
-            })
+            .filter(|&handle| self.is_live(handle))
     }
 
     /// SHEETS([reference]): every sheet of the workbook, or the sheets a

@@ -72,8 +72,8 @@ impl CellStore {
     /// Data-row indices whose column text contains `needle` (case-insensitive).
     #[wasm_bindgen(js_name = filterRows)]
     pub fn filter_rows(&self, sheet: u32, column: usize, needle: &str) -> Vec<u32> {
-        let sheet = SheetHandle::from_raw(sheet);
-        let Some(data) = self.sheets.get(sheet.index()) else {
+        let handle = SheetHandle::from_raw(sheet);
+        let Some(data) = self.sheets.get(handle.index()) else {
             return Vec::new();
         };
         if column >= data.cells.n_cols() {
@@ -442,8 +442,8 @@ impl CellStore {
         list_lengths: &[u32],
         list_entries: Vec<String>,
     ) -> Vec<u32> {
-        let sheet = SheetHandle::from_raw(sheet);
-        let Some(data) = self.sheets.get(sheet.index()) else {
+        let handle = SheetHandle::from_raw(sheet);
+        let Some(data) = self.sheets.get(handle.index()) else {
             return Vec::new();
         };
         if columns.is_empty() {
@@ -452,7 +452,7 @@ impl CellStore {
         let mut lists = custom_lists(list_lengths, &list_entries);
         if columns.len() == 1 && candidates.is_empty() && lists.iter().all(Option::is_none) {
             return self.sort_rows(
-                sheet,
+                handle,
                 columns[0] as usize,
                 ascending.first().copied().unwrap_or(1) != 0,
             );
@@ -518,8 +518,8 @@ impl CellStore {
         value_nums: &[f64],
         value_texts: Vec<String>,
     ) -> Vec<u32> {
-        let sheet = SheetHandle::from_raw(sheet);
-        let Some(data) = self.sheets.get(sheet.index()) else {
+        let handle = SheetHandle::from_raw(sheet);
+        let Some(data) = self.sheets.get(handle.index()) else {
             return Vec::new();
         };
         if columns.len() != kinds.len()

@@ -9,8 +9,8 @@ impl CellStore {
     /// the sheet is missing or cannot hold the rows.
     #[wasm_bindgen(js_name = addRows)]
     pub fn add_rows(&mut self, sheet: u32, at: usize, count: usize) -> bool {
-        let sheet = SheetHandle::from_raw(sheet);
-        let Some(data) = self.sheets.get(sheet.index()) else {
+        let handle = SheetHandle::from_raw(sheet);
+        let Some(data) = self.sheets.get(handle.index()) else {
             return false;
         };
         let rows = data.cells.row_count();
@@ -22,17 +22,17 @@ impl CellStore {
             return true;
         }
         let clamped_at = at.min(rows);
-        if !self.begin_structural_edit(sheet, new_rows, columns)
-            || !self.finish_cell_edit(sheet, |data, slots, names| {
+        if !self.begin_structural_edit(handle, new_rows, columns)
+            || !self.finish_cell_edit(handle, |data, slots, names| {
                 data.insert_rows(names, clamped_at, count, slots)
             })
         {
             return false;
         }
-        self.rewrite_formula_rows(sheet, clamped_at as u32, count as i64);
+        self.rewrite_formula_rows(handle, clamped_at as u32, count as i64);
         self.graph.invalidate();
         self.shift_pivots(
-            sheet,
+            handle,
             pivot_output::ShiftAxis::Rows,
             clamped_at as u32,
             count as i64,
@@ -45,8 +45,8 @@ impl CellStore {
     /// refused.
     #[wasm_bindgen(js_name = removeRows)]
     pub fn remove_rows(&mut self, sheet: u32, at: usize, count: usize) -> bool {
-        let sheet = SheetHandle::from_raw(sheet);
-        let Some(data) = self.sheets.get(sheet.index()) else {
+        let handle = SheetHandle::from_raw(sheet);
+        let Some(data) = self.sheets.get(handle.index()) else {
             return false;
         };
         let (rows, columns) = (data.cells.row_count(), data.cells.n_cols());
@@ -54,17 +54,17 @@ impl CellStore {
             return true;
         }
         let clamped_count = count.min(rows - at);
-        if !self.begin_structural_edit(sheet, rows - clamped_count, columns)
-            || !self.finish_cell_edit(sheet, |data, slots, names| {
+        if !self.begin_structural_edit(handle, rows - clamped_count, columns)
+            || !self.finish_cell_edit(handle, |data, slots, names| {
                 data.delete_rows(names, at, clamped_count, slots)
             })
         {
             return false;
         }
-        self.rewrite_formula_rows(sheet, at as u32, -(clamped_count as i64));
+        self.rewrite_formula_rows(handle, at as u32, -(clamped_count as i64));
         self.graph.invalidate();
         self.shift_pivots(
-            sheet,
+            handle,
             pivot_output::ShiftAxis::Rows,
             at as u32,
             -(clamped_count as i64),
@@ -76,8 +76,8 @@ impl CellStore {
     /// when the sheet is missing or cannot hold the columns.
     #[wasm_bindgen(js_name = insertCols)]
     pub fn insert_cols(&mut self, sheet: u32, at: usize, count: usize) -> bool {
-        let sheet = SheetHandle::from_raw(sheet);
-        let Some(data) = self.sheets.get(sheet.index()) else {
+        let handle = SheetHandle::from_raw(sheet);
+        let Some(data) = self.sheets.get(handle.index()) else {
             return false;
         };
         let (rows, columns) = (data.cells.row_count(), data.cells.n_cols());
@@ -88,17 +88,17 @@ impl CellStore {
             return true;
         }
         let clamped_at = at.min(columns);
-        if !self.begin_structural_edit(sheet, rows, new_cols)
-            || !self.finish_cell_edit(sheet, |data, slots, names| {
+        if !self.begin_structural_edit(handle, rows, new_cols)
+            || !self.finish_cell_edit(handle, |data, slots, names| {
                 data.insert_cols(names, clamped_at, count, slots)
             })
         {
             return false;
         }
-        self.rewrite_formula_cols(sheet, clamped_at as u32, count as i64);
+        self.rewrite_formula_cols(handle, clamped_at as u32, count as i64);
         self.graph.invalidate();
         self.shift_pivots(
-            sheet,
+            handle,
             pivot_output::ShiftAxis::Cols,
             clamped_at as u32,
             count as i64,
@@ -111,8 +111,8 @@ impl CellStore {
     /// refused.
     #[wasm_bindgen(js_name = removeCols)]
     pub fn remove_cols(&mut self, sheet: u32, at: usize, count: usize) -> bool {
-        let sheet = SheetHandle::from_raw(sheet);
-        let Some(data) = self.sheets.get(sheet.index()) else {
+        let handle = SheetHandle::from_raw(sheet);
+        let Some(data) = self.sheets.get(handle.index()) else {
             return false;
         };
         let (rows, columns) = (data.cells.row_count(), data.cells.n_cols());
@@ -120,17 +120,17 @@ impl CellStore {
             return true;
         }
         let clamped_count = count.min(columns - at);
-        if !self.begin_structural_edit(sheet, rows, columns - clamped_count)
-            || !self.finish_cell_edit(sheet, |data, slots, names| {
+        if !self.begin_structural_edit(handle, rows, columns - clamped_count)
+            || !self.finish_cell_edit(handle, |data, slots, names| {
                 data.delete_cols(names, at, clamped_count, slots)
             })
         {
             return false;
         }
-        self.rewrite_formula_cols(sheet, at as u32, -(clamped_count as i64));
+        self.rewrite_formula_cols(handle, at as u32, -(clamped_count as i64));
         self.graph.invalidate();
         self.shift_pivots(
-            sheet,
+            handle,
             pivot_output::ShiftAxis::Cols,
             at as u32,
             -(clamped_count as i64),

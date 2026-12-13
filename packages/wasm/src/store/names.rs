@@ -64,10 +64,6 @@ thread_local! {
     pub(crate) static NAME_READS: Cell<usize> = const { Cell::new(0) };
 }
 
-/// The formula sheet a name's definition is shifted as: no sheet, so a
-/// row or column edit moves only the references that name their sheet. An
-/// unqualified reference reads the sheet of the formula that uses the name.
-
 /// Most nodes one name's formula may have, counting the names in it at
 /// their own size. Past it the name returns `#NUM!`, as a LET does past its
 /// expansion limit, so a chain of names that each use the next twice cannot
@@ -218,10 +214,10 @@ fn move_range_cells(range: &mut NamedRangeRef, edit: &CellMove) -> bool {
         (range.row_start, range.col_start),
         (range.row_end, range.col_end),
     );
-    if let Some((sheet, [r0, c0, r1, c1])) = moved_to {
-        range.sheet = sheet;
-        (range.row_start, range.col_start) = (r0, c0);
-        (range.row_end, range.col_end) = (r1, c1);
+    if let Some(moved) = moved_to {
+        range.sheet = moved.sheet;
+        (range.row_start, range.col_start) = (moved.row_start, moved.col_start);
+        (range.row_end, range.col_end) = (moved.row_end, moved.col_end);
     }
     moved_to.is_some()
 }
@@ -1242,8 +1238,7 @@ impl NameTable {
         metadata.add_payload(parts.entries.len() * size_of::<NameEntry>(), bytes);
         for entry in &parts.entries {
             metadata.add_payload(entry.spelling.len(), entry.spelling.len());
-            let bytes =
-                entry.definitions.capacity() * size_of::<(Option<SheetHandle>, DefinedName)>();
+            let bytes = entry.definitions.capacity() * size_of::<ScopedDefinition>();
             metadata.add_payload(bytes, bytes);
             for (_, definition) in &entry.definitions {
                 add_definition_memory(definition, metadata);
@@ -1452,7 +1447,7 @@ impl CellStore {
             return None;
         }
         let sheet = self.sheet_handle(&sheet_name)?;
-        if self.sheet_alive.get(sheet.index()) != Some(&true) {
+        if !self.is_live(sheet) {
             return None;
         }
         self.bindings
@@ -1513,7 +1508,7 @@ impl CellStore {
         ids.extend(qualified);
         let mut users = Vec::new();
         for (sheet, data) in SheetHandle::enumerate(self.sheets.iter()) {
-            if self.sheet_alive.get(sheet.index()) != Some(&true) {
+            if !self.is_live(sheet) {
                 continue;
             }
             let family = name_users_family(&data.formulas, &self.formula_slots);
@@ -1635,12 +1630,12 @@ impl CellStore {
     ) {
         let sheets = &self.sheet_names;
         let shift = if columns { shift_cols } else { shift_rows };
+        let shift_definition =
+            |ast: &mut Ast| shift(ast, at, delta, SheetHandle::NONE, edited_sheet);
         for entry in self.bindings.names.entries_mut() {
             let mut moved = false;
             for formula in entry.formulas_mut() {
-                let shifted = formula.rewrite(sheets, |ast| {
-                    shift(ast, at, delta, SheetHandle::NONE, edited_sheet)
-                });
+                let shifted = formula.rewrite(sheets, shift_definition);
                 moved |= formula.positional || shifted;
             }
             if moved {
@@ -1789,15 +1784,15 @@ impl CellStore {
         row_end: usize,
         col_end: usize,
     ) -> bool {
-        let sheet = SheetHandle::from_raw(sheet);
+        let handle = SheetHandle::from_raw(sheet);
         let Ok(name_scope) = self.defined_name_scope(name, scope) else {
             return false;
         };
-        if self.sheet_alive.get(sheet.index()) != Some(&true)
+        if !self.is_live(handle)
             || row_start > row_end
             || col_start > col_end
-            || row_end >= self.sheets[sheet].cells.row_count()
-            || col_end >= self.sheets[sheet].cells.n_cols()
+            || row_end >= self.sheets[handle].cells.row_count()
+            || col_end >= self.sheets[handle].cells.n_cols()
         {
             return false;
         }
@@ -1805,7 +1800,7 @@ impl CellStore {
         let definition = NamedRangeRef {
             name: name.to_owned(),
             scope: name_scope,
-            sheet,
+            sheet: handle,
             row_start: row_start as u32,
             col_start: col_start as u32,
             row_end: row_end as u32,
@@ -1857,18 +1852,10 @@ impl CellStore {
         {
             return Err(UnusableName);
         }
-        let Ok(sheet_scope) = u32::try_from(scope) else {
-            return Ok(None);
-        };
-        if self
-            .sheet_alive
-            .get(sheet_scope as usize)
-            .copied()
-            .unwrap_or_default()
-        {
-            Ok(Some(SheetHandle::from_raw(sheet_scope)))
-        } else {
-            Err(UnusableName)
+        match u32::try_from(scope).map(SheetHandle::from_raw) {
+            Err(_) => Ok(None),
+            Ok(sheet) if self.is_live(sheet) => Ok(Some(sheet)),
+            Ok(_) => Err(UnusableName),
         }
     }
 

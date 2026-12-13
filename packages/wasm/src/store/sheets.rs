@@ -80,23 +80,23 @@ impl CellStore {
     /// `id` or the name is refused (see `admitted_sheet_name_key`).
     #[wasm_bindgen(js_name = setSheetName)]
     pub fn set_sheet_name(&mut self, sheet: u32, id: &str, name: &str) -> bool {
-        let sheet = SheetHandle::from_raw(sheet);
+        let handle = SheetHandle::from_raw(sheet);
         if self
             .sheet_ids
             .get(id)
-            .is_some_and(|holder| *holder != sheet)
+            .is_some_and(|holder| *holder != handle)
         {
             return false;
         }
-        let Some(name_key) = self.admitted_sheet_name_key(sheet, name) else {
+        let Some(name_key) = self.admitted_sheet_name_key(handle, name) else {
             return false;
         };
 
-        self.sheet_ids.retain(|_, handle| *handle != sheet);
-        self.sheet_lookup.retain(|_, handle| *handle != sheet);
-        self.sheet_names[sheet] = name.to_owned();
-        self.sheet_ids.insert(id.to_owned(), sheet);
-        self.sheet_lookup.insert(name_key, sheet);
+        self.sheet_ids.retain(|_, held| *held != handle);
+        self.sheet_lookup.retain(|_, held| *held != handle);
+        self.sheet_names[handle] = name.to_owned();
+        self.sheet_ids.insert(id.to_owned(), handle);
+        self.sheet_lookup.insert(name_key, handle);
         let affected = self.bind_pending_sheet_formulas(id, name);
         if !affected.is_empty() {
             self.recompute_seed_sheets(&affected);
@@ -110,11 +110,11 @@ impl CellStore {
     /// or the name is refused (see `admitted_sheet_name_key`).
     #[wasm_bindgen(js_name = renameSheet)]
     pub fn rename_sheet(&mut self, sheet: u32, id: &str, name: &str) -> bool {
-        let sheet = SheetHandle::from_raw(sheet);
-        if self.sheet_ids.get(id) != Some(&sheet) {
+        let handle = SheetHandle::from_raw(sheet);
+        if self.sheet_ids.get(id) != Some(&handle) {
             return false;
         }
-        let Some(name_key) = self.admitted_sheet_name_key(sheet, name) else {
+        let Some(name_key) = self.admitted_sheet_name_key(handle, name) else {
             return false;
         };
 
@@ -129,7 +129,7 @@ impl CellStore {
             let names = NameScope::new(&self.bindings, formula_sheet);
             data.formulas
                 .rewrite_entries(&mut self.formula_slots, |entry| {
-                    changed |= entry.rename_sheet(sheet, name, names);
+                    changed |= entry.rename_sheet(handle, name, names);
                 });
 
             if changed {
@@ -138,10 +138,10 @@ impl CellStore {
             }
         }
 
-        self.sheet_lookup.retain(|_, handle| *handle != sheet);
-        let old_name = std::mem::replace(&mut self.sheet_names[sheet], name.to_owned());
-        self.sheet_lookup.insert(name_key, sheet);
-        self.rename_sheet_in_named_formulas(sheet, &old_name, name);
+        self.sheet_lookup.retain(|_, held| *held != handle);
+        let old_name = std::mem::replace(&mut self.sheet_names[handle], name.to_owned());
+        self.sheet_lookup.insert(name_key, handle);
+        self.rename_sheet_in_named_formulas(handle, &old_name, name);
         for pending_sheet in self.bind_pending_sheet_formulas(id, name) {
             if !affected.contains(&pending_sheet) {
                 affected.push(pending_sheet);
@@ -157,15 +157,15 @@ impl CellStore {
     /// Tombstone a stable sheet handle and invalidate every formula reference to it.
     #[wasm_bindgen(js_name = removeSheet)]
     pub fn remove_sheet(&mut self, sheet: u32) -> bool {
-        let sheet = SheetHandle::from_raw(sheet);
-        if self.sheet_alive.get(sheet.index()) != Some(&true) {
+        let handle = SheetHandle::from_raw(sheet);
+        if !self.is_live(handle) {
             return false;
         }
 
         let mut affected = Vec::new();
 
         for (formula_sheet, data) in SheetHandle::enumerate(self.sheets.iter_mut()) {
-            if formula_sheet == sheet || !self.sheet_alive[formula_sheet] {
+            if formula_sheet == handle || !self.sheet_alive[formula_sheet] {
                 continue;
             }
 
@@ -173,7 +173,7 @@ impl CellStore {
             let names = NameScope::new(&self.bindings, formula_sheet);
             data.formulas
                 .rewrite_entries(&mut self.formula_slots, |entry| {
-                    changed |= entry.invalidate_sheet(sheet, names);
+                    changed |= entry.invalidate_sheet(handle, names);
                 });
 
             if changed {
@@ -184,40 +184,40 @@ impl CellStore {
 
         let mut changed_names = Vec::new();
         self.bindings.names.settled().retain(&mut |scope, spelling, definition| {
-            let removed = scope == Some(sheet)
-                || matches!(definition, names::DefinedName::Range(range) if range.sheet == sheet);
+            let removed = scope == Some(handle)
+                || matches!(definition, names::DefinedName::Range(range) if range.sheet == handle);
             if removed {
                 changed_names.push(workbook_name_key(spelling));
             }
             !removed
         });
-        self.remove_sheet_from_named_formulas(sheet, &mut changed_names);
+        self.remove_sheet_from_named_formulas(handle, &mut changed_names);
         self.bindings
             .names
-            .forget_qualifying_sheet(sheet, &mut changed_names);
+            .forget_qualifying_sheet(handle, &mut changed_names);
 
         // The references to these tables are on the removed sheet, so the
         // walk above already made them `#REF!`.
         let tables_before = self.bindings.tables.len();
         self.bindings
             .tables
-            .retain_mut(|table| table.sheet != sheet);
+            .retain_mut(|table| table.sheet != handle);
         if self.bindings.tables.len() != tables_before {
             self.add_names_over_tables(&mut changed_names);
         }
 
-        self.sheet_ids.retain(|_, handle| *handle != sheet);
-        self.sheet_lookup.retain(|_, handle| *handle != sheet);
-        self.sheet_names[sheet].clear();
-        for id in self.sheets[sheet].formulas.ids() {
+        self.sheet_ids.retain(|_, held| *held != handle);
+        self.sheet_lookup.retain(|_, held| *held != handle);
+        self.sheet_names[handle].clear();
+        for id in self.sheets[handle].formulas.ids() {
             let _ = self.formula_slots.retire(id);
         }
-        self.sheets[sheet] = SheetData::empty();
-        self.conditional_rules.remove_sheet(sheet);
-        self.sheet_alive[sheet] = false;
-        self.forget_pivot_sheet(sheet);
+        self.sheets[handle] = SheetData::empty();
+        self.conditional_rules.remove_sheet(handle);
+        self.sheet_alive[handle] = false;
+        self.forget_pivot_sheet(handle);
         if let Some(order) = &mut self.sheet_order {
-            order.retain(|&tab| tab != sheet);
+            order.retain(|&tab| tab != handle);
         }
         for span_sheet in self.refresh_sheet_spans() {
             if !affected.contains(&span_sheet) {
@@ -248,12 +248,11 @@ impl CellStore {
         let mut seen = vec![false; self.sheet_alive.len()];
         let current = self.tab_order();
         let valid = order.len() == current.len()
-            && order.iter().all(|&handle| {
-                let index = handle as usize;
-                let fresh =
-                    self.sheet_alive.get(index).copied().unwrap_or_default() && !seen[index];
+            && order.iter().all(|&raw| {
+                let tab = SheetHandle::from_raw(raw);
+                let fresh = self.is_live(tab) && !seen[tab];
                 if fresh {
-                    seen[index] = true;
+                    seen[tab] = true;
                 }
                 fresh
             });
@@ -280,8 +279,8 @@ impl CellStore {
     /// their sources before the move to undo it exactly.
     #[wasm_bindgen(js_name = sheetSpanFormulaCells)]
     pub fn sheet_span_formula_cells(&self, sheet: u32) -> Vec<u32> {
-        let sheet = SheetHandle::from_raw(sheet);
-        let Some(data) = self.sheets.get(sheet.index()) else {
+        let handle = SheetHandle::from_raw(sheet);
+        let Some(data) = self.sheets.get(handle.index()) else {
             return Vec::new();
         };
         data.formulas
@@ -296,9 +295,9 @@ impl CellStore {
     /// @enginePublic Engine hosts can read sheet dimensions without core metadata.
     #[wasm_bindgen(js_name = rowCount)]
     pub fn row_count(&self, sheet: u32) -> usize {
-        let sheet = SheetHandle::from_raw(sheet);
+        let handle = SheetHandle::from_raw(sheet);
         self.sheets
-            .get(sheet.index())
+            .get(handle.index())
             .map_or(0, |data| data.cells.row_count())
     }
 
@@ -307,9 +306,9 @@ impl CellStore {
     /// @enginePublic Engine hosts can read sheet dimensions without core metadata.
     #[wasm_bindgen(js_name = colCount)]
     pub fn col_count(&self, sheet: u32) -> usize {
-        let sheet = SheetHandle::from_raw(sheet);
+        let handle = SheetHandle::from_raw(sheet);
         self.sheets
-            .get(sheet.index())
+            .get(handle.index())
             .map_or(0, |data| data.cells.n_cols())
     }
 }
@@ -376,7 +375,7 @@ impl CellStore {
     /// nonempty and held by no other sheet, case-insensitively. Returns the
     /// name's lookup key when admitted.
     fn admitted_sheet_name_key(&self, sheet: SheetHandle, name: &str) -> Option<String> {
-        if name.is_empty() || self.sheet_alive.get(sheet.index()) != Some(&true) {
+        if name.is_empty() || !self.is_live(sheet) {
             return None;
         }
 
@@ -448,6 +447,13 @@ impl CellStore {
                 &|span| place_span(span, order),
             )
         })
+    }
+
+    /// Whether `sheet` names a sheet that exists and has not been removed.
+    /// Handles come from the host and from formulas bound before a removal,
+    /// so one may name no sheet.
+    pub(crate) fn is_live(&self, sheet: SheetHandle) -> bool {
+        self.sheet_alive.get(sheet.index()) == Some(&true)
     }
 
     /// Resolve a sheet id or case-insensitive name to its stable handle.

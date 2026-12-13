@@ -258,8 +258,10 @@ impl<'a> BlockSources<'a> {
             .iter()
             .zip(targets)
             .map(|(&offset, &[sheet, row, column])| {
-                let sheet = SheetHandle::from_raw(sheet);
-                (offset, AbsCellKey { sheet, row, column })
+                (
+                    offset,
+                    AbsCellKey::new(SheetHandle::from_raw(sheet), row, column),
+                )
             })
     }
 
@@ -821,7 +823,7 @@ impl CellStore {
     /// The entry of a reference to `target`, or `None` when its sheet was
     /// deleted or the cell lies past that sheet's edge.
     pub(super) fn reference_entry(&self, target: AbsCellKey) -> Option<FormulaEntry> {
-        let live = self.sheet_alive.get(target.sheet.index()) == Some(&true)
+        let live = self.is_live(target.sheet)
             && self.sheets[target.sheet]
                 .cells
                 .contains_cell(target.row as usize, target.column as usize);

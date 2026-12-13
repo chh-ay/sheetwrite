@@ -550,8 +550,8 @@ impl CellStore {
         threshold_formulas: Vec<String>,
         areas: &[u32],
     ) {
-        let sheet = SheetHandle::from_raw(sheet);
-        if self.sheets.get(sheet.index()).is_none() {
+        let handle = SheetHandle::from_raw(sheet);
+        if self.sheets.get(handle.index()).is_none() {
             return;
         }
 
@@ -572,7 +572,7 @@ impl CellStore {
             let rule_areas = next_areas(&mut area_input);
             let Some(parsed) = cond_pred(
                 self,
-                sheet,
+                handle,
                 (kind, flag),
                 (number, text),
                 &mut threshold_input,
@@ -606,7 +606,7 @@ impl CellStore {
 
         // Rules are read from their ranges again ([`RANGE_STATS`]).
         values_changed();
-        self.conditional_rules.by_sheet.insert(sheet, rules);
+        self.conditional_rules.by_sheet.insert(handle, rules);
     }
 }
 
@@ -639,8 +639,8 @@ impl CellStore {
         row_end: usize,
         columns: &[u32],
     ) -> WindowView {
-        let sheet = SheetHandle::from_raw(sheet);
-        let Some(data) = self.sheets.get(sheet.index()) else {
+        let handle = SheetHandle::from_raw(sheet);
+        let Some(data) = self.sheets.get(handle.index()) else {
             return WindowView::empty(self.strings.epoch);
         };
         let clamped_row_start = row_start.min(data.cells.row_count());
@@ -678,7 +678,7 @@ impl CellStore {
             first: row_start_u,
             last: (clamped_row_end as u32).saturating_sub(1),
         };
-        let cond = cond_matches_for_window(self, sheet, &rows, columns, &cells);
+        let cond = cond_matches_for_window(self, handle, &rows, columns, &cells);
 
         WindowView::new(self.strings.epoch, cells, cond)
     }
@@ -687,8 +687,8 @@ impl CellStore {
     /// shape as `get_window`, rows taken from `rows` rather than a range.
     #[wasm_bindgen(js_name = getWindowRows)]
     pub fn get_window_rows(&self, sheet: u32, rows: &[u32], columns: &[u32]) -> WindowView {
-        let sheet = SheetHandle::from_raw(sheet);
-        let Some(data) = self.sheets.get(sheet.index()) else {
+        let handle = SheetHandle::from_raw(sheet);
+        let Some(data) = self.sheets.get(handle.index()) else {
             return WindowView::empty(self.strings.epoch);
         };
         let n_cols = columns.len();
@@ -723,7 +723,7 @@ impl CellStore {
             first: rows.iter().copied().min().unwrap_or_default(),
             last: rows.iter().copied().max().unwrap_or_default(),
         };
-        let cond = cond_matches_for_window(self, sheet, &window_rows, columns, &cells);
+        let cond = cond_matches_for_window(self, handle, &window_rows, columns, &cells);
 
         WindowView::new(self.strings.epoch, cells, cond)
     }

@@ -223,15 +223,13 @@ fn apply_edge_changes(band: &mut ExactBand, run: &[EdgeChange]) {
     }
 }
 
-/// Each exact source cell of `column`, on sheet `sheet`, with its readers.
+/// Each exact source cell of `column` with its readers.
 fn exact_column_sources(
-    sheet: SheetHandle,
     column: &ExactColumn,
 ) -> impl Iterator<Item = (AbsCellKey, &[FormulaId])> + '_ {
-    let column_index = column.column;
     column.bands.iter().flat_map(move |band| {
         band.edges()
-            .map(move |(row, readers)| (AbsCellKey::new(sheet, row, column_index), readers))
+            .map(move |(row, readers)| (AbsCellKey::new(column.sheet, row, column.column), readers))
     })
 }
 
@@ -381,7 +379,7 @@ impl DepIndex {
         self.exact[first..]
             .iter()
             .take_while(move |column| column.sheet == sheet)
-            .flat_map(move |column| exact_column_sources(sheet, column))
+            .flat_map(exact_column_sources)
     }
 
     fn group_readers(&self, group: usize) -> &[FormulaId] {
@@ -538,11 +536,8 @@ impl DepIndex {
             u128::from(change.added) << 32 | u128::from(change.reader.raw())
         });
         sort_by_key96(changes, |change| {
-            key96(
-                change.source.sheet.raw(),
-                change.source.column,
-                change.source.row,
-            )
+            let (sheet, column, row) = column_major(change.source);
+            key96(sheet.raw(), column, row)
         });
         let mut edges = Vec::new();
         for run in changes.chunk_by(|left, right| {

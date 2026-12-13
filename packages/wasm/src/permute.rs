@@ -69,9 +69,9 @@ impl CellStore {
         columns: usize,
         order: &[u32],
     ) -> u32 {
-        let sheet = SheetHandle::from_raw(sheet);
+        let handle = SheetHandle::from_raw(sheet);
         let block = PermutedBlock {
-            sheet,
+            sheet: handle,
             start_row,
             start_col,
             rows: order.len(),
@@ -87,7 +87,7 @@ impl CellStore {
 
         let revision = self.local_dirty_revision();
         if revision.is_some()
-            && !self.sheets[sheet]
+            && !self.sheets[handle]
                 .cells
                 .can_dirty_rect(start_row, start_col, block.rows, columns)
         {
@@ -109,15 +109,15 @@ impl CellStore {
     /// cell write that failed).
     #[wasm_bindgen(js_name = moveRows)]
     pub fn move_rows(&mut self, sheet: u32, from: usize, count: usize, to: usize) -> u32 {
-        let sheet = SheetHandle::from_raw(sheet);
-        self.move_block(sheet, false, (from, count, to))
+        let handle = SheetHandle::from_raw(sheet);
+        self.move_block(handle, false, (from, count, to))
     }
 
     /// Column counterpart of [`CellStore::move_rows`].
     #[wasm_bindgen(js_name = moveCols)]
     pub fn move_cols(&mut self, sheet: u32, from: usize, count: usize, to: usize) -> u32 {
-        let sheet = SheetHandle::from_raw(sheet);
-        self.move_block(sheet, true, (from, count, to))
+        let handle = SheetHandle::from_raw(sheet);
+        self.move_block(handle, true, (from, count, to))
     }
 
     /// Cells, as `[sheet, row, column]` triples at their address before the
@@ -164,9 +164,9 @@ impl CellStore {
         columns: usize,
         order: &[u32],
     ) -> Vec<u32> {
-        let sheet = SheetHandle::from_raw(sheet);
+        let handle = SheetHandle::from_raw(sheet);
         let block = PermutedBlock {
-            sheet,
+            sheet: handle,
             start_row,
             start_col,
             rows: order.len(),
@@ -182,7 +182,7 @@ impl CellStore {
             let row_delta = target as i32 - source_offset as i32;
             let row = start_row + source_offset;
             let lost = (0..columns).filter(|&col_offset| {
-                self.loses_text_on_sort(sheet, (row, start_col + col_offset), row_delta)
+                self.loses_text_on_sort(handle, (row, start_col + col_offset), row_delta)
             });
             losses.extend(lost.map(|col_offset| (source_offset * columns + col_offset) as u32));
         }
@@ -218,8 +218,8 @@ impl CellStore {
     /// sorts this region. Empty for a cell outside the sheet.
     #[wasm_bindgen(js_name = currentRegion)]
     pub fn current_region(&self, sheet: u32, row: usize, column: usize) -> Vec<u32> {
-        let sheet = SheetHandle::from_raw(sheet);
-        let Some(data) = self.sheets.get(sheet.index()) else {
+        let handle = SheetHandle::from_raw(sheet);
+        let Some(data) = self.sheets.get(handle.index()) else {
             return Vec::new();
         };
         let rows = data.cells.row_count();

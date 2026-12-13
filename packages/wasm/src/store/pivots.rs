@@ -510,13 +510,8 @@ impl CellStore {
     /// `false`, changing nothing, for a malformed payload or a dead sheet.
     #[wasm_bindgen(js_name = setPivots)]
     pub fn set_pivots(&mut self, sheet: u32, numbers: &[f64], strings: Vec<String>) -> bool {
-        let sheet = SheetHandle::from_raw(sheet);
-        if !self
-            .sheet_alive
-            .get(sheet.index())
-            .copied()
-            .unwrap_or(false)
-        {
+        let handle = SheetHandle::from_raw(sheet);
+        if !self.is_live(handle) {
             return false;
         }
         let Some(definitions) = decode_definitions(numbers, &strings) else {
@@ -529,7 +524,7 @@ impl CellStore {
         let mut registry = self.pivots.take().unwrap_or_default();
         let mut previous: Vec<Option<Pivot>> = registry
             .sheets
-            .remove(&sheet)
+            .remove(&handle)
             .unwrap_or_default()
             .into_iter()
             .map(Some)
@@ -550,25 +545,25 @@ impl CellStore {
                 Some(mut pivot) if pivot.refilters_to(&definition) => {
                     pivot.saved = definition;
                     pivot.pending.refilter = true;
-                    self.sheets[sheet]
+                    self.sheets[handle]
                         .formulas
                         .mark_cell_dirty(pivot.saved.anchor);
                     next.push(pivot);
                 }
                 replaced => {
-                    self.remove_moved_pivot_output(sheet, replaced, definition.anchor);
-                    let data = &mut self.sheets[sheet];
+                    self.remove_moved_pivot_output(handle, replaced, definition.anchor);
+                    let data = &mut self.sheets[handle];
                     data.formulas.mark_cell_dirty(definition.anchor);
                     next.push(Pivot::new(definition));
                 }
             }
         }
         for removed in previous.into_iter().flatten() {
-            self.remove_pivot_output(sheet, removed.saved.anchor);
+            self.remove_pivot_output(handle, removed.saved.anchor);
         }
 
         if !next.is_empty() {
-            registry.sheets.insert(sheet, next);
+            registry.sheets.insert(handle, next);
         }
         self.pivots = (!registry.sheets.is_empty()).then_some(registry);
         true
@@ -583,13 +578,12 @@ impl CellStore {
     /// holds the anchor: that cell belongs to the user.
     #[wasm_bindgen(js_name = pivotStatus)]
     pub fn pivot_status(&self, sheet: u32) -> Vec<u32> {
-        let sheet = SheetHandle::from_raw(sheet);
         // Only the pivot family fills the registry, so an empty one answers
         // without it.
         if self.pivots.is_none() {
             return Vec::new();
         }
-        self.pivot_status_family(sheet)
+        self.pivot_status_family(SheetHandle::from_raw(sheet))
     }
 
     /// One `[rowEnd, colEnd]` pair per pivot of `sheet`, in the order sent:
@@ -598,11 +592,10 @@ impl CellStore {
     /// the output runs past the sheet's last row or column.
     #[wasm_bindgen(js_name = pivotExtents)]
     pub fn pivot_extents(&self, sheet: u32) -> Vec<u32> {
-        let sheet = SheetHandle::from_raw(sheet);
         let Some(pivots) = self
             .pivots
             .as_deref()
-            .and_then(|registry| registry.sheets.get(&sheet))
+            .and_then(|registry| registry.sheets.get(&SheetHandle::from_raw(sheet)))
         else {
             return Vec::new();
         };
@@ -619,7 +612,6 @@ impl CellStore {
     /// invalid.
     #[wasm_bindgen(js_name = pivotFields)]
     pub fn pivot_fields(&self, sheet: u32, index: usize) -> PivotFields {
-        let sheet = SheetHandle::from_raw(sheet);
         if self.pivots.is_none() {
             return PivotFields {
                 names: Vec::new(),
@@ -627,7 +619,7 @@ impl CellStore {
                 date_groups: Vec::new(),
             };
         }
-        self.pivot_fields_family(sheet, index)
+        self.pivot_fields_family(SheetHandle::from_raw(sheet), index)
     }
 
     /// The output cells of pivot `index` on `sheet`, in row-major order; empty
@@ -635,11 +627,10 @@ impl CellStore {
     /// output: those of a dashboard and the chart copies of a worksheet pivot.
     #[wasm_bindgen(js_name = pivotOutput)]
     pub fn pivot_output(&self, sheet: u32, index: usize) -> PivotOutput {
-        let sheet = SheetHandle::from_raw(sheet);
         if self.pivots.is_none() {
             return PivotOutput::default();
         }
-        self.pivot_output_family(sheet, index)
+        self.pivot_output_family(SheetHandle::from_raw(sheet), index)
     }
 
     /// The axis depth of each data row `start..end` of pivot `index` on
@@ -650,11 +641,10 @@ impl CellStore {
     /// empty while the pivot has no layout.
     #[wasm_bindgen(js_name = pivotRowDepths)]
     pub fn pivot_row_depths(&self, sheet: u32, index: usize, start: usize, end: usize) -> Vec<u32> {
-        let sheet = SheetHandle::from_raw(sheet);
         if self.pivots.is_none() {
             return Vec::new();
         }
-        self.pivot_row_depths_family(sheet, index, start, end)
+        self.pivot_row_depths_family(SheetHandle::from_raw(sheet), index, start, end)
     }
 
     /// One of core's in-grid questions about pivot `index` on `sheet`, as a
@@ -671,14 +661,14 @@ impl CellStore {
     /// query, for `at` without two numbers, or while the pivot has no layout.
     #[wasm_bindgen(js_name = pivotQuery)]
     pub fn pivot_query(&self, sheet: u32, index: usize, query: u32, at: &[u32]) -> PivotOutput {
-        let sheet = SheetHandle::from_raw(sheet);
+        let handle = SheetHandle::from_raw(sheet);
         let (Some(&first), Some(&second)) = (at.first(), at.get(1)) else {
             return PivotOutput::default();
         };
         if self.pivots.is_none() && query != QUERY_CALCULATED_COLUMN {
             return PivotOutput::default();
         }
-        self.pivot_query_family(sheet, index, query, (first as usize, second as usize))
+        self.pivot_query_family(handle, index, query, (first as usize, second as usize))
     }
 }
 
@@ -1055,18 +1045,9 @@ impl CellStore {
                 rows,
                 columns,
             } => {
-                let data = self
-                    .sheets
-                    .get(sheet.index())
-                    .filter(|_| {
-                        self.sheet_alive
-                            .get(sheet.index())
-                            .copied()
-                            .unwrap_or(false)
-                    })
-                    .ok_or(FormulaError::Ref)?;
-                if rows.1 as usize >= data.cells.row_count()
-                    || columns.1 as usize >= data.cells.n_cols()
+                let (last_row, last_col) = (rows.1 as usize, columns.1 as usize);
+                if !self.is_live(*sheet)
+                    || !self.sheets[*sheet].cells.contains_cell(last_row, last_col)
                 {
                     return Err(FormulaError::Ref);
                 }

@@ -43,14 +43,14 @@ impl CellStore {
         columns: &[u32],
         max_cells: usize,
     ) -> Vec<u32> {
-        let sheet = SheetHandle::from_raw(sheet);
-        let Some(data) = self.sheets.get(sheet.index()) else {
+        let handle = SheetHandle::from_raw(sheet);
+        let Some(data) = self.sheets.get(handle.index()) else {
             return Vec::new();
         };
         if data.formulas.is_empty() {
             return Vec::new();
         }
-        let mut walk = ReadWalk::new(data, &self.formula_slots, sheet, max_cells);
+        let mut walk = ReadWalk::new(data, &self.formula_slots, handle, max_cells);
         let clamped_end_row = end_row.min(data.cells.row_count());
         for &column in columns {
             let keys =

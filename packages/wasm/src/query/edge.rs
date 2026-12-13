@@ -19,8 +19,8 @@ impl CellStore {
         reason = "a WebAssembly export: JavaScript passes the cell and direction as numbers, without building an object per keypress"
     )]
     pub fn data_edge(&self, sheet: u32, row: usize, column: usize, d_row: i32, d_col: i32) -> u32 {
-        let sheet = SheetHandle::from_raw(sheet);
-        let Some(data) = self.sheets.get(sheet.index()) else {
+        let handle = SheetHandle::from_raw(sheet);
+        let Some(data) = self.sheets.get(handle.index()) else {
             return 0;
         };
         if row >= data.cells.row_count()
@@ -105,15 +105,15 @@ impl CellStore {
         d_row: i32,
         d_col: i32,
     ) -> u32 {
-        let sheet = SheetHandle::from_raw(sheet);
-        let Some(data) = self.sheets.get(sheet.index()) else {
+        let handle = SheetHandle::from_raw(sheet);
+        let Some(data) = self.sheets.get(handle.index()) else {
             return 0;
         };
         if row >= order.len() || column >= data.cells.n_cols() {
             return 0;
         }
         if d_row == 0 {
-            return self.data_edge(sheet.raw(), order[row] as usize, column, 0, d_col);
+            return self.data_edge(handle.raw(), order[row] as usize, column, 0, d_col);
         }
         // A cell is occupied as `dataEdge` decides: a formula is data whatever
         // it returns, as in Excel.

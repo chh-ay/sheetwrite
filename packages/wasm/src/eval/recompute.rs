@@ -600,6 +600,30 @@ impl CellStore {
         self.recompute_seed_sheets(&[sheet]);
     }
 
+    pub(crate) fn recompute_all_sheets(&mut self) {
+        let live: Vec<SheetHandle> = SheetHandle::all(&self.sheets)
+            .filter(|&sheet| self.sheet_alive[sheet])
+            .collect();
+
+        // One pass for every sheet: a pass per sheet would recalculate the
+        // workbook's volatile formulas once per sheet.
+        self.recompute_seed_sheets(&live);
+    }
+
+    /// Recomputes the `seeds` sheets and every sheet with a volatile formula.
+    /// Adding, renaming, removing or reordering sheets changes results that
+    /// no static read records: INDIRECT text names a sheet, and SHEET and
+    /// SHEETS read the tabs.
+    pub(crate) fn recompute_with_volatile_sheets(&mut self, mut seeds: Vec<SheetHandle>) {
+        for (sheet, data) in SheetHandle::enumerate(self.sheets.iter()) {
+            if data.formulas.has_volatile() && !seeds.contains(&sheet) {
+                seeds.push(sheet);
+            }
+        }
+
+        self.recompute_seed_sheets(&seeds);
+    }
+
     /// The edit barrier. Any source change recalculates every volatile formula
     /// in the workbook, host functions registered as volatile included, so
     /// sheets that hold volatile formulas join the seeds even when only

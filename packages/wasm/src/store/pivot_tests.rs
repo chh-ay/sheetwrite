@@ -165,7 +165,7 @@ impl PivotPayload<'_> {
         let mut numbers = vec![
             f64::from(self.id),
             SOURCE_RANGE,
-            self.source as f64,
+            f64::from(self.source),
             0.0,
             0.0,
             self.last_row as f64,
@@ -571,9 +571,7 @@ fn pivot_formula_free_output_survives_edits() {
 
     assert_eq!(store.get_cell(output, 2, 1).num(), 30_400.0);
     assert_eq!(store.formula_source(output, 0, 0), None);
-    assert!(store.sheets[SheetHandle::from_raw(output)]
-        .formulas
-        .is_empty());
+    assert!(store.sheets.iter().all(|sheet| sheet.formulas.is_empty()));
 }
 
 /// Wire operators of the label and value filters the test uses.
@@ -693,13 +691,12 @@ fn pivot_source_edit_reports_each_changed_output_cell_once() {
     );
 
     // Chart tracking matches these rectangles; a cell listed twice is matched twice.
-    let sheet = u32::try_from(output).unwrap();
     let (cell_row, cell_col) = (u32::try_from(row).unwrap(), u32::try_from(column).unwrap());
     let report = store.recalculated_rects();
     let (rects, rest) = report.as_chunks::<5>();
     assert!(rest.is_empty(), "whole rectangles: {report:?}");
     assert!(
-        rects.iter().any(|rect| rect[0] == sheet
+        rects.iter().any(|rect| rect[0] == output
             && (rect[1]..rect[2]).contains(&cell_row)
             && (rect[3]..rect[4]).contains(&cell_col)),
         "the changed output cell is reported: {report:?}"

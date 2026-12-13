@@ -28,7 +28,7 @@ use crate::graph::DirtyRect;
 use crate::permute::{MovedColumn, PERMUTE_PARTIAL_SPILL};
 use crate::sheet_handle::SheetHandle;
 use crate::store::{CellStore, RangeWriteAt, BLOCK_INVALID, BLOCK_OK, BLOCK_RESOURCE_LIMIT};
-use crate::types::{cell_key, FormulaEntry, KIND_FORMULA};
+use crate::types::{cell_key, CellRange, FormulaEntry, KIND_FORMULA};
 
 /// One corner of a block: its sheet and its top-left cell.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -128,17 +128,16 @@ impl CellMove {
         self.holds(self.from, sheet, row, column) || self.holds(self.to, sheet, row, column)
     }
 
-    /// Where a range is after the move, when it moves: sheet, first row,
-    /// first column, last row, last column. A range the move would make
-    /// `#REF!` stays where it is.
+    /// Where a range is after the move, when it moves. A range the move
+    /// would make `#REF!` stays where it is.
     pub(crate) fn moved_range(
         &self,
         sheet: SheetHandle,
         start: (u32, u32),
         end: (u32, u32),
-    ) -> Option<(SheetHandle, [u32; 4])> {
+    ) -> Option<CellRange> {
         match self.fate(sheet, start, end) {
-            Fate::Moved(to_sheet, r0, c0, r1, c1) => Some((to_sheet, [r0, c0, r1, c1])),
+            Fate::Moved(to_sheet, r0, c0, r1, c1) => Some(CellRange::new(to_sheet, r0, c0, r1, c1)),
             Fate::Kept | Fate::Lost => None,
         }
     }
@@ -428,10 +427,10 @@ impl CellStore {
         to_col: usize,
         shift: bool,
     ) -> u32 {
-        let sheet = SheetHandle::from_raw(sheet);
-        let to_sheet = SheetHandle::from_raw(to_sheet);
+        let handle = SheetHandle::from_raw(sheet);
+        let to_handle = SheetHandle::from_raw(to_sheet);
         let Some(edit) = self.cell_move(
-            [sheet, to_sheet],
+            [handle, to_handle],
             [row, column, rows, columns, to_row, to_col],
             shift,
         ) else {
@@ -484,10 +483,10 @@ impl CellStore {
         to_col: usize,
         shift: bool,
     ) -> Vec<u32> {
-        let sheet = SheetHandle::from_raw(sheet);
-        let to_sheet = SheetHandle::from_raw(to_sheet);
+        let handle = SheetHandle::from_raw(sheet);
+        let to_handle = SheetHandle::from_raw(to_sheet);
         let Some(edit) = self.cell_move(
-            [sheet, to_sheet],
+            [handle, to_handle],
             [row, column, rows, columns, to_row, to_col],
             shift,
         ) else {

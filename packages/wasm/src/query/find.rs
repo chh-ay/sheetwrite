@@ -26,7 +26,7 @@ impl CellStore {
         whole_cell: bool,
         formulas: bool,
     ) -> Vec<u32> {
-        let sheet = SheetHandle::from_raw(sheet);
+        let handle = SheetHandle::from_raw(sheet);
         let settings = FindSettings {
             case_insensitive,
             whole_cell,
@@ -40,7 +40,7 @@ impl CellStore {
             return Vec::new();
         };
 
-        let Some(data) = self.sheets.get(sheet.index()) else {
+        let Some(data) = self.sheets.get(handle.index()) else {
             return Vec::new();
         };
         let mut pairs: Vec<(u32, u32)> = Vec::new();

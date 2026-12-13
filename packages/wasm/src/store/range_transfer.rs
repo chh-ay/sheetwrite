@@ -12,7 +12,7 @@ impl RangeSnapshot {
     #[wasm_bindgen(js_name = exportMemoryState)]
     #[must_use]
     pub fn export_memory_state(&self, sheet: u32) -> Vec<u8> {
-        let sheet = SheetHandle::from_raw(sheet);
+        let handle = SheetHandle::from_raw(sheet);
         let mut out = Writer::new(RANGE_TAG);
 
         out.usize(self.rows);
@@ -27,7 +27,7 @@ impl RangeSnapshot {
             out.u32(*row);
             out.u32(*column);
             // Captured entries hold written text, so no names are needed.
-            transfer::write_formula(&mut out, entry, sheet, &WrittenNames::NONE);
+            transfer::write_formula(&mut out, entry, handle, &WrittenNames::NONE);
         }
 
         out.0
@@ -130,8 +130,8 @@ impl CellStore {
         row_start: u32,
         col_start: u32,
     ) -> RangeSnapshot {
-        let sheet = SheetHandle::from_raw(sheet);
-        self.read_range_memory(bytes, sheet, row_start, col_start)
+        let handle = SheetHandle::from_raw(sheet);
+        self.read_range_memory(bytes, handle, row_start, col_start)
             .unwrap_or_else(|error| wasm_bindgen::throw_str(&error))
     }
 }
@@ -361,8 +361,8 @@ impl CellStore {
         rows: usize,
         columns: usize,
     ) -> Option<SourceSnapshot> {
-        let sheet = SheetHandle::from_raw(sheet);
-        let data = self.sheets.get(sheet.index())?;
+        let handle = SheetHandle::from_raw(sheet);
+        let data = self.sheets.get(handle.index())?;
         let cell_count = rows.checked_mul(columns)?;
         if rows == 0
             || columns == 0
@@ -392,7 +392,7 @@ impl CellStore {
             let offset = ((sheet_row - r0) * columns + sheet_col - c0) as u32;
             if entry.is_formula() {
                 formulas.push((offset, entry.source(&self.written_names()).into_owned()));
-            } else if let Some(target) = entry.reference_target(sheet) {
+            } else if let Some(target) = entry.reference_target(handle) {
                 references.push((offset, target));
             } else {
                 // A literal cell has no source to keep.
@@ -432,8 +432,8 @@ impl CellStore {
         rows: &[u32],
         columns: &[u32],
     ) -> Option<SourceSnapshot> {
-        let sheet = SheetHandle::from_raw(sheet);
-        let data = self.sheets.get(sheet.index())?;
+        let handle = SheetHandle::from_raw(sheet);
+        let data = self.sheets.get(handle.index())?;
         let cell_count = rows.len().checked_mul(columns.len())?;
         if rows.is_empty()
             || columns.is_empty()
@@ -472,7 +472,7 @@ impl CellStore {
                 continue;
             }
             // A literal cell has no source to keep.
-            let Some(target) = entry.reference_target(sheet) else {
+            let Some(target) = entry.reference_target(handle) else {
                 continue;
             };
             reference_offsets.push(offset as u32);
@@ -495,15 +495,15 @@ impl CellStore {
     /// bounds allocation for host-side structural admission simulation.
     #[wasm_bindgen(js_name = captureReferences)]
     pub fn capture_references(&self, sheet: u32, max_entries: usize) -> Option<SourceSnapshot> {
-        let sheet = SheetHandle::from_raw(sheet);
-        let data = self.sheets.get(sheet.index())?;
+        let handle = SheetHandle::from_raw(sheet);
+        let data = self.sheets.get(handle.index())?;
         let cell_count = data.cells.row_count().checked_mul(data.cells.n_cols())?;
         if cell_count > u32::MAX as usize {
             return None;
         }
         let mut references = Vec::new();
         for ((row, column), entry) in data.formulas.iter(&self.formula_slots) {
-            let Some(target) = entry.reference_target(sheet) else {
+            let Some(target) = entry.reference_target(handle) else {
                 continue;
             };
             if references.len() >= max_entries {
@@ -538,8 +538,8 @@ impl CellStore {
     /// cells and source bytes, never the logical sheet rectangle.
     #[wasm_bindgen(js_name = persistedCellData)]
     pub fn persisted_cell_data(&self, sheet: u32) -> Vec<f64> {
-        let sheet = SheetHandle::from_raw(sheet);
-        let Some(data) = self.sheets.get(sheet.index()) else {
+        let handle = SheetHandle::from_raw(sheet);
+        let Some(data) = self.sheets.get(handle.index()) else {
             return Vec::new();
         };
         let persisted = data.persisted_coordinates();
@@ -561,7 +561,7 @@ impl CellStore {
                 .map(|entry| entry.source(&self.written_names()));
             let reference_target = source
                 .filter(|entry| entry.is_reference())
-                .and_then(|entry| entry.reference_target(sheet));
+                .and_then(|entry| entry.reference_target(handle));
             let source_kind = if text.is_some() {
                 1
             } else if reference_target.is_some() {
@@ -619,8 +619,8 @@ impl CellStore {
         rows: usize,
         columns: usize,
     ) -> Option<RangeSnapshot> {
-        let sheet = SheetHandle::from_raw(sheet);
-        let data = self.sheets.get(sheet.index())?;
+        let handle = SheetHandle::from_raw(sheet);
+        let data = self.sheets.get(handle.index())?;
         if rows == 0
             || columns == 0
             || r0
@@ -686,8 +686,8 @@ impl CellStore {
         c0: usize,
         snapshot: &RangeSnapshot,
     ) -> bool {
-        let sheet = SheetHandle::from_raw(sheet);
-        let Some(existing) = self.sheets.get(sheet.index()) else {
+        let handle = SheetHandle::from_raw(sheet);
+        let Some(existing) = self.sheets.get(handle.index()) else {
             return false;
         };
         if r0
@@ -700,14 +700,14 @@ impl CellStore {
             return false;
         }
 
-        let Some(sources) = self.restored_sources(snapshot, sheet, r0, c0) else {
+        let Some(sources) = self.restored_sources(snapshot, handle, r0, c0) else {
             return false;
         };
 
         let revision = self.local_dirty_revision();
         let snapshot_rect = DirtyRect::of_block(r0, c0, snapshot.rows, snapshot.columns);
         if let (Some(dirty_revision), Some(rect)) = (revision, snapshot_rect) {
-            if !self.sheets[sheet]
+            if !self.sheets[handle]
                 .cells
                 .prepare_dirty_rect(rect, dirty_revision)
             {
@@ -724,7 +724,7 @@ impl CellStore {
             .collect();
 
         let at = RangeWriteAt {
-            sheet,
+            sheet: handle,
             start: (r0, c0),
             revision,
         };
