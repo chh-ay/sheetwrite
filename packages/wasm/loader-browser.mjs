@@ -1,5 +1,5 @@
-import { createFamilyLoader, engineModulesOf, FAMILY_URLS } from "./families.mjs";
-import { createLoader } from "./loader-state.mjs";
+import { createFamilyLoader, FAMILY_URLS } from "./families.mjs";
+import { createLoader, engineModulesOf } from "./loader-state.mjs";
 import init from "./pkg/sheetwrite_wasm.js";
 import {
   adoptPublishedModule,
@@ -15,11 +15,19 @@ export { FAMILY_BITS, FAMILY_NAMES } from "./families.mjs";
 const WASM_MIME = "application/wasm";
 
 /**
+ * The family modules a host compiled and handed over with the engine; they replace fetching.
+ * @type {Readonly<Record<string, WebAssembly.Module>> | undefined}
+ */
+let handed_over;
+
+/**
  * Fetches and compiles one family. It compiles while the bytes arrive when the server sends
  * them as `application/wasm`, which streaming compilation requires, and after they arrive
  * otherwise. @param {string} name
  */
 async function compile_family(name) {
+  const compiled = handed_over?.[name];
+  if (compiled !== undefined) return compiled;
   const response = await fetch(FAMILY_URLS[name]());
   if (!response.ok) {
     throw new Error(
@@ -43,7 +51,7 @@ setFamilyHook(families.attach);
 function primary_source(source) {
   const modules = engineModulesOf(source);
   if (modules === undefined) return source;
-  families.provide(modules.families);
+  handed_over = modules.families;
   return modules.engine;
 }
 

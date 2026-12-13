@@ -16,31 +16,6 @@ import {
 
 export { FAMILY_BITS, FAMILY_NAMES, FAMILY_URLS };
 
-/**
- * The compiled engine a host handed over (`{ engine, families }`), checked: the primary and every
- * family must be a `WebAssembly.Module`. Undefined for any other source (a URL, a `Request`,
- * bytes, or the primary module alone).
- * @param {unknown} source
- * @returns {{ engine: WebAssembly.Module, families: Readonly<Record<string, WebAssembly.Module>> } | undefined}
- */
-export function engineModulesOf(source) {
-  if (typeof source !== "object" || source === null || !("families" in source)) return undefined;
-  const { engine, families } = /** @type {{ engine?: unknown, families?: unknown }} */ (source);
-  const given = typeof families === "object" && families !== null ? families : {};
-  const missing = FAMILY_NAMES.filter(
-    (name) => !(/** @type {Record<string, unknown>} */ (given)[name] instanceof WebAssembly.Module),
-  );
-  if (!(engine instanceof WebAssembly.Module)) missing.unshift("engine");
-  if (missing.length > 0) {
-    throw new TypeError(
-      `Sheetwrite: the compiled engine needs a WebAssembly.Module for ${missing.join(", ")}`,
-    );
-  }
-  return /** @type {{ engine: WebAssembly.Module, families: Readonly<Record<string, WebAssembly.Module>> }} */ (
-    source
-  );
-}
-
 /** @param {number} mask */
 export function familyNames(mask) {
   return Object.keys(FAMILY_BITS).filter((name) => (mask & (1 << FAMILY_BITS[name])) !== 0);
@@ -66,9 +41,6 @@ const STACK_ALIGN = 16;
 export function createFamilyLoader(source) {
   /** @type {Map<string, WebAssembly.Module>} */
   const compiled = new Map();
-  /** Modules the host compiled and handed over; they replace reading or fetching each file. */
-  /** @type {Readonly<Record<string, WebAssembly.Module>> | undefined} */
-  let given;
   /** @type {Map<string, Promise<WebAssembly.Module>>} */
   const in_flight = new Map();
   /** @type {Set<WeakRef<WebAssembly.Instance>>} */
@@ -136,10 +108,7 @@ export function createFamilyLoader(source) {
           let compiling = in_flight.get(name);
           if (compiling === undefined) {
             // A failed fetch or compile is forgotten, so the next request tries again.
-            const handed_over = given?.[name];
-            compiling = (
-              handed_over === undefined ? source.compile(name) : Promise.resolve(handed_over)
-            ).catch((error) => {
+            compiling = source.compile(name).catch((error) => {
               in_flight.delete(name);
               throw error;
             });
@@ -170,16 +139,10 @@ export function createFamilyLoader(source) {
 
   /** Compiles and installs `names` before returning: Node, tests and headless hosts. @param {readonly string[]} names */
   function preload_sync(names) {
-    const compile_sync = source.compileSync;
-    if (given === undefined && compile_sync === undefined)
+    if (source.compileSync === undefined)
       throw new Error("Sheetwrite: this loader cannot compile synchronously");
     const arrived = with_requirements(names).filter((name) => !compiled.has(name));
-    for (const name of arrived) {
-      compiled.set(
-        name,
-        given?.[name] ?? /** @type {NonNullable<typeof compile_sync>} */ (compile_sync)(name),
-      );
-    }
+    for (const name of arrived) compiled.set(name, source.compileSync(name));
     install_everywhere(arrived);
     const mask = arrived.reduce((bits, name) => bits | (1 << FAMILY_BITS[name]), 0);
     if (mask !== 0) for (const listener of listeners) listener(mask);
@@ -213,17 +176,8 @@ export function createFamilyLoader(source) {
     return compiled.has(name);
   }
 
-  /**
-   * Use the host's compiled family modules instead of reading or fetching each file.
-   * @param {Readonly<Record<string, WebAssembly.Module>>} modules
-   */
-  function provide(modules) {
-    given = modules;
-  }
-
   return {
     attach,
-    provide,
     load,
     preloadSync: preload_sync,
     loadPending: load_pending,
