@@ -596,9 +596,11 @@
   }
 }
 
+/* A phone gives the story's content more room by a narrower padding, the
+   width it had when the frame hung past the column; the frame keeps the
+   column's edges, as the code blocks beside it do. */
 @media (max-width: 40rem) {
   .speed-story {
-    margin-inline: calc(var(--sw-space-2) * -1);
-    padding: var(--sw-space-4);
+    padding: var(--sw-space-4) var(--sw-space-2);
   }
 }
