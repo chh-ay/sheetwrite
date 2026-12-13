@@ -5,6 +5,7 @@
   "core-paths-results.json": "scripts/docs-performance.ts",
   "data-results.json": "scripts/docs-performance.ts",
   "data-results.md": "bench/README.md",
+  "develop/": "bench/README.md",
   "engine-comparison/linux/": "scripts/docs-performance.ts",
   "formula-rebaseline-gate.json": {
     "reader": "bench/src/formula-artifact.ts",
