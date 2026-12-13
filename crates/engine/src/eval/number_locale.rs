@@ -5,13 +5,6 @@
 //! and hands them to the engine as a [`NumberLocales`] table; cells then
 //! format by their column's tag. TEXT keeps US English, as without a table.
 //! The cases both sides read are in `test/fixtures/number-locale-cases.json`.
-#![cfg_attr(
-    not(test),
-    expect(
-        dead_code,
-        reason = "find's formatted texts add the binding that passes the table and formats by column"
-    )
-)]
 
 use rustc_hash::FxHashMap;
 
@@ -182,6 +175,7 @@ impl NumberLocales {
                 (locale.short_date.as_str(), locale.long_time.as_str())
             });
         let shown_code = match date_kind(code) {
+            // Keep in step with `formula_bar_shows`.
             None => {
                 return code.ends_with('%').then(|| {
                     let percent = significant(number * 100.0).to_string();
@@ -194,6 +188,13 @@ impl NumberLocales {
         };
         Some(self.cell_text(number, Some(&shown_code), tag))
     }
+}
+
+/// Whether the formula bar shows a number with `code` as other than the
+/// number as stored: a date, a time or a percentage, as
+/// [`NumberLocales::formula_bar_text`] writes them.
+pub(crate) fn formula_bar_shows(code: &str) -> bool {
+    date_kind(code).is_some() || code.ends_with('%')
 }
 
 /// `text` with its decimal point written as `decimal`.

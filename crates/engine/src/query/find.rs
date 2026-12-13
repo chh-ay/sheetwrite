@@ -3,6 +3,7 @@
 
 use super::*;
 
+mod formats;
 mod number_texts;
 mod scan;
 

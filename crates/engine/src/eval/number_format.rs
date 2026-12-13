@@ -555,19 +555,11 @@ fn format_number_shown(
 }
 
 /// Excel's standard column holds 11 characters of a General number.
-#[cfg_attr(not(test), expect(dead_code, reason = "used by cell_number_text"))]
 const GENERAL_WIDTH: usize = 11;
 
 /// The text a cell shows for `number` with `code`, as the grid's
 /// `formatNumber` writes it: General in a standard-width cell, and a date
 /// Excel cannot show as `#`, which fills the cell.
-#[cfg_attr(
-    not(test),
-    expect(
-        dead_code,
-        reason = "find's formatted texts call it through NumberLocales"
-    )
-)]
 pub(super) fn cell_number_text(number: f64, code: &str, shown: Shown<'_>) -> String {
     let general = || {
         let text = cell_general_text(number, GENERAL_WIDTH).unwrap_or_default();
@@ -592,7 +584,6 @@ pub(super) fn cell_number_text(number: f64, code: &str, shown: Shown<'_>) -> Str
 /// wide, the minus sign not counted, as the grid's `formatGeneral` writes it:
 /// rounded to the digits that fit, in scientific notation when the whole
 /// part does not fit or the number is below 0.0001; `None` when no form fits.
-#[cfg_attr(not(test), expect(dead_code, reason = "used by cell_number_text"))]
 fn cell_general_text(number: f64, width: usize) -> Option<String> {
     let decimal = Decimal::of(number);
     if decimal.is_zero() {
@@ -618,7 +609,6 @@ fn cell_general_text(number: f64, width: usize) -> Option<String> {
 
 /// `decimal` in General's scientific notation in at most `width` characters:
 /// up to 5 decimals and a two-digit exponent at least (`1.23457E+11`).
-#[cfg_attr(not(test), expect(dead_code, reason = "used by cell_number_text"))]
 fn general_scientific(decimal: &Decimal, width: usize) -> Option<String> {
     (0..=width.saturating_sub(6).min(5))
         .rev()

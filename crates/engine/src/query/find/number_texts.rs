@@ -209,10 +209,11 @@ impl CellStore {
         })
     }
 
-    /// Drops the number texts, as the find bar closes.
+    /// Drops the number texts and the formats, as the find bar closes.
     #[wasm_bindgen(js_name = findTextsEnd)]
     pub fn find_texts_end(&self) {
         NUMBER_TEXTS.set(None);
+        formats::clear_find_formats();
     }
 }
 
