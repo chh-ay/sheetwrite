@@ -1,7 +1,7 @@
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { resolve } from "node:path";
 
-import { type DataBenchmarkResult, validateDataBenchmark } from "./data-bench.js";
+import { validateDataBenchmark } from "./data-bench.js";
 import {
   type PrefetchBenchmarkReport,
   validateDatasourcePrefetchReport,
@@ -10,8 +10,8 @@ import { type FormulaBenchmarkResult } from "./formula-artifact.js";
 import { validateFormulaBenchmark } from "./formula-bench.js";
 import { record } from "./harness.js";
 import { validateInteractionArtifact } from "./interaction-gate.js";
-import { type PagedBenchmarkResult, validatePagedBenchmark } from "./paged-bench.js";
-import { type RangeGateArtifact, validateRangeArtifact } from "./range-gate.js";
+import { validatePagedBenchmark } from "./paged-bench.js";
+import { validateRangeArtifact } from "./range-gate.js";
 import { validateRenderGateArtifact } from "./render-gate.js";
 import { renderBenchmarkMarkdown } from "./render-protocol.js";
 import { validateResourceBenchmark } from "./resource-protocol.js";
@@ -109,16 +109,16 @@ function validate_view_index_artifact(value: unknown): void {
 function validate_family(family: string, value: unknown): void {
   switch (family) {
     case "data":
-      validateDataBenchmark(value as DataBenchmarkResult, "smoke");
+      validateDataBenchmark(value, "smoke", "data smoke output");
       break;
     case "paged":
-      validatePagedBenchmark(value as PagedBenchmarkResult, "smoke");
+      validatePagedBenchmark(value, "smoke", "paged smoke output");
       break;
     case "formula":
       validateFormulaBenchmark(value as FormulaBenchmarkResult, "smoke");
       break;
     case "range":
-      validateRangeArtifact(value as RangeGateArtifact, "smoke");
+      validateRangeArtifact(value, "smoke", "range smoke output");
       break;
     case "resource":
       validateResourceBenchmark(value, "smoke", "resource smoke output");
@@ -130,10 +130,10 @@ function validate_family(family: string, value: unknown): void {
       validate_view_index_artifact(value);
       break;
     case "interaction":
-      validateInteractionArtifact(value);
+      validateInteractionArtifact(value, "interaction smoke output");
       break;
     case "xlsx":
-      validateXlsxBenchmarkArtifact(value);
+      validateXlsxBenchmarkArtifact(value, "xlsx smoke output");
       break;
     case "render":
       validateRenderGateArtifact(value, "smoke", {

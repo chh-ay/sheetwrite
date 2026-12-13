@@ -108,37 +108,14 @@ export function validateExactMatrix(
   };
 }
 
-export function assertGateIdentity(
-  family: keyof typeof MATRIX_IDS,
-  mode: BenchmarkMode,
-  value: GateIdentity<typeof PERFORMANCE_GATE_PROTOCOL_VERSION | typeof DATA_GATE_PROTOCOL_VERSION>,
-): void {
-  const protocol_version =
-    family === "data" ? DATA_GATE_PROTOCOL_VERSION : PERFORMANCE_GATE_PROTOCOL_VERSION;
-  if (value.protocolVersion !== protocol_version) {
-    throw new Error(
-      `${family} stale protocol: expected ${protocol_version}, observed ${String(value.protocolVersion)}`,
-    );
-  }
-  if (value.mode !== mode) {
-    throw new Error(`${family} mode mismatch: expected ${mode}, observed ${String(value.mode)}`);
-  }
-  const matrix_id = MATRIX_IDS[family][mode];
-  if (value.matrixId !== matrix_id) {
-    throw new Error(
-      `${family} stale matrix: expected ${matrix_id}, observed ${String(value.matrixId)}`,
-    );
-  }
-}
-
 export function assertFiniteNonNegative(value: number, path: string): void {
   if (!Number.isFinite(value) || value < 0) {
     throw new Error(`${path} must be finite and non-negative`);
   }
 }
 
-/** A persisted `Stat` summary; `validateRawStat` proves it derives from its samples. */
-export const STAT_SHAPE = object({
+/** The fields of a persisted `Stat` summary; `validateRawStat` proves it derives from its samples. */
+export const STAT_FIELDS = {
   median: NON_NEGATIVE,
   p95: NON_NEGATIVE,
   mean: NON_NEGATIVE,
@@ -146,7 +123,8 @@ export const STAT_SHAPE = object({
   min: NON_NEGATIVE,
   max: NON_NEGATIVE,
   iters: number({ min: 1, integer: true }),
-});
+};
+export const STAT_SHAPE = object(STAT_FIELDS);
 
 export function validateStat(stat: Stat, path: string): void {
   for (const field of ["median", "p95", "mean", "stddev", "min", "max"] as const) {

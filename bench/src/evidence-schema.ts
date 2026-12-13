@@ -227,6 +227,9 @@ export function list(entry: Shape, options: ListOptions = {}): Shape {
   };
 }
 
+/** A value the caller rebuilds from other evidence and compares whole. */
+export const UNCHECKED: Shape = () => undefined;
+
 /** A value an existing assertion owns, such as a public type's guard; its message names the field. */
 export function asserted(assert: (value: unknown) => void): Shape {
   return (value, field) => {

@@ -89,6 +89,12 @@ const AMOUNT_NUMBER_FORMAT = "#,##0.00";
 const DATE_NUMBER_FORMAT = "mmm d, yyyy";
 const NUMBER_LOCALE = "en-US";
 
+/** The formatter caches the render protocol bounds; core's number-text cache is not one of them. */
+function format_resources(): RenderResourceMetrics {
+  const { numberTextEntries: _number_text, ...formatters } = getNumberFormatResourceStatsForTest();
+  return formatters;
+}
+
 interface PageConfiguration {
   readonly engine: EngineId;
   readonly rows: number;
@@ -511,7 +517,7 @@ class SheetwriteAdapter implements RenderBenchDiagnosticAdapter {
   }
 
   formatResources(): RenderResourceMetrics {
-    return getNumberFormatResourceStatsForTest();
+    return format_resources();
   }
 
   private apply_patches(patches: readonly DocumentOp[]): void {
@@ -1097,7 +1103,7 @@ class HandsontableAdapter implements RenderBenchAdapter {
   }
 
   formatResources(): RenderResourceMetrics {
-    return getNumberFormatResourceStatsForTest();
+    return format_resources();
   }
 
   installFormulaDense(): void {

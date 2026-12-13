@@ -19,6 +19,21 @@ import { join, resolve } from "node:path";
 
 import { optionValue } from "./cli-options.js";
 import { mulberry32 } from "./dataset.js";
+import {
+  checkEvidence,
+  dict,
+  evidenceError,
+  GIT_SHA,
+  ISO_TIMESTAMP,
+  list,
+  literal,
+  number,
+  object,
+  refine,
+  SHA256,
+  type Shape,
+  text as text_shape,
+} from "./evidence-schema.js";
 import { validateExactMatrix } from "./gate-protocol.js";
 import { record } from "./harness.js";
 import {
@@ -192,47 +207,30 @@ export function noiseFloorLimit(aaRatios: readonly number[]): number {
   return Math.max(PARITY_RATIO, Math.ceil(widened * LIMIT_SCALE) / LIMIT_SCALE);
 }
 
+const POSITIVE: Shape = refine(number(), (value) => (value as number) > 0, "must be positive");
+const NOISE_FLOOR = object({
+  measuredAt: ISO_TIMESTAMP,
+  source: object({ sha: GIT_SHA, engineSha256: SHA256, cpus: text_shape() }),
+  gatePairs: literal(GATE_PAIRS),
+  rows: dict(object({ aaRatios: list(POSITIVE), limit: POSITIVE })),
+});
+
 /** Parse and validate the noise floor: one row per harness reader, no others. */
 export function parseReaderNoiseFloor(value: unknown, path: string): ReaderNoiseFloor {
-  const floor = record(value, path);
-  const measured_at = text(floor.measuredAt, `${path}.measuredAt`);
-  if (Number.isNaN(Date.parse(measured_at))) throw new Error(`${path}.measuredAt is not a date`);
-
-  const raw_source = record(floor.source, `${path}.source`);
-  const source = {
-    sha: text(raw_source.sha, `${path}.source.sha`),
-    engineSha256: text(raw_source.engineSha256, `${path}.source.engineSha256`),
-    cpus: text(raw_source.cpus, `${path}.source.cpus`),
-  };
-  const gate_pairs = positive_integer(floor.gatePairs, `${path}.gatePairs`);
-  if (gate_pairs !== GATE_PAIRS) {
-    throw new Error(`${path}.gatePairs is ${gate_pairs}; the gate resamples at ${GATE_PAIRS}`);
-  }
-
-  const raw_rows = record(floor.rows, `${path}.rows`);
-  validateExactMatrix(`${path} rows`, READER_CASE_NAMES, Object.keys(raw_rows));
-  const rows: Record<string, ReaderNoiseFloorRow> = {};
-  for (const [name, raw_row] of Object.entries(raw_rows)) {
-    const row_path = `${path}.rows[${JSON.stringify(name)}]`;
-    const row = record(raw_row, row_path);
-    const aa_ratios = array_of(row.aaRatios, `${row_path}.aaRatios`).map((ratio, index) =>
-      positive_number(ratio, `${row_path}.aaRatios[${index}]`),
-    );
-    if (aa_ratios.length < MINIMUM_AA_PAIRS) {
-      throw new Error(
-        `${row_path} has ${aa_ratios.length} A/A pairs; it needs ${MINIMUM_AA_PAIRS}`,
-      );
+  checkEvidence<ReaderNoiseFloor>(NOISE_FLOOR, value, path);
+  validateExactMatrix(`${path} rows`, READER_CASE_NAMES, Object.keys(value.rows));
+  for (const [name, row] of Object.entries(value.rows)) {
+    const field = `rows.${name}`;
+    if (row.aaRatios.length < MINIMUM_AA_PAIRS) {
+      throw evidenceError(path, field, `needs ${MINIMUM_AA_PAIRS} A/A pairs`);
     }
-
     // Recompute the limit so a hand-edited or loosened row cannot load.
-    const limit = positive_number(row.limit, `${row_path}.limit`);
-    const measured = noiseFloorLimit(aa_ratios);
-    if (limit !== measured) {
-      throw new Error(`${row_path}.limit must equal the resampled limit ${measured}`);
+    const measured = noiseFloorLimit(row.aaRatios);
+    if (row.limit !== measured) {
+      throw evidenceError(path, `${field}.limit`, `must equal the resampled limit ${measured}`);
     }
-    rows[name] = { aaRatios: aa_ratios, limit };
   }
-  return { measuredAt: measured_at, source, gatePairs: gate_pairs, rows };
+  return value;
 }
 
 /**
