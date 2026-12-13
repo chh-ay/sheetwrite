@@ -2728,7 +2728,8 @@ export class StoreDataEngine {
    */
   recalculateHostCallers(names: readonly string[]): void {
     this.validation_reads_cache?.invalidate();
-    this.wasm.recalculateHostCallers([...names]);
+    // A function name has no line break (see FUNCTION_NAME in functions/registry.ts).
+    this.wasm.recalculateHostCallers(names.join("\n"));
     if (this.chart_recalculation_tracked)
       this.recalculated_rect_count = this.wasm.recalculatedRectCount();
   }

@@ -550,10 +550,13 @@ mod javascript {
             }
         }
 
-        /// Recalculates the formulas that call the host functions `names`, and
-        /// their dependents, once the host holds results of async calls.
+        /// Recalculates the formulas that call the host functions `names`, one
+        /// name per line, and their dependents, once the host holds results of
+        /// async calls. One string keeps the glue to the string passing that
+        /// every bundle already loads.
         #[wasm_bindgen(js_name = recalculateHostCallers)]
-        pub fn recalculate_host_callers(&mut self, names: Vec<String>) {
+        pub fn recalculate_host_callers(&mut self, names: &str) {
+            let names: Vec<String> = names.lines().map(str::to_owned).collect();
             self.reset_recalculation();
             self.recompute_custom_callers(&names);
         }
