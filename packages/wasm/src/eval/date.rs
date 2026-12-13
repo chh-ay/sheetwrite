@@ -9,6 +9,7 @@ use crate::types::{EvalResult, Value};
 use super::functions::{
     bool_arg, integer_arg, number_arg, require_arity, text_arg, FuncAccumulator,
 };
+use super::number_locale::Shown;
 use super::value::{number_from_text, number_from_value};
 
 const UNIX_EPOCH_SERIAL: i64 = 25_569;
@@ -329,7 +330,7 @@ const SECONDS_PER_MINUTE: u64 = 60;
 
 /// Bytes that start a date or time code, quoted text, an escape or a
 /// bracket. A run of other bytes is literal text.
-const CODE_BYTES: &[u8] = b"ymdhsa.[\"\\_*";
+const CODE_BYTES: &[u8] = b"ymdhsa.[\"\\_*/";
 
 /// Whether the next date or time code in `rest` is a second, which makes
 /// an `m` before it minutes.
@@ -380,20 +381,52 @@ fn elapsed_unit(unit: &[u8]) -> u64 {
     }
 }
 
+/// The month and weekday names a date shows, full and abbreviated.
+struct DateNames<'a> {
+    month: &'a str,
+    month_abbreviation: &'a str,
+    weekday: &'a str,
+    weekday_abbreviation: &'a str,
+}
+
+/// The names of `month` (from 1) and of the weekday of day `days` in the
+/// locale `locale` picks for `section`; US English's packed names without one.
+fn date_names<'a>(locale: &'a Shown<'_>, section: &str, month: i64, days: u64) -> DateNames<'a> {
+    let month_index = month as usize - 1;
+    // Serial 1 was a Sunday in Excel's count.
+    let weekday = ((days + 6) % 7) as usize;
+    if let Some(names) = locale.names_for(section) {
+        return DateNames {
+            month: &names.month_names[month_index],
+            month_abbreviation: &names.month_abbreviations[month_index],
+            weekday: &names.day_names[weekday],
+            weekday_abbreviation: &names.day_abbreviations[weekday],
+        };
+    }
+    // The packed names are ASCII, so their bytes are UTF-8.
+    let english = |names, ends: &[u8], index| {
+        std::str::from_utf8(packed_name(names, ends, index)).unwrap_or_default()
+    };
+    let month_name = english(MONTH_NAMES, &MONTH_NAME_ENDS, month_index);
+    let weekday_name = english(WEEKDAY_NAMES, &WEEKDAY_NAME_ENDS, weekday);
+    DateNames {
+        month: month_name,
+        month_abbreviation: &month_name[..3],
+        weekday: weekday_name,
+        weekday_abbreviation: &weekday_name[..3],
+    }
+}
+
 /// The name that `run` letters `m` or `d` show: `mmm`, `mmmm`, `mmmmm`,
 /// `ddd` or `dddd`.
-fn date_name(
-    byte: u8,
-    run: usize,
-    month_name: &'static [u8],
-    weekday_name: &'static [u8],
-) -> &'static [u8] {
+fn date_name<'a>(byte: u8, run: usize, names: &DateNames<'a>) -> &'a [u8] {
+    let first_letter = names.month.chars().next().map_or(0, char::len_utf8);
     match (byte, run) {
-        (b'm', 3) => &month_name[..3],
-        (b'm', 5) => &month_name[..1],
-        (b'm', _) => month_name,
-        (_, 3) => &weekday_name[..3],
-        _ => weekday_name,
+        (b'm', 3) => names.month_abbreviation.as_bytes(),
+        (b'm', 5) => &names.month.as_bytes()[..first_letter],
+        (b'm', _) => names.month.as_bytes(),
+        (_, 3) => names.weekday_abbreviation.as_bytes(),
+        _ => names.weekday.as_bytes(),
     }
 }
 
@@ -409,6 +442,7 @@ fn text_part<'s>(
     code: &[u8],
     index: usize,
     is_before_noon: bool,
+    date_separator: &'s [u8],
 ) -> (&'s [u8], usize) {
     // The end of the character after this byte: its continuation bytes
     // start with the bits `10`.
@@ -440,6 +474,8 @@ fn text_part<'s>(
         }
         b'\\' => ((index + 1).min(next_end)..next_end, next_end - index),
         b'_' => return (b" ", next_end - index),
+        // `/` is the locale's date separator (`.` in de-DE).
+        b'/' => return (date_separator, 1),
         b'*' => (index..index, next_end - index),
         _ => {
             let length = code[index + 1..]
@@ -489,8 +525,9 @@ fn lowercase<'b>(
 pub(super) fn format_date_serial(
     serial: f64,
     section: &str,
+    locale: Shown<'_>,
 ) -> Result<Option<String>, FormulaError> {
-    match date_text(serial, section) {
+    match date_text(serial, section, &locale) {
         None => Ok(None),
         Some((_, false)) => Err(FormulaError::Value),
         Some((text, true)) => Ok(Some(text)),
@@ -500,7 +537,7 @@ pub(super) fn format_date_serial(
 /// The text of `serial` with a date or time section, and whether Excel can
 /// show it; `None` when the section has no date or time code. An unshowable
 /// serial is written as serial 0 or the last date, only to find the codes.
-fn date_text(serial: f64, section: &str) -> Option<(String, bool)> {
+fn date_text(serial: f64, section: &str, locale: &Shown<'_>) -> Option<(String, bool)> {
     let written_serial = serial.max(0.0);
     let mut short = [0u8; SHORT_CODE_LEN];
     let mut long = Vec::new();
@@ -519,8 +556,7 @@ fn date_text(serial: f64, section: &str) -> Option<(String, bool)> {
     let YearMonthDay { year, month, day } = excel_date_parts(days.min(LAST_DAY) as f64)?;
     let day_seconds = seconds % SECONDS_PER_DAY as u64;
     let hour = day_seconds.div_euclid(SECONDS_PER_HOUR);
-    let month_name = packed_name(MONTH_NAMES, &MONTH_NAME_ENDS, month as usize - 1);
-    let weekday_name = packed_name(WEEKDAY_NAMES, &WEEKDAY_NAME_ENDS, ((days + 6) % 7) as usize);
+    let names = date_names(locale, section, month, days);
 
     let mut shown = Vec::with_capacity(code.len() + SHOWN_EXTRA_LEN);
     let mut has_code = false;
@@ -542,14 +578,14 @@ fn date_text(serial: f64, section: &str) -> Option<(String, bool)> {
             b'm' if run <= 2 => Some((month as u64, run)),
             b'd' if run <= 2 => Some((day as u64, run)),
             b'm' | b'd' => {
-                text = date_name(byte, run, month_name, weekday_name);
+                text = date_name(byte, run, &names);
                 None
             }
             b'h' if is_twelve_hour => Some(((hour + 11) % 12 + 1, run.min(2))),
             b'h' => Some((hour, run.min(2))),
             b's' => Some((day_seconds % SECONDS_PER_MINUTE, run.min(2))),
             b'.' if fraction_digits > 0 && code.get(index + 1) == Some(&b'0') => {
-                text = b".";
+                text = locale.decimal().as_bytes();
                 used = 1 + run_len(code, index + 1);
                 Some((units % fraction_scale, fraction_digits))
             }
@@ -562,7 +598,8 @@ fn date_text(serial: f64, section: &str) -> Option<(String, bool)> {
                 is_code.then(|| (seconds.div_euclid(unit), end - index - 1))
             }
             _ => {
-                (text, used) = text_part(section.as_bytes(), code, index, hour < 12);
+                let separator = locale.date_separator().as_bytes();
+                (text, used) = text_part(section.as_bytes(), code, index, hour < 12, separator);
                 None
             }
         };

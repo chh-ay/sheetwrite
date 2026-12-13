@@ -4,6 +4,7 @@
 // same rules, and both read the cases of `test/fixtures/number-format-cases.json`.
 
 import { formatGeneral, GENERAL_WIDTH } from "./general-format.js";
+import { numberLocale } from "./number-locales.js";
 
 /** Significant decimal digits Excel keeps for a number. */
 const SIGNIFICANT_DIGITS = 15;
@@ -134,6 +135,8 @@ function layout(raw: NumericToken[]): NumericSection | null {
       grouped = true;
       return false;
     }
+    // A comma between decimal placeholders writes nothing (`#.##0,00` has five decimals).
+    if (index > integer_stop && index < last_digit) return false;
     if (
       (index > last_integer && index < integer_scale_end) ||
       (index > last_digit && index < last_scale_end)
@@ -251,30 +254,8 @@ function scientific(decimal: Decimal, section: NumericSection): [Decimal, number
   return [mantissa, exponent];
 }
 
-interface Separators {
-  readonly decimal: string;
-  readonly group: string;
-}
-
-/** Each locale's separators; a host uses a few locales, so the map stays small. */
-const SEPARATOR_LIMIT = 32;
-const separators_by_locale = new Map<string, Separators>();
-
-function separators(locale: string): Separators {
-  let found = separators_by_locale.get(locale);
-  if (found === undefined) {
-    const parts = new Intl.NumberFormat(locale).formatToParts(12_345.6);
-    found = {
-      decimal: parts.find((part) => part.type === "decimal")?.value ?? ".",
-      group: parts.find((part) => part.type === "group")?.value ?? ",",
-    };
-    if (separators_by_locale.size >= SEPARATOR_LIMIT) separators_by_locale.clear();
-    separators_by_locale.set(locale, found);
-  }
-  return found;
-}
-
-function grouped_digits(integer: string, group: string): string {
+/** `integer`'s digits with `group` between each three from the right. */
+export function groupedDigits(integer: string, group: string): string {
   let text = "";
   for (let index = 0; index < integer.length; index++) {
     if (index > 0 && (integer.length - index) % GROUP_SIZE === 0) text += group;
@@ -300,7 +281,7 @@ export function renderNumericSection(
   value: number,
   locale: string,
 ): string {
-  const marks = separators(locale);
+  const marks = numberLocale(locale);
   if (section.general) {
     return section.tokens
       .map((token) =>
@@ -326,7 +307,7 @@ export function renderNumericSection(
   if (integer.length < zeros) integer = integer.padStart(zeros, "0");
   // Group marks count as characters here, so the placeholders take a group's
   // mark with its digits and the run before them keeps its own.
-  if (section.grouped) integer = grouped_digits(integer, marks.group);
+  if (section.grouped) integer = groupedDigits(integer, marks.group);
   const fraction = fraction_part(rounded);
   const overflow = Math.max(0, integer.length - section.integerPlaceholders);
   const missing = section.integerPlaceholders - (integer.length - overflow);

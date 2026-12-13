@@ -31,6 +31,9 @@ pub(crate) mod number_format;
 mod number_format_case_tests;
 #[cfg(test)]
 mod number_format_corpus_tests;
+pub(crate) mod number_locale;
+#[cfg(test)]
+mod number_locale_tests;
 mod operators;
 #[cfg(test)]
 mod pass_rule_tests;

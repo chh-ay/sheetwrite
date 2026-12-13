@@ -9,9 +9,11 @@ import { formatGeneral, GENERAL_WIDTH, isGeneralCode } from "./general-format.js
 import {
   bracketSymbol,
   compileNumericSection,
+  groupedDigits,
   type NumericSection,
   renderNumericSection,
 } from "./number-format-numeric.js";
+import { numberLocale } from "./number-locales.js";
 
 type DateTokenKind =
   | "year4"
@@ -19,6 +21,10 @@ type DateTokenKind =
   | "month"
   | "monthShort"
   | "monthLong"
+  /** `mmmmm`: the month name's first letter. */
+  | "monthLetter"
+  /** `/` outside quotes: the locale's date separator. */
+  | "dateSeparator"
   | "minute"
   | "day"
   | "weekdayShort"
@@ -52,6 +58,8 @@ interface CompiledSection {
   readonly color: string | null;
   readonly condition: SectionCondition | null;
   readonly dateTokens: readonly DateToken[] | null;
+  /** The locale of a date section's `[$-407]` tag, whose month and day names it shows. */
+  readonly namesLocale: string | undefined;
   readonly numeric: NumericSection | null;
   readonly fraction: FractionDescriptor | null;
   /** Holds `@`, the text placeholder. */
@@ -92,10 +100,8 @@ interface CompiledFormat {
 export interface NumberFormatResourceStats {
   readonly compiledFormats: number;
   readonly numberFormatters: number;
-  readonly dateTimeFormatters: number;
   readonly formatCacheEntries: number;
   readonly numberFormatterCacheEntries: number;
-  readonly dateTimeFormatterCacheEntries: number;
   readonly numberTextEntries: number;
 }
 
@@ -108,10 +114,8 @@ export interface NumberFormatResourceStats {
  */
 const FORMAT_CACHE_LIMIT = 256;
 const NUMBER_FORMATTER_CACHE_LIMIT = 128;
-const DATE_TIME_FORMATTER_CACHE_LIMIT = 64;
 const format_cache = new Map<string, CompiledFormat>();
 const number_formatter_cache = new Map<string, Intl.NumberFormat>();
-const date_time_formatter_cache = new Map<string, Intl.DateTimeFormat>();
 
 /**
  * Rendered-text cache for numbers and dates. `Intl` formatting and date token
@@ -189,7 +193,6 @@ function remember_number_text(code: string, locale: string, value: number, text:
 }
 let compiled_formats = 0;
 let number_formatters = 0;
-let date_time_formatters = 0;
 let currency_symbol: string | undefined;
 
 function split_raw_sections(code: string): string[] {
@@ -417,10 +420,8 @@ export function getNumberFormatResourceStatsForTest(): NumberFormatResourceStats
   return {
     compiledFormats: compiled_formats,
     numberFormatters: number_formatters,
-    dateTimeFormatters: date_time_formatters,
     formatCacheEntries: format_cache.size,
     numberFormatterCacheEntries: number_formatter_cache.size,
-    dateTimeFormatterCacheEntries: date_time_formatter_cache.size,
     numberTextEntries: number_text_entries,
   };
 }
@@ -432,7 +433,6 @@ export function getNumberFormatResourceStatsForTest(): NumberFormatResourceStats
 export function trimNumberFormatCaches(): void {
   format_cache.clear();
   number_formatter_cache.clear();
-  date_time_formatter_cache.clear();
   number_text_cache.clear();
   number_text_groups = 0;
 }
@@ -442,7 +442,6 @@ export function resetNumberFormatResourcesForTest(): void {
   trimNumberFormatCaches();
   compiled_formats = 0;
   number_formatters = 0;
-  date_time_formatters = 0;
   currency_symbol = undefined;
 }
 
@@ -478,23 +477,6 @@ function decode_literal(source: string): string {
   return output.includes("¤") ? output.replaceAll("¤", get_currency_symbol()) : output;
 }
 
-function formatter(locale: string, decimals: number, grouped: boolean): Intl.NumberFormat {
-  const key = `fixed:${locale}:${decimals}:${grouped ? 1 : 0}`;
-  const cached = number_formatter_cache.get(key);
-  if (cached) return cached;
-  number_formatters += 1;
-  return cache_value(
-    number_formatter_cache,
-    key,
-    new Intl.NumberFormat(locale, {
-      useGrouping: grouped,
-      minimumFractionDigits: decimals,
-      maximumFractionDigits: decimals,
-    }),
-    NUMBER_FORMATTER_CACHE_LIMIT,
-  );
-}
-
 function get_currency_symbol(): string {
   if (currency_symbol === undefined) {
     number_formatters += 1;
@@ -525,6 +507,8 @@ function elapsed_kind(section: string, open: number, close: number): DateTokenKi
 
 /** Excel shows seconds to the thousandth at most. */
 const MAX_SECOND_DIGITS = 3;
+/** `mmmmm` writes the month's first letter. */
+const MONTH_LETTER_RUN = 5;
 
 function tokenize_date(section: string): DateToken[] {
   const tokens: DateToken[] = [];
@@ -562,7 +546,7 @@ function tokenize_date(section: string): DateToken[] {
 
     const ampm = section.slice(index).match(/^(am\/pm|a\/p)/i)?.[0];
     if (ampm) {
-      tokens.push({ kind: "ampm", pad: false, text: "" });
+      tokens.push({ kind: "ampm", pad: false, text: ampm });
       index += ampm.length;
       continue;
     }
@@ -575,7 +559,14 @@ function tokenize_date(section: string): DateToken[] {
       if (lower === "y") tokens.push({ kind: run >= 3 ? "year4" : "year2", pad: false, text: "" });
       else if (lower === "m") {
         tokens.push({
-          kind: run >= 4 ? "monthLong" : run === 3 ? "monthShort" : "month",
+          kind:
+            run === MONTH_LETTER_RUN
+              ? "monthLetter"
+              : run >= 4
+                ? "monthLong"
+                : run === 3
+                  ? "monthShort"
+                  : "month",
           pad: run === 2,
           text: "",
         });
@@ -606,10 +597,16 @@ function tokenize_date(section: string): DateToken[] {
       continue;
     }
 
+    if (section[index] === "/") {
+      tokens.push({ kind: "dateSeparator", pad: false, text: "" });
+      index++;
+      continue;
+    }
+
     let literal = "";
     while (
       index < section.length &&
-      !/[ymdhs"\\[]/i.test(section[index]!) &&
+      !/[ymdhs"\\[/]/i.test(section[index]!) &&
       !/^(am\/pm|a\/p)/i.test(section.slice(index))
     ) {
       literal += section[index++]!;
@@ -648,15 +645,16 @@ function resolve_month_minute(tokens: DateToken[]): void {
   for (let index = 0; index < tokens.length; index++) {
     if (tokens[index]!.kind !== "month") continue;
     let minute = false;
+    const between = (kind: DateTokenKind) => kind === "literal" || kind === "dateSeparator";
     for (let previous = index - 1; previous >= 0; previous--) {
-      if (tokens[previous]!.kind === "literal") continue;
+      if (between(tokens[previous]!.kind)) continue;
       const kind = tokens[previous]!.kind;
       minute = kind === "hour" || kind === "elapsedHours";
       break;
     }
     if (!minute) {
       for (let next = index + 1; next < tokens.length; next++) {
-        if (tokens[next]!.kind === "literal") continue;
+        if (between(tokens[next]!.kind)) continue;
         const kind = tokens[next]!.kind;
         minute = kind === "second" || kind === "elapsedSeconds";
         break;
@@ -674,6 +672,7 @@ function compile_format(code: string): CompiledFormat {
     source,
     ...section_brackets(source),
     dateTokens: compile_date_format(source),
+    namesLocale: names_locale(source),
     numeric: compileNumericSection(
       source.includes("¤") ? source.replaceAll("¤", get_currency_symbol()) : source,
     ),
@@ -692,24 +691,6 @@ function compile_format(code: string): CompiledFormat {
   };
   compiled_formats += 1;
   return cache_value(format_cache, code, compiled, FORMAT_CACHE_LIMIT);
-}
-
-function calendar_formatter(
-  locale: string,
-  field: "month" | "weekday",
-  width: "long" | "short",
-): Intl.DateTimeFormat {
-  const key = `${locale}:${field}:${width}`;
-  const cached = date_time_formatter_cache.get(key);
-  if (cached) return cached;
-  const options: Intl.DateTimeFormatOptions = { timeZone: "UTC", [field]: width };
-  date_time_formatters += 1;
-  return cache_value(
-    date_time_formatter_cache,
-    key,
-    new Intl.DateTimeFormat(locale, options),
-    DATE_TIME_FORMATTER_CACHE_LIMIT,
-  );
 }
 
 const SECONDS_PER_DAY = 86_400;
@@ -735,20 +716,43 @@ export function isDateOutOfRange(text: string, value: number, format: string | u
   return (
     section.dateTokens !== null &&
     section.fraction === null &&
-    render_date(magnitude, section.dateTokens, "en-US") === DATE_OUT_OF_RANGE_TEXT
+    render_date(magnitude, section.dateTokens, "en-US", undefined) === DATE_OUT_OF_RANGE_TEXT
   );
+}
+
+/** The locales a `[$-LCID]` tag names, by their Windows locale ID. */
+const LCID_LOCALES: Readonly<Record<number, string>> = {
+  0x409: "en-US",
+  0x809: "en-GB",
+  0x407: "de-DE",
+  0x40c: "fr-FR",
+};
+/** A locale ID's language and region: its low 16 bits; higher digits pick a calendar. */
+const LCID_MASK = 0xffff;
+const LOCALE_TAG = /\[\$[^\]-]*-([0-9A-Fa-f]+)\]/u;
+
+/** The locale whose names a section's `[$-407]` or `[$€-407]` tag asks for, when it is a known one. */
+function names_locale(section: string): string | undefined {
+  const tag = LOCALE_TAG.exec(section)?.[1];
+  return tag === undefined ? undefined : LCID_LOCALES[Number.parseInt(tag, 16) & LCID_MASK];
 }
 
 /**
  * Render date tokens for a serial, rounded to the second, or to the fraction
- * of a second the code shows, as Excel shows it. Serial 0 is 0 January 1900.
- * `serialToDate` gives serial 60 as 28 February 1900, which has the year and
- * month Excel shows for its fictional 29 February, so only the day of the
- * month changes. Weekday names follow Excel's count through
+ * of a second the code shows, as Excel shows it, with `locale`'s separators
+ * and the names of `names_tag`'s locale, else `locale`'s. Serial 0 is 0
+ * January 1900. `serialToDate` gives serial 60 as 28 February 1900, which has
+ * the year and month Excel shows for its fictional 29 February, so only the
+ * day of the month changes. Weekday names follow Excel's count through
  * `serialToWeekdayDate`, which differs from the real date's before 1 March
  * 1900. Elapsed time (`[h]:mm:ss`) counts from serial 0.
  */
-function render_date(serial: number, tokens: readonly DateToken[], locale: string): string {
+function render_date(
+  serial: number,
+  tokens: readonly DateToken[],
+  locale: string,
+  names_tag: string | undefined,
+): string {
   const fraction_digits = tokens.find((token) => token.kind === "secondFraction")?.text.length ?? 0;
   const fraction_scale = 10 ** fraction_digits;
   const units = Math.round(serial * SECONDS_PER_DAY * fraction_scale);
@@ -765,6 +769,9 @@ function render_date(serial: number, tokens: readonly DateToken[], locale: strin
   const minute = Math.floor(day_seconds / SECONDS_PER_MINUTE) % SECONDS_PER_MINUTE;
   const second = day_seconds % SECONDS_PER_MINUTE;
   const uses_am_pm = tokens.some((token) => token.kind === "ampm");
+  // A `[$-407]` tag changes the names; the separators stay the cell's locale's (read off in Excel).
+  const separators = numberLocale(locale);
+  const names = names_tag === undefined ? separators : numberLocale(names_tag);
   let output = "";
   for (const token of tokens) {
     switch (token.kind) {
@@ -785,12 +792,15 @@ function render_date(serial: number, tokens: readonly DateToken[], locale: strin
         break;
 
       case "monthShort":
+        output += names.monthAbbreviations[month - 1];
+        break;
+
       case "monthLong":
-        output += calendar_formatter(
-          locale,
-          "month",
-          token.kind === "monthLong" ? "long" : "short",
-        ).format(date);
+        output += names.monthNames[month - 1];
+        break;
+
+      case "monthLetter":
+        output += names.monthNames[month - 1]?.[0] ?? "";
         break;
 
       case "minute":
@@ -802,12 +812,15 @@ function render_date(serial: number, tokens: readonly DateToken[], locale: strin
         break;
 
       case "weekdayShort":
+        output += names.dayAbbreviations[serialToWeekdayDate(days).getUTCDay()];
+        break;
+
       case "weekdayLong":
-        output += calendar_formatter(
-          locale,
-          "weekday",
-          token.kind === "weekdayLong" ? "long" : "short",
-        ).format(serialToWeekdayDate(days));
+        output += names.dayNames[serialToWeekdayDate(days).getUTCDay()];
+        break;
+
+      case "dateSeparator":
+        output += separators.dateSeparator;
         break;
 
       case "hour": {
@@ -821,7 +834,7 @@ function render_date(serial: number, tokens: readonly DateToken[], locale: strin
         break;
 
       case "secondFraction":
-        output += `.${String(units % fraction_scale).padStart(fraction_digits, "0")}`;
+        output += `${separators.decimal}${String(units % fraction_scale).padStart(fraction_digits, "0")}`;
         break;
 
       case "elapsedHours":
@@ -838,7 +851,9 @@ function render_date(serial: number, tokens: readonly DateToken[], locale: strin
       }
 
       case "ampm":
-        output += hour24 < 12 ? "AM" : "PM";
+        // `A/P` writes the letter as written (`a/p` gives `a` or `p`); `AM/PM` writes AM or PM.
+        if (token.text.length === "a/p".length) output += token.text[hour24 < 12 ? 0 : 2];
+        else output += hour24 < 12 ? "AM" : "PM";
         break;
     }
   }
@@ -1015,7 +1030,7 @@ function render_fraction(value: number, fraction: FractionDescriptor, locale: st
     if (integer.trim() === "" && numerator === 0) integer = "0";
     text +=
       fraction.grouped && /^\d+$/.test(integer)
-        ? formatter(locale, 0, true).format(Number(integer))
+        ? groupedDigits(integer, numberLocale(locale).group)
         : integer;
     text += fraction.separator;
     if (numerator === 0) {
@@ -1073,7 +1088,9 @@ function render_number_text(value: number, code: string | undefined, locale: str
   if (format.numberSections.length === 0) return formatGeneral(value, GENERAL_WIDTH, locale) ?? "";
   const { section, magnitude } = section_for(value, format);
   if (section.fraction) return render_fraction(magnitude, section.fraction, locale);
-  if (section.dateTokens) return render_date(magnitude, section.dateTokens, locale);
+  if (section.dateTokens) {
+    return render_date(magnitude, section.dateTokens, locale, section.namesLocale);
+  }
 
   if (!section.numeric) return section.literal.replaceAll("@", "");
   // Only the first-section fallback keeps a negative magnitude, and its sign
