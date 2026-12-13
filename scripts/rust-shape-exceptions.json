@@ -1,16 +1,14 @@
 {
   "lines": {
-    "packages/wasm/src/cells.rs": 1524,
-    "packages/wasm/src/cells/paged.rs": 1998,
-    "packages/wasm/src/eval/array.rs": 1656,
-    "packages/wasm/src/eval/dependency.rs": 1846,
-    "packages/wasm/src/eval/mod.rs": 1790,
-    "packages/wasm/src/pivot.rs": 3181,
-    "packages/wasm/src/query.rs": 2103,
-    "packages/wasm/src/store.rs": 1947,
-    "packages/wasm/src/store/names.rs": 2050,
-    "packages/wasm/src/store/pivot_tests.rs": 1968,
-    "packages/wasm/src/store/pivots.rs": 2016
+    "packages/wasm/src/cells/paged.rs": 1980,
+    "packages/wasm/src/eval/array.rs": 1604,
+    "packages/wasm/src/eval/dependency.rs": 1691,
+    "packages/wasm/src/eval/mod.rs": 1759,
+    "packages/wasm/src/pivot.rs": 2962,
+    "packages/wasm/src/store.rs": 1835,
+    "packages/wasm/src/store/names.rs": 1928,
+    "packages/wasm/src/store/pivot_tests.rs": 1546,
+    "packages/wasm/src/store/pivots.rs": 1885
   },
   "inline_tests": {
     "packages/wasm/history/src/axis.rs": 1,
