@@ -18,19 +18,23 @@ import { writeIfChanged } from "./script-io.js";
 /** Repository-relative path of the generated table. */
 const FUNCTION_METADATA_PATH = "packages/core/src/generated/function-metadata.ts";
 
+/** The functions the engine source marks volatile. */
+export async function engineVolatileFunctions(repositoryRoot: string): Promise<Set<string>> {
+  const [engine_types, engine_calc] = await Promise.all([
+    readFile(join(repositoryRoot, "crates/engine/src/types.rs"), "utf8"),
+    readFile(join(repositoryRoot, "crates/engine/src/calc/functions.rs"), "utf8"),
+  ]);
+  return new Set(extractVolatileFunctions(engine_types, engine_calc));
+}
+
 /** Renders the table from the formula contract inventory, the engine's volatile functions and Excel's syntax lines. */
 async function render_function_metadata_module(repository_root: string): Promise<string> {
-  const [inventory, engine_types, engine_calc, reference] = await Promise.all([
+  const [inventory, volatile_names, reference] = await Promise.all([
     loadFormulaContractInventory(repository_root),
-    readFile(join(repository_root, "crates/engine/src/types.rs"), "utf8"),
-    readFile(join(repository_root, "crates/engine/src/calc/functions.rs"), "utf8"),
+    engineVolatileFunctions(repository_root),
     loadFormulaReferenceEntries(repository_root),
   ]);
-  return renderFunctionMetadata(
-    inventory,
-    new Set(extractVolatileFunctions(engine_types, engine_calc)),
-    reference,
-  );
+  return renderFunctionMetadata(inventory, volatile_names, reference);
 }
 
 /** Writes the table unless it is already current. */

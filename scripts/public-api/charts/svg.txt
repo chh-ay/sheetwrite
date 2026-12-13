@@ -8,6 +8,7 @@ interface ChartSvgOptions
   export interface ChartSvgOptions {
     document?: Document;
     themeColors?: WorkbookThemeColors;
+    reserve?: ChartEdgeReserve;
   }
 
 function createChartRenderer

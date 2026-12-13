@@ -14,7 +14,7 @@ import landingBench from "@docs/generated/landing-bench.json";
 // The speed story: markup the docs generator built from the committed captures.
 import speedStory from "@docs/generated/landing-story.html?raw";
 import releaseFacts from "@docs/generated/release-facts.json" with { type: "json" };
-import { pageMeta } from "@docs/lib/seo.js";
+import { landingStructuredData, pageMeta, SITE_TITLE, siteDescription } from "@docs/lib/seo.js";
 import { createFileRoute } from "@tanstack/solid-router";
 import { For, type JSX, Show } from "solid-js";
 import { NoHydration, resolveSSRNode } from "solid-js/web";
@@ -40,10 +40,16 @@ import landingStylesheet from "@docs/styles/landing.css?url";
 
 export const Route = createFileRoute("/")({
   head: () => ({
-    meta: pageMeta(
-      "Sheetwrite — Spreadsheet, data grid & workbook engine · XLSX/CSV",
-      "Spreadsheet and data-grid engine for multi-sheet workbooks, with XLSX/CSV exchange, Rust/WASM core, and React/Vue/Svelte framework adapters.",
-    ),
+    meta: pageMeta(SITE_TITLE, siteDescription(excelRecordedChecks)),
+    scripts: [
+      {
+        type: "application/ld+json",
+        children: landingStructuredData({
+          description: siteDescription(excelRecordedChecks),
+          version: corePackage.version,
+        }),
+      },
+    ],
     links: [
       { rel: "stylesheet", href: landingStylesheet },
       // On a slow link Chromium paints a partly parsed body, and the rest of the

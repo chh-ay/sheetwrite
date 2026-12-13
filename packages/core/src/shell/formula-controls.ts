@@ -21,7 +21,7 @@ import {
 } from "../editor-textarea.js";
 import { FormulaAssist } from "../formula-assist.js";
 import { dialogHostOf } from "../grid-dialogs.js";
-import { formulaNameKey, sheetNameKey } from "../name-key.js";
+import { formulaNameKey, NAME_ORDER, sheetNameKey } from "../name-key.js";
 import { parseRangeText } from "../panels/range-text.js";
 import { Scope } from "../scope.js";
 import { cellRange, normalizedRange } from "../store/ranges.js";
@@ -163,10 +163,10 @@ function unquoted_sheet_name(qualifier: string): string {
 }
 
 /**
- * The defined names by the range each refers to, keyed by `range_key`, for
- * each names array. The store replaces the array whenever a name changes, so
- * the index is built once per change and each selection change only looks up
- * its range, however many names the workbook has.
+ * The defined names by the range each refers to, keyed by `range_key` and in
+ * `NAME_ORDER`, for each names array. The store replaces the array whenever a
+ * name changes, so the index is built once per change and each selection
+ * change only looks up its range, however many names the workbook has.
  */
 const NAMES_BY_RANGE = new WeakMap<
   readonly NamedRangeDefinition[],
@@ -178,12 +178,13 @@ function range_key({ sheet, start, end }: Range): string {
 }
 
 /**
- * The defined name the name box shows for the selection, as Excel's does: a
- * name scoped to the active sheet that refers to exactly the selected range,
- * then such a workbook name. `undefined` for several ranges or when no name
- * refers to the selection. A workbook name written as a formula without a
- * sheet refers to whichever sheet is active, so it names no fixed range and is
- * left out.
+ * The defined name the name box shows for the selection, as Excel's does:
+ * of the workbook names and the names scoped to the active sheet that refer
+ * to exactly the selected range, the first from A to Z. Which was defined
+ * first and which scope each has make no difference. `undefined` for several
+ * ranges or when no name refers to the selection. A workbook name written as
+ * a formula without a sheet refers to whichever sheet is active, so it names
+ * no fixed range and is left out.
  */
 function selection_name(grid: Grid): string | undefined {
   const workbook = grid.store.getWorkbook();
@@ -204,15 +205,16 @@ function selection_name(grid: Grid): string | undefined {
       if (named === undefined) index.set(key, [definition]);
       else named.push(definition);
     }
+    for (const named of index.values()) {
+      named.sort((left, right) => NAME_ORDER.compare(left.name, right.name));
+    }
     NAMES_BY_RANGE.set(names, index);
   }
 
-  const named = index.get(range_key(selected));
   const active = grid.getActiveSheet();
-  return (
-    named?.find((definition) => definition.scope === active) ??
-    named?.find((definition) => definition.scope === undefined)
-  )?.name;
+  return index
+    .get(range_key(selected))
+    ?.find((definition) => definition.scope === active || definition.scope === undefined)?.name;
 }
 
 /**

@@ -3,7 +3,7 @@
 //! with formulas, errors, edits and the columns asked for in any order.
 
 use super::*;
-use crate::convert::f64_from_usize;
+use crate::convert::{f64_from_usize, u32_from_usize};
 
 /// Rows of the local sheet: more than two local pages, so runs cross pages.
 const LOCAL_ROWS: usize = 9_000;
@@ -411,6 +411,112 @@ fn scan_finds_what_the_cell_by_cell_reading_finds() {
                 failures.push(format!(
                     "local={local} texts={state:?} {query:?} columns={columns:?} case_insensitive={} whole_cell={} formulas={formulas}",
                     settings.case_insensitive, settings.whole_cell
+                ));
+            }
+        }
+    }
+    assert!(failures.is_empty(), "{}", failures.join("\n"));
+}
+
+/// A sheet whose column 1 has the format `#,##0.00`, with 1234.5, 7 and
+/// 12345 at its top and again at its bottom, past what a part build
+/// writes. Column 0 holds 3s, with 7 at row 7, 0.25 in `0.0%` at row 3
+/// and -5 in `d-mmm-yy`, a date Excel fills with `#`, at row 4.
+fn formatted_store(local: bool, rows: usize) -> (CellStore, u32) {
+    let mut store = CellStore::new();
+    if local {
+        store.set_storage_limits(0, rows * 2);
+    }
+    let sheet = store.add_sheet(2, rows);
+    for row in 0..rows {
+        store.set_number(sheet, row, 0, 3.0, 0);
+    }
+    store.set_number(sheet, 7, 0, 7.0, 0);
+    store.set_number(sheet, 3, 0, 0.25, 1);
+    store.set_number(sheet, 4, 0, -5.0, 2);
+    for top in [0, rows - 3] {
+        for (offset, number) in [1234.5, 7.0, 12_345.0].into_iter().enumerate() {
+            store.set_number(sheet, top + offset, 1, number, 0);
+        }
+    }
+    store.recompute(sheet);
+    (store, sheet)
+}
+
+/// Passes `formatted_store`'s formats for Look in: Formulas or Values, in
+/// US English: style 1 `0.0%`, style 2 `d-mmm-yy`, column 1 `#,##0.00`.
+fn pass_formatted_store_formats(store: &CellStore, sheet: u32, formulas: bool) {
+    let codes = ["0.0%", "d-mmm-yy", "#,##0.00"].map(str::to_owned).to_vec();
+    assert!(store.find_texts_formats(
+        sheet,
+        Vec::new(),
+        codes,
+        vec![0, 1, 2],
+        vec![0, 3],
+        vec![0, 0],
+        formulas
+    ));
+}
+
+#[test]
+fn scan_compares_a_formatted_number_by_the_text_it_shows() {
+    let values = [
+        ("1,234", false, vec![0]),
+        ("1234", false, vec![]),
+        (".00", false, vec![1, 2]),
+        ("7.00", true, vec![1]),
+        ("25.0%", false, vec![3]),
+        ("0.25", false, vec![]),
+        ("#", false, vec![4]),
+        ("#", true, vec![]),
+        ("-5", false, vec![]),
+    ];
+    let formulas = [
+        ("1234", false, vec![0, 2]),
+        ("1,234", false, vec![]),
+        ("25%", true, vec![3]),
+        ("25.0%", false, vec![]),
+    ];
+    let mut failures = Vec::new();
+    let sheets = [(false, DENSE_ROWS), (true, LOCAL_ROWS)];
+    let looks = [(false, &values[..]), (true, &formulas[..])];
+    for ((local, rows), state, (look_in_formulas, cases)) in sheets
+        .into_iter()
+        .flat_map(|sheet| TEXT_STATES.map(move |state| (sheet, state)))
+        .flat_map(|(sheet, state)| looks.map(move |look| (sheet, state, look)))
+    {
+        let (store, sheet) = formatted_store(local, rows);
+        store.find_texts_end();
+        pass_formatted_store_formats(&store, sheet, look_in_formulas);
+        match state {
+            Texts::Cold => {}
+            Texts::Part => {
+                store.find_texts_start(sheet);
+                store.find_texts_build(rows + rows.div_euclid(2));
+            }
+            Texts::Warm => {
+                store.find_texts_start(sheet);
+                while !store.find_texts_build(rows) {}
+            }
+        }
+        for (query, whole_cell, top_rows) in cases {
+            // Column 1's numbers stand at its top and again at its bottom;
+            // column 0's only at the top.
+            let expected: Vec<u32> = top_rows
+                .iter()
+                .map(|&row| (row, u32::from(row <= 2)))
+                .chain(
+                    top_rows
+                        .iter()
+                        .filter(|&&row| row <= 2)
+                        .map(|&row| (u32_from_usize(rows - 3) + row, 1)),
+                )
+                .flat_map(<[u32; 2]>::from)
+                .collect();
+            let found = store.search(sheet, &[0, 1], query, false, *whole_cell, look_in_formulas);
+            if found != expected {
+                failures.push(format!(
+                    "local={local} texts={state:?} formulas={look_in_formulas} {query:?} whole_cell={whole_cell}: {found:?}, expected {expected:?}"
                 ));
             }
         }
