@@ -8,7 +8,7 @@
 //! scaled binary value, so ROUND, TEXT and `&` agree with what a cell shows.
 
 use super::number_locale::Shown;
-use crate::convert::usize_from_u32;
+use crate::convert::{u32_from_usize, usize_from_u32};
 use crate::float_text::rounded_digits;
 use crate::types::FormulaError;
 
@@ -940,7 +940,7 @@ fn scientific_parts(value: f64, layout: &Layout) -> (f64, i32) {
         return (0.0, 0);
     }
 
-    let step = layout.integer_placeholders.max(1) as i32;
+    let step = i32::try_from(layout.integer_placeholders.max(1)).unwrap_or(i32::MAX);
     let decimal = Decimal::of(value);
     let mut exponent = (decimal.point - 1).div_euclid(step) * step;
     let mantissa_at = |exponent: i32| {
@@ -948,7 +948,10 @@ fn scientific_parts(value: f64, layout: &Layout) -> (f64, i32) {
             point: decimal.point - exponent,
             ..decimal.clone()
         }
-        .round(layout.fraction_digits as i32, Rounding::Nearest)
+        .round(
+            i32::try_from(layout.fraction_digits).unwrap_or(i32::MAX),
+            Rounding::Nearest,
+        )
     };
     let mut rounded = mantissa_at(exponent);
     // Rounding can carry into one more integer digit, as 9.99 to 10.0.
@@ -1224,7 +1227,7 @@ impl Fraction {
                 f64::from(*denominator),
             ),
             Denominator::Digits(digits) => {
-                excel_fraction(part, 10_u32.pow(digits.len() as u32) - 1)
+                excel_fraction(part, 10_u32.pow(u32_from_usize(digits.len())) - 1)
             }
         };
         if self.integer.is_some() && numerator >= denominator {
