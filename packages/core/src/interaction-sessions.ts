@@ -32,7 +32,7 @@ import {
 } from "./editor.js";
 import { type AutoFillChoice, FillController, type FillTip } from "./fill-controller.js";
 import { focusOutside } from "./focus-exit.js";
-import { storeFunctions } from "./functions/registry.js";
+import { storeFunctions } from "./functions/function-list.js";
 import type { FormulaFunctionMetadata } from "./functions/types.js";
 import type { GeometryLayoutController, PaneAxis } from "./geometry-layout-controller.js";
 import { FILL_HANDLE_HIT_RADIUS, FILL_HANDLE_TOUCH_HIT_RADIUS } from "./grid-constants.js";
