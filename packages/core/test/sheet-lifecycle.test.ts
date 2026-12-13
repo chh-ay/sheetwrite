@@ -1,10 +1,11 @@
 import { afterEach, beforeAll, beforeEach, describe, expect, it } from "bun:test";
 
+import { conditionalFormulas, conditionalPaint } from "../src/conditional-paint-loader.js";
 import { GridImpl, initSheetwrite } from "../src/grid.js";
 import { createGridFromSnapshot } from "../src/persistence.js";
 import { rebaseDocumentOperations } from "../src/rebase.js";
 import { installCanvasTestStubs } from "../src/testing.js";
-import type { SheetLifecycleResult, Workbook } from "../src/types.js";
+import type { DocumentOp, SheetLifecycleResult, Workbook } from "../src/types.js";
 import { mountHost } from "./fixtures.js";
 
 const column = { key: "value", header: "Value", width: 100, type: "text" as const };
@@ -106,6 +107,101 @@ describe("Grid worksheet lifecycle", () => {
 
     grid.actions.redo();
     expect(model.sheets.map((sheet) => sheet.id)).toEqual(["two"]);
+    grid.destroy();
+  });
+
+  // The undo of a range edit keeps its reference cells' targets in the
+  // engine, by sheet handle. A sheet that is removed and comes back has to
+  // keep its handle, or that undo finds no target and does nothing.
+  it.each([
+    {
+      by: "the undo of its removal",
+      remove: (grid: GridImpl) => grid.removeSheet("two").status,
+      restore: (grid: GridImpl, _back: DocumentOp[]) => grid.actions.undo(),
+    },
+    {
+      by: "another client's restore",
+      remove: (grid: GridImpl) =>
+        grid.store.applyTransaction(
+          { patches: [{ op: "removeSheet", sheet: "two" }] },
+          { source: "remote" },
+        ).status,
+      restore: (grid: GridImpl, back: DocumentOp[]) =>
+        grid.store.applyTransaction({ patches: back }, { source: "remote" }),
+    },
+  ])("undoes a range edit made before a sheet was removed and brought back by $by", (row) => {
+    const model = workbook([
+      { id: "one", name: "One" },
+      { id: "two", name: "Two" },
+    ]);
+    for (const sheet of model.sheets) sheet.rowCount = 4;
+    const grid = new GridImpl(mountHost(), { workbook: model });
+    const target = { sheet: "two", row: 0, col: 0 };
+    const across = { sheet: "one", row: 0, col: 0 };
+    const within = { sheet: "two", row: 1, col: 0 };
+    grid.applyTransaction({
+      patches: [
+        { op: "set", addr: target, value: { kind: "literal", value: 7 } },
+        { op: "set", addr: across, value: { kind: "ref", target } },
+        { op: "set", addr: within, value: { kind: "ref", target } },
+      ],
+    });
+    for (const addr of [across, within]) {
+      grid.applyTransaction({
+        patches: [
+          {
+            op: "setRangeStyle",
+            range: { sheet: addr.sheet, start: addr, end: addr },
+            style: { bold: true },
+          },
+        ],
+      });
+    }
+    const sheet_two = grid.store.exportSnapshot?.().sheets.find((sheet) => sheet.id === "two");
+    if (!sheet_two) throw new Error("the snapshot has no sheet two");
+    const back: DocumentOp[] = [{ op: "addSheet", sheet: sheet_two }];
+
+    expect(row.remove(grid)).toBe("applied");
+    row.restore(grid, back);
+    grid.actions.undo();
+    grid.actions.undo();
+
+    for (const addr of [across, within]) {
+      expect(grid.store.getCell(addr).style?.bold).toBeUndefined();
+      expect(grid.store.getRefTarget(addr)).toEqual(target);
+    }
+    grid.destroy();
+  });
+
+  it("keeps a conditional format reading a sheet that was removed and brought back", async () => {
+    await Promise.all([conditionalPaint.load(), conditionalFormulas.load()]);
+    const model = workbook([
+      { id: "one", name: "One" },
+      { id: "two", name: "Two" },
+    ]);
+    const cell = { sheet: "one", row: 0, col: 0 };
+    model.sheets[0]!.conditionalFormats = [
+      {
+        range: { sheet: "one", start: cell, end: cell },
+        when: { kind: "formula", source: "=Two!$A$1>5" },
+        style: { backgroundColor: "#00FF00" },
+      },
+    ];
+    const grid = new GridImpl(mountHost(), { workbook: model });
+    grid.applyTransaction({
+      patches: [
+        { op: "set", addr: { sheet: "two", row: 0, col: 0 }, value: { kind: "literal", value: 7 } },
+      ],
+    });
+    const background = () => {
+      const view = grid.store.getVisibleWindow("one", { start: 0, end: 1 }, [0]);
+      return view.styles[view.styleIds[0]!]?.backgroundColor;
+    };
+    expect(background()).toBe("#00FF00");
+
+    expect(grid.removeSheet("two").status).toBe("applied");
+    grid.actions.undo();
+    expect(background()).toBe("#00FF00");
     grid.destroy();
   });
 

@@ -10,10 +10,18 @@ import type { Sheet, Workbook } from "../types/document.js";
  * The registry indexes the workbook's sheets by ID. Sheets enter and leave
  * the workbook only through {@link insertSheet} and {@link removeSheetAt},
  * which keep the index in step with `workbook.sheets`.
+ *
+ * A sheet keeps one engine handle for as long as the store lives. A removed
+ * sheet's handle is kept aside, and the sheet takes it again when it comes
+ * back (an undone removal, or another client's restore), so whatever still
+ * holds the handle, such as an undo snapshot in the engine, reads that sheet.
  */
 export class SheetRegistry {
   /** Engine handle of each live sheet. */
   readonly handles = new Map<SheetId, number>();
+  /** Sheet of each engine handle; a removed sheet's handle has none. */
+  readonly idsByHandle: SheetId[] = [];
+  private readonly retired = new Map<SheetId, number>();
   private readonly by_id = new Map<SheetId, Sheet>();
 
   constructor(readonly workbook: Workbook) {
@@ -26,6 +34,26 @@ export class SheetRegistry {
     if (handle === undefined) throw unknownSheetError(sheet);
 
     return handle;
+  }
+
+  /** Record that the engine holds `sheet` at `handle`. */
+  bind(sheet: SheetId, handle: number): void {
+    this.handles.set(sheet, handle);
+    this.idsByHandle[handle] = sheet;
+    this.retired.delete(sheet);
+  }
+
+  /** Drop the handle of `sheet`, which the engine removed, and keep it for the sheet's return. */
+  retire(sheet: SheetId): void {
+    const handle = this.handleOf(sheet);
+    this.handles.delete(sheet);
+    delete this.idsByHandle[handle];
+    this.retired.set(sheet, handle);
+  }
+
+  /** The handle `sheet` had when it was removed; undefined for a sheet never removed. */
+  retiredHandle(sheet: SheetId): number | undefined {
+    return this.retired.get(sheet);
   }
 
   /** Metadata of `sheet`, or undefined when the workbook has no such sheet. */
