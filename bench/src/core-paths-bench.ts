@@ -239,8 +239,11 @@ function sample_plan(id: CorePathScenarioId, mode: BenchmarkMode): SamplePlan {
   const smoke = mode === "smoke";
   switch (id) {
     case "row-bridge-insert":
-      // Each insert walks a million-entry identity array per created row.
-      return { warmup: 1, iters: smoke ? 3 : 2, gcBetween: false };
+      // Each insert walks a million-entry identity array per created row, a
+      // few milliseconds each. The first samples after one warm-up still take
+      // about twice the steady time, so the median needs enough samples that
+      // no single one decides it.
+      return { warmup: smoke ? 1 : 3, iters: smoke ? 3 : 15, gcBetween: false };
     case "command-state-select":
       return { warmup: smoke ? 2 : 3, iters: smoke ? 5 : 10, gcBetween: false };
     case "setblock-admission":
