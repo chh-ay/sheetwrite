@@ -2,9 +2,10 @@ import ReactSnippet from "@docs/components/landing/snippets/react.mdx";
 import SvelteSnippet from "@docs/components/landing/snippets/svelte.mdx";
 import VanillaSnippet from "@docs/components/landing/snippets/vanilla.mdx";
 import VueSnippet from "@docs/components/landing/snippets/vue.mdx";
-// Named imports, so only these four numbers are read.
+// Named imports, so only these numbers are read.
 import {
   excelRecordedChecks,
+  excelUnrecordable,
   localPassed,
   totalTests,
   unsupported,
@@ -289,8 +290,13 @@ function Landing() {
                   </dt>
                   <dd>
                     <a href="/showcases/interoperability/#vault">generated checks</a> pass;{" "}
-                    <strong>{excelRecordedChecks.toLocaleString("en")} recorded from Excel</strong>{" "}
-                    so far
+                    <strong>{excelRecordedChecks.toLocaleString("en")} recorded from Excel</strong>
+                    {excelRecordedChecks +
+                      excelUnrecordable.sheetwriteFeatureChecks +
+                      excelUnrecordable.refusedAtEntry ===
+                    totalTests - unsupported
+                      ? ", every check Excel can run"
+                      : " so far"}
                   </dd>
                 </div>
                 <Show when={downloads}>

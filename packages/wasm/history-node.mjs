@@ -1,5 +1,7 @@
 import { readFile } from "node:fs/promises";
 
+import { historyFile } from "#history-file";
+
 import init from "./pkg-history/sheetwrite_history.js";
 
 export { DiffKernel } from "./pkg-history/sheetwrite_history.js";
@@ -15,9 +17,7 @@ let loading;
  */
 export function loadHistoryKernel(source) {
   loading ??= (async () => {
-    const module_or_path =
-      source ??
-      (await readFile(new URL("./pkg-history/sheetwrite_history_bg.wasm", import.meta.url)));
+    const module_or_path = source ?? (await readFile(historyFile()));
 
     await init({ module_or_path });
   })().catch((error) => {
