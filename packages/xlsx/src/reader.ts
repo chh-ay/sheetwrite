@@ -385,11 +385,22 @@ async function load_workbook_objects(
   snapshot: WorkbookSnapshot,
   source_references: readonly WorkbookSheetReference[],
   metadata: WorkbookSnapshot | null,
+  model_tables: ExcelModelTables | undefined,
   context: XlsxCodecContext,
   read_options: { readonly preserveOpaqueParts?: boolean },
 ): Promise<void> {
   const { packageFile: package_file, styles, externalLinks: external_links } = loaded;
   const sheet_parts = source_references.map((reference) => reference.relationship.target);
+  // Caches name a sheet by the `sheetId` of its workbook `<sheet>`, matched by relationship.
+  const sheet_ids = new Map(
+    [...xmlDescendants(loaded.workbookRoot, "sheet")].map((sheet) => [
+      xmlAttribute(sheet, "id"),
+      xmlAttribute(sheet, "sheetId") ?? "",
+    ]),
+  );
+  const sheet_id_list = source_references.map(
+    (reference) => sheet_ids.get(reference.relationship.id) ?? "",
+  );
   const read_pivots = await readPivots(
     package_file,
     {
@@ -398,24 +409,17 @@ async function load_workbook_objects(
       metadata,
       extendSheet,
       numberFormat: (num_fmt_id) => styles.numberFormat(num_fmt_id),
+      sheetIds: sheet_id_list,
+      modelTables: model_tables,
     },
     context,
-  );
-  // Caches name a sheet by the `sheetId` of its workbook `<sheet>`, matched by relationship.
-  const sheet_ids = new Map(
-    [...xmlDescendants(loaded.workbookRoot, "sheet")].map((sheet) => [
-      xmlAttribute(sheet, "id"),
-      xmlAttribute(sheet, "sheetId") ?? "",
-    ]),
   );
   await readPivotSlicers(
     package_file,
     {
       snapshot,
       sheetParts: sheet_parts,
-      sheetIds: source_references.map(
-        (reference) => sheet_ids.get(reference.relationship.id) ?? "",
-      ),
+      sheetIds: sheet_id_list,
       workbookPart: package_file.officeDocumentPart(),
       tables: read_pivots.tables,
       metadata,
@@ -559,13 +563,23 @@ async function assemble_workbook(
   );
   restoreSidecarFields(snapshot, resolved_metadata);
 
-  await load_workbook_objects(loaded, snapshot, source_references, metadata, context, read_options);
+  await load_workbook_objects(
+    loaded,
+    snapshot,
+    source_references,
+    metadata,
+    model_tables,
+    context,
+    read_options,
+  );
   // A model with tables that queries or other sources load is kept as Excel wrote it, unless
-  // Sheetwrite's model pivots need the model Sheetwrite writes.
+  // model pivots need the model Sheetwrite writes. Tables only Excel's model holds keep it
+  // all the same: the rows of the stored tables are read from it, and written back from it.
   if (
     model_tables?.loaded.length &&
     read_options.preserveOpaqueParts !== false &&
-    !snapshot.sheets.some((sheet) => sheet.pivots?.some((pivot) => "model" in pivot.source))
+    (model_tables.modelOnly.length > 0 ||
+      !snapshot.sheets.some((sheet) => sheet.pivots?.some((pivot) => "model" in pivot.source)))
   ) {
     const { keepExcelModel: keep_excel_model } = await import("./model/model-keep.js");
     await keep_excel_model(loaded, snapshot, model_tables, context);

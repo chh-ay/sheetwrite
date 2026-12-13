@@ -37,6 +37,13 @@ async function assert_failure(run: () => unknown, code: string, operation: strin
 }
 
 if (process.argv[2] === "retry") {
+  // A runtime older than the supported ones lacks `Uint8Array` base64; init names the cause.
+  const from_base64 = Object.getOwnPropertyDescriptor(Uint8Array, "fromBase64");
+  assert.ok(from_base64);
+  Reflect.deleteProperty(Uint8Array, "fromBase64");
+  await assert_failure(() => initSheetwrite(), "unsupported-runtime", "initialize");
+  Object.defineProperty(Uint8Array, "fromBase64", from_base64);
+
   const broken = { source: "https://example.invalid/broken.wasm" };
   await assert_failure(() => initSheetwrite(broken), "initialization-failed", "initialize");
   assert.equal(isSheetwriteReady(), false);

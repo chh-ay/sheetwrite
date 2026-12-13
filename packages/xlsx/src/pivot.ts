@@ -37,8 +37,10 @@ import {
 
 import { type CellRect, parseCellRect, rectA1 } from "./cell-reference.js";
 import { staticCell } from "./dashboard.js";
+import type { ExcelModelTables } from "./data-model.js";
 import { isoDateSerial, MAIN_NS, RELATIONSHIPS_NS, serialIsoDate } from "./format.js";
 import type { PivotFormulaTarget, PivotFormulaValue } from "./model/model-formula.js";
+import type { ModelPivotReader } from "./model/model-pivot-read.js";
 import type { ModelPivotParts } from "./model/model-pivot.js";
 import {
   type ContentTypeOverride,
@@ -113,12 +115,12 @@ const PIVOT_MIN_VERSION = 3;
  */
 const PIVOT_APP_VERSION = 8;
 /** Excel puts one blank row between the page filters and the pivot body. */
-const PAGE_FILTER_GAP_ROWS = 1;
+export const PAGE_FILTER_GAP_ROWS = 1;
 /** Most rendered cells kept as one pivot's saved output; core's output bound. */
 const MAX_SAVED_OUTPUT_CELLS = 1_000_000;
 /** Each page filter column is a label cell, a value cell and a blank separator. */
-const PAGE_FILTER_COLUMN_WIDTH = 3;
-const PAGE_FILTER_SEPARATOR = 1;
+export const PAGE_FILTER_COLUMN_WIDTH = 3;
+export const PAGE_FILTER_SEPARATOR = 1;
 
 /** OOXML `ST_DataConsolidateFunction` values that have an exact Sheetwrite aggregation. */
 const AGGREGATION_BY_SUBTOTAL: ReadonlyMap<string, PivotAggregation> = new Map([
@@ -496,7 +498,7 @@ function field_flag(field: XmlElement, name: string): boolean {
   return value === undefined || xmlBoolean(value);
 }
 
-interface ReadPivot {
+export interface ReadPivot {
   readonly pivot: PivotDefinition;
   /** The pivot body from its anchor, as the producing application rendered it. */
   readonly body: CellRect;
@@ -1114,7 +1116,7 @@ function pivot_from_xml(
         ? { enableShowDetails: false }
         : {}),
       ...(show_drill !== undefined && !xmlBoolean(show_drill) ? { showExpandButtons: false } : {}),
-      ...style_of(xmlChild(table, "pivotTableStyleInfo")),
+      ...pivotStyle(xmlChild(table, "pivotTableStyleInfo")),
       ...(autofits ? {} : { autofitColumns: false }),
       ...(preserves ? {} : { preserveFormatting: false }),
     },
@@ -1126,58 +1128,6 @@ function pivot_from_xml(
 /** Whether a cache reads an external source, as a pivot over the data model does. */
 function is_model_cache(cache: XmlElement): boolean {
   return xmlAttribute(xmlChild(cache, "cacheSource") ?? cache, "type") === "external";
-}
-
-/**
- * A pivot over the data model, which export writes as an OLAP pivot: its
- * definition comes from Sheetwrite metadata, matched by name, and its body
- * from the location Excel or Sheetwrite rendered.
- */
-function model_pivot_from_xml(
-  table: XmlElement,
-  cache: XmlElement,
-  meta_pivots: readonly PivotDefinition[],
-  matched: ReadonlySet<PivotDefinition>,
-): ReadPivot | string {
-  const name = decodeXstring(xmlAttribute(table, "name") ?? "");
-  const meta = meta_pivots.find(
-    (candidate) =>
-      !matched.has(candidate) && "model" in candidate.source && candidate.name === name,
-  );
-  if (!meta) return "it reads a data model that Sheetwrite does not import";
-  const location = xmlChild(table, "location");
-  const body = location ? parseCellRect(xmlAttribute(location, "ref") ?? "") : undefined;
-  if (!body) return "its location is missing";
-  const { savedOutput: _saved, ...pivot } = meta;
-  const pages = Number(xmlAttribute(location ?? table, "rowPageCount") ?? 0);
-  const output: CellRect[] = [body];
-  // Report filter rows sit above the body, with a blank row under them.
-  if (Number.isSafeInteger(pages) && pages > 0 && body.r0 > pages) {
-    output.push({
-      r0: body.r0 - PAGE_FILTER_GAP_ROWS - pages,
-      c0: body.c0,
-      r1: body.r0 - PAGE_FILTER_GAP_ROWS - 1,
-      c1: body.c0 + PAGE_FILTER_COLUMN_WIDTH - PAGE_FILTER_SEPARATOR - 1,
-    });
-  }
-  // Each value's model measure, which Excel's GETPIVOTDATA names: a data
-  // field's `fld` indexes the cache fields, which an OLAP cache names by the
-  // hierarchy's unique name (`[Measures].[Total]`).
-  const cache_fields = xmlChildren(xmlChild(cache, "cacheFields") ?? cache, "cacheField");
-  const values = xmlChildren(xmlChild(table, "dataFields") ?? table, "dataField").flatMap(
-    (field) => {
-      const unique = xmlAttribute(
-        cache_fields[Number(xmlAttribute(field, "fld"))] ?? field,
-        "name",
-      );
-      const measure = /^\[Measures\]\.\[(.+)\]$/u.exec(decodeXstring(unique ?? ""))?.[1];
-      if (measure === undefined) return [];
-      const shown = xmlAttribute(field, "name");
-      const name = measure.replaceAll("]]", "]");
-      return [{ measure: name, captions: [shown === undefined ? name : decodeXstring(shown)] }];
-    },
-  );
-  return { pivot, body, output, ...(values.length === meta.values.length ? { values } : {}) };
 }
 
 /**
@@ -1218,7 +1168,7 @@ const DEFAULT_PIVOT_STYLE = "PivotStyleLight16";
  * default style with its default options, which a definition leaves out.
  * The options are OOXML booleans without a default, so an absent one is off.
  */
-function style_of(info: XmlElement | undefined): { style?: PivotStyle } {
+export function pivotStyle(info: XmlElement | undefined): { style?: PivotStyle } {
   if (!info) return { style: {} };
   const name = xmlAttribute(info, "name");
   const style: PivotStyle = name ? { name: decodeXstring(name) } : {};
@@ -1314,6 +1264,10 @@ export interface PivotReadInput {
   extendSheet(sheet: SheetSnapshot, row: number, col: number): void;
   /** The format code of a `numFmtId` in `styles.xml`, or undefined for General. */
   numberFormat(numFmtId: number): string | undefined;
+  /** `sheetIds[i]` is the `sheetId` of `snapshot.sheets[i]`, which slicer caches name. */
+  readonly sheetIds: readonly string[];
+  /** Excel's data model tables, when the file has Excel's data model. */
+  readonly modelTables: ExcelModelTables | undefined;
 }
 
 /** An imported PivotTable part that became a pivot definition. */
@@ -1339,9 +1293,31 @@ export interface PivotReadResult {
  */
 export async function readPivots(
   packageFile: OpcPackage,
-  { snapshot, sheetParts, metadata, extendSheet, numberFormat }: PivotReadInput,
+  {
+    snapshot,
+    sheetParts,
+    metadata,
+    extendSheet,
+    numberFormat,
+    sheetIds,
+    modelTables,
+  }: PivotReadInput,
   context: XlsxCodecContext,
 ): Promise<PivotReadResult> {
+  // Only workbooks with pivots over the data model load the module that reads them.
+  let model_reader: Promise<ModelPivotReader> | undefined;
+  const read_model_pivot = (
+    table: XmlElement,
+    cache: XmlElement,
+    sheet: number,
+    saved: readonly PivotDefinition[],
+    matched: ReadonlySet<PivotDefinition>,
+  ): Promise<ReadPivot | string> => {
+    model_reader ??= import("./model/model-pivot-read.js").then(({ modelPivotReader: reader }) =>
+      reader({ packageFile, snapshot, modelTables, sheetIds }, context),
+    );
+    return model_reader.then((reader) => reader.read(table, cache, sheet, saved, matched));
+  };
   const modelled = new Set<string>();
   const tables = new Map<string, ReadPivotTable>();
   const caches = new Map<string, XmlElement | undefined>();
@@ -1393,7 +1369,7 @@ export async function readPivots(
         read =
           table && cache
             ? is_model_cache(cache)
-              ? model_pivot_from_xml(table, cache, meta_pivots, matched)
+              ? await read_model_pivot(table, cache, order, meta_pivots, matched)
               : pivot_from_xml(table, cache, snapshot, numberFormat)
             : "its XML could not be read";
         if (typeof read !== "string") users.modelled += 1;

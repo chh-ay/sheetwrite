@@ -75,31 +75,18 @@ export function decodeRestoreBlockPayload(operation: RestoreBlock): PackedCellBl
   return block;
 }
 
-/** `Uint8Array.fromBase64` (ES2026); the ES2024 library this package compiles against lacks it. */
-type NativeBase64Decoder = (
-  data: string,
-  options: { readonly lastChunkHandling: "strict" },
-) => Uint8Array;
-
 /**
  * Bytes of `data`, which the caller has checked for the base64 alphabet,
  * padding position and length. Only the canonical spelling of those bytes is
- * accepted, so one compressed stream has exactly one wire form.
+ * accepted, so one compressed stream has exactly one wire form: "strict"
+ * rejects nonzero padding bits, which is what makes an encoding non-canonical.
  */
 function decode_canonical_base64(data: string): Uint8Array {
-  // Native since Chromium 140, Firefox 133 and Safari 18.2; "strict" rejects
-  // nonzero padding bits, which is what makes an encoding non-canonical.
-  const from_base64: NativeBase64Decoder | undefined = Reflect.get(Uint8Array, "fromBase64");
-  if (typeof from_base64 === "function") {
-    try {
-      return from_base64.call(Uint8Array, data, { lastChunkHandling: "strict" });
-    } catch (error) {
-      invalidRestoreBlock(error);
-    }
+  try {
+    return Uint8Array.fromBase64(data, { lastChunkHandling: "strict" });
+  } catch (error) {
+    invalidRestoreBlock(error);
   }
-  const binary = atob(data);
-  if (btoa(binary) !== data) invalidRestoreBlock();
-  return Uint8Array.from(binary, (char) => char.charCodeAt(0));
 }
 
 type Huffman = { codes: Map<number, number>[]; max: number };
