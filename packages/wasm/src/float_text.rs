@@ -175,7 +175,10 @@ fn write_short_integer(value: u64, min_count: usize, text: &mut [u8; 16]) -> &[u
     let (high, low) = if value < HALF_SCALE {
         (0, value as u32)
     } else {
-        ((value / HALF_SCALE) as u32, (value % HALF_SCALE) as u32)
+        (
+            value.div_euclid(HALF_SCALE) as u32,
+            value.rem_euclid(HALF_SCALE) as u32,
+        )
     };
     let mut start = text.len();
     for (mut half, last) in [(low, high == 0), (high, true)] {
@@ -446,23 +449,23 @@ impl NumberText {
     /// and a zero before the point when the integer has no more digits than
     /// that, after a `-` when `negative`. At most 18 bytes, written byte by
     /// byte into the stack buffer.
-    fn decimal(integer: u64, places: u32, negative: bool) -> Self {
-        let places = usize_from_u32(places);
+    fn decimal(integer: u64, decimals: u32, negative: bool) -> Self {
+        let places = usize_from_u32(decimals);
         let mut digits = [0; 16];
         let written = write_short_integer(integer, places + 1, &mut digits);
         let point = written.len() - places;
         let mut bytes = [0; SHORT_TEXT_CAPACITY];
-        let mut len = usize::from(negative);
+        let mut length = usize::from(negative);
         bytes[0] = b'-';
         for (index, &digit) in written.iter().enumerate() {
             if index == point {
-                bytes[len] = b'.';
-                len += 1;
+                bytes[length] = b'.';
+                length += 1;
             }
-            bytes[len] = digit;
-            len += 1;
+            bytes[length] = digit;
+            length += 1;
         }
-        Self::Short { bytes, len }
+        Self::Short { bytes, len: length }
     }
 
     pub(crate) fn as_str(&self) -> &str {

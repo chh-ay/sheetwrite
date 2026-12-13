@@ -130,10 +130,147 @@ fn cell_by_cell(
         }
     }
     pairs.sort_unstable();
-    pairs
-        .into_iter()
-        .flat_map(|(row, column)| [row, column])
-        .collect()
+    pairs.into_iter().flat_map(<[u32; 2]>::from).collect()
+}
+
+/// One search: the query, whether it ignores case, whole cell, formulas.
+type Search = (&'static str, bool, bool, bool);
+/// What a sequence of searches does to the store before the search at an
+/// index.
+type Between<'a> = dyn FnMut(&mut CellStore, usize) + 'a;
+
+/// `searches` in order on `store`, each checked against the cell-by-cell
+/// reading; `between` runs before the search at its index.
+fn check_sequence(
+    store: &mut CellStore,
+    sheet: usize,
+    searches: &[Search],
+    between: &mut Between<'_>,
+) -> Vec<String> {
+    let columns = [0, 1, 2, 3];
+    let mut failures = Vec::new();
+    for (step, &(query, case_insensitive, whole_cell, formulas)) in searches.iter().enumerate() {
+        between(store, step);
+        let found = store.search(
+            sheet,
+            &columns,
+            query,
+            case_insensitive,
+            whole_cell,
+            formulas,
+        );
+        let settings = FindSettings {
+            case_insensitive,
+            whole_cell,
+            look_in: if formulas {
+                LookIn::Formulas
+            } else {
+                LookIn::Values
+            },
+        };
+        if found != cell_by_cell(store, sheet, &columns, query, settings) {
+            failures.push(format!(
+                "step {step}: {query:?} case_insensitive={case_insensitive} whole_cell={whole_cell} formulas={formulas}"
+            ));
+        }
+    }
+    failures
+}
+
+/// Typing a query letter by letter re-reads only the last matches; every
+/// step finds what a fresh scan finds: as letters are added, with
+/// wildcards, `~`, a case or Look in switch, after an edit, and after a
+/// renamed sheet changes formula text without changing a value.
+#[test]
+fn narrowed_searches_find_what_a_fresh_scan_finds() {
+    let typed: [Search; 6] = [
+        ("a", true, false, true),
+        ("ap", true, false, true),
+        ("app", true, false, true),
+        ("appl", true, false, true),
+        ("apple", true, false, true),
+        ("apple pie", true, false, true),
+    ];
+    let switches: [Search; 10] = [
+        ("a", true, false, true),
+        ("a*", true, false, true),
+        ("a*e", true, false, true),
+        ("a?", true, false, true),
+        ("~", true, false, true),
+        ("~x", true, false, true),
+        ("Ap", false, false, true),
+        ("App", true, false, true),
+        ("App", true, false, false),
+        ("Appl", true, true, false),
+    ];
+    let mut failures = Vec::new();
+    for (local, rows) in [(false, DENSE_ROWS), (true, LOCAL_ROWS)] {
+        let (mut store, sheet) = mixed_store(local, rows);
+        failures.extend(check_sequence(&mut store, sheet, &typed, &mut |_, _| {}));
+        failures.extend(check_sequence(&mut store, sheet, &switches, &mut |_, _| {}));
+        let mut edit = |store: &mut CellStore, step: usize| {
+            if step == 2 {
+                store.set_string(sheet, rows - 1, 0, "apple", 0);
+                store.set_string(sheet, 0, 3, "pineapple", 0);
+            }
+        };
+        failures.extend(check_sequence(&mut store, sheet, &typed, &mut edit));
+    }
+    assert!(failures.is_empty(), "{}", failures.join("\n"));
+}
+
+/// A renamed sheet or table changes the text of a formula that names it
+/// without changing its value; a narrowed search in formulas finds the new
+/// text.
+#[test]
+fn narrowed_searches_read_renamed_formula_text() {
+    let mut failures = Vec::new();
+    let mut store = CellStore::new();
+    let sheet = store.add_sheet(COLUMNS, DENSE_ROWS);
+    let data = store.add_sheet(1, 1);
+    assert!(
+        store.set_sheet_name(data, "data", "Data"),
+        "the sheet takes its name"
+    );
+    store.set_number(data, 0, 0, 1.0, 0);
+    let _ = store.set_formula(sheet, 5, 2, "=Data!A1", 0);
+    store.recompute(sheet);
+    let renamed: [Search; 2] = [("ne", true, false, true), ("new", true, false, true)];
+    let mut rename = |store: &mut CellStore, step: usize| {
+        if step == 1 {
+            assert!(
+                store.rename_sheet(data, "data", "NewData"),
+                "the sheet is renamed"
+            );
+        }
+    };
+    failures.extend(check_sequence(&mut store, sheet, &renamed, &mut rename));
+
+    // A renamed table changes the text of a formula that names it.
+    let table = |store: &mut CellStore, name: &str| {
+        let ids = vec!["c1".to_owned()];
+        let names = vec!["Amount".to_owned()];
+        assert!(
+            store.set_table("t1", name, sheet, 0, 0, 3, 0, true, false, ids, names),
+            "the table is set"
+        );
+    };
+    table(&mut store, "Sales");
+    let _ = store.set_formula(sheet, 6, 2, "=SUM(Sales[Amount])", 0);
+    store.recompute(sheet);
+    let retabled: [Search; 2] = [("re", true, false, true), ("reve", true, false, true)];
+    let mut rename_table = |store: &mut CellStore, step: usize| {
+        if step == 1 {
+            table(store, "Revenue");
+        }
+    };
+    failures.extend(check_sequence(
+        &mut store,
+        sheet,
+        &retabled,
+        &mut rename_table,
+    ));
+    assert!(failures.is_empty(), "{}", failures.join("\n"));
 }
 
 #[test]
@@ -156,10 +293,10 @@ fn scan_finds_what_the_cell_by_cell_reading_finds() {
                 })
             })
         });
-        let cases = settings.flat_map(|settings| {
+        let cases = settings.flat_map(|setting| {
             QUERIES
                 .into_iter()
-                .flat_map(move |query| column_lists.map(move |columns| (settings, query, columns)))
+                .flat_map(move |query| column_lists.map(move |columns| (setting, query, columns)))
         });
         for (settings, query, columns) in cases {
             let formulas = settings.look_in == LookIn::Formulas;
