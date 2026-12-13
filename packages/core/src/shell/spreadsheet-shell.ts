@@ -139,7 +139,7 @@ export interface SpreadsheetShellOptions {
 }
 
 /** Disposable controller for the framework-neutral spreadsheet shell. */
-export interface SpreadsheetShell {
+export interface SpreadsheetShell extends Disposable {
   /** The single grid the shell owns; use it for data, search, and actions. */
   readonly grid: Grid;
   /** The shell's root element (already appended to the mount host). */
@@ -152,7 +152,7 @@ export interface SpreadsheetShell {
   setGridConfig(config: GridConfig | undefined): void;
   /** Show the sheet with this stable ID. */
   setActiveSheet(id: SheetId): void;
-  /** Remove the shell, its grid and all its DOM; calling it twice is safe. */
+  /** Remove the shell, its grid and all its DOM; calling it twice is safe; `using` calls it too. */
   destroy(): void;
 }
 
@@ -414,7 +414,7 @@ export function createSpreadsheetShell(
     }),
   );
 
-  return {
+  const shell: Omit<SpreadsheetShell, typeof Symbol.dispose> = {
     grid,
     element: root,
 
@@ -443,4 +443,7 @@ export function createSpreadsheetShell(
 
     destroy: () => lifetime.close(),
   };
+  // Not enumerable, like a class method: where an engine predates `Symbol.dispose`,
+  // the key is the string "undefined", and it stays out of `Object.keys(shell)`.
+  return Object.defineProperty(shell, Symbol.dispose, { value: shell.destroy }) as SpreadsheetShell;
 }

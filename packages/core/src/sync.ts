@@ -14,6 +14,7 @@ import {
   operationArrayBytes,
   partitionVersionOperations,
 } from "./atomic-batch.js";
+import { DISPOSE } from "./dispose.js";
 import { errorMessage } from "./error-text.js";
 import {
   normalizeSheetwriteError,
@@ -1058,6 +1059,12 @@ export class SyncCoordinator {
       record.baseVersion = replacements[index]!.baseVersion;
       this.queue.setStatus(record, "pending");
     }
+  }
+
+  /** Calls `destroy()`, so a `using` declaration stops syncing when its scope ends. */
+  [Symbol.dispose](): void;
+  [DISPOSE](): void {
+    this.destroy();
   }
 
   /** Stops syncing: aborts requests in flight, stops the remote source and drops the in-memory queue. */

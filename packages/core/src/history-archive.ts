@@ -1,4 +1,5 @@
 import { MAX_ATOMIC_BATCH_VERSIONS } from "./atomic-batch.js";
+import { DISPOSE } from "./dispose.js";
 import {
   DEFAULT_SNAPSHOT_RESOURCE_LIMITS,
   DEFAULT_TRANSACTION_RESOURCE_LIMITS,
@@ -1355,6 +1356,12 @@ export class HistoryArchive {
    */
   releaseMemory(): void {
     this.rebuilt.release();
+  }
+
+  /** Calls `releaseMemory()`, so a `using` declaration frees the rebuilt version when its scope ends. */
+  [Symbol.dispose](): void;
+  [DISPOSE](): void {
+    this.releaseMemory();
   }
 
   /**

@@ -6,6 +6,7 @@
   },
   "include": [
     "loader.d.ts",
+    "modules.d.ts",
     "pkg/sheetwrite_wasm.d.ts",
     "history.d.ts",
     "pkg-history/sheetwrite_history.d.ts"

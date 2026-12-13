@@ -62,9 +62,9 @@ declare const bytes: ArrayBuffer | Uint8Array;
 const snapshot = await fromXlsxWorkbook(bytes, {
   onWarning: (warning) => console.warn(warning.code, warning.message),
 });
-const importedStore = SheetwriteStore.fromSnapshot(snapshot);
-// ... use the store, then free its WASM memory when you no longer need it:
-importedStore.dispose();
+using importedStore = SheetwriteStore.fromSnapshot(snapshot);
+// ... use the store. `using` frees its WASM memory when the scope ends; call
+// `importedStore.dispose()` yourself for a store that outlives one scope.
 ```
 
 For a workbook containing `10`, `20` and `=SUM(A1:A2)` in A1:A3, the imported grid evaluates:
@@ -112,9 +112,8 @@ const bytes = await toXlsxWorkbook(source);
 const snapshot = await fromXlsxWorkbook(bytes, {
   onWarning: (warning) => console.warn(warning.code, warning.message),
 });
-const importedStore = SheetwriteStore.fromSnapshot(snapshot);
+using importedStore = SheetwriteStore.fromSnapshot(snapshot); // freed when the scope ends
 console.log(importedStore.exportSnapshot().sheets[0]?.name); // Sales
-importedStore.dispose(); // a store holds WASM memory until you dispose it
 ```
 
 </details>

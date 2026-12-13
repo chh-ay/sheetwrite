@@ -27,6 +27,7 @@ import { hashIdentifier } from "./hash-identifier.js";
 import {
   injectHoverPrelude,
   type PreludeInjection,
+  preludeWithout,
   resolveHoverPrelude,
 } from "./hover-preludes.js";
 import { SheetwriteTypeEngine, type SheetwriteTypeHover } from "./sheetwrite-type-engine.js";
@@ -479,16 +480,28 @@ function remap_through_injection(
   return remapped;
 }
 
-/** Samples requested together are analyzed together: await many calls at once. */
+/**
+ * Samples requested together are analyzed together: await many calls at once.
+ * A sample's prelude leaves out the host state the sample declares itself, so
+ * those hovers show the sample's own declarations.
+ */
 export async function collectFenceHovers(
   code: string,
   language: "ts" | "tsx" | "vue" | "svelte",
   analyzer: SheetwriteTypeEngine,
   preludeName?: string,
 ): Promise<SheetwriteTypeHover[]> {
+  if (preludeName === undefined) {
+    return language === "svelte"
+      ? map_svelte_hovers(code, analyzer)
+      : analyzer.analyze(code, language);
+  }
+  const prelude = preludeWithout(
+    resolveHoverPrelude(preludeName),
+    await analyzer.declaredNames(code, language),
+  );
+  const injection = injectHoverPrelude(code, language, prelude);
   if (language === "svelte") {
-    if (preludeName === undefined) return map_svelte_hovers(code, analyzer);
-    const injection = injectHoverPrelude(code, language, resolveHoverPrelude(preludeName));
     const mapped = remap_through_injection(
       await svelte_source_hovers(injection.analysisSource, analyzer),
       injection,
@@ -496,8 +509,6 @@ export async function collectFenceHovers(
     );
     return analyzer.resolveFrameworkTypes(mapped, code);
   }
-  if (preludeName === undefined) return analyzer.analyze(code, language);
-  const injection = injectHoverPrelude(code, language, resolveHoverPrelude(preludeName));
   // Prelude identifiers never reach the page, so the engine does not ask about them.
   const lines = code.split("\n");
   const hovers = await analyzer.analyze(injection.analysisSource, language, {

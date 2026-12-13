@@ -47,6 +47,19 @@
   white-space: nowrap;
 }
 
+/* On a phone the three buttons leave the title no room, so it takes its own
+   row above them. The loading placeholder has the same buttons, so both bars
+   are as tall. */
+@media (max-width: 40rem) {
+  .sw-playground__bar {
+    flex-wrap: wrap;
+  }
+
+  .sw-playground__title {
+    flex-basis: 100%;
+  }
+}
+
 /* The text area lies over the highlighted code in one grid cell; both use the
    same font, padding, line height and wrapping rules, so long lines break at
    the same place in both layers and the caret sits on the coloured text. */
@@ -134,6 +147,110 @@
   padding: var(--sw-space-2) var(--sw-space-5);
   color: var(--sw-fg-muted);
   font: var(--sw-weight-regular) var(--sw-text-caption) / var(--sw-leading-ui) var(--sw-font-body);
+}
+
+/* Type checking, after the reader turns it on: the toggle in the bar names its
+   download until it has run once; the panel under the editor shows the
+   loading line, then the count and one row per type error. Each row is a
+   44 px button that selects its line in the editor. */
+.sw-playground__types-cost {
+  color: var(--sw-fg-muted);
+  font-weight: var(--sw-weight-regular);
+}
+
+.sw-playground__types {
+  border-top: var(--sw-hairline) solid var(--sw-border);
+}
+
+.sw-playground__types-loading {
+  display: grid;
+  gap: var(--sw-space-2);
+  padding: var(--sw-space-3) var(--sw-space-5);
+}
+
+.sw-playground .sw-playground__types p {
+  max-width: none;
+  margin: 0;
+  color: var(--sw-fg-muted);
+  font: var(--sw-weight-regular) var(--sw-text-caption) / var(--sw-leading-ui) var(--sw-font-body);
+}
+
+.sw-playground .sw-playground__types .sw-playground__types-note {
+  padding: var(--sw-space-3) var(--sw-space-5);
+}
+
+.sw-playground__types-loading progress {
+  width: 100%;
+  height: var(--sw-space-1);
+  accent-color: var(--sw-accent);
+}
+
+.sw-playground .sw-playground__types .sw-playground__types-count {
+  padding: var(--sw-space-3) var(--sw-space-5) var(--sw-space-1);
+  color: var(--sw-fg-strong);
+  font-weight: var(--sw-weight-semibold);
+}
+
+.sw-playground .sw-playground__types-list {
+  margin: 0;
+  padding: 0 0 var(--sw-space-2);
+  list-style: none;
+}
+
+.sw-playground .sw-playground__types-list > li {
+  margin: 0;
+  padding: 0;
+}
+
+/* The icon, then the line number over the message, so a phone gives the
+   message the row's whole width. */
+.sw-playground__types-item {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  column-gap: var(--sw-space-3);
+  width: 100%;
+  min-height: var(--sw-target-coarse);
+  box-sizing: border-box;
+  padding: var(--sw-space-2) var(--sw-space-5);
+  border: 0;
+  background: none;
+  color: var(--sw-fg-strong);
+  font: var(--sw-text-code) / var(--sw-leading-code) var(--sw-font-mono);
+  text-align: start;
+  cursor: pointer;
+}
+
+.sw-playground__types-item > .sw-icon {
+  grid-row: span 2;
+  margin-top: var(--sw-space-0-5);
+  color: var(--sw-danger);
+}
+
+.sw-playground__types-line {
+  color: var(--sw-fg-muted);
+  font-family: var(--sw-font-body);
+  font-size: var(--sw-text-caption);
+  white-space: nowrap;
+}
+
+.sw-playground__types-message {
+  overflow-wrap: anywhere;
+}
+
+/* The error whose line the editor marks. */
+.sw-playground__types-item[aria-current="true"] {
+  background: var(--sw-danger-soft);
+}
+
+.sw-playground__types-item:focus-visible {
+  outline: var(--sw-focus-width) solid var(--sw-focus-color);
+  outline-offset: calc(-1 * var(--sw-focus-width));
+}
+
+@media (hover: hover) {
+  .sw-playground__types-item:hover {
+    background: var(--sw-surface-2);
+  }
 }
 
 .sw-playground__error {

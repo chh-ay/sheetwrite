@@ -590,7 +590,7 @@ type SheetwriteErrorOperation
 
 interface SheetwriteInitializationProps
   export interface SheetwriteInitializationProps {
-    wasmSource?: BufferSource | URL | string | Request | WebAssembly.Module;
+    wasmSource?: EngineSource;
     onInitializationError?: (error: SheetwriteError) => void;
   }
 
