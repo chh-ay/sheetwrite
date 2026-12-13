@@ -257,6 +257,10 @@ function solid_png(
 const ORANGE_JPEG =
   "/9j/4AAQSkZJRgABAQAASABIAAD/4QBMRXhpZgAATU0AKgAAAAgAAYdpAAQAAAABAAAAGgAAAAAAA6ABAAMAAAABAAEAAKACAAQAAAABAAAAGKADAAQAAAABAAAAEAAAAAD/7QA4UGhvdG9zaG9wIDMuMAA4QklNBAQAAAAAAAA4QklNBCUAAAAAABDUHYzZjwCyBOmACZjs+EJ+/8AAEQgAEAAYAwEiAAIRAQMRAf/EAB8AAAEFAQEBAQEBAAAAAAAAAAABAgMEBQYHCAkKC//EALUQAAIBAwMCBAMFBQQEAAABfQECAwAEEQUSITFBBhNRYQcicRQygZGhCCNCscEVUtHwJDNicoIJChYXGBkaJSYnKCkqNDU2Nzg5OkNERUZHSElKU1RVVldYWVpjZGVmZ2hpanN0dXZ3eHl6g4SFhoeIiYqSk5SVlpeYmZqio6Slpqeoqaqys7S1tre4ubrCw8TFxsfIycrS09TV1tfY2drh4uPk5ebn6Onq8fLz9PX29/j5+v/EAB8BAAMBAQEBAQEBAQEAAAAAAAABAgMEBQYHCAkKC//EALURAAIBAgQEAwQHBQQEAAECdwABAgMRBAUhMQYSQVEHYXETIjKBCBRCkaGxwQkjM1LwFWJy0QoWJDThJfEXGBkaJicoKSo1Njc4OTpDREVGR0hJSlNUVVZXWFlaY2RlZmdoaWpzdHV2d3h5eoKDhIWGh4iJipKTlJWWl5iZmqKjpKWmp6ipqrKztLW2t7i5usLDxMXGx8jJytLT1NXW19jZ2uLj5OXm5+jp6vLz9PX29/j5+v/bAEMADw8PDw8PGg8PGiQaGhokMSQkJCQxPjExMTExPks+Pj4+Pj5LS0tLS0tLS1paWlpaWmlpaWlpdnZ2dnZ2dnZ2dv/bAEMBEhMTHhweNBwcNHtURVR7e3t7e3t7e3t7e3t7e3t7e3t7e3t7e3t7e3t7e3t7e3t7e3t7e3t7e3t7e3t7e3t7e//dAAQAAv/aAAwDAQACEQMRAD8As0UUV4p7YUUUUAf/2Q==";
 
+/** A 20 by 20 purple WebP (lossy VP8). */
+const PURPLE_WEBP =
+  "UklGRkQAAABXRUJQVlA4IDgAAAAQAwCdASoUABQAPm0ylUekIyIhKAgAgA2JZQB2AACAoKAA/uveL//5xL+SP0C7s//6uoy/I8AAAA==";
+
 /** A blue square in SVG; its PNG rendition is the same square. */
 const BLUE_SVG =
   '<svg xmlns="http://www.w3.org/2000/svg" width="32" height="32"><rect width="32" height="32" fill="#1f6fd1"/></svg>';
@@ -281,7 +285,7 @@ function media_of(
 /**
  * xlsx-pictures' workbook: on sheet Pictures, one picture of each of Excel's
  * three placements, with alt text, a decorative mark, an unlocked aspect
- * ratio and an SVG with its PNG.
+ * ratio and an SVG with its PNG, and a WebP picture.
  */
 function xlsx_pictures(): WorkbookSnapshot {
   const green = media_of(solid_png(96, 48, [40, 160, 90]), "image/png", 96, 48);
@@ -293,6 +297,7 @@ function xlsx_pictures(): WorkbookSnapshot {
     32,
     solid_png(64, 64, [31, 111, 209]),
   );
+  const purple = media_of(Buffer.from(PURPLE_WEBP, "base64"), "image/webp", 20, 20);
   const pictures = [
     {
       id: "green",
@@ -325,9 +330,21 @@ function xlsx_pictures(): WorkbookSnapshot {
       altText: "A blue square",
       anchor: { kind: "absolute" as const, x: 384, y: 40, width: 64, height: 64 },
     },
+    {
+      id: "purple",
+      media: purple.id,
+      name: "Purple",
+      altText: "A purple square",
+      anchor: {
+        kind: "oneCell" as const,
+        from: { row: 11, col: 1, offsetX: 0, offsetY: 0 },
+        width: 40,
+        height: 40,
+      },
+    },
   ];
   return book([sheet("s1", "Pictures", [[0, 0, "Pictures"]], { pictures })], {
-    media: [green, orange, blue],
+    media: [green, orange, blue, purple],
   });
 }
 
@@ -352,7 +369,7 @@ export const EXPORTED_INPUTS: Readonly<Record<string, ExportedInput>> = {
   "xlsx-pictures": {
     file: "xlsx-pictures-sheetwrite.xlsx",
     start:
-      "Sheetwrite's export: three pictures on sheet Pictures, one of each placement. Open it in Excel and go on from step 1.",
+      "Sheetwrite's export: four pictures on sheet Pictures, one of each placement and a WebP. Open it in Excel and go on from step 1.",
     snapshot: xlsx_pictures,
   },
 };
