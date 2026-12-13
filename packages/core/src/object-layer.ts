@@ -3,6 +3,7 @@ import { CHART_KIND_LABELS } from "./chart-definition.js";
 import { h } from "./dom.js";
 import type { GeometryLayoutController } from "./geometry-layout-controller.js";
 import { iconNode } from "./icons/resolve.js";
+import { PictureImages } from "./picture-view.js";
 import { type MountedSlicer, mountSlicer, type SlicerSelection } from "./slicer-view.js";
 import { checkStylePart } from "./style-parts.js";
 import { TapMenu } from "./tap-menu.js";
@@ -178,9 +179,6 @@ function object_key(object: LayerObject): string {
   return `${kind}:${object.id}`;
 }
 
-/** Excel's own words when a picture's image cannot be drawn. */
-const BROKEN_PICTURE_TEXT = "The picture can't be displayed.";
-
 interface ObjectEntry {
   object: LayerObject;
   readonly frame: HTMLDivElement;
@@ -289,13 +287,10 @@ export class ObjectLayer {
   private destroyed = false;
   /** On touch, a tap on the selected chart opens its menu. */
   private readonly tap_menu = new TapMenu();
-  /**
-   * One object URL per image the pictures show, with how many pictures and
-   * pane copies use it, so the bytes decode once and are freed with the last.
-   */
-  private readonly picture_urls = new Map<string, { url: string; uses: number }>();
+  private readonly pictures: PictureImages;
 
   constructor(private readonly options: ObjectLayerOptions) {
+    this.pictures = new PictureImages(options.media);
     const root = h("div", "sheetwrite-object-layer");
     root.style.cssText = "position:absolute;inset:0;pointer-events:none;";
     this.panes = {
@@ -498,7 +493,7 @@ export class ObjectLayer {
     };
     let slicer: MountedSlicer | null = null;
     if (is_picture(object)) {
-      drawn = { mounted: this.draw_picture(host, frame, object.picture), fallbackTitle: null };
+      drawn = { mounted: this.pictures.draw(host, frame, object.picture), fallbackTitle: null };
     } else if (is_slicer(object)) {
       slicer = mountSlicer(
         host,
@@ -596,62 +591,6 @@ export class ObjectLayer {
     const fallback_title = h("div", "sheetwrite-object-fallback");
     host.append(fallback_title);
     return { mounted: null, fallbackTitle: fallback_title };
-  }
-
-  /**
-   * Draw a picture's image into `host`. The image decodes off the main
-   * thread (`decoding="async"`) from an object URL shared by every frame
-   * that shows the same image; one that cannot be drawn shows Excel's text.
-   */
-  private draw_picture(host: HTMLElement, frame: HTMLElement, picture: SheetPicture): MountedChart {
-    const media_id = picture.media;
-    const url = this.acquire_picture_url(media_id);
-    const image = h("img", {
-      class: "sheetwrite-picture-image",
-      alt: "",
-      draggable: false,
-      decoding: "async",
-    });
-    const show_broken = (): void => {
-      frame.toggleAttribute("data-broken", true);
-      host.replaceChildren(h("div", "sheetwrite-object-fallback", BROKEN_PICTURE_TEXT));
-    };
-    if (url === null) show_broken();
-    else {
-      image.addEventListener("error", show_broken, { once: true });
-      image.src = url;
-      host.append(image);
-    }
-    return {
-      resize: () => {},
-      dispose: () => {
-        if (url !== null) this.release_picture_url(media_id);
-      },
-    };
-  }
-
-  /** The object URL of an image, made the first time a frame shows it; null when the workbook has no such image. */
-  private acquire_picture_url(media_id: string): string | null {
-    const held = this.picture_urls.get(media_id);
-    if (held) {
-      held.uses += 1;
-      return held.url;
-    }
-    const media = this.options.media(media_id);
-    if (!media) return null;
-    const blob = new Blob([Uint8Array.fromBase64(media.data)], { type: media.type });
-    const url = URL.createObjectURL(blob);
-    this.picture_urls.set(media_id, { url, uses: 1 });
-    return url;
-  }
-
-  private release_picture_url(media_id: string): void {
-    const held = this.picture_urls.get(media_id);
-    if (!held) return;
-    held.uses -= 1;
-    if (held.uses > 0) return;
-    URL.revokeObjectURL(held.url);
-    this.picture_urls.delete(media_id);
   }
 
   /** A press or a context menu on `frame`, the entry's own or a copy, acts on the chart. */
@@ -853,7 +792,7 @@ export class ObjectLayer {
       const sheet = this.sheet ?? this.options.activeSheet();
       const object = entry.object;
       const drawn = is_picture(object)
-        ? { mounted: this.draw_picture(host, frame, object.picture), fallbackTitle: null }
+        ? { mounted: this.pictures.draw(host, frame, object.picture), fallbackTitle: null }
         : this.draw(host, { sheet, id: object.id }, { width, height });
       copy = { frame, ...drawn, x: Number.NaN, y: Number.NaN, width, height };
       entry.copies.set(pane, copy);
