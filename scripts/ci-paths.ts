@@ -4,6 +4,8 @@ const DOCUMENTATION_INDEPENDENT_PATHS = [
   /^\.github\/(?:CODEOWNERS|dependabot\.yml)$/,
   /^(?:CONTRIBUTING|LICENSE|SECURITY|SUPPORT)\.md$/,
   /^packages\/[^/]+\/(?:test|tests)\//,
+  // Rust integration tests. Test modules under `src/` stay: the compatibility page names them.
+  /^crates\/[^/]+\/tests\//,
   /^bench\/test\//,
   /^scripts\/[^/]+\.test\.ts$/,
   /^test\/(?!browser\/)/,

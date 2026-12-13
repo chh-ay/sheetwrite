@@ -572,6 +572,16 @@ try {
   await verify_mounted_framework_consumers(consumer_root);
   await run(["npm", "run", "runtime"], consumer_root);
   await run(["npm", "run", "runtime:families"], consumer_root);
+  // `bun build --compile` embeds the engine's files, so the executable runs
+  // from a folder with no installed packages.
+  const executable_root = join(temporary_root, "executable");
+  const executable = join(executable_root, "runtime-families");
+  await mkdir(executable_root);
+  await run(
+    ["bun", "build", "--compile", "./src/runtime-families.mjs", "--outfile", executable],
+    consumer_root,
+  );
+  await run([executable], executable_root);
   await run(["npm", "run", "runtime:queries"], consumer_root);
   await run(["npm", "run", "runtime:entries"], consumer_root);
 

@@ -20,6 +20,8 @@ import {
   checkName,
   checkSteps,
   type CompatibilityRecord,
+  EXCEL_UNRECORDABLE,
+  EXCEL_UNRECORDABLE_TOTAL,
   expectedText,
   NOT_APPLICABLE_REASONS,
   nf,
@@ -145,6 +147,18 @@ function VaultGaps() {
             {TEST_SET.excelDifferences === 0
               ? "Every one matches the expected value."
               : `${nf(TEST_SET.excelDifferences)} differ from the expected value; choose "${OUTCOME_LABELS.regression}" to list them.`}
+          </span>
+        </p>
+      </Show>
+      <Show when={EXCEL_UNRECORDABLE_TOTAL > 0}>
+        <p class="sw-vault-gap" data-gap="excel-unrecordable">
+          <Icon name="info" />
+          <span>
+            <b>{nf(EXCEL_UNRECORDABLE_TOTAL)} checks have no Excel result to record:</b>{" "}
+            {nf(EXCEL_UNRECORDABLE.sheetwriteFeatureChecks)} edit-sequence and workbook checks run
+            Sheetwrite's own operations and count its own feature checks, and{" "}
+            {nf(EXCEL_UNRECORDABLE.refusedAtEntry)} formulas are ones Excel refuses when they are
+            typed, so it never calculates them.
           </span>
         </p>
       </Show>

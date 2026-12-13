@@ -86,16 +86,21 @@ test("rejects drifted identity, metadata, matrix cells and query resources", () 
     ),
     [
       (result) => Reflect.set(result, "protocolVersion", PERFORMANCE_GATE_PROTOCOL_VERSION),
-      "data stale protocol: expected 2, observed 1",
+      "protocolVersion must be 2",
     ],
     // A v1 artifact keeps its old matrix id; it was sampled without the GC.
-    [(result) => (result.matrixId = "data-smoke-v1"), "data stale matrix"],
+    [(result) => (result.matrixId = "data-smoke-v1"), 'matrixId must be "data-smoke-v2"'],
     ...(["gcBetweenSamples", "freshDocumentBetweenIngestSamples"] as const).flatMap((field) =>
-      [false, undefined].map(
-        (value) =>
+      (
+        [
+          [false, "must be true"],
+          [undefined, "is required"],
+        ] as const
+      ).map(
+        ([value, problem]) =>
           [
             (result: DeepMutable<DataBenchmarkResult>) => Reflect.set(result.meta, field, value),
-            `data metadata.${field} must be true`,
+            `meta.${field} ${problem}`,
           ] as const,
       ),
     ),
@@ -109,7 +114,7 @@ test("rejects drifted identity, metadata, matrix cells and query resources", () 
           ...summarize([1]),
           samples: [1],
         }),
-      `unexpected ${KEY};metric=notDeclared`,
+      "stats.notDeclared is not a known field",
     ],
     [
       (result) => (sheetwrite_row(result).stats.ingest.median = 4),
@@ -117,7 +122,7 @@ test("rejects drifted identity, metadata, matrix cells and query resources", () 
     ],
     [
       (result) => Reflect.deleteProperty(sheetwrite_row(result).stats.ingest, "samples"),
-      `${KEY};metric=ingest.samples are missing`,
+      "stats.ingest.samples is required",
     ],
     [
       (result) =>

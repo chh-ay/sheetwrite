@@ -1,8 +1,8 @@
 # Rust code
 
-These rules cover the three Rust crates: the engine (`packages/wasm`), the
-version-history kernel (`packages/wasm/history`) and the query steps
-(`packages/queries/engine`). They all compile to WebAssembly and run on one
+These rules cover the three Rust crates: the engine (`crates/engine`), the
+version-history kernel (`crates/history`) and the query steps
+(`crates/queries`). They all compile to WebAssembly and run on one
 thread inside a page or a Node process. The engine is the reason people pick
 Sheetwrite, so speed, code size and predictable failure come before
 convenience. The decision behind them is on #325.
@@ -16,10 +16,11 @@ bun scripts/rust-lint.ts --update    # record lower counts and shape ceilings af
 bun scripts/check-engine-exports.ts  # after build:packages: callers of generated bindings
 ```
 
-- **One lint set.** Each crate's `Cargo.toml` ends with the same `[lints]`
-  tables; `bun scripts/rust-lint.ts` fails when they differ. Change all three
-  together. The repo root holds the one `clippy.toml` and `rustfmt.toml` that
-  all three crates use.
+- **One lint set.** The root `Cargo.toml` holds the workspace's lint tables,
+  and each crate takes them with `[lints]` and `workspace = true`;
+  `bun scripts/rust-lint.ts` fails when a crate sets lints of its own. The repo
+  root also holds the one `clippy.toml` and `rustfmt.toml` that all three
+  crates use.
 - **Every build is linted.** Clippy runs on the native build with tests and
   on the shipped WASM library, with and without the `analysis` feature.
 - **Counts can only go down.** Lints that still have violations are set to
@@ -35,7 +36,7 @@ bun scripts/check-engine-exports.ts  # after build:packages: callers of generate
   batch. The shape ceilings in `scripts/rust-shape-exceptions.json` work the
   same way: they only go down, and the same batch update lowers them.
 - **Deny once clean.** When a lint reaches zero in all three crates, set it to
-  `deny` in the three tables. The lint groups and every lint without warnings
+  `deny` in the workspace table. The lint groups and every lint without warnings
   are denied already.
 - **Builds have no warnings.** CI builds the packages and runs the Rust tests
   with `RUSTFLAGS="-D warnings"`, so any compiler warning fails the pull
@@ -48,7 +49,7 @@ bun scripts/check-engine-exports.ts  # after build:packages: callers of generate
   `cargo deny` for the licenses, bans and sources of every dependency
   (`deny.toml`). `bun scripts/install-tools.ts rust-checks` installs both at
   the versions CI uses.
-- **No unused or brand-new dependencies.** The `[lints.cargo]` table denies
+- **No unused or brand-new dependencies.** The `[workspace.lints.cargo]` table denies
   `unused_dependencies`. `.cargo/config.toml` sets a minimum publish age of
   seven days, so `cargo update` resolves only to releases that old; versions
   already in a `Cargo.lock` stay. To take a newer release on purpose, such as
@@ -89,7 +90,7 @@ distinguishable from a small fixed result in a source check.
 ## Fast builds
 
 An engine build spends its time in two places: compiling the three crates
-(each has its own `target/`) and running `wasm-opt` inside `wasm-pack`. Two
+(into the workspace's one `target/`) and running `wasm-opt` inside `wasm-pack`. Two
 caches cover them. Neither changes what the build writes: the packaged `.wasm`
 files are byte-identical with and without them.
 
@@ -133,7 +134,7 @@ turns that off for every build. The engine builds (`build-rust` in
 `scripts/wasm-pack.ts`) also turn incremental compilation off in Cargo and in
 mbx for themselves, and fail when mbx reports an incremental compilation
 anyway (`scripts/engine-release-build.ts`). A plain `cargo build --release` in
-`packages/wasm` has no such guard, so keep the setting off.
+`crates/engine` has no such guard, so keep the setting off.
 
 mbx moves each checkout's `target/` into its cache directory and leaves a
 `target` link behind, which it prunes within the budget. Checkout tools that
@@ -195,7 +196,7 @@ What the lint set asks for, and how to satisfy it here.
   what was measured.
 - **Numbers convert through `convert.rs`.** An `as` cast can truncate, wrap,
   drop a sign or round, and says none of it. `as` and the lossy cast lints
-  are denied outside `packages/wasm/src/convert.rs`, whose functions name
+  are denied outside `crates/engine/src/convert.rs`, whose functions name
   their rule: `usize_from_u32` widens losslessly (a compile-time assertion
   proves `usize` holds every `u32`), `u32_from_usize` stops debug builds on a
   value that does not fit and saturates in release, `f64_from_usize` widens a

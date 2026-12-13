@@ -90,6 +90,15 @@ export interface CompatibilityResults {
     readonly excelRecordedChecks: number;
     /** Of those, the checks whose Excel result differs from the expected value. */
     readonly excelDifferences: number;
+    /**
+     * Checks that apply but have no Excel result to record: the edit-sequence
+     * and workbook checks run Sheetwrite's own operations and count its own
+     * feature checks, and Excel refuses some formulas when they are typed.
+     */
+    readonly excelUnrecordable: {
+      readonly sheetwriteFeatureChecks: number;
+      readonly refusedAtEntry: number;
+    };
     readonly missingReviewedResults: number;
     readonly unsupported: number;
     /** Why the unsupported checks are not counted: one entry per reason. */
@@ -367,6 +376,14 @@ export function buildCompatibilityResults({
       excelDifferences: excel_recorded.filter((observations) =>
         observations.some((observation) => observation.differences.length > 0),
       ).length,
+      excelUnrecordable: {
+        sheetwriteFeatureChecks: corpus.cases.filter(
+          (entry) => entry.unsupported !== true && entry.kind !== "formula",
+        ).length,
+        refusedAtEntry: corpus.cases.filter(
+          (entry) => entry.unsupported !== true && entry.refusedAtEntry === true,
+        ).length,
+      },
       missingReviewedResults: offline.deferred,
       unsupported: offline.unsupported.length,
       unsupportedReasons: unsupported_reasons(corpus.cases),

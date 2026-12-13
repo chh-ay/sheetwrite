@@ -267,7 +267,8 @@ interface SheetwriteGridProps
     datasource?: DataSource;
     datasourceStorage?: DataSourceStorageOptions;
     editors?: Record<string, CellEditor>;
-    hyperlinkActivation?: "event-only"
+    hyperlinkActivation?: "open"
+      | "event-only"
       | "internal-navigation"
       | "disabled";
     minColumns?: number;

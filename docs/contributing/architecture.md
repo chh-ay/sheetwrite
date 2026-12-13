@@ -8,7 +8,7 @@ owns, then follows one edit and one frame through them. File names are under
 
 | Part | Files | Owns | Never touches |
 |---|---|---|---|
-| Engine | `packages/wasm` (Rust, compiled to WebAssembly), loaded by `engine.ts` | Cell values and formulas, the dependency graph, recalculation, the formula language, number formats for `TEXT` | The DOM, listeners, undo |
+| Engine | `crates/engine` (Rust), compiled to WebAssembly into `packages/wasm`, loaded by `engine.ts` | Cell values and formulas, the dependency graph, recalculation, the formula language, number formats for `TEXT` | The DOM, listeners, undo |
 | Store | `store.ts` (`SheetwriteStore`) and `store/data-engine.ts` | The workbook object and the engine's `CellStore` beside it; the one place a transaction is admitted, applied and announced; the epoch | The DOM, undo |
 | Document controller | `document-controller.ts` | Local policy around an edit, the inverse operations it captures, the undo and redo stacks | The DOM, painting |
 | Grid | `grid.ts` (`GridImpl`) and the controllers it builds | The host element's DOM, input, selection, the clipboard, what each frame reads and paints | Cell values: it reads them from the store and writes through it |
