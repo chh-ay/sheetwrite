@@ -1,3 +1,7 @@
+type CancelableFormulaFunction
+  export type CancelableFormulaFunction = ( call: FormulaFunctionCall, ...arguments_: readonly FormulaArgument[] ) => FormulaResult
+    | PromiseLike<FormulaResult>;
+
 interface FormulaAnalysis
   export interface FormulaAnalysis {
     readonly tokens: readonly FormulaToken[];
@@ -77,13 +81,43 @@ interface FormulaDiagnostic
   }
 
 type FormulaFunction
-  export type FormulaFunction = (...arguments_: readonly FormulaArgument[]) => FormulaScalar;
+  export type FormulaFunction = ( ...arguments_: readonly FormulaArgument[] ) => FormulaResult
+    | PromiseLike<FormulaResult>;
 
-interface FormulaFunctionDefinition
-  export interface FormulaFunctionDefinition {
+interface FormulaFunctionCall
+  export interface FormulaFunctionCall {
+    readonly signal: AbortSignal;
+    readonly cell: CellAddress | null;
+  }
+
+type FormulaFunctionDefinition
+  export type FormulaFunctionDefinition =
+    | {
     readonly metadata: FormulaFunctionMetadata;
+    readonly cancelable?: false;
     readonly implementation: FormulaFunction;
   }
+    | {
+    readonly metadata: FormulaFunctionMetadata;
+    readonly cancelable: true;
+    readonly implementation: CancelableFormulaFunction;
+  };
+
+interface FormulaFunctionError
+  export interface FormulaFunctionError {
+    readonly kind: "error";
+    readonly error: FormulaFunctionErrorCode;
+  }
+
+type FormulaFunctionErrorCode
+  export type FormulaFunctionErrorCode =
+    | "#NULL!"
+    | "#DIV/0!"
+    | "#VALUE!"
+    | "#REF!"
+    | "#NAME?"
+    | "#NUM!"
+    | "#N/A";
 
 interface FormulaFunctionMetadata
   export interface FormulaFunctionMetadata {
@@ -145,6 +179,10 @@ interface FormulaReference
     readonly colorIndex: number;
   }
 
+type FormulaResult
+  export type FormulaResult = FormulaScalar
+    | FormulaFunctionError;
+
 type FormulaScalar
   export type FormulaScalar = number
     | string
@@ -190,3 +228,6 @@ function listFunctions
 
 function previewFormula
   (store: Store, cell: CellAddress, text: string): FormulaPreview
+
+function whenFormulasCalculated
+  (store: Store): Promise<void>
