@@ -29,6 +29,24 @@ export const ERROR_SENTINELS: readonly string[] = [
   "#NULL!",
 ];
 
+/** Column filter kinds read by `filterRowsMulti` (`FILTER_*` in packages/wasm/src/query/filter.rs). */
+export const FILTER_VALUES = 0 as const;
+export const FILTER_CONTAINS = 1 as const;
+export const FILTER_COMPARE = 2 as const;
+export const FILTER_EMPTY = 3 as const;
+export const FILTER_NON_EMPTY = 4 as const;
+export const FILTER_CUSTOM = 5 as const;
+export const FILTER_MONTHS = 6 as const;
+
+/**
+ * What follows a persisted cell in `persisted_cell_data`
+ * (packages/wasm/src/store/range_transfer.rs):
+ * nothing, its formula text, or the sheet, row and column it refers to.
+ */
+export const PERSISTED_SOURCE_NONE = 0 as const;
+export const PERSISTED_SOURCE_FORMULA = 1 as const;
+export const PERSISTED_SOURCE_REFERENCE = 2 as const;
+
 export const NO_STRING = 0xffffffff as const;
 
 /** Missing row or column result of a spill-anchor lookup. */

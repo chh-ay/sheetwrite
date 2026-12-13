@@ -56,8 +56,13 @@ const PRESENCE_FLAG_HEIGHT = 6;
 const PRESENCE_FLAG_GAP = 2;
 /** How long a collaborator's name shows after they arrive or move, in ms. */
 const PRESENCE_NAME_MS = 2_000;
-/** The most ranges of one collaborator that the overlay draws. */
+/** The most collaborators, and ranges of one collaborator, that the overlay draws. */
+const PRESENCE_MAX_ACTORS = 32;
 const PRESENCE_MAX_RANGES = 8;
+/** A reserved label box is four numbers: left, top, right and bottom. */
+const LABEL_BOX_FIELDS = 4;
+/** A collaborator's colour when theirs can't be read: slate. */
+const PRESENCE_FALLBACK_COLOR: PresenceColor = { css: "#475569", red: 71, green: 85, blue: 105 };
 /** How far apart the spots tried for a label are when its preferred one is taken. */
 const PRESENCE_LABEL_SCAN_STEP = 4;
 /** An average glyph's width in ems, for the label width where no canvas can measure it. */
@@ -307,7 +312,7 @@ function presence_color(value: string, resolver?: CanvasRenderingContext2D | nul
     }
   }
 
-  return { css: input || "#475569", red: 71, green: 85, blue: 105 };
+  return input ? { ...PRESENCE_FALLBACK_COLOR, css: input } : PRESENCE_FALLBACK_COLOR;
 }
 
 function readable_presence_foreground(color: PresenceColor): "#000000" | "#ffffff" {
@@ -432,7 +437,9 @@ export class OverlayPainter {
   private readonly pool: HTMLDivElement[] = [];
   private cursor = 0;
   private readonly presence_label_pool: HTMLDivElement[] = [];
-  private readonly presence_label_bounds = new Float64Array(32 * 8 * 4);
+  private readonly presence_label_bounds = new Float64Array(
+    PRESENCE_MAX_ACTORS * PRESENCE_MAX_RANGES * LABEL_BOX_FIELDS,
+  );
   private presence_label_cursor = 0;
   private presence_label_bounds_count = 0;
   private presence_color_context: CanvasRenderingContext2D | null | undefined;
@@ -573,7 +580,7 @@ export class OverlayPainter {
     if (!overlays) {
       this.presence_overlays = [];
     } else {
-      const count = Math.min(overlays.length, 32);
+      const count = Math.min(overlays.length, PRESENCE_MAX_ACTORS);
       const normalized = new Array<NormalizedPresenceOverlay>(count);
       const color_resolver = this.get_presence_color_context();
       const now = performance.now();
@@ -1451,7 +1458,7 @@ export class OverlayPainter {
     const right = left + width;
     const bottom = top + height;
     for (let index = 0; index < this.presence_label_bounds_count; index++) {
-      const offset = index * 4;
+      const offset = index * LABEL_BOX_FIELDS;
       if (
         right > this.presence_label_bounds[offset]! &&
         left < this.presence_label_bounds[offset + 2]! &&
@@ -1461,7 +1468,7 @@ export class OverlayPainter {
         return false;
       }
     }
-    const offset = this.presence_label_bounds_count * 4;
+    const offset = this.presence_label_bounds_count * LABEL_BOX_FIELDS;
     this.presence_label_bounds[offset] = left;
     this.presence_label_bounds[offset + 1] = top;
     this.presence_label_bounds[offset + 2] = right;

@@ -402,7 +402,7 @@ export function landingBenchPayload(
 async function load_evidence<T>(
   rel_path: string,
   reproduction: string,
-  validate: (value: Record<string, unknown>) => T | string,
+  validate: (value: Record<string, unknown>, source: string) => T | string,
 ): Promise<{ evidence: T; source: string } | EvidenceState> {
   const path = join(repositoryRoot, rel_path);
   const source = posix(relative(repositoryRoot, path));
@@ -424,7 +424,7 @@ async function load_evidence<T>(
         reproduction,
       };
     }
-    const evidence = validate(value);
+    const evidence = validate(value, source);
     if (typeof evidence === "string") {
       return { available: false, reason: evidence, source, reproduction };
     }
@@ -457,7 +457,7 @@ const MACHINE_REPRODUCTION =
 async function load_machine_captures<T>(
   machines: readonly CaptureMachine[],
   artifact: string,
-  validate: (value: Record<string, unknown>) => T | string,
+  validate: (value: Record<string, unknown>, source: string) => T | string,
 ): Promise<MachineCaptures<T>> {
   const loaded = await Promise.all(
     machines.map(async (machine) => ({
@@ -590,10 +590,13 @@ type XlsxEvidence = XlsxBenchmarkArtifact & {
 };
 
 /** A full XLSX codec capture that passes the benchmark's own artifact check. */
-function validate_xlsx_artifact(value: Record<string, unknown>): XlsxEvidence | string {
+function validate_xlsx_artifact(
+  value: Record<string, unknown>,
+  source: string,
+): XlsxEvidence | string {
   if (value.mode !== "full") return "artifact is not a full-mode XLSX codec capture";
   try {
-    return validateXlsxBenchmarkArtifact(value) as XlsxEvidence;
+    return validateXlsxBenchmarkArtifact(value, source) as XlsxEvidence;
   } catch (error) {
     return `XLSX codec evidence is invalid: ${error instanceof Error ? error.message : String(error)}`;
   }

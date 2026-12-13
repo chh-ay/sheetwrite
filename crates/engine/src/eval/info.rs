@@ -5,7 +5,8 @@
 //! value.
 
 use super::matrix::{optional_ast, range_from_ast};
-use super::{address_text, current_formula_origin, EvalAt, EvalPass};
+use super::place::current_formula_origin;
+use super::{address_text, EvalAt, EvalPass};
 use crate::calc::{sheet_name_key, Ast, Func};
 use crate::convert::{f64_from_usize, u32_from_usize, usize_from_u32};
 use crate::store::CellStore;

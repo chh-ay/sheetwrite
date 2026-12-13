@@ -751,7 +751,6 @@ export class StoreDataEngine {
   /** Sheets and engine handles, shared with the store parts and the public store. */
   readonly sheets: SheetRegistry;
   private readonly styles = new StyleDictionary();
-  private readonly sheet_ids_by_handle: SheetId[] = [];
   private readonly view: StoreViewState;
   /** Set by {@link refuse} while one operation applies. */
   private refusal: string | null = null;
@@ -888,14 +887,14 @@ export class StoreDataEngine {
       this.snapshot_codec = new StoreSnapshotCodec(
         workbook,
         this.window_reader,
-        this.sheet_ids_by_handle,
+        this.sheets.idsByHandle,
       );
       this.paged_dirty_preflight =
         options.storage === "paged"
           ? new PagedDirtyPreflight(
               this.wasm,
               this.sheets,
-              this.sheet_ids_by_handle,
+              this.sheets.idsByHandle,
               this.range_mutation_stats,
               this.boundary_accounting,
               options.dirtyCellLimit ?? DEFAULT_PAGED_DIRTY_CELL_LIMIT,
@@ -904,7 +903,7 @@ export class StoreDataEngine {
           : null;
 
       for (const sheet of workbook.sheets) {
-        const handle = this.allocate_sheet(sheet.columns.length, sheet.rowCount);
+        const handle = this.allocate_sheet(sheet.id, sheet.columns.length, sheet.rowCount);
         this.boundary_accounting.record(
           this.resource_operation ?? "startup",
           "js-to-wasm",
@@ -921,8 +920,7 @@ export class StoreDataEngine {
           );
         }
 
-        this.sheets.handles.set(sheet.id, handle);
-        this.sheet_ids_by_handle[handle] = sheet.id;
+        this.sheets.bind(sheet.id, handle);
         if (
           (sheet.merges?.length ?? 0) > 0 ||
           (sheet.protectedRanges?.length ?? 0) > 0 ||
@@ -1314,7 +1312,7 @@ export class StoreDataEngine {
       rows,
       cols,
     );
-    return snapshot ? consumeSourceSnapshot(snapshot, this.sheet_ids_by_handle) : null;
+    return snapshot ? consumeSourceSnapshot(snapshot, this.sheets.idsByHandle) : null;
   }
 
   private named_range_scope(scope: SheetId | undefined): number {
@@ -1395,9 +1393,9 @@ export class StoreDataEngine {
       let text = 0;
       return Array.from(kinds, (kind, index): CellScalar => {
         const number = numbers[index] ?? 0;
-        if (kind === 1) return number;
-        if (kind === 2) return texts[text++] ?? "";
-        if (kind === 3) return number !== 0;
+        if (kind === KIND_NUMBER) return number;
+        if (kind === KIND_STRING) return texts[text++] ?? "";
+        if (kind === KIND_BOOL) return number !== 0;
         if (kind === KIND_ERROR) return ERROR_SENTINELS[number] ?? "#VALUE!";
         return null;
       });
@@ -1714,8 +1712,8 @@ export class StoreDataEngine {
     return formulaNameKey(named_range.name) === formulaNameKey(name) && named_range.scope === scope;
   }
 
-  private allocate_sheet(columns: number, rows: number): number {
-    const handle =
+  private allocate_sheet(sheet: SheetId, columns: number, rows: number): number {
+    const added =
       this.storage_options.storage === "paged"
         ? this.wasm.addPagedSheet(
             columns,
@@ -1726,7 +1724,11 @@ export class StoreDataEngine {
           )
         : this.wasm.addSheet(columns, rows);
     this.boundary_accounting.record(this.resource_operation ?? "edit", "js-to-wasm", 0, "scalar");
-    return handle;
+    // A sheet that comes back takes the handle it had before it was removed.
+    const retired = this.sheets.retiredHandle(sheet);
+    if (retired === undefined) return added;
+    this.wasm.reviveSheet(retired);
+    return retired;
   }
 
   isPaged(sheet: SheetId): boolean {
@@ -1944,7 +1946,7 @@ export class StoreDataEngine {
     for (let index = 0; index < refs.length; index++) {
       const coordinate = index * 2;
       const packed_target = reference_targets.subarray(index * 3, index * 3 + 3);
-      const target = referenceTargetFromPacked(packed_target, this.sheet_ids_by_handle);
+      const target = referenceTargetFromPacked(packed_target, this.sheets.idsByHandle);
       if (!target) {
         resource.free();
         throw new Error("history snapshot contains an unknown reference target");
@@ -2352,9 +2354,9 @@ export class StoreDataEngine {
       const keys = Array.from(kinds.subarray(words), (kind, offset): CellScalar => {
         const at = words + offset;
         const number = numbers[at] ?? 0;
-        if (kind === 1) return number;
-        if (kind === 2) return texts[text++] ?? "";
-        if (kind === 3) return number !== 0;
+        if (kind === KIND_NUMBER) return number;
+        if (kind === KIND_STRING) return texts[text++] ?? "";
+        if (kind === KIND_BOOL) return number !== 0;
         if (kind === KIND_ERROR) return ERROR_SENTINELS[number] ?? "#VALUE!";
         return null;
       });
@@ -2644,7 +2646,7 @@ export class StoreDataEngine {
   getRefTarget(addr: CellAddress): CellAddress | null {
     return referenceTargetFromPacked(
       this.wasm.referenceTarget(this.sheets.handleOf(addr.sheet), addr.row, addr.col),
-      this.sheet_ids_by_handle,
+      this.sheets.idsByHandle,
     );
   }
 
@@ -2780,7 +2782,7 @@ export class StoreDataEngine {
     const source_snapshot = this.window_reader.captureSourcesForRows(sheet, data_rows, cols);
     const spill_derived = source_snapshot?.spillDerived() ?? new Uint8Array();
     if (source_snapshot) {
-      const sources = consumeSourceSnapshot(source_snapshot, this.sheet_ids_by_handle);
+      const sources = consumeSourceSnapshot(source_snapshot, this.sheets.idsByHandle);
       for (let index = 0; index < sources.formulaOffsets.length; index++) {
         formulas.push({
           offset: sources.formulaOffsets[index]!,
@@ -2878,7 +2880,7 @@ export class StoreDataEngine {
 
   /** The sheet an engine handle names, or undefined for a removed sheet. */
   sheetIdOfHandle(handle: number): SheetId | undefined {
-    return this.sheet_ids_by_handle[handle];
+    return this.sheets.idsByHandle[handle];
   }
 
   aggregate(sheet: SheetId, col: number, op: AggregateOp): number {
@@ -3011,6 +3013,19 @@ export class StoreDataEngine {
     );
   }
 
+  /**
+   * Find's number texts, written ahead: start for `sheet`, write `cells` more (true once done), drop.
+   */
+  findTextsStart(sheet: SheetId): void {
+    this.wasm.findTextsStart(this.sheets.handleOf(sheet));
+  }
+  findTextsBuild(cells: number): boolean {
+    return this.wasm.findTextsBuild(cells);
+  }
+  findTextsEnd(): void {
+    this.wasm.findTextsEnd();
+  }
+
   viewRowCount(sheet: SheetId): number {
     return this.view.viewRowCount(sheet);
   }
@@ -3047,7 +3062,7 @@ export class StoreDataEngine {
     for (const [index, offset] of captured.referenceOffsets.entries()) {
       const target = referenceTargetFromPacked(
         captured.referenceTargets.subarray(index * 3, index * 3 + 3),
-        this.sheet_ids_by_handle,
+        this.sheets.idsByHandle,
       );
       if (!target) throw new Error("Missing persisted reference target");
 
@@ -3157,7 +3172,7 @@ export class StoreDataEngine {
     );
     const losses: CellAddress[] = [];
     for (let index = 0; index + 2 < records.length; index += 3) {
-      const sheet = this.sheet_ids_by_handle[records[index] ?? -1];
+      const sheet = this.sheets.idsByHandle[records[index] ?? -1];
       const row = records[index + 1];
       const col = records[index + 2];
       if (sheet !== undefined && row !== undefined && col !== undefined) {
@@ -3192,7 +3207,7 @@ export class StoreDataEngine {
     );
     const losses: CellAddress[] = [];
     for (let index = 0; index + 2 < records.length; index += 3) {
-      const sheet = this.sheet_ids_by_handle[records[index] ?? -1];
+      const sheet = this.sheets.idsByHandle[records[index] ?? -1];
       const row = records[index + 1];
       const col = records[index + 2];
       if (sheet !== undefined && row !== undefined && col !== undefined) {
@@ -3413,7 +3428,7 @@ export class StoreDataEngine {
       if (!snapshot) continue;
 
       const spill_derived = snapshot.spillDerived();
-      const sources = consumeSourceSnapshot(snapshot, this.sheet_ids_by_handle);
+      const sources = consumeSourceSnapshot(snapshot, this.sheets.idsByHandle);
       for (const [row_index, row] of rows.entries()) {
         const columns = by_row.get(row);
         if (!columns) throw new Error("Missing row in cell capture");
@@ -5583,14 +5598,13 @@ export class StoreDataEngine {
       this.pivot_sheets_dirty.add(sheet.id);
     }
 
-    const handle = this.allocate_sheet(snapshot.columns.length, snapshot.rowCount);
+    const handle = this.allocate_sheet(snapshot.id, snapshot.columns.length, snapshot.rowCount);
     if (!this.wasm.setSheetName(handle, snapshot.id, name.name)) {
       this.wasm.removeSheet(handle);
       return false;
     }
 
-    this.sheets.handles.set(snapshot.id, handle);
-    this.sheet_ids_by_handle[handle] = snapshot.id;
+    this.sheets.bind(snapshot.id, handle);
     for (const [row, meta] of snapshot.rowMeta ?? []) {
       if (meta.height !== undefined) sheet.rowHeights!.set(row, meta.height);
       if (meta.hidden) sheet.hiddenRows!.add(row);
@@ -5649,7 +5663,7 @@ export class StoreDataEngine {
         : null;
     if (this.workbook.activeSheet === sheet_id && !fallback) return false;
     if (!this.removeSheetFormulaIdentity(sheet_id)) return false;
-    this.sheets.handles.delete(sheet_id);
+    this.sheets.retire(sheet_id);
     this.authoritative_snapshot_sheets.delete(sheet_id);
     this.view.removeSheet(sheet_id);
     this.window_reader.removeSheet(sheet_id);
