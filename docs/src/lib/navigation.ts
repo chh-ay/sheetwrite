@@ -33,31 +33,42 @@ interface NavigationGroup extends NavigationEntry {
  */
 export type NavigationItem = NavigationPage | NavigationGroup;
 
-/** The parts of the documentation, one tab each in the top bar. */
-export type DocsTabId = "guides" | "api" | "formulas" | "changelog" | "showcases";
+/**
+ * The parts of the site a page belongs to. Each part of the documentation
+ * has its own sidebar. `releases` has no place among the header's sections:
+ * the header's version link leads to it.
+ */
+export type DocsTabId = "start" | "guides" | "api" | "compatibility" | "releases" | "showcases";
 
-/** One top-bar tab: its landing page and icon, and a shorter label for a phone's row. */
+/** One of the header's sections: its name and the page it opens. */
 export interface DocsTab {
   readonly id: DocsTabId;
   readonly label: string;
-  readonly shortLabel?: string;
   readonly href: string;
-  readonly icon: IconName;
 }
 
-/** The top-bar tabs, in order. Showcases leaves the documentation. */
+/**
+ * The header's sections, in order, the same on every page of the site: by
+ * what a visitor came to do. Showcases leaves the documentation.
+ */
 export const DOCS_TABS: readonly DocsTab[] = [
-  { id: "guides", label: "Guides", href: "/docs/", icon: "tab-guides" },
-  { id: "api", label: "API Reference", shortLabel: "API", href: "/docs/api/", icon: "tab-api" },
-  {
-    id: "formulas",
-    label: "Formulas",
-    href: "/docs/reference/formula-functions/",
-    icon: "tab-formulas",
-  },
-  { id: "changelog", label: "Releases", href: releaseFacts.releasesHref, icon: "tab-changelog" },
-  { id: "showcases", label: "Showcases", href: "/showcases/", icon: "tab-showcases" },
+  { id: "start", label: "Get started", href: "/docs/start/" },
+  { id: "guides", label: "Guides", href: "/docs/" },
+  { id: "api", label: "API", href: "/docs/api/" },
+  { id: "compatibility", label: "Compatibility", href: "/docs/reference/compatibility-limits/" },
+  { id: "showcases", label: "Showcases", href: "/showcases/" },
 ];
+
+/**
+ * Pages whose title names their part of the documentation, so they take no
+ * eyebrow above it.
+ */
+export const TAB_LANDING_PAGES: ReadonlySet<string> = new Set([
+  "/docs/",
+  "/docs/api/",
+  "/docs/reference/formula-functions/",
+  releaseFacts.releasesHref,
+]);
 
 export interface NavigationSection {
   label: string;
@@ -142,7 +153,7 @@ export const DOCS_NAVIGATION: readonly NavigationSection[] = [
   },
   {
     label: "Getting started",
-    tab: "guides",
+    tab: "start",
     href: "/docs/start/",
     icon: "play",
     items: [
@@ -154,28 +165,11 @@ export const DOCS_NAVIGATION: readonly NavigationSection[] = [
         icon: "bolt",
         added: ENGINE_FAMILIES_RELEASE,
       },
-      {
-        label: "Upgrade to 0.6.0",
-        href: "/docs/start/upgrade-to-0-6-0/",
-        icon: "arrow-up",
-        added: RELEASE,
-      },
-      {
-        label: "Upgrade to 0.7.0",
-        href: "/docs/start/upgrade-to-0-7-0/",
-        icon: "arrow-up",
-      },
-      {
-        label: "Upgrade to 0.8.0",
-        href: "/docs/start/upgrade-to-0-8-0/",
-        icon: "arrow-up",
-        added: ENGINE_FAMILIES_RELEASE,
-      },
     ],
   },
   {
     label: "Frameworks",
-    tab: "guides",
+    tab: "start",
     href: "/docs/frameworks/",
     icon: "frameworks",
     items: [
@@ -427,28 +421,16 @@ export const DOCS_NAVIGATION: readonly NavigationSection[] = [
       { label: "XLSX export", href: "/docs/import-export/xlsx-export/", icon: "download" },
       { label: "CSV and TSV", href: "/docs/import-export/csv-and-tsv/", icon: "file" },
       {
-        label: "Kept parts and round trips",
-        href: "/docs/import-export/kept-parts-and-round-trips/",
-        icon: "restore",
-        added: RELEASE,
-      },
-      {
         label: "Large files and streaming",
         href: "/docs/import-export/large-files-and-streaming/",
         icon: "live",
         updated: RELEASE,
       },
-      {
-        label: "LibreOffice compatibility",
-        href: "/docs/import-export/libreoffice-compatibility/",
-        icon: "compare",
-        added: RELEASE,
-      },
     ],
   },
   {
     label: "Tutorials",
-    tab: "guides",
+    tab: "start",
     href: "/docs/tutorials/",
     icon: "graduation",
     items: [
@@ -530,16 +512,6 @@ export const DOCS_NAVIGATION: readonly NavigationSection[] = [
       { label: "Events", href: "/docs/reference/events/", icon: "live" },
       { label: "Errors", href: "/docs/reference/errors/", icon: "warning" },
       {
-        label: "Compatibility limits",
-        href: "/docs/reference/compatibility-limits/",
-        icon: "warning",
-      },
-      {
-        label: "Compatibility results",
-        href: "/docs/reference/compatibility-results/",
-        icon: "check",
-      },
-      {
         label: "Package entry points",
         href: "/docs/reference/package-entry-points/",
         icon: "layers",
@@ -558,25 +530,78 @@ export const DOCS_NAVIGATION: readonly NavigationSection[] = [
   },
   {
     label: "Formula functions",
-    tab: "formulas",
+    tab: "api",
     items: [
       { label: "Overview", href: "/docs/reference/formula-functions/", icon: "formula" },
       ...formulaNav.map((entry) => ({ ...entry, icon: formula_family_icon(entry.href) })),
+    ],
+  },
+  {
+    // What matches Excel, what differs and how it is checked, in one place.
+    label: "Compatibility with Excel",
+    tab: "compatibility",
+    items: [
+      {
+        label: "Compatibility limits",
+        href: "/docs/reference/compatibility-limits/",
+        icon: "warning",
+      },
+      {
+        label: "Compatibility results",
+        href: "/docs/reference/compatibility-results/",
+        icon: "check",
+      },
       {
         label: "Excel function coverage",
         href: "/docs/reference/excel-function-coverage/",
         icon: "check",
       },
+      {
+        label: "Kept parts and round trips",
+        href: "/docs/import-export/kept-parts-and-round-trips/",
+        icon: "restore",
+        added: RELEASE,
+      },
+      {
+        label: "LibreOffice compatibility",
+        href: "/docs/import-export/libreoffice-compatibility/",
+        icon: "compare",
+        added: RELEASE,
+      },
     ],
   },
   {
     label: "Releases",
-    tab: "changelog",
+    tab: "releases",
     // "All releases" leads; each release has the release glyph.
     items: releaseFacts.links.map((link, index) => ({
       ...link,
       icon: index === 0 ? ("history" as const) : ("release" as const),
     })),
+  },
+  {
+    // The upgrade guides sit with the releases they belong to, newest first.
+    label: "Upgrading",
+    tab: "releases",
+    items: [
+      {
+        label: "Upgrade to 0.8.0",
+        href: "/docs/start/upgrade-to-0-8-0/",
+        icon: "arrow-up",
+        added: ENGINE_FAMILIES_RELEASE,
+      },
+      {
+        label: "Upgrade to 0.7.0",
+        href: "/docs/start/upgrade-to-0-7-0/",
+        icon: "arrow-up",
+      },
+      {
+        label: "Upgrade to 0.6.0",
+        href: "/docs/start/upgrade-to-0-6-0/",
+        icon: "arrow-up",
+        added: RELEASE,
+      },
+    ],
   },
 ];
 
@@ -595,8 +620,8 @@ export function tabForHref(activeHref: string | undefined): DocsTabId {
   const tab = DOCS_NAVIGATION.find((entry) => entry.label === section)?.tab;
   if (tab !== undefined) return tab;
   if (activeHref?.startsWith("/docs/api/")) return "api";
-  if (activeHref?.startsWith("/docs/reference/formula-functions/")) return "formulas";
-  if (activeHref?.startsWith(releaseFacts.releasesHref)) return "changelog";
+  if (activeHref?.startsWith("/docs/reference/formula-functions/")) return "api";
+  if (activeHref?.startsWith(releaseFacts.releasesHref)) return "releases";
   return "guides";
 }
 
