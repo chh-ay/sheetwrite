@@ -51,6 +51,8 @@ export interface SheetwriteGridProps<Id extends RowBridgeId = RowBridgeId>
   renderers?: GridOptions["renderers"];
   /** Named custom cell editors, registered when the Grid is created. */
   editors?: GridOptions["editors"];
+  /** Date and time cells' picker: on (default), off, or a custom editor in its place. */
+  datePicker?: GridOptions["datePicker"];
   /** Extra rows painted around the viewport. */
   overscan?: GridOptions["overscan"];
   /** Minimum column count with padding. */
