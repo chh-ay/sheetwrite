@@ -65,9 +65,10 @@ An image that fails a check is not inserted. The grid tells the user why, and
 `invalid-picture` and whose `context.reason` is `type`, `size` or `decode`.
 
 An SVG shows only as an image, never as part of the page, so it runs no script
-and loads nothing else. When an SVG is inserted, the grid also draws it once as
-a PNG, at most 2,048 pixels on a side, and keeps that PNG with it: Copy writes
-it to the clipboard, and XLSX files carry it for applications without SVG.
+and loads nothing else. Excel draws neither SVG nor WebP, so when one is
+inserted the grid also draws it once as a PNG, at most 2,048 pixels on a side,
+and keeps that PNG with it: Copy writes it to the clipboard, and XLSX files
+carry it beside an SVG and in place of a WebP.
 
 ## Placement
 
@@ -174,12 +175,13 @@ some picture shows.
 Opening an XLSX file reads its pictures into `Sheet.pictures`, with their
 placement, name, alt text, decorative mark and locked aspect ratio, and checks
 every image part as an inserted image is checked. Saving writes them as
-Excel's own pictures, each image once, and an SVG with its PNG as Excel stores
-one.
+Excel's own pictures, each image once, an SVG with its PNG as Excel stores
+one, and a WebP as its PNG.
 
 A picture Sheetwrite cannot show as Excel does stays in the file as it was:
 a linked, cropped, turned, flipped or grouped picture, or one whose image is
-not a PNG, JPEG, GIF, WebP or SVG within the limits. See
+not a PNG, JPEG, GIF or SVG within the limits, such as a WebP another
+application wrote. See
 [Kept parts and round trips](/docs/import-export/kept-parts-and-round-trips/).
 
 ## Methods
