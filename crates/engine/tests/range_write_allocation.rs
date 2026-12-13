@@ -35,9 +35,9 @@ unsafe impl GlobalAlloc for CappedAllocator {
         }
     }
 
-    unsafe fn dealloc(&self, ptr: *mut u8, layout: Layout) {
-        // SAFETY: `ptr` came from `System.alloc` with this `layout`.
-        unsafe { System.dealloc(ptr, layout) }
+    unsafe fn dealloc(&self, pointer: *mut u8, layout: Layout) {
+        // SAFETY: `pointer` came from `System.alloc` with this `layout`.
+        unsafe { System.dealloc(pointer, layout) }
     }
 }
 
@@ -53,7 +53,7 @@ fn armed<T>(write: impl FnOnce() -> T) -> T {
 }
 
 /// Every cell of the column still holds 1 with style 3.
-fn assert_unchanged(store: &CellStore, sheet: usize, context: &str) {
+fn assert_unchanged(store: &CellStore, sheet: u32, context: &str) {
     for row in 0..ROWS {
         let cell = store.get_cell(sheet, row, 0);
         assert_eq!((cell.num(), cell.style()), (1.0, 3), "{context}: row {row}");

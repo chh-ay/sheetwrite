@@ -157,6 +157,34 @@ describe("XLSX hyperlink and conditional-format fidelity", () => {
     expect(imported.conditionalFormats).toEqual(sheetAt(source).conditionalFormats);
   });
 
+  it("keeps a plain http link from an Excel file and writes it back", async () => {
+    const { warnings, onWarning: on_warning } = collectWarnings();
+    const imported = await backend.fromXlsxWorkbook(
+      authored_vector({
+        worksheetExtra:
+          '<hyperlinks><hyperlink ref="A1" r:id="rId1" display="Report"/></hyperlinks>',
+        target: "http://example.com/report?q=1",
+      }),
+      { onWarning: on_warning },
+    );
+    expect(warnings.filter((warning) => warning.code === "hyperlink")).toEqual([]);
+    expect(sheetAt(imported).hyperlinks).toEqual([
+      expect.objectContaining({
+        range: range("source", 0, 0),
+        target: { kind: "external", url: "http://example.com/report?q=1" },
+        display: "Report",
+      }),
+    ]);
+
+    const bytes = await backend.toXlsxWorkbook(imported);
+    expect(partText(bytes, "xl/worksheets/_rels/sheet1.xml.rels")).toContain(
+      'Target="http://example.com/report?q=1" TargetMode="External"',
+    );
+    expect(sheetAt(await backend.fromXlsxWorkbook(bytes)).hyperlinks).toEqual(
+      sheetAt(imported).hyperlinks,
+    );
+  });
+
   it("drops unsafe external schemes with a warning and rejects traversing internal targets", async () => {
     const { warnings, onWarning: on_warning } = collectWarnings();
     const imported = await backend.fromXlsxWorkbook(

@@ -77,9 +77,9 @@ struct Order {
 
 struct MeasureFixture {
     store: CellStore,
-    orders: usize,
-    output: usize,
-    scratch: usize,
+    orders: u32,
+    output: u32,
+    scratch: u32,
     data: Vec<Order>,
     scratch_rows: usize,
     /// Measures of the last `set_measures`; a pivot shows each of them.
@@ -357,9 +357,9 @@ impl MeasureFixture {
 }
 
 /// The settled value of a cell: a formula's result or a pivot's output.
-fn settled(store: &CellStore, sheet: usize, row: usize, column: usize) -> Value {
+fn settled(store: &CellStore, sheet: u32, row: usize, column: usize) -> Value {
     settled_cell_value(
-        &store.sheets[sheet],
+        &store.sheets[SheetHandle::from_raw(sheet)],
         &store.strings,
         row,
         column,
@@ -367,7 +367,7 @@ fn settled(store: &CellStore, sheet: usize, row: usize, column: usize) -> Value 
     )
 }
 
-fn write_amount(store: &mut CellStore, sheet: usize, row: usize, column: usize, amount: &Amount) {
+fn write_amount(store: &mut CellStore, sheet: u32, row: usize, column: usize, amount: &Amount) {
     match amount {
         Amount::Number(number) => store.set_number(sheet, row, column, *number, 0),
         Amount::Text => store.set_string(sheet, row, column, "n/a", 0),

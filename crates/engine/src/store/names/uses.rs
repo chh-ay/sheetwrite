@@ -101,10 +101,10 @@ pub(super) const fn holds_lambda(_: &Ast) -> bool {
 )]
 pub(super) fn reference_target(
     ast: &Ast,
-    formula_sheet: u32,
+    formula_sheet: SheetHandle,
     shift: (u32, u32),
 ) -> Option<CellRange> {
-    let cell = |sheet: u32, row: u32, column: u32, flags: RefFlags| {
+    let cell = |sheet: SheetHandle, row: u32, column: u32, flags: RefFlags| {
         let (placed_row, placed_col) = shifted_cell(shift, row, column, flags);
         CellRange::new(sheet, placed_row, placed_col, placed_row, placed_col)
     };

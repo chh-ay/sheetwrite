@@ -21,7 +21,7 @@ export async function syncCrateVersion(): Promise<string> {
     version,
   );
   await replace_version(
-    resolve(crates, "engine/Cargo.lock"),
+    resolve(root, "Cargo.lock"),
     /(name = "sheetwrite-wasm"\nversion = ")[^"]+"/,
     version,
   );
@@ -31,7 +31,7 @@ export async function syncCrateVersion(): Promise<string> {
     version,
   );
   await replace_version(
-    resolve(crates, "history/Cargo.lock"),
+    resolve(root, "Cargo.lock"),
     /(name = "sheetwrite-history"\nversion = ")[^"]+"/,
     version,
   );
@@ -41,7 +41,7 @@ export async function syncCrateVersion(): Promise<string> {
     version,
   );
   await replace_version(
-    resolve(crates, "queries/Cargo.lock"),
+    resolve(root, "Cargo.lock"),
     /(name = "sheetwrite-queries"\nversion = ")[^"]+"/,
     version,
   );

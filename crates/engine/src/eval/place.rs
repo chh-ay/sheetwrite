@@ -5,6 +5,7 @@
 use std::cell::Cell;
 
 use crate::calc::{RangeFlags, RefFlags};
+use crate::sheet_handle::SheetHandle;
 use crate::types::{CellKey, CellRange};
 
 /// Where the expression being evaluated reads its cells from. One
@@ -118,7 +119,7 @@ pub(crate) const fn shifted_cell(
 #[inline]
 pub(crate) const fn shifted_range(
     shift: (u32, u32),
-    sheet: u32,
+    sheet: SheetHandle,
     (row_start, col_start): (u32, u32),
     (row_end, col_end): (u32, u32),
     flags: RangeFlags,
@@ -139,7 +140,7 @@ pub(crate) fn placed_cell(row: u32, column: u32, flags: RefFlags) -> (u32, u32) 
 /// The range a reference node names in this evaluation; see [`placed_cell`].
 #[inline]
 pub(crate) fn placed_range(
-    sheet: u32,
+    sheet: SheetHandle,
     start: (u32, u32),
     end: (u32, u32),
     flags: RangeFlags,

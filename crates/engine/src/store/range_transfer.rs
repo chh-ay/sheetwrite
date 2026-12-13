@@ -12,6 +12,7 @@ impl RangeSnapshot {
     #[wasm_bindgen(js_name = exportMemoryState)]
     #[must_use]
     pub fn export_memory_state(&self, sheet: u32) -> Vec<u8> {
+        let handle = SheetHandle::from_raw(sheet);
         let mut out = Writer::new(RANGE_TAG);
 
         out.usize(self.rows);
@@ -26,7 +27,7 @@ impl RangeSnapshot {
             out.u32(*row);
             out.u32(*column);
             // Captured entries hold written text, so no names are needed.
-            transfer::write_formula(&mut out, entry, sheet, &WrittenNames::NONE);
+            transfer::write_formula(&mut out, entry, handle, &WrittenNames::NONE);
         }
 
         out.0
@@ -56,7 +57,7 @@ impl CellStore {
     fn read_range_memory(
         &self,
         bytes: TransferInput<'_>,
-        sheet: u32,
+        sheet: SheetHandle,
         row_start: u32,
         col_start: u32,
     ) -> TransferResult<RangeSnapshot> {
@@ -129,7 +130,8 @@ impl CellStore {
         row_start: u32,
         col_start: u32,
     ) -> RangeSnapshot {
-        self.read_range_memory(bytes, sheet, row_start, col_start)
+        let handle = SheetHandle::from_raw(sheet);
+        self.read_range_memory(bytes, handle, row_start, col_start)
             .unwrap_or_else(|error| wasm_bindgen::throw_str(&error))
     }
 }
@@ -281,8 +283,8 @@ impl RangeSnapshot {
         let mut targets = Vec::new();
 
         for SnapshotFormula { entry, .. } in &self.formulas {
-            if let Some(target) = entry.reference_target(0) {
-                targets.push(target.sheet);
+            if let Some(target) = entry.reference_target(SheetHandle::from_raw(0)) {
+                targets.push(target.sheet.raw());
                 targets.push(target.row);
                 targets.push(target.column);
             }
@@ -353,13 +355,14 @@ impl CellStore {
     )]
     pub fn capture_sources(
         &self,
-        sheet: usize,
+        sheet: u32,
         r0: usize,
         c0: usize,
         rows: usize,
         columns: usize,
     ) -> Option<SourceSnapshot> {
-        let data = self.sheets.get(sheet)?;
+        let handle = SheetHandle::from_raw(sheet);
+        let data = self.sheets.get(handle.index())?;
         let cell_count = rows.checked_mul(columns)?;
         if rows == 0
             || columns == 0
@@ -389,7 +392,7 @@ impl CellStore {
             let offset = ((sheet_row - r0) * columns + sheet_col - c0) as u32;
             if entry.is_formula() {
                 formulas.push((offset, entry.source(&self.written_names()).into_owned()));
-            } else if let Some(target) = entry.reference_target(sheet as u32) {
+            } else if let Some(target) = entry.reference_target(handle) {
                 references.push((offset, target));
             } else {
                 // A literal cell has no source to keep.
@@ -408,7 +411,7 @@ impl CellStore {
         let mut reference_targets = Vec::with_capacity(references.len() * 3);
         for (offset, target) in references {
             reference_offsets.push(offset);
-            reference_targets.extend_from_slice(&[target.sheet, target.row, target.column]);
+            reference_targets.extend_from_slice(&[target.sheet.raw(), target.row, target.column]);
         }
         Some(SourceSnapshot {
             formula_offsets,
@@ -425,11 +428,12 @@ impl CellStore {
     #[wasm_bindgen(js_name = captureSourcesForRows)]
     pub fn capture_sources_for_rows(
         &self,
-        sheet: usize,
+        sheet: u32,
         rows: &[u32],
         columns: &[u32],
     ) -> Option<SourceSnapshot> {
-        let data = self.sheets.get(sheet)?;
+        let handle = SheetHandle::from_raw(sheet);
+        let data = self.sheets.get(handle.index())?;
         let cell_count = rows.len().checked_mul(columns.len())?;
         if rows.is_empty()
             || columns.is_empty()
@@ -468,11 +472,11 @@ impl CellStore {
                 continue;
             }
             // A literal cell has no source to keep.
-            let Some(target) = entry.reference_target(sheet as u32) else {
+            let Some(target) = entry.reference_target(handle) else {
                 continue;
             };
             reference_offsets.push(offset as u32);
-            reference_targets.extend_from_slice(&[target.sheet, target.row, target.column]);
+            reference_targets.extend_from_slice(&[target.sheet.raw(), target.row, target.column]);
         }
         if formula_offsets.is_empty() && reference_offsets.is_empty() && spill_derived.is_empty() {
             return None;
@@ -490,15 +494,16 @@ impl CellStore {
     /// Capture only persisted references for one sheet. The explicit entry cap
     /// bounds allocation for host-side structural admission simulation.
     #[wasm_bindgen(js_name = captureReferences)]
-    pub fn capture_references(&self, sheet: usize, max_entries: usize) -> Option<SourceSnapshot> {
-        let data = self.sheets.get(sheet)?;
+    pub fn capture_references(&self, sheet: u32, max_entries: usize) -> Option<SourceSnapshot> {
+        let handle = SheetHandle::from_raw(sheet);
+        let data = self.sheets.get(handle.index())?;
         let cell_count = data.cells.row_count().checked_mul(data.cells.n_cols())?;
         if cell_count > u32::MAX as usize {
             return None;
         }
         let mut references = Vec::new();
         for ((row, column), entry) in data.formulas.iter(&self.formula_slots) {
-            let Some(target) = entry.reference_target(sheet as u32) else {
+            let Some(target) = entry.reference_target(handle) else {
                 continue;
             };
             if references.len() >= max_entries {
@@ -514,7 +519,7 @@ impl CellStore {
         let mut reference_targets = Vec::with_capacity(references.len().saturating_mul(3));
         for (offset, target) in references {
             reference_offsets.push(offset);
-            reference_targets.extend_from_slice(&[target.sheet, target.row, target.column]);
+            reference_targets.extend_from_slice(&[target.sheet.raw(), target.row, target.column]);
         }
         Some(SourceSnapshot {
             formula_offsets: Vec::new(),
@@ -532,8 +537,9 @@ impl CellStore {
     /// one `[sheet, row, column]` triple. The allocation scales with serialized
     /// cells and source bytes, never the logical sheet rectangle.
     #[wasm_bindgen(js_name = persistedCellData)]
-    pub fn persisted_cell_data(&self, sheet: usize) -> Vec<f64> {
-        let Some(data) = self.sheets.get(sheet) else {
+    pub fn persisted_cell_data(&self, sheet: u32) -> Vec<f64> {
+        let handle = SheetHandle::from_raw(sheet);
+        let Some(data) = self.sheets.get(handle.index()) else {
             return Vec::new();
         };
         let persisted = data.persisted_coordinates();
@@ -555,7 +561,7 @@ impl CellStore {
                 .map(|entry| entry.source(&self.written_names()));
             let reference_target = source
                 .filter(|entry| entry.is_reference())
-                .and_then(|entry| entry.reference_target(sheet as u32));
+                .and_then(|entry| entry.reference_target(handle));
             let source_kind = if text.is_some() {
                 1
             } else if reference_target.is_some() {
@@ -588,7 +594,7 @@ impl CellStore {
                 push_text_words(&mut cells, formula_text);
             } else if let Some(target) = reference_target {
                 cells.extend_from_slice(&[
-                    f64::from(target.sheet),
+                    f64::from(target.sheet.raw()),
                     f64::from(target.row),
                     f64::from(target.column),
                 ]);
@@ -607,13 +613,14 @@ impl CellStore {
     )]
     pub fn capture_range(
         &self,
-        sheet: usize,
+        sheet: u32,
         r0: usize,
         c0: usize,
         rows: usize,
         columns: usize,
     ) -> Option<RangeSnapshot> {
-        let data = self.sheets.get(sheet)?;
+        let handle = SheetHandle::from_raw(sheet);
+        let data = self.sheets.get(handle.index())?;
         if rows == 0
             || columns == 0
             || r0
@@ -674,12 +681,13 @@ impl CellStore {
     #[wasm_bindgen(js_name = restoreRange)]
     pub fn restore_range(
         &mut self,
-        sheet: usize,
+        sheet: u32,
         r0: usize,
         c0: usize,
         snapshot: &RangeSnapshot,
     ) -> bool {
-        let Some(existing) = self.sheets.get(sheet) else {
+        let handle = SheetHandle::from_raw(sheet);
+        let Some(existing) = self.sheets.get(handle.index()) else {
             return false;
         };
         if r0
@@ -692,14 +700,14 @@ impl CellStore {
             return false;
         }
 
-        let Some(sources) = self.restored_sources(snapshot, sheet, r0, c0) else {
+        let Some(sources) = self.restored_sources(snapshot, handle, r0, c0) else {
             return false;
         };
 
         let revision = self.local_dirty_revision();
         let snapshot_rect = DirtyRect::of_block(r0, c0, snapshot.rows, snapshot.columns);
         if let (Some(dirty_revision), Some(rect)) = (revision, snapshot_rect) {
-            if !self.sheets[sheet]
+            if !self.sheets[handle]
                 .cells
                 .prepare_dirty_rect(rect, dirty_revision)
             {
@@ -716,7 +724,7 @@ impl CellStore {
             .collect();
 
         let at = RangeWriteAt {
-            sheet,
+            sheet: handle,
             start: (r0, c0),
             revision,
         };
@@ -748,7 +756,7 @@ impl CellStore {
     fn restored_sources(
         &self,
         snapshot: &RangeSnapshot,
-        sheet: usize,
+        sheet: SheetHandle,
         r0: usize,
         c0: usize,
     ) -> Option<FxHashMap<CellKey, FormulaEntry>> {
@@ -757,9 +765,9 @@ impl CellStore {
         for SnapshotFormula { row, column, entry } in &snapshot.formulas {
             let key = cell_key(r0 + *row as usize, c0 + *column as usize)?;
             let source = if entry.is_formula() {
-                self.parse_formula_entry(entry.captured_source(), sheet as u32, key.0, key.1)
+                self.parse_formula_entry(entry.captured_source(), sheet, key.0, key.1)
             } else {
-                self.reference_entry(entry.reference_target(sheet as u32)?)?
+                self.reference_entry(entry.reference_target(sheet)?)?
             };
             sources.insert(key, source);
         }
@@ -858,7 +866,7 @@ impl CellStore {
     /// Retire the formulas of a block that literal storage now holds whole.
     fn retire_block_formulas(
         &mut self,
-        sheet: usize,
+        sheet: SheetHandle,
         start: (usize, usize),
         dimensions: (usize, usize),
     ) {
@@ -925,13 +933,19 @@ mod tests {
         store.add_sheet(1, 1);
 
         let empty = one_cell_range(KIND_EMPTY, 0);
-        assert!(store.read_range_memory(&empty, 0, 0, 0).is_ok());
+        assert!(store
+            .read_range_memory(&empty, SheetHandle::from_raw(0), 0, 0)
+            .is_ok());
 
         let missing_string = one_cell_range(KIND_STRING, encode_str_id(5));
-        assert!(store.read_range_memory(&missing_string, 0, 0, 0).is_err());
+        assert!(store
+            .read_range_memory(&missing_string, SheetHandle::from_raw(0), 0, 0)
+            .is_err());
 
         let unknown_kind = one_cell_range(KIND_FORMULA + 1, 0);
-        assert!(store.read_range_memory(&unknown_kind, 0, 0, 0).is_err());
+        assert!(store
+            .read_range_memory(&unknown_kind, SheetHandle::from_raw(0), 0, 0)
+            .is_err());
     }
 
     #[test]
@@ -941,7 +955,9 @@ mod tests {
         store.set_formula(0, 0, 0, "=1+1", 0);
         let snapshot = store.capture_range(0, 0, 0, 1, 1).expect("captured range");
         let mut bytes = snapshot.export_memory_state(0);
-        assert!(store.read_range_memory(&bytes, 0, 0, 0).is_ok());
+        assert!(store
+            .read_range_memory(&bytes, SheetHandle::from_raw(0), 0, 0)
+            .is_ok());
 
         // The formula's row follows the cells, the strings and the formula count.
         let mut prefix = Writer::new(RANGE_TAG);
@@ -955,7 +971,9 @@ mod tests {
         let row = prefix.0.len();
         bytes[row..row + 4].copy_from_slice(&1u32.to_le_bytes());
 
-        assert!(store.read_range_memory(&bytes, 0, 0, 0).is_err());
+        assert!(store
+            .read_range_memory(&bytes, SheetHandle::from_raw(0), 0, 0)
+            .is_err());
     }
 
     #[test]
@@ -973,7 +991,9 @@ mod tests {
             out.strings(&StringStorage::new());
             out.usize(0);
             assert!(
-                store.read_range_memory(&out.0, 0, 0, 0).is_err(),
+                store
+                    .read_range_memory(&out.0, SheetHandle::from_raw(0), 0, 0)
+                    .is_err(),
                 "{rows} by {columns}"
             );
         }

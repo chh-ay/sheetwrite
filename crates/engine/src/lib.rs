@@ -79,12 +79,6 @@ mod memory;
 mod permute;
 #[cfg(feature = "analysis")]
 mod pivot;
-#[cfg(feature = "analysis")]
-mod pivot_calc;
-#[cfg(feature = "analysis")]
-mod pivot_grouping;
-#[cfg(feature = "analysis")]
-mod pivot_show_as;
 #[cfg(feature = "formula-engine")]
 mod query;
 #[cfg(feature = "formula-engine")]
@@ -93,6 +87,8 @@ mod row_order;
 mod row_visibility;
 #[cfg(feature = "formula-engine")]
 mod sheet;
+#[cfg(feature = "formula-engine")]
+mod sheet_handle;
 #[cfg(feature = "formula-engine")]
 mod slab_id;
 #[cfg(feature = "formula-engine")]
@@ -115,31 +111,11 @@ mod window;
 #[cfg(all(test, feature = "formula-engine"))]
 mod cell_move_tests;
 #[cfg(all(test, feature = "formula-engine"))]
-mod cell_shift_tests;
-#[cfg(all(test, feature = "formula-engine"))]
-mod external_reference_tests;
-#[cfg(all(test, feature = "formula-engine"))]
 mod formula_rewrite_tests;
-#[cfg(all(test, feature = "formula-engine"))]
-mod formula_syntax_tests;
-#[cfg(all(test, feature = "formula-engine"))]
-mod formula_text_tests;
 #[cfg(all(test, feature = "formula-engine"))]
 mod formula_tokens_tests;
 #[cfg(all(test, feature = "formula-engine"))]
-mod local_paged_tests;
-#[cfg(all(test, feature = "formula-engine"))]
-mod move_tests;
-#[cfg(all(test, feature = "formula-engine"))]
-mod named_formula_tests;
-#[cfg(all(test, feature = "formula-engine"))]
-mod number_search_tests;
-#[cfg(all(test, feature = "formula-engine"))]
 mod permute_tests;
-#[cfg(all(test, feature = "formula-engine"))]
-mod sort_order_tests;
-#[cfg(all(test, feature = "formula-engine"))]
-mod structural_edit_tests;
 #[cfg(all(test, feature = "formula-engine"))]
 mod tests;
 

@@ -20,6 +20,7 @@ use crate::calc::{Ast, Func, NameId};
 use crate::cells::{encode_num, encode_str_id};
 use crate::convert::usize_from_u32;
 use crate::formula_slots::{FormulaResults, FormulaWork};
+use crate::sheet_handle::SheetHandle;
 use crate::store::names::shapes;
 use crate::store::CellStore;
 use crate::types::{FormulaError, Value, KIND_BOOL, KIND_EMPTY, KIND_NUMBER, KIND_STRING};
@@ -193,7 +194,7 @@ impl CellStore {
         let &[sheet, row, column] = cell else {
             return None;
         };
-        let preview = self.preview_formula(usize_from_u32(sheet), row, column, source);
+        let preview = self.preview_formula(SheetHandle::from_raw(sheet), row, column, source);
         for (slot, field) in out.iter_mut().zip(preview.fields()) {
             *slot = field;
         }
@@ -215,7 +216,7 @@ impl CellStore {
         };
         // A reason left by an earlier evaluation is not this formula's.
         super::calc_reason::take_calc_reason();
-        let preview = self.preview_formula(usize_from_u32(sheet), row, column, source);
+        let preview = self.preview_formula(SheetHandle::from_raw(sheet), row, column, source);
         let reason = super::calc_reason::take_calc_reason();
         let shows_calc = preview.kind == FormulaPreviewKind::Error
             && preview.text.as_deref() == Some(FormulaError::Calc.sentinel());
@@ -266,7 +267,7 @@ impl CellStore {
             _ => TrialValue::Blank,
         };
         let preview =
-            self.preview_formula_with((usize_from_u32(sheet), row, column), source, value);
+            self.preview_formula_with((SheetHandle::from_raw(sheet), row, column), source, value);
         for (slot, field) in out.iter_mut().zip(preview.fields()) {
             *slot = field;
         }
@@ -281,7 +282,7 @@ impl CellStore {
     /// [`Self::preview_formula`]. A paged sheet gives no preview (`Loading`).
     pub(crate) fn preview_formula_with(
         &mut self,
-        (sheet, row, column): (usize, u32, u32),
+        (sheet, row, column): (SheetHandle, u32, u32),
         source: &str,
         value: TrialValue<'_>,
     ) -> FormulaPreview {
@@ -292,14 +293,14 @@ impl CellStore {
             TrialValue::Text(text) => (KIND_STRING, encode_str_id(self.intern(text))),
         };
         let (cell_row, cell_col) = (usize_from_u32(row), usize_from_u32(column));
-        let Some(saved) = self.sheets.get_mut(sheet).and_then(|data| {
+        let Some(saved) = self.sheets.get_mut(sheet.index()).and_then(|data| {
             data.cells
                 .show_dense_trial(cell_row, cell_col, kind, payload)
         }) else {
             return FormulaPreview::unavailable(FormulaPreviewStatus::Loading);
         };
         let preview = self.preview_formula(sheet, row, column, source);
-        if let Some(data) = self.sheets.get_mut(sheet) {
+        if let Some(data) = self.sheets.get_mut(sheet.index()) {
             data.cells.restore_dense_slot(cell_row, cell_col, saved);
         }
         preview
@@ -314,7 +315,7 @@ impl CellStore {
     /// answer.
     pub(crate) fn preview_formula(
         &self,
-        sheet: usize,
+        sheet: SheetHandle,
         row: u32,
         column: u32,
         source: &str,
@@ -324,13 +325,10 @@ impl CellStore {
         {
             return FormulaPreview::unavailable(FormulaPreviewStatus::CostLimit);
         }
-        let Ok(formula_sheet) = u32::try_from(sheet) else {
-            return FormulaPreview::unavailable(FormulaPreviewStatus::Syntax);
-        };
-        if self.sheets.get(sheet).is_none() {
+        if self.sheets.get(sheet.index()).is_none() {
             return FormulaPreview::unavailable(FormulaPreviewStatus::Syntax);
         }
-        let Ok(mut ast) = self.resolve_preview_ast(source, formula_sheet, row, column) else {
+        let Ok(mut ast) = self.resolve_preview_ast(source, sheet, row, column) else {
             return FormulaPreview::unavailable(FormulaPreviewStatus::Syntax);
         };
 
@@ -361,7 +359,7 @@ impl CellStore {
 }
 
 impl CellStore {
-    fn evaluate_preview(&self, ast: &Ast, sheet: usize) -> FormulaPreview {
+    fn evaluate_preview(&self, ast: &Ast, sheet: SheetHandle) -> FormulaPreview {
         let affected = FormulaWork::default();
         let mut results = FormulaResults::default();
         let mut pass = EvalPass {
@@ -406,7 +404,7 @@ impl CellStore {
 /// host function, wherever the call sits, before any of the formula runs.
 struct SafetyWalk<'a> {
     store: &'a CellStore,
-    sheet: usize,
+    sheet: SheetHandle,
     scope: &'a PreviewScope,
     /// Defined names already walked: a name used many times is walked once.
     named: Vec<NameId>,
@@ -473,12 +471,7 @@ impl SafetyWalk<'_> {
         }
 
         #[cfg(feature = "analysis")]
-        if let Some(id) = self
-            .store
-            .bindings
-            .names
-            .formula_id(name, crate::convert::u32_from_usize(self.sheet))
-        {
+        if let Some(id) = self.store.bindings.names.formula_id(name, self.sheet) {
             // Only walked for what it calls, so its shape is not marked.
             return self.visit(&Ast::DefinedName(id, false), depth + 1);
         }

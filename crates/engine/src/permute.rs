@@ -16,6 +16,7 @@ use crate::cells::StyledCell;
 use crate::formula_rewrite::sort_formula;
 use crate::graph::DirtyRect;
 use crate::row_order::order_targets;
+use crate::sheet_handle::SheetHandle;
 use crate::store::{CellStore, RangeWriteAt, BLOCK_INVALID, BLOCK_OK, BLOCK_RESOURCE_LIMIT};
 use crate::types::{cell_key, AbsCellKey, CellKey, FormulaEntry, KIND_EMPTY, KIND_FORMULA};
 
@@ -34,7 +35,7 @@ pub(crate) const PERMUTE_PARTIAL_SPILL: u32 = 4;
 /// The rectangle whose rows a permutation moves.
 #[derive(Clone, Copy)]
 struct PermutedBlock {
-    sheet: usize,
+    sheet: SheetHandle,
     start_row: usize,
     start_col: usize,
     rows: usize,
@@ -62,14 +63,15 @@ impl CellStore {
     )]
     pub fn permute_rows(
         &mut self,
-        sheet: usize,
+        sheet: u32,
         start_row: usize,
         start_col: usize,
         columns: usize,
         order: &[u32],
     ) -> u32 {
+        let handle = SheetHandle::from_raw(sheet);
         let block = PermutedBlock {
-            sheet,
+            sheet: handle,
             start_row,
             start_col,
             rows: order.len(),
@@ -85,7 +87,7 @@ impl CellStore {
 
         let revision = self.local_dirty_revision();
         if revision.is_some()
-            && !self.sheets[sheet]
+            && !self.sheets[handle]
                 .cells
                 .can_dirty_rect(start_row, start_col, block.rows, columns)
         {
@@ -106,14 +108,16 @@ impl CellStore {
     /// success, `1` invalid rows, `3` resource limit (dirty capacity, or a
     /// cell write that failed).
     #[wasm_bindgen(js_name = moveRows)]
-    pub fn move_rows(&mut self, sheet: usize, from: usize, count: usize, to: usize) -> u32 {
-        self.move_block(sheet, false, (from, count, to))
+    pub fn move_rows(&mut self, sheet: u32, from: usize, count: usize, to: usize) -> u32 {
+        let handle = SheetHandle::from_raw(sheet);
+        self.move_block(handle, false, (from, count, to))
     }
 
     /// Column counterpart of [`CellStore::move_rows`].
     #[wasm_bindgen(js_name = moveCols)]
-    pub fn move_cols(&mut self, sheet: usize, from: usize, count: usize, to: usize) -> u32 {
-        self.move_block(sheet, true, (from, count, to))
+    pub fn move_cols(&mut self, sheet: u32, from: usize, count: usize, to: usize) -> u32 {
+        let handle = SheetHandle::from_raw(sheet);
+        self.move_block(handle, true, (from, count, to))
     }
 
     /// Cells, as `[sheet, row, column]` triples at their address before the
@@ -127,13 +131,13 @@ impl CellStore {
     )]
     pub fn move_losses(
         &self,
-        sheet: usize,
+        sheet: u32,
         columns: bool,
         from: u32,
         count: u32,
         to: u32,
     ) -> Vec<u32> {
-        let edited = sheet as u32;
+        let edited = SheetHandle::from_raw(sheet);
         self.formula_losses(&|_, _, _| false, &|ast, formula_sheet| {
             move_refs(ast, edited, formula_sheet, columns, (from, count, to)) && {
                 move_refs(ast, edited, formula_sheet, columns, (to, count, from));
@@ -154,14 +158,15 @@ impl CellStore {
     )]
     pub fn permute_rows_losses(
         &self,
-        sheet: usize,
+        sheet: u32,
         start_row: usize,
         start_col: usize,
         columns: usize,
         order: &[u32],
     ) -> Vec<u32> {
+        let handle = SheetHandle::from_raw(sheet);
         let block = PermutedBlock {
-            sheet,
+            sheet: handle,
             start_row,
             start_col,
             rows: order.len(),
@@ -177,7 +182,7 @@ impl CellStore {
             let row_delta = target as i32 - source_offset as i32;
             let row = start_row + source_offset;
             let lost = (0..columns).filter(|&col_offset| {
-                self.loses_text_on_sort(sheet, (row, start_col + col_offset), row_delta)
+                self.loses_text_on_sort(handle, (row, start_col + col_offset), row_delta)
             });
             losses.extend(lost.map(|col_offset| (source_offset * columns + col_offset) as u32));
         }
@@ -188,11 +193,11 @@ impl CellStore {
     /// `row_delta` rows and back, has other text than before.
     fn loses_text_on_sort(
         &self,
-        sheet: usize,
+        sheet: SheetHandle,
         (row, column): (usize, usize),
         row_delta: i32,
     ) -> bool {
-        let Some(text) = self.formula_source(sheet, row, column) else {
+        let Some(text) = self.formula_source(sheet.raw(), row, column) else {
             return false;
         };
         let moved = sort_formula(&text, row_delta);
@@ -212,8 +217,9 @@ impl CellStore {
     /// and columns (cells that touch it at a corner count). The quick sort
     /// sorts this region. Empty for a cell outside the sheet.
     #[wasm_bindgen(js_name = currentRegion)]
-    pub fn current_region(&self, sheet: usize, row: usize, column: usize) -> Vec<u32> {
-        let Some(data) = self.sheets.get(sheet) else {
+    pub fn current_region(&self, sheet: u32, row: usize, column: usize) -> Vec<u32> {
+        let handle = SheetHandle::from_raw(sheet);
+        let Some(data) = self.sheets.get(handle.index()) else {
             return Vec::new();
         };
         let rows = data.cells.row_count();
@@ -262,7 +268,7 @@ impl CellStore {
     /// Whether the rectangle lies on the sheet and `order` names each of its
     /// rows exactly once.
     fn permutation_fits(&self, block: PermutedBlock, order: &[u32]) -> bool {
-        let Some(data) = self.sheets.get(block.sheet) else {
+        let Some(data) = self.sheets.get(block.sheet.index()) else {
             return false;
         };
         let fits = block.rows > 0
@@ -355,7 +361,7 @@ impl CellStore {
     /// before any is written, since a column can be the target of another.
     fn permute_columns(
         &mut self,
-        sheet: usize,
+        sheet: SheetHandle,
         start: usize,
         order: &[u32],
         revision: Option<u64>,
@@ -406,7 +412,7 @@ impl CellStore {
     /// `row_delta`, to its sources.
     fn read_moved_cell(
         &self,
-        sheet: usize,
+        sheet: SheetHandle,
         [(source_row, source_col), (target_row, target_col)]: [(usize, usize); 2],
         row_delta: i32,
         column: &mut MovedColumn,
@@ -436,12 +442,12 @@ impl CellStore {
 
     fn moved_source(
         &self,
-        sheet: usize,
+        sheet: SheetHandle,
         row: usize,
         column: usize,
         row_delta: i32,
     ) -> Option<MovedSource> {
-        if let Some(text) = self.formula_source(sheet, row, column) {
+        if let Some(text) = self.formula_source(sheet.raw(), row, column) {
             let shifted_text = if row_delta == 0 {
                 text
             } else {
@@ -450,9 +456,9 @@ impl CellStore {
             return Some(MovedSource::Formula(shifted_text));
         }
 
-        let target = self.reference_target(sheet, row, column)?;
+        let target = self.reference_target(sheet.raw(), row, column)?;
         Some(MovedSource::Reference(AbsCellKey {
-            sheet: target[0],
+            sheet: SheetHandle::from_raw(target[0]),
             row: target[1],
             column: target[2],
         }))
@@ -463,11 +469,15 @@ impl CellStore {
     /// moved formula with its references already moved.
     fn move_block(
         &mut self,
-        sheet: usize,
+        sheet: SheetHandle,
         columns: bool,
         (from, count, to): (usize, usize, usize),
     ) -> u32 {
-        let Some(data) = self.sheets.get(sheet).filter(|_| self.sheet_alive[sheet]) else {
+        let Some(data) = self
+            .sheets
+            .get(sheet.index())
+            .filter(|_| self.sheet_alive[sheet])
+        else {
             return BLOCK_INVALID;
         };
         let (rows, column_count) = (data.cells.row_count(), data.cells.n_cols());
@@ -503,7 +513,7 @@ impl CellStore {
             return BLOCK_RESOURCE_LIMIT;
         }
 
-        self.move_references(sheet as u32, columns, block);
+        self.move_references(sheet, columns, block);
         let order = moved_order(start, span, block);
         let written = rect_size.0 == 0
             || rect_size.1 == 0
@@ -527,11 +537,14 @@ impl CellStore {
         }
     }
 
-    fn source_entry(&self, sheet: usize, key: (u32, u32), moved: MovedSource) -> FormulaEntry {
+    fn source_entry(
+        &self,
+        sheet: SheetHandle,
+        key: (u32, u32),
+        moved: MovedSource,
+    ) -> FormulaEntry {
         match moved {
-            MovedSource::Formula(text) => {
-                self.parse_formula_entry(&text, sheet as u32, key.0, key.1)
-            }
+            MovedSource::Formula(text) => self.parse_formula_entry(&text, sheet, key.0, key.1),
             MovedSource::Reference(target) => FormulaEntry::reference(target),
         }
     }

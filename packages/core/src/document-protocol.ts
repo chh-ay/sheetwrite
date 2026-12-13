@@ -1479,7 +1479,7 @@ function validate_hyperlink_shape(
       invalid(
         errors,
         `${target_path}.url`,
-        "Hyperlink external target must be an absolute HTTPS or mailto URL",
+        "Hyperlink external target must be an absolute HTTP, HTTPS or mailto URL",
         "invalid-value",
       );
     }

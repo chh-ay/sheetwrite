@@ -70,18 +70,25 @@ function mock_window_open() {
 }
 
 describe("hyperlink policy", () => {
-  it("admits only bounded absolute HTTPS and mailto targets", () => {
+  it("admits only bounded absolute HTTP, HTTPS and mailto targets", () => {
     expect(isSafeExternalHyperlink("https://example.com/path#section")).toBe(true);
+    expect(isSafeExternalHyperlink("http://example.com/path?q=1")).toBe(true);
     expect(isSafeExternalHyperlink("mailto:owner@example.com?subject=Sheet")).toBe(true);
     expect(isSafeExternalHyperlink("HTTPS://example.com/path")).toBe(true);
+    expect(isSafeExternalHyperlink("HTTP://example.com/path")).toBe(true);
     for (const unsafe of [
-      "http://example.com",
       "javascript:alert(1)",
+      "vbscript:msgbox(1)",
       "data:text/html,boom",
       "file:///etc/passwd",
+      "ftp://example.com/file",
       "https:example.com",
+      "http:example.com",
+      "http:/example.com",
       " https://example.com",
       "https://user:secret@example.com",
+      "http://user@example.com",
+      "http://example.com/%0d%0aSet-Cookie:x",
       "not a URL",
       "mailto:owner@example.com?subject=x%0d%0aBcc:attacker@example.com",
     ]) {
@@ -368,6 +375,22 @@ describe("hyperlink policy", () => {
     afterEach(() => {
       if (platform) Object.defineProperty(navigator, "platform", platform);
       else Reflect.deleteProperty(navigator, "platform");
+    });
+
+    it("stores and opens a plain http link in a new tab, as Excel does", () => {
+      const { grid } = linked_grid();
+      const open = mock_window_open();
+      const placed = grid.setHyperlink({
+        id: "link-http",
+        range: { sheet: "s1", start: { row: 1, col: 0 }, end: { row: 1, col: 0 } },
+        target: { kind: "external", url: "http://example.com/legacy" },
+      });
+
+      expect(placed.status).toBe("applied");
+      expect(grid.activateHyperlink({ sheet: "s1", row: 1, col: 0 })).toBe(true);
+      expect(open.mock.calls).toEqual([
+        ["http://example.com/legacy", "_blank", "noopener,noreferrer"],
+      ]);
     });
 
     it("opens a safe external link in a new tab from the API by default", () => {

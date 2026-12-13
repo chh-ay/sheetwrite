@@ -9,7 +9,7 @@ const FORMULA_COLUMN: usize = 2;
 
 /// The Microsoft SUBTOTAL example: 120, 10, 150 and 23 in A1:A4.
 /// <https://support.microsoft.com/en-us/excel/functions/subtotal-function>
-fn microsoft_example(formulas: &[&str]) -> (CellStore, usize) {
+fn microsoft_example(formulas: &[&str]) -> (CellStore, u32) {
     let mut store = CellStore::new();
     let sheet = store.add_sheet(4, 12);
     for (row, value) in [120.0, 10.0, 150.0, 23.0].into_iter().enumerate() {
@@ -24,7 +24,7 @@ fn microsoft_example(formulas: &[&str]) -> (CellStore, usize) {
 
 /// Results rounded to ten decimals, since the running AVERAGE can differ from
 /// the exact quotient in the last bit.
-fn results(store: &CellStore, sheet: usize, count: usize) -> Vec<String> {
+fn results(store: &CellStore, sheet: u32, count: usize) -> Vec<String> {
     const TEN_DECIMALS: f64 = 1e10;
 
     (0..count)

@@ -20,6 +20,7 @@ use std::ptr;
 use crate::calc::{Ast, Func};
 use crate::convert::usize_from_u32;
 use crate::memory::MemoryOwnerStats;
+use crate::sheet_handle::SheetHandle;
 use crate::store::names::NameScope;
 use crate::store::CellStore;
 use crate::types::{EvalResult, FormulaError, Value};
@@ -444,7 +445,7 @@ impl CellStore {
     pub(super) fn eval_let_family(
         &self,
         arguments: &[Ast],
-        sheet: usize,
+        sheet: SheetHandle,
         pass: &mut EvalPass<'_>,
         depth: usize,
     ) -> EvalResult {
@@ -473,7 +474,7 @@ impl CellStore {
     pub(super) fn eval_let_name_family(
         &self,
         slot: u32,
-        sheet: usize,
+        sheet: SheetHandle,
         pass: &mut EvalPass<'_>,
         depth: usize,
     ) -> EvalResult {
@@ -501,6 +502,7 @@ impl CellStore {
 mod tests {
     use super::{let_resolvable, RESOLVE_LET_NAMES};
     use crate::calc::{parse, Ast, Func};
+    use crate::sheet_handle::SheetHandle;
     use crate::store::CellStore;
 
     fn let_args(source: &str) -> Vec<Ast> {
@@ -513,7 +515,7 @@ mod tests {
     #[test]
     fn only_lets_with_scalar_bindings_within_the_limits_resolve() {
         let store = CellStore::new();
-        let names = store.name_scope(0);
+        let names = store.name_scope(SheetHandle::from_raw(0));
         for source in [
             "=LET(x,1,x+1)",
             "=LET(x,A1*$C$1,y,x+1,z,y*x,x+y+z)",

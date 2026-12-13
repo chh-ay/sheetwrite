@@ -38,7 +38,7 @@ fn dense_grids_refuse_overflowing_and_oversized_cell_counts() {
 
 /// Runs `calls` on a store with one 2x2 sheet and requires them not to
 /// panic, including the assertions they make.
-fn assert_no_panic(calls: impl FnOnce(&mut CellStore, usize)) {
+fn assert_no_panic(calls: impl FnOnce(&mut CellStore, u32)) {
     let mut store = CellStore::new();
     let sheet = store.add_sheet(2, 2);
     let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
@@ -96,7 +96,9 @@ fn queries_on_a_missing_sheet_return_empty_results() {
         assert_eq!(store.col_count(99), 0);
         assert_eq!(store.formula_source(99, 0, 0), None);
         assert_eq!(store.aggregate(99, 0, 0), 0.0);
-        assert!(store.sort_rows(99, 0, true).is_empty());
+        assert!(store
+            .sort_rows(SheetHandle::from_raw(99), 0, true)
+            .is_empty());
         assert!(store.filter_rows(99, 0, "x").is_empty());
         assert!(store.search(99, &[0], "x", true, false, false).is_empty());
         assert_eq!(store.get_window(99, 0, 1, &[0]).n_rows(), 0);
@@ -115,7 +117,9 @@ fn queries_past_the_last_row_or_column_or_string_return_empty_results() {
         );
         assert_eq!(store.get_cell(sheet, 9, 0).kind(), KIND_EMPTY);
         assert_eq!(store.aggregate(sheet, 9, 0), 0.0);
-        assert!(store.sort_rows(sheet, 9, true).is_empty());
+        assert!(store
+            .sort_rows(SheetHandle::from_raw(sheet), 9, true)
+            .is_empty());
         assert!(store.filter_rows(sheet, 9, "x").is_empty());
     });
 }
@@ -181,7 +185,7 @@ fn nan_box_canonicalizes_hostile_string_tag_patterns() {
 
 /// A 3x3 sheet whose A1 holds literal text, B1 a formula's text and B2:B3 a
 /// spilled text array; recomputed.
-fn surviving_text_store() -> (CellStore, usize) {
+fn surviving_text_store() -> (CellStore, u32) {
     let mut store = CellStore::new();
     let sheet = store.add_sheet(3, 3);
     store.set_string(sheet, 0, 0, "literal survivor", 0);
@@ -192,7 +196,7 @@ fn surviving_text_store() -> (CellStore, usize) {
 }
 
 /// Overwrites A3 with 4,000 long texts in one mutation left uncommitted.
-fn write_uncommitted_strings(store: &mut CellStore, sheet: usize) {
+fn write_uncommitted_strings(store: &mut CellStore, sheet: u32) {
     store.begin_mutation();
     for edit in 0..4_000 {
         store.set_string(
@@ -206,7 +210,7 @@ fn write_uncommitted_strings(store: &mut CellStore, sheet: usize) {
 }
 
 /// Overwrites A3 with 4,000 long texts tagged `cycle`, committing each.
-fn commit_string_overwrites(store: &mut CellStore, sheet: usize, cycle: usize) {
+fn commit_string_overwrites(store: &mut CellStore, sheet: u32, cycle: usize) {
     for edit in 0..4_000 {
         store.begin_mutation();
         store.set_string(
@@ -221,7 +225,7 @@ fn commit_string_overwrites(store: &mut CellStore, sheet: usize, cycle: usize) {
 }
 
 /// Clears A3 in one committed mutation.
-fn commit_clear(store: &mut CellStore, sheet: usize) {
+fn commit_clear(store: &mut CellStore, sheet: u32) {
     store.begin_mutation();
     store.clear_cell(sheet, 2, 0, 0);
     store.commit_sources();

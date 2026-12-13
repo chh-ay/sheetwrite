@@ -7,21 +7,32 @@ use crate::cells::{
     MAX_DENSE_CELLS,
 };
 use crate::memory::{StoreMemoryStats, SPILL_OWNERS};
+use crate::sheet_handle::SheetHandle;
 
 pub(crate) mod support;
 use support::*;
 
+mod cell_shift;
+mod external_reference;
+mod formula_syntax;
+mod formula_text;
 mod formulas_e2e;
 mod functions;
 mod indirect;
 mod iteration;
+mod local_paged;
+mod moves;
+mod named_formula;
+mod number_search;
 mod paged;
 mod query;
 mod recalculation;
 mod reference_operators;
+mod sort_order;
 mod spill;
 mod storage;
 mod structural;
+mod structural_edit;
 mod tables;
 mod transfer;
 mod window;

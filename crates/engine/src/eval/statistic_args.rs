@@ -13,6 +13,7 @@
 use std::rc::Rc;
 
 use crate::calc::{Ast, Func};
+use crate::sheet_handle::SheetHandle;
 use crate::store::CellStore;
 use crate::types::{
     CellRange, EvalResult, FormulaError, Value, FORMULA_RECURSION_LIMIT, MAX_FUNCTION_ARGS,
@@ -337,7 +338,7 @@ impl StatisticArgs {
 struct Reader<'a> {
     store: &'a CellStore,
     func: Func,
-    sheet: usize,
+    sheet: SheetHandle,
     values: StatisticArgs,
     /// The argument whose range may be read as a shared sorted list:
     /// LARGE and SMALL's array, RANK.EQ's reference.
@@ -568,7 +569,7 @@ pub(super) struct StatisticCall<'a> {
     pub(super) statistic: NumberStatistic,
     pub(super) func: Func,
     pub(super) args: &'a [Ast],
-    pub(super) sheet: usize,
+    pub(super) sheet: SheetHandle,
     pub(super) depth: usize,
 }
 

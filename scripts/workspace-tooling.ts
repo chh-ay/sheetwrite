@@ -287,17 +287,6 @@ const PRE_BUILD_VERIFICATION_NODES: readonly CommandNode[] = [
   {
     id: "audit:rust",
     command: ["cargo", "audit"],
-    cwd: "crates/engine",
-  },
-  {
-    id: "audit:rust:history",
-    command: ["cargo", "audit"],
-    cwd: "crates/history",
-  },
-  {
-    id: "audit:rust:queries",
-    command: ["cargo", "audit"],
-    cwd: "crates/queries",
   },
 ];
 

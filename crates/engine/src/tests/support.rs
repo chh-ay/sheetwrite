@@ -6,7 +6,7 @@ use super::*;
 /// Loads numeric fixture data with the packed column writer.
 pub(crate) fn write_number_column(
     store: &mut CellStore,
-    sheet: usize,
+    sheet: u32,
     column: usize,
     row: usize,
     values: &[f64],
@@ -40,16 +40,16 @@ pub(crate) fn assert_close(actual: f64, expected: f64) {
     );
 }
 
-pub(crate) fn number(store: &CellStore, sheet: usize, row: usize, column: usize) -> f64 {
+pub(crate) fn number(store: &CellStore, sheet: u32, row: usize, column: usize) -> f64 {
     store.get_cell(sheet, row, column).num()
 }
 
-pub(crate) fn string(store: &CellStore, sheet: usize, row: usize, column: usize) -> Option<String> {
+pub(crate) fn string(store: &CellStore, sheet: u32, row: usize, column: usize) -> Option<String> {
     store.get_cell(sheet, row, column).string()
 }
 
 /// The formula text of a cell, empty when it holds no formula.
-pub(crate) fn formula_text(store: &CellStore, sheet: usize, row: usize, column: usize) -> String {
+pub(crate) fn formula_text(store: &CellStore, sheet: u32, row: usize, column: usize) -> String {
     store.formula_source(sheet, row, column).unwrap_or_default()
 }
 
@@ -67,7 +67,7 @@ pub(crate) const fn xorshift(seed: &mut u32, bound: usize) -> usize {
 
 /// What a cell shows: its text or error code, `TRUE` or `FALSE`, its number
 /// in Rust's shortest form, or "" when it is blank.
-pub(crate) fn shown(store: &CellStore, sheet: usize, row: usize, column: usize) -> String {
+pub(crate) fn shown(store: &CellStore, sheet: u32, row: usize, column: usize) -> String {
     let cell = store.get_cell(sheet, row, column);
     match cell.string() {
         Some(text) => text,
@@ -80,7 +80,7 @@ pub(crate) fn shown(store: &CellStore, sheet: usize, row: usize, column: usize) 
 /// Writes `data` from A1 of `sheet`: `=` starts a formula, `'` starts text,
 /// a finite number is a number, "" leaves the cell blank and anything else
 /// is text.
-pub(crate) fn write_cells(store: &mut CellStore, sheet: usize, data: &[&[&str]]) {
+pub(crate) fn write_cells(store: &mut CellStore, sheet: u32, data: &[&[&str]]) {
     for (row, cells) in data.iter().enumerate() {
         for (column, &input) in cells.iter().enumerate() {
             if input.starts_with('=') {
@@ -108,7 +108,7 @@ pub(crate) fn write_cells(store: &mut CellStore, sheet: usize, data: &[&[&str]])
 /// results that are published rounded, and `x±t` a number within `t` of `x`.
 pub(crate) fn assert_formulas<F: AsRef<str>>(
     store: &mut CellStore,
-    sheet: usize,
+    sheet: u32,
     column: usize,
     cases: &[(F, &str)],
 ) {
@@ -174,7 +174,7 @@ pub(crate) fn assert_results_on<F: AsRef<str>>(data: &[&[&str]], cases: &[(F, &s
 pub(crate) fn set_header_table(
     store: &mut CellStore,
     (id, name): (&str, &str),
-    sheet: usize,
+    sheet: u32,
     [first_row, first_col, last_row, last_col]: [usize; 4],
     columns: &[(&str, &str)],
 ) -> bool {
@@ -208,11 +208,11 @@ pub(crate) fn evaluations(recalculate: impl FnOnce()) -> usize {
 /// when the formula is parsed or bound again.
 pub(crate) fn tree_address(
     store: &CellStore,
-    sheet: usize,
+    sheet: u32,
     row: u32,
     column: u32,
 ) -> Option<*const calc::Ast> {
-    let entry = store.sheets[sheet]
+    let entry = store.sheets[SheetHandle::from_raw(sheet)]
         .formulas
         .get((row, column), &store.formula_slots)?;
     entry.ast.as_ref().map(std::ptr::from_ref)

@@ -2,6 +2,7 @@
 
 use crate::calc::Ast;
 use crate::sheet::SheetData;
+use crate::sheet_handle::SheetHandle;
 use crate::store::CellStore;
 use crate::types::{CellRange, FORMULA_RECURSION_LIMIT, KIND_EMPTY, KIND_NUMBER};
 
@@ -79,7 +80,7 @@ pub(crate) fn evaluate(function: Function, values: &FuncAccumulator) -> EvalResu
 pub(in crate::eval) fn streamed_sum_squares(
     store: &CellStore,
     arguments: &[Ast],
-    sheet: usize,
+    sheet: SheetHandle,
     pass: &mut EvalPass<'_>,
     depth: usize,
 ) -> Option<EvalResult> {
@@ -97,14 +98,14 @@ pub(in crate::eval) fn streamed_sum_squares(
             return Err(FormulaError::Num);
         }
         let (rows, columns) = RangeReader::numbers(store, range, depth)?.shape();
-        let source_sheet = &store.sheets[range.sheet as usize];
+        let source_sheet = &store.sheets[range.sheet];
         let mut context = RangeContext { store, pass, depth };
         let mut sum = 0.0;
         for row in range.row_start as usize..range.row_start as usize + rows {
             for column in range.col_start as usize..range.col_start as usize + columns {
                 // A cell that is not a number adds nothing: the squares are
                 // never below zero, so adding zero leaves the sum as it is.
-                let found = context.number(source_sheet, range.sheet as usize, row, column)?;
+                let found = context.number(source_sheet, range.sheet, row, column)?;
                 sum += found.map_or(0.0, |number| number * number);
             }
         }
@@ -124,7 +125,7 @@ impl RangeContext<'_, '_> {
     fn number(
         &mut self,
         source: &SheetData,
-        sheet: usize,
+        sheet: SheetHandle,
         row: usize,
         column: usize,
     ) -> Result<Option<f64>, FormulaError> {
@@ -155,7 +156,7 @@ impl RangeContext<'_, '_> {
 /// most the range length that `RangeReader` validated.
 struct NumberCursor<'a> {
     source: &'a SheetData,
-    sheet: usize,
+    sheet: SheetHandle,
     row: usize,
     column: usize,
     col_start: usize,
@@ -165,8 +166,8 @@ struct NumberCursor<'a> {
 impl<'a> NumberCursor<'a> {
     fn new(store: &'a CellStore, range: CellRange, columns: usize) -> Self {
         Self {
-            source: &store.sheets[range.sheet as usize],
-            sheet: range.sheet as usize,
+            source: &store.sheets[range.sheet],
+            sheet: range.sheet,
             row: range.row_start as usize,
             column: range.col_start as usize,
             col_start: range.col_start as usize,

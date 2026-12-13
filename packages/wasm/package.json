@@ -2,23 +2,33 @@
   "name": "@sheetwrite/wasm",
   "version": "0.7.4",
   "type": "module",
-  "description": "Sheetwrite columnar store and data engine (Rust/WASM).",
+  "description": "The Sheetwrite calculation engine in Rust and WebAssembly: Excel formulas including LAMBDA, GROUPBY and PIVOTBY, pivot tables, the Data Model and DAX measures, over a columnar store.",
   "license": "MIT",
   "repository": {
     "type": "git",
     "url": "git+https://github.com/chh-ay/sheetwrite.git",
     "directory": "packages/wasm"
   },
-  "homepage": "https://www.sheetwrite.dev/",
+  "homepage": "https://www.sheetwrite.dev/docs/start/engine-families/",
   "bugs": {
     "url": "https://github.com/chh-ay/sheetwrite/issues"
   },
   "keywords": [
+    "formula engine",
+    "formula-engine",
+    "excel formulas",
+    "calculation engine",
+    "pivot table",
+    "dax",
+    "data model",
     "spreadsheet",
+    "excel",
+    "data grid",
+    "datagrid",
+    "webassembly",
     "wasm",
     "rust",
-    "columnar",
-    "formula-engine"
+    "columnar"
   ],
   "main": "./loader.mjs",
   "types": "./loader.d.ts",
@@ -84,7 +94,7 @@
     "build": "mkdir -p pkg-full && SHEETWRITE_LINK_MAP=\"$PWD/pkg-full/link.map\" bun ../../scripts/wasm-pack.ts build ../../crates/engine --target web --out-dir ../../packages/wasm/pkg-full -- --features analysis && bun ../../scripts/wasm-pack.ts build ../../crates/history --target web --out-dir ../../packages/wasm/pkg-history && bun ../../scripts/engine-families.ts .",
     "prepublishOnly": "bun run build",
     "typecheck": "tsc --noEmit -p tsconfig.json",
-    "clean": "rm -rf pkg pkg-full pkg-split pkg-history ../../crates/engine/target ../../crates/history/target"
+    "clean": "rm -rf pkg pkg-full pkg-split pkg-history ../../target"
   },
   "imports": {
     "#engine-files": {

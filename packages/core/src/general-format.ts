@@ -3,6 +3,8 @@
 // set of exports, and bundlers can share both modules between the page and
 // the render worker.
 
+import { numberLocale } from "./number-locales.js";
+
 /** Excel's explicit "no format" code; a cell can carry it to opt out of its column's format. */
 const GENERAL_CODE_RE = /^general$/i;
 
@@ -15,22 +17,6 @@ export const GENERAL_WIDTH = 11;
  */
 export function isGeneralCode(format: string | undefined): boolean {
   return !format || format === "@" || GENERAL_CODE_RE.test(format);
-}
-
-/** Each locale's decimal separator; a host uses a few locales, so the map stays small. */
-const DECIMAL_SEPARATOR_LIMIT = 32;
-const decimal_separators = new Map<string, string>();
-
-function decimal_separator(locale: string): string {
-  let separator = decimal_separators.get(locale);
-  if (separator === undefined) {
-    separator =
-      new Intl.NumberFormat(locale).formatToParts(1.5).find((part) => part.type === "decimal")
-        ?.value ?? ".";
-    if (decimal_separators.size >= DECIMAL_SEPARATOR_LIMIT) decimal_separators.clear();
-    decimal_separators.set(locale, separator);
-  }
-  return separator;
 }
 
 /** `digits` without the zeros that end its fraction, and without a bare decimal point. */
@@ -88,7 +74,7 @@ export function formatGeneral(
   }
   text ??= general_scientific(magnitude, width);
   if (text === null) return null;
-  const separator = decimal_separator(locale);
+  const separator = numberLocale(locale).decimal;
   if (separator !== ".") text = text.replace(".", separator);
   return value < 0 ? `-${text}` : text;
 }
