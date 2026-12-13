@@ -25,6 +25,12 @@ export interface WorkbookMedia {
   width: number;
   /** Intrinsic height in pixels, read from the image's header. */
   height: number;
+  /**
+   * An SVG's PNG rendition, base64, which Excel and other applications
+   * without SVG show; the insert draws it, and an XLSX import keeps the
+   * file's. Only `image/svg+xml` media has one.
+   */
+  fallback?: string;
 }
 
 /** A corner of a picture, as a cell and a distance into it, in CSS pixels. */

@@ -843,7 +843,15 @@ describe("native XLSX charts", () => {
   });
 
   it("adds a new chart to a sheet's kept image drawing instead of a second drawing", async () => {
-    const snapshot = await fromXlsxWorkbook(await fixture("preserve-picture.xlsx"));
+    // A cropped picture stays the file's own drawing.
+    const cropped = editParts(await fixture("preserve-picture.xlsx"), {
+      "xl/drawings/drawing1.xml": (xml) =>
+        xml.replace(
+          "<a:stretch ",
+          '<a:srcRect l="10000" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main"/><a:stretch ',
+        ),
+    });
+    const snapshot = await fromXlsxWorkbook(cropped);
     const first = sheetAt(snapshot);
     first.charts = [
       {

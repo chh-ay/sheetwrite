@@ -3,6 +3,9 @@
  * Each is built here as the check's Sheetwrite steps describe and written through the XLSX
  * export a user runs, so the person doing the checks opens it in Excel instead of making it.
  */
+import { createHash } from "node:crypto";
+import { crc32, deflateSync } from "node:zlib";
+
 import type {
   CellStyle,
   SheetSlicer,
@@ -218,6 +221,116 @@ function worksheet_slicers(): WorkbookSnapshot {
   return book([report, data]);
 }
 
+/** A PNG of one colour, `width` by `height`, as a camera or a screen copy gives a picture. */
+function solid_png(
+  width: number,
+  height: number,
+  [red, green, blue]: readonly number[],
+): Uint8Array {
+  const chunk = (type: string, data: Uint8Array) => {
+    const out = Buffer.alloc(12 + data.length);
+    out.writeUInt32BE(data.length, 0);
+    out.write(type, 4, "latin1");
+    out.set(data, 8);
+    out.writeUInt32BE(crc32(out.subarray(4, 8 + data.length)), 8 + data.length);
+    return out;
+  };
+  const header = Buffer.alloc(13);
+  header.writeUInt32BE(width, 0);
+  header.writeUInt32BE(height, 4);
+  header[8] = 8; // 8 bits a channel
+  header[9] = 2; // RGB
+  const rows = Buffer.alloc((width * 3 + 1) * height);
+  for (let y = 0; y < height; y++) {
+    for (let x = 0; x < width; x++)
+      rows.set([red ?? 0, green ?? 0, blue ?? 0], y * (width * 3 + 1) + 1 + x * 3);
+  }
+  return Buffer.concat([
+    Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
+    chunk("IHDR", header),
+    chunk("IDAT", deflateSync(rows)),
+    chunk("IEND", new Uint8Array()),
+  ]);
+}
+
+/** A 24 by 16 orange JPEG. */
+const ORANGE_JPEG =
+  "/9j/4AAQSkZJRgABAQAASABIAAD/4QBMRXhpZgAATU0AKgAAAAgAAYdpAAQAAAABAAAAGgAAAAAAA6ABAAMAAAABAAEAAKACAAQAAAABAAAAGKADAAQAAAABAAAAEAAAAAD/7QA4UGhvdG9zaG9wIDMuMAA4QklNBAQAAAAAAAA4QklNBCUAAAAAABDUHYzZjwCyBOmACZjs+EJ+/8AAEQgAEAAYAwEiAAIRAQMRAf/EAB8AAAEFAQEBAQEBAAAAAAAAAAABAgMEBQYHCAkKC//EALUQAAIBAwMCBAMFBQQEAAABfQECAwAEEQUSITFBBhNRYQcicRQygZGhCCNCscEVUtHwJDNicoIJChYXGBkaJSYnKCkqNDU2Nzg5OkNERUZHSElKU1RVVldYWVpjZGVmZ2hpanN0dXZ3eHl6g4SFhoeIiYqSk5SVlpeYmZqio6Slpqeoqaqys7S1tre4ubrCw8TFxsfIycrS09TV1tfY2drh4uPk5ebn6Onq8fLz9PX29/j5+v/EAB8BAAMBAQEBAQEBAQEAAAAAAAABAgMEBQYHCAkKC//EALURAAIBAgQEAwQHBQQEAAECdwABAgMRBAUhMQYSQVEHYXETIjKBCBRCkaGxwQkjM1LwFWJy0QoWJDThJfEXGBkaJicoKSo1Njc4OTpDREVGR0hJSlNUVVZXWFlaY2RlZmdoaWpzdHV2d3h5eoKDhIWGh4iJipKTlJWWl5iZmqKjpKWmp6ipqrKztLW2t7i5usLDxMXGx8jJytLT1NXW19jZ2uLj5OXm5+jp6vLz9PX29/j5+v/bAEMADw8PDw8PGg8PGiQaGhokMSQkJCQxPjExMTExPks+Pj4+Pj5LS0tLS0tLS1paWlpaWmlpaWlpdnZ2dnZ2dnZ2dv/bAEMBEhMTHhweNBwcNHtURVR7e3t7e3t7e3t7e3t7e3t7e3t7e3t7e3t7e3t7e3t7e3t7e3t7e3t7e3t7e3t7e3t7e//dAAQAAv/aAAwDAQACEQMRAD8As0UUV4p7YUUUUAf/2Q==";
+
+/** A blue square in SVG; its PNG rendition is the same square. */
+const BLUE_SVG =
+  '<svg xmlns="http://www.w3.org/2000/svg" width="32" height="32"><rect width="32" height="32" fill="#1f6fd1"/></svg>';
+
+function media_of(
+  bytes: Uint8Array,
+  type: NonNullable<WorkbookSnapshot["workbook"]["media"]>[number]["type"],
+  width: number,
+  height: number,
+  fallback?: Uint8Array,
+) {
+  return {
+    id: `sha256-${createHash("sha256").update(bytes).digest("hex")}`,
+    type,
+    data: Buffer.from(bytes).toString("base64"),
+    width,
+    height,
+    ...(fallback ? { fallback: Buffer.from(fallback).toString("base64") } : {}),
+  };
+}
+
+/**
+ * xlsx-pictures' workbook: on sheet Pictures, one picture of each of Excel's
+ * three placements, with alt text, a decorative mark, an unlocked aspect
+ * ratio and an SVG with its PNG.
+ */
+function xlsx_pictures(): WorkbookSnapshot {
+  const green = media_of(solid_png(96, 48, [40, 160, 90]), "image/png", 96, 48);
+  const orange = media_of(Buffer.from(ORANGE_JPEG, "base64"), "image/jpeg", 24, 16);
+  const blue = media_of(
+    new TextEncoder().encode(BLUE_SVG),
+    "image/svg+xml",
+    32,
+    32,
+    solid_png(64, 64, [31, 111, 209]),
+  );
+  const pictures = [
+    {
+      id: "green",
+      media: green.id,
+      name: "Green",
+      altText: "A green band,\nwhich moves and sizes with cells B2:D5",
+      anchor: {
+        kind: "twoCell" as const,
+        from: { row: 1, col: 1, offsetX: 0, offsetY: 0 },
+        to: { row: 5, col: 4, offsetX: 0, offsetY: 0 },
+      },
+    },
+    {
+      id: "orange",
+      media: orange.id,
+      name: "Orange",
+      decorative: true,
+      lockAspectRatio: false,
+      anchor: {
+        kind: "oneCell" as const,
+        from: { row: 7, col: 1, offsetX: 8, offsetY: 4 },
+        width: 72,
+        height: 48,
+      },
+    },
+    {
+      id: "blue",
+      media: blue.id,
+      name: "Blue",
+      altText: "A blue square",
+      anchor: { kind: "absolute" as const, x: 384, y: 40, width: 64, height: 64 },
+    },
+  ];
+  return book([sheet("s1", "Pictures", [[0, 0, "Pictures"]], { pictures })], {
+    media: [green, orange, blue],
+  });
+}
+
 /** The exported inputs, by the slug of the check that opens them. */
 export const EXPORTED_INPUTS: Readonly<Record<string, ExportedInput>> = {
   "implicit-intersection": {
@@ -235,6 +348,12 @@ export const EXPORTED_INPUTS: Readonly<Record<string, ExportedInput>> = {
     start:
       "Sheetwrite's export of steps 1 and 2: the orders, the two PivotTables on sheet Report, the Segment slicer on both and the Order Date timeline on the first. Open it in Excel and go on from step 3.",
     snapshot: worksheet_slicers,
+  },
+  "xlsx-pictures": {
+    file: "xlsx-pictures-sheetwrite.xlsx",
+    start:
+      "Sheetwrite's export: three pictures on sheet Pictures, one of each placement. Open it in Excel and go on from step 1.",
+    snapshot: xlsx_pictures,
   },
 };
 

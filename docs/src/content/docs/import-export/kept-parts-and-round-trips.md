@@ -19,7 +19,7 @@ const saved = await toXlsxWorkbook(snapshot, options);
 console.log(snapshot.workbook.xlsxSource?.graphs.length ?? 0);
 ```
 
-The saved workbook keeps the cells Sheetwrite reads. Charts, pivot tables, images and macros that Sheetwrite cannot read are kept beside them as the file's original parts, not turned into cell values. Charts that the chart model can hold are not kept parts: import reads them into `Sheet.charts`, edits keep them, and export writes them again. Pivot tables that Sheetwrite represents import as pivot definitions; see [XLSX saves](/docs/features/analysis/pivot-tables/#xlsx-saves). See [Charts in XLSX files](/docs/features/analysis/charts/#charts-in-xlsx-files).
+The saved workbook keeps the cells Sheetwrite reads. Charts, pivot tables, pictures and macros that Sheetwrite cannot read are kept beside them as the file's original parts, not turned into cell values. Charts that the chart model can hold are not kept parts: import reads them into `Sheet.charts`, edits keep them, and export writes them again. Pictures are not kept parts either: import reads each into `Sheet.pictures`, with its image in `Workbook.media`, and export writes them as Excel's own pictures. A picture that Sheetwrite cannot show as Excel does stays a kept part: a linked, cropped, turned, flipped or grouped one, or one whose image is not a PNG, JPEG, GIF, WebP or SVG within the picture limits. Pivot tables that Sheetwrite represents import as pivot definitions; see [XLSX saves](/docs/features/analysis/pivot-tables/#xlsx-saves). See [Charts in XLSX files](/docs/features/analysis/charts/#charts-in-xlsx-files).
 
 | Operation | Result for a kept chart graph (a chart that the chart model cannot hold) |
 | --- | --- |
@@ -63,14 +63,14 @@ The payload is base64-encoded so it can be saved as JSON: about four thirds of i
 | Kept part graph | Kept on save when |
 | --- | --- |
 | VBA project (`.xlsm`), customXml items, XML maps, data connections, theme, core and custom document properties | Always: they do not read cells. Macro workbooks retain the macro content type. |
-| Images and other drawings without charts, single-cell XML tables | Their sheet still exists and no row or column on it was inserted, removed, moved, resized, hidden or merged. |
+| Pictures that Sheetwrite cannot show, other drawings without charts, single-cell XML tables | Their sheet still exists and no row or column on it was inserted, removed, moved, resized, hidden or merged. |
 | Charts that the chart model cannot hold, and pivot tables that Sheetwrite cannot represent, with their caches | No cell on any sheet changed, no sheet was renamed or removed, and no defined name changed. |
 | Excel slicers and timelines, with their caches | What they filter is still kept, and so is their sheet's drawing. See [Excel slicers and timelines](#excel-slicers-and-timelines). |
 | Query tables | Their table still has the columns the query fills, and the data connections are kept. See [Query tables](#query-tables). |
 
 Shared parts such as a pivot and its cache form one graph: they are kept or dropped together. A kept PivotTable that the export drops, such as Excel's own PivotTable over its data model, is lost from the file, and its last values stay as cells; its warning carries `lost`, so `grid.confirmXlsxExport(warnings)` lists it before the file is written ([Export to XLSX](/docs/import-export/xlsx-export/)).
 
-A drawing that holds both charts that Sheetwrite reads and other objects is split. The charts go to `Sheet.charts`, and the kept drawing keeps only the other anchors. On export, Sheetwrite charts go into the sheet's kept drawing, because a worksheet has only one drawing.
+A drawing that holds both charts or pictures that Sheetwrite reads and other objects is split. The charts go to `Sheet.charts` and the pictures to `Sheet.pictures`, and the kept drawing keeps only the other anchors, with the images they show. On export, Sheetwrite pictures and charts go into the sheet's kept drawing, because a worksheet has only one drawing.
 
 Power Query parts (the `DataMashup` customXml item and `xl/connections.xml`)
 hold saved query definitions. They are kept only while `workbook.queries` is

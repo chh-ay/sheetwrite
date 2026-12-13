@@ -45,7 +45,7 @@ const MEDIA_TYPES: ReadonlySet<unknown> = new Set<PictureMediaType>([
   "image/webp",
   "image/svg+xml",
 ]);
-const MEDIA_KEYS = new Set(["id", "type", "data", "width", "height"]);
+const MEDIA_KEYS = new Set(["id", "type", "data", "width", "height", "fallback"]);
 const PICTURE_KEYS = new Set([
   "id",
   "media",
@@ -144,7 +144,7 @@ function sanitize_anchor(value: unknown): PictureAnchor | null {
  * Validate one untrusted picture and return an independent plain copy, or
  * null when a key is missing, unknown, mistyped or out of bounds. Whether
  * its media is in the workbook and its cells on its sheet is checked where
- * the picture is placed ({@link pictureFitsSheet}).
+ * the picture is placed (`pictureFitsSheet`).
  */
 export function sanitizePicture(value: unknown): SheetPicture | null {
   const record = dataProperties(value, PICTURE_KEYS);
@@ -212,19 +212,40 @@ export function sanitizeMedia(value: unknown): WorkbookMedia | null {
   ) {
     return null;
   }
+  // Only an SVG has a fallback, and it must be a PNG within the same limits.
+  const { fallback } = record;
+  if (fallback !== undefined && (header.type !== "image/svg+xml" || !is_png_base64(fallback))) {
+    return null;
+  }
   return {
     id: record.id,
     type: header.type,
     data: record.data,
     width: header.width,
     height: header.height,
+    ...(fallback === undefined ? {} : { fallback }),
   };
 }
 
-/** Bytes of image data that `media` holds, from its base64 length. */
+/** Whether `value` is base64 of a PNG within the picture limits. */
+function is_png_base64(value: unknown): value is string {
+  if (typeof value !== "string" || value.length > Math.ceil(MAX_PICTURE_BYTES / 3) * 4) {
+    return false;
+  }
+  try {
+    return readImageHeader(Uint8Array.fromBase64(value))?.type === "image/png";
+  } catch {
+    return false;
+  }
+}
+
+/** Bytes of image data that `media` holds, its fallbacks too, from their base64 lengths. */
 export function mediaByteLength(media: readonly WorkbookMedia[]): number {
   let total = 0;
-  for (const entry of media) total += Math.floor((entry.data.length * 3) / 4);
+  for (const entry of media) {
+    total += Math.floor((entry.data.length * 3) / 4);
+    if (entry.fallback !== undefined) total += Math.floor((entry.fallback.length * 3) / 4);
+  }
   return total;
 }
 

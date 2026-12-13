@@ -109,6 +109,21 @@ describe("picture bytes", () => {
     expect(sanitizeMedia({ ...media(png(4, 2), "image/png", 4, 2), data: "%%%" })).toBeNull();
     expect(sanitizeMedia({ ...media(png(4, 2), "image/png", 4, 2), id: "picture" })).toBeNull();
   });
+
+  it("keeps an SVG's PNG rendition, and refuses one that is not a PNG or on another format", () => {
+    const svg = media(
+      text('<svg xmlns="http://www.w3.org/2000/svg" width="8" height="4"/>'),
+      "image/svg+xml",
+      8,
+      4,
+    );
+    const fallback = png(16, 8).toBase64();
+
+    expect(sanitizeMedia({ ...svg, fallback })).toEqual({ ...svg, fallback });
+    expect(sanitizeMedia({ ...svg, fallback: jpeg(16, 8).toBase64() })).toBeNull();
+    expect(sanitizeMedia({ ...svg, fallback: text("<html/>").toBase64() })).toBeNull();
+    expect(sanitizeMedia({ ...media(png(4, 2), "image/png", 4, 2), fallback })).toBeNull();
+  });
 });
 
 describe("picture anchors", () => {
