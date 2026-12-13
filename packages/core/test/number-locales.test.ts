@@ -64,7 +64,8 @@ describe("number locales", () => {
         value,
         code,
         expected,
-        actual: formulaBarText(value, code, tag),
+        // Null: the formula bar shows the number as stored.
+        actual: formulaBarText(value, code, tag) ?? String(value),
       }))
       .filter(({ expected, actual }) => actual !== expected);
     expect(differ).toEqual([]);

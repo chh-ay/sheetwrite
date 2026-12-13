@@ -148,7 +148,9 @@ impl FindFormats {
     /// The text Find compares for `number` in a cell of style `style_id` in
     /// `column`: what the cell shows under Look in: Values, what the formula
     /// bar shows under Look in: Formulas. `None` when [`Self::formatted`] is
-    /// false: Find compares the number's own text.
+    /// false, and under Look in: Formulas for a date Excel cannot show, whose
+    /// formula bar shows the number as stored: Find compares the number's own
+    /// text (Excel's Find matches `-1`, never `#`, in such a cell).
     pub(super) fn text(&self, number: f64, style_id: u32, column: usize) -> Option<FormattedText> {
         let index = self
             .code_index(style_id, column)
@@ -239,8 +241,9 @@ fn locale_of(row: &[String; LOCALE_FIELDS]) -> NumberLocale {
 pub(super) enum FormattedText {
     /// The text the cell (or under Look in: Formulas, the formula bar) shows.
     Shown(String),
-    /// A date Excel cannot show, whose cell it fills with `#`: Excel's Find
-    /// matches it with a query of `#` only, as part of the cell.
+    /// A date Excel cannot show, whose cell it fills with `#`: under Look in:
+    /// Values Excel's Find matches it with a query of `#` only, as part of
+    /// the cell.
     Filled,
 }
 
