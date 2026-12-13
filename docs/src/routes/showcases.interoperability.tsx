@@ -27,7 +27,11 @@ const description =
 
 export const Route = createFileRoute("/showcases/interoperability")({
   head: () => ({
-    meta: pageMeta("Spreadsheet interoperability — Sheetwrite showcases", description),
+    meta: pageMeta(
+      "Spreadsheet interoperability — Sheetwrite showcases",
+      description,
+      "/showcases/interoperability/",
+    ),
     links: [
       { rel: "stylesheet", href: artStylesheet },
       { rel: "stylesheet", href: targetsStylesheet },

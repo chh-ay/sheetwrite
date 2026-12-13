@@ -8,6 +8,7 @@ import {
   renderFormulaFunctionPages,
   syntaxLiterals,
 } from "../../scripts/formula-docs.ts";
+import { functionSlug } from "../../scripts/formula-function-pages.ts";
 import { FORMULA_FAMILY_CARDS, UNSUPPORTED_FORMULA_GROUPS } from "../src/lib/formula-overview.ts";
 
 const REPO_ROOT = join(import.meta.dir, "..", "..");
@@ -64,7 +65,7 @@ describe("generated formula documentation contract", () => {
     const { families } = await generated();
     const math = families.find((page) => page.table?.family === "math")?.table?.html ?? "";
     expect(math).toContain(
-      '<span class="sw-code-function" data-pagefind-weight="10">SUM</span>(<span class="sw-formula-arg"><var>number1</var></span>, <span class="sw-formula-arg" data-optional>[<var>number2</var>]</span>, <span class="sw-formula-arg" data-optional>…</span>)',
+      '<a href="/docs/reference/formula-functions/math/sum/"><span class="sw-code-function" data-pagefind-weight="10">SUM</span></a>(<span class="sw-formula-arg"><var>number1</var></span>, <span class="sw-formula-arg" data-optional>[<var>number2</var>]</span>, <span class="sw-formula-arg" data-optional>…</span>)',
     );
   });
 
@@ -80,14 +81,12 @@ describe("generated formula documentation contract", () => {
         `<a class="sw-function-family__more" href="${href}">See all ${members.length}`,
       );
       for (const name of card.common) {
-        expect(overview.content).toContain(
-          `<a href="${href}#fn-${name.toLowerCase().replaceAll(/[^a-z0-9]+/gu, "-")}">${name}</a>`,
-        );
+        expect(overview.content).toContain(`<a href="${href}${functionSlug(name)}/">${name}</a>`);
       }
     }
   });
 
-  it("indexes every function from A to Z, each linking to its row on its family page", async () => {
+  it("indexes every function from A to Z, each linking to the page its family table links", async () => {
     const { inventory, overview, families } = await generated();
     const index = overview.table?.html ?? "";
     expect(overview.table?.family).toBe("index");
@@ -101,9 +100,13 @@ describe("generated formula documentation contract", () => {
         .sort((left, right) => left.localeCompare(right)),
     );
     for (const [, href = "", name] of links) {
-      const [route, id] = href.split("#");
-      const page = families.find((entry) => `/docs/${entry.route.replace(/\.md$/, "/")}` === route);
-      expect(page?.table?.html).toContain(`<tr id="${id}" data-formula-name="${name}`);
+      const family_route = href.replace(/[^/]+\/$/u, "");
+      const page = families.find(
+        (entry) => `/docs/${entry.route.replace(/\.md$/, "/")}` === family_route,
+      );
+      expect(page?.table?.html).toContain(
+        `<a href="${href}"><span class="sw-code-function" data-pagefind-weight="10">${name}</span></a>`,
+      );
     }
   });
 
