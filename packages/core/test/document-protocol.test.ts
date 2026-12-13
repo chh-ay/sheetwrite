@@ -536,7 +536,15 @@ describe("workbook document protocol", () => {
     for (const data of [large, `${large}QQ==`, `${large}QUI=`, "", "AB+/"]) {
       expect(validateWorkbookSnapshot(with_part(data)).ok).toBe(true);
     }
-    for (const data of [`${large}Q===`, `${large}====`, `${large}QU=I`, `${large}QU-_`, "AB=C"]) {
+    for (const data of [
+      `${large}Q===`,
+      `${large}====`,
+      `${large}QU=I`,
+      `${large}QU-_`,
+      `${large}QU I`,
+      `QU\nI${large}`,
+      "AB=C",
+    ]) {
       expect_invalid(with_part(data), {
         path: "workbook.xlsxSource.parts[0].data",
         code: "invalid-value",
@@ -1209,20 +1217,6 @@ describe("compressed restore operation admission", () => {
     }
   });
 
-  /** Runs `body` as a runtime without native base64 would. */
-  function without_native_base64(body: () => void): void {
-    const to_base64 = Object.getOwnPropertyDescriptor(Uint8Array.prototype, "toBase64");
-    const from_base64 = Object.getOwnPropertyDescriptor(Uint8Array, "fromBase64");
-    Reflect.deleteProperty(Uint8Array.prototype, "toBase64");
-    Reflect.deleteProperty(Uint8Array, "fromBase64");
-    try {
-      body();
-    } finally {
-      if (to_base64) Object.defineProperty(Uint8Array.prototype, "toBase64", to_base64);
-      if (from_base64) Object.defineProperty(Uint8Array, "fromBase64", from_base64);
-    }
-  }
-
   /** A valid restore whose base64 ends in padding, so it has unused bits to set. */
   function padded_restore(): Extract<DocumentOp, { op: "restoreBlock" }> {
     for (let length = 1; ; length++) {
@@ -1234,7 +1228,7 @@ describe("compressed restore operation admission", () => {
     }
   }
 
-  it("rejects a non-canonical base64 spelling of a valid stream with and without native base64", () => {
+  it("rejects a non-canonical base64 spelling of a valid stream", () => {
     const alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
     const valid = padded_restore();
     const last = valid.data.length - (valid.data.endsWith("==") ? 3 : 2);
@@ -1245,19 +1239,12 @@ describe("compressed restore operation admission", () => {
 
     expect(validateDocumentOperationShape(valid)).toEqual([]);
     expect(validateDocumentOperationShape({ ...valid, data: spelled }).length).toBeGreaterThan(0);
-    without_native_base64(() => {
-      expect(validateDocumentOperationShape({ ...valid })).toEqual([]);
-      expect(validateDocumentOperationShape({ ...valid, data: spelled }).length).toBeGreaterThan(0);
-    });
   });
 
-  it("encodes the same restore with and without native base64", () => {
-    const native = encodeRestoreBlock(restore_range, restored_block);
-    without_native_base64(() => {
-      expect(encodeRestoreBlock(restore_range, restored_block)).toEqual(native);
-    });
-    expect(decodeRestoreBlock(JSON.parse(JSON.stringify(native)))).toEqual(restored_block);
-    expect(documentOpTarget(native)).toBe("s1");
+  it("decodes an encoded restore that went through JSON back to its block", () => {
+    const encoded = encodeRestoreBlock(restore_range, restored_block);
+    expect(decodeRestoreBlock(JSON.parse(JSON.stringify(encoded)))).toEqual(restored_block);
+    expect(documentOpTarget(encoded)).toBe("s1");
   });
 });
 

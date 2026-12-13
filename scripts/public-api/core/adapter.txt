@@ -379,6 +379,7 @@ interface RowBridgeUnprojectableDelta
 variable SHEETWRITE_ERROR_CODES
   readonly ["initialization-failed",
     "initialization-required",
+    "unsupported-runtime",
     "engine-failed",
     "datasource-request-failed",
     "renderer-fallback",
@@ -524,6 +525,7 @@ class SheetwriteError
       | "transaction"
       | "unavailable"
       | "unsafe-hyperlink"
+      | "unsupported-runtime"
       | "unsupported-schema"
       | "xlsx-import-failed"
       | "xlsx-invalid-options"

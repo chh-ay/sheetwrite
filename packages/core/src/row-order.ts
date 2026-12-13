@@ -13,20 +13,13 @@ export type PermuteRowsOperation = Extract<DocumentOp, { op: "permuteRows" }>;
 export const ROW_ORDER_ENCODING = "u32le-base64-v1";
 
 const BYTES_PER_ROW = 4;
-/** Characters per `String.fromCharCode` call; it stays below JavaScript argument count limits. */
-const CHARACTER_CHUNK = 8192;
 
 // Typed arrays use the platform byte order, which is little-endian on every
 // platform that runs WebAssembly, so the bytes of a `Uint32Array` are the wire bytes.
 
 /** Base64 text of a row order. */
 export function encodeRowOrder(order: Uint32Array): string {
-  const bytes = new Uint8Array(order.buffer, order.byteOffset, order.byteLength);
-  let binary = "";
-  for (let at = 0; at < bytes.length; at += CHARACTER_CHUNK) {
-    binary += String.fromCharCode(...bytes.subarray(at, at + CHARACTER_CHUNK));
-  }
-  return btoa(binary);
+  return new Uint8Array(order.buffer, order.byteOffset, order.byteLength).toBase64();
 }
 
 /**
@@ -35,18 +28,17 @@ export function encodeRowOrder(order: Uint32Array): string {
  */
 export function decodeRowOrder(operation: PermuteRowsOperation): Uint32Array | null {
   const rows = Math.abs(operation.range.end.row - operation.range.start.row) + 1;
-  let binary: string;
+  let bytes: Uint8Array;
   try {
-    binary = atob(operation.order);
+    bytes = Uint8Array.fromBase64(operation.order);
   } catch (error) {
-    if (error instanceof DOMException) return null;
+    // The decoder's answer to text that is not base64.
+    if (error instanceof SyntaxError) return null;
     throw error;
   }
-  if (operation.encoding !== ROW_ORDER_ENCODING || binary.length !== rows * BYTES_PER_ROW) {
+  if (operation.encoding !== ROW_ORDER_ENCODING || bytes.length !== rows * BYTES_PER_ROW) {
     return null;
   }
 
-  const bytes = new Uint8Array(binary.length);
-  for (let index = 0; index < binary.length; index++) bytes[index] = binary.charCodeAt(index);
   return new Uint32Array(bytes.buffer);
 }

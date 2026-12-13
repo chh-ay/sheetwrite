@@ -89,6 +89,20 @@ The adapter initializes WASM after client mount. Use a client-only boundary when
 
 `styles.css` holds every part of the stylesheet in one file. To ship less CSS, import only the parts your grid uses from `styles/`; see [Stylesheet parts](/docs/features/formatting/styles/#stylesheet-parts).
 
+## Supported browsers
+
+| Runtime | Oldest supported version | Released |
+| --- | --- | --- |
+| Chrome, on desktop and Android | 140 | September 2025 |
+| Edge | 140 | September 2025 |
+| Firefox, on desktop and Android | 133 | November 2024 |
+| Safari, on macOS and iOS | 18.2 | December 2024 |
+| Node | 25 | October 2025 |
+
+Chrome and Firefox on iOS use Safari's engine, so they need iOS 18.2 too. Node 24 is not supported; Node 26 is the current long-term support release. Bun is supported from 1.4.4.
+
+The browser and Node versions are the first with the `Uint8Array` base64 and hex methods of ECMAScript 2026, the newest built-ins Sheetwrite calls. On an older runtime `initSheetwrite()` rejects with a `SheetwriteError` whose `code` is `"unsupported-runtime"`; see [Failure UI and retries](#failure-ui-and-retries).
+
 ## Server-rendered host boundaries
 
 The adapter host, its `Grid`, and WASM initialization are client-owned. Server rendering may produce surrounding layout and fallback content, but it must not instantiate a Sheetwrite component or call `createGrid`.
@@ -168,6 +182,21 @@ See [Engine families](/docs/start/engine-families/) for what each family holds, 
 ## Failure UI and retries
 
 React accepts `fallback`; Vue and Svelte use fallback content or slots. Initialization failures reach `onInitializationError` or Vue's `initialization-error`. A changed explicit source or remount can retry after failure.
+
+### When the browser is too old
+
+`initSheetwrite()` rejects with a `SheetwriteError` whose `code` is `"unsupported-runtime"`, before it downloads the engine. Its message names the [supported versions](#supported-browsers). Trying again does not help, so ask for a newer browser:
+
+```ts compile title="Tell an old browser apart"
+import { initSheetwrite, isSheetwriteError } from "@sheetwrite/core";
+
+try {
+  await initSheetwrite();
+} catch (error) {
+  if (!isSheetwriteError(error) || error.code !== "unsupported-runtime") throw error;
+  document.body.textContent = "This page needs a newer browser.";
+}
+```
 
 ### When the WebAssembly file does not load
 

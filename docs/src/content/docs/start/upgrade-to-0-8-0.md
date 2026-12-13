@@ -28,6 +28,7 @@ full.
 | The pivot UI showed in every grid | `initSheetwrite({ addons: [pivotsAddon()] })` |
 | `--sheetwrite-tab-font`, `--sheetwrite-tab-hover-bg`, `--sheetwrite-tab-active-bg` | `--sheetwrite-widget-font`, `--sheetwrite-menu-hover`, `--sheetwrite-widget-selection` on `.sheetwrite-tabbar` |
 | `--sheetwrite-py`, `--sheetwrite-px`, `--sheetwrite-radius-policy`, `data-size="sm"` | `--sheetwrite-unit`, `--sheetwrite-radius-scale` and the radius roles, `data-density="compact"` |
+| No stated minimum browser or Node | Chrome 140, Edge 140, Firefox 133, Safari 18.2, Node 25 |
 
 ## Remove the formulas package
 
@@ -498,6 +499,19 @@ Derived tokens a stylesheet of yours reads were renamed to their tier:
   --sheetwrite-radius-scale: 0.5;
 }
 ```
+
+## Browsers and Node have a stated minimum
+
+0.8.0 needs Chrome 140, Edge 140, Firefox 133, Safari 18.2 (on macOS and
+iOS) or Node 25, or later versions.
+[Supported browsers](/docs/start/installation/#supported-browsers) has the
+table. 0.7 stated no minimum and ran on older versions, Node 24 among them.
+
+On an older runtime `initSheetwrite()` rejects with a `SheetwriteError` whose
+`code` is `"unsupported-runtime"`. A host that still serves such browsers can
+catch that code and show its own message, or stay on 0.7. Move servers and
+scripts that load `@sheetwrite/*` packages to Node 26, the long-term support
+release.
 
 ## Upgrade from earlier versions
 

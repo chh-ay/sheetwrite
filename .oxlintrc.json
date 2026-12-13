@@ -35,7 +35,80 @@
       }
     },
     {
+      // Shipped code runs on the supported runtimes: Chrome 140, Edge 140,
+      // Firefox 133, Safari 18.2 and Node 25 (docs: Installation, Supported
+      // browsers). The ES2026 library also types built-ins that some of them
+      // lack. Each entry names the versions its built-in needs; remove the
+      // entry when the supported versions reach them. The methods of an
+      // iterator itself, such as `.values().map()`, need Safari 18.4 too, and
+      // no rule here can tell them from an array's.
+      "files": ["packages/*/src/**"],
+      "rules": {
+        "no-restricted-properties": [
+          "error",
+          {
+            "property": "getOrInsert",
+            "message": "Not on every supported runtime: needs Chrome 145, Firefox 144, Safari 26.2 and Node 26."
+          },
+          {
+            "property": "getOrInsertComputed",
+            "message": "Not on every supported runtime: needs Chrome 145, Firefox 144, Safari 26.2 and Node 26."
+          },
+          {
+            "object": "Math",
+            "property": "sumPrecise",
+            "message": "Not on every supported runtime: needs Chrome 147, Firefox 137 and Safari 26.2; no Node release has it."
+          },
+          {
+            "object": "Iterator",
+            "property": "concat",
+            "message": "Not on every supported runtime: needs Chrome 146, Firefox 147, Safari 26.4 and Node 26."
+          },
+          {
+            "object": "Iterator",
+            "property": "from",
+            "message": "Not on every supported runtime: iterator helpers need Safari 18.4."
+          },
+          {
+            "object": "Error",
+            "property": "isError",
+            "message": "Not on every supported runtime: needs Firefox 138 and Safari 18.4 on iOS; no Safari release on macOS has it."
+          },
+          {
+            "object": "JSON",
+            "property": "rawJSON",
+            "message": "Not on every supported runtime: needs Firefox 135 and Safari 18.4."
+          },
+          {
+            "object": "JSON",
+            "property": "isRawJSON",
+            "message": "Not on every supported runtime: needs Firefox 135 and Safari 18.4."
+          },
+          {
+            "object": "Promise",
+            "property": "try",
+            "message": "Not on every supported runtime: needs Firefox 134."
+          },
+          {
+            "object": "RegExp",
+            "property": "escape",
+            "message": "Not on every supported runtime: needs Firefox 134."
+          }
+        ]
+      }
+    },
+    {
+      // Core also builds its DOM with h() and s(). An override replaces the
+      // rule's list, so the entries above are repeated here. dom.ts is where
+      // h() and s() create elements. canvas-paint.ts and cell-fill-paint.ts
+      // run in the render worker too, where a document canvas is only the
+      // fallback without OffscreenCanvas, so they stay free of the DOM helpers.
       "files": ["packages/core/src/**"],
+      "excludeFiles": [
+        "packages/core/src/dom.ts",
+        "packages/core/src/canvas-paint.ts",
+        "packages/core/src/cell-fill-paint.ts"
+      ],
       "rules": {
         "no-restricted-properties": [
           "error",
@@ -48,22 +121,56 @@
             "object": "document",
             "property": "createElementNS",
             "message": "Build SVG with s() from dom.ts (CONTRIBUTING.md, Building UI)."
+          },
+          {
+            "property": "getOrInsert",
+            "message": "Not on every supported runtime: needs Chrome 145, Firefox 144, Safari 26.2 and Node 26."
+          },
+          {
+            "property": "getOrInsertComputed",
+            "message": "Not on every supported runtime: needs Chrome 145, Firefox 144, Safari 26.2 and Node 26."
+          },
+          {
+            "object": "Math",
+            "property": "sumPrecise",
+            "message": "Not on every supported runtime: needs Chrome 147, Firefox 137 and Safari 26.2; no Node release has it."
+          },
+          {
+            "object": "Iterator",
+            "property": "concat",
+            "message": "Not on every supported runtime: needs Chrome 146, Firefox 147, Safari 26.4 and Node 26."
+          },
+          {
+            "object": "Iterator",
+            "property": "from",
+            "message": "Not on every supported runtime: iterator helpers need Safari 18.4."
+          },
+          {
+            "object": "Error",
+            "property": "isError",
+            "message": "Not on every supported runtime: needs Firefox 138 and Safari 18.4 on iOS; no Safari release on macOS has it."
+          },
+          {
+            "object": "JSON",
+            "property": "rawJSON",
+            "message": "Not on every supported runtime: needs Firefox 135 and Safari 18.4."
+          },
+          {
+            "object": "JSON",
+            "property": "isRawJSON",
+            "message": "Not on every supported runtime: needs Firefox 135 and Safari 18.4."
+          },
+          {
+            "object": "Promise",
+            "property": "try",
+            "message": "Not on every supported runtime: needs Firefox 134."
+          },
+          {
+            "object": "RegExp",
+            "property": "escape",
+            "message": "Not on every supported runtime: needs Firefox 134."
           }
         ]
-      }
-    },
-    {
-      // dom.ts is where h() and s() create elements. canvas-paint.ts and
-      // cell-fill-paint.ts run in the render worker too, where a document
-      // canvas is only the fallback without OffscreenCanvas, so they stay
-      // free of the DOM helpers.
-      "files": [
-        "packages/core/src/dom.ts",
-        "packages/core/src/canvas-paint.ts",
-        "packages/core/src/cell-fill-paint.ts"
-      ],
-      "rules": {
-        "no-restricted-properties": "off"
       }
     }
   ],

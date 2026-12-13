@@ -176,6 +176,7 @@ class SheetwriteError
       | "transaction"
       | "unavailable"
       | "unsafe-hyperlink"
+      | "unsupported-runtime"
       | "unsupported-schema"
       | "xlsx-import-failed"
       | "xlsx-invalid-options"

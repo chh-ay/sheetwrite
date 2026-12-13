@@ -3,6 +3,7 @@ import { createEngine, families, FAMILY_NAMES } from "@sheetwrite/wasm";
 
 import { errorMessage } from "./error-text.js";
 import { SheetwriteError } from "./errors.js";
+import { assertSupportedRuntime } from "./runtime-support.js";
 
 /**
  * A family of engine functions that loads when a formula first needs it:
@@ -171,6 +172,8 @@ export async function loadEngine(
   source: EngineSource | undefined,
   options: EngineOptions = {},
 ): Promise<void> {
+  assertSupportedRuntime();
+
   if (initialization) {
     if (source !== undefined && source !== selected_source) {
       throw new SheetwriteError(
