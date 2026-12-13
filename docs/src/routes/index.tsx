@@ -469,7 +469,9 @@ function Landing() {
               How many times faster Sheetwrite is than Handsontable
               {evidence ? ` ${evidence.capture.engineVersions.handsontable}` : ""} in saved browser
               captures, on each machine. Every interaction must return the correct result; failed
-              runs stay failed.
+              runs stay failed. Handsontable 19.0 is not compared: it needs a licence key to
+              evaluate. Its release notes report faster text sorting and row-removal undo, and new
+              XLSX import and export, a formula bar and multiple sheets.
             </p>
           </header>
           <Show

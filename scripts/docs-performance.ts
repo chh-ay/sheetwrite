@@ -610,10 +610,12 @@ interface DataEvidence {
   handsontable: Record<string, { rows: number; stats: Record<string, RunStat> }>;
 }
 
-/** Sizes both engines complete headlessly; the data page compares the engines here. */
-const DATA_HEAD_TO_HEAD_ROWS = [1_000, 10_000] as const;
-/** Sizes the data page shows for Sheetwrite alone. */
-const DATA_SCALE_ROWS = [100_000, 500_000, 1_000_000] as const;
+/**
+ * Sizes the data page shows. The page shows Sheetwrite alone: the capture also
+ * times Handsontable at 1,000 and 10,000 rows, headless, where it builds every
+ * row's DOM without a layout engine, so those times are no grid comparison.
+ */
+const DATA_ROWS = [1_000, 10_000, 100_000, 500_000, 1_000_000] as const;
 const DATA_OPERATIONS = ["ingest", "windowRead", "edit", "sort", "filter", "aggregate"] as const;
 
 /**
@@ -626,10 +628,7 @@ function validate_data_artifact(value: Record<string, unknown>): DataEvidence | 
     return "artifact is not a full-mode data protocol capture";
   }
   validateEngineVersions(artifact.meta?.engineVersions, ["sheetwrite", "handsontable"]);
-  const required = [
-    ["sheetwrite", [...DATA_HEAD_TO_HEAD_ROWS, ...DATA_SCALE_ROWS]],
-    ["handsontable", DATA_HEAD_TO_HEAD_ROWS],
-  ] as const;
+  const required = [["sheetwrite", DATA_ROWS]] as const;
   for (const [engine, rows_list] of required) {
     const block = artifact[engine];
     if (block === undefined || typeof block !== "object") return `artifact lacks ${engine} results`;
@@ -797,10 +796,17 @@ const RENDER_METHOD = bench_method(
   ],
 );
 
+/**
+ * Why the comparison stays on Handsontable 18, and what 19.0 changed that
+ * bears on it, as its release notes state.
+ */
+const HANDSONTABLE_VERSION_NOTE =
+  "The comparison runs against Handsontable 18.1.2. Handsontable 19.0 is not compared: it no longer accepts the `non-commercial-and-evaluation` licence key, and evaluating it needs a licence key. Its release notes say that 19.0 sorts text about twice as fast and undoes a large row removal much faster, and that it adds a built-in XLSX import and export, a formula bar with coloured references, and multiple sheets in one grid. None of that is in these numbers.";
+
 const DATA_METHOD = bench_method(
   "Methodology: what each operation does",
   [
-    "Identical columnar datasets, per-operation warmup and iteration plans. Fresh instance per ingest; window reads rotate offsets to defeat caches; sort and filter reset between runs; Handsontable edits run with rendering suspended so only its data path is timed.",
+    "A seeded columnar dataset, with per-operation warmup and iteration plans. Fresh instance per ingest; window reads rotate offsets to defeat caches; sort and filter reset between runs.",
     "Memory = JS-heap delta around one ingest in an isolated subprocess, plus Sheetwrite's WASM linear-memory delta.",
   ],
   [
@@ -1005,58 +1011,11 @@ function render_bench_widget(
   ].join("\n");
 }
 
-/** Head-to-head store operations at the sizes both engines complete. */
-function data_widget(machines: readonly MachineEvidence<DataEvidence>[]): string {
-  const panels = DATA_HEAD_TO_HEAD_ROWS.map((rows) => ({
-    size: rows,
-    figure: perfFigure({
-      id: `data-${rows}`,
-      title: `Median operation time at ${fmt_rows(rows)} rows`,
-      unit: "ms",
-      scale: "log",
-      rowHeader: "Operation",
-      series: { base: "Handsontable", measured: "Sheetwrite" },
-      spreadLabel: FASTEST_TO_P95,
-      groups: machineGroups(
-        machines,
-        (capture) =>
-          DATA_OPERATIONS.map((operation) => {
-            const handsontable = capture.handsontable[String(rows)]?.stats[operation];
-            const sheetwrite = capture.sheetwrite[String(rows)]?.stats[operation];
-            return {
-              label: readableId(operation),
-              id: operation,
-              bars: [
-                {
-                  label: "Handsontable",
-                  role: "base",
-                  ...(handsontable ? { stat: fastestToP95(handsontable) } : {}),
-                },
-                {
-                  label: "Sheetwrite",
-                  role: "measured",
-                  ...(sheetwrite ? { stat: fastestToP95(sheetwrite) } : {}),
-                },
-              ],
-            };
-          }),
-        (capture) => captureNote(capture.meta),
-      ),
-    }),
-  }));
-  return size_tabs({
-    name: "bench-data",
-    sizes: DATA_HEAD_TO_HEAD_ROWS,
-    panels,
-    metricTabs: false,
-  });
-}
-
-/** Sheetwrite alone at the sizes Handsontable does not complete headlessly. */
+/** Sheetwrite's store operations at every size the capture runs. */
 function data_scale_figure(machines: readonly MachineEvidence<DataEvidence>[]): string {
   return perfFigure({
     id: "data-scale",
-    title: "Median operation time, Sheetwrite at scale",
+    title: "Median operation time, Sheetwrite's data store",
     unit: "ms",
     scale: "log",
     rowHeader: "Operation",
@@ -1067,7 +1026,7 @@ function data_scale_figure(machines: readonly MachineEvidence<DataEvidence>[]): 
         DATA_OPERATIONS.map((operation) => ({
           label: readableId(operation),
           id: operation,
-          bars: DATA_SCALE_ROWS.flatMap((rows) => {
+          bars: DATA_ROWS.flatMap((rows) => {
             const stat = capture.sheetwrite[String(rows)]?.stats[operation];
             return stat === undefined
               ? []
@@ -2094,6 +2053,8 @@ export async function renderEvidenceText(sizeHistoryOverride?: SizeHistory): Pro
       "",
       "Both grids run in the same viewport with the same data and the engine versions listed below, and every timed step repaints on both sides.",
       "",
+      HANDSONTABLE_VERSION_NOTE,
+      "",
       render_speed_story(scale_captures.machines),
       "",
       "### Every size, speed and memory",
@@ -2175,22 +2136,17 @@ export async function renderEvidenceText(sizeHistoryOverride?: SizeHistory): Pro
   if ("evidence" in data) {
     const { evidence, source } = data;
     lines.push(
-      `<div class="evidence-available"><strong>Validated evidence.</strong> Head-to-head store operations at the sizes both engines complete headlessly; Sheetwrite additionally scales to 1M rows below.</div>`,
+      `<div class="evidence-available"><strong>Validated evidence.</strong> Store operations from 1,000 to 1,000,000 rows.</div>`,
+      "",
+      "This benchmark times Sheetwrite's data store alone, headless in Bun, with no grid on screen. It is not a comparison with Handsontable. The capture also runs Handsontable's store at 1,000 and 10,000 rows, but Handsontable keeps its data with its view, and without a browser it builds the DOM of every row, which no page does. Those times are in the raw artifact and are not shown here. For how the two grids compare in a page, see the [render benchmark](/docs/performance/render/), which runs both in a live browser.",
       "",
       ...provenanceList([
         ["Captured", `${formatCaptureTime(evidence.meta.timestamp)} UTC`],
         ["Commit", `${shortHash(evidence.meta.commit)} clean worktree`],
-        [
-          "Engines",
-          `${sheetwrite_label(evidence.meta.engineVersions.sheetwrite, evidence.meta.commit)} · Handsontable ${html(evidence.meta.engineVersions.handsontable)}`,
-        ],
+        ["Engine", sheetwrite_label(evidence.meta.engineVersions.sheetwrite, evidence.meta.commit)],
         ["Environment", `Bun ${html(evidence.meta.bun)}`],
         ["Raw artifact", `<code>${html(source)}</code>`],
       ]),
-      data_widget(data_captures.machines),
-      "",
-      "Sheetwrite alone at scale — Handsontable cannot complete these sizes headlessly:",
-      "",
       data_scale_figure(data_captures.machines),
     );
     lines.push(
