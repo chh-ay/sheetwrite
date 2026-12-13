@@ -121,7 +121,7 @@
     },
     {
       "file": "packages/core/src/grid.ts",
-      "lines": 7013,
+      "lines": 6994,
       "reason": "dense load state per cell for getCellLoadState; grid.notify and grid.progress, and Try again on a failed export"
     },
     {
