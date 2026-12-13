@@ -3,7 +3,7 @@
 //! the matches are written out row by row. The last scan's matches are kept
 //! so a query that narrows it re-reads only them.
 
-use super::formats::{with_find_formats, FindFormats};
+use super::formats::{with_find_formats, FindFormats, FormattedText};
 use super::number_texts::{char_mask, with_number_texts, NumberTexts, TextWalk};
 use super::*;
 use crate::cells::{values_revision, CellStorage};
@@ -377,9 +377,11 @@ impl<'a> FindScan<'a> {
         if let Some(text) = kept {
             return self.find.matches_text(text);
         }
-        formats
-            .text(number, style, column)
-            .is_some_and(|text| self.find.matches_text(&text))
+        match formats.text(number, style, column) {
+            Some(FormattedText::Shown(text)) => self.find.matches_text(&text),
+            Some(FormattedText::Filled) => self.find.matches_fill(),
+            None => self.cell_matches(index),
+        }
     }
 
     #[inline]

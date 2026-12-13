@@ -7,7 +7,7 @@
 //! before. Any change to what cells hold (a new value revision) drops them,
 //! and the host builds them again.
 
-use super::formats::{with_find_formats, FindFormats};
+use super::formats::{with_find_formats, FindFormats, FormattedText};
 use super::*;
 use crate::cells::{values_revision, CellStorage};
 use crate::convert::u32_from_usize;
@@ -355,8 +355,11 @@ impl NumberTexts {
             });
             match (number, shown) {
                 (Some(value), Some((formats, style, column))) => {
-                    let text = formats.text(value, style, column);
-                    self.push_text(text.as_deref().map(str::as_bytes));
+                    // A `#`-filled date keeps no text; a search reads it again.
+                    match formats.text(value, style, column) {
+                        Some(FormattedText::Shown(text)) => self.push_text(Some(text.as_bytes())),
+                        Some(FormattedText::Filled) | None => self.push_text(None),
+                    }
                 }
                 (number, _) => self.push_number(number),
             }
