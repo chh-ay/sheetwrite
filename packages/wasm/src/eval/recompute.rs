@@ -8,6 +8,7 @@
 //! engine: each is called from one place and marked `#[inline(always)]`, so
 //! the pass compiles to one function as before.
 
+use super::place::FormulaOriginGuard;
 use super::*;
 use crate::convert::usize_from_u32;
 

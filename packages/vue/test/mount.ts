@@ -12,6 +12,17 @@ import {
   type SheetwriteProps,
 } from "../src/index.js";
 
+// Without a devtools hook, Vue's development build waits 3 s for one to appear in any
+// window-like environment but jsdom, and that timer keeps the process alive after the
+// last test: the initialization probe's process then takes 3 s to exit, longer under
+// load. A hook that drops Vue's devtools events lets the renderer skip the wait.
+interface VueDevtoolsHook {
+  enabled?: boolean;
+  emit(event: string, ...args: unknown[]): void;
+}
+const devtools_target = globalThis as { __VUE_DEVTOOLS_GLOBAL_HOOK__?: VueDevtoolsHook };
+devtools_target.__VUE_DEVTOOLS_GLOBAL_HOOK__ ??= { emit: () => undefined };
+
 async function settle(): Promise<void> {
   await nextTick();
   await nextTick();

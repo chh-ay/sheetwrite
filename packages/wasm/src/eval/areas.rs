@@ -17,9 +17,10 @@ use crate::types::{CellRange, FormulaError, FormulaResult, Value, FORMULA_RECURS
 use super::functions::FuncAccumulator;
 use super::lookup::positive_index;
 use super::matrix::{intersection_range, range_from_ast, EvalMatrix};
+use super::place::{current_formula_origin, placed_range};
 use super::reference::is_runtime_reference;
 use super::shape::Extent;
-use super::{current_formula_origin, placed_range, EvalAt, EvalPass};
+use super::{EvalAt, EvalPass};
 
 /// One range of a multi-area reference and the depth to read it at, or the
 /// error of a part that can't be read.
