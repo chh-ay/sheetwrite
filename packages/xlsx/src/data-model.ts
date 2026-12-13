@@ -18,7 +18,14 @@ import type {
   ExcelRelationshipNames,
 } from "./model/relationship-import.js";
 import { emitWarning, type XlsxCodecContext } from "./resources.js";
-import { decodeXstring, type XmlElement, xmlAttribute, xmlChild, xmlChildren } from "./xml.js";
+import {
+  decodeXstring,
+  type XmlElement,
+  xmlAttribute,
+  xmlChild,
+  xmlChildren,
+  xmlDescendants,
+} from "./xml.js";
 
 /*
  * Excel's data model ([MS-XLSX] 2.1.6, 2.4.62, 2.6.128-2.6.132):
@@ -161,6 +168,30 @@ export interface ExcelModelTables {
   readonly modelOnly: readonly string[];
   /** Excel's ID of each table of `modelOnly`, by model table name. */
   readonly modelOnlyIds: ReadonlyMap<string, string>;
+  /** The IDs of the connections to the model itself, which its OLAP pivot caches read. */
+  readonly modelConnections: ReadonlySet<string>;
+}
+
+/**
+ * The connections to the model itself, as Excel writes `ThisWorkbookDataModel`:
+ * an x15 model connection whose command is the whole model (command type 1).
+ */
+function model_connections(connections: XmlElement | undefined): Set<string> {
+  const ids = new Set<string>();
+  for (const connection of connections === undefined
+    ? []
+    : xmlChildren(connections, "connection")) {
+    const id = xmlAttribute(connection, "id");
+    const database = xmlChild(connection, "dbPr");
+    const whole_model =
+      database !== undefined &&
+      xmlAttribute(database, "commandType") === "1" &&
+      [...xmlDescendants(connection, "connection")].some(
+        (extension) => xmlAttribute(extension, "model") === "1",
+      );
+    if (id !== undefined && whole_model) ids.add(id);
+  }
+  return ids;
 }
 
 /** What the merge reads of a model table: a worksheet table, or a stored table. */
@@ -211,7 +242,13 @@ export function readExcelModelTables(
     const id = xmlAttribute(element, "id");
     model_only_ids.set(name, id === undefined || id === "" ? name : decodeXstring(id));
   }
-  return { worksheet, loaded, modelOnly: model_only, modelOnlyIds: model_only_ids };
+  return {
+    worksheet,
+    loaded,
+    modelOnly: model_only,
+    modelOnlyIds: model_only_ids,
+    modelConnections: model_connections(connections),
+  };
 }
 
 /**
