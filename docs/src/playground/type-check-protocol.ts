@@ -14,14 +14,10 @@ export interface TypeCheckRequest {
 
 export type TypeCheckReply =
   | {
-      readonly type: "progress";
-      readonly receivedBytes: number;
-      /** Unknown when the server compresses the file. */
-      readonly totalBytes: number | undefined;
-    }
-  | {
       readonly type: "result";
       readonly id: number;
       readonly diagnostics: readonly TypeDiagnostic[];
     }
-  | { readonly type: "failed"; readonly id: number; readonly message: string };
+  | { readonly type: "failed"; readonly id: number; readonly message: string }
+  /** The compiler did not download, or its bytes did not match the pinned hash. */
+  | { readonly type: "unavailable"; readonly id: number };

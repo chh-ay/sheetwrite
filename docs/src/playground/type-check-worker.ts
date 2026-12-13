@@ -3,16 +3,19 @@
  * Type checks the playground's example with TypeScript itself, compiled to
  * WebAssembly (`@typescript/typescript-wasip1-wasm`), off the page's thread.
  * The playground starts this worker only after the reader turns type checking
- * on (playground/type-check.ts), so the 10 MB compiler never loads otherwise.
- * The example sees the published declarations of the packages it may import,
+ * on (playground/type-check.ts), so the compiler never loads otherwise. The
+ * compiler comes from unpkg, pinned by version and Subresource Integrity
+ * (typescript-wasm.json, written by scripts/typescript-wasm-pin.ts): at 54 MB
+ * it would take the site's deployment over its host's upload limit. The
+ * example sees the published declarations of the packages it may import,
  * bundled into this worker.
  */
-import tscUrl from "@typescript/typescript-wasip1-wasm/lib/tsc.wasm?url";
 import { createFileSystemLayer, createFileSystemWithLib } from "typescript/fs";
 import { API, type Program, type Snapshot } from "typescript/sync";
 import { instantiateWasm, WasmTransport } from "typescript/wasm";
 
 import type { TypeCheckReply, TypeCheckRequest, TypeDiagnostic } from "./type-check-protocol.js";
+import TSC_WASM from "./typescript-wasm.json";
 
 declare const self: DedicatedWorkerGlobalScope;
 
@@ -94,28 +97,19 @@ function reply(message: TypeCheckReply): void {
   self.postMessage(message);
 }
 
-/** tsc.wasm's bytes, reporting progress; the total is known only for an unencoded response. */
-async function download(): Promise<Uint8Array<ArrayBuffer>> {
-  const response = await fetch(tscUrl);
-  if (!response.ok || response.body === null) {
-    throw new Error(`TypeScript failed to load (HTTP ${response.status})`);
+/** The compiler could not be fetched: offline, a blocked CDN, an HTTP error or a hash mismatch. */
+class CompilerUnavailable extends Error {}
+
+/** tsc.wasm, compiled; the fetch fails unless the bytes match the pinned hash. */
+async function compile_compiler(): Promise<WebAssembly.Module> {
+  let response: Response;
+  try {
+    response = await fetch(TSC_WASM.url, { integrity: TSC_WASM.integrity });
+  } catch (error) {
+    throw new CompilerUnavailable("TypeScript did not download", { cause: error });
   }
-  const length = Number(response.headers.get("Content-Length"));
-  const total = response.headers.has("Content-Encoding") || !(length > 0) ? undefined : length;
-  const chunks: Uint8Array[] = [];
-  let received = 0;
-  for await (const chunk of response.body) {
-    chunks.push(chunk);
-    received += chunk.byteLength;
-    reply({ type: "progress", receivedBytes: received, totalBytes: total });
-  }
-  const bytes = new Uint8Array(received);
-  let offset = 0;
-  for (const chunk of chunks) {
-    bytes.set(chunk, offset);
-    offset += chunk.byteLength;
-  }
-  return bytes;
+  if (!response.ok) throw new CompilerUnavailable(`HTTP ${response.status}`);
+  return WebAssembly.compileStreaming(response);
 }
 
 interface Session {
@@ -127,7 +121,7 @@ interface Session {
 let session: Promise<Session> | undefined;
 
 async function start(code: string): Promise<Session> {
-  const module = await WebAssembly.compile(await download());
+  const module = await compile_compiler();
   const api = new API({
     transport: new WasmTransport({ instance: await instantiateWasm(module) }),
   });
@@ -182,11 +176,11 @@ self.addEventListener("message", (event: MessageEvent<TypeCheckRequest>) => {
     (error: unknown) => {
       // A failed start is forgotten, so turning type checking on again retries it.
       session = undefined;
-      reply({
-        type: "failed",
-        id,
-        message: error instanceof Error ? error.message : String(error),
-      });
+      reply(
+        error instanceof CompilerUnavailable
+          ? { type: "unavailable", id }
+          : { type: "failed", id, message: error instanceof Error ? error.message : String(error) },
+      );
     },
   );
 });

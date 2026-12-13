@@ -81,11 +81,11 @@ function diagnostics_text(count: number): string {
 }
 
 /**
- * The loading line. Byte counts would mislead: the site serves the compiler
- * compressed (about 10 MB) while the browser counts its 54 MB decoded, so the
- * line names the download and the bar shows progress when the size is known.
+ * The loading line. unpkg sends the 54 MB compiler gzipped, about 14 MB, with
+ * no size the browser can count against, so the line names the download and
+ * the bar is indeterminate.
  */
-const LOADING_TEXT = "Loading TypeScript, about 10 MB once…";
+const LOADING_TEXT = "Loading TypeScript from unpkg.com, about 14 MB once…";
 
 /** The status line for a run. */
 function status_text(state: RunState, entries: number): string {
@@ -211,11 +211,12 @@ export function Playground(props: PlaygroundProps) {
           </svg>
           <span>Check types</span>
           <Show when={!types_on()}>
-            <span class="sw-playground__types-cost">10 MB</span>
+            <span class="sw-playground__types-cost">14 MB</span>
           </Show>
         </button>
         <span class="sw-visually-hidden" id={cost_id}>
-          Downloads TypeScript, about 10 MB, once; later visits check types from the cache.
+          Downloads TypeScript from unpkg.com, about 14 MB, once; later visits check types from the
+          cache.
         </span>
       </div>
       <CodeEditor
@@ -239,35 +240,20 @@ export function Playground(props: PlaygroundProps) {
         hidden={type_check().kind === "off"}
         id={types_id}
       >
-        <Show
-          when={
-            type_check().kind === "loading"
-              ? (type_check() as Extract<TypeCheckState, { kind: "loading" }>)
-              : undefined
-          }
-        >
-          {(loading) => (
-            <div class="sw-playground__types-loading">
-              <p role="status">{LOADING_TEXT}</p>
-              {/* Without a known size the bar is indeterminate: no `value`. */}
-              <Show
-                fallback={<progress aria-label="TypeScript download" />}
-                when={loading().totalBytes}
-              >
-                {(total) => (
-                  <progress
-                    aria-label="TypeScript download"
-                    max={total()}
-                    value={loading().receivedBytes}
-                  />
-                )}
-              </Show>
-            </div>
-          )}
+        <Show when={type_check().kind === "loading"}>
+          <div class="sw-playground__types-loading">
+            <p role="status">{LOADING_TEXT}</p>
+            <progress aria-label="TypeScript download" />
+          </div>
         </Show>
         <Show when={type_check().kind === "waiting"}>
           <p class="sw-playground__types-note" role="status">
             Types are checked when the example has run.
+          </p>
+        </Show>
+        <Show when={type_check().kind === "unavailable"}>
+          <p class="sw-playground__types-note" role="status">
+            Couldn't load TypeScript from unpkg.com. Turn it off and on to try again.
           </p>
         </Show>
         <Show
