@@ -83,6 +83,7 @@ export const GRID_OPTION_POLICY = {
   presentation: "reset",
   renderers: "reset",
   editors: "reset",
+  datePicker: "reset",
   protectionResolver: "reset",
   mutationPolicy: "reset",
   transactionResourceLimits: "reset",

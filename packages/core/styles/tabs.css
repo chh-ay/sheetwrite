@@ -264,6 +264,21 @@
   background: var(--sheetwrite-color-surface);
 }
 
+/* On a phone the strip is too short for a faded part of a label to read, so
+   the trailing end draws no fade, which would lie over a whole tab's end, and
+   covers what it leaves of an inactive tab it cuts, as the leading arrow does. */
+@media (max-width: 37.5em) {
+  [data-tabs-cut-end] > .sheetwrite-tab-end::before {
+    background: none;
+  }
+
+  [data-tabs-cover-end] > .sheetwrite-tab-end::before {
+    inset-block: -100%;
+    width: var(--sheetwrite-tab-cover-end-width);
+    background: var(--sheetwrite-color-surface);
+  }
+}
+
 /* The sheet menu and the panels that replace it (Tab Color, Move or Copy). */
 .sheetwrite-tab-menu {
   position: fixed;

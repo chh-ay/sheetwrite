@@ -5,8 +5,8 @@
 
 import { mapPredicateFormulas } from "./conditional-format.js";
 import { getEngine } from "./engine.js";
-import { formulaTokens } from "./formula-syntax.js";
 import { formulaNameKey, sheetNameKey } from "./name-key.js";
+import { renameSheetReferences } from "./sheet-reference.js";
 import { takenSheetIds } from "./store/engine-registry.js";
 import type { SheetId } from "./types/coordinates.js";
 import type { DocumentOp, NamedRangeSnapshot, SheetSnapshot, Workbook } from "./types/document.js";
@@ -15,8 +15,6 @@ import { mapValidationFormulas } from "./validation-rule.js";
 
 /** The longest sheet name Excel allows, in UTF-16 code units. */
 const MAX_SHEET_NAME = 31;
-/** A sheet name that a reference can write without quotes. */
-const PLAIN_SHEET_NAME = /^[A-Za-z_][A-Za-z0-9_.]*$/u;
 
 /** The copy of a sheet, and the sheet-scoped names that go with it. */
 interface SheetCopy {
@@ -73,33 +71,6 @@ function copy_sheet_name(name: string, taken: readonly string[]): string {
     const candidate = `${name.slice(0, MAX_SHEET_NAME - suffix.length)}${suffix}`;
     if (!keys.has(sheetNameKey(candidate))) return candidate;
   }
-}
-
-/** How a reference writes a sheet name: plain, or quoted with doubled apostrophes. */
-export function referenceSheetName(name: string): string {
-  return PLAIN_SHEET_NAME.test(name) ? name : `'${name.replaceAll("'", "''")}'`;
-}
-
-/**
- * Point the references of `text` that name sheet `from` at sheet `to`. A
- * 3-D reference such as `Sheet1:Sheet3!A1` names a span of sheets and stays.
- */
-function rename_sheet_references(text: string, from: string, to: string): string {
-  const tokens = formulaTokens(text);
-  const from_key = sheetNameKey(from);
-  let out = "";
-  let copied = 0;
-  tokens.forEach(({ kind, from: start, to: end, text: written }, index) => {
-    if ((kind !== "ident" && kind !== "quoted") || tokens[index + 1]?.kind !== "bang") return;
-    // `Sheet1:Sheet3!`: the sheet before the colon has no `!` of its own.
-    if (tokens[index - 1]?.kind === "colon" && tokens[index - 3]?.kind !== "bang") return;
-    const name = kind === "quoted" ? written.slice(1, -1).replaceAll("''", "'") : written;
-    if (sheetNameKey(name) === from_key) {
-      out += text.slice(copied, start) + referenceSheetName(to);
-      copied = end;
-    }
-  });
-  return copied === 0 ? text : out + text.slice(copied);
 }
 
 /** `base` with the first free number appended: `Sales2`, `Sales3`, ... */
@@ -161,7 +132,7 @@ function copy_sheet(
   const rewrite = (text: string): string =>
     table_names.reduce(
       (formula, [from, to]) => getEngine().renameStructuredReference(formula, from, "", to),
-      rename_sheet_references(text, source.name, target.name),
+      renameSheetReferences(text, source.name, target.name),
     );
 
   sheet.cells = cells.map((block) => ({

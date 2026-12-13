@@ -134,6 +134,7 @@ const ADAPTER_DOC_CONTRACT = {
     "datasourceStorage",
     "presentation",
     "editors",
+    "datePicker",
     "renderer",
     "workerUrl",
     "renderers",
