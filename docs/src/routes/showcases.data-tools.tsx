@@ -34,6 +34,7 @@ export const Route = createFileRoute("/showcases/data-tools")({
     meta: pageMeta(
       "Data tools: filter, guard and sort — Sheetwrite showcases",
       "Filter 4,800 dispatch orders with validation, protected ranges and row groups, and sort them in place as Excel does or sort only the view.",
+      "/showcases/data-tools/",
     ),
     links: [
       { rel: "stylesheet", href: artStylesheet },

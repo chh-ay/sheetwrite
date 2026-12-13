@@ -26,6 +26,7 @@ export const Route = createFileRoute("/showcases/formula-assist")({
     meta: pageMeta(
       "Formula assist — Sheetwrite showcases",
       "The formula bar predicts the rest of a formula from the sheet's own formulas and shows it as ghost text; Tab takes it. Try it on a sales sheet.",
+      "/showcases/formula-assist/",
     ),
     links: [
       { rel: "stylesheet", href: targetsStylesheet },

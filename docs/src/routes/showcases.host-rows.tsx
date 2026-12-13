@@ -26,6 +26,7 @@ export const Route = createFileRoute("/showcases/host-rows")({
     meta: pageMeta(
       "Host-owned rows — Sheetwrite showcases",
       "Sort and filter host-owned CRM accounts, import 10,000 leads through the row bridge, and watch the live ID-check and cell-load time.",
+      "/showcases/host-rows/",
     ),
     links: [
       { rel: "stylesheet", href: artStylesheet },
