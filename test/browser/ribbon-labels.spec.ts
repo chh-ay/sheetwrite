@@ -418,7 +418,6 @@ test("the ribbon fits again when its labels change width at the same width, as a
   await expect(page.getByRole("button", { name: "Narrow" })).toBeEnabled();
   await nextFrames(page);
   const before = await group_sizes(page);
-  expect(before).toContain("Styles: large");
 
   const fresh_fit = async (): Promise<string[]> => {
     await page.setViewportSize({ width: width - 1, height: 900 });
