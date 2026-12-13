@@ -6,6 +6,7 @@ import { expect, nextFrames, test } from "./fixtures.js";
 declare global {
   interface Window {
     __sheetwriteSpreadsheetGrid?: Grid;
+    __sheetwriteAnalysisGrid?: Grid;
   }
 }
 
@@ -253,6 +254,31 @@ test.describe("on a touch phone", () => {
     await expect(page.locator(".sheetwrite-shell-status")).toContainText("Sum");
     await expect(page.getByRole("button", { name: "Show later sheets" })).toBeVisible();
     expect(await tab_in_view(page, "Sales")).toBe(true);
+  });
+
+  test("the selected tab shows whole between the arrows once the page has loaded, and after each activation", async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.goto("/showcases/analysis/");
+    // The demo boots as it nears the screen, after the strip first laid out.
+    await expect
+      .poll(() => page.evaluate(() => Boolean(window.__sheetwriteAnalysisGrid)), {
+        timeout: 30_000,
+      })
+      .toBe(true);
+    await expect(page.getByRole("button", { name: "Show later sheets" })).toBeVisible();
+    await expect.poll(() => tab_in_view(page, "Summary")).toBe(true);
+
+    const names = await page.evaluate(() => {
+      const grid = window.__sheetwriteAnalysisGrid;
+      if (!grid) throw new Error("The analysis showcase has not published its grid");
+      return grid.exportSnapshot().sheets.map(({ id, name }) => ({ id, name }));
+    });
+    for (const { id, name } of names) {
+      await page.evaluate((sheet) => window.__sheetwriteAnalysisGrid?.setActiveSheet(sheet), id);
+      await expect.poll(() => tab_in_view(page, name)).toBe(true);
+    }
   });
 });
 
