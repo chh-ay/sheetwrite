@@ -3884,6 +3884,15 @@ interface RowBridgeUnprojectableDelta
     readonly transactionId: string;
   }
 
+interface RowChecks
+  export interface RowChecks {
+    readonly width: number;
+    readonly states: Uint8Array;
+    readonly all: 0 | 1 | 2;
+    readonly focus: number;
+    readonly allFocused: boolean;
+  }
+
 type RowData
   export type RowData = Record<string, DataCell>;
 
@@ -3898,6 +3907,20 @@ interface RowMetadata
   export interface RowMetadata {
     height?: number;
     hidden?: boolean;
+  }
+
+interface RowSelectionChange
+  export interface RowSelectionChange {
+    readonly sheet: SheetId;
+    readonly rows: readonly number[];
+    readonly added: readonly number[];
+    readonly removed: readonly number[];
+  }
+
+interface RowSelectionOptions
+  export interface RowSelectionOptions {
+    selectAll?: "visible"
+      | "all";
   }
 
 interface RuntimeMemoryObservation

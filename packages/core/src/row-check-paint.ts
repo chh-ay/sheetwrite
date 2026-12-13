@@ -2,7 +2,40 @@
 // the row header by `canvas-paint.ts` on the main thread and in the render
 // worker alike, so this module draws on a 2D context only.
 
-import type { Theme } from "./types/render.js";
+import type { RowChecks, Theme } from "./types/render.js";
+
+type PaintContext = CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D;
+
+/** The select-all box, in the corner above the row numbers. */
+export function paintCornerCheck(
+  ctx: PaintContext,
+  theme: Theme,
+  checks: RowChecks,
+  header_height: number,
+  row_height: number,
+): void {
+  const side = check_box_size(checks.width, row_height);
+  paint_check(ctx, theme, checks.width / 2, header_height / 2, side, checks.all, checks.allFocused);
+}
+
+/**
+ * The box of the `index`th painted row, centred on `cy`; false, painting
+ * nothing, for a row with no box (an AutoFilter's header).
+ */
+export function paintRowCheckAt(
+  ctx: PaintContext,
+  theme: Theme,
+  checks: RowChecks,
+  index: number,
+  cy: number,
+  row_height: number,
+): boolean {
+  const state = checks.states[index] ?? 2;
+  if (state === 2) return false;
+  const side = check_box_size(checks.width, row_height);
+  paint_check(ctx, theme, checks.width / 2, cy, side, state, checks.focus === index);
+  return true;
+}
 
 /** The largest box, in CSS pixels: the check size of the chrome's checkboxes at a 13 px body. */
 const MAX_BOX = 16;
@@ -13,7 +46,7 @@ const FOCUS_GAP = 2;
 const FOCUS_WIDTH = 2;
 
 /** The box's side for a column `width` wide and a row `height` tall. */
-export function checkBoxSize(width: number, height: number): number {
+function check_box_size(width: number, height: number): number {
   return Math.max(0, Math.min(MAX_BOX, width - 2 * BOX_MARGIN, height - BOX_MARGIN));
 }
 
@@ -40,8 +73,8 @@ function rounded_square(
  * chrome's checkboxes do. With `focused`, a focus ring in the selection's
  * colour surrounds it.
  */
-export function paintRowCheck(
-  ctx: CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D,
+function paint_check(
+  ctx: PaintContext,
   theme: Theme,
   cx: number,
   cy: number,

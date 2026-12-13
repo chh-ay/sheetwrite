@@ -13,7 +13,7 @@ import type { ConditionalPaint } from "./conditional-draw.js";
 import type { ExcelTextLayout, TextFrame, TextPaintKit } from "./excel-text-layout.js";
 import { formatGeneral, GENERAL_WIDTH, isGeneralCode } from "./general-format.js";
 import { formatNumber, numberFormatColor } from "./number-format.js";
-import { checkBoxSize, paintRowCheck } from "./row-check-paint.js";
+import { paintCornerCheck, paintRowCheckAt } from "./row-check-paint.js";
 import { KIND_ERROR } from "./store/wire-tags.js";
 import type {
   CellAlign,
@@ -1723,22 +1723,10 @@ export function paintFrame(
     ctx.lineTo(g - 0.5, height);
     ctx.stroke();
 
-    // The row selection column: its select-all box in the corner, then each
-    // row's box beside its number, which centres in the rest of the gutter.
+    // The row selection column's boxes; each row number centres in the rest of the gutter.
     const checks = viewport.rowChecks;
-    const number_left = checks?.width ?? 0;
-    if (checks !== undefined) {
-      const box = checkBoxSize(checks.width, row_height);
-      paintRowCheck(
-        ctx,
-        theme,
-        checks.width / 2,
-        header_height / 2,
-        box,
-        checks.all,
-        checks.allFocused,
-      );
-    }
+    const num_x = checks?.width ?? 0;
+    if (checks !== undefined) paintCornerCheck(ctx, theme, checks, header_height, row_height);
 
     // Row numbers stay below the column header, like the cell body: a row
     // scrolled half under the header must not paint its number in the corner.
@@ -1766,21 +1754,9 @@ export function paintFrame(
         number - 1 >= filtered_rows.start &&
         number - 1 <= filtered_rows.end;
       apply_fill(ctx, state, listed ? theme.selectionBorder : theme.headerFg);
-      fill_aligned_text(
-        ctx,
-        String(number),
-        "center",
-        number_left,
-        g - number_left,
-        cy,
-        0,
-        state.mirrorDpr,
-      );
-      const check = checks?.states[ri] ?? 2;
-      if (checks !== undefined && check !== 2) {
-        const box = checkBoxSize(checks.width, band_height);
-        paintRowCheck(ctx, theme, checks.width / 2, cy, box, check, checks.focus === ri);
-        // The next number's fill.
+      fill_aligned_text(ctx, String(number), "center", num_x, g - num_x, cy, 0, state.mirrorDpr);
+      // A box changes the fill the next number set.
+      if (checks !== undefined && paintRowCheckAt(ctx, theme, checks, ri, cy, band_height)) {
         state.lastFill = "";
       }
     }

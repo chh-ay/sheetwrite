@@ -144,7 +144,7 @@ export interface AriaMirrorDeps {
   descriptionAt: (row: number, col: number) => string | null;
   selection: () => Selection | null;
   /** The row selection column, while `GridOptions.rowSelection` is on. */
-  rowSelection: RowSelection | null;
+  rowSelection: () => RowSelection | null;
 }
 
 /**
@@ -171,7 +171,7 @@ export class AriaMirror {
   /** The painted window's columns, parallel to `cols`. */
   private readonly columns: (Column | undefined)[] = [];
   private readonly selection: () => Selection | null;
-  private readonly row_selection: RowSelection | null;
+  private readonly row_selection: () => RowSelection | null;
   /** Each captured row's checkbox state, parallel to `row_keys`; null where it has none. */
   private readonly row_checks: (boolean | null)[] = [];
   private all_check: boolean | "mixed" = false;
@@ -335,7 +335,7 @@ export class AriaMirror {
     }
     this.focus_id = focus_row_shown && focus_col_shown ? focus_id : "";
     // The keyboard on a checkbox puts the screen reader there instead of on the active cell.
-    const row_selection = this.row_selection;
+    const row_selection = this.row_selection();
     if (row_selection !== null) {
       const check_focus = row_selection.checkFocus;
       if (check_focus === "all") this.focus_id = `${this.aria.id}-check-all`;
@@ -483,7 +483,7 @@ export class AriaMirror {
       head_row.setAttribute("aria-rowindex", "1");
       this.aria.appendChild(head_row);
       this.head_row = head_row;
-      if (this.row_selection !== null) {
+      if (this.row_selection() !== null) {
         this.head_check = make_check(
           head_row,
           "columnheader",
@@ -516,7 +516,7 @@ export class AriaMirror {
         el.setAttribute("aria-rowindex", String(row + 2));
         const cells = reconcile(el, [], n_cols, col_at, cell_of(row));
         const check =
-          this.row_selection === null
+          this.row_selection() === null
             ? null
             : make_check(el, "gridcell", `${this.aria.id}-check-${row}`, this.check_label(row));
         return { el, key: row, selected: false, cells, check };
@@ -584,7 +584,7 @@ export class AriaMirror {
 
   /** A row's checkbox name, with the number its row header shows. */
   private check_label(row: number): string {
-    const sheet_row = this.row_selection?.sheetRowOf(row) ?? row;
+    const sheet_row = this.row_selection()?.sheetRowOf(row) ?? row;
     return `Select row ${sheet_row + 1}`;
   }
 

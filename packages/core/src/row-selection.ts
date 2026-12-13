@@ -1,8 +1,11 @@
+import type { GeometryLayoutController } from "./geometry-layout-controller.js";
 import { decodeRowOrder } from "./row-order.js";
-import type { SheetId } from "./types/coordinates.js";
+import type { SelectionModel } from "./selection.js";
+import type { CellAddress, SheetId } from "./types/coordinates.js";
 import type { DocumentOp, Sheet } from "./types/document.js";
-import type { ContextMenuItem, RowSelectionChange } from "./types/grid.js";
-import type { RowChecks } from "./types/render.js";
+import type { ContextMenuItem, GridOptions, RowSelectionChange } from "./types/grid.js";
+import type { RowChecks, Theme } from "./types/render.js";
+import type { Store } from "./types/store.js";
 
 /** The row selection column's width at zoom 1, in CSS pixels. */
 const ROW_CHECK_WIDTH = 28;
@@ -23,6 +26,8 @@ export type SelectAllScope = "visible" | "all";
 export interface RowSelectionDeps {
   /** The active sheet. */
   sheet: () => Sheet;
+  /** A sheet by id, for the API's `sheet` argument; undefined when there is none. */
+  sheetById: (id: SheetId) => Sheet | undefined;
   /** Rows the view shows, after filters and hidden rows. */
   viewRowCount: () => number;
   /** The sheet row view row `viewRow` shows. */
@@ -52,6 +57,95 @@ export interface RowSelectionDeps {
 }
 
 /**
+ * The grid's side of the column, named as the interaction sessions'
+ * dependencies name it, so the grid hands it those.
+ */
+export interface RowSelectionGrid {
+  viewportEl: HTMLElement;
+  geometry: Pick<GeometryLayoutController, "viewportX" | "rightToLeft">;
+  store: Pick<Store, "getWorkbook">;
+  selection: () => Pick<SelectionModel, "focusCell" | "selectCell">;
+  activeSheet: () => SheetId;
+  sheet: () => Sheet;
+  theme: () => Theme;
+  zoom: () => number;
+  rowCount: () => number;
+  toDataRow: (viewRow: number) => number;
+  toViewRow: (sheetRow: number) => number | null;
+  firstCol: () => number;
+  rowAtOffset: (contentY: number) => number;
+  contentYAt: (viewportY: number) => number;
+  emitSelection: () => void;
+  scrollToCell: (addr: CellAddress) => void;
+  scheduleRender: () => void;
+}
+
+/** Where the column's changes go: the event's listeners, the menu, the paint and the accessibility mirror. */
+export interface RowSelectionOutlets {
+  listeners: ReadonlySet<(event: RowSelectionChange) => void>;
+  menu: { openMenu(items: readonly ContextMenuItem[], clientX: number, clientY: number): boolean };
+  readWindows: { invalidate(): void };
+  mirror: { bumpVersion(): void };
+}
+
+/** How much the row header grows for the column at `zoom`: nothing while `option` is off. */
+export function rowCheckWidth(option: GridOptions["rowSelection"], zoom: number): number {
+  return option ? Math.round(ROW_CHECK_WIDTH * zoom) : 0;
+}
+
+/** The column `GridOptions.rowSelection` asks for, or null while it is off. */
+export function createRowSelection(
+  option: GridOptions["rowSelection"],
+  grid: RowSelectionGrid,
+  out: RowSelectionOutlets,
+): RowSelection | null {
+  if (!option) return null;
+  const view_rect = (): DOMRect => grid.viewportEl.getBoundingClientRect();
+  const deps: RowSelectionDeps = {
+    sheet: grid.sheet,
+    sheetById: (id) => grid.store.getWorkbook().sheets.find((sheet) => sheet.id === id),
+    viewRowCount: grid.rowCount,
+    toDataRow: grid.toDataRow,
+    toViewRow: grid.toViewRow,
+    rowAtY: (y) => {
+      const row = grid.rowAtOffset(Math.max(0, grid.contentYAt(y)));
+      return row < grid.rowCount() ? row : -1;
+    },
+    focus: () => grid.selection().focusCell,
+    firstCol: grid.firstCol,
+    focusRow: (row) => {
+      const col = grid.firstCol();
+      grid.selection().selectCell(row, col);
+      grid.emitSelection();
+      grid.scrollToCell({ sheet: grid.activeSheet(), row, col });
+    },
+    zoom: grid.zoom,
+    layoutPoint: (client_x, client_y) => {
+      const rect = view_rect();
+      return { x: grid.geometry.viewportX(client_x, rect), y: client_y - rect.top };
+    },
+    cornerPoint: () => {
+      const rect = view_rect();
+      const half = rowCheckWidth(option, grid.zoom()) / 2;
+      const x = grid.geometry.rightToLeft ? rect.right - half : rect.left + half;
+      return { clientX: x, clientY: rect.top + grid.theme().headerHeight / 2 };
+    },
+    rowHeaderWidth: () => grid.theme().rowHeaderWidth,
+    headerHeight: () => grid.theme().headerHeight,
+    repaint: () => {
+      out.readWindows.invalidate();
+      out.mirror.bumpVersion();
+      grid.scheduleRender();
+    },
+    emit: (event) => {
+      for (const listener of out.listeners) listener(event);
+    },
+    openMenu: (items, client_x, client_y) => out.menu.openMenu(items, client_x, client_y),
+  };
+  return new RowSelection(deps, option === true ? "visible" : (option.selectAll ?? "visible"));
+}
+
+/**
  * The row selection column (`GridOptions.rowSelection`): a checkbox per row
  * at the start of the row header and a select-all box in the corner, the
  * rows each sheet has selected, and the keys, pointer and menu that change
@@ -74,6 +168,28 @@ export class RowSelection {
   /** The column's width at the zoom, which the row header grows by. */
   get width(): number {
     return Math.round(ROW_CHECK_WIDTH * this.deps.zoom());
+  }
+
+  /** `Grid.getSelectedRows`: a sheet's checked rows, the active sheet's by default. */
+  selectedRows(id?: SheetId): number[] {
+    const sheet = this.sheet_of(id);
+    return sheet === undefined ? [] : this.rows(sheet);
+  }
+
+  /** `Grid.setSelectedRows`. */
+  setSelectedRows(rows: readonly number[], id?: SheetId): void {
+    const sheet = this.sheet_of(id);
+    if (sheet !== undefined) this.set(rows, sheet);
+  }
+
+  /** `Grid.selectAllRows`: `visibleOnly` overrides the `selectAll` option. */
+  selectAllRows(options?: { visibleOnly?: boolean }): void {
+    const visible_only = options?.visibleOnly;
+    this.selectAll(visible_only === undefined ? this.scope : visible_only ? "visible" : "all");
+  }
+
+  private sheet_of(id: SheetId | undefined): Sheet | undefined {
+    return id === undefined ? this.deps.sheet() : this.deps.sheetById(id);
   }
 
   /** Whether the keyboard is on a checkbox, so the active cell is not where screen readers are. */

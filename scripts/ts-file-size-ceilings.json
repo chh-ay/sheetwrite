@@ -106,12 +106,12 @@
     },
     {
       "file": "packages/core/src/canvas-paint.ts",
-      "lines": 2691,
+      "lines": 2667,
       "reason": "the row selection column's boxes in the row header"
     },
     {
       "file": "packages/core/src/grid.ts",
-      "lines": 7043,
+      "lines": 6991,
       "reason": "GridOptions.rowSelection: its controller, gutter width and API"
     },
     {
