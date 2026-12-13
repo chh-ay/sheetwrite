@@ -197,7 +197,7 @@ impl<'a> FindScan<'a> {
             .formats
             .filter(|formats| column_formatted(formats, cells, column))
         {
-            self.mark_formatted(slot, formats, earlier);
+            find_formatted_column_family(self, (slot, formats), earlier);
             return;
         }
         let mut start = base;
@@ -325,27 +325,6 @@ impl<'a> FindScan<'a> {
             });
         }
         true
-    }
-
-    /// Marks every row of the column at `slot`, one of whose cells may show
-    /// a number in a number format, cell by cell: such a number by the text
-    /// it shows, any other cell as the cell path reads it. With `earlier`,
-    /// only the rows it marks are read again.
-    fn mark_formatted(&mut self, slot: usize, formats: &FindFormats, earlier: Option<&[u64]>) {
-        let column = usize_from_u32(self.columns[slot]);
-        let rows = self.data.cells.row_count();
-        let mut walk = self
-            .texts
-            .and_then(|texts| texts.column(column))
-            .map(|texts| texts.walk(0));
-        let mut mark_row = |scan: &mut Self, row: usize| {
-            let matched = scan.formatted_cell_matches(formats, column, (row, walk.as_mut()));
-            scan.mark(slot, row, matched);
-        };
-        match earlier {
-            Some(words) => rows_marked(words, 0..rows).for_each(|row| mark_row(self, row)),
-            None => (0..rows).for_each(|row| mark_row(self, row)),
-        }
     }
 
     /// Whether the cell at `row` of `column` matches: a number in a number
@@ -499,6 +478,34 @@ impl<'a> FindScan<'a> {
         }
         out.truncate(written);
         out
+    }
+}
+
+/// Marks every row of the column at `slot` of `scan`, one of whose cells
+/// may show a number in a number format of `formats`, cell by cell: such a
+/// number by the text it shows, any other cell as the cell path reads it.
+/// With `earlier`, only the rows it marks are read again. The text family's
+/// code: formats are set only while that family is resident, and the
+/// primary module carries none of this path.
+#[inline(never)]
+fn find_formatted_column_family(
+    scan: &mut FindScan<'_>,
+    (slot, formats): (usize, &FindFormats),
+    earlier: Option<&[u64]>,
+) {
+    let column = usize_from_u32(scan.columns[slot]);
+    let rows = scan.data.cells.row_count();
+    let mut walk = scan
+        .texts
+        .and_then(|texts| texts.column(column))
+        .map(|texts| texts.walk(0));
+    let mut mark_row = |scan: &mut FindScan<'_>, row: usize| {
+        let matched = scan.formatted_cell_matches(formats, column, (row, walk.as_mut()));
+        scan.mark(slot, row, matched);
+    };
+    match earlier {
+        Some(words) => rows_marked(words, 0..rows).for_each(|row| mark_row(scan, row)),
+        None => (0..rows).for_each(|row| mark_row(scan, row)),
     }
 }
 

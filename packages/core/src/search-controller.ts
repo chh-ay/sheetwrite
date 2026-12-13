@@ -1,5 +1,5 @@
 import { cellScalarToText, parseCellInput } from "./cell-input.js";
-import { getEngine } from "./engine.js";
+import { getEngine, onEngineFamilies } from "./engine.js";
 import {
   type FindLookIn,
   findsFilledDate,
@@ -389,6 +389,8 @@ export class SearchController {
   private session: FindSession | null = null;
   /** Each sheet's last number formats sent to the engine ({@link formats_signature}). */
   private readonly sent_formats = new Map<SheetId, string>();
+  /** Stops waiting for the engine's text family; null while not waiting. */
+  private stop_family_wait: (() => void) | null = null;
 
   constructor(deps: SearchControllerDeps) {
     this.deps = deps;
@@ -454,22 +456,38 @@ export class SearchController {
    * it compares a number in one by the text it shows, when they changed
    * since they were last sent. New formats start the session's texts over.
    */
-  private send_formats(sheet: SheetId, look_in: FindLookIn): void {
+  private send_formats(sheet: SheetId, look_in: FindLookIn): boolean {
     const engine = this.deps.loadable ? storeEngine(this.deps.loadable) : undefined;
-    if (!engine) return;
+    if (!engine) return false;
     const signature = formats_signature(
       this.deps.sheet(sheet),
       engine.styleTable().length,
       look_in,
     );
-    if (this.sent_formats.get(sheet) === signature) return;
-    engine.findTextsFormats(sheet, look_in);
+    if (this.sent_formats.get(sheet) === signature) return true;
+    // The engine formats numbers with its text family; until that arrives a
+    // search reads the cells in JavaScript, and the formats go once it does.
+    if (!engine.findTextsFormats(sheet, look_in)) {
+      this.retry_formats_on_text_family();
+      return false;
+    }
     this.sent_formats.set(sheet, signature);
     const session = this.session;
     if (session?.sheet === sheet && session.done) {
       session.done = false;
       this.schedule_prefill();
     }
+    return true;
+  }
+
+  /** Sends the session's formats again, and writes its texts, once the engine's text family arrives. */
+  private retry_formats_on_text_family(): void {
+    if (this.stop_family_wait) return;
+    this.stop_family_wait = onEngineFamilies(() => {
+      this.stop_family_wait?.();
+      this.stop_family_wait = null;
+      this.refresh_texts();
+    });
   }
 
   private schedule_prefill(): void {
@@ -1107,12 +1125,12 @@ export class SearchController {
     const look_in = opts.lookIn === "values" ? "values" : "formulas";
     // Fast path: scan the columnar store in WASM (no per-cell JS materialization),
     // which compares a number in a number format by the text it shows.
-    if (this.deps.loadable) {
-      this.send_formats(sheet_id, look_in);
+    if (this.deps.loadable && this.send_formats(sheet_id, look_in)) {
       return this.deps.loadable.searchCellsFlat(sheet_id, query, { ...opts, lookIn: look_in });
     }
 
-    // Fallback for a non-SheetwriteStore store: bulk-read the sheet and scan in JS.
+    // Otherwise (a store without the engine, or an engine whose text family
+    // is still loading) bulk-read the sheet and scan in JS.
     const sheet = this.deps.sheet(sheet_id);
     const cols = opts.columns ?? sheet.columns.map((_, i) => i);
     const matches = findMatcher(query, opts);

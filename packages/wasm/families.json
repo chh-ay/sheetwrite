@@ -49,7 +49,10 @@
   },
   "text": {
     "paths": ["eval::analysis::text::", "eval::analysis::bytes::"],
-    "entries": ["query::find::formats::find_(text|formats)_family$"],
+    "entries": [
+      "query::find::formats::find_(text|formats)_family$",
+      "query::find::scan::find_formatted_column_family$"
+    ],
     "bit": 6
   },
   "dates": {
