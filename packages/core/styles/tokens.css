@@ -313,9 +313,11 @@
     var(--sheetwrite-color-accent) var(--sheetwrite-mix-accent-text, 82%),
     var(--sheetwrite-color-text)
   );
+  /* Danger text: the red toward the ink, enough to keep 4.5:1 on the dark
+     surface too. */
   --sheetwrite-color-text-danger: var(
     --sheetwrite-widget-error,
-    color-mix(in srgb, var(--sheetwrite-color-danger) 80%, var(--sheetwrite-color-text))
+    color-mix(in srgb, var(--sheetwrite-color-danger) 75%, var(--sheetwrite-color-text))
   );
 
   /* The accent and danger fills, darkened toward the ink when pressed. */

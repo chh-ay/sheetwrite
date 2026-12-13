@@ -290,6 +290,14 @@ fn lex_token_after<'a>(
         } else {
             tok
         }
+    } else if byte == b'.'
+        && bytes.get(*index + 1) == Some(&b'.')
+        && matches!(edge, ReferenceEdge::Name)
+    {
+        // `C1..C8`: Lotus's range, which Excel reads as `C1:C8`. The name
+        // before it is a cell, column or row (`ident_token` ends it there).
+        *index += 2;
+        Tok::Colon
     } else if byte == b'.' && bytes.get(*index + 1) == Some(&b':') {
         let both = bytes.get(*index + 2) == Some(&b'.');
         *index += if both { 3 } else { 2 };
@@ -325,6 +333,17 @@ fn ident_token<'a>(source: &'a str, index: &mut usize) -> Tok<'a> {
         if byte.is_ascii() {
             if !(byte.is_ascii_alphanumeric() || matches!(byte, b'$' | b'_' | b'.' | b'\\')) {
                 break;
+            }
+            // `C1..C8`: two dots after a cell, column or row are Lotus's
+            // range, as Excel reads them, and end the name there.
+            if byte == b'.'
+                && bytes.get(*index + 1) == Some(&b'.')
+                && source
+                    .get(start..*index)
+                    .and_then(AreaEnd::of_name)
+                    .is_some()
+            {
+                return Tok::Ident(Cow::Borrowed(&source[start..*index]), false);
             }
             *index += 1;
             continue;
