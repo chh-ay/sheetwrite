@@ -84,7 +84,7 @@ in the browser or headless on a server, under the MIT licence.
   1,048,576 rows as Excel's do, and a paged datasource streams a million rows.
   [Datasources](https://www.sheetwrite.dev/docs/features/data/datasources/) ·
   [Render performance](https://www.sheetwrite.dev/docs/performance/render/)
-- **Find as you type** across 10 million cells in 16–49 ms a keystroke for words.
+- **Find as you type** in under 55 ms a keystroke for words across 10 million cells.
   [Search](https://www.sheetwrite.dev/docs/features/grid/search/)
 - **Rendering in a Web Worker**, off the page's main thread.
   [Worker rendering](https://www.sheetwrite.dev/docs/features/worker-rendering/)
