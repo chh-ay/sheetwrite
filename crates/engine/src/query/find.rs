@@ -22,13 +22,14 @@ impl CellStore {
     )]
     pub fn search(
         &self,
-        sheet: usize,
+        sheet: u32,
         columns: &[u32],
         query: &str,
         case_insensitive: bool,
         whole_cell: bool,
         formulas: bool,
     ) -> Vec<u32> {
+        let handle = SheetHandle::from_raw(sheet);
         let settings = FindSettings {
             case_insensitive,
             whole_cell,
@@ -42,7 +43,7 @@ impl CellStore {
             return Vec::new();
         };
 
-        scan::search(self, sheet, columns, &find)
+        scan::search(self, handle, columns, &find)
     }
 }
 

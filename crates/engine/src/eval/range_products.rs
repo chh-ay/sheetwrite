@@ -21,6 +21,7 @@ use super::EvalPass;
 
 use crate::calc::Ast;
 use crate::cells::{payload_num, payload_str_id};
+use crate::sheet_handle::SheetHandle;
 use crate::store::CellStore;
 use crate::types::{
     string_from_pool_ref, EvalResult, FormulaError, StringStorage, Value, KIND_EMPTY, KIND_NUMBER,
@@ -43,7 +44,7 @@ impl CellStore {
     pub(super) fn sum_product_range_family(
         &self,
         arguments: &[Ast],
-        sheet: usize,
+        sheet: SheetHandle,
         depth: usize,
     ) -> Option<EvalResult> {
         let mut ranges: Vec<LiteralColumns<'_>> = Vec::new();
@@ -94,7 +95,7 @@ impl CellStore {
     pub(super) fn sum_product_streamed_family(
         &self,
         arguments: &[Ast],
-        sheet: usize,
+        sheet: SheetHandle,
         pass: &mut EvalPass<'_>,
         depth: usize,
     ) -> Option<EvalResult> {
@@ -274,7 +275,7 @@ mod tests {
     const ROWS: usize = 40;
 
     /// Text, a logical value, a blank or a number, by position.
-    fn set_mixed_cell(store: &mut CellStore, sheet: usize, row: usize, column: usize) {
+    fn set_mixed_cell(store: &mut CellStore, sheet: u32, row: usize, column: usize) {
         let text = ["7", "x", ""][(row + column) % 3];
         match (row * 5 + column * 3) % 5 {
             0 => store.set_string(sheet, row, column, text, 0),
@@ -294,7 +295,7 @@ mod tests {
     /// non-finite number. F holds numbers large enough to overflow a
     /// product. G and H hold only numbers and blanks, with a non-finite
     /// number near the end of H.
-    fn mixed_store() -> (CellStore, usize) {
+    fn mixed_store() -> (CellStore, u32) {
         let mut store = CellStore::new();
         let sheet = store.add_sheet(12, ROWS + 2);
         for row in 0..ROWS {

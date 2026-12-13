@@ -3,6 +3,7 @@
 
 use crate::calc::{Ast, Func};
 use crate::row_visibility::SkippedRows;
+use crate::sheet_handle::SheetHandle;
 use crate::store::CellStore;
 use crate::types::{EvalResult, FormulaError, Value};
 
@@ -93,7 +94,7 @@ pub(crate) fn evaluate_ast(
 
 struct Context<'a, 'p> {
     store: &'a CellStore,
-    sheet: usize,
+    sheet: SheetHandle,
     pass: &'a mut EvalPass<'p>,
     /// Depth of the AGGREGATE call; its arguments evaluate one level deeper.
     depth: usize,
@@ -193,8 +194,7 @@ fn push_data(
         return Err(FormulaError::Value);
     }
     let matrix = context.matrix(ast)?;
-    let source =
-        range.and_then(|area| Some((area, context.store.sheets.get(area.sheet as usize)?)));
+    let source = range.and_then(|area| Some((area, context.store.sheets.get(area.sheet.index())?)));
     values.reserve(matrix.values.len())?;
     let mut hidden = source.map(|(_, sheet)| options.skipped.hidden_rows(sheet));
     for (index, value) in matrix.values.iter().enumerate() {

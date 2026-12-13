@@ -8,7 +8,7 @@
 //! (<https://support.microsoft.com/en-us/excel/get-started/sum-function>,
 //! "Formulas won't update references when inserting rows or columns").
 
-use crate::convert::{f64_from_usize, u32_from_usize};
+use crate::convert::f64_from_usize;
 use crate::store::{CellStore, BLOCK_INVALID, BLOCK_OK};
 use crate::tests::support::{formula_text as text, number};
 
@@ -16,7 +16,7 @@ const ROWS: usize = 10;
 const COLS: usize = 4;
 
 /// `Data` with 1..=10 in A1:A10, and an empty `Summary`.
-fn store() -> (CellStore, usize, usize) {
+fn store() -> (CellStore, u32, u32) {
     let mut store = CellStore::new();
     let data = store.add_sheet(COLS, ROWS);
     let summary = store.add_sheet(COLS, ROWS);
@@ -125,10 +125,7 @@ fn losses_list_the_formulas_a_move_back_cannot_restore() {
     store.set_formula(summary, 1, 0, "=Data!A4", 0);
     store.set_formula(summary, 2, 0, "=SUM(Data!A1:A10)", 0);
 
-    assert_eq!(
-        store.move_losses(data, false, 3, 1, 5),
-        [u32_from_usize(summary), 0, 0]
-    );
+    assert_eq!(store.move_losses(data, false, 3, 1, 5), [summary, 0, 0]);
 }
 
 #[test]

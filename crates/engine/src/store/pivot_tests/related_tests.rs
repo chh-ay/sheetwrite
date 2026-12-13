@@ -7,12 +7,12 @@ use super::*;
 /// The oracle joins by a linear scan, independent of the engine's index.
 struct RelatedFixture {
     store: CellStore,
-    orders: usize,
-    customers: usize,
-    regions: usize,
-    flat: usize,
-    model_output: usize,
-    flat_output: usize,
+    orders: u32,
+    customers: u32,
+    regions: u32,
+    flat: u32,
+    model_output: u32,
+    flat_output: u32,
     keys: Vec<Option<usize>>,
     customer_regions: Vec<Option<usize>>,
 }

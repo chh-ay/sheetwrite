@@ -398,6 +398,38 @@ it("keeps a form open when it moves focus to show an error or wrap Tab", async (
   }
 });
 
+it("adds a plain http link from the Link form, and still refuses javascript:", async () => {
+  const { grid, host, control, openTab: open_tab, select, press } = await setup();
+  open_tab("Insert");
+  select(0, 0);
+  /** Submit `address` in a freshly opened Link form; returns the form. */
+  const submit = (address: string): HTMLFormElement => {
+    press(control("Link"));
+    const form = host.querySelector<HTMLFormElement>(".sheetwrite-ribbon-popup");
+    const field = form?.querySelector("input");
+    if (!form || !field) throw new Error("the link form did not open");
+    field.value = address;
+    form.dispatchEvent(new Event("submit", { cancelable: true }));
+    return form;
+  };
+
+  const refused = submit("javascript:alert(1)");
+  expect(refused.querySelector('[role="alert"]')?.hasAttribute("hidden")).toBe(false);
+  expect(grid.getHyperlink({ sheet: "s1", row: 0, col: 0 })).toBeNull();
+  key_escape(refused);
+
+  submit("http://example.com/legacy");
+  expect(grid.getHyperlink({ sheet: "s1", row: 0, col: 0 })?.target).toEqual({
+    kind: "external",
+    url: "http://example.com/legacy",
+  });
+});
+
+/** Close an open ribbon popup with Escape. */
+function key_escape(popup: HTMLElement): void {
+  popup.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+}
+
 it.each([
   ["scroll", document],
   ["resize", window],

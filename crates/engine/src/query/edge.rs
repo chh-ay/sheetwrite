@@ -18,15 +18,9 @@ impl CellStore {
         clippy::too_many_arguments,
         reason = "a WebAssembly export: JavaScript passes the cell and direction as numbers, without building an object per keypress"
     )]
-    pub fn data_edge(
-        &self,
-        sheet: usize,
-        row: usize,
-        column: usize,
-        d_row: i32,
-        d_col: i32,
-    ) -> u32 {
-        let Some(data) = self.sheets.get(sheet) else {
+    pub fn data_edge(&self, sheet: u32, row: usize, column: usize, d_row: i32, d_col: i32) -> u32 {
+        let handle = SheetHandle::from_raw(sheet);
+        let Some(data) = self.sheets.get(handle.index()) else {
             return 0;
         };
         if row >= data.cells.row_count()
@@ -104,14 +98,15 @@ impl CellStore {
     )]
     pub fn data_edge_ordered(
         &self,
-        sheet: usize,
+        sheet: u32,
         order: &[u32],
         row: usize,
         column: usize,
         d_row: i32,
         d_col: i32,
     ) -> u32 {
-        let Some(data) = self.sheets.get(sheet) else {
+        let handle = SheetHandle::from_raw(sheet);
+        let Some(data) = self.sheets.get(handle.index()) else {
             return 0;
         };
         if row >= order.len() || column >= data.cells.n_cols() {

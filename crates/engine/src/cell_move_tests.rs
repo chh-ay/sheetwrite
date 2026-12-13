@@ -2,7 +2,6 @@
 //! the moved cells follows them
 //! (<https://support.microsoft.com/en-us/office/move-or-copy-cells-and-cell-contents-803d65eb-6a3e-4534-8c6f-ff12d1c4139e>).
 
-use crate::convert::u32_from_usize;
 use crate::permute::PERMUTE_PARTIAL_SPILL;
 use crate::store::{CellStore, BLOCK_INVALID, BLOCK_OK};
 use crate::tests::support::{formula_text as text, number};
@@ -12,7 +11,7 @@ const ROWS: usize = 30;
 const COLS: usize = 8;
 
 /// `Data` and `Summary`, both empty.
-fn store() -> (CellStore, usize, usize) {
+fn store() -> (CellStore, u32, u32) {
     let mut store = CellStore::new();
     let data = store.add_sheet(COLS, ROWS);
     let summary = store.add_sheet(COLS, ROWS);
@@ -21,7 +20,7 @@ fn store() -> (CellStore, usize, usize) {
     (store, data, summary)
 }
 
-fn is_empty(store: &CellStore, sheet: usize, row: usize, column: usize) -> bool {
+fn is_empty(store: &CellStore, sheet: u32, row: usize, column: usize) -> bool {
     store.get_cell(sheet, row, column).kind() == KIND_EMPTY
 }
 
@@ -145,7 +144,7 @@ fn losses_list_the_formulas_a_move_back_cannot_restore() {
     // A1 lands on C5; A1:A10 keeps its address, and A1 follows back.
     assert_eq!(
         store.move_cells_losses(data, 0, 0, 1, 1, data, 4, 2, false),
-        [u32_from_usize(summary), 0, 0]
+        [summary, 0, 0]
     );
 }
 

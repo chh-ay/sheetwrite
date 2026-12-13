@@ -8,6 +8,7 @@ use std::rc::Rc;
 use crate::eval::statistics::percentile;
 use crate::eval::ConditionalPlace;
 use crate::formula_slots::{FormulaResults, FormulaStore};
+use crate::sheet_handle::SheetHandle;
 use wasm_bindgen::prelude::*;
 
 use crate::calc::{relative_reach, translate_relative_refs, Ast, Func, SHEET_COLS, SHEET_ROWS};
@@ -192,7 +193,7 @@ impl FormulaRule {
     fn holds(
         &self,
         store: &CellStore,
-        sheet: usize,
+        sheet: SheetHandle,
         cell: CoveredCell,
         results: &mut FormulaResults,
     ) -> bool {
@@ -311,7 +312,7 @@ impl CondRule {
     fn range_stats(
         &self,
         store: &CellStore,
-        sheet: usize,
+        sheet: SheetHandle,
         results: &mut FormulaResults,
     ) -> Option<SharedStats> {
         let reads_only_its_range = if let CondPred::Scale(points) = self.pred_and_anchor().0 {
@@ -345,16 +346,16 @@ impl CondRule {
 /// rules, and parsed ASTs would otherwise need their own codec.
 #[derive(Default)]
 pub(crate) struct ConditionalRules {
-    by_sheet: FxHashMap<usize, Vec<CondRule>>,
+    by_sheet: FxHashMap<SheetHandle, Vec<CondRule>>,
 }
 
 impl ConditionalRules {
-    fn for_sheet(&self, sheet: usize) -> &[CondRule] {
+    fn for_sheet(&self, sheet: SheetHandle) -> &[CondRule] {
         self.by_sheet.get(&sheet).map_or(&[], Vec::as_slice)
     }
 
     /// Drops the rules of a removed sheet: its handle never renders again.
-    pub(crate) fn remove_sheet(&mut self, sheet: usize) {
+    pub(crate) fn remove_sheet(&mut self, sheet: SheetHandle) {
         self.by_sheet.remove(&sheet);
     }
 
@@ -431,7 +432,7 @@ struct ThresholdInput<'a> {
 
 impl ThresholdInput<'_> {
     /// The next scale rule's thresholds; formulas are parsed for `sheet`.
-    fn next_scale(&mut self, store: &CellStore, sheet: usize) -> Vec<Threshold> {
+    fn next_scale(&mut self, store: &CellStore, sheet: SheetHandle) -> Vec<Threshold> {
         let count = self.nums.next().copied().unwrap_or_default() as usize;
         let mut points = Vec::with_capacity(count.min(self.nums.len().div_euclid(2)));
         for _ in 0..count {
@@ -452,9 +453,9 @@ impl ThresholdInput<'_> {
 }
 
 /// `source` parsed for `sheet` at A1; `None` when it is too long or does not parse.
-fn conditional_formula(store: &CellStore, source: &str, sheet: usize) -> Option<Ast> {
+fn conditional_formula(store: &CellStore, source: &str, sheet: SheetHandle) -> Option<Ast> {
     (source.len() <= MAX_CONDITIONAL_FORMULA_BYTES)
-        .then(|| store.parse_formula_entry(source, sheet as u32, 0, 0).ast)
+        .then(|| store.parse_formula_entry(source, sheet, 0, 0).ast)
         .flatten()
 }
 
@@ -462,7 +463,7 @@ fn conditional_formula(store: &CellStore, source: &str, sheet: usize) -> Option<
 /// unknown kind, which the rule set skips.
 fn cond_pred(
     store: &CellStore,
-    sheet: usize,
+    sheet: SheetHandle,
     (kind, flag): (u8, u8),
     (number, text): (f64, String),
     thresholds: &mut ThresholdInput<'_>,
@@ -539,7 +540,7 @@ impl CellStore {
     )]
     pub fn set_conditional_rules(
         &mut self,
-        sheet: usize,
+        sheet: u32,
         kinds: &[u8],
         bounds: &[u32],
         nums: &[f64],
@@ -549,7 +550,8 @@ impl CellStore {
         threshold_formulas: Vec<String>,
         areas: &[u32],
     ) {
-        if self.sheets.get(sheet).is_none() {
+        let handle = SheetHandle::from_raw(sheet);
+        if self.sheets.get(handle.index()).is_none() {
             return;
         }
 
@@ -570,7 +572,7 @@ impl CellStore {
             let rule_areas = next_areas(&mut area_input);
             let Some(parsed) = cond_pred(
                 self,
-                sheet,
+                handle,
                 (kind, flag),
                 (number, text),
                 &mut threshold_input,
@@ -604,7 +606,7 @@ impl CellStore {
 
         // Rules are read from their ranges again ([`RANGE_STATS`]).
         values_changed();
-        self.conditional_rules.by_sheet.insert(sheet, rules);
+        self.conditional_rules.by_sheet.insert(handle, rules);
     }
 }
 
@@ -632,12 +634,13 @@ impl CellStore {
     #[wasm_bindgen(js_name = getWindow)]
     pub fn get_window(
         &self,
-        sheet: usize,
+        sheet: u32,
         row_start: usize,
         row_end: usize,
         columns: &[u32],
     ) -> WindowView {
-        let Some(data) = self.sheets.get(sheet) else {
+        let handle = SheetHandle::from_raw(sheet);
+        let Some(data) = self.sheets.get(handle.index()) else {
             return WindowView::empty(self.strings.epoch);
         };
         let clamped_row_start = row_start.min(data.cells.row_count());
@@ -675,7 +678,7 @@ impl CellStore {
             first: row_start_u,
             last: (clamped_row_end as u32).saturating_sub(1),
         };
-        let cond = cond_matches_for_window(self, sheet, &rows, columns, &cells);
+        let cond = cond_matches_for_window(self, handle, &rows, columns, &cells);
 
         WindowView::new(self.strings.epoch, cells, cond)
     }
@@ -683,8 +686,9 @@ impl CellStore {
     /// Bulk read of an explicit row list (sorted/filtered views) — same output
     /// shape as `get_window`, rows taken from `rows` rather than a range.
     #[wasm_bindgen(js_name = getWindowRows)]
-    pub fn get_window_rows(&self, sheet: usize, rows: &[u32], columns: &[u32]) -> WindowView {
-        let Some(data) = self.sheets.get(sheet) else {
+    pub fn get_window_rows(&self, sheet: u32, rows: &[u32], columns: &[u32]) -> WindowView {
+        let handle = SheetHandle::from_raw(sheet);
+        let Some(data) = self.sheets.get(handle.index()) else {
             return WindowView::empty(self.strings.epoch);
         };
         let n_cols = columns.len();
@@ -719,7 +723,7 @@ impl CellStore {
             first: rows.iter().copied().min().unwrap_or_default(),
             last: rows.iter().copied().max().unwrap_or_default(),
         };
-        let cond = cond_matches_for_window(self, sheet, &window_rows, columns, &cells);
+        let cond = cond_matches_for_window(self, handle, &window_rows, columns, &cells);
 
         WindowView::new(self.strings.epoch, cells, cond)
     }
@@ -1095,7 +1099,7 @@ type AreaSpan = (std::ops::Range<usize>, std::ops::Range<usize>);
 type Anchored<'a> = (&'a CondPred, (u32, u32));
 
 /// The numbers of `rule`'s range.
-fn range_numbers(store: &CellStore, sheet: usize, rule: &CondRule) -> Vec<f64> {
+fn range_numbers(store: &CellStore, sheet: SheetHandle, rule: &CondRule) -> Vec<f64> {
     let mut numbers = Vec::new();
     visit_rule_values(store, sheet, rule, &mut |value| {
         if let Shown::Number(number) = value {
@@ -1156,7 +1160,7 @@ fn average_bound(numbers: &[f64], below: bool, std_devs: f64) -> f64 {
 /// top-left cell.
 fn scale_thresholds(
     store: &CellStore,
-    (sheet, rule): (usize, &CondRule),
+    (sheet, rule): (SheetHandle, &CondRule),
     points: &[Threshold],
     results: &mut FormulaResults,
 ) -> Vec<f64> {

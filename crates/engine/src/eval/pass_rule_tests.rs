@@ -61,7 +61,7 @@ fn run(scenario: &Scenario) -> String {
     )
 }
 
-fn snapshot(store: &CellStore, sheet: usize, cells: &[&str]) -> String {
+fn snapshot(store: &CellStore, sheet: u32, cells: &[&str]) -> String {
     cells
         .iter()
         .map(|&name| {

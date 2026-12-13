@@ -10,6 +10,7 @@
 use std::ops::Range;
 
 use crate::calc::Ast;
+use crate::sheet_handle::SheetHandle;
 use crate::store::CellStore;
 use crate::types::{CellRange, EvalResult, FormulaError, FormulaResult, Value};
 
@@ -88,7 +89,7 @@ impl CellStore {
     fn index_target<'a>(
         &'a self,
         arguments: &[Ast],
-        sheet: usize,
+        sheet: SheetHandle,
         pass: &mut EvalPass<'_>,
         depth: usize,
     ) -> FormulaResult<IndexTarget<'a>> {
@@ -137,7 +138,7 @@ impl CellStore {
     pub(super) fn eval_index(
         &self,
         arguments: &[Ast],
-        sheet: usize,
+        sheet: SheetHandle,
         pass: &mut EvalPass<'_>,
         depth: usize,
     ) -> EvalResult {
@@ -203,7 +204,7 @@ impl CellStore {
     pub(super) fn eval_index_array(
         &self,
         arguments: &[Ast],
-        sheet: usize,
+        sheet: SheetHandle,
         pass: &mut EvalPass<'_>,
         depth: usize,
     ) -> Result<EvalMatrix, FormulaError> {

@@ -7,7 +7,7 @@ use crate::convert::{f64_from_usize, u32_from_usize};
 /// A sheet with 3, 1, 3, 2 in A1:A4 and TRUE, FALSE, TRUE, TRUE in B1:B4;
 /// FILTER, SORT and UNIQUE over them in D1:F1, `=A1:A4` in G1 and in H1
 /// with 99 in H3 obstructing H1's spill, and `=D3` in C8; recomputed.
-fn spill_store() -> (CellStore, usize) {
+fn spill_store() -> (CellStore, u32) {
     let mut store = CellStore::new();
     let sheet = store.add_sheet(9, 12);
     for (row, value) in [3.0, 1.0, 3.0, 2.0].into_iter().enumerate() {
@@ -144,7 +144,7 @@ fn spill_ownership_budget_is_store_wide_atomic_and_released() {
     store.clear_cell(first, 0, 1, 0);
     store.recompute(first);
     let mut stats = StoreMemoryStats::default();
-    store.sheets[first].add_memory_stats(&mut stats);
+    store.sheets[SheetHandle::from_raw(first)].add_memory_stats(&mut stats);
     assert_eq!(stats.owners[SPILL_OWNERS].allocated_bytes, 0);
     store.set_number(second, 0, 0, 1.0, 0);
     store.recompute(second);

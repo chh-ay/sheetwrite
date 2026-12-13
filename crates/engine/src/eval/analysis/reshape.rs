@@ -19,6 +19,7 @@ use super::super::shape::{ArrayShape, Extent};
 use super::super::value::{bool_from_value, compare_values, number_from_value};
 use super::super::{EvalAt, EvalPass};
 use crate::calc::{Ast, Func};
+use crate::sheet_handle::SheetHandle;
 use crate::store::CellStore;
 use crate::types::{FormulaError, FormulaResult, Value, MAX_FUNCTION_ARGS};
 
@@ -145,7 +146,7 @@ fn reshape_function(id: u16) -> Option<Function> {
 fn source_extent(
     store: &CellStore,
     ast: &Ast,
-    sheet: usize,
+    sheet: SheetHandle,
     pass: &mut EvalPass<'_>,
 ) -> FormulaResult<Option<Extent>> {
     if !is_array_argument(ast, pass.shapes(store.name_scope(sheet))) {
@@ -233,7 +234,7 @@ fn estimate(
     store: &CellStore,
     function: Function,
     arguments: &[Ast],
-    sheet: usize,
+    sheet: SheetHandle,
     pass: &mut EvalPass<'_>,
 ) -> Result<Estimate, FormulaError> {
     check_arity(function, arguments)?;
@@ -348,7 +349,7 @@ pub(super) fn shape(
     store: &CellStore,
     function: Function,
     arguments: &[Ast],
-    sheet: usize,
+    sheet: SheetHandle,
     pass: &mut EvalPass<'_>,
 ) -> FormulaResult<ArrayShape> {
     let (rows, columns) = match estimate(store, function, arguments, sheet, pass)? {
@@ -373,7 +374,7 @@ pub(super) fn bound(
     store: &CellStore,
     function: Function,
     arguments: &[Ast],
-    sheet: usize,
+    sheet: SheetHandle,
     pass: &mut EvalPass<'_>,
 ) -> Result<usize, FormulaError> {
     match estimate(store, function, arguments, sheet, pass)? {
@@ -386,7 +387,7 @@ pub(super) fn bound(
 struct Evaluation<'a, 'p> {
     store: &'a CellStore,
     args: &'a [Ast],
-    sheet: usize,
+    sheet: SheetHandle,
     pass: &'a mut EvalPass<'p>,
     depth: usize,
 }

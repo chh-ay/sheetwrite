@@ -301,7 +301,7 @@ impl Payload<'_> {
     pub(super) fn source(&mut self) -> Option<SourceRef> {
         match self.index()? {
             SOURCE_RANGE => {
-                let sheet = self.index()? as usize;
+                let sheet = SheetHandle::from_raw(self.index()?);
                 let (r0, c0, r1, c1) = (self.index()?, self.index()?, self.index()?, self.index()?);
                 if r0 > r1 || c0 > c1 {
                     return None;

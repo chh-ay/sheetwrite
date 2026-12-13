@@ -1078,7 +1078,7 @@ mod tests {
     use crate::store::CellStore;
     use crate::tests::support::evaluations;
 
-    fn anchor(store: &CellStore, sheet: usize, row: usize, column: usize) -> (u32, u32) {
+    fn anchor(store: &CellStore, sheet: u32, row: usize, column: usize) -> (u32, u32) {
         (
             store.spill_anchor_row(sheet, row, column),
             store.spill_anchor_col(sheet, row, column),
@@ -1088,7 +1088,7 @@ mod tests {
     const NONE: (u32, u32) = (u32::MAX, u32::MAX);
 
     /// Each of the stacked spills owns exactly its first `height` rows.
-    fn assert_stacked_heights(store: &CellStore, sheet: usize, height: u32) {
+    fn assert_stacked_heights(store: &CellStore, sheet: u32, height: u32) {
         let rows = [0u32, 5, 10, 15]
             .into_iter()
             .flat_map(|anchor_row| (anchor_row..anchor_row + 4).map(move |row| (anchor_row, row)));
@@ -1200,7 +1200,7 @@ mod tests {
 
     /// A sheet whose spills read `values` and `kept`, with readers of every
     /// spilled cell and of each whole spill.
-    fn oracle_sheet(values: &[f64], kept: &[bool]) -> (CellStore, usize) {
+    fn oracle_sheet(values: &[f64], kept: &[bool]) -> (CellStore, u32) {
         let mut store = CellStore::new();
         let sheet = store.add_sheet(8, ORACLE_ROWS + 2);
         for row in 0..ORACLE_ROWS {
