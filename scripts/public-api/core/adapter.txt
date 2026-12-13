@@ -500,7 +500,8 @@ variable SHEETWRITE_ERROR_OPERATIONS
     "keyboard-configure",
     "chart-view",
     "host-function",
-    "external-link"]
+    "external-link",
+    "view-state"]
 
 class SheetwriteError
   class SheetwriteError extends Error implements SheetwriteErrorEnvelope {
@@ -595,6 +596,7 @@ class SheetwriteError
       | "store"
       | "synchronize"
       | "transaction"
+      | "view-state"
       | "xlsx-export"
       | "xlsx-import";
     retryable?: boolean | undefined;

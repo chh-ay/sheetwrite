@@ -2,6 +2,7 @@ import { breadcrumbsFor } from "@docs/lib/navigation.js";
 import {
   cardHref,
   documentStructuredData,
+  markdownTwinPath,
   pageImageMeta,
   pageMeta,
   pageTitle,
@@ -45,8 +46,12 @@ export function documentHead(metadata: DocumentMetadata) {
     ],
     // A page whose header or body shows art links its stylesheet once.
     links: [
-      ...new Set([...metadata.stylesheets, ...(pageHasArt(href) ? [artStylesheet] : [])]),
-    ].map((stylesheet) => ({ rel: "stylesheet", href: stylesheet })),
+      ...[...new Set([...metadata.stylesheets, ...(pageHasArt(href) ? [artStylesheet] : [])])].map(
+        (stylesheet) => ({ rel: "stylesheet", href: stylesheet }),
+      ),
+      // The page's Markdown copy, for an agent that wants its text without the HTML.
+      { rel: "alternate", type: "text/markdown", href: markdownTwinPath(href) },
+    ],
     scripts: [
       {
         type: "application/ld+json",

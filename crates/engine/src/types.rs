@@ -103,6 +103,8 @@ pub(crate) enum FormulaError {
     Calc,
     Loading,
     Null,
+    /// `#BUSY!`: an async host function has not returned yet, as in Excel.
+    Busy,
 }
 
 // Every error value is one byte, so `Value::Error` adds nothing to `Value`.
@@ -124,7 +126,7 @@ impl From<std::collections::TryReserveError> for FormulaError {
 }
 
 impl FormulaError {
-    pub(crate) const COUNT: usize = 11;
+    pub(crate) const COUNT: usize = 12;
 
     pub(crate) const fn sentinel(self) -> &'static str {
         match self {
@@ -139,6 +141,7 @@ impl FormulaError {
             Self::Calc => "#CALC!",
             Self::Loading => "#GETTING_DATA",
             Self::Null => "#NULL!",
+            Self::Busy => "#BUSY!",
         }
     }
 
@@ -158,6 +161,7 @@ impl FormulaError {
             Self::Calc => 8,
             Self::Loading => 9,
             Self::Null => 10,
+            Self::Busy => 11,
         }
     }
 
@@ -174,6 +178,7 @@ impl FormulaError {
             8 => Some(Self::Calc),
             9 => Some(Self::Loading),
             10 => Some(Self::Null),
+            11 => Some(Self::Busy),
             _ => None,
         }
     }

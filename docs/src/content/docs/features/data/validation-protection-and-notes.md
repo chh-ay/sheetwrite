@@ -64,6 +64,8 @@ A list's `source` is what Excel's Source box takes: a range such as `"=$H$2:$H$5
 
 Bounds can be formulas too (`"=B1"`, `"=TODAY()"`). A custom rule passes a value when its formula is TRUE with the value in the cell: `"=COUNTIF($A:$A,A1)=1"` refuses duplicates. Formulas are relative to the rule's top-left cell, and text matches list items without case, as in Excel.
 
+When a sheet is renamed, the rule formulas that name it take the new name, as in Excel: after `Lists` becomes `Pick Lists`, the source `"=Lists!$A$1:$A$9"` reads `"='Pick Lists'!$A$1:$A$9"`. When a sheet is removed, the references to it in the rules of other sheets become `#REF!`: that source becomes `"=#REF!"`. Undo restores the formulas in both cases.
+
 ### The dropdown list
 
 A selected cell of a list rule shows a dropdown arrow just right of it, as in Excel. The arrow and Alt+Down open the list, an ARIA `combobox` with a `listbox`, with the cell's value highlighted; the cell keeps showing its value, as in Excel. Typing, in the cell or with the list open, replaces the value as in Excel, and keeps only the items that contain the typed text, ignoring case, as Excel's AutoComplete for dropdown lists does.

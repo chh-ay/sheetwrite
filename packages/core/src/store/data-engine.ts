@@ -139,6 +139,8 @@ import {
   type RangeSourceProjection,
   referenceTargetFromPacked,
 } from "../reference.js";
+import { forgetRemovedSheet } from "../removed-sheet.js";
+import { renameSheetInRules } from "../renamed-sheet.js";
 import {
   BoundaryResourceAccounting,
   createRuntimeResourceSnapshot,
@@ -739,6 +741,8 @@ export interface HostFunctionHooks {
   adopt(wasm: CellStore): void;
   /** The registered functions, for chrome that lists them (Formulas › Insert Function). */
   metadata(): readonly FormulaFunctionMetadata[];
+  /** Aborts the async calls still running; the store is going away. */
+  dispose(): void;
 }
 
 /**
@@ -2714,6 +2718,18 @@ export class StoreDataEngine {
   }
 
   /**
+   * Recalculates the formulas that call the host functions `names`, and their
+   * dependents, once `@sheetwrite/core/functions` holds results of async calls.
+   */
+  recalculateHostCallers(names: readonly string[]): void {
+    this.validation_reads_cache?.invalidate();
+    // A function name has no line break (see FUNCTION_NAME in functions/registry.ts).
+    this.wasm.recalculateHostCallers(names.join("\n"));
+    if (this.chart_recalculation_tracked)
+      this.recalculated_rect_count = this.wasm.recalculatedRectCount();
+  }
+
+  /**
    * Gives `@sheetwrite/core/functions` the WASM store. Core holds only this
    * slot, so a bundle that never registers a host function carries no
    * registry code.
@@ -4478,6 +4494,7 @@ export class StoreDataEngine {
           !this.renameSheetFormulaIdentity(patch.sheet, name.name)
         )
           return false;
+        renameSheetInRules(this.workbook.sheets, sheet.name, name.name, this.window_reader);
         sheet.name = name.name;
         this.refresh_named_formulas();
         return true;
@@ -5665,10 +5682,7 @@ export class StoreDataEngine {
     );
     this.refresh_named_formulas();
     for (const owner of this.workbook.sheets) {
-      owner.hyperlinks = owner.hyperlinks?.filter(
-        (hyperlink) =>
-          hyperlink.target.kind !== "internal" || hyperlink.target.range.sheet !== sheet_id,
-      );
+      if (forgetRemovedSheet(owner, removed)) this.window_reader.conditionalRulesChanged(owner.id);
     }
 
     // A chart keeps a source on a removed sheet as an explicit `#REF!`.
@@ -6253,6 +6267,7 @@ export class StoreDataEngine {
   /** Release the WASM-side cell store immediately; the store is unusable afterwards. */
   dispose(): void {
     if (this.disposed) return;
+    this.hostFunctions?.dispose();
     const committed = this.wasm.wasmCommittedBytes();
     this.committed_bytes_after_dispose = committed > 0 ? committed : null;
     this.boundary_accounting.record("teardown", "js-to-wasm", 0, "scalar");

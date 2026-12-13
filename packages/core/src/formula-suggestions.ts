@@ -4,7 +4,7 @@
 // suggester loads none of it.
 
 import { shiftA1Refs } from "./a1.js";
-import { storeFunctions } from "./functions/registry.js";
+import { storeFunctions } from "./functions/function-list.js";
 import { storeEngine } from "./store/engine-registry.js";
 import type { CellAddress } from "./types/coordinates.js";
 import type {
