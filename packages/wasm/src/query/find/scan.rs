@@ -3,7 +3,7 @@
 //! the matches are written out row by row. The last scan's matches are kept
 //! so a query that narrows it re-reads only them.
 
-use super::number_texts::{with_number_texts, ColumnTexts, NumberTexts, TextCursor};
+use super::number_texts::{with_number_texts, NumberTexts, TextWalk};
 use super::*;
 use crate::cells::values_revision;
 use crate::convert::u32_from_usize;
@@ -209,13 +209,15 @@ impl<'a> FindScan<'a> {
             }
             return;
         };
-        let texts = self.texts.and_then(|texts| texts.column(column));
-        let mut cursor = TextCursor::Start;
+        let mut walk = self
+            .texts
+            .and_then(|texts| texts.column(column))
+            .map(|texts| texts.walk(run.start));
         // Rows past the slices of a run are empty.
         let held = run.start..run.end.min(first + sources.kinds.len());
         for row in rows.take_while(|row| held.contains(row)) {
             let (raw, payload) = (sources.kinds[row - first], sources.payloads[row - first]);
-            let matched = match self.literal_matches(raw, payload, texts, (row, &mut cursor)) {
+            let matched = match self.literal_matches(raw, payload, (row, walk.as_mut())) {
                 Some(matched) => matched,
                 None => self.cell_matches(base + row),
             };
@@ -238,23 +240,23 @@ impl<'a> FindScan<'a> {
         self.find.cell_matches(cell, &mut self.cache)
     }
 
-    /// The answer for a literal cell of a plain run, from its raw kind byte
-    /// and payload, a number by its built text in `texts` when it has one;
-    /// `None` for a formula or calculated cell. A literal shows its value
-    /// under either Look in.
+    /// The answer for a literal cell of a plain run at `row`, from its raw
+    /// kind byte and payload, a number by its built text in `walk` when it
+    /// has one; `None` for a formula or calculated cell. A literal shows
+    /// its value under either Look in.
     #[inline]
     fn literal_matches(
         &mut self,
         raw: u8,
         payload: u64,
-        texts: Option<&ColumnTexts>,
-        (row, cursor): (usize, &mut TextCursor),
+        (row, walk): (usize, Option<&mut TextWalk<'_>>),
     ) -> Option<bool> {
         match raw {
             KIND_STRING => Some(self.string_matches(payload_str_id(payload))),
-            KIND_NUMBER => Some(self.find.built_number_matches(payload_num(payload), || {
-                texts.and_then(|column| column.text(row, cursor))
-            })),
+            KIND_NUMBER => Some(
+                self.find
+                    .built_number_matches(payload_num(payload), || walk?.text(row)),
+            ),
             KIND_BOOL => Some(
                 self.find
                     .matches_text(boolean_text(payload_num(payload) != 0.0)),

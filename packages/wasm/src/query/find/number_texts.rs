@@ -20,8 +20,8 @@ const MAX_TEXT_BYTES: usize = 64 * 1024 * 1024;
 const BLOCK_ROWS: usize = 64;
 /// A row's length when its text is not kept: a cell that is no literal
 /// number, or one in a run with edits or calculated values, which a search
-/// reads as before.
-pub(super) const NOT_KEPT: u8 = u8::MAX;
+/// reads as before. A number's text is never empty.
+const NOT_KEPT: usize = 0;
 
 thread_local! {
     /// The number texts of the sheet the find bar searches.
@@ -48,17 +48,40 @@ pub(super) struct NumberTexts {
     skipped: bool,
 }
 
-/// Where [`ColumnTexts::text`] last read: none yet, or a row and the
-/// offset of its text.
-#[derive(Clone, Copy)]
-pub(super) enum TextCursor {
-    Start,
-    At { row: usize, offset: usize },
+/// A reader of one column's texts at rising rows: it keeps the next row
+/// and its text's offset, so rows read in order count no others.
+pub(super) struct TextWalk<'c> {
+    column: &'c ColumnTexts,
+    row: usize,
+    offset: usize,
+}
+
+impl<'c> TextWalk<'c> {
+    /// The kept text of `row`, at or after the last row read; `None` when
+    /// it keeps none.
+    #[inline]
+    pub(super) fn text(&mut self, row: usize) -> Option<&'c [u8]> {
+        let column = self.column;
+        if row != self.row {
+            let block_start = row - row.rem_euclid(BLOCK_ROWS);
+            self.offset = if self.row >= block_start {
+                self.offset + column.kept_bytes(self.row..row)
+            } else {
+                usize_from_u32(column.block_starts[row.div_euclid(BLOCK_ROWS)])
+                    + column.kept_bytes(block_start..row)
+            };
+        }
+        let length = usize::from(column.lengths[row]);
+        let start = self.offset;
+        self.row = row + 1;
+        self.offset += length;
+        (length != NOT_KEPT).then(|| &column.text[start..start + length])
+    }
 }
 
 /// One column's number texts.
 pub(super) struct ColumnTexts {
-    /// Each row's text length, or [`NOT_KEPT`].
+    /// Each row's text length, [`NOT_KEPT`] for a row that keeps none.
     lengths: Vec<u8>,
     /// The offset in `text` of each block's first row.
     block_starts: Vec<u32>,
@@ -77,49 +100,38 @@ impl ColumnTexts {
         }
     }
 
-    /// The text bytes of `rows`, which a row that keeps none adds nothing to.
+    /// The text bytes of `rows`; a row that keeps none has length 0.
     fn kept_bytes(&self, rows: Range<usize>) -> usize {
         self.lengths[rows]
             .iter()
-            .filter(|&&length| length != NOT_KEPT)
             .map(|&length| usize::from(length))
             .sum()
     }
 
-    /// The kept text of `row`, `None` when it keeps none. `cursor` holds
-    /// the last row read and its text's offset, so rows read in order
-    /// count only the rows between them.
-    pub(super) fn text(&self, row: usize, cursor: &mut TextCursor) -> Option<&[u8]> {
-        let length = *self.lengths.get(row)?;
+    /// A reader of this column's texts from `row` on.
+    pub(super) fn walk(&self, row: usize) -> TextWalk<'_> {
         let block_start = row - row.rem_euclid(BLOCK_ROWS);
-        let offset = match *cursor {
-            TextCursor::At { row: last, offset } if last >= block_start && last <= row => {
-                offset + self.kept_bytes(last..row)
-            }
-            TextCursor::At { .. } | TextCursor::Start => {
-                let start = usize_from_u32(self.block_starts[row.div_euclid(BLOCK_ROWS)]);
-                start + self.kept_bytes(block_start..row)
-            }
-        };
-        *cursor = TextCursor::At { row, offset };
-        if length == NOT_KEPT {
-            return None;
+        let offset = usize_from_u32(self.block_starts[row.div_euclid(BLOCK_ROWS)])
+            + self.kept_bytes(block_start..row);
+        TextWalk {
+            column: self,
+            row,
+            offset,
         }
-        Some(&self.text[offset..offset + usize::from(length)])
     }
 
     /// Adds the next row's text, `None` when it keeps none.
     #[expect(
         clippy::as_conversions,
         clippy::cast_possible_truncation,
-        reason = "a number's text is at most a few dozen bytes, under NOT_KEPT"
+        reason = "a number's text is at most a few dozen bytes"
     )]
     fn push(&mut self, text: Option<&[u8]>) {
         if self.lengths.len().is_multiple_of(BLOCK_ROWS) {
             self.block_starts.push(u32_from_usize(self.text.len()));
         }
         let Some(bytes) = text else {
-            self.lengths.push(NOT_KEPT);
+            self.lengths.push(0);
             return;
         };
         self.lengths.push(bytes.len() as u8);
@@ -159,19 +171,20 @@ impl CellStore {
         NUMBER_TEXTS.set(None);
     }
 
-    /// Bytes the number texts hold now: `[text bytes, row bytes, skipped]`.
+    /// Bytes the built number texts hold now, `[text bytes, row bytes,
+    /// skipped]`: the texts, and each row's length with each block's
+    /// offset. Empty before the find bar starts them.
     #[wasm_bindgen(js_name = findTextsStats)]
     pub fn find_texts_stats(&self) -> Vec<u32> {
         NUMBER_TEXTS.with_borrow(|session| {
             session.as_ref().map_or_else(Vec::new, |texts| {
-                let rows: usize = texts
-                    .columns
-                    .iter()
-                    .flatten()
+                let built = texts.columns.iter().flatten();
+                let text: usize = built.clone().map(|column| column.text.len()).sum();
+                let rows: usize = built
                     .map(|column| column.lengths.len() + 4 * column.block_starts.len())
                     .sum();
                 vec![
-                    u32_from_usize(texts.bytes),
+                    u32_from_usize(text),
                     u32_from_usize(rows),
                     u32::from(texts.skipped),
                 ]

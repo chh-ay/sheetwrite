@@ -89,7 +89,9 @@ impl Random {
 }
 
 /// A sheet of `rows` rows of text, numbers, logical values, errors, blanks
-/// and formulas, recalculated, with some cells edited after that.
+/// and formulas, recalculated, with some cells edited after that. Formulas
+/// fill only the first third of the rows, so a local sheet's later pages
+/// hold only plain values.
 fn mixed_store(local: bool, rows: usize) -> (CellStore, usize) {
     let mut store = CellStore::new();
     if local {
@@ -99,7 +101,11 @@ fn mixed_store(local: bool, rows: usize) -> (CellStore, usize) {
     let mut random = Random(0x2545_f491_4f6c_dd1d);
     let cells = (0..COLUMNS).flat_map(|column| (0..rows).map(move |row| (row, column)));
     for (row, column) in cells {
-        set_random_cell(&mut store, sheet, (row, column), &mut random);
+        if row < rows.div_euclid(3) {
+            set_random_cell(&mut store, sheet, (row, column), &mut random);
+        } else {
+            set_random_literal(&mut store, sheet, (row, column), &mut random);
+        }
     }
     store.recompute(sheet);
     for edit in 0..rows.div_euclid(10) {
@@ -108,6 +114,27 @@ fn mixed_store(local: bool, rows: usize) -> (CellStore, usize) {
     }
     store.recompute(sheet);
     (store, sheet)
+}
+
+/// Sets a random plain value, or leaves the cell blank.
+fn set_random_literal(
+    store: &mut CellStore,
+    sheet: usize,
+    (row, column): (usize, usize),
+    random: &mut Random,
+) {
+    match random.below(5) {
+        0 => store.set_string(sheet, row, column, WORDS[random.below(WORDS.len())], 0),
+        1 | 2 => store.set_number(
+            sheet,
+            row,
+            column,
+            (f64_from_usize(random.below(400)) - 100.0) / 8.0,
+            0,
+        ),
+        3 => store.set_bool(sheet, row, column, random.below(2) == 0, 0),
+        _ => {}
+    }
 }
 
 fn set_random_cell(
