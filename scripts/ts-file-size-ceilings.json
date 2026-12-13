@@ -227,12 +227,12 @@
     },
     {
       "file": "packages/core/src/grid.ts",
-      "lines": 7230,
+      "lines": 7244,
       "reason": "pictures: Bring to Front, Send to Back and Edit Alt Text"
     },
     {
       "file": "packages/core/src/types/grid.ts",
-      "lines": 2157,
+      "lines": 2178,
       "reason": "pictures: arrangePicture and editPictureAltText"
     }
   ]
