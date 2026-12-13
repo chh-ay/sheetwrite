@@ -26,7 +26,7 @@ impl CellStore {
         whole_cell: bool,
         formulas: bool,
     ) -> Vec<u32> {
-        let sheet = SheetId::from_raw(sheet);
+        let sheet = SheetHandle::from_raw(sheet);
         let settings = FindSettings {
             case_insensitive,
             whole_cell,

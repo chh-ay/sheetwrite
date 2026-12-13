@@ -3,7 +3,7 @@
 use wasm_bindgen::prelude::*;
 
 use super::CellStore;
-use crate::sheet_id::SheetId;
+use crate::sheet_handle::SheetHandle;
 use crate::cells::CellStorage;
 use crate::convert::{u32_from_usize, usize_from_u32};
 use crate::graph::{DirtyRect, DirtySeeds};
@@ -46,7 +46,7 @@ fn merge_rect(last: &mut [u32; RECT_WIDTH], rect: &[u32; RECT_WIDTH]) -> bool {
 
 impl Recalculation {
     /// Add one recomputed formula or changed spill/pivot cell.
-    pub(crate) fn cell(&mut self, sheet: SheetId, row: u32, column: u32) {
+    pub(crate) fn cell(&mut self, sheet: SheetHandle, row: u32, column: u32) {
         self.rect([sheet, row, row + 1, column, column + 1]);
     }
 
@@ -76,7 +76,7 @@ impl Recalculation {
     /// lie outside the written rectangle. A seed that now holds a source value
     /// is a direct edit, which core matches itself, so only seeds that may be
     /// empty are reported: an unrelated literal edit then reports nothing.
-    pub(crate) fn dirty_seeds(&mut self, sheet: SheetId, data: &SheetData) {
+    pub(crate) fn dirty_seeds(&mut self, sheet: SheetHandle, data: &SheetData) {
         let sheet_id = u32_from_usize(sheet);
         match data.formulas.dirty_seeds() {
             DirtySeeds::All => self.rect([
@@ -203,7 +203,7 @@ impl CellStore {
     }
 
     /// Append the pass's existing changed list, with no work when tracking is off.
-    pub(crate) fn record_recalculated_cells(&mut self, sheet: SheetId, cells: &[(u32, u32)]) {
+    pub(crate) fn record_recalculated_cells(&mut self, sheet: SheetHandle, cells: &[(u32, u32)]) {
         if let Some(changes) = self.recalculation.as_deref_mut() {
             for &(row, column) in cells {
                 changes.cell(u32_from_usize(sheet), row, column);

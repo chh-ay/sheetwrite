@@ -10,7 +10,7 @@ use rustc_hash::{FxHashMap, FxHashSet};
 
 use wasm_bindgen::prelude::*;
 
-use crate::sheet_id::SheetId;
+use crate::sheet_handle::SheetHandle;
 use crate::cells::{
     dense_resolved, payload_is_str, payload_num, payload_str_id, source_kind, CellRun, RawCells,
 };
@@ -72,7 +72,7 @@ impl CellStore {
     /// Data-row indices whose column text contains `needle` (case-insensitive).
     #[wasm_bindgen(js_name = filterRows)]
     pub fn filter_rows(&self, sheet: u32, column: usize, needle: &str) -> Vec<u32> {
-        let sheet = SheetId::from_raw(sheet);
+        let sheet = SheetHandle::from_raw(sheet);
         let Some(data) = self.sheets.get(sheet) else {
             return Vec::new();
         };
@@ -155,7 +155,7 @@ impl CellStore {
 /// which calls it for one key and no candidate rows.
 impl CellStore {
     /// Stable row order sorted by a column. Returns a data-row permutation.
-    pub(crate) fn sort_rows(&self, sheet: SheetId, column: usize, ascending: bool) -> Vec<u32> {
+    pub(crate) fn sort_rows(&self, sheet: SheetHandle, column: usize, ascending: bool) -> Vec<u32> {
         let Some(data) = self.sheets.get(sheet) else {
             return Vec::new();
         };
@@ -442,7 +442,7 @@ impl CellStore {
         list_lengths: &[u32],
         list_entries: Vec<String>,
     ) -> Vec<u32> {
-        let sheet = SheetId::from_raw(sheet);
+        let sheet = SheetHandle::from_raw(sheet);
         let Some(data) = self.sheets.get(sheet) else {
             return Vec::new();
         };
@@ -518,7 +518,7 @@ impl CellStore {
         value_nums: &[f64],
         value_texts: Vec<String>,
     ) -> Vec<u32> {
-        let sheet = SheetId::from_raw(sheet);
+        let sheet = SheetHandle::from_raw(sheet);
         let Some(data) = self.sheets.get(sheet) else {
             return Vec::new();
         };
@@ -827,7 +827,7 @@ mod packed_order_tests {
     /// reference order that the packed-key sorts must give.
     fn compared_order(
         store: &CellStore,
-        sheet: SheetId,
+        sheet: SheetHandle,
         columns: &[u32],
         ascending: &[u8],
         rows: &[u32],

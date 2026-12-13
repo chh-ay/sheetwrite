@@ -4,7 +4,7 @@
 use wasm_bindgen::prelude::*;
 
 use super::CellStore;
-use crate::sheet_id::SheetId;
+use crate::sheet_handle::SheetHandle;
 use crate::convert::u32_from_usize;
 use crate::types::{CellKey, FormulaEntry};
 
@@ -26,7 +26,7 @@ impl CellStore {
     #[wasm_bindgen(js_name = setRowVisibility)]
     pub fn set_row_visibility(
         &mut self,
-        sheet: SheetId,
+        sheet: SheetHandle,
         manual: &[u32],
         kept: Option<Vec<u32>>,
     ) -> bool {
@@ -70,7 +70,7 @@ impl CellStore {
     /// Marks the SUBTOTAL and AGGREGATE formulas that read `sheet` dirty and
     /// returns the sheets that hold them. A volatile formula can reach any
     /// sheet through OFFSET or INDIRECT, so it counts as a reader.
-    fn mark_hidden_row_readers_dirty(&mut self, sheet: SheetId) -> Vec<usize> {
+    fn mark_hidden_row_readers_dirty(&mut self, sheet: SheetHandle) -> Vec<usize> {
         let reads_sheet = |entry: &FormulaEntry| {
             entry.volatile()
                 || entry.reads.ranges.iter().any(|range| range.sheet == sheet)

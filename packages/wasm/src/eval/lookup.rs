@@ -10,7 +10,7 @@ use std::cell::OnceCell;
 use std::cmp::Ordering;
 use std::ops::Range;
 
-use crate::sheet_id::SheetId;
+use crate::sheet_handle::SheetHandle;
 use crate::cells::{payload_num, CellStorage, RawCells};
 use crate::types::{
     string_from_pool_ref, FormulaError, FormulaResult, StringStorage, Value, KIND_BOOL, KIND_ERROR,
@@ -317,7 +317,7 @@ impl LookupStates {
 /// cell.
 #[derive(Clone, Copy)]
 pub(crate) struct StorageRange {
-    pub(super) sheet: SheetId,
+    pub(super) sheet: SheetHandle,
     pub(super) first: usize,
     pub(super) rows: usize,
     pub(super) columns: usize,
@@ -790,7 +790,7 @@ impl CellStore {
     #[inline(never)]
     fn paged_storage_range(
         &self,
-        sheet: SheetId,
+        sheet: SheetHandle,
         (row_start, col_start): (usize, usize),
         (rows, columns): (usize, usize),
         total: usize,
@@ -913,7 +913,7 @@ impl CellStore {
     pub(super) fn eval_vector_lookup(
         &self,
         arguments: &[Ast],
-        sheet: SheetId,
+        sheet: SheetHandle,
         pass: &mut EvalPass<'_>,
         depth: usize,
     ) -> EvalResult {
@@ -924,7 +924,7 @@ impl CellStore {
     fn vector_lookup(
         &self,
         arguments: &[Ast],
-        sheet: SheetId,
+        sheet: SheetHandle,
         pass: &mut EvalPass<'_>,
         depth: usize,
     ) -> Result<Value, FormulaError> {

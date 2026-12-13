@@ -16,7 +16,7 @@
 
 use wasm_bindgen::prelude::*;
 
-use crate::sheet_id::SheetId;
+use crate::sheet_handle::SheetHandle;
 use crate::calc::{Ast, Func, NameId};
 use crate::cells::{encode_num, encode_str_id};
 use crate::convert::usize_from_u32;
@@ -314,7 +314,7 @@ impl CellStore {
     /// answer.
     pub(crate) fn preview_formula(
         &self,
-        sheet: SheetId,
+        sheet: SheetHandle,
         row: u32,
         column: u32,
         source: &str,
@@ -361,7 +361,7 @@ impl CellStore {
 }
 
 impl CellStore {
-    fn evaluate_preview(&self, ast: &Ast, sheet: SheetId) -> FormulaPreview {
+    fn evaluate_preview(&self, ast: &Ast, sheet: SheetHandle) -> FormulaPreview {
         let affected = FormulaWork::default();
         let mut results = FormulaResults::default();
         let mut pass = EvalPass {
@@ -406,7 +406,7 @@ impl CellStore {
 /// host function, wherever the call sits, before any of the formula runs.
 struct SafetyWalk<'a> {
     store: &'a CellStore,
-    sheet: SheetId,
+    sheet: SheetHandle,
     scope: &'a PreviewScope,
     /// Defined names already walked: a name used many times is walked once.
     named: Vec<NameId>,

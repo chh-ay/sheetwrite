@@ -111,7 +111,7 @@ pub(super) fn cond_matches_for_window<F: Fn(usize) -> u32>(
 /// The rules that reach one window, each with what it read from its range.
 struct WindowRules<'a> {
     store: &'a CellStore,
-    sheet: SheetId,
+    sheet: SheetHandle,
     cells: &'a WindowCells,
     rules: Vec<WindowRule<'a>>,
     results: FormulaResults,
@@ -237,7 +237,7 @@ impl RangeStats {
     /// its own cell.
     pub(super) fn read(
         store: &CellStore,
-        sheet: SheetId,
+        sheet: SheetHandle,
         rule: &CondRule,
         results: &mut FormulaResults,
     ) -> Option<Self> {
@@ -311,7 +311,7 @@ pub(super) struct ValueCounts {
 }
 
 impl ValueCounts {
-    fn read(store: &CellStore, sheet: SheetId, rule: &CondRule) -> Self {
+    fn read(store: &CellStore, sheet: SheetHandle, rule: &CondRule) -> Self {
         let mut counts = Self::default();
         visit_rule_values(store, sheet, rule, &mut |value| match value {
             Shown::Number(number) => *counts.numbers.entry(number_key(number)).or_default() += 1,
@@ -365,7 +365,7 @@ pub(super) enum Shown<'a> {
 /// visitor is dynamic, so the range walk is compiled once for every rule.
 pub(super) fn visit_rule_values<'a>(
     store: &'a CellStore,
-    sheet: SheetId,
+    sheet: SheetHandle,
     rule: &CondRule,
     visit: &mut dyn FnMut(Shown<'a>),
 ) {

@@ -10,7 +10,7 @@
 use super::preview_limits::RangeRead;
 use super::{EvalAt, EvalPass, LiteralSources};
 
-use crate::sheet_id::SheetId;
+use crate::sheet_handle::SheetHandle;
 use crate::store::CellStore;
 use crate::types::{CellRange, FormulaError, Value, KIND_EMPTY};
 
@@ -356,7 +356,7 @@ mod tests {
         (store, sheet)
     }
 
-    fn range(sheet: SheetId, r0: u32, c0: u32, r1: u32, c1: u32) -> CellRange {
+    fn range(sheet: SheetHandle, r0: u32, c0: u32, r1: u32, c1: u32) -> CellRange {
         CellRange::new(sheet as u32, r0, c0, r1, c1)
     }
 

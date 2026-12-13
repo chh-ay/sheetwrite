@@ -21,7 +21,7 @@
 
 use std::rc::Rc;
 
-use crate::sheet_id::SheetId;
+use crate::sheet_handle::SheetHandle;
 use crate::calc::{ArrayLiteral, Ast, Func};
 use crate::store::CellStore;
 use crate::types::{CellRange, FormulaError, FormulaResult, Value};
@@ -349,7 +349,7 @@ fn element_args(
 struct LiftedCall<'a> {
     func: Func,
     args: &'a [Ast],
-    sheet: SheetId,
+    sheet: SheetHandle,
     depth: usize,
 }
 
@@ -362,7 +362,7 @@ impl CellStore {
     pub(super) fn eval_lifted_family(
         &self,
         call: &Ast,
-        sheet: SheetId,
+        sheet: SheetHandle,
         pass: &mut EvalPass<'_>,
         depth: usize,
     ) -> Option<Result<EvalMatrix, FormulaError>> {
@@ -387,7 +387,7 @@ impl CellStore {
         &self,
         func: Func,
         arguments: &[Ast],
-        formula_sheet: SheetId,
+        formula_sheet: SheetHandle,
         pass: &mut EvalPass<'_>,
     ) -> FormulaResult<ArrayShape> {
         let value_args = value_args(func);
@@ -411,7 +411,7 @@ impl CellStore {
     fn lifted_operand(
         &self,
         argument: &Ast,
-        sheet: SheetId,
+        sheet: SheetHandle,
         pass: &mut EvalPass<'_>,
         depth: usize,
     ) -> Operand {

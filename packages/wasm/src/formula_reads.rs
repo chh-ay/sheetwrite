@@ -10,7 +10,7 @@ use rustc_hash::FxHashSet;
 
 use wasm_bindgen::prelude::*;
 
-use crate::sheet_id::SheetId;
+use crate::sheet_handle::SheetHandle;
 use crate::formula_slots::FormulaStore;
 use crate::sheet::SheetData;
 use crate::store::CellStore;
@@ -43,7 +43,7 @@ impl CellStore {
         columns: &[u32],
         max_cells: usize,
     ) -> Vec<u32> {
-        let sheet = SheetId::from_raw(sheet);
+        let sheet = SheetHandle::from_raw(sheet);
         let (Some(data), Ok(handle)) = (self.sheets.get(sheet), u32::try_from(sheet)) else {
             return Vec::new();
         };

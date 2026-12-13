@@ -302,7 +302,7 @@ fn block_fits(
 /// Flat input arrays of one sparse block write, as documented on
 /// [`CellStore::set_sparse_block`].
 struct SparseBlock<'a> {
-    sheet: SheetId,
+    sheet: SheetHandle,
     start_row: usize,
     start_col: usize,
     rows: usize,
@@ -368,7 +368,7 @@ impl SparseBlock<'_> {
 /// [`CellStore::set_block_packed`].
 struct PackedBlock<'a> {
     order: BlockInputOrder,
-    sheet: SheetId,
+    sheet: SheetHandle,
     start_row: usize,
     start_col: usize,
     rows: usize,
@@ -480,7 +480,7 @@ impl CellStore {
     )]
     pub fn set_sparse_block(
         &mut self,
-        sheet: SheetId,
+        sheet: SheetHandle,
         start_row: usize,
         start_col: usize,
         rows: usize,
@@ -537,7 +537,7 @@ impl CellStore {
     )]
     pub fn set_block_packed(
         &mut self,
-        sheet: SheetId,
+        sheet: SheetHandle,
         start_row: usize,
         start_col: usize,
         rows: usize,
@@ -590,7 +590,7 @@ impl CellStore {
     )]
     pub fn set_column_block_packed(
         &mut self,
-        sheet: SheetId,
+        sheet: SheetHandle,
         start_row: usize,
         start_col: usize,
         rows: usize,
@@ -1001,7 +1001,7 @@ impl CellStore {
     #[inline(never)]
     fn write_sparse_columns(
         &mut self,
-        sheet: SheetId,
+        sheet: SheetHandle,
         block: &SparseLiteralBlock<'_>,
         columns: &SparseColumns,
         hydrating: bool,

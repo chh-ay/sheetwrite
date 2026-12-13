@@ -3,7 +3,7 @@
 
 use std::borrow::Cow;
 
-use crate::sheet_id::SheetId;
+use crate::sheet_handle::SheetHandle;
 use crate::calc::{Ast, Func};
 use crate::store::names::{NameFacts, NameScope};
 use crate::store::CellStore;
@@ -50,7 +50,7 @@ pub(crate) fn evaluate_ast(
 fn pivot_data(
     store: &CellStore,
     arguments: &[Ast],
-    sheet: SheetId,
+    sheet: SheetHandle,
     pass: &mut EvalPass<'_>,
     depth: usize,
 ) -> Result<Value, FormulaError> {

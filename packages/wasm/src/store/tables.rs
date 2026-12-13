@@ -116,7 +116,7 @@ impl CellStore {
         &mut self,
         id: &str,
         name: &str,
-        sheet: SheetId,
+        sheet: SheetHandle,
         row_start: usize,
         col_start: usize,
         row_end: usize,

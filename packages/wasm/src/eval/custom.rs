@@ -16,7 +16,7 @@
 
 use super::matrix::EvalMatrix;
 use super::{ast_produces_array, range_from_ast, CellStore, EvalAt, EvalPass};
-use crate::sheet_id::SheetId;
+use crate::sheet_handle::SheetHandle;
 use crate::calc::{parse, Ast};
 use crate::convert::u32_from_usize;
 use crate::store::names::NameScope;
@@ -511,7 +511,7 @@ mod tests {
         }
     }
 
-    fn text(store: &CellStore, sheet: SheetId, row: usize, column: usize) -> Option<String> {
+    fn text(store: &CellStore, sheet: SheetHandle, row: usize, column: usize) -> Option<String> {
         store.get_cell(sheet, row, column).string()
     }
 

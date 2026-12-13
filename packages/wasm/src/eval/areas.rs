@@ -9,7 +9,7 @@
 //! every other position gives `#VALUE!`, as a union does in Excel. A defined
 //! name whose formula is a union (`Data!$A$1,Data!$A$3`) reads as that union.
 
-use crate::sheet_id::SheetId;
+use crate::sheet_handle::SheetHandle;
 use crate::calc::{Ast, Func, NameId, SheetSpanRef};
 use crate::store::names::{NameFacts, NameScope};
 use crate::store::CellStore;
@@ -130,7 +130,7 @@ impl CellStore {
     pub(super) fn eval_intersection(
         &self,
         operands: &[Ast],
-        sheet: SheetId,
+        sheet: SheetHandle,
         pass: &mut EvalPass<'_>,
         depth: usize,
     ) -> Value {
@@ -159,7 +159,7 @@ impl CellStore {
     pub(super) fn eval_implicit_intersection(
         &self,
         arguments: &[Ast],
-        sheet: SheetId,
+        sheet: SheetHandle,
         pass: &mut EvalPass<'_>,
         depth: usize,
     ) -> Value {
@@ -200,7 +200,7 @@ impl CellStore {
     pub(super) fn eval_areas(
         &self,
         arguments: &[Ast],
-        sheet: SheetId,
+        sheet: SheetHandle,
         pass: &mut EvalPass<'_>,
         depth: usize,
     ) -> Value {
@@ -216,7 +216,7 @@ impl CellStore {
     pub(super) fn area_count(
         &self,
         reference: &Ast,
-        sheet: SheetId,
+        sheet: SheetHandle,
         pass: &mut EvalPass<'_>,
         depth: usize,
     ) -> Result<usize, FormulaError> {
@@ -317,7 +317,7 @@ impl CellStore {
         &self,
         func: Func,
         areas: &[Ast],
-        sheet: SheetId,
+        sheet: SheetHandle,
         depth: usize,
     ) -> Vec<AreaRange> {
         let mut ranges = Vec::new();
@@ -342,7 +342,7 @@ impl CellStore {
         &self,
         func: Func,
         reference: &Ast,
-        sheet: SheetId,
+        sheet: SheetHandle,
         depth: usize,
     ) -> Vec<AreaRange> {
         if depth > FORMULA_RECURSION_LIMIT {
@@ -402,7 +402,7 @@ impl CellStore {
         &self,
         func: Func,
         id: NameId,
-        sheet: SheetId,
+        sheet: SheetHandle,
         depth: usize,
     ) -> Vec<AreaRange> {
         let read = self.name_scope(sheet).read(id);
@@ -465,7 +465,7 @@ impl CellStore {
         &self,
         reference: &'a Ast,
         index: usize,
-        sheet: SheetId,
+        sheet: SheetHandle,
         depth: usize,
     ) -> Result<IndexArea<'a>, FormulaError> {
         if depth > FORMULA_RECURSION_LIMIT {
@@ -522,7 +522,7 @@ impl CellStore {
         &self,
         id: NameId,
         index: usize,
-        sheet: SheetId,
+        sheet: SheetHandle,
         depth: usize,
     ) -> Result<IndexArea<'static>, FormulaError> {
         let read = self.name_scope(sheet).read(id);

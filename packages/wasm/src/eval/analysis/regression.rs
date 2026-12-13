@@ -10,7 +10,7 @@ use super::super::value::{aggregate_number, bool_from_value};
 use super::super::{EvalAt, EvalPass};
 use super::arguments::number_arg;
 use super::descriptive;
-use crate::sheet_id::SheetId;
+use crate::sheet_handle::SheetHandle;
 use crate::calc::{Ast, Func};
 use crate::store::names::NameScope;
 use crate::store::CellStore;
@@ -133,7 +133,7 @@ pub(crate) const fn produces_array(function: Function, _: &[Ast], _: Shapes<'_>)
 fn argument_shape(
     store: &CellStore,
     ast: &Ast,
-    sheet: SheetId,
+    sheet: SheetHandle,
     pass: &mut EvalPass<'_>,
 ) -> FormulaResult<ArrayShape> {
     match ast {
@@ -181,7 +181,7 @@ pub(crate) fn shape(
     store: &CellStore,
     function: Function,
     arguments: &[Ast],
-    sheet: SheetId,
+    sheet: SheetHandle,
     pass: &mut EvalPass<'_>,
 ) -> FormulaResult<ArrayShape> {
     let (rows, columns) = if function == Function::FREQUENCY {
@@ -237,7 +237,7 @@ pub(crate) fn bound(
     store: &CellStore,
     function: Function,
     arguments: &[Ast],
-    sheet: SheetId,
+    sheet: SheetHandle,
     pass: &mut EvalPass<'_>,
 ) -> Result<usize, FormulaError> {
     shape(store, function, arguments, sheet, pass).map(|shape| shape.cells)
@@ -331,7 +331,7 @@ fn validate_frequency_resources(data_cells: usize, bin_cells: usize) -> Result<(
 
 struct Evaluation<'a, 'p> {
     store: &'a CellStore,
-    sheet: SheetId,
+    sheet: SheetHandle,
     pass: &'a mut EvalPass<'p>,
     depth: usize,
 }

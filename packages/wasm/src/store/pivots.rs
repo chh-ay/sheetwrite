@@ -22,7 +22,7 @@ use super::model_source::ModelSource;
 use super::pivot_output::{attempt_cut, shift_anchor, OutputPlacement, ShiftAxis};
 use super::relationships::ColumnRef;
 use super::CellStore;
-use crate::sheet_id::SheetId;
+use crate::sheet_handle::SheetHandle;
 use crate::calc::shift_range;
 use crate::convert::{u32_from_usize, usize_from_u32};
 use crate::eval::{calculated_slot, settled_cell_value};
@@ -143,7 +143,7 @@ const NO_NAME: f64 = -1.0;
 pub(super) enum SourceRef {
     /// Inclusive rows and columns; the first row holds the headers.
     Range {
-        sheet: SheetId,
+        sheet: SheetHandle,
         rows: (u32, u32),
         columns: (u32, u32),
     },
@@ -509,7 +509,7 @@ impl CellStore {
     /// keeps its cache. Output appears at the next recalculation. Returns
     /// `false`, changing nothing, for a malformed payload or a dead sheet.
     #[wasm_bindgen(js_name = setPivots)]
-    pub fn set_pivots(&mut self, sheet: SheetId, numbers: &[f64], strings: Vec<String>) -> bool {
+    pub fn set_pivots(&mut self, sheet: SheetHandle, numbers: &[f64], strings: Vec<String>) -> bool {
         if !self.sheet_alive.get(sheet).copied().unwrap_or(false) {
             return false;
         }
@@ -576,7 +576,7 @@ impl CellStore {
     /// shows the error, or nothing (0 × 0) when a source value or formula
     /// holds the anchor: that cell belongs to the user.
     #[wasm_bindgen(js_name = pivotStatus)]
-    pub fn pivot_status(&self, sheet: SheetId) -> Vec<u32> {
+    pub fn pivot_status(&self, sheet: SheetHandle) -> Vec<u32> {
         // Only the pivot family fills the registry, so an empty one answers
         // without it.
         if self.pivots.is_none() {
@@ -590,7 +590,7 @@ impl CellStore {
     /// blocked, or `[0, 0]` without one. Core grows a spreadsheet to it when
     /// the output runs past the sheet's last row or column.
     #[wasm_bindgen(js_name = pivotExtents)]
-    pub fn pivot_extents(&self, sheet: SheetId) -> Vec<u32> {
+    pub fn pivot_extents(&self, sheet: SheetHandle) -> Vec<u32> {
         let Some(pivots) = self
             .pivots
             .as_deref()
@@ -610,7 +610,7 @@ impl CellStore {
     /// The fields of pivot `index` on `sheet`; empty while its source is
     /// invalid.
     #[wasm_bindgen(js_name = pivotFields)]
-    pub fn pivot_fields(&self, sheet: SheetId, index: usize) -> PivotFields {
+    pub fn pivot_fields(&self, sheet: SheetHandle, index: usize) -> PivotFields {
         if self.pivots.is_none() {
             return PivotFields {
                 names: Vec::new(),
@@ -625,7 +625,7 @@ impl CellStore {
     /// while the pivot has no layout. It serves the pivots that place no
     /// output: those of a dashboard and the chart copies of a worksheet pivot.
     #[wasm_bindgen(js_name = pivotOutput)]
-    pub fn pivot_output(&self, sheet: SheetId, index: usize) -> PivotOutput {
+    pub fn pivot_output(&self, sheet: SheetHandle, index: usize) -> PivotOutput {
         if self.pivots.is_none() {
             return PivotOutput::default();
         }
@@ -641,7 +641,7 @@ impl CellStore {
     #[wasm_bindgen(js_name = pivotRowDepths)]
     pub fn pivot_row_depths(
         &self,
-        sheet: SheetId,
+        sheet: SheetHandle,
         index: usize,
         start: usize,
         end: usize,
@@ -665,7 +665,7 @@ impl CellStore {
     /// One export in the pivot family answers all five. No cells for another
     /// query, for `at` without two numbers, or while the pivot has no layout.
     #[wasm_bindgen(js_name = pivotQuery)]
-    pub fn pivot_query(&self, sheet: SheetId, index: usize, query: u32, at: &[u32]) -> PivotOutput {
+    pub fn pivot_query(&self, sheet: SheetHandle, index: usize, query: u32, at: &[u32]) -> PivotOutput {
         let (Some(&first), Some(&second)) = (at.first(), at.get(1)) else {
             return PivotOutput::default();
         };
@@ -679,7 +679,7 @@ impl CellStore {
 /// The pivot family's bodies of the queries above: entries of its module.
 impl CellStore {
     #[inline(never)]
-    fn pivot_status_family(&self, sheet: SheetId) -> Vec<u32> {
+    fn pivot_status_family(&self, sheet: SheetHandle) -> Vec<u32> {
         let Some(pivots) = self
             .pivots
             .as_deref()
@@ -720,7 +720,7 @@ impl CellStore {
     }
 
     #[inline(never)]
-    fn pivot_fields_family(&self, sheet: SheetId, index: usize) -> PivotFields {
+    fn pivot_fields_family(&self, sheet: SheetHandle, index: usize) -> PivotFields {
         let fields = self
             .pivots
             .as_deref()
@@ -742,7 +742,7 @@ impl CellStore {
     }
 
     #[inline(never)]
-    fn pivot_output_family(&self, sheet: SheetId, index: usize) -> PivotOutput {
+    fn pivot_output_family(&self, sheet: SheetHandle, index: usize) -> PivotOutput {
         let mut output = PivotOutput::default();
         let Some(pivot) = self
             .pivots
@@ -787,7 +787,7 @@ impl CellStore {
     #[inline(never)]
     fn pivot_row_depths_family(
         &self,
-        sheet: SheetId,
+        sheet: SheetHandle,
         index: usize,
         start: usize,
         end: usize,
@@ -810,7 +810,7 @@ impl CellStore {
     #[inline(never)]
     fn pivot_query_family(
         &self,
-        sheet: SheetId,
+        sheet: SheetHandle,
         index: usize,
         query: u32,
         (first, second): (usize, usize),
@@ -848,7 +848,7 @@ impl CellStore {
     /// row label, 6 column label, 7 value, 8 blank.
     pub(crate) fn pivot_cell_path(
         &self,
-        sheet: SheetId,
+        sheet: SheetHandle,
         index: usize,
         row: usize,
         column: usize,
@@ -865,7 +865,7 @@ impl CellStore {
     /// source's base table): Excel's Show Details. Empty for any other cell.
     pub(crate) fn pivot_detail_rows(
         &self,
-        sheet: SheetId,
+        sheet: SheetHandle,
         index: usize,
         row: usize,
         column: usize,
@@ -887,7 +887,7 @@ impl CellStore {
     /// the anchor, `depth` that of the item's field.
     pub(crate) fn pivot_expand_buttons(
         &self,
-        sheet: SheetId,
+        sheet: SheetHandle,
         index: usize,
         start: usize,
         end: usize,
@@ -900,7 +900,7 @@ impl CellStore {
     /// The cache and layout of pivot `index` on `sheet`, while it has both.
     fn pivot_cache_layout(
         &self,
-        sheet: SheetId,
+        sheet: SheetHandle,
         index: usize,
     ) -> Option<(&PivotCache, &PivotLayout)> {
         let pivot = self
@@ -1106,7 +1106,7 @@ impl CellStore {
         let Some(registry) = self.pivots.as_deref_mut() else {
             return;
         };
-        let finished = |sheet: SheetId| sheets.clone().into_iter().any(|done| done == sheet);
+        let finished = |sheet: SheetHandle| sheets.clone().into_iter().any(|done| done == sheet);
         let changes = PassChanges {
             sheets: &self.sheets,
             slots: &self.formula_slots,
@@ -1164,7 +1164,7 @@ impl CellStore {
     /// `anchor`; otherwise the old cells stay behind.
     fn remove_moved_pivot_output(
         &mut self,
-        sheet: SheetId,
+        sheet: SheetHandle,
         replaced: Option<Pivot>,
         anchor: CellKey,
     ) {
@@ -1216,7 +1216,7 @@ impl CellStore {
     /// pivot reference is one of its reads, as in Excel, where it depends on
     /// its pivot instead of being volatile.
     fn mark_pivot_data_readers_dirty(&mut self, changed: &mut Vec<usize>) {
-        let reads_changed = |sheet: SheetId| changed.contains(&(sheet as usize));
+        let reads_changed = |sheet: SheetHandle| changed.contains(&(sheet as usize));
         let readers: Vec<AbsCellKey> = self
             .formula_slots
             .pivot_readers()
@@ -1581,7 +1581,7 @@ impl CellStore {
     /// definitions again; this step only moves the spans and marks the moved
     /// pivots pending. The edit cleared the sheet's spills, so the moved
     /// pivots rebuild and place their output again.
-    pub(crate) fn shift_pivots(&mut self, sheet: SheetId, axis: ShiftAxis, at: u32, delta: i64) {
+    pub(crate) fn shift_pivots(&mut self, sheet: SheetHandle, axis: ShiftAxis, at: u32, delta: i64) {
         let extent_after = match axis {
             ShiftAxis::Rows => self.sheets[sheet].cells.row_count(),
             ShiftAxis::Cols => self.sheets[sheet].cells.n_cols(),
@@ -1604,7 +1604,7 @@ impl CellStore {
     }
 
     /// Drops the pivots of a removed sheet; pivots that read it show `#REF!`.
-    pub(crate) fn forget_pivot_sheet(&mut self, sheet: SheetId) {
+    pub(crate) fn forget_pivot_sheet(&mut self, sheet: SheetHandle) {
         let Some(registry) = self.pivots.as_deref_mut() else {
             return;
         };
@@ -1653,7 +1653,7 @@ impl CellStore {
     /// pairs. No pivot there is `#REF!`.
     pub(crate) fn pivot_data(
         &self,
-        sheet: SheetId,
+        sheet: SheetHandle,
         cell: CellKey,
         data_field: &str,
         items: &[(String, Value)],
@@ -1689,7 +1689,7 @@ impl CellStore {
     /// Aggregate updates of pivot `index` on `sheet` since its cache was
     /// built: the measure of incremental work, which no value shows.
     #[cfg(test)]
-    pub(crate) fn pivot_aggregate_updates(&self, sheet: SheetId, index: usize) -> usize {
+    pub(crate) fn pivot_aggregate_updates(&self, sheet: SheetHandle, index: usize) -> usize {
         self.pivots
             .as_deref()
             .and_then(|registry| registry.sheets.get(&sheet)?.get(index)?.cache.as_ref())
@@ -1697,7 +1697,7 @@ impl CellStore {
     }
 
     #[cfg(test)]
-    pub(crate) fn pivot_output_reads(&self, sheet: SheetId, index: usize) -> usize {
+    pub(crate) fn pivot_output_reads(&self, sheet: SheetHandle, index: usize) -> usize {
         self.pivots
             .as_deref()
             .and_then(|registry| registry.sheets.get(&sheet)?.get(index)?.cache.as_ref())
@@ -1754,7 +1754,7 @@ fn update_kept_cache(
 /// One row or column insert or delete on `sheet`, as pivots move with it.
 #[derive(Clone, Copy)]
 struct PivotShift {
-    sheet: SheetId,
+    sheet: SheetHandle,
     axis: ShiftAxis,
     at: u32,
     delta: i64,

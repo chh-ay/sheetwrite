@@ -113,7 +113,7 @@ macro_rules! array_hooks {
                 store: &CellStore,
                 id: u16,
                 arguments: &[Ast],
-                sheet: SheetId,
+                sheet: SheetHandle,
                 pass: &mut EvalPass<'_>,
             ) -> FormulaResult<ArrayShape> {
                 $family::shape(store, <$input>::of(id), arguments, sheet, pass)
@@ -123,7 +123,7 @@ macro_rules! array_hooks {
                 store: &CellStore,
                 id: u16,
                 arguments: &[Ast],
-                sheet: SheetId,
+                sheet: SheetHandle,
                 pass: &mut EvalPass<'_>,
             ) -> Result<usize, FormulaError> {
                 $family::bound(store, <$input>::of(id), arguments, sheet, pass)
@@ -178,7 +178,7 @@ mod securities;
 mod text;
 mod units;
 
-use crate::sheet_id::SheetId;
+use crate::sheet_handle::SheetHandle;
 use crate::calc::{profile_of, Ast};
 use crate::families::Module;
 use crate::store::CellStore;

@@ -4,7 +4,7 @@
 //! [`FormulaGraph`] owns the workbook dependency index and keeps it in step
 //! with entry replacements, dropping it for rewrites it cannot patch.
 
-use crate::sheet_id::SheetId;
+use crate::sheet_handle::SheetHandle;
 use crate::eval::{build_dep_index, DepIndex, FormulaOriginGuard};
 use crate::formula_slots::{FormulaId, FormulaStore};
 use crate::memory::{
@@ -568,7 +568,7 @@ impl SheetFormulas {
         &mut self,
         key: CellKey,
         entry: FormulaEntry,
-        sheet: SheetId,
+        sheet: SheetHandle,
         slots: &mut FormulaStore,
     ) {
         self.replace(key, Some(entry), sheet, slots);
@@ -586,7 +586,7 @@ impl SheetFormulas {
         &mut self,
         key: CellKey,
         entry: Option<FormulaEntry>,
-        sheet: SheetId,
+        sheet: SheetHandle,
         slots: &mut FormulaStore,
     ) -> Replacement {
         let (previous, changed) = match (self.id(key), entry) {

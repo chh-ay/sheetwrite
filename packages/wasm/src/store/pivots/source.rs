@@ -12,7 +12,7 @@ const NO_SHEET: usize = usize::MAX;
 /// `rows` data rows from `first`, over `columns` columns from `col_start`.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(in crate::store) struct SourceRect {
-    pub(super) sheet: SheetId,
+    pub(super) sheet: SheetHandle,
     pub(super) header: Option<u32>,
     pub(super) first: u32,
     pub(super) rows: u32,
@@ -175,7 +175,7 @@ impl CellStore {
     /// filter on the field lists. No cells for another source or field.
     pub(super) fn pivot_field_items(
         &self,
-        sheet: SheetId,
+        sheet: SheetHandle,
         index: usize,
         field: usize,
         limit: usize,

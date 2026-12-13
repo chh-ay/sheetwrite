@@ -1,5 +1,5 @@
 //! Text functions for the full engine. Regex uses the bounded `regex-lite` syntax.
-use crate::sheet_id::SheetId;
+use crate::sheet_handle::SheetHandle;
 use crate::formula_slots::{FormulaResults, FormulaWork};
 use std::rc::Rc;
 
@@ -59,7 +59,7 @@ const MAX_DECIMALS: i64 = 127;
 
 struct Context<'a, 'p> {
     store: &'a CellStore,
-    sheet: SheetId,
+    sheet: SheetHandle,
     pass: &'a mut EvalPass<'p>,
     /// Depth of the function call; its arguments evaluate one level deeper.
     depth: usize,
@@ -858,7 +858,7 @@ pub(super) fn shape(
     store: &CellStore,
     function: Function,
     arguments: &[Ast],
-    sheet: SheetId,
+    sheet: SheetHandle,
     outer: &mut EvalPass<'_>,
 ) -> FormulaResult<ArrayShape> {
     let affected = FormulaWork::default();
@@ -884,7 +884,7 @@ pub(super) fn bound(
     store: &CellStore,
     function: Function,
     arguments: &[Ast],
-    sheet: SheetId,
+    sheet: SheetHandle,
     pass: &mut EvalPass<'_>,
 ) -> Result<usize, FormulaError> {
     shape(store, function, arguments, sheet, pass).map(|shape| shape.cells)
@@ -968,7 +968,7 @@ mod tests {
         assert_eq!(store.get_cell(sheet, 7, 0).num(), 0.0);
     }
 
-    fn assert_rows(store: &CellStore, sheet: SheetId, rows: &[[&str; 4]]) {
+    fn assert_rows(store: &CellStore, sheet: SheetHandle, rows: &[[&str; 4]]) {
         for (row, columns) in rows.iter().enumerate() {
             for (offset, expected) in columns.iter().enumerate() {
                 assert_eq!(

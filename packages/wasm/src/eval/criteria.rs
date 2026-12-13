@@ -2,7 +2,7 @@
 
 use std::cmp::Ordering;
 
-use crate::sheet_id::SheetId;
+use crate::sheet_handle::SheetHandle;
 use crate::calc::{Ast, CmpOp, Func, SHEET_COLS, SHEET_ROWS};
 use crate::cells::RawCells;
 use crate::store::CellStore;
@@ -419,7 +419,7 @@ impl CellStore {
     fn eval_criterion(
         &self,
         ast: &Ast,
-        sheet: SheetId,
+        sheet: SheetHandle,
         pass: &mut EvalPass<'_>,
         depth: usize,
     ) -> Result<Criterion, FormulaError> {
@@ -459,7 +459,7 @@ impl CellStore {
     fn streamed_count_if(
         &self,
         arguments: &[Ast],
-        sheet: SheetId,
+        sheet: SheetHandle,
         pass: &mut EvalPass<'_>,
         depth: usize,
     ) -> Option<EvalResult> {
@@ -538,7 +538,7 @@ impl CellStore {
     fn streamed_count_ifs(
         &self,
         arguments: &[Ast],
-        sheet: SheetId,
+        sheet: SheetHandle,
         pass: &mut EvalPass<'_>,
         depth: usize,
     ) -> Option<EvalResult> {

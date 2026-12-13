@@ -41,7 +41,7 @@
 
 use crate::float_text::NumberText;
 use crate::memory::MemoryOwnerStats;
-use crate::sheet_id::SheetId;
+use crate::sheet_handle::SheetHandle;
 use crate::tables::{TableSlots, WrittenTableRef};
 use crate::types::{FormulaError, Value, FORMULA_RECURSION_LIMIT};
 use std::{borrow::Cow, cmp::Ordering, rc::Rc};

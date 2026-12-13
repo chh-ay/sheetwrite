@@ -1,6 +1,6 @@
 //! Typed sheet handles. A sheet keeps the handle it was added with until the
 //! store drops it: removal marks it dead and reordering tabs leaves it alone,
-//! so the store's per-sheet vectors index by [`SheetId`] while tab positions
+//! so the store's per-sheet vectors index by [`SheetHandle`] while tab positions
 //! stay plain `usize`.
 
 use crate::convert::{u32_from_usize, usize_from_u32};
@@ -9,11 +9,11 @@ use std::ops::{Index, IndexMut};
 /// The handle of one sheet: its position in the store's per-sheet vectors.
 /// JavaScript passes and receives it as a plain `u32`.
 #[derive(Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
-pub(crate) struct SheetId(u32);
+pub(crate) struct SheetHandle(u32);
 
-assert_size!(SheetId, 4);
+assert_size!(SheetHandle, 4);
 
-impl SheetId {
+impl SheetHandle {
     /// No sheet: a reference whose sheet name is not resolved yet, or a
     /// workbook-scoped defined name. Serializes as `u32::MAX`.
     pub(crate) const NONE: Self = Self(u32::MAX);
@@ -58,34 +58,34 @@ impl SheetId {
     }
 }
 
-impl<T> Index<SheetId> for [T] {
+impl<T> Index<SheetHandle> for [T] {
     type Output = T;
 
     #[inline]
-    fn index(&self, sheet: SheetId) -> &T {
+    fn index(&self, sheet: SheetHandle) -> &T {
         &self[sheet.index()]
     }
 }
 
-impl<T> IndexMut<SheetId> for [T] {
+impl<T> IndexMut<SheetHandle> for [T] {
     #[inline]
-    fn index_mut(&mut self, sheet: SheetId) -> &mut T {
+    fn index_mut(&mut self, sheet: SheetHandle) -> &mut T {
         &mut self[sheet.index()]
     }
 }
 
-impl<T> Index<SheetId> for Vec<T> {
+impl<T> Index<SheetHandle> for Vec<T> {
     type Output = T;
 
     #[inline]
-    fn index(&self, sheet: SheetId) -> &T {
+    fn index(&self, sheet: SheetHandle) -> &T {
         &self[sheet.index()]
     }
 }
 
-impl<T> IndexMut<SheetId> for Vec<T> {
+impl<T> IndexMut<SheetHandle> for Vec<T> {
     #[inline]
-    fn index_mut(&mut self, sheet: SheetId) -> &mut T {
+    fn index_mut(&mut self, sheet: SheetHandle) -> &mut T {
         &mut self[sheet.index()]
     }
 }

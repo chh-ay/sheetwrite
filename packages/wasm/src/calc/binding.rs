@@ -313,7 +313,7 @@ pub(crate) fn named_lambda_call(callee: Ast, arguments: Box<[Ast]>) -> Ast {
 /// reference was bound.
 pub(crate) fn resolve_structured_refs<F>(
     ast: &mut Ast,
-    formula_sheet: SheetId,
+    formula_sheet: SheetHandle,
     formula_row: u32,
     formula_col: u32,
     resolve: &F,

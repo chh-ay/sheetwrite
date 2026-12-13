@@ -66,7 +66,7 @@ use std::cell::Cell;
 use std::cmp::Ordering;
 use std::ops::Range;
 
-use crate::sheet_id::SheetId;
+use crate::sheet_handle::SheetHandle;
 use crate::calc::{write_col, Ast, Func, NameId, RangeFlags, RefFlags, SHEET_COLS, SHEET_ROWS};
 use crate::cells::{encode_num, encode_str_id, payload_num, payload_str_id, DenseSourceRun};
 use crate::formula_slots::{FormulaId, FormulaResults, FormulaStore, FormulaWork};
@@ -244,7 +244,7 @@ pub(crate) const fn shifted_cell(
 #[inline]
 pub(crate) const fn shifted_range(
     shift: (u32, u32),
-    sheet: SheetId,
+    sheet: SheetHandle,
     (row_start, col_start): (u32, u32),
     (row_end, col_end): (u32, u32),
     flags: RangeFlags,
@@ -265,7 +265,7 @@ pub(crate) fn placed_cell(row: u32, column: u32, flags: RefFlags) -> (u32, u32) 
 /// The range a reference node names in this evaluation; see [`placed_cell`].
 #[inline]
 pub(crate) fn placed_range(
-    sheet: SheetId,
+    sheet: SheetHandle,
     start: (u32, u32),
     end: (u32, u32),
     flags: RangeFlags,
@@ -289,12 +289,12 @@ pub(crate) struct EvalPass<'a> {
 /// Rust passes in two registers, so it costs nothing over separate arguments.
 #[derive(Clone, Copy)]
 pub(crate) struct EvalAt {
-    pub(crate) sheet: SheetId,
+    pub(crate) sheet: SheetHandle,
     pub(crate) depth: usize,
 }
 
 impl EvalAt {
-    pub(crate) const fn new(sheet: SheetId, depth: usize) -> Self {
+    pub(crate) const fn new(sheet: SheetHandle, depth: usize) -> Self {
         Self { sheet, depth }
     }
 
@@ -515,7 +515,7 @@ fn address_text(
 }
 
 struct SpillChange {
-    sheet: SheetId,
+    sheet: SheetHandle,
     sequence: usize,
     cells: Vec<(u32, u32)>,
     /// How many leading `cells` are spill output. The rest is the anchor,
@@ -524,7 +524,7 @@ struct SpillChange {
 }
 
 /// The bounding range of some cells of one sheet, or `None` without cells.
-fn cells_bounds(sheet: SheetId, cells: &[(u32, u32)]) -> Option<CellRange> {
+fn cells_bounds(sheet: SheetHandle, cells: &[(u32, u32)]) -> Option<CellRange> {
     let (&(row, column), rest) = cells.split_first()?;
     let first = CellRange::new(sheet as u32, row, column, row, column);
     Some(rest.iter().fold(first, |bounds, &(row, column)| {
@@ -705,7 +705,7 @@ fn stale_runtime_readers(
 /// move by. The caller keeps every shifted reference inside the sheet.
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct ConditionalPlace {
-    pub(crate) sheet: SheetId,
+    pub(crate) sheet: SheetHandle,
     pub(crate) target: (u32, u32),
     pub(crate) shift: (u32, u32),
 }
@@ -917,7 +917,7 @@ impl CellStore {
     pub(crate) fn eval_ast(
         &self,
         ast: &Ast,
-        sheet: SheetId,
+        sheet: SheetHandle,
         pass: &mut EvalPass<'_>,
         depth: usize,
     ) -> EvalResult {
@@ -1086,7 +1086,7 @@ impl CellStore {
     fn eval_unknown_call_family(
         &self,
         call: &crate::calc::UnknownCall,
-        sheet: SheetId,
+        sheet: SheetHandle,
         pass: &mut EvalPass<'_>,
         depth: usize,
     ) -> EvalResult {
@@ -1117,7 +1117,7 @@ impl CellStore {
     fn eval_defined_name_family(
         &self,
         id: NameId,
-        sheet: SheetId,
+        sheet: SheetHandle,
         pass: &mut EvalPass<'_>,
         depth: usize,
     ) -> EvalResult {
@@ -1138,7 +1138,7 @@ impl CellStore {
     fn eval_defined_name_read_family(
         &self,
         id: NameId,
-        sheet: SheetId,
+        sheet: SheetHandle,
         pass: &mut EvalPass<'_>,
         depth: usize,
     ) -> EvalResult {
@@ -1427,7 +1427,7 @@ impl CellStore {
         &self,
         func: Func,
         arguments: &[Ast],
-        sheet: SheetId,
+        sheet: SheetHandle,
         pass: &mut EvalPass<'_>,
         depth: usize,
     ) -> EvalResult {

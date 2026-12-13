@@ -39,7 +39,7 @@ use uses::{
 };
 
 use super::{workbook_name_key, CellStore};
-use crate::sheet_id::SheetId;
+use crate::sheet_handle::SheetHandle;
 use crate::calc::{
     bind_defined_names, for_each_table_ref, invalidate_sheet_refs, is_external_sheet, move_refs,
     moved_span, parse, parse_name, relative_reach, rename_sheet_refs, resolve_structured_refs,
@@ -158,7 +158,7 @@ impl NameEntry {
     fn move_references(
         &mut self,
         sheets: &[String],
-        edited_sheet: SheetId,
+        edited_sheet: SheetHandle,
         columns: bool,
         moved_lines: (u32, u32, u32),
     ) -> bool {
@@ -250,7 +250,7 @@ struct QualifiedUse {
     name: NameId,
     /// The sheet handle, or [`NO_SHEET`] once the sheet is removed: the
     /// use then reads `#REF!`, as in Excel.
-    sheet: SheetId,
+    sheet: SheetHandle,
 }
 
 /// Joins the sheet handle and the name's key in the key of a qualified
@@ -358,7 +358,7 @@ impl Definition {
     }
 
     /// The facts of the formula as a formula on `sheet` reads it.
-    fn facts_on(&self, sheet: SheetId) -> NameFacts {
+    fn facts_on(&self, sheet: SheetHandle) -> NameFacts {
         self.sheet_shapes
             .as_ref()
             .and_then(|by_sheet| {
@@ -561,11 +561,11 @@ pub(crate) type FormulaTest = fn(&Ast, NameScope<'_>) -> bool;
 #[derive(Clone, Copy)]
 pub(crate) struct NameScope<'a> {
     bindings: &'a Bindings,
-    pub(crate) sheet: SheetId,
+    pub(crate) sheet: SheetHandle,
 }
 
 impl<'a> NameScope<'a> {
-    pub(crate) const fn new(bindings: &'a Bindings, sheet: SheetId) -> Self {
+    pub(crate) const fn new(bindings: &'a Bindings, sheet: SheetHandle) -> Self {
         Self { bindings, sheet }
     }
 
@@ -819,7 +819,7 @@ impl NameTable {
     /// the name's when the table has none.
     fn intern_qualified(
         &self,
-        sheet: SheetId,
+        sheet: SheetHandle,
         key: String,
         spelling: &str,
         written: &str,
@@ -869,7 +869,7 @@ impl NameTable {
     /// use, its name and that sheet. A use whose sheet was removed keeps
     /// its own entry, which has no definitions and reads `#REF!`.
     #[inline]
-    fn entry_on(&self, id: NameId, sheet: SheetId) -> Option<(&NameEntry, u32)> {
+    fn entry_on(&self, id: NameId, sheet: SheetHandle) -> Option<(&NameEntry, u32)> {
         let Some(entry) = self.entry(id) else {
             // A use bound while the store was only read: its name may be
             // defined already.
@@ -1021,7 +1021,7 @@ impl NameTable {
 
     /// Whether `id` holds a formula for a formula on `sheet`, so a call of it
     /// calls that formula's value.
-    fn holds_formula(&self, id: NameId, sheet: SheetId) -> bool {
+    fn holds_formula(&self, id: NameId, sheet: SheetHandle) -> bool {
         self.entry_on(id, sheet).is_some_and(|(entry, on)| {
             matches!(
                 Self::definition_for(entry, on),
@@ -1033,7 +1033,7 @@ impl NameTable {
     /// The id of the name written `name` when it holds a formula for a
     /// formula on `sheet`.
     #[cfg(feature = "analysis")]
-    pub(crate) fn formula_id(&self, name: &str, sheet: SheetId) -> Option<NameId> {
+    pub(crate) fn formula_id(&self, name: &str, sheet: SheetHandle) -> Option<NameId> {
         let id = self.id(&workbook_name_key(name))?;
         self.holds_formula(id, sheet).then_some(id)
     }
@@ -1145,7 +1145,7 @@ impl NameTable {
     /// The definition a formula on `sheet` reads: the sheet's own, then the
     /// workbook's. Most names have one definition, checked without a loop.
     #[inline]
-    fn definition_for(entry: &NameEntry, sheet: SheetId) -> Option<&DefinedName> {
+    fn definition_for(entry: &NameEntry, sheet: SheetHandle) -> Option<&DefinedName> {
         if let [(scope, definition)] = entry.definitions.as_slice() {
             return scope.is_none_or(|own| own == sheet).then_some(definition);
         }
@@ -1253,7 +1253,7 @@ impl NameTable {
 
 /// What a qualified use writes when it has no sheet name to write: `#REF!`
 /// once its sheet is removed, else its own spelling.
-fn unqualified_spelling(entry: &NameEntry, sheet: SheetId) -> &str {
+fn unqualified_spelling(entry: &NameEntry, sheet: SheetHandle) -> &str {
     if sheet == NO_SHEET {
         "#REF!"
     } else {
@@ -1300,7 +1300,7 @@ impl Definition {
     fn move_references(
         &mut self,
         sheets: &[String],
-        edited_sheet: SheetId,
+        edited_sheet: SheetHandle,
         columns: bool,
         moved_lines: (u32, u32, u32),
     ) -> bool {
@@ -1326,7 +1326,7 @@ impl Definition {
 
     /// `expression` placed for the cell at (`row`, `column`) on `sheet`: its
     /// relative references moved there and its table references bound.
-    fn placed(&self, sheet: SheetId, row: u32, column: u32, tables: &TableSlots) -> Box<Ast> {
+    fn placed(&self, sheet: SheetHandle, row: u32, column: u32, tables: &TableSlots) -> Box<Ast> {
         let mut tree = Box::new(self.expression.clone());
         translate_name_refs(&mut tree, row, column);
         resolve_structured_refs(
@@ -1420,7 +1420,7 @@ impl CellStore {
     /// becomes its table id, and a call of a name that holds a formula
     /// becomes a call of that formula's value. LET and LAMBDA names stay.
     /// Each use's shape is left clear for [`shapes::mark`].
-    pub(super) fn bind_formula_names(&self, ast: Ast, formula_sheet: SheetId) -> Ast {
+    pub(super) fn bind_formula_names(&self, ast: Ast, formula_sheet: SheetHandle) -> Ast {
         let table = &self.bindings.names;
         bind_defined_names(ast, &mut |name, call| {
             if let Some(id) = (!call).then(|| self.sheet_qualified_name(name)).flatten() {
@@ -1461,7 +1461,7 @@ impl CellStore {
 
     /// The defined names of a formula on `sheet`, for its walks and its
     /// evaluation.
-    pub(crate) const fn name_scope(&self, sheet: SheetId) -> NameScope<'_> {
+    pub(crate) const fn name_scope(&self, sheet: SheetHandle) -> NameScope<'_> {
         NameScope::new(&self.bindings, sheet as u32)
     }
 
@@ -1627,7 +1627,7 @@ impl CellStore {
     /// placed by the cell that reads it, since formulas moved.
     pub(super) fn shift_named_formulas(
         &mut self,
-        edited_sheet: SheetId,
+        edited_sheet: SheetHandle,
         (at, delta): (u32, i64),
         columns: bool,
         changed: &mut Vec<String>,
@@ -1653,7 +1653,7 @@ impl CellStore {
     /// differently.
     pub(super) fn move_named_references(
         &mut self,
-        edited_sheet: SheetId,
+        edited_sheet: SheetHandle,
         columns: bool,
         (from, count, to): (u32, u32, u32),
         changed: &mut Vec<String>,
@@ -1781,7 +1781,7 @@ impl CellStore {
         &mut self,
         name: &str,
         scope: i32,
-        sheet: SheetId,
+        sheet: SheetHandle,
         row_start: usize,
         col_start: usize,
         row_end: usize,
@@ -1871,7 +1871,7 @@ impl CellStore {
     /// whole is removed.
     pub(super) fn rebase_named_ranges(
         &mut self,
-        edited_sheet: SheetId,
+        edited_sheet: SheetHandle,
         (at, delta): (u32, i64),
         columns: bool,
         changed: &mut Vec<String>,

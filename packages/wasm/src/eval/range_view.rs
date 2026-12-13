@@ -6,7 +6,7 @@
 
 use std::rc::Rc;
 
-use crate::sheet_id::SheetId;
+use crate::sheet_handle::SheetHandle;
 use crate::cells::{payload_num, payload_str_id, RawCells};
 use crate::row_visibility::HiddenRowCursor;
 use crate::sheet::SheetData;
@@ -29,7 +29,7 @@ const COLUMN_KIND_BITS: u8 = LITERAL_KIND_BITS & !KIND_ERROR;
 pub(super) struct RangeView<'a> {
     pub(super) store: &'a CellStore,
     pub(super) data: &'a SheetData,
-    pub(super) sheet: SheetId,
+    pub(super) sheet: SheetHandle,
     pub(super) row_start: usize,
     pub(super) col_start: usize,
     rows: usize,

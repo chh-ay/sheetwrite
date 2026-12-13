@@ -47,8 +47,8 @@ pub(crate) enum AxisChange {
 struct AxisEdit {
     axis: Axis,
     change: AxisChange,
-    formula_sheet: SheetId,
-    edited_sheet: SheetId,
+    formula_sheet: SheetHandle,
+    edited_sheet: SheetHandle,
 }
 
 impl AxisEdit {
@@ -101,8 +101,8 @@ pub(crate) fn shift_rows(
     ast: &mut Ast,
     at: u32,
     delta: i64,
-    formula_sheet: SheetId,
-    edited_sheet: SheetId,
+    formula_sheet: SheetHandle,
+    edited_sheet: SheetHandle,
 ) -> bool {
     rewrite_axis(
         ast,
@@ -121,8 +121,8 @@ pub(crate) fn shift_cols(
     ast: &mut Ast,
     at: u32,
     delta: i64,
-    formula_sheet: SheetId,
-    edited_sheet: SheetId,
+    formula_sheet: SheetHandle,
+    edited_sheet: SheetHandle,
 ) -> bool {
     rewrite_axis(
         ast,
@@ -158,8 +158,8 @@ pub(crate) fn rewrite_own_sheet_axis(ast: &mut Ast, axis: Axis, change: AxisChan
 /// `edited_sheet` move. Returns whether any reference changed.
 pub(crate) fn move_refs(
     ast: &mut Ast,
-    edited_sheet: SheetId,
-    formula_sheet: SheetId,
+    edited_sheet: SheetHandle,
+    formula_sheet: SheetHandle,
     columns: bool,
     (from, count, to): (u32, u32, u32),
 ) -> bool {

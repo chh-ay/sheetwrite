@@ -11,7 +11,7 @@ use rustc_hash::FxHashMap;
 
 use wasm_bindgen::prelude::*;
 
-use crate::sheet_id::SheetId;
+use crate::sheet_handle::SheetHandle;
 use crate::calc::{move_refs, moved_index};
 use crate::cells::StyledCell;
 use crate::formula_rewrite::sort_formula;
@@ -35,7 +35,7 @@ pub(crate) const PERMUTE_PARTIAL_SPILL: u32 = 4;
 /// The rectangle whose rows a permutation moves.
 #[derive(Clone, Copy)]
 struct PermutedBlock {
-    sheet: SheetId,
+    sheet: SheetHandle,
     start_row: usize,
     start_col: usize,
     rows: usize,
@@ -69,7 +69,7 @@ impl CellStore {
         columns: usize,
         order: &[u32],
     ) -> u32 {
-        let sheet = SheetId::from_raw(sheet);
+        let sheet = SheetHandle::from_raw(sheet);
         let block = PermutedBlock {
             sheet,
             start_row,
@@ -109,14 +109,14 @@ impl CellStore {
     /// cell write that failed).
     #[wasm_bindgen(js_name = moveRows)]
     pub fn move_rows(&mut self, sheet: u32, from: usize, count: usize, to: usize) -> u32 {
-        let sheet = SheetId::from_raw(sheet);
+        let sheet = SheetHandle::from_raw(sheet);
         self.move_block(sheet, false, (from, count, to))
     }
 
     /// Column counterpart of [`CellStore::move_rows`].
     #[wasm_bindgen(js_name = moveCols)]
     pub fn move_cols(&mut self, sheet: u32, from: usize, count: usize, to: usize) -> u32 {
-        let sheet = SheetId::from_raw(sheet);
+        let sheet = SheetHandle::from_raw(sheet);
         self.move_block(sheet, true, (from, count, to))
     }
 
@@ -137,7 +137,7 @@ impl CellStore {
         count: u32,
         to: u32,
     ) -> Vec<u32> {
-        let sheet = SheetId::from_raw(sheet);
+        let sheet = SheetHandle::from_raw(sheet);
         let edited = sheet as u32;
         self.formula_losses(&|_, _, _| false, &|ast, formula_sheet| {
             move_refs(ast, edited, formula_sheet, columns, (from, count, to)) && {
@@ -165,7 +165,7 @@ impl CellStore {
         columns: usize,
         order: &[u32],
     ) -> Vec<u32> {
-        let sheet = SheetId::from_raw(sheet);
+        let sheet = SheetHandle::from_raw(sheet);
         let block = PermutedBlock {
             sheet,
             start_row,
@@ -194,7 +194,7 @@ impl CellStore {
     /// `row_delta` rows and back, has other text than before.
     fn loses_text_on_sort(
         &self,
-        sheet: SheetId,
+        sheet: SheetHandle,
         (row, column): (usize, usize),
         row_delta: i32,
     ) -> bool {
@@ -219,7 +219,7 @@ impl CellStore {
     /// sorts this region. Empty for a cell outside the sheet.
     #[wasm_bindgen(js_name = currentRegion)]
     pub fn current_region(&self, sheet: u32, row: usize, column: usize) -> Vec<u32> {
-        let sheet = SheetId::from_raw(sheet);
+        let sheet = SheetHandle::from_raw(sheet);
         let Some(data) = self.sheets.get(sheet) else {
             return Vec::new();
         };
@@ -362,7 +362,7 @@ impl CellStore {
     /// before any is written, since a column can be the target of another.
     fn permute_columns(
         &mut self,
-        sheet: SheetId,
+        sheet: SheetHandle,
         start: usize,
         order: &[u32],
         revision: Option<u64>,
@@ -413,7 +413,7 @@ impl CellStore {
     /// `row_delta`, to its sources.
     fn read_moved_cell(
         &self,
-        sheet: SheetId,
+        sheet: SheetHandle,
         [(source_row, source_col), (target_row, target_col)]: [(usize, usize); 2],
         row_delta: i32,
         column: &mut MovedColumn,
@@ -443,7 +443,7 @@ impl CellStore {
 
     fn moved_source(
         &self,
-        sheet: SheetId,
+        sheet: SheetHandle,
         row: usize,
         column: usize,
         row_delta: i32,
@@ -470,7 +470,7 @@ impl CellStore {
     /// moved formula with its references already moved.
     fn move_block(
         &mut self,
-        sheet: SheetId,
+        sheet: SheetHandle,
         columns: bool,
         (from, count, to): (usize, usize, usize),
     ) -> u32 {
@@ -534,7 +534,7 @@ impl CellStore {
         }
     }
 
-    fn source_entry(&self, sheet: SheetId, key: (u32, u32), moved: MovedSource) -> FormulaEntry {
+    fn source_entry(&self, sheet: SheetHandle, key: (u32, u32), moved: MovedSource) -> FormulaEntry {
         match moved {
             MovedSource::Formula(text) => {
                 self.parse_formula_entry(&text, sheet as u32, key.0, key.1)

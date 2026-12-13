@@ -1,7 +1,7 @@
 //! Matrix product, inverse, determinant, and identity matrices. Results use
 //! the shape, byte, and spill limits of the built-in arrays.
 
-use crate::sheet_id::SheetId;
+use crate::sheet_handle::SheetHandle;
 use crate::calc::Ast;
 use crate::store::CellStore;
 use crate::types::{EvalResult, FormulaError, FormulaResult, Value};
@@ -42,7 +42,7 @@ pub(super) const fn value_args(function: Function) -> ValueArgs {
 
 struct Context<'a, 'p> {
     store: &'a CellStore,
-    sheet: SheetId,
+    sheet: SheetHandle,
     pass: &'a mut EvalPass<'p>,
     /// Depth of the function call; its arguments evaluate one level deeper.
     depth: usize,
@@ -132,7 +132,7 @@ pub(crate) fn shape(
     store: &CellStore,
     function: Function,
     arguments: &[Ast],
-    sheet: SheetId,
+    sheet: SheetHandle,
     pass: &mut EvalPass<'_>,
 ) -> FormulaResult<ArrayShape> {
     let (rows, columns) = match (function, arguments) {
@@ -173,7 +173,7 @@ pub(crate) fn bound(
     store: &CellStore,
     function: Function,
     arguments: &[Ast],
-    sheet: SheetId,
+    sheet: SheetHandle,
     pass: &mut EvalPass<'_>,
 ) -> Result<usize, FormulaError> {
     if let (Function::MUNIT, [dimension]) = (function, arguments) {

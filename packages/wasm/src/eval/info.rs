@@ -6,7 +6,7 @@
 
 use super::matrix::{optional_ast, range_from_ast};
 use super::{address_text, current_formula_origin, EvalAt, EvalPass};
-use crate::sheet_id::SheetId;
+use crate::sheet_handle::SheetHandle;
 use crate::calc::{sheet_name_key, Ast, Func};
 use crate::convert::{f64_from_usize, u32_from_usize, usize_from_u32};
 use crate::store::CellStore;
@@ -72,7 +72,7 @@ impl CellStore {
     fn reference_cell(
         &self,
         reference: &Ast,
-        sheet: SheetId,
+        sheet: SheetHandle,
         pass: &mut EvalPass<'_>,
         depth: usize,
     ) -> Result<AbsCellKey, FormulaError> {
@@ -153,7 +153,7 @@ impl CellStore {
     fn hyperlink_value(
         &self,
         arguments: &[Ast],
-        sheet: SheetId,
+        sheet: SheetHandle,
         pass: &mut EvalPass<'_>,
         depth: usize,
     ) -> Result<Value, FormulaError> {
@@ -182,7 +182,7 @@ impl CellStore {
     fn cell_info(
         &self,
         arguments: &[Ast],
-        sheet: SheetId,
+        sheet: SheetHandle,
         pass: &mut EvalPass<'_>,
         depth: usize,
     ) -> Result<Value, FormulaError> {
@@ -246,7 +246,7 @@ impl CellStore {
     fn is_reference(
         &self,
         value: &Ast,
-        sheet: SheetId,
+        sheet: SheetHandle,
         pass: &mut EvalPass<'_>,
         depth: usize,
     ) -> bool {
@@ -259,7 +259,7 @@ impl CellStore {
     fn sheet_number(
         &self,
         arguments: &[Ast],
-        sheet: SheetId,
+        sheet: SheetHandle,
         pass: &mut EvalPass<'_>,
         depth: usize,
     ) -> Result<Value, FormulaError> {
@@ -304,7 +304,7 @@ impl CellStore {
     fn sheet_count(
         &self,
         arguments: &[Ast],
-        sheet: SheetId,
+        sheet: SheetHandle,
         pass: &mut EvalPass<'_>,
         depth: usize,
     ) -> Result<Value, FormulaError> {
@@ -336,7 +336,7 @@ impl CellStore {
     fn environment_info(
         &self,
         type_text: &Ast,
-        sheet: SheetId,
+        sheet: SheetHandle,
         pass: &mut EvalPass<'_>,
         depth: usize,
     ) -> Result<Value, FormulaError> {
@@ -472,7 +472,7 @@ impl CellStore {
     fn top_left_value(
         &self,
         argument: &Ast,
-        sheet: SheetId,
+        sheet: SheetHandle,
         pass: &mut EvalPass<'_>,
         depth: usize,
     ) -> Option<Value> {

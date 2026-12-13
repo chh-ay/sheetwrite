@@ -24,7 +24,7 @@
 use std::cell::RefCell;
 use std::rc::Rc;
 
-use crate::sheet_id::SheetId;
+use crate::sheet_handle::SheetHandle;
 use crate::calc::{
     parse_a1, sheet_name_key, write_col, Ast, CellRef, Func, RangeFlags, RefFlags, SheetRef,
 };
@@ -338,7 +338,7 @@ impl CellStore {
     pub(super) fn resolve_spill_refs(
         &self,
         ast: &Ast,
-        sheet: SheetId,
+        sheet: SheetHandle,
         pass: &mut EvalPass<'_>,
         depth: usize,
     ) -> Ast {
@@ -481,7 +481,7 @@ impl CellStore {
     fn rewrite_deferred(
         &self,
         arguments: &mut [Ast],
-        sheet: SheetId,
+        sheet: SheetHandle,
         pass: &mut EvalPass<'_>,
         depth: usize,
     ) {
@@ -497,7 +497,7 @@ impl CellStore {
     fn offset_reference(
         &self,
         arguments: &[Ast],
-        sheet: SheetId,
+        sheet: SheetHandle,
         pass: &mut EvalPass<'_>,
         depth: usize,
     ) -> Result<CellRange, FormulaError> {
@@ -568,7 +568,7 @@ impl CellStore {
     fn indirect_reference(
         &self,
         arguments: &[Ast],
-        sheet: SheetId,
+        sheet: SheetHandle,
         pass: &mut EvalPass<'_>,
         depth: usize,
     ) -> Result<CellRange, FormulaError> {
@@ -631,7 +631,7 @@ impl CellStore {
             .ok_or(FormulaError::Ref)
     }
 
-    fn indirect_named_reference(&self, text: &str, formula_sheet: SheetId) -> Option<CellRange> {
+    fn indirect_named_reference(&self, text: &str, formula_sheet: SheetHandle) -> Option<CellRange> {
         let (sheet, name) = match text.rsplit_once('!') {
             Some((qualifier, name)) => {
                 let unquoted = qualifier

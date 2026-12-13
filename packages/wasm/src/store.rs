@@ -5,7 +5,7 @@ use std::borrow::Cow;
 use rustc_hash::{FxBuildHasher, FxHashMap, FxHashSet};
 use wasm_bindgen::prelude::*;
 
-use crate::sheet_id::SheetId;
+use crate::sheet_handle::SheetHandle;
 use crate::calc::{
     ast_contains_sheet_span, bind_sheet_refs, external_name_key, has_unresolved_local_sheets,
     moved_index, moved_span, parse, parse_bound_with_features, place_span, sheet_name_key,
@@ -337,7 +337,7 @@ impl CellStore {
     /// on demand.
     #[wasm_bindgen(js_name = isPaged)]
     pub fn is_paged(&self, sheet: u32) -> bool {
-        let sheet = SheetId::from_raw(sheet);
+        let sheet = SheetHandle::from_raw(sheet);
         self.sheets
             .get(sheet)
             .is_some_and(|data| data.cells.is_datasource_paged())
@@ -347,7 +347,7 @@ impl CellStore {
     /// grew past the dense cell cap. `isPaged` is false for such a sheet.
     #[wasm_bindgen(js_name = isLocalPaged)]
     pub fn is_local_paged(&self, sheet: u32) -> bool {
-        let sheet = SheetId::from_raw(sheet);
+        let sheet = SheetHandle::from_raw(sheet);
         self.sheets
             .get(sheet)
             .is_some_and(|data| data.cells.is_local_paged())
@@ -367,7 +367,7 @@ impl CellStore {
     /// `[chunks, loaded cells, dirty cells, clean chunk bytes, fully loaded, dirty bytes]`.
     #[wasm_bindgen(js_name = pagedStats)]
     pub fn paged_stats(&self, sheet: u32) -> Vec<f64> {
-        let sheet = SheetId::from_raw(sheet);
+        let sheet = SheetHandle::from_raw(sheet);
         let Some(data) = self.sheets.get(sheet) else {
             return vec![0.0; 6];
         };
@@ -452,7 +452,7 @@ impl CellStore {
     /// 0 unloaded, 1 loaded-empty, 2 loaded-value, 3 dirty local edit.
     #[wasm_bindgen(js_name = cellState)]
     pub fn cell_state(&self, sheet: u32, row: usize, column: usize) -> u8 {
-        let sheet = SheetId::from_raw(sheet);
+        let sheet = SheetHandle::from_raw(sheet);
         let Some(data) = self.sheets.get(sheet) else {
             return 0;
         };
@@ -475,7 +475,7 @@ impl CellStore {
     /// sheet that is not paged.
     #[wasm_bindgen(js_name = pagedDirtyCoordinates)]
     pub fn paged_dirty_coordinates(&self, sheet: u32) -> Vec<f64> {
-        let sheet = SheetId::from_raw(sheet);
+        let sheet = SheetHandle::from_raw(sheet);
         self.sheets
             .get(sheet)
             .map_or_else(Vec::new, |data| data.cells.dirty_coordinates())
@@ -485,7 +485,7 @@ impl CellStore {
     /// paged; false when the sheet does not exist.
     #[wasm_bindgen(js_name = isFullyLoaded)]
     pub fn is_fully_loaded(&self, sheet: u32) -> bool {
-        let sheet = SheetId::from_raw(sheet);
+        let sheet = SheetHandle::from_raw(sheet);
         self.sheets
             .get(sheet)
             .is_some_and(|data| data.cells.is_fully_loaded())
@@ -507,7 +507,7 @@ impl CellStore {
         r1: usize,
         c1: usize,
     ) -> bool {
-        let sheet = SheetId::from_raw(sheet);
+        let sheet = SheetHandle::from_raw(sheet);
         self.sheets
             .get(sheet)
             .is_some_and(|data| data.cells.range_fully_loaded(r0, c0, r1, c1))
@@ -523,7 +523,7 @@ impl CellStore {
         end_row: usize,
         columns: &[u32],
     ) -> bool {
-        let sheet = SheetId::from_raw(sheet);
+        let sheet = SheetHandle::from_raw(sheet);
         if start_row >= end_row || columns.is_empty() {
             return true;
         }
@@ -556,7 +556,7 @@ impl CellStore {
         start_col: usize,
         end_col: usize,
     ) {
-        let sheet = SheetId::from_raw(sheet);
+        let sheet = SheetHandle::from_raw(sheet);
         if let Some(data) = self.sheets.get_mut(sheet) {
             data.cells
                 .mark_range_clean(start_row, end_row, start_col, end_col);
@@ -591,7 +591,7 @@ impl CellStore {
         rows: &[u32],
         columns: &[u32],
     ) {
-        let sheet = SheetId::from_raw(sheet);
+        let sheet = SheetHandle::from_raw(sheet);
         if let Some(data) = self.sheets.get_mut(sheet) {
             data.cells
                 .pin_read_window(start_row, end_row, rows, columns);
@@ -601,7 +601,7 @@ impl CellStore {
     /// Replaces viewport-owned protection independently of transient read pins.
     #[wasm_bindgen(js_name = pinViewportBands)]
     pub fn pin_viewport_bands(&mut self, sheet: u32, bands: &[u32]) {
-        let sheet = SheetId::from_raw(sheet);
+        let sheet = SheetHandle::from_raw(sheet);
         if let Some(data) = self.sheets.get_mut(sheet) {
             data.cells.pin_viewport_bands(bands);
         }
@@ -649,7 +649,7 @@ impl CellStore {
         reason = "a WebAssembly export on the load path: JavaScript passes the cell and value as plain arguments, without building an object per cell"
     )]
     pub fn set_number(&mut self, sheet: u32, row: usize, column: usize, value: f64, style: u32) {
-        let sheet = SheetId::from_raw(sheet);
+        let sheet = SheetHandle::from_raw(sheet);
         let revision = self.local_dirty_revision();
 
         self.replace_cell_source(CellSourceWrite {
@@ -673,7 +673,7 @@ impl CellStore {
         reason = "a WebAssembly export on the load path: JavaScript passes the cell and value as plain arguments, without building an object per cell"
     )]
     pub fn set_bool(&mut self, sheet: u32, row: usize, column: usize, value: bool, style: u32) {
-        let sheet = SheetId::from_raw(sheet);
+        let sheet = SheetHandle::from_raw(sheet);
         let revision = self.local_dirty_revision();
 
         self.replace_cell_source(CellSourceWrite {
@@ -707,7 +707,7 @@ impl CellStore {
         slot: u32,
         style: u32,
     ) -> bool {
-        let sheet = SheetId::from_raw(sheet);
+        let sheet = SheetHandle::from_raw(sheet);
         if FormulaError::from_slot(slot.into()).is_none() {
             return false;
         }
@@ -735,7 +735,7 @@ impl CellStore {
         reason = "a WebAssembly export on the load path: JavaScript passes the cell and value as plain arguments, without building an object per cell"
     )]
     pub fn set_string(&mut self, sheet: u32, row: usize, column: usize, value: &str, style: u32) {
-        let sheet = SheetId::from_raw(sheet);
+        let sheet = SheetHandle::from_raw(sheet);
         if cell_key(row, column).is_none() {
             return;
         }
@@ -772,7 +772,7 @@ impl CellStore {
     /// @enginePublic Scalar clearing complements the public scalar value setters.
     #[wasm_bindgen(js_name = clearCell)]
     pub fn clear_cell(&mut self, sheet: u32, row: usize, column: usize, style: u32) {
-        let sheet = SheetId::from_raw(sheet);
+        let sheet = SheetHandle::from_raw(sheet);
         let revision = self.local_dirty_revision();
 
         self.replace_cell_source(CellSourceWrite {
@@ -805,7 +805,7 @@ impl CellStore {
         contents: bool,
         style: bool,
     ) -> bool {
-        let sheet = SheetId::from_raw(sheet);
+        let sheet = SheetHandle::from_raw(sheet);
         let dirty_revision = self.local_dirty_revision();
         let Some(data) = self.sheets.get_mut(sheet) else {
             return false;
@@ -890,7 +890,7 @@ impl CellStore {
         r1: usize,
         c1: usize,
     ) -> Vec<u32> {
-        let sheet = SheetId::from_raw(sheet);
+        let sheet = SheetHandle::from_raw(sheet);
         let Some(data) = self.sheets.get(sheet) else {
             return Vec::new();
         };
@@ -926,7 +926,7 @@ impl CellStore {
         target_sheet: u32,
         max_entries: usize,
     ) -> Option<Vec<u32>> {
-        let target_sheet = SheetId::from_raw(target_sheet);
+        let target_sheet = SheetHandle::from_raw(target_sheet);
         if self.sheet_alive.get(target_sheet) != Some(&true) {
             return Some(Vec::new());
         }
@@ -973,7 +973,7 @@ impl CellStore {
         old_ids: &[u32],
         new_ids: &[u32],
     ) -> bool {
-        let sheet = SheetId::from_raw(sheet);
+        let sheet = SheetHandle::from_raw(sheet);
         let dirty_revision = self.local_dirty_revision();
         let Some(data) = self.sheets.get_mut(sheet) else {
             return false;
@@ -1036,7 +1036,7 @@ impl CellStore {
     /// `edit` reads the sheet's defined names through the scope it gets.
     fn finish_cell_edit(
         &mut self,
-        sheet: SheetId,
+        sheet: SheetHandle,
         edit: impl FnOnce(&mut SheetData, &mut FormulaStore, NameScope<'_>) -> Result<(), String>,
     ) -> bool {
         let names = NameScope::new(&self.bindings, sheet as u32);
@@ -1051,7 +1051,7 @@ impl CellStore {
     /// Single-cell read for interactions/tests — never the render hot path.
     #[wasm_bindgen(js_name = getCell)]
     pub fn get_cell(&self, sheet: u32, row: usize, column: usize) -> CellOut {
-        let sheet = SheetId::from_raw(sheet);
+        let sheet = SheetHandle::from_raw(sheet);
         let Some(data) = self.sheets.get(sheet) else {
             return CellOut::empty();
         };
@@ -1204,7 +1204,7 @@ impl CellStore {
         source: &str,
         style: u32,
     ) -> f64 {
-        let sheet = SheetId::from_raw(sheet);
+        let sheet = SheetHandle::from_raw(sheet);
         let Some(key) = cell_key(row, column) else {
             return f64::NAN;
         };
@@ -1246,7 +1246,7 @@ impl CellStore {
     /// leading `=`; `None` when the cell holds no formula.
     #[wasm_bindgen(js_name = formulaSource)]
     pub fn formula_source(&self, sheet: u32, row: usize, column: usize) -> Option<String> {
-        let sheet = SheetId::from_raw(sheet);
+        let sheet = SheetHandle::from_raw(sheet);
         let key = cell_key(row, column)?;
         let entry = self
             .sheets
@@ -1263,7 +1263,7 @@ impl CellStore {
     /// `None` otherwise.
     #[wasm_bindgen(js_name = referenceTarget)]
     pub fn reference_target(&self, sheet: u32, row: usize, column: usize) -> Option<Vec<u32>> {
-        let sheet = SheetId::from_raw(sheet);
+        let sheet = SheetHandle::from_raw(sheet);
         let key = cell_key(row, column)?;
         let target = self
             .sheets
@@ -1296,7 +1296,7 @@ impl CellStore {
     /// per-pass memo table to reuse formula results across dependent reads.
     #[wasm_bindgen(js_name = recompute)]
     pub fn recompute(&mut self, sheet: u32) {
-        let sheet = SheetId::from_raw(sheet);
+        let sheet = SheetHandle::from_raw(sheet);
         if self.active_mutation_revision.is_none() {
             self.reset_recalculation();
         }
@@ -1342,7 +1342,7 @@ impl CellStore {
         r1: usize,
         c1: usize,
     ) -> bool {
-        let sheet = SheetId::from_raw(sheet);
+        let sheet = SheetHandle::from_raw(sheet);
         let Some(data) = self.sheets.get(sheet) else {
             return false;
         };
@@ -1369,7 +1369,7 @@ impl CellStore {
         end_row: usize,
         column: u32,
     ) -> Vec<u32> {
-        let sheet = SheetId::from_raw(sheet);
+        let sheet = SheetHandle::from_raw(sheet);
         let Some(data) = self.sheets.get(sheet) else {
             return Vec::new();
         };
@@ -1408,7 +1408,7 @@ impl CellStore {
         rows: &[u32],
         columns: &[u32],
     ) -> Option<CellSnapshot> {
-        let sheet = SheetId::from_raw(sheet);
+        let sheet = SheetHandle::from_raw(sheet);
         if rows.len() != columns.len() {
             return None;
         }
@@ -1479,7 +1479,7 @@ fn prepare_rect_write(sheet: &mut SheetData, rect: DirtyRect) {
 /// kind, payload, source and dirty marking are decided in one place.
 /// `clearRange` and literal-only dense blocks write storage directly.
 struct CellSourceWrite {
-    sheet: SheetId,
+    sheet: SheetHandle,
     row: usize,
     column: usize,
     kind: u8,
@@ -1497,7 +1497,7 @@ struct CellSourceWrite {
 /// and moved cells share it through [`CellStore::replace_range_sources`].
 #[derive(Clone, Copy)]
 pub(crate) struct RangeWriteAt {
-    pub(crate) sheet: SheetId,
+    pub(crate) sheet: SheetHandle,
     pub(crate) start: (usize, usize),
     pub(crate) revision: Option<u64>,
 }
@@ -1744,7 +1744,7 @@ impl CellStore {
     pub(crate) fn parse_formula_entry(
         &self,
         source: &str,
-        formula_sheet: SheetId,
+        formula_sheet: SheetHandle,
         formula_row: u32,
         formula_col: u32,
     ) -> FormulaEntry {
@@ -1773,7 +1773,7 @@ impl CellStore {
     fn resolve_formula_ast(
         &self,
         source: &str,
-        formula_sheet: SheetId,
+        formula_sheet: SheetHandle,
         formula_row: u32,
         formula_col: u32,
     ) -> Result<ResolvedFormula, FormulaError> {
@@ -1795,7 +1795,7 @@ impl CellStore {
     pub(crate) fn resolve_preview_ast(
         &self,
         source: &str,
-        formula_sheet: SheetId,
+        formula_sheet: SheetHandle,
         formula_row: u32,
         formula_col: u32,
     ) -> Result<Ast, FormulaError> {
@@ -1810,7 +1810,7 @@ impl CellStore {
     fn resolve_unbound_formula(
         &self,
         source: &str,
-        formula_sheet: SheetId,
+        formula_sheet: SheetHandle,
         formula_row: u32,
         formula_col: u32,
     ) -> Result<ResolvedFormula, FormulaError> {

@@ -26,7 +26,7 @@ impl CellStore {
         d_row: i32,
         d_col: i32,
     ) -> u32 {
-        let sheet = SheetId::from_raw(sheet);
+        let sheet = SheetHandle::from_raw(sheet);
         let Some(data) = self.sheets.get(sheet) else {
             return 0;
         };
@@ -112,7 +112,7 @@ impl CellStore {
         d_row: i32,
         d_col: i32,
     ) -> u32 {
-        let sheet = SheetId::from_raw(sheet);
+        let sheet = SheetHandle::from_raw(sheet);
         let Some(data) = self.sheets.get(sheet) else {
             return 0;
         };

@@ -9,7 +9,7 @@ use super::super::value::{bool_from_value, compare_values, number_from_value, te
 use super::super::Shapes;
 use super::super::{EvalAt, EvalPass};
 use super::lambda::Slot;
-use crate::sheet_id::SheetId;
+use crate::sheet_handle::SheetHandle;
 use crate::calc::{lookup_func, Ast, Func};
 use crate::store::names::NameScope;
 use crate::store::CellStore;
@@ -78,7 +78,7 @@ struct GroupKey {
 
 struct Context<'a, 'p> {
     store: &'a CellStore,
-    sheet: SheetId,
+    sheet: SheetHandle,
     pass: &'a mut EvalPass<'p>,
     /// Depth of the function call; its arguments evaluate one level deeper.
     depth: usize,
@@ -648,7 +648,7 @@ pub(crate) fn bound(
     store: &CellStore,
     function: Function,
     arguments: &[Ast],
-    sheet: SheetId,
+    sheet: SheetHandle,
     pass: &mut EvalPass<'_>,
 ) -> Result<usize, FormulaError> {
     let is_pivot = function == Function::PIVOTBY;
