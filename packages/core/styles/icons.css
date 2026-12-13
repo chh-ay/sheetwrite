@@ -901,6 +901,22 @@
   --sheetwrite-icon-x: -10.5;
   --sheetwrite-icon-y: -21;
 }
+.sheetwrite-icon[data-icon="noticeInfo"] {
+  --sheetwrite-icon-x: -12;
+  --sheetwrite-icon-y: -21;
+}
+.sheetwrite-icon[data-icon="noticeSuccess"] {
+  --sheetwrite-icon-x: -13.5;
+  --sheetwrite-icon-y: -21;
+}
+.sheetwrite-icon[data-icon="noticeWarning"] {
+  --sheetwrite-icon-x: -15;
+  --sheetwrite-icon-y: -21;
+}
+.sheetwrite-icon[data-icon="noticeError"] {
+  --sheetwrite-icon-x: -16.5;
+  --sheetwrite-icon-y: -21;
+}
 .sheetwrite-icon[data-icon="autoFitRowHeight"] {
   --sheetwrite-icon-x: 0;
   --sheetwrite-icon-y: -22.5;

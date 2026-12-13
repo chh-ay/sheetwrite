@@ -136,6 +136,7 @@ const ADAPTER_DOC_CONTRACT = {
     "editors",
     "datePicker",
     "renderer",
+    "progress",
     "workerUrl",
     "renderers",
     "protectionResolver",

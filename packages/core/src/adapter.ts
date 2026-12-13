@@ -79,6 +79,7 @@ export const GRID_OPTION_POLICY = {
   datasource: "reset",
   datasourceStorage: "reset",
   renderer: "reset",
+  progress: "reset",
   workerUrl: "reset",
   presentation: "reset",
   renderers: "reset",

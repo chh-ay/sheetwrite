@@ -264,6 +264,12 @@ export const DOCS_NAVIGATION: readonly NavigationSection[] = [
             icon: "status-bar",
             added: RELEASE,
           },
+          {
+            label: "Notices and progress",
+            href: "/docs/features/grid/notices-and-progress/",
+            icon: "status-bar",
+            added: RELEASE,
+          },
           { label: "Touch", href: "/docs/features/grid/touch/", icon: "touch" },
           { label: "Grid methods", href: "/docs/features/grid/grid-methods/", icon: "code" },
         ],

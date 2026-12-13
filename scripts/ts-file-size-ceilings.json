@@ -144,6 +144,16 @@
       "file": "packages/core/src/canvas-paint.ts",
       "lines": 2663,
       "reason": "cells draw under the row gutter, so a sideways blit keeps what a full repaint paints"
+    },
+    {
+      "file": "packages/core/src/grid.ts",
+      "lines": 6995,
+      "reason": "grid.notify and grid.progress, and Try again on a failed export"
+    },
+    {
+      "file": "packages/core/src/types/grid.ts",
+      "lines": 2137,
+      "reason": "grid.notify, grid.progress and the progress option"
     }
   ]
 }

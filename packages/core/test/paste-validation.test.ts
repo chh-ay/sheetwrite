@@ -133,9 +133,9 @@ describe("paste and data validation", () => {
       "Phnom Penh",
       "Tokyo",
     ]);
-    const notice = host.querySelector(".sheetwrite-action-status");
+    const notice = host.querySelector(".sheetwrite-notice");
     expect(notice?.textContent).toContain("4 cells refused: C2, C3, C4 and 1 more.");
-    const select = notice?.querySelector("button");
+    const select = notice?.querySelector<HTMLElement>(".sheetwrite-notice-action");
     expect(select?.textContent).toBe("Select them");
     select?.click();
     expect(grid.getSelection()).toMatchObject({ kind: "multi" });

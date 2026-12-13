@@ -1015,7 +1015,7 @@ function render_field(spec: RibbonFieldSpec, context: RibbonContext): RibbonCont
     if (input.value === spec.read(context.grid)) return;
     const refusal = spec.apply(context.grid, input.value);
     if (refusal !== null) {
-      actionFeedbackFor(context.grid)?.show(refusal);
+      actionFeedbackFor(context.grid)?.show(refusal, "warning");
       revert();
     }
   };

@@ -57,6 +57,10 @@ export class AsyncCalls {
   private readonly volatile_results = new Set<string>();
   private readonly waiting = new Map<string, Waiting>();
   private readonly settled_names = new Set<string>();
+  /** Keys of `results` that Cancel set; they show once, then the next calculation calls again. */
+  private readonly cancelled = new Set<string>();
+  private readonly pending_listeners = new Set<(pending: number) => void>();
+  private pending_scheduled = false;
   private flush_scheduled = false;
   /** Set while this tracker recalculates callers, so volatile results stay. */
   private recalculating = false;
@@ -105,6 +109,7 @@ export class AsyncCalls {
   ): string {
     const running: RunningCall = { ...call, cells: new Set() };
     this.running.set(key, running);
+    this.pending_changed();
     this.wait(cell, key, running);
     promise.then(
       (value) => this.settle(key, running, encode(value)),
@@ -125,6 +130,28 @@ export class AsyncCalls {
     }
   }
 
+  /**
+   * Calls `listener` with the number of running calls after a task in which
+   * it changed, and at once while calls run; returns the unsubscribe.
+   */
+  onPendingChange(listener: (pending: number) => void): () => void {
+    this.pending_listeners.add(listener);
+    if (this.running.size > 0) listener(this.running.size);
+    return () => this.pending_listeners.delete(listener);
+  }
+
+  /**
+   * Aborts every running call. Its cells show `#VALUE!`, as for a rejected
+   * call, until they calculate again, which calls the host again.
+   */
+  cancel(): void {
+    for (const [key, call] of [...this.running]) {
+      this.settle(key, call, REJECTED_RESULT);
+      this.cancelled.add(key);
+      call.controller.abort();
+    }
+  }
+
   /** Resolves once no call runs and every settled result is shown. */
   whenIdle(): Promise<void> {
     if (this.is_idle()) return Promise.resolve();
@@ -142,7 +169,20 @@ export class AsyncCalls {
     this.results.clear();
     this.volatile_results.clear();
     this.settled_names.clear();
+    this.cancelled.clear();
     this.wake_idle_waiters();
+    this.pending_changed();
+  }
+
+  /** Reports the running count to the listeners once the current task is done. */
+  private pending_changed(): void {
+    if (this.pending_scheduled || this.pending_listeners.size === 0) return;
+    this.pending_scheduled = true;
+    queueMicrotask(() => {
+      this.pending_scheduled = false;
+      const pending = this.running.size;
+      for (const listener of this.pending_listeners) listener(pending);
+    });
   }
 
   private is_idle(): boolean {
@@ -187,6 +227,7 @@ export class AsyncCalls {
     if (call.cells.size > 0) return;
     this.running.delete(entry.key);
     call.controller.abort();
+    this.pending_changed();
     if (this.is_idle()) this.wake_idle_waiters();
   }
 
@@ -194,6 +235,7 @@ export class AsyncCalls {
     // An aborted call, or one a later call with the same key replaced, has no reader.
     if (this.disposed || this.running.get(key) !== call) return;
     this.running.delete(key);
+    this.pending_changed();
     for (const waiting_key of call.cells) {
       if (this.waiting.get(waiting_key)?.key === key) this.waiting.delete(waiting_key);
     }
@@ -225,6 +267,11 @@ export class AsyncCalls {
       this.host.recalculate(names);
     } finally {
       this.recalculating = false;
+      for (const key of this.cancelled) {
+        this.results.delete(key);
+        this.volatile_results.delete(key);
+      }
+      this.cancelled.clear();
       if (this.is_idle()) this.wake_idle_waiters();
     }
   }

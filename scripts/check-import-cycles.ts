@@ -537,6 +537,7 @@ export const PUBLIC_TYPE_DOMAINS: Readonly<Record<string, PublicTypeDomain>> = {
       "coordinates",
       "data",
       "document",
+      "notice",
       "pivot",
       "render",
       "slicer",
@@ -593,6 +594,19 @@ export const PUBLIC_TYPE_DOMAINS: Readonly<Record<string, PublicTypeDomain>> = {
       "ToolbarActionName",
       "ToolbarIcon",
       "ToolbarItem",
+    ],
+  },
+  notice: {
+    source: "packages/core/src/types/notice.ts",
+    dependencies: [],
+    exports: [
+      "Notice",
+      "NoticeAction",
+      "NoticeKind",
+      "NoticeOptions",
+      "ProgressOptions",
+      "ProgressPresentation",
+      "ProgressTask",
     ],
   },
   "view-state": {

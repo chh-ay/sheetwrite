@@ -873,6 +873,22 @@
       "column": 7,
       "row": 14
     },
+    "noticeInfo": {
+      "column": 8,
+      "row": 14
+    },
+    "noticeSuccess": {
+      "column": 9,
+      "row": 14
+    },
+    "noticeWarning": {
+      "column": 10,
+      "row": 14
+    },
+    "noticeError": {
+      "column": 11,
+      "row": 14
+    },
     "autoFitRowHeight": {
       "column": 0,
       "row": 15

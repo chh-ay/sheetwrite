@@ -159,7 +159,7 @@ function paste_refused(name: string, size: ShotSize): Shot {
       await select(page, { kind: "cell", addr: { sheet: "orders", row: 2, col: 1 } });
       await page.evaluate(() => navigator.clipboard.writeText(`${"1\t".repeat(16_384)}1`));
       await page.evaluate(() => window.__sheetwriteFigureGrid?.actions.paste());
-      await page.locator(".sheetwrite-action-status", { hasText: "Nothing was pasted" }).waitFor();
+      await page.locator(".sheetwrite-notice", { hasText: "Nothing was pasted" }).waitFor();
       await settle(page);
     },
   };
