@@ -2,7 +2,6 @@
 //! formulas hold.
 
 use super::*;
-use crate::convert::u32_from_usize;
 
 #[test]
 fn remove_sheet_tombstones_handle_and_invalidates_transitive_formula_dependencies() {
@@ -26,8 +25,8 @@ fn remove_sheet_tombstones_handle_and_invalidates_transitive_formula_dependencie
     );
     assert_eq!(string(&store, summary, 0, 0).as_deref(), Some("#REF!"));
     assert_eq!(string(&store, summary, 0, 1).as_deref(), Some("#REF!"));
-    assert!(!store.sheet_alive[source]);
-    assert!(store.sheet_alive[summary]);
+    assert!(!store.sheet_alive[SheetHandle::from_raw(source)]);
+    assert!(store.sheet_alive[SheetHandle::from_raw(summary)]);
     assert_eq!(store.row_count(source), 0);
 
     let replacement = store.add_sheet(1, 1);
@@ -37,7 +36,7 @@ fn remove_sheet_tombstones_handle_and_invalidates_transitive_formula_dependencie
     );
     assert_eq!(string(&store, summary, 0, 2).as_deref(), Some("#REF!"));
     assert_eq!(replacement, 2);
-    assert!(store.sheet_alive[replacement]);
+    assert!(store.sheet_alive[SheetHandle::from_raw(replacement)]);
     assert!(!store.remove_sheet(source));
 }
 
@@ -105,7 +104,7 @@ fn plain_reference_targets_follow_structural_edits_and_drop_on_target_delete() {
             &[],
             Vec::new(),
             &[5],
-            &[u32_from_usize(sheet), 0, 0],
+            &[sheet, 0, 0],
         ),
         0
     );
@@ -114,10 +113,7 @@ fn plain_reference_targets_follow_structural_edits_and_drop_on_target_delete() {
 
     store.add_rows(sheet, 0, 1);
     store.commit_sources();
-    assert_eq!(
-        store.reference_target(sheet, 3, 1),
-        Some(vec![u32_from_usize(sheet), 1, 0])
-    );
+    assert_eq!(store.reference_target(sheet, 3, 1), Some(vec![sheet, 1, 0]));
     assert_close(number(&store, sheet, 3, 1), 9.0);
 
     store.remove_rows(sheet, 1, 1);

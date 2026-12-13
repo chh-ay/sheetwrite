@@ -147,6 +147,7 @@ type ChartViewCache
 interface MountedChart
   export interface MountedChart {
     resize(width: number, height: number): void;
+    reserve?(edges: ChartEdgeReserve): void;
     dispose(): void;
   }
 

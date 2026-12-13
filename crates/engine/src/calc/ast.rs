@@ -67,13 +67,14 @@ impl RefFlags {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct SheetRef {
-    pub handle: u32,
+    pub handle: SheetHandle,
 }
 
 /// One end of a 3-D sheet span such as `Jan:Mar!A1`.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct SheetSpanEndpoint {
-    pub(crate) handle: u32,
+    /// [`SheetHandle::NONE`] until ingest resolves the endpoint's name.
+    pub(crate) handle: SheetHandle,
     /// Present only while this endpoint is detached from a workbook.
     pub(crate) name: Option<Box<str>>,
     pub(crate) quoted: bool,
@@ -98,9 +99,6 @@ impl RangeFlags {
     };
 }
 
-/// The handle of a 3-D reference endpoint before ingest resolves its name.
-pub(crate) const UNRESOLVED_SHEET: u32 = u32::MAX;
-
 /// `Sheet1:Sheet3!A1:B2`: one range on every sheet from `first` to `last` in
 /// tab order.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -111,7 +109,7 @@ pub(crate) struct SheetSpanRef {
     /// placed. Reads and evaluation use them without the tab order, and a
     /// removed endpoint is replaced by its nearest surviving neighbour here.
     /// Empty until ingest resolves the names.
-    pub sheets: Vec<u32>,
+    pub sheets: Vec<SheetHandle>,
     pub row_start: u32,
     pub col_start: u32,
     pub row_end: u32,
@@ -126,8 +124,8 @@ pub(crate) struct SheetSpanRef {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct NamedRangeRef {
     pub name: String,
-    pub scope: Option<u32>,
-    pub sheet: u32,
+    pub scope: Option<SheetHandle>,
+    pub sheet: SheetHandle,
     pub row_start: u32,
     pub col_start: u32,
     pub row_end: u32,
@@ -193,7 +191,7 @@ pub(crate) struct StructuredRef {
     pub(crate) section: TableSection,
     /// Written with its table name (`Sales[Amount]`).
     pub(crate) qualified: bool,
-    pub(crate) sheet: u32,
+    pub(crate) sheet: SheetHandle,
     pub(crate) row_start: u32,
     pub(crate) row_end: u32,
     pub(crate) column: u32,

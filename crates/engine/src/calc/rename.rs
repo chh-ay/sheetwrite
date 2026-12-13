@@ -1,12 +1,11 @@
 //! Rewriting references when sheets or tables are renamed, moved or removed.
 
 use super::*;
-use crate::convert::usize_from_u32;
 
 /// Update the quote flag of each reference to the sheet with `handle` after
 /// that sheet is renamed to `name`. A bound reference holds the handle, not
 /// the name, so only its quoting changes. Returns whether any reference changed.
-pub(crate) fn rename_sheet_refs(ast: &mut Ast, handle: u32, name: &str) -> bool {
+pub(crate) fn rename_sheet_refs(ast: &mut Ast, handle: SheetHandle, name: &str) -> bool {
     match ast {
         Ast::AbsCell(sheet, _, _, flags) if sheet.handle == handle => {
             *flags = flags.with_quoted(sheet_name_needs_quotes(name));
@@ -102,7 +101,7 @@ pub(crate) fn for_each_table_ref(ast: &Ast, visit: &mut dyn FnMut(TableUse)) {
 pub(crate) fn relink_sheet_refs(
     ast: &mut Ast,
     key: &str,
-    handle: Option<u32>,
+    handle: Option<SheetHandle>,
     names: &[String],
 ) -> bool {
     let relinked = match (&*ast, handle) {
@@ -130,12 +129,12 @@ pub(crate) fn relink_sheet_refs(
         }
         (Ast::AbsCell(sheet, row, column, flags), None)
             if names
-                .get(usize_from_u32(sheet.handle))
+                .get(sheet.handle.index())
                 .is_some_and(|name| sheet_name_key(name) == key) =>
         {
             Some(Ast::SheetCell(Box::new(DetachedCellRef {
                 sheet: UnresolvedSheetRef {
-                    name: names[usize_from_u32(sheet.handle)].clone(),
+                    name: names[sheet.handle].clone(),
                     quoted: flags.quoted(),
                 },
                 row: *row,
@@ -145,12 +144,12 @@ pub(crate) fn relink_sheet_refs(
         }
         (Ast::AbsRange(sheet, r0, c0, r1, c1, flags), None)
             if names
-                .get(usize_from_u32(sheet.handle))
+                .get(sheet.handle.index())
                 .is_some_and(|name| sheet_name_key(name) == key) =>
         {
             Some(Ast::SheetRange(Box::new(DetachedRangeRef {
                 sheet: UnresolvedSheetRef {
-                    name: names[usize_from_u32(sheet.handle)].clone(),
+                    name: names[sheet.handle].clone(),
                     quoted: flags.start.quoted(),
                 },
                 row_start: *r0,
@@ -174,7 +173,7 @@ pub(crate) fn relink_sheet_refs(
 /// `handle` with `#REF!`. Returns whether any reference changed. 3-D
 /// references are left to [`refresh_sheet_spans`]: removing one of their
 /// sheets shrinks the span instead.
-pub(crate) fn invalidate_sheet_refs(ast: &mut Ast, handle: u32) -> bool {
+pub(crate) fn invalidate_sheet_refs(ast: &mut Ast, handle: SheetHandle) -> bool {
     let invalid = matches!(
         ast,
         Ast::AbsCell(sheet, ..) | Ast::AbsRange(sheet, ..) if sheet.handle == handle

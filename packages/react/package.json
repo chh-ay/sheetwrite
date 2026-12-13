@@ -2,22 +2,37 @@
   "name": "@sheetwrite/react",
   "version": "0.7.4",
   "type": "module",
-  "description": "React adapter for Sheetwrite.",
+  "description": "A React spreadsheet component: an Excel-compatible grid with formulas, pivot tables, charts and XLSX import and export, built on Sheetwrite.",
   "license": "MIT",
   "repository": {
     "type": "git",
     "url": "git+https://github.com/chh-ay/sheetwrite.git",
     "directory": "packages/react"
   },
-  "homepage": "https://www.sheetwrite.dev/",
+  "homepage": "https://www.sheetwrite.dev/docs/frameworks/react/",
   "bugs": {
     "url": "https://github.com/chh-ay/sheetwrite/issues"
   },
   "keywords": [
-    "spreadsheet",
-    "data-grid",
     "react",
-    "canvas"
+    "react spreadsheet",
+    "react excel",
+    "react data grid",
+    "react datagrid",
+    "react component",
+    "spreadsheet",
+    "excel",
+    "xlsx",
+    "data grid",
+    "datagrid",
+    "data-grid",
+    "formula engine",
+    "excel formulas",
+    "pivot table",
+    "charts",
+    "canvas",
+    "webassembly",
+    "typescript"
   ],
   "sideEffects": [
     "**/*.css"

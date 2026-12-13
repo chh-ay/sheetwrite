@@ -1,6 +1,7 @@
 ---
 title: Charts
-description: "Add column, bar, line, area, pie, doughnut, scatter, radar and combo charts that read cell ranges and redraw when those cells change; place, move and edit them in the grid."
+headTitle: Spreadsheet charts in JavaScript
+description: "Add column, bar, line, area, pie, doughnut, scatter, radar and combo charts that redraw when their cells change, and place, move and edit them in the grid."
 ---
 
 A chart reads cell ranges and redraws when they change, whether by an edit, a

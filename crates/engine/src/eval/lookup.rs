@@ -11,6 +11,7 @@ use std::cmp::Ordering;
 use std::ops::Range;
 
 use crate::cells::{payload_num, CellStorage, RawCells};
+use crate::sheet_handle::SheetHandle;
 use crate::types::{
     string_from_pool_ref, FormulaError, FormulaResult, StringStorage, Value, KIND_BOOL, KIND_ERROR,
     KIND_NUMBER, KIND_STRING,
@@ -316,7 +317,7 @@ impl LookupStates {
 /// cell.
 #[derive(Clone, Copy)]
 pub(crate) struct StorageRange {
-    pub(super) sheet: usize,
+    pub(super) sheet: SheetHandle,
     pub(super) first: usize,
     pub(super) rows: usize,
     pub(super) columns: usize,
@@ -703,8 +704,8 @@ impl CellStore {
         range: CellRange,
         depth: usize,
     ) -> Result<Option<StorageRange>, FormulaError> {
-        let sheet = range.sheet as usize;
-        let Some(data) = self.sheets.get(sheet) else {
+        let sheet = range.sheet;
+        let Some(data) = self.sheets.get(sheet.index()) else {
             return Err(FormulaError::Ref);
         };
         if data.cells.row_count() == 0
@@ -789,7 +790,7 @@ impl CellStore {
     #[inline(never)]
     fn paged_storage_range(
         &self,
-        sheet: usize,
+        sheet: SheetHandle,
         (row_start, col_start): (usize, usize),
         (rows, columns): (usize, usize),
         total: usize,
@@ -912,7 +913,7 @@ impl CellStore {
     pub(super) fn eval_vector_lookup(
         &self,
         arguments: &[Ast],
-        sheet: usize,
+        sheet: SheetHandle,
         pass: &mut EvalPass<'_>,
         depth: usize,
     ) -> EvalResult {
@@ -923,7 +924,7 @@ impl CellStore {
     fn vector_lookup(
         &self,
         arguments: &[Ast],
-        sheet: usize,
+        sheet: SheetHandle,
         pass: &mut EvalPass<'_>,
         depth: usize,
     ) -> Result<Value, FormulaError> {

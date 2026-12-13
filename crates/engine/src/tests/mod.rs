@@ -7,6 +7,7 @@ use crate::cells::{
     MAX_DENSE_CELLS,
 };
 use crate::memory::{StoreMemoryStats, SPILL_OWNERS};
+use crate::sheet_handle::SheetHandle;
 
 pub(crate) mod support;
 use support::*;

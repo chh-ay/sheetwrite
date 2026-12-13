@@ -3,7 +3,7 @@ import { isExcelName } from "../defined-name.js";
 import { h } from "../dom.js";
 import { dropdown } from "../dropdown.js";
 import { iconNode } from "../icons/resolve.js";
-import { formulaNameKey } from "../name-key.js";
+import { formulaNameKey, NAME_ORDER } from "../name-key.js";
 import type { Range } from "../types/coordinates.js";
 import type { DocumentOp, NamedRangeSnapshot } from "../types/document.js";
 import type { Grid, GridPanel, IconOverrides } from "../types/grid.js";
@@ -21,9 +21,6 @@ import {
   panelTextInput as text_input,
   rejectionMessage,
 } from "./panel-dom.js";
-
-/** Names list A to Z ignoring letter case and accents, as Excel's Name Manager lists them. */
-const NAME_ORDER = new Intl.Collator(undefined, { sensitivity: "base" });
 
 function absolute_formula(grid: Grid, range: Range): string {
   const sheet = grid.store.getWorkbook().sheets.find((sheet) => sheet.id === range.sheet);

@@ -2,11 +2,12 @@
 
 use super::preview::{FormulaPreview, FormulaPreviewKind, FormulaPreviewStatus, TrialValue};
 use crate::convert::f64_from_usize;
+use crate::sheet_handle::SheetHandle;
 use crate::store::CellStore;
 use crate::tests::support::{evaluations, write_number_column};
 
-fn preview(store: &CellStore, sheet: usize, source: &str) -> FormulaPreview {
-    store.preview_formula(sheet, 4, 2, source)
+fn preview(store: &CellStore, sheet: u32, source: &str) -> FormulaPreview {
+    store.preview_formula(SheetHandle::from_raw(sheet), 4, 2, source)
 }
 
 fn number(preview: &FormulaPreview) -> f64 {
@@ -16,7 +17,7 @@ fn number(preview: &FormulaPreview) -> f64 {
 }
 
 /// A1:A3 hold 1, 2, 3; B1 holds `=SUM(A1:A3)`.
-fn small_store() -> (CellStore, usize) {
+fn small_store() -> (CellStore, u32) {
     let mut store = CellStore::new();
     let sheet = store.add_sheet(4, 20);
     for row in 0..3 {
@@ -183,7 +184,7 @@ fn a_paired_read_that_falls_back_is_charged_once() {
 }
 
 /// Kind entries the typed scans of one preview of `source` read.
-fn kinds_scanned(store: &CellStore, sheet: usize, source: &str) -> (FormulaPreviewStatus, usize) {
+fn kinds_scanned(store: &CellStore, sheet: u32, source: &str) -> (FormulaPreviewStatus, usize) {
     let scanned = &super::preview_limits::KINDS_SCANNED;
     scanned.with(|count| count.set(0));
     let status = preview(store, sheet, source).status();
@@ -296,7 +297,7 @@ fn long_sources_are_not_previewed() {
 }
 
 /// A store with spills, lookups, criteria, a defined name and settled results.
-fn settled_store() -> (CellStore, usize) {
+fn settled_store() -> (CellStore, u32) {
     let mut store = CellStore::new();
     let sheet = store.add_sheet(6, 20);
     for row in 0..3 {
@@ -414,7 +415,7 @@ mod full_engine {
         assert!(store.insert_custom_function(
             "HOSTVALUE",
             CustomFunction {
-                implementation: Rc::new(move |_| {
+                implementation: Rc::new(move |_, _| {
                     counted.set(counted.get() + 1);
                     Value::Number(1.0)
                 }),
@@ -435,7 +436,7 @@ fn a_trial_value_is_what_formulas_read_in_its_cell_and_the_cell_keeps_its_conten
     let before = store.export_memory_state();
     // A2 holds 2. Data validation's "no duplicates" rule, tried with 1 in A2.
     let trial = |store: &mut CellStore, source: &str, value: TrialValue<'_>| {
-        store.preview_formula_with((sheet, 1, 0), source, value)
+        store.preview_formula_with((SheetHandle::from_raw(sheet), 1, 0), source, value)
     };
     let count = "=COUNTIF($A$1:$A$3,A2)";
     assert_eq!(
@@ -470,6 +471,6 @@ fn a_trial_value_is_what_formulas_read_in_its_cell_and_the_cell_keeps_its_conten
     assert_eq!(store.get_cell(sheet, 0, 1).num(), 6.0);
 }
 
-fn trial_at_formula(store: &mut CellStore, sheet: usize, value: TrialValue<'_>) -> FormulaPreview {
-    store.preview_formula_with((sheet, 0, 1), "=LEN(B1)", value)
+fn trial_at_formula(store: &mut CellStore, sheet: u32, value: TrialValue<'_>) -> FormulaPreview {
+    store.preview_formula_with((SheetHandle::from_raw(sheet), 0, 1), "=LEN(B1)", value)
 }

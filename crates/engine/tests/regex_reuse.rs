@@ -43,7 +43,7 @@ unsafe impl GlobalAlloc for CountingAllocator {
 #[global_allocator]
 static ALLOCATOR: CountingAllocator = CountingAllocator;
 
-fn set_regex_formulas(store: &mut CellStore, sheet: usize, pattern: &str) {
+fn set_regex_formulas(store: &mut CellStore, sheet: u32, pattern: &str) {
     for row in 0..FORMULAS {
         store.set_formula(
             sheet,
@@ -55,7 +55,7 @@ fn set_regex_formulas(store: &mut CellStore, sheet: usize, pattern: &str) {
     }
 }
 
-fn clear_formulas(store: &mut CellStore, sheet: usize) {
+fn clear_formulas(store: &mut CellStore, sheet: u32) {
     for row in 0..FORMULAS {
         store.set_number(sheet, row, 1, 0.0, 0);
     }

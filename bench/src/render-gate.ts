@@ -171,19 +171,15 @@ export function validateRenderGateArtifact(
         result.engine === "sheetwrite"
           ? {
               compiledFormats: 2,
-              numberFormatters: 1,
-              dateTimeFormatters: 1,
+              numberFormatters: 0,
               formatCacheEntries: 2,
-              numberFormatterCacheEntries: 1,
-              dateTimeFormatterCacheEntries: 1,
+              numberFormatterCacheEntries: 0,
             }
           : {
               compiledFormats: 0,
               numberFormatters: 0,
-              dateTimeFormatters: 0,
               formatCacheEntries: 0,
               numberFormatterCacheEntries: 0,
-              dateTimeFormatterCacheEntries: 0,
             };
       if (JSON.stringify(result.resources) !== JSON.stringify(expected)) {
         throw new Error(`${key}.resources does not match bounded formatter construction`);

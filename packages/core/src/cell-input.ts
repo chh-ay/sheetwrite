@@ -1,8 +1,9 @@
 import { cellErrorCode } from "./cell-error.js";
 import { parseDateInput } from "./date-serial.js";
-import { mayBeGeneralNumber, parseGeneralNumber, shortDateOf } from "./general-entry.js";
+import { mayBeGeneralNumber, parseGeneralNumber } from "./general-entry.js";
 import { numberFormatDateKind } from "./number-format-kind.js";
 import { formatNumber } from "./number-format.js";
+import { numberLocale } from "./number-locales.js";
 import type { CellFormat, CellScalar, CellValue } from "./types/cell.js";
 
 /**
@@ -122,30 +123,13 @@ function percent_text(percent: number): string {
   return String(Number(percent.toPrecision(15)));
 }
 
-/** Whether each locale writes a time on the 12-hour clock; a workbook uses few locales. */
-const twelve_hour_locales = new Map<string, boolean>();
-
-/**
- * Whether `locale` writes a time on the 12-hour clock, as `Intl` resolves its
- * hour cycle: `en-US` does, `de-DE` and `en-GB` do not. US English when unset.
- */
-function twelve_hour_clock(locale: string | undefined): boolean {
-  if (locale === undefined || locale === "en-US") return true;
-  let twelve = twelve_hour_locales.get(locale);
-  if (twelve === undefined) {
-    const cycle = new Intl.DateTimeFormat(locale, { hour: "numeric" }).resolvedOptions().hourCycle;
-    twelve = cycle === "h11" || cycle === "h12";
-    twelve_hour_locales.set(locale, twelve);
-  }
-  return twelve;
-}
-
 /**
  * The text Excel's formula bar shows for a number in a date, time or percent
  * format (`1/15/2026`, `9:30:00 PM`, `12%`), or null for any other format,
  * where it shows the number as stored. A date is in the short date of
- * `locale` with a four-digit year (`15.01.2026` in de-DE), and a time is on
- * its clock, whatever the cell's format. US English when unset.
+ * `locale` with a four-digit year (`15.01.2026` in de-DE), a time in its long
+ * time (`09:30:00` in de-DE), whatever the cell's format, and a percentage
+ * with its decimal separator. US English when unset.
  */
 export function formulaBarText(
   value: number,
@@ -153,13 +137,21 @@ export function formulaBarText(
   locale?: string,
 ): string | null {
   const kind = date_kind_of(numberFormat);
-  if (kind === null) return numberFormat?.endsWith("%") ? `${percent_text(value * 100)}%` : null;
-  const time = twelve_hour_clock(locale) ? "h:mm:ss AM/PM" : "h:mm:ss";
-  if (kind === "date" || (kind === "time" && value >= 1)) {
-    const date = shortDateOf(locale).code;
-    return formatNumber(value, Number.isInteger(value) ? date : `${date} ${time}`);
+  const shown = numberLocale(locale);
+  if (kind === null) {
+    if (!numberFormat?.endsWith("%")) return null;
+    const percent = percent_text(value * 100);
+    return `${shown.decimal === "." ? percent : percent.replace(".", shown.decimal)}%`;
   }
-  return formatNumber(value, time);
+  if (kind === "date" || (kind === "time" && value >= 1)) {
+    const date = shown.shortDate;
+    return formatNumber(
+      value,
+      Number.isInteger(value) ? date : `${date} ${shown.longTime}`,
+      locale,
+    );
+  }
+  return formatNumber(value, shown.longTime, locale);
 }
 
 /**

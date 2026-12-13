@@ -4,6 +4,11 @@ import type { Component } from "solid-js";
 
 export interface DocumentFrontmatter {
   title: string;
+  /**
+   * The page's `<title>` and social-card title when it should carry the words
+   * people search for; the `title` stays the heading and the navigation label.
+   */
+  headTitle?: string;
   description: string;
   /** Declaration kind of a generated API symbol page (`interface`, `function`, …). */
   kind?: string;
@@ -36,6 +41,8 @@ export interface DocumentModule {
 
 export interface DocumentRecord {
   title: string;
+  /** The `<title>` text; the heading `title` when the page sets no `headTitle`. */
+  headTitle: string;
   description: string;
   kind: string | undefined;
   outline: readonly OutlineItem[];
@@ -82,8 +89,10 @@ export async function documentForSplat(
   if (source === undefined) return undefined;
   const module = await source.load();
   LOADED_MODULES.set(href, module);
+  const title = module.frontmatter?.title ?? source.fallbackTitle;
   return {
-    title: module.frontmatter?.title ?? source.fallbackTitle,
+    title,
+    headTitle: module.frontmatter?.headTitle ?? title,
     description: module.frontmatter?.description ?? "Sheetwrite documentation.",
     kind: module.frontmatter?.kind,
     outline: module.frontmatter?.outline ?? [],

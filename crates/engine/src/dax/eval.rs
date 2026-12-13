@@ -18,6 +18,7 @@ use crate::convert::{f64_from_usize, usize_from_u32};
 use crate::eval::analysis::lambda::{bind_slots, unbind_slots, Slot};
 use crate::eval::ConditionalPlace;
 use crate::formula_slots::FormulaResults;
+use crate::sheet_handle::SheetHandle;
 use crate::types::{FormulaError, Value};
 
 /// A table value: rows of a model table, or tuples of values.
@@ -499,7 +500,7 @@ impl<'e, 'm, C: CellFilter> Evaluator<'e, 'm, C> {
         // A worksheet function in a measure has no cell of its own: it
         // evaluates at the first sheet's top-left cell, unshifted.
         let place = ConditionalPlace {
-            sheet: 0,
+            sheet: SheetHandle::from_raw(0),
             target: (0, 0),
             shift: (0, 0),
         };

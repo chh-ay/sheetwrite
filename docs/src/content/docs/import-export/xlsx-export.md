@@ -1,5 +1,6 @@
 ---
 title: XLSX export
+headTitle: Export to Excel XLSX in JavaScript
 description: Download an active-sheet table or save a workbook with formulas and supported formatting.
 ---
 
@@ -94,7 +95,7 @@ dynamic arrays back as formulas that spill.
 | Sheet zoom, Sheet Right-to-Left and split panes | Preserved in each sheet's view. |
 | Workbook default font (`workbook.defaultFont`) | Written as the Normal style's font (font 0), and as the family and size of every cell font that sets none. A workbook without one is written in Calibri 11. Column widths are written in characters of the default font's widest digit, and the default row height is its row height, as Excel computes them. |
 | Named ranges and native booleans | Preserved. A sheet's `Print_Area` and `Print_Titles` names are written as Excel's `_xlnm.Print_Area` and `_xlnm.Print_Titles`. |
-| HTTPS/mailto and internal range hyperlinks | Preserved, with stable IDs in Sheetwrite metadata. |
+| HTTP, HTTPS and mailto hyperlinks, and internal range hyperlinks | Preserved, with stable IDs in Sheetwrite metadata. |
 | Supported ordered conditional formats | Native rules preserve priority and stop behavior. |
 | Tables | Autofilter rules, sort state, calculated-column formulas and totals-row functions round-trip. An in-place sort of a table body records the table sort state, as Excel does. |
 | Sorting | An in-place sort writes the cells in their sorted rows, so the file opens sorted. A view sort writes the cells in source order and the worksheet `sortState`; Sheetwrite reads it back from its own metadata. An imported worksheet `sortState` is kept and written back, but not applied. |

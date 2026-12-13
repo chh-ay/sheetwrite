@@ -9,7 +9,7 @@ use wasm_bindgen::prelude::*;
 use super::names::NameScope;
 use super::CellStore;
 use crate::calc::sheet_name_key;
-use crate::convert::u32_from_usize;
+use crate::sheet_handle::SheetHandle;
 
 #[wasm_bindgen]
 impl CellStore {
@@ -28,10 +28,10 @@ impl CellStore {
         sheet: &str,
         n_cols: usize,
         row_count: usize,
-    ) -> usize {
+    ) -> u32 {
         let name = format!("[{book}]{sheet}");
         if let Some(&existing) = self.sheet_lookup.get(&sheet_name_key(&name)) {
-            return existing;
+            return existing.raw();
         }
 
         // Fix the tab order as it is before the add: a link sheet is not a
@@ -45,8 +45,8 @@ impl CellStore {
         let key = sheet_name_key(&name);
         self.sheet_lookup.insert(key.clone(), handle);
         self.sheet_names[handle] = name;
-        self.relink_external_sheet(&key, Some(u32_from_usize(handle)));
-        handle
+        self.relink_external_sheet(&key, Some(handle));
+        handle.raw()
     }
 
     /// Remove the sheet `sheet` of the linked workbook `book` and its values.
@@ -62,22 +62,22 @@ impl CellStore {
         // Unlink first, so removing the sheet leaves no reference to turn
         // into #REF! text.
         self.relink_external_sheet(&key, None);
-        self.remove_sheet(handle)
+        self.remove_sheet(handle.raw())
     }
 }
 
 impl CellStore {
     /// Point every formula reference to the linked sheet `key` at `handle`,
     /// or back to an unresolved reference, and recalculate those formulas.
-    fn relink_external_sheet(&mut self, key: &str, handle: Option<u32>) {
+    fn relink_external_sheet(&mut self, key: &str, handle: Option<SheetHandle>) {
         let mut affected = Vec::new();
-        for (formula_sheet, data) in self.sheets.iter_mut().enumerate() {
+        for (formula_sheet, data) in SheetHandle::enumerate(self.sheets.iter_mut()) {
             if !self.sheet_alive[formula_sheet] {
                 continue;
             }
 
             let mut changed = false;
-            let names = NameScope::new(&self.bindings, u32_from_usize(formula_sheet));
+            let names = NameScope::new(&self.bindings, formula_sheet);
             data.formulas
                 .rewrite_entries(&mut self.formula_slots, |entry| {
                     changed |= entry.relink_sheet(key, handle, names, &self.sheet_names);

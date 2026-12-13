@@ -15,6 +15,7 @@ use crate::calc::{
     WrittenNames,
 };
 use crate::cell_move::{move_cell_refs, CellMove};
+use crate::sheet_handle::SheetHandle;
 use crate::store::names::NameTable;
 use crate::types::FormulaError;
 
@@ -152,7 +153,7 @@ pub fn move_formula_cells(
     let edit = CellMove::on_own_sheet((row, column), (rows, columns), (to_row, to_col), shift);
     rewrite_references(source, |reference, qualified| {
         if !qualified {
-            move_cell_refs(reference, 0, &edit);
+            move_cell_refs(reference, SheetHandle::from_raw(0), &edit);
         }
     })
 }

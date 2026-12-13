@@ -1763,7 +1763,8 @@ export const PERFORMANCE_PAGES: readonly PerformancePage[] = [
   {
     slug: "core-write-path",
     title: "Core write path",
-    description: "Timings of store and document writes at production sizes.",
+    description:
+      "Timings of store and document writes at production sizes: a million-cell transaction, a CSV import, undo and a cold start, each checked for correctness.",
     sections: ["Core write path"],
   },
   {
@@ -1775,13 +1776,15 @@ export const PERFORMANCE_PAGES: readonly PerformancePage[] = [
   {
     slug: "xlsx-codec",
     title: "XLSX codec performance",
-    description: "Import and export time and peak memory for XLSX files.",
+    description:
+      "How long Sheetwrite takes to import and export XLSX workbooks, and the peak memory each operation needs, compared with an earlier commit.",
     sections: ["XLSX codec benchmark"],
   },
   {
     slug: "delivery-size",
     title: "Delivery size",
-    description: "Published package sizes for each Sheetwrite release.",
+    description:
+      "The download size of each published Sheetwrite package, release by release, measured from the npm registry tarballs.",
     sections: ["Delivery size"],
   },
   {

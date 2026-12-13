@@ -507,7 +507,10 @@ export class ObjectLayer {
       entry.slicer?.update(object);
       return;
     }
-    if (entry.fields !== null) this.draw_field_buttons(entry.fields, object);
+    if (entry.fields !== null) {
+      this.draw_field_buttons(entry.fields, object);
+      reserve_field_buttons(entry);
+    }
     // Without a renderer the frame shows the title, else the kind, so a chart is never blank.
     const text = object.title?.trim() || chart_name(object.kind);
     if (entry.fallbackTitle && entry.fallbackTitle.textContent !== text) {
@@ -720,6 +723,8 @@ export class ObjectLayer {
 
     // The first placement uses the size that `mount` received.
     if (is_resized && previous) entry.mounted?.resize(box.width, box.height);
+    // Buttons that wrap at a new width, or a frame placed for the first time, take new room.
+    if (is_resized || previous?.pane !== box.pane) reserve_field_buttons(entry);
   }
 
   /** The view row and visible column of an anchor; hidden rows and columns collapse forward. */
@@ -1104,6 +1109,24 @@ function show_selected(entry: ObjectEntry, is_selected: boolean): void {
   for (const copy of entry.copies?.values() ?? []) {
     copy.frame.toggleAttribute("data-selected", is_selected);
   }
+}
+
+/**
+ * Tell a PivotChart how much of its top and bottom its field buttons cover,
+ * so its legend, title and plot sit clear of them, as Excel lays them out.
+ * Reads the buttons' layout, so it runs only once the frame is in the page.
+ */
+function reserve_field_buttons(entry: ObjectEntry): void {
+  const fields = entry.fields;
+  if (fields === null || !entry.frame.isConnected || entry.mounted?.reserve === undefined) return;
+  let top = 0;
+  let bottom = 0;
+  for (const zone of fields.children) {
+    if (!(zone instanceof HTMLElement) || zone.childElementCount === 0) continue;
+    if (zone.dataset.zone === "legend") top = Math.max(top, zone.offsetTop + zone.offsetHeight);
+    else bottom = Math.max(bottom, entry.frame.clientHeight - zone.offsetTop);
+  }
+  entry.mounted.reserve({ top, bottom });
 }
 
 function dispose_entry(entry: ObjectEntry): void {
