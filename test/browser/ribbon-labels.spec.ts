@@ -398,6 +398,49 @@ test("running a command from a collapsed group's dropdown closes it", async ({ p
   expect(focus).toBe("outside the ribbon");
 });
 
+/** Each ribbon group's name and size, in order. */
+function group_sizes(page: Page): Promise<string[]> {
+  return page.evaluate(() =>
+    [...document.querySelectorAll(".sheetwrite-ribbon-group")].map(
+      (group) => `${group.getAttribute("aria-label")}: ${group.getAttribute("data-size")}`,
+    ),
+  );
+}
+
+test("the ribbon fits again when its labels change width at the same width, as a late stylesheet or font makes them", async ({
+  page,
+}) => {
+  // A dev server injects stylesheets after the first fit, and a web font can
+  // arrive after it; neither changes the ribbon's width.
+  const width = 1_440;
+  await page.setViewportSize({ width, height: 900 });
+  await page.goto("/showcases/spreadsheet/");
+  await expect(page.getByRole("button", { name: "Narrow" })).toBeEnabled();
+  await nextFrames(page);
+  const before = await group_sizes(page);
+  expect(before).toContain("Styles: large");
+
+  const fresh_fit = async (): Promise<string[]> => {
+    await page.setViewportSize({ width: width - 1, height: 900 });
+    await nextFrames(page);
+    await page.setViewportSize({ width, height: 900 });
+    await nextFrames(page);
+    return group_sizes(page);
+  };
+
+  const wider_labels = await page.addStyleTag({
+    content: ".sheetwrite-ribbon-group .sheetwrite-label { letter-spacing: 0.3em; }",
+  });
+  await nextFrames(page);
+  const after_wider = await group_sizes(page);
+  expect(after_wider).not.toEqual(before);
+  expect(after_wider).toEqual(await fresh_fit());
+
+  await wider_labels.evaluate((style) => style.parentNode?.removeChild(style));
+  await nextFrames(page);
+  expect(await group_sizes(page)).toEqual(before);
+});
+
 test.describe("on a touch screen", () => {
   test.use({ hasTouch: true });
 
