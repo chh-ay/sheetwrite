@@ -225,6 +225,75 @@ describe("Grid worksheet lifecycle", () => {
     grid.destroy();
   });
 
+  // Excel rewrites a rule's reference to a deleted sheet as `#REF!` and
+  // keeps the rest of the formula; undoing the deletion brings the text back.
+  it("turns rule references to a removed sheet into #REF! and restores them on undo", () => {
+    const model = workbook([
+      { id: "one", name: "One" },
+      { id: "two", name: "Two Data" },
+      { id: "three", name: "Three" },
+    ]);
+    const at = (row: number) => {
+      const cell = { sheet: "one", row, col: 0 };
+      return { sheet: "one", start: cell, end: cell };
+    };
+    model.sheets[0]!.conditionalFormats = [
+      {
+        range: at(0),
+        when: { kind: "formula", source: "= 'Two Data'!$A$1 > Three!$A$1" },
+        style: { bold: true },
+      },
+      { range: at(1), when: { kind: "formula", source: "=Three!$A$1>5" }, style: { bold: true } },
+    ];
+    const policy = "reject" as const;
+    model.sheets[0]!.validationRules = [
+      {
+        id: "custom",
+        range: at(0),
+        policy,
+        condition: { kind: "custom", formula: "='two data'!A1>5" },
+      },
+      {
+        id: "list",
+        range: at(1),
+        policy,
+        condition: { kind: "list", source: "='Two Data'!$A$1:$A$2" },
+      },
+      { id: "other", range: at(1), policy, condition: { kind: "custom", formula: "=Three!A1>5" } },
+    ];
+    const grid = new GridImpl(mountHost(), { workbook: model });
+    const formulas = () => {
+      const sheet = grid.store.getWorkbook().sheets.find((candidate) => candidate.id === "one")!;
+      const validation = (sheet.validationRules ?? []).map(({ condition }) =>
+        condition.kind === "custom"
+          ? condition.formula
+          : condition.kind === "list" && "source" in condition
+            ? condition.source
+            : undefined,
+      );
+      const formats = (sheet.conditionalFormats ?? []).map(({ when }) =>
+        when.kind === "formula" ? when.source : undefined,
+      );
+      return [...formats, ...validation];
+    };
+    const written = formulas();
+
+    expect(grid.removeSheet("two").status).toBe("applied");
+    expect(formulas()).toEqual([
+      "= #REF! > Three!$A$1",
+      "=Three!$A$1>5",
+      "=#REF!>5",
+      "=#REF!",
+      "=Three!A1>5",
+    ]);
+
+    grid.undo();
+    expect(formulas()).toEqual(written);
+    grid.redo();
+    expect(formulas()[0]).toBe("= #REF! > Three!$A$1");
+    grid.destroy();
+  });
+
   it("enforces one visible sheet, deterministic fallback, history, and veryHidden preservation", () => {
     const model = workbook(
       [

@@ -10,9 +10,9 @@
 use wasm_bindgen::prelude::wasm_bindgen;
 
 use crate::calc::{
-    area, lex_token, parse_a1, rewrite_own_sheet_axis, translate_relative_refs, write_ast,
-    write_ast_with_names, AreaEnd, AreaRef, Ast, Axis, AxisChange, CellRef, Func, NodeVisit, Tok,
-    WrittenNames,
+    area, lex_token, parse_a1, rewrite_own_sheet_axis, sheet_name_key, translate_relative_refs,
+    write_ast, write_ast_with_names, AreaEnd, AreaRef, Ast, Axis, AxisChange, CellRef, Func,
+    NodeVisit, Tok, WrittenNames,
 };
 use crate::cell_move::{move_cell_refs, CellMove};
 use crate::sheet_handle::SheetHandle;
@@ -224,6 +224,50 @@ pub fn rename_structured_reference(
             out.push_str(&source[copied..replaced.start]);
             out.push_str(to);
             copied = replaced.end;
+        }
+    }
+
+    out.push_str(&source[copied..]);
+    out
+}
+
+/// Replace each reference of a formula that names sheet `sheet` with
+/// `#REF!`, as Excel does to a formula when a sheet it reads is deleted. A
+/// cell, range or spill reference and a name scoped to the sheet go whole,
+/// with the sheet name, which is how the engine writes a deleted reference.
+/// A 3-D reference names a span of sheets and stays, and so does a
+/// reference into another workbook. Sheet names match without case.
+#[wasm_bindgen(
+    js_name = removeFormulaSheet,
+    return_description = "The formula with the references to the sheet replaced; the text unchanged when it can't be read as a formula."
+)]
+#[expect(
+    unreachable_pub,
+    reason = "wasm_bindgen exports need `pub`; re-exporting from the crate root instead grew these four exports by 157 B of code"
+)]
+pub fn remove_formula_sheet(
+    #[wasm_bindgen(param_description = "Formula text.")] source: &str,
+    #[wasm_bindgen(param_description = "Name of the deleted sheet.")] sheet: &str,
+) -> String {
+    let Some(lexemes) = lex(source) else {
+        return source.to_owned();
+    };
+    let deleted = sheet_name_key(sheet);
+
+    let mut out = String::with_capacity(source.len());
+    let mut copied = 0;
+    for reference in references(&lexemes) {
+        // A reference to a sheet starts with that sheet's name and a `!`.
+        let first = lexemes.partition_point(|lexeme| lexeme.start < reference.start);
+        let qualifier = (
+            lexemes.get(first).map(|lexeme| &lexeme.tok),
+            lexemes.get(first + 1).map(|lexeme| &lexeme.tok),
+        );
+        if matches!(qualifier, (Some(Tok::Ident(name, _)), Some(Tok::Bang)) if sheet_name_key(name) == deleted)
+        {
+            out.push_str(&source[copied..reference.start]);
+            out.push_str(FormulaError::Ref.sentinel());
+            copied = reference.end;
         }
     }
 
