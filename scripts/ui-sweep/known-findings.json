@@ -90,12 +90,6 @@
     "why": "Found on develop when the gate began; not triaged yet."
   },
   {
-    "where": "slicers/timeline-tab",
-    "check": "scroller-cuts-control",
-    "element": "button.sheetwrite-timeline-period[role=option] \"Q2\"",
-    "why": "Found on develop when the gate began; not triaged yet."
-  },
-  {
     "where": "lists/custom-lists",
     "check": "truncated-label",
     "element": "div.sheetwrite-row[role=option] \"Jan, Feb, Mar, Apr, May, Jun, Jul, Aug, \"",

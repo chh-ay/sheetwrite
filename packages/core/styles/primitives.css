@@ -1304,6 +1304,55 @@ tr.sheetwrite-row > th {
   }
 }
 
+/* A sideways scroller fades the ends that hide its content (scroll-ends.ts
+   marks them in data-more), so an item cut by an edge shows that more
+   follows: a dialog's tab strip, a timeline's band. */
+.sheetwrite-scroll-fade {
+  --sheetwrite-scroll-fade: var(--sheetwrite-size-control);
+}
+
+.sheetwrite-scroll-fade[data-more="end"] {
+  mask-image: linear-gradient(
+    to right,
+    currentColor calc(100% - var(--sheetwrite-scroll-fade)),
+    transparent
+  );
+}
+
+.sheetwrite-scroll-fade[data-more="start"] {
+  mask-image: linear-gradient(
+    to left,
+    currentColor calc(100% - var(--sheetwrite-scroll-fade)),
+    transparent
+  );
+}
+
+.sheetwrite-scroll-fade[data-more="start end"] {
+  mask-image: linear-gradient(
+    to right,
+    transparent,
+    currentColor var(--sheetwrite-scroll-fade),
+    currentColor calc(100% - var(--sheetwrite-scroll-fade)),
+    transparent
+  );
+}
+
+.sheetwrite-scroll-fade:dir(rtl)[data-more="end"] {
+  mask-image: linear-gradient(
+    to left,
+    currentColor calc(100% - var(--sheetwrite-scroll-fade)),
+    transparent
+  );
+}
+
+.sheetwrite-scroll-fade:dir(rtl)[data-more="start"] {
+  mask-image: linear-gradient(
+    to right,
+    currentColor calc(100% - var(--sheetwrite-scroll-fade)),
+    transparent
+  );
+}
+
 .sheetwrite-separator {
   flex: none;
   align-self: stretch;
