@@ -1,0 +1,123 @@
+//! Conditional-format formulas evaluate at each visible cell without copying
+//! their parsed formula or allocating for their function calls, so a window
+//! read allocates the same number of times however many cells its rules
+//! cover. This test binary's allocator counts allocations.
+
+use std::alloc::{GlobalAlloc, Layout, System};
+use std::sync::atomic::{AtomicUsize, Ordering};
+
+use sheetwrite_wasm::CellStore;
+
+const COLS: u32 = 100;
+const ROWS: u32 = 1_000;
+/// Relative, mixed and absolute cells, a range, and calls of `AND` and
+/// `MOD`, whose argument lists the window's evaluation reuses from cell to
+/// cell.
+const FORMULAS: [&str; 4] = [
+    "=A1>$A$2",
+    "=$A1+B$1>C2",
+    "=SUM($A1:$C1)>12",
+    "=AND(A1>B1,MOD(ROW(),2)=1)",
+];
+const FORMULA_KIND: u8 = 6;
+const GREATER_KIND: u8 = 0;
+
+struct CountingAllocator;
+
+static ALLOCATIONS: AtomicUsize = AtomicUsize::new(0);
+
+// SAFETY: every call forwards to `System` unchanged and only counts.
+#[expect(unsafe_code, reason = "the test replaces the global allocator")]
+unsafe impl GlobalAlloc for CountingAllocator {
+    unsafe fn alloc(&self, layout: Layout) -> *mut u8 {
+        ALLOCATIONS.fetch_add(1, Ordering::Relaxed);
+        // SAFETY: the caller's `layout` contract passes on to `System` unchanged.
+        unsafe { System.alloc(layout) }
+    }
+
+    unsafe fn dealloc(&self, pointer: *mut u8, layout: Layout) {
+        // SAFETY: `pointer` came from `alloc` above, so from `System`, with `layout`.
+        unsafe { System.dealloc(pointer, layout) }
+    }
+}
+
+#[global_allocator]
+static ALLOCATOR: CountingAllocator = CountingAllocator;
+
+#[expect(
+    clippy::unwrap_used,
+    reason = "a test helper: the sheet's size always fits in usize, and a failure fails the test"
+)]
+fn store_with_rules() -> (CellStore, usize) {
+    let mut store = CellStore::new();
+    let sheet = store.add_sheet(
+        usize::try_from(COLS).unwrap(),
+        usize::try_from(ROWS).unwrap(),
+    );
+    for row in 0..ROWS {
+        for column in 0..COLS {
+            store.set_number(
+                sheet,
+                usize::try_from(row).unwrap(),
+                usize::try_from(column).unwrap(),
+                f64::from((row * 7 + column * 3) % 10),
+                0,
+            );
+        }
+    }
+    let rules = FORMULAS.len() + 1;
+    let mut kinds = vec![FORMULA_KIND; FORMULAS.len()];
+    kinds.push(GREATER_KIND);
+    let bounds: Vec<u32> = (0..rules)
+        .flat_map(|_| [0, 0, ROWS - 1, COLS - 1])
+        .collect();
+    let mut nums = vec![0.0; FORMULAS.len()];
+    nums.push(4.0);
+    let mut sources: Vec<String> = FORMULAS.iter().map(|source| (*source).to_owned()).collect();
+    sources.push(String::new());
+    store.set_conditional_rules(
+        sheet,
+        &kinds,
+        &bounds,
+        &nums,
+        sources,
+        &vec![0; rules],
+        &[],
+        Vec::new(),
+        &[],
+    );
+    (store, sheet)
+}
+
+/// Allocations of one window read over `rows` rows, and its packed bytes.
+fn window_allocations(
+    store: &CellStore,
+    sheet: usize,
+    rows: usize,
+    columns: &[u32],
+) -> (usize, Vec<u8>) {
+    let before = ALLOCATIONS.load(Ordering::Relaxed);
+    let mut view = store.get_window(sheet, 0, rows, columns);
+    let allocations = ALLOCATIONS.load(Ordering::Relaxed) - before;
+    (allocations, view.take_packed())
+}
+
+#[test]
+fn window_reads_allocate_independently_of_covered_cells() {
+    let (store, sheet) = store_with_rules();
+    let cols: Vec<u32> = (0..COLS).collect();
+    // Warm any buffer the first evaluation sizes.
+    let _ = window_allocations(&store, sheet, 10, &cols);
+
+    let (small, small_packed) = window_allocations(&store, sheet, 10, &cols);
+    let (large, large_packed) =
+        window_allocations(&store, sheet, usize::try_from(ROWS).unwrap(), &cols);
+    assert!(
+        small_packed.len() < large_packed.len(),
+        "both reads return their windows"
+    );
+    assert_eq!(
+        small, large,
+        "a 1,000-cell read allocated {small} times, a 100,000-cell read {large} times"
+    );
+}

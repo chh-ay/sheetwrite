@@ -22,8 +22,8 @@ const FUNCTION_METADATA_PATH = "packages/core/src/generated/function-metadata.ts
 async function render_function_metadata_module(repository_root: string): Promise<string> {
   const [inventory, engine_types, engine_calc, reference] = await Promise.all([
     loadFormulaContractInventory(repository_root),
-    readFile(join(repository_root, "packages/wasm/src/types.rs"), "utf8"),
-    readFile(join(repository_root, "packages/wasm/src/calc/functions.rs"), "utf8"),
+    readFile(join(repository_root, "crates/engine/src/types.rs"), "utf8"),
+    readFile(join(repository_root, "crates/engine/src/calc/functions.rs"), "utf8"),
     loadFormulaReferenceEntries(repository_root),
   ]);
   return renderFunctionMetadata(

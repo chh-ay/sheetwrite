@@ -88,6 +88,21 @@
       "file": "packages/core/src/overlay-painter.ts",
       "lines": 2227,
       "reason": "named constants for #1363's magic numbers"
+    },
+    {
+      "file": "packages/core/src/grid.ts",
+      "lines": 6959,
+      "reason": "links open by default and select an internal target's cells"
+    },
+    {
+      "file": "packages/core/src/interaction-sessions.ts",
+      "lines": 2898,
+      "reason": "a tap follows a link; Cmd+click on macOS"
+    },
+    {
+      "file": "packages/core/src/types/grid.ts",
+      "lines": 2077,
+      "reason": "hyperlinkActivation \"open\" and the event's preventDefault"
     }
   ]
 }

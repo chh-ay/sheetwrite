@@ -800,6 +800,13 @@ const RENDER_METHOD = bench_method(
   ],
 );
 
+/**
+ * Why the comparison stays on Handsontable 18, and what 19.0 changed that
+ * bears on it, as its release notes state.
+ */
+const HANDSONTABLE_VERSION_NOTE =
+  "The comparison runs against Handsontable 18.1.2. Handsontable 19.0 is not compared: it no longer accepts the `non-commercial-and-evaluation` licence key, and evaluating it needs a licence key. Its release notes say that 19.0 sorts text about twice as fast and undoes a large row removal much faster, and that it adds a built-in XLSX import and export, a formula bar with coloured references, and multiple sheets in one grid. None of that is in these numbers.";
+
 const DATA_METHOD = bench_method(
   "Methodology: what each operation does",
   [
@@ -2097,6 +2104,8 @@ export async function renderEvidenceText(sizeHistoryOverride?: SizeHistory): Pro
       "",
       "Both grids run in the same viewport with the same data and the engine versions listed below, and every timed step repaints on both sides.",
       "",
+      HANDSONTABLE_VERSION_NOTE,
+      "",
       render_speed_story(scale_captures.machines),
       "",
       "### Every size, speed and memory",
@@ -2178,7 +2187,9 @@ export async function renderEvidenceText(sizeHistoryOverride?: SizeHistory): Pro
   if ("evidence" in data) {
     const { evidence, source } = data;
     lines.push(
-      `<div class="evidence-available"><strong>Validated evidence.</strong> Head-to-head store operations at the sizes both engines complete headlessly; Sheetwrite additionally scales to 1M rows below.</div>`,
+      `<div class="evidence-available"><strong>Validated evidence.</strong> Store operations at 1,000 and 10,000 rows for both engines, and Sheetwrite alone up to 1,000,000 rows.</div>`,
+      "",
+      "This benchmark times the data layer alone, headless in Bun, with no grid on screen. It is not a grid comparison. Handsontable keeps its data with its view, and without a browser it builds the DOM of every row, which no page does, so its times below come from a setup nobody runs and the ratios between the two say nothing about how the grids compare in a page. For that, see the [render benchmark](/docs/performance/render/), which runs both grids in a live browser.",
       "",
       ...provenanceList([
         ["Captured", `${formatCaptureTime(evidence.meta.timestamp)} UTC`],

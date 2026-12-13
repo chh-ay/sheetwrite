@@ -3,7 +3,7 @@
   "contract": "sheetwrite.formula-capabilities",
   "version": 1,
   "parserRules": {
-    "sourcePath": "packages/wasm/src/calc/functions.rs",
+    "sourcePath": "crates/engine/src/calc/functions.rs",
     "dispatch": "lookup_func(name.as_ref())",
     "caseSensitive": false,
     "spellingPattern": "^[A-Z][A-Z0-9.]*$"
@@ -7237,37 +7237,37 @@
     "text-analysis": {
       "parser": {
         "status": "implemented",
-        "paths": ["packages/wasm/src/eval/analysis/mod.rs"]
+        "paths": ["crates/engine/src/eval/analysis/mod.rs"]
       },
       "evaluator": {
         "status": "implemented",
-        "paths": ["packages/wasm/src/eval/analysis/text.rs"]
+        "paths": ["crates/engine/src/eval/analysis/text.rs"]
       },
       "assist": {
         "status": "implemented",
-        "paths": ["packages/wasm/src/eval/analysis/mod.rs"]
+        "paths": ["crates/engine/src/eval/analysis/mod.rs"]
       },
       "evidence": {
         "status": "behavior-tested",
-        "paths": ["packages/wasm/src/eval/analysis/text.rs"]
+        "paths": ["crates/engine/src/eval/analysis/text.rs"]
       }
     },
     "implemented-assisted": {
       "parser": {
         "status": "implemented",
-        "paths": ["packages/wasm/src/calc/functions.rs"]
+        "paths": ["crates/engine/src/calc/functions.rs"]
       },
       "evaluator": {
         "status": "implemented",
         "paths": [
-          "packages/wasm/src/eval/mod.rs",
-          "packages/wasm/src/eval/functions.rs",
-          "packages/wasm/src/eval/math.rs",
-          "packages/wasm/src/eval/math/trigonometry.rs",
-          "packages/wasm/src/eval/math/numerals.rs",
-          "packages/wasm/src/eval/statistics.rs",
-          "packages/wasm/src/eval/lookup.rs",
-          "packages/wasm/src/eval/array.rs"
+          "crates/engine/src/eval/mod.rs",
+          "crates/engine/src/eval/functions.rs",
+          "crates/engine/src/eval/math.rs",
+          "crates/engine/src/eval/math/trigonometry.rs",
+          "crates/engine/src/eval/math/numerals.rs",
+          "crates/engine/src/eval/statistics.rs",
+          "crates/engine/src/eval/lookup.rs",
+          "crates/engine/src/eval/array.rs"
         ]
       },
       "assist": {
@@ -7277,7 +7277,7 @@
       "evidence": {
         "status": "source-linked",
         "paths": [
-          "packages/wasm/src/tests/functions.rs",
+          "crates/engine/src/tests/functions.rs",
           "packages/core/test/formula-assist.test.ts"
         ]
       }
@@ -7285,7 +7285,7 @@
     "parser-assisted-evaluator-declared": {
       "parser": {
         "status": "implemented",
-        "paths": ["packages/wasm/src/calc/functions.rs"]
+        "paths": ["crates/engine/src/calc/functions.rs"]
       },
       "evaluator": {
         "status": "declared",
@@ -7303,7 +7303,7 @@
     "parser-declared-target": {
       "parser": {
         "status": "implemented",
-        "paths": ["packages/wasm/src/calc/functions.rs"]
+        "paths": ["crates/engine/src/calc/functions.rs"]
       },
       "evaluator": {
         "status": "declared",
@@ -7321,11 +7321,11 @@
     "analysis-distributions": {
       "parser": {
         "status": "implemented",
-        "paths": ["packages/wasm/src/calc/functions.rs"]
+        "paths": ["crates/engine/src/calc/functions.rs"]
       },
       "evaluator": {
         "status": "implemented",
-        "paths": ["packages/wasm/src/eval/analysis/distributions.rs"]
+        "paths": ["crates/engine/src/eval/analysis/distributions.rs"]
       },
       "assist": {
         "status": "implemented",
@@ -7339,11 +7339,11 @@
     "analysis-descriptive": {
       "parser": {
         "status": "implemented",
-        "paths": ["packages/wasm/src/calc/functions.rs"]
+        "paths": ["crates/engine/src/calc/functions.rs"]
       },
       "evaluator": {
         "status": "implemented",
-        "paths": ["packages/wasm/src/eval/analysis/descriptive.rs"]
+        "paths": ["crates/engine/src/eval/analysis/descriptive.rs"]
       },
       "assist": {
         "status": "implemented",
@@ -7357,15 +7357,15 @@
     "analysis-forecast-ets": {
       "parser": {
         "status": "implemented",
-        "paths": ["packages/wasm/src/calc/functions.rs"]
+        "paths": ["crates/engine/src/calc/functions.rs"]
       },
       "evaluator": {
         "status": "implemented",
         "paths": [
-          "packages/wasm/src/eval/analysis/forecast_ets.rs",
-          "packages/wasm/src/eval/analysis/forecast_ets/model.rs",
-          "packages/wasm/src/eval/analysis/forecast_ets/series.rs",
-          "packages/wasm/src/eval/analysis/forecast_ets/detection.rs"
+          "crates/engine/src/eval/analysis/forecast_ets.rs",
+          "crates/engine/src/eval/analysis/forecast_ets/model.rs",
+          "crates/engine/src/eval/analysis/forecast_ets/series.rs",
+          "crates/engine/src/eval/analysis/forecast_ets/detection.rs"
         ]
       },
       "assist": {
@@ -7375,19 +7375,19 @@
       "evidence": {
         "status": "source-linked",
         "paths": [
-          "packages/wasm/src/eval/analysis/forecast_ets/recorded_tests.rs",
-          "packages/wasm/src/eval/analysis/forecast_ets/rules_tests.rs"
+          "crates/engine/src/eval/analysis/forecast_ets/recorded_tests.rs",
+          "crates/engine/src/eval/analysis/forecast_ets/rules_tests.rs"
         ]
       }
     },
     "analysis-dates": {
       "parser": {
         "status": "implemented",
-        "paths": ["packages/wasm/src/calc/functions.rs"]
+        "paths": ["crates/engine/src/calc/functions.rs"]
       },
       "evaluator": {
         "status": "implemented",
-        "paths": ["packages/wasm/src/eval/analysis/dates.rs"]
+        "paths": ["crates/engine/src/eval/analysis/dates.rs"]
       },
       "assist": {
         "status": "implemented",
@@ -7401,11 +7401,11 @@
     "analysis-finance": {
       "parser": {
         "status": "implemented",
-        "paths": ["packages/wasm/src/calc/functions.rs"]
+        "paths": ["crates/engine/src/calc/functions.rs"]
       },
       "evaluator": {
         "status": "implemented",
-        "paths": ["packages/wasm/src/eval/analysis/finance.rs"]
+        "paths": ["crates/engine/src/eval/analysis/finance.rs"]
       },
       "assist": {
         "status": "implemented",
@@ -7419,11 +7419,11 @@
     "analysis-regression": {
       "parser": {
         "status": "implemented",
-        "paths": ["packages/wasm/src/calc/functions.rs"]
+        "paths": ["crates/engine/src/calc/functions.rs"]
       },
       "evaluator": {
         "status": "implemented",
-        "paths": ["packages/wasm/src/eval/analysis/regression.rs"]
+        "paths": ["crates/engine/src/eval/analysis/regression.rs"]
       },
       "assist": {
         "status": "implemented",
@@ -7432,7 +7432,7 @@
       "evidence": {
         "status": "source-linked",
         "paths": [
-          "packages/wasm/src/eval/analysis/regression.rs",
+          "crates/engine/src/eval/analysis/regression.rs",
           "scripts/formula-contract.test.ts"
         ]
       }
@@ -7440,14 +7440,14 @@
     "analysis-math": {
       "parser": {
         "status": "implemented",
-        "paths": ["packages/wasm/src/calc/functions.rs"]
+        "paths": ["crates/engine/src/calc/functions.rs"]
       },
       "evaluator": {
         "status": "implemented",
         "paths": [
-          "packages/wasm/src/eval/analysis/math.rs",
-          "packages/wasm/src/eval/analysis/aggregate.rs",
-          "packages/wasm/src/eval/analysis/matrices.rs"
+          "crates/engine/src/eval/analysis/math.rs",
+          "crates/engine/src/eval/analysis/aggregate.rs",
+          "crates/engine/src/eval/analysis/matrices.rs"
         ]
       },
       "assist": {
@@ -7462,11 +7462,11 @@
     "analysis-database": {
       "parser": {
         "status": "implemented",
-        "paths": ["packages/wasm/src/calc/functions.rs"]
+        "paths": ["crates/engine/src/calc/functions.rs"]
       },
       "evaluator": {
         "status": "implemented",
-        "paths": ["packages/wasm/src/eval/analysis/database.rs"]
+        "paths": ["crates/engine/src/eval/analysis/database.rs"]
       },
       "assist": {
         "status": "implemented",
@@ -7480,11 +7480,11 @@
     "analysis-reshape": {
       "parser": {
         "status": "implemented",
-        "paths": ["packages/wasm/src/calc/functions.rs"]
+        "paths": ["crates/engine/src/calc/functions.rs"]
       },
       "evaluator": {
         "status": "implemented",
-        "paths": ["packages/wasm/src/eval/analysis/reshape.rs"]
+        "paths": ["crates/engine/src/eval/analysis/reshape.rs"]
       },
       "assist": {
         "status": "implemented",
@@ -7492,17 +7492,17 @@
       },
       "evidence": {
         "status": "source-linked",
-        "paths": ["packages/wasm/src/eval/analysis/reshape.rs"]
+        "paths": ["crates/engine/src/eval/analysis/reshape.rs"]
       }
     },
     "analysis-lambda": {
       "parser": {
         "status": "implemented",
-        "paths": ["packages/wasm/src/calc/functions.rs"]
+        "paths": ["crates/engine/src/calc/functions.rs"]
       },
       "evaluator": {
         "status": "implemented",
-        "paths": ["packages/wasm/src/eval/analysis/lambda.rs"]
+        "paths": ["crates/engine/src/eval/analysis/lambda.rs"]
       },
       "assist": {
         "status": "implemented",
@@ -7510,17 +7510,17 @@
       },
       "evidence": {
         "status": "source-linked",
-        "paths": ["packages/wasm/src/eval/analysis/lambda.rs"]
+        "paths": ["crates/engine/src/eval/analysis/lambda.rs"]
       }
     },
     "analysis-groupby": {
       "parser": {
         "status": "implemented",
-        "paths": ["packages/wasm/src/calc/functions.rs"]
+        "paths": ["crates/engine/src/calc/functions.rs"]
       },
       "evaluator": {
         "status": "implemented",
-        "paths": ["packages/wasm/src/eval/analysis/groupby.rs"]
+        "paths": ["crates/engine/src/eval/analysis/groupby.rs"]
       },
       "assist": {
         "status": "implemented",
@@ -7528,17 +7528,17 @@
       },
       "evidence": {
         "status": "source-linked",
-        "paths": ["packages/wasm/src/eval/analysis/groupby.rs"]
+        "paths": ["crates/engine/src/eval/analysis/groupby.rs"]
       }
     },
     "implemented-random": {
       "parser": {
         "status": "implemented",
-        "paths": ["packages/wasm/src/calc/functions.rs"]
+        "paths": ["crates/engine/src/calc/functions.rs"]
       },
       "evaluator": {
         "status": "implemented",
-        "paths": ["packages/wasm/src/eval/random.rs", "packages/wasm/src/eval/dependency.rs"]
+        "paths": ["crates/engine/src/eval/random.rs", "crates/engine/src/eval/dependency.rs"]
       },
       "assist": {
         "status": "implemented",
@@ -7547,7 +7547,7 @@
       "evidence": {
         "status": "source-linked",
         "paths": [
-          "packages/wasm/src/tests/recalculation.rs",
+          "crates/engine/src/tests/recalculation.rs",
           "packages/core/test/formula-assist.test.ts"
         ]
       }
@@ -7555,11 +7555,11 @@
     "implemented-dynamic-reference": {
       "parser": {
         "status": "implemented",
-        "paths": ["packages/wasm/src/calc/functions.rs"]
+        "paths": ["crates/engine/src/calc/functions.rs"]
       },
       "evaluator": {
         "status": "implemented",
-        "paths": ["packages/wasm/src/eval/reference.rs", "packages/wasm/src/eval/dependency.rs"]
+        "paths": ["crates/engine/src/eval/reference.rs", "crates/engine/src/eval/dependency.rs"]
       },
       "assist": {
         "status": "implemented",
@@ -7567,20 +7567,20 @@
       },
       "evidence": {
         "status": "source-linked",
-        "paths": ["packages/wasm/src/tests/indirect.rs", "scripts/conformance/formula-evidence.ts"]
+        "paths": ["crates/engine/src/tests/indirect.rs", "scripts/conformance/formula-evidence.ts"]
       }
     },
     "implemented-reference-operators": {
       "parser": {
         "status": "implemented",
-        "paths": ["packages/wasm/src/calc/functions.rs"]
+        "paths": ["crates/engine/src/calc/functions.rs"]
       },
       "evaluator": {
         "status": "implemented",
         "paths": [
-          "packages/wasm/src/eval/areas.rs",
-          "packages/wasm/src/eval/matrix.rs",
-          "packages/wasm/src/store.rs"
+          "crates/engine/src/eval/areas.rs",
+          "crates/engine/src/eval/matrix.rs",
+          "crates/engine/src/store.rs"
         ]
       },
       "assist": {
@@ -7590,7 +7590,7 @@
       "evidence": {
         "status": "source-linked",
         "paths": [
-          "packages/wasm/src/tests/reference_operators.rs",
+          "crates/engine/src/tests/reference_operators.rs",
           "packages/xlsx/test/formula-source-preservation.test.ts",
           "scripts/conformance/formula-evidence.ts"
         ]
@@ -7599,11 +7599,11 @@
     "implemented-reference-information": {
       "parser": {
         "status": "implemented",
-        "paths": ["packages/wasm/src/calc/functions.rs"]
+        "paths": ["crates/engine/src/calc/functions.rs"]
       },
       "evaluator": {
         "status": "implemented",
-        "paths": ["packages/wasm/src/eval/info.rs", "packages/wasm/src/store.rs"]
+        "paths": ["crates/engine/src/eval/info.rs", "crates/engine/src/store.rs"]
       },
       "assist": {
         "status": "implemented",
@@ -7612,7 +7612,7 @@
       "evidence": {
         "status": "source-linked",
         "paths": [
-          "packages/wasm/src/tests/functions.rs",
+          "crates/engine/src/tests/functions.rs",
           "packages/core/test/formula-assist.test.ts"
         ]
       }
@@ -7620,14 +7620,14 @@
     "analysis-compatibility": {
       "parser": {
         "status": "implemented",
-        "paths": ["packages/wasm/src/calc/functions.rs"]
+        "paths": ["crates/engine/src/calc/functions.rs"]
       },
       "evaluator": {
         "status": "implemented",
         "paths": [
-          "packages/wasm/src/eval/analysis/compatibility.rs",
-          "packages/wasm/src/eval/analysis/distributions.rs",
-          "packages/wasm/src/eval/analysis/discrete.rs"
+          "crates/engine/src/eval/analysis/compatibility.rs",
+          "crates/engine/src/eval/analysis/distributions.rs",
+          "crates/engine/src/eval/analysis/discrete.rs"
         ]
       },
       "assist": {
@@ -7642,11 +7642,11 @@
     "analysis-hypothesis": {
       "parser": {
         "status": "implemented",
-        "paths": ["packages/wasm/src/calc/functions.rs"]
+        "paths": ["crates/engine/src/calc/functions.rs"]
       },
       "evaluator": {
         "status": "implemented",
-        "paths": ["packages/wasm/src/eval/analysis/hypothesis.rs"]
+        "paths": ["crates/engine/src/eval/analysis/hypothesis.rs"]
       },
       "assist": {
         "status": "implemented",
@@ -7660,15 +7660,15 @@
     "analysis-engineering": {
       "parser": {
         "status": "implemented",
-        "paths": ["packages/wasm/src/calc/functions.rs"]
+        "paths": ["crates/engine/src/calc/functions.rs"]
       },
       "evaluator": {
         "status": "implemented",
         "paths": [
-          "packages/wasm/src/eval/analysis/engineering.rs",
-          "packages/wasm/src/eval/analysis/complex.rs",
-          "packages/wasm/src/eval/analysis/bessel.rs",
-          "packages/wasm/src/eval/analysis/units.rs"
+          "crates/engine/src/eval/analysis/engineering.rs",
+          "crates/engine/src/eval/analysis/complex.rs",
+          "crates/engine/src/eval/analysis/bessel.rs",
+          "crates/engine/src/eval/analysis/units.rs"
         ]
       },
       "assist": {
@@ -7683,14 +7683,14 @@
     "analysis-securities": {
       "parser": {
         "status": "implemented",
-        "paths": ["packages/wasm/src/calc/functions.rs"]
+        "paths": ["crates/engine/src/calc/functions.rs"]
       },
       "evaluator": {
         "status": "implemented",
         "paths": [
-          "packages/wasm/src/eval/analysis/securities.rs",
-          "packages/wasm/src/eval/analysis/securities/day_count.rs",
-          "packages/wasm/src/eval/analysis/securities/odd.rs"
+          "crates/engine/src/eval/analysis/securities.rs",
+          "crates/engine/src/eval/analysis/securities/day_count.rs",
+          "crates/engine/src/eval/analysis/securities/odd.rs"
         ]
       },
       "assist": {
@@ -7705,11 +7705,11 @@
     "analysis-depreciation": {
       "parser": {
         "status": "implemented",
-        "paths": ["packages/wasm/src/calc/functions.rs"]
+        "paths": ["crates/engine/src/calc/functions.rs"]
       },
       "evaluator": {
         "status": "implemented",
-        "paths": ["packages/wasm/src/eval/analysis/depreciation.rs"]
+        "paths": ["crates/engine/src/eval/analysis/depreciation.rs"]
       },
       "assist": {
         "status": "implemented",
@@ -7723,11 +7723,11 @@
     "analysis-discrete": {
       "parser": {
         "status": "implemented",
-        "paths": ["packages/wasm/src/calc/functions.rs"]
+        "paths": ["crates/engine/src/calc/functions.rs"]
       },
       "evaluator": {
         "status": "implemented",
-        "paths": ["packages/wasm/src/eval/analysis/discrete.rs"]
+        "paths": ["crates/engine/src/eval/analysis/discrete.rs"]
       },
       "assist": {
         "status": "implemented",
@@ -7741,13 +7741,13 @@
     "analysis-bytes": {
       "parser": {
         "status": "implemented",
-        "paths": ["packages/wasm/src/calc/functions.rs"]
+        "paths": ["crates/engine/src/calc/functions.rs"]
       },
       "evaluator": {
         "status": "implemented",
         "paths": [
-          "packages/wasm/src/eval/analysis/bytes.rs",
-          "packages/wasm/src/eval/analysis/bytes/baht.rs"
+          "crates/engine/src/eval/analysis/bytes.rs",
+          "crates/engine/src/eval/analysis/bytes/baht.rs"
         ]
       },
       "assist": {
@@ -7762,14 +7762,14 @@
     "analysis-pivot-data": {
       "parser": {
         "status": "implemented",
-        "paths": ["packages/wasm/src/calc/functions.rs"]
+        "paths": ["crates/engine/src/calc/functions.rs"]
       },
       "evaluator": {
         "status": "implemented",
         "paths": [
-          "packages/wasm/src/eval/analysis/pivot_data.rs",
-          "packages/wasm/src/pivot.rs",
-          "packages/wasm/src/store/pivots.rs"
+          "crates/engine/src/eval/analysis/pivot_data.rs",
+          "crates/engine/src/pivot.rs",
+          "crates/engine/src/store/pivots.rs"
         ]
       },
       "assist": {
@@ -7778,7 +7778,7 @@
       },
       "evidence": {
         "status": "source-linked",
-        "paths": ["packages/wasm/src/store/pivot_tests.rs"]
+        "paths": ["crates/engine/src/store/pivot_tests.rs"]
       }
     }
   },
