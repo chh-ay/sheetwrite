@@ -213,7 +213,8 @@ const X15_NS = "http://schemas.microsoft.com/office/spreadsheetml/2010/11/main";
 
 /**
  * Whether the kept data model `model` still fits `snapshot`: its data model,
- * queries and the sheets of the model's worksheet tables are as imported.
+ * queries and the sheets of the model's worksheet tables are as imported,
+ * and no model pivot needs the model Sheetwrite writes with it.
  */
 function kept_model_fresh(
   model: XlsxSourceDataModel,
@@ -222,6 +223,7 @@ function kept_model_fresh(
 ): boolean {
   return (
     model.digest === modelDigest(snapshot) &&
+    !snapshot.sheets.some((sheet) => sheet.pivots?.some((pivot) => "model" in pivot.source)) &&
     model.sheets.every((dependency) => {
       const sheet = sheets.get(dependency.sheetId);
       return (
