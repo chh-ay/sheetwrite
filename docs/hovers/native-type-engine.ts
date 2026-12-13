@@ -35,6 +35,7 @@ import type {
   SheetwriteHoverOrigin,
   SheetwriteTypeHover,
 } from "../src/lib/sheetwrite-type-engine.js";
+import { declaredNames } from "./declared-names.js";
 import { type NativeQuickInfo, parseNativeHover } from "./native-quick-info.js";
 
 export interface NativeTypeEngineOptions {
@@ -48,6 +49,22 @@ export interface NativeTypeEngineOptions {
 }
 
 type Language = "ts" | "tsx" | "vue";
+
+/** A `<script>` or `<style>` block of a Vue or Svelte sample: its open tag, tag name and content. */
+const MARKUP_BLOCK = /(<(script|style)\b[^>]*>)([\s\S]*?)<\/\2>/gi;
+
+/** The code of each `<script>` among `blocks`, with where it starts in the sample. */
+function script_blocks(
+  blocks: readonly RegExpExecArray[],
+): { code: string; start: number; language: "ts" | "tsx" }[] {
+  return blocks
+    .filter((block) => block[2]?.toLowerCase() === "script")
+    .map((block) => ({
+      code: block[3] ?? "",
+      start: block.index + (block[1]?.length ?? 0),
+      language: /\blang=["']tsx["']/.test(block[1] ?? "") ? "tsx" : "ts",
+    }));
+}
 
 /** Names in a Vue template: identifiers and kebab-case attribute and event names. */
 const TEMPLATE_NAME = /[A-Za-z_$][\w$]*(?:-[\w$]+)*/g;
@@ -553,6 +570,31 @@ export class NativeTypeEngine {
     });
   }
 
+  /**
+   * The names the scripts of `source` bind at their top level: imports and
+   * declarations. A Vue or Svelte sample's scripts are its `<script>` blocks.
+   */
+  async declaredNames(source: string, language: Language | "svelte"): Promise<Set<string>> {
+    const parser = await this.parser_session(await this.start());
+    const scripts =
+      language === "ts" || language === "tsx"
+        ? [{ code: source, language }]
+        : script_blocks([...source.matchAll(MARKUP_BLOCK)]);
+    const names = new Set<string>();
+    for (const script of scripts) {
+      const file = this.sample_file({ key: hash(script.code), language: script.language }, "names");
+      const lease = await parser.createSourceFile(file, script.code, {
+        scriptKind: script.language === "tsx" ? ScriptKind.TSX : ScriptKind.TS,
+      });
+      try {
+        for (const name of declaredNames(lease.sourceFile)) names.add(name);
+      } finally {
+        await lease.dispose();
+      }
+    }
+    return names;
+  }
+
   async dispose(): Promise<void> {
     await this.close_parser();
     if (!this.session) return;
@@ -978,19 +1020,16 @@ export class NativeTypeEngine {
     // Script blocks are parsed; template names are found by pattern. The server answers
     // only positions the content mapper maps, so text words drop out on their own.
     const identifiers: NativeIdentifier[] = [];
-    const blocks = [...sample.source.matchAll(/(<(script|style)\b[^>]*>)([\s\S]*?)<\/\2>/gi)];
-    for (const block of blocks) {
-      if (block[2]?.toLowerCase() !== "script") continue;
-      const start = (block.index ?? 0) + (block[1]?.length ?? 0);
-      const kind = /\blang=["']tsx["']/.test(block[1] ?? "") ? "tsx" : "ts";
+    const blocks = [...sample.source.matchAll(MARKUP_BLOCK)];
+    for (const script of script_blocks(blocks)) {
       identifiers.push(
         ...(await this.script_identifiers(
           parser,
           file,
           sample.source,
-          start,
-          kind,
-          block[3] ?? "",
+          script.start,
+          script.language,
+          script.code,
         )),
       );
     }
