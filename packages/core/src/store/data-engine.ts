@@ -1393,9 +1393,9 @@ export class StoreDataEngine {
       let text = 0;
       return Array.from(kinds, (kind, index): CellScalar => {
         const number = numbers[index] ?? 0;
-        if (kind === 1) return number;
-        if (kind === 2) return texts[text++] ?? "";
-        if (kind === 3) return number !== 0;
+        if (kind === KIND_NUMBER) return number;
+        if (kind === KIND_STRING) return texts[text++] ?? "";
+        if (kind === KIND_BOOL) return number !== 0;
         if (kind === KIND_ERROR) return ERROR_SENTINELS[number] ?? "#VALUE!";
         return null;
       });
@@ -2354,9 +2354,9 @@ export class StoreDataEngine {
       const keys = Array.from(kinds.subarray(words), (kind, offset): CellScalar => {
         const at = words + offset;
         const number = numbers[at] ?? 0;
-        if (kind === 1) return number;
-        if (kind === 2) return texts[text++] ?? "";
-        if (kind === 3) return number !== 0;
+        if (kind === KIND_NUMBER) return number;
+        if (kind === KIND_STRING) return texts[text++] ?? "";
+        if (kind === KIND_BOOL) return number !== 0;
         if (kind === KIND_ERROR) return ERROR_SENTINELS[number] ?? "#VALUE!";
         return null;
       });

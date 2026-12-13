@@ -4,7 +4,8 @@
 //! [`FormulaGraph`] owns the workbook dependency index and keeps it in step
 //! with entry replacements, dropping it for rewrites it cannot patch.
 
-use crate::eval::{build_dep_index, DepIndex, FormulaOriginGuard};
+use crate::eval::place::FormulaOriginGuard;
+use crate::eval::{build_dep_index, DepIndex};
 use crate::formula_slots::{FormulaId, FormulaStore};
 use crate::memory::{
     StoreMemoryStats, DEPENDENCY_EDGES, DEPENDENCY_NODES, FORMULAS, SHEET_INDEXES_METADATA,

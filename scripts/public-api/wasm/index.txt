@@ -71,6 +71,9 @@ class CellStore
     exportMemoryState: () => Uint8Array;
     filterRows: (sheet: number, column: number, needle: string) => Uint32Array;
     filterRowsMulti: (sheet: number, columns: Uint32Array | number[], kinds: Uint8Array | number[], flags: Uint8Array | number[], nums: Float64Array | number[], num_counts: Uint32Array | number[], text_counts: Uint32Array | number[], value_nums: Float64Array | number[], value_texts: string[]) => Uint32Array;
+    findTextsBuild: (cells: number) => boolean;
+    findTextsEnd: () => void;
+    findTextsStart: (sheet: number) => void;
     formulaMatrixResourceStats: () => Float64Array;
     formulaReadBands: (sheet: number, start_row: number, end_row: number, columns: Uint32Array | number[], max_cells: number) => Uint32Array;
     formulaSource: (sheet: number, row: number, column: number) => string | undefined;
@@ -316,6 +319,9 @@ interface InitOutput
       number];
     readonly cellstore_filterRowsMulti: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number, i: number, j: number, k: number, l: number, m: number, n: number, o: number, p: number, q: number, r: number) => [number,
       number];
+    readonly cellstore_findTextsBuild: (a: number, b: number) => number;
+    readonly cellstore_findTextsEnd: (a: number) => void;
+    readonly cellstore_findTextsStart: (a: number, b: number) => void;
     readonly cellstore_formulaMatrixResourceStats: (a: number) => [number,
       number];
     readonly cellstore_formulaReadBands: (a: number, b: number, c: number, d: number, e: number, f: number, g: number) => [number,

@@ -27,6 +27,7 @@
     "bench:pivot": "bun run src/pivot-bench.ts --output results/pivot-results.json",
     "bench:charts": "bun run src/chart-tracking-bench.ts --output results/chart-tracking-results.json",
     "bench:view-index": "bun run src/view-index-bench.ts",
+    "bench:find": "bun run src/find-bench.ts",
     "reader:gate": "bun run src/reader-gate.ts",
     "bench:formula:smoke": "bun run src/formula-bench.ts --smoke",
     "bench:resource": "bun run src/resource-bench.ts",
