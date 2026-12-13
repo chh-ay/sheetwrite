@@ -150,7 +150,7 @@ import type { CommandToolbar } from "./ribbon/command-toolbar.js";
 import { assertRibbonConfig, chromePlaceholder } from "./ribbon/ribbon-metrics.js";
 import type { Ribbon } from "./ribbon/ribbon.js";
 import { registerSheetViews, type SavedSheetView, withSheetViews } from "./saved-sheet-views.js";
-import { FirstFailure, scheduleFrame, Scope, ScopeSlot } from "./scope.js";
+import { DISPOSE, FirstFailure, scheduleFrame, Scope, ScopeSlot } from "./scope.js";
 import { SearchController } from "./search-controller.js";
 import { type CellRef, SelectionModel, type SelRect } from "./selection.js";
 import {
@@ -6706,7 +6706,7 @@ export class GridImpl implements Grid {
     this.lifetime.add(() => dashboard.dispose());
   }
 
-  [Symbol.dispose](): void {
+  [DISPOSE](): void {
     this.destroy();
   }
 

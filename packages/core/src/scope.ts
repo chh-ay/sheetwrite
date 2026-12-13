@@ -210,6 +210,15 @@ function noop(): void {}
 /** Delay that stands in for one animation frame where the host has none. */
 const FRAME_FALLBACK_MS = 16;
 
+/**
+ * `Symbol.dispose` as a constant, for a class bundlers must still drop when it
+ * is unused: webpack takes a computed `[Symbol.dispose]` key for a side effect
+ * and keeps the class, with all it imports, in an app that never creates one.
+ * Internal classes use `[DISPOSE]`; public ones keep `[Symbol.dispose]`, which
+ * their declarations and hovers show.
+ */
+export const DISPOSE: typeof Symbol.dispose = Symbol.dispose;
+
 /** Runs `callback` on the next animation frame, or after 16 ms without one; returns its canceller. */
 export function scheduleFrame(callback: () => void): () => void {
   if (globalThis.requestAnimationFrame !== undefined) {
