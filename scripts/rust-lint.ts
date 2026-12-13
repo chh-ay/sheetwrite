@@ -24,9 +24,9 @@ const baseline_path = resolve(root, "scripts/rust-lint-baseline.json");
 const shape_exceptions_path = resolve(root, "scripts/rust-shape-exceptions.json");
 
 const CRATES = {
-  wasm: "packages/wasm",
-  history: "packages/wasm/history",
-  queries: "packages/queries/engine",
+  wasm: "crates/engine",
+  history: "crates/history",
+  queries: "crates/queries",
 } as const;
 type CrateName = keyof typeof CRATES;
 
@@ -428,8 +428,31 @@ async function check_shape(update: boolean): Promise<void> {
   process.stdout.write(`Lowered ${relative(root, shape_exceptions_path)}\n`);
 }
 
+/**
+ * All Rust lives under `crates/`, and `crates/` holds no npm package: `packages/` ships what
+ * npm publishes, built from the crates.
+ */
+function check_layout(): void {
+  const listed = Bun.spawnSync(["git", "ls-files", "-z"], { cwd: root, stdout: "pipe" });
+  if (listed.exitCode !== 0) throw new Error("git ls-files failed");
+  const misplaced = listed.stdout
+    .toString()
+    .split("\0")
+    .filter((path) =>
+      path.startsWith("crates/")
+        ? /(?:^|\/)package\.json$/.test(path)
+        : /\.rs$|(?:^|\/)Cargo\.(?:toml|lock)$/.test(path),
+    );
+  if (misplaced.length > 0) {
+    throw new Error(
+      `Rust files belong under crates/, npm packages under packages/:\n  ${misplaced.join("\n  ")}`,
+    );
+  }
+}
+
 async function main(): Promise<void> {
   const mode = process.argv[2];
+  check_layout();
   await check_lint_tables_match();
   await check_shape(mode === "--update");
   await run_supply_checks();

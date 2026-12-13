@@ -6,7 +6,9 @@ canvas-rendered grid over a Rust→WASM columnar store) and **Handsontable**
 a grid feels at scale: load, read, edit, sort, filter, aggregate, scroll, and
 navigate.
 
-Release captures always measure the latest released version of each comparison engine; artifacts record the exact installed versions (and the XLSX baseline commit) measured.
+Artifacts record the exact installed versions (and the XLSX baseline commit) measured.
+
+**Handsontable version.** The comparison runs against Handsontable 18.1.2, pinned in `package.json`. Handsontable 19.0 is not compared: it no longer accepts the `non-commercial-and-evaluation` licence key (every 19.0 release candidate shows a licence-lock dialog over the grid with it), and evaluating it needs a licence key. Its release notes say that 19.0 sorts text about twice as fast and undoes a large row removal much faster, and that it adds a built-in XLSX import and export, a formula bar with coloured references, and multiple sheets in one grid. None of that is in these results.
 
 Two benchmarks, run independently:
 
@@ -21,7 +23,9 @@ virtualize without a browser layout engine**. Headless (happy-dom) it renders
 `<tr>`s — so the at-scale, apples-to-apples comparison must happen in a real
 browser. The data-layer bench therefore runs Handsontable only where it
 completes headlessly (1k/10k) and pushes Sheetwrite to 1M to show its scaling;
-the browser bench carries the at-scale head-to-head.
+the browser bench carries the head-to-head. The headless Handsontable times come
+from a setup no page uses, so the ratios between the two engines in the data
+report are not a grid comparison; quote the browser render results instead.
 
 The formula benchmark also exposes `bun run bench:formula --grid-constant-edit`.
 It loads 100,000 formulas and measures single-cell `SheetwriteStore.applyTransaction`
@@ -1279,10 +1283,10 @@ the full runner fingerprint remain in the candidate for review.
 
 ## Results — data layer (fresh generated capture)
 
-Captured by `bun run bench:data` on 2026-07-13 at 22:47 UTC+07, core commit
-`844da4e`, Bun 1.3.14, linux/x64, 12th Gen Intel Core i9-12900H (14 cores /
-20 logical CPUs). The run uses the seeded dataset and warmed median/p95 protocol
-above. Absolute times and ratios are runner-specific.
+The published capture is the 0.7.0 release capture (commit `6935909`, Bun 1.4.4,
+linux/x64, 12th Gen Intel Core i9-12900H, CPU 4), which the Performance pages
+show. The run uses the seeded dataset and warmed median/p95 protocol above.
+Absolute times and ratios are runner-specific.
 
 The command generates both authoritative views from the same in-memory result:
 
@@ -1292,11 +1296,41 @@ The command generates both authoritative views from the same in-memory result:
   iteration counts, memory bytes, environment, and workload metadata.
 
 Do not copy the generated tables back into this file: one generated report avoids
-stale ratios after a rerun. In this capture, Sheetwrite's 1M-row medians were
-283 ms ingest, 0.011 ms for a 50×5 window, 23.45 ms sort, 3.38 ms filter, and
-1.80 ms aggregate. Exact isolated WASM growth was 207.13 MiB (217 bytes/row)
-for the five-column dataset. See the generated report for p95 values,
-Handsontable comparisons, asymmetry notes, and smaller sizes.
+stale ratios after a rerun. See the generated report for p95 values, asymmetry
+notes, and every size.
+
+#### Develop capture against the 0.7.0 capture
+
+[`results/develop/`](./results/develop/) holds the same capture on develop
+(commit `f7f41bb`, Bun 1.4.5, same machine and CPU 4), with its capture record.
+It is evidence beside the published capture: the Performance pages stay on one
+release capture until the 0.8.0 release capture replaces every suite on both
+machines, the browser render comparison included. Medians in milliseconds, both
+against Handsontable 18.1.2:
+
+| 10,000 rows | Sheetwrite 0.7.0 | Sheetwrite develop | Handsontable, 0.7.0 capture | Handsontable, develop capture |
+| --- | ---: | ---: | ---: | ---: |
+| ingest | 5.72 | 3.03 | 6,402 | 4,190 |
+| windowRead | 0.017 | 0.010 | 0.401 | 0.229 |
+| edit | 12.45 | 7.75 | 620 | 402 |
+| sort | 0.492 | 0.268 | 2,272 | 1,670 |
+| filter | 0.194 | 0.128 | 934 | 646 |
+| aggregate | 0.037 | 0.018 | 2.62 | 1.34 |
+
+| 1,000,000 rows | Sheetwrite 0.7.0 | Sheetwrite develop |
+| --- | ---: | ---: |
+| ingest | 628 | 338 |
+| windowRead | 0.026 | 0.016 |
+| edit | 11.05 | 5.86 |
+| sort | 38.39 | 22.60 |
+| filter | 4.74 | 2.34 |
+| aggregate | 3.71 | 1.88 |
+
+Handsontable's code is the same 18.1.2 in both captures, yet its times dropped
+by 25–50% too: the runtime (Bun 1.4.4 to 1.4.5) and the machine's state moved
+between the captures. Compare engines only within one capture, and read
+Sheetwrite's change across captures with that in mind. The headless Handsontable
+times are not a grid comparison (see the top of this file).
 
 ### Memory — 1M-row paged datasource store (exact, isolated processes)
 
@@ -1348,7 +1382,11 @@ sample and operation count, validation observations, memory deltas, launch
 attempts, structured failures, and the complete expected/observed matrix.
 
 [`results/render-results.md`](./results/render-results.md) is generated from that
-JSON and visibly marks failed or incomplete cells. Never edit it by hand. Run
+JSON and visibly marks failed or incomplete cells. The committed copy is an early
+capture (Sheetwrite 0.1.0 against Handsontable 18.0.0) kept as history; the
+Performance pages and the landing page read `results/render-scale.json`, the
+0.7.0 release capture against Handsontable 18.1.2, and the 0.8.0 release capture
+re-captures both. Never edit it by hand. Run
 `bun run bench:render:validate` to prove the JSON schema, matrix completeness,
 run IDs, finite samples, summaries, and byte-stable derived Markdown.
 

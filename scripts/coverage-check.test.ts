@@ -115,7 +115,7 @@ describe("coverage floors", () => {
       "Generated/test output entered scored coverage",
     );
     const rust: CoverageRecord = {
-      ...record("packages/wasm/src/calc.rs", { covered: 100, total: 100 }),
+      ...record("crates/engine/src/calc.rs", { covered: 100, total: 100 }),
       functions: { covered: 10, total: 10 },
       regions: { covered: 79, total: 100 },
     };
@@ -160,19 +160,19 @@ describe("policy schema", () => {
 describe("Rust LLVM normalization", () => {
   it("removes inline tests and ignores function sources excluded from the file report", () => {
     const lcov = parseLcov(
-      "SF:/repo/packages/wasm/src/calc.rs\nFNF:2\nFNH:2\nDA:1,3\nDA:2,0\nDA:3,2\nDA:4,1\nDA:5,1\nLF:5\nLH:4\nend_of_record",
+      "SF:/repo/crates/engine/src/calc.rs\nFNF:2\nFNH:2\nDA:1,3\nDA:2,0\nDA:3,2\nDA:4,1\nDA:5,1\nLF:5\nLH:4\nend_of_record",
       ROOT,
     );
     const llvm = (prod_count: number) => ({
       data: [
         {
-          files: [{ filename: "/repo/packages/wasm/src/calc.rs" }],
+          files: [{ filename: "/repo/crates/engine/src/calc.rs" }],
           functions: [
             {
               name: "_RNv_prod",
               count: prod_count,
               filenames: [
-                "/repo/packages/wasm/src/calc.rs",
+                "/repo/crates/engine/src/calc.rs",
                 "/toolchain/rustlib/src/thread_local.rs",
               ],
               regions: [
@@ -183,7 +183,7 @@ describe("Rust LLVM normalization", () => {
             {
               name: "_RNvNt_crate5tests_contract",
               count: 1,
-              filenames: ["/repo/packages/wasm/src/calc.rs"],
+              filenames: ["/repo/crates/engine/src/calc.rs"],
               regions: [[4, 1, 5, 8, 1, 0, 0, 0]],
             },
           ],
@@ -192,7 +192,7 @@ describe("Rust LLVM normalization", () => {
     });
     expect(normalizeRustCoverage(llvm(3), lcov, ROOT)).toEqual([
       {
-        path: "packages/wasm/src/calc.rs",
+        path: "crates/engine/src/calc.rs",
         lines: { covered: 2, total: 3 },
         functions: { covered: 1, total: 1 },
         regions: { covered: 1, total: 2 },
@@ -209,7 +209,7 @@ describe("Rust LLVM normalization", () => {
     );
     expect(() =>
       normalizeRustCoverage(
-        { data: [{ files: [{ filename: "/repo/packages/wasm/src/eval.rs" }], functions: [] }] },
+        { data: [{ files: [{ filename: "/repo/crates/engine/src/eval.rs" }], functions: [] }] },
         lcov,
         ROOT,
       ),

@@ -90,9 +90,19 @@
       "reason": "named constants for #1363's magic numbers"
     },
     {
+      "file": "packages/core/src/grid.ts",
+      "lines": 6960,
+      "reason": "links open by default and select an internal target's cells; GridOptions.datePicker"
+    },
+    {
+      "file": "packages/core/src/interaction-sessions.ts",
+      "lines": 2901,
+      "reason": "a tap follows a link; Cmd+click on macOS; a date cell's picker"
+    },
+    {
       "file": "packages/core/src/types/grid.ts",
-      "lines": 2074,
-      "reason": "GridOptions.datePicker, beside editors"
+      "lines": 2085,
+      "reason": "hyperlinkActivation \"open\" and the event's preventDefault; GridOptions.datePicker"
     }
   ]
 }

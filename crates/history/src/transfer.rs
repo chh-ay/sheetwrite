@@ -10,7 +10,7 @@ use crate::convert::usize_from_u32;
 
 const RANGE_TAG: u32 = 0x3248_4d53;
 
-/// Source kinds, as the engine stores them (`packages/wasm/src/types.rs`). A
+/// Source kinds, as the engine stores them (`crates/engine/src/types.rs`). A
 /// typed error constant (kind 4) compares by its payload, the error's slot.
 pub(crate) const KIND_EMPTY: u8 = 0;
 pub(crate) const KIND_STRING: u8 = 2;

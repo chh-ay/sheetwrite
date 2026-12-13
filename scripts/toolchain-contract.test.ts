@@ -60,7 +60,7 @@ describe("contributor and CI toolchain contract", () => {
       readFileSync(resolve(root, "packages/wasm/package.json"), "utf8"),
     ) as { version: string };
     const crate_entry = `name = "sheetwrite-wasm"\nversion = "${version}"`;
-    expect(readFileSync(resolve(root, "packages/wasm/Cargo.toml"), "utf8")).toContain(crate_entry);
-    expect(readFileSync(resolve(root, "packages/wasm/Cargo.lock"), "utf8")).toContain(crate_entry);
+    expect(readFileSync(resolve(root, "crates/engine/Cargo.toml"), "utf8")).toContain(crate_entry);
+    expect(readFileSync(resolve(root, "crates/engine/Cargo.lock"), "utf8")).toContain(crate_entry);
   });
 });

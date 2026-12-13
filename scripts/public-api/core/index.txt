@@ -2294,7 +2294,8 @@ interface GridOptions
     presentation?: GridPresentation;
     theme?: Partial<Theme>;
     readOnly?: boolean;
-    hyperlinkActivation?: "event-only"
+    hyperlinkActivation?: "open"
+      | "event-only"
       | "internal-navigation"
       | "disabled";
     protectionResolver?: ProtectionResolver;

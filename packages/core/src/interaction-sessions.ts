@@ -37,7 +37,7 @@ import { storeFunctions } from "./functions/registry.js";
 import type { FormulaFunctionMetadata } from "./functions/types.js";
 import type { GeometryLayoutController, PaneAxis } from "./geometry-layout-controller.js";
 import { FILL_HANDLE_HIT_RADIUS, FILL_HANDLE_TOUCH_HIT_RADIUS } from "./grid-constants.js";
-import type { Keymap } from "./keymap.js";
+import { isMac, type Keymap } from "./keymap.js";
 import { type LazyModule, lazyModule } from "./lazy-module.js";
 import { contextMenuModule, customEditorModule, validationEditorModule } from "./lazy-ui.js";
 import { listButtonRect } from "./overlay-painter.js";
@@ -252,8 +252,10 @@ interface InteractionDependencies {
   clearSelection: () => void;
   emitSelection: () => void;
   scrollToCell: (addr: CellAddress) => void;
-  /** Ctrl/Meta-click host-safe hyperlink activation. */
+  /** Follows the link at a sheet address, from Ctrl/Meta-click or a tap; false when none. */
   activateHyperlink: (addr: CellAddress) => boolean;
+  /** Whether a link covers a sheet address. */
+  hasHyperlink: (addr: CellAddress) => boolean;
   /** False when the grid's `hyperlinkActivation` is "disabled": the menu offers no Open Hyperlink. */
   canActivateHyperlinks: boolean;
   scheduleRender: () => void;
@@ -1665,9 +1667,11 @@ export class InteractionSessions {
         return;
       }
     }
+    // Ctrl+click follows a link, Cmd+click on macOS, where Ctrl+click is a
+    // right click that opens the cell menu.
     if (
       !is_touch &&
-      additive &&
+      (isMac() ? e.metaKey : e.ctrlKey) &&
       !e.shiftKey &&
       this.deps.activateHyperlink({
         sheet: this.deps.activeSheet(),
@@ -1731,7 +1735,19 @@ export class InteractionSessions {
     const is_tap_again =
       !additive && this.menu_settings !== null && focus?.row === cell.row && focus.col === cell.col;
     if (!is_tap_again) {
-      this.tap_menu.press(e, TAP_SLOP, null);
+      // As in Excel for iPad, a tap on a link follows it. A tap on the active
+      // cell opens its menu instead, which offers Open Hyperlink, so a linked
+      // cell can still be edited.
+      const address = {
+        sheet: this.deps.activeSheet(),
+        row: this.deps.toDataRow(cell.row),
+        col: cell.col,
+      };
+      if (this.deps.canActivateHyperlinks && this.deps.hasHyperlink(address)) {
+        this.tap_menu.tap(e, TAP_SLOP, () => this.deps.activateHyperlink(address));
+      } else {
+        this.tap_menu.press(e, TAP_SLOP, null);
+      }
       return false;
     }
     const { clientX: x, clientY: y } = e;
