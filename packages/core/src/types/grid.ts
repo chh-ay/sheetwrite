@@ -65,6 +65,7 @@ import type {
   RemoteOperationOptions,
   TransactionResourceLimits,
 } from "./transaction.js";
+import type { GridViewState, ScrollPosition } from "./view-state.js";
 import type { XlsxWorkbookWarning } from "./xlsx.js";
 
 /** One side panel that `Grid.openPanel` shows on the grid's right edge. */
@@ -2032,6 +2033,26 @@ export interface Grid extends Disposable {
   setZoom(zoom: number): void;
   /** The active sheet's zoom factor, from 0.1 to 4. */
   getZoom(): number;
+  /**
+   * Where the active sheet is scrolled to: the top-left cell of its scrolling
+   * pane and how far into it, which holds at any zoom and in either direction.
+   */
+  getScrollPosition(): ScrollPosition;
+  /** Scroll the active sheet to `position`, clamped to the sheet; a hidden row scrolls to the next one that shows. */
+  setScrollPosition(position: ScrollPosition): void;
+  /**
+   * The active sheet and each sheet's selection, scroll and zoom, as plain
+   * JSON to keep and give to `restoreViewState` after a reload.
+   */
+  getViewState(): GridViewState;
+  /**
+   * Show a view state that `getViewState` gave. It applies all of it or, when
+   * it is not a view state, none: it throws a `SheetwriteError` with code
+   * `"invalid-argument"` naming the first field that is wrong. Sheets the
+   * workbook lacks or hides are skipped, and rows, columns and zoom out of
+   * range are clamped. Sheets it leaves out keep their view.
+   */
+  restoreViewState(state: GridViewState): void;
   /**
    * Which renderer is active. It is `"worker"` when the OffscreenCanvas worker
    * constructed successfully, `"canvas"` otherwise (including after a

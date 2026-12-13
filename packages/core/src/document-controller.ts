@@ -45,11 +45,12 @@ import {
   UndoManager,
 } from "./history.js";
 import { cloneCellHyperlink } from "./hyperlink.js";
-import { formulaNameKey, sheetNameKey } from "./name-key.js";
+import { formulaNameKey } from "./name-key.js";
 import { movedCellBounds } from "./operation-facts.js";
 import { packedCellValue, packedSources } from "./packed-cell.js";
 import { clonePivot, planPivotEdit, pivotRewrites } from "./pivot.js";
 import { cloneJsonValue } from "./plain-data.js";
+import { removedSheetRestores } from "./removed-sheet.js";
 import {
   encodeRestoreBlock,
   encodeMeasuredRestoreBlock,
@@ -848,26 +849,13 @@ export class DocumentController {
         const snapshot = this.snapshotSheet(patch.sheet);
         if (!snapshot) return [];
         // The snapshot carries the sheet's own charts; other sheets' charts need theirs back.
-        const restore: DocumentOp[] = [
+        return [
           { op: "addSheet", sheet: snapshot },
           ...this.snapshot_external_formula_and_refs(patch.sheet),
           ...this.chart_restores(patch.sheet, { includeOwned: false }),
+          // Removing the sheet turns references to it in names and rule formulas into #REF!.
+          ...removedSheetRestores(this.options.store.getWorkbook(), snapshot),
         ];
-        // Removing the sheet turns a formula name's references to it into #REF!. A name whose
-        // text holds the sheet name may refer to it; restoring one that does not is harmless.
-        const sheet_name = sheetNameKey(snapshot.name);
-        for (const named_range of this.options.store.getWorkbook().namedRanges ?? []) {
-          if (
-            named_range.scope === patch.sheet ||
-            (named_range.range === undefined
-              ? sheetNameKey(named_range.formula).replaceAll("''", "'").includes(sheet_name)
-              : named_range.range.sheet === patch.sheet)
-          ) {
-            restore.push({ op: "setNamedRange", namedRange: { ...named_range } });
-          }
-        }
-
-        return restore;
       }
 
       case "renameSheet": {

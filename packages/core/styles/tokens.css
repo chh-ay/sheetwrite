@@ -422,8 +422,10 @@
    colours take in a workbook without its own theme; a chart over a workbook
    theme sets these on its own element. Hosts recolour charts with
    --sheetwrite-chart-1 to -6, which are never declared here. In the dark
-   theme they are Excel's Lighter 40% tints of the same accents, so each keeps
-   3:1 against the surface (WCAG 1.4.11). The shell holds them too: its
+   theme they are Excel's lighter tints of the same accents, so each keeps
+   3:1 against the surface (WCAG 1.4.11): Lighter 40%, except Lighter 20% for
+   accents 1 and 3, which at 40% come too close to accents 4 and 6 to tell
+   the series apart. The shell holds them too: its
    ribbon galleries (Change Colors, Chart Styles, Slicer Styles) draw them
    outside the grid. */
 .sheetwrite,
@@ -440,9 +442,9 @@
 [data-theme="dark"] .sheetwrite-shell,
 .dark .sheetwrite,
 .dark .sheetwrite-shell {
-  --sheetwrite-chart-default-1: #46b1e1;
+  --sheetwrite-chart-default-1: #44809b;
   --sheetwrite-chart-default-2: #f2aa84;
-  --sheetwrite-chart-default-3: #47d45a;
+  --sheetwrite-chart-default-3: #478950;
   --sheetwrite-chart-default-4: #61cbf4;
   --sheetwrite-chart-default-5: #d86ecc;
   --sheetwrite-chart-default-6: #8ed973;
