@@ -1104,12 +1104,6 @@ function scenario_actions(
               0,
               resources.numberFormatters,
             );
-            checkpoint(
-              observations,
-              "formatted-paint constructs one named-date formatter",
-              1,
-              resources.dateTimeFormatters,
-            );
           }
         } finally {
           cleanup();

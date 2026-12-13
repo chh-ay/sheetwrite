@@ -7,6 +7,7 @@
 //! starts from those 15 decimal digits and works on the digits, never on a
 //! scaled binary value, so ROUND, TEXT and `&` agree with what a cell shows.
 
+use super::number_locale::Shown;
 use crate::convert::usize_from_u32;
 use crate::float_text::rounded_digits;
 use crate::types::FormulaError;
@@ -512,6 +513,10 @@ fn resolve_commas(section: &mut Section<'_>) {
             section.grouped = true;
             return false;
         }
+        // A comma between decimal placeholders writes nothing (`#.##0,00` has five decimals).
+        if position > integer_end && position < last_digit {
+            return false;
+        }
         if (position > last_integer && position < integer_scale_end)
             || (position > last_digit && position < last_scale_end)
         {
@@ -523,17 +528,132 @@ fn resolve_commas(section: &mut Section<'_>) {
 }
 
 /// Formats a number with an Excel number format code, date and time codes
-/// included, or `None` when the code cannot be read. A percent code that takes the
-/// number past the largest double is `#VALUE!`, as Microsoft 365 Excel shows
-/// for TEXT (Excel check text-percent-overflow).
+/// included, in US English as TEXT does, or `None` when the code cannot be
+/// read. A percent code that takes the number past the largest double is
+/// `#VALUE!`, as Microsoft 365 Excel shows for TEXT (Excel check
+/// text-percent-overflow).
 pub(super) fn format_number(number: f64, code: &str) -> Result<Option<String>, FormulaError> {
+    format_number_shown(number, code, Shown::default())
+}
+
+/// [`format_number`] with the separators and names of `shown`.
+fn format_number_shown(
+    number: f64,
+    code: &str,
+    shown: Shown<'_>,
+) -> Result<Option<String>, FormulaError> {
+    let Some((part, value)) = section_for(number, code) else {
+        return Ok(Some(general_text(number)));
+    };
+    if let Some(fraction) = Fraction::parse(part) {
+        return Ok(Some(fraction.render(value, shown.group())));
+    }
+    let Some(section) = parse_section(part) else {
+        return super::date::format_date_serial(value, part, shown);
+    };
+    render(&section, value, shown).map(Some)
+}
+
+/// Excel's standard column holds 11 characters of a General number.
+#[cfg_attr(not(test), expect(dead_code, reason = "used by cell_number_text"))]
+const GENERAL_WIDTH: usize = 11;
+
+/// The text a cell shows for `number` with `code`, as the grid's
+/// `formatNumber` writes it: General in a standard-width cell, and a date
+/// Excel cannot show as `#`, which fills the cell.
+#[cfg_attr(
+    not(test),
+    expect(
+        dead_code,
+        reason = "find's formatted texts call it through NumberLocales"
+    )
+)]
+pub(super) fn cell_number_text(number: f64, code: &str, shown: Shown<'_>) -> String {
+    let general = || {
+        let text = cell_general_text(number, GENERAL_WIDTH).unwrap_or_default();
+        text.replacen('.', shown.decimal(), 1)
+    };
+    let Some((part, value)) = section_for(number, code) else {
+        return general();
+    };
+    if let Some(fraction) = Fraction::parse(part) {
+        return fraction.render(value, shown.group());
+    }
+    let Some(section) = parse_section(part) else {
+        return match super::date::format_date_serial(value, part, shown) {
+            Ok(text) => text.unwrap_or_else(general),
+            Err(_) => "#".into(),
+        };
+    };
+    render(&section, value, shown).unwrap_or_default()
+}
+
+/// A number as Excel's General format shows it in a cell `width` characters
+/// wide, the minus sign not counted, as the grid's `formatGeneral` writes it:
+/// rounded to the digits that fit, in scientific notation when the whole
+/// part does not fit or the number is below 0.0001; `None` when no form fits.
+#[cfg_attr(not(test), expect(dead_code, reason = "used by cell_number_text"))]
+fn cell_general_text(number: f64, width: usize) -> Option<String> {
+    let decimal = Decimal::of(number);
+    if decimal.is_zero() {
+        return Some("0".into());
+    }
+    let exponent = decimal.point - 1;
+    let columns = i32::try_from(width).unwrap_or(i32::MAX);
+    let plain = (-4..columns).contains(&exponent).then(|| {
+        let places = (columns - exponent.max(0) - 2).max(0);
+        let mut text = String::new();
+        push_plain(&decimal.clone().round(places, Rounding::Nearest), &mut text);
+        text
+    });
+    let text = plain
+        .filter(|text| text.len() <= width && text != "0")
+        .or_else(|| general_scientific(&decimal, width))?;
+    Some(if decimal.negative {
+        format!("-{text}")
+    } else {
+        text
+    })
+}
+
+/// `decimal` in General's scientific notation in at most `width` characters:
+/// up to 5 decimals and a two-digit exponent at least (`1.23457E+11`).
+#[cfg_attr(not(test), expect(dead_code, reason = "used by cell_number_text"))]
+fn general_scientific(decimal: &Decimal, width: usize) -> Option<String> {
+    (0..=width.saturating_sub(6).min(5))
+        .rev()
+        .find_map(|places| {
+            let rounded = Decimal {
+                negative: false,
+                point: 1,
+                ..decimal.clone()
+            }
+            .round(places as i32, Rounding::Nearest);
+            // Rounding can carry into a second integer digit, as 9.99 to 10.
+            let exponent = decimal.point - 1 + rounded.point - 1;
+            let mut text = String::new();
+            push_scientific(
+                &Decimal {
+                    point: 1,
+                    ..rounded
+                },
+                exponent,
+                &mut text,
+            );
+            (text.len() <= width).then_some(text)
+        })
+}
+
+/// The section of `code` that shows `number`, and the value it shows;
+/// `None` for the Text format, `@` alone, which shows a number as General
+/// would.
+fn section_for(number: f64, code: &str) -> Option<(&str, f64)> {
     let (all_parts, mut count) = sections(code);
     // A last section that holds `@` is the text section, which numbers skip.
-    // The Text format, `@` alone, shows a number as General would.
     // `contains` is a fast byte search; most codes have no `@`.
     if count < MAX_SECTIONS && code.contains('@') && has_text_placeholder(all_parts[count - 1]) {
         if count == 1 {
-            return Ok(Some(general_text(number)));
+            return None;
         }
         count -= 1;
     }
@@ -544,19 +664,12 @@ pub(super) fn format_number(number: f64, code: &str) -> Result<Option<String>, F
     } else {
         None
     };
-    let (part, value) = conditional.unwrap_or_else(|| match (parts.len(), number) {
+    Some(conditional.unwrap_or_else(|| match (parts.len(), number) {
         (1, _) => (parts[0], number),
         (_, value) if value < 0.0 => (parts[1], number.abs()),
         (2.., value) if value == 0.0 && parts.len() >= 3 => (parts[2], number),
         _ => (parts[0], number),
-    });
-    if let Some(fraction) = Fraction::parse(part) {
-        return Ok(Some(fraction.render(value)));
-    }
-    let Some(section) = parse_section(part) else {
-        return super::date::format_date_serial(value, part);
-    };
-    render(&section, value).map(Some)
+    }))
 }
 
 /// The section that a code with a condition, such as `[>=100]`, chooses
@@ -708,12 +821,14 @@ fn has_text_placeholder(section: &str) -> bool {
     })
 }
 
-fn render(section: &Section<'_>, value: f64) -> Result<String, FormulaError> {
+fn render(section: &Section<'_>, value: f64, shown: Shown<'_>) -> Result<String, FormulaError> {
     if section.tokens.contains(&Token::General) {
         let mut text = String::new();
         for token in &section.tokens {
             match token {
-                Token::General => text.push_str(&general_text(value)),
+                Token::General => {
+                    text.push_str(&general_text(value).replacen('.', shown.decimal(), 1));
+                }
                 other @ (Token::Literal(_)
                 | Token::Digit(_)
                 | Token::Point
@@ -771,6 +886,8 @@ fn render(section: &Section<'_>, value: f64) -> Result<String, FormulaError> {
             integer: &integer,
             fraction: &rounded.fraction_digits(),
             exponent,
+            decimal: shown.decimal(),
+            group: shown.group(),
         },
         &mut text,
     );
@@ -852,6 +969,8 @@ fn scientific_parts(value: f64, layout: &Layout) -> (f64, i32) {
     (rounded.to_f64(), exponent)
 }
 
+/// `integer` with a `,` between each three digits from the right; writers
+/// put the locale's group separator in its place.
 fn grouped(integer: &str) -> String {
     let mut text = String::with_capacity(integer.len() + integer.len().div_euclid(GROUP_SIZE));
     for (index, digit) in integer.char_indices() {
@@ -868,6 +987,17 @@ struct Digits<'a> {
     integer: &'a str,
     fraction: &'a str,
     exponent: i32,
+    decimal: &'a str,
+    group: &'a str,
+}
+
+/// An integer digit, or the locale's group separator for [`grouped`]'s `,`.
+fn push_integer_byte(byte: u8, group: &str, text: &mut String) {
+    if byte == b',' {
+        text.push_str(group);
+    } else {
+        text.push(char::from(byte));
+    }
 }
 
 /// Writes the section with its placeholders filled. Integer digits fill the
@@ -904,10 +1034,16 @@ fn write_tokens(section: &Section<'_>, layout: &Layout, digits: &Digits<'_>, tex
             }
             Token::Digit(placeholder) => {
                 if integer_slot == 0 {
-                    text.push_str(&digits.integer[..overflow]);
+                    integer[..overflow]
+                        .iter()
+                        .for_each(|&byte| push_integer_byte(byte, digits.group, text));
                 }
                 if integer_slot >= missing {
-                    text.push(char::from(integer[overflow + integer_slot - missing]));
+                    push_integer_byte(
+                        integer[overflow + integer_slot - missing],
+                        digits.group,
+                        text,
+                    );
                 } else if *placeholder == '?' {
                     text.push(' ');
                 } else {
@@ -919,7 +1055,7 @@ fn write_tokens(section: &Section<'_>, layout: &Layout, digits: &Digits<'_>, tex
             Token::Point => {
                 after_point = true;
                 if !fraction.is_empty() || layout.fraction_digits > 0 {
-                    text.push('.');
+                    text.push_str(digits.decimal);
                 }
             }
             Token::Exponent { always_signed } => {
@@ -1084,7 +1220,7 @@ impl Fraction {
     /// whole number. A negative keeps its sign when a whole number is shown,
     /// even one that rounds to `-0`; without one, a fraction that rounds to
     /// zero has no sign.
-    fn render(&self, value: f64) -> String {
+    fn render(&self, value: f64, group: &str) -> String {
         let magnitude = significant(value.abs());
         let (mut whole, part) = if self.integer.is_some() {
             let whole = magnitude.trunc();
@@ -1119,7 +1255,7 @@ impl Fraction {
                 integer = "0".into();
             }
             text.push_str(&if self.grouped {
-                grouped(&integer)
+                grouped(&integer).replace(',', group)
             } else {
                 integer
             });

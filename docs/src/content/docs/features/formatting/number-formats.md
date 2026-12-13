@@ -214,7 +214,20 @@ The Text format `@` shows a number as General would. What you type into a cell f
 
 Date and time formats support numeric and named month and day fields, 12-hour and 24-hour time, minutes, seconds and their fractions (`ss.000`), and AM/PM. Serial 0 shows as January 0, 1900, as in Excel. A negative serial or one past December 31, 9999 is no date: the cell fills with `#` at any width, and `TEXT()` returns `#VALUE!`. Neighboring time tokens decide whether `m` means month or minute. Elapsed time in brackets counts past one day or one hour, as in Excel: `[h]:mm:ss` shows 1.5 days as `36:00:00`, `[mm]:ss` shows 1.5 hours as `90:00`, and `[ss]` shows 1.5 minutes as `90`. `TEXT()` in formulas reads the same codes: `=TEXT(40944,"d mmm yyyy")` is `5 Feb 2012`.
 
-UTC fields make date rendering the same in every host timezone. Locale-specific separators come from `numberLocale`, not from the browser's locale.
+UTC fields make date rendering the same in every host timezone. Locale-specific separators and names come from `numberLocale`, not from the browser's locale.
+
+### Locales
+
+A column's `numberLocale` sets the decimal and group separators, the month and day names, what `/` in a date code writes, and the short date and long time the formula bar shows. For `en-US`, `en-GB`, `de-DE` and `fr-FR` these are Excel's own, read off in Excel with Windows set to each region. Excel takes them from Windows, not from the browser's `Intl`, so they can differ: in `fr-FR` Excel groups digits with a space and abbreviates January as `janv`, and in `de-DE` it abbreviates March as `Mrz`. Any other tag uses what `Intl` gives for it, which may differ from Excel.
+
+| Locale | `#,##0.00` for 1234567.891 | `d/m/yyyy` for January 15, 2026 | `mmm` for March | Formula bar for 9:30 |
+| --- | --- | --- | --- | --- |
+| `en-US` | `1,234,567.89` | `15/1/2026` | `Mar` | `9:30:00 AM` |
+| `en-GB` | `1,234,567.89` | `15/1/2026` | `Mar` | `09:30:00` |
+| `de-DE` | `1.234.567,89` | `15.1.2026` | `Mrz` | `09:30:00` |
+| `fr-FR` | `1 234 567,89` | `15/1/2026` | `mars` | `09:30:00` |
+
+A locale tag in a date code, such as `[$-407]mmmm`, shows the month and day names of that locale (`Januar`) when it is one of the four, and keeps the column's separators. `A/P` writes `A` or `P` as the code spells it, and `AM/PM` writes `AM` or `PM` in every locale, as Excel does. `TEXT()` in formulas keeps US English.
 
 ## Edge cases and limits
 
