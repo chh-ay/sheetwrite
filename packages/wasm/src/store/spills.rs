@@ -116,9 +116,8 @@ impl CellStore {
             }
             for row_index in 0..clamped_row_end.saturating_sub(clamped_row_start) {
                 let cell = ((clamped_row_start + row_index) as u32, column);
-                if data.spill.owner(cell).is_some_and(|anchor| anchor != cell) {
-                    mask[row_index * columns.len() + col_index] = 1;
-                }
+                let spilled_into = data.spill.owner(cell).is_some_and(|anchor| anchor != cell);
+                mask[row_index * columns.len() + col_index] = u8::from(spilled_into);
             }
         }
         mask

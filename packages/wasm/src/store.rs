@@ -822,50 +822,34 @@ impl CellStore {
             }
         }
 
-        for column in c0..=c1 {
-            for row in r0..=r1 {
-                if data.cells.is_paged() && !data.cells.is_loaded(row, column) {
-                    continue;
-                }
+        let cells = (c0..=c1).flat_map(|column| (r0..=r1).map(move |row| (row, column)));
+        for (row, column) in cells {
+            if data.cells.is_paged() && !data.cells.is_loaded(row, column) {
+                continue;
+            }
 
-                let index = data.cells.index(row, column);
-                let kind = if contents {
-                    KIND_EMPTY
-                } else {
-                    data.cells.source_kind_at(index)
-                };
-                let payload = if contents {
-                    0
-                } else {
-                    data.cells.source_payload_at(index)
-                };
+            let index = data.cells.index(row, column);
+            let next_style = if style { 0 } else { data.cells.style_at(index) };
+            // Clearing contents empties the cell; clearing formats alone
+            // keeps its source and writes only the style.
+            let written = if contents {
+                let empty = SourceCell::new(KIND_EMPTY, 0, next_style);
+                data.cells.write_cell(row, column, empty, dirty_revision)
+            } else {
+                data.cells
+                    .write_style(row, column, next_style, dirty_revision)
+            };
 
-                let next_style = if style { 0 } else { data.cells.style_at(index) };
-                let written = if contents {
-                    data.cells.write_cell(
-                        row,
-                        column,
-                        SourceCell::new(kind, payload, next_style),
-                        dirty_revision,
-                    )
-                } else {
-                    data.cells
-                        .write_style(row, column, next_style, dirty_revision)
-                };
-
-                if !written {
-                    return false;
-                }
-                if contents {
-                    if let Some(key) = cell_key(row, column) {
-                        self.graph.replace_entry(
-                            &mut data.formulas,
-                            &mut self.formula_slots,
-                            AbsCellKey::from_local(sheet, key),
-                            None,
-                        );
-                    }
-                }
+            if !written {
+                return false;
+            }
+            if let Some(key) = cell_key(row, column).filter(|_| contents) {
+                self.graph.replace_entry(
+                    &mut data.formulas,
+                    &mut self.formula_slots,
+                    AbsCellKey::from_local(sheet, key),
+                    None,
+                );
             }
         }
         if contents && (r1 - r0 + 1).saturating_mul(c1 - c0 + 1) > 1 {
@@ -900,22 +884,13 @@ impl CellStore {
         let mut ids = FxHashSet::<u32>::default();
         for column in c0..=c1 {
             if let Some(dense) = data.cells.dense_column(column) {
-                let mut previous = None;
-                for &style in dense.styles(r0..=r1) {
-                    if previous != Some(style) {
-                        ids.insert(style);
-                        previous = Some(style);
-                    }
-                }
+                insert_style_runs(&mut ids, dense.styles(r0..=r1));
                 continue;
             }
 
             let base = column * data.cells.row_count();
-            for row in r0..=r1 {
-                if data.cells.is_loaded(row, column) {
-                    ids.insert(data.cells.style_at(base + row));
-                }
-            }
+            let loaded = (r0..=r1).filter(|&row| data.cells.is_loaded(row, column));
+            ids.extend(loaded.map(|row| data.cells.style_at(base + row)));
         }
 
         let mut out: Vec<u32> = ids.into_iter().collect();
@@ -936,22 +911,28 @@ impl CellStore {
             return Some(Vec::new());
         }
         let mut sources = Vec::new();
-        for (source_sheet, data) in self.sheets.iter().enumerate() {
-            if self.sheet_alive.get(source_sheet) != Some(&true) {
+        let live_sheets = self
+            .sheets
+            .iter()
+            .enumerate()
+            .filter(|&(sheet, _)| self.sheet_alive.get(sheet) == Some(&true));
+        let formulas = live_sheets.flat_map(|(index, data)| {
+            let sheet = index as u32;
+            data.formulas
+                .iter(&self.formula_slots)
+                .map(move |((row, column), entry)| (sheet, row, column, entry))
+        });
+        for (source_sheet, row, column, entry) in formulas {
+            if entry
+                .reference_target(source_sheet)
+                .is_none_or(|target| target.sheet as usize != target_sheet)
+            {
                 continue;
             }
-            for ((row, column), entry) in data.formulas.iter(&self.formula_slots) {
-                if entry
-                    .reference_target(source_sheet as u32)
-                    .is_none_or(|target| target.sheet as usize != target_sheet)
-                {
-                    continue;
-                }
-                if sources.len().div_euclid(3) >= max_entries {
-                    return None;
-                }
-                sources.extend_from_slice(&[source_sheet as u32, row, column]);
+            if sources.len().div_euclid(3) >= max_entries {
+                return None;
             }
+            sources.extend_from_slice(&[source_sheet, row, column]);
         }
         Some(sources)
     }
@@ -1007,22 +988,21 @@ impl CellStore {
                 return false;
             }
         }
-        for column in c0..=c1 {
-            for row in r0..=r1 {
-                if !data.cells.is_loaded(row, column) {
-                    continue;
-                }
-                let index = data.cells.index(row, column);
-                let old_style = data.cells.style_at(index);
-                let Some(&new_style) = mapping.get(&old_style) else {
-                    continue;
-                };
-                if !data
-                    .cells
-                    .write_style(row, column, new_style, dirty_revision)
-                {
-                    return false;
-                }
+        let cells = (c0..=c1).flat_map(|column| (r0..=r1).map(move |row| (row, column)));
+        for (row, column) in cells {
+            if !data.cells.is_loaded(row, column) {
+                continue;
+            }
+            let index = data.cells.index(row, column);
+            let old_style = data.cells.style_at(index);
+            let Some(&new_style) = mapping.get(&old_style) else {
+                continue;
+            };
+            if !data
+                .cells
+                .write_style(row, column, new_style, dirty_revision)
+            {
+                return false;
             }
         }
         true
@@ -1434,6 +1414,19 @@ impl CellStore {
 impl Default for CellStore {
     fn default() -> Self {
         Self::new()
+    }
+}
+
+/// Inserts each style of `styles` into `ids`. Neighbouring cells usually
+/// share a style, so a run of equal ids costs one compare instead of one
+/// hash insert per cell.
+fn insert_style_runs(ids: &mut FxHashSet<u32>, styles: &[u32]) {
+    let mut previous = None;
+    for &style in styles {
+        if previous != Some(style) {
+            ids.insert(style);
+            previous = Some(style);
+        }
     }
 }
 

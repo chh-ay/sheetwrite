@@ -11,7 +11,9 @@ use crate::formula_slots::{FormulaResults, FormulaStore};
 use wasm_bindgen::prelude::*;
 
 use crate::calc::{relative_reach, translate_relative_refs, Ast, Func, SHEET_COLS, SHEET_ROWS};
-use crate::cells::{payload_num, payload_str_id, values_changed, values_revision, StyledCell};
+use crate::cells::{
+    payload_num, payload_str_id, values_changed, values_revision, DenseColumn, StyledCell,
+};
 use crate::memory::{MemoryOwnerStats, StoreMemoryStats, SHEET_INDEXES_METADATA};
 use crate::query::find::TextNeedle;
 use crate::sheet::{formula_error_with_entry, SheetData};
@@ -701,17 +703,7 @@ impl CellStore {
             }
 
             if let Some(dense) = data.cells.dense_column(column) {
-                for (row_index, &row) in rows.iter().enumerate() {
-                    let sheet_row = row as usize;
-                    if sheet_row < data.cells.row_count() {
-                        let at = WindowCell {
-                            row: sheet_row,
-                            column,
-                            slot: row_index * n_cols + col_index,
-                        };
-                        cells.fill(source, at, Some(dense.cell(sheet_row)));
-                    }
-                }
+                cells.fill_dense_rows(source, dense, rows, (column, col_index, n_cols));
                 continue;
             }
 
@@ -857,6 +849,33 @@ impl WindowCells {
             strings: Vec::new(),
             style_dict: vec![NO_STYLE_ID],
             error_slots: [-1i32; FormulaError::COUNT],
+        }
+    }
+
+    /// [`Self::fill`] for the rows `rows` of `dense`, column `column` of the
+    /// source, which the window shows in its column `col_index` of `n_cols`.
+    /// A row past the sheet stays empty.
+    #[inline]
+    fn fill_dense_rows(
+        &mut self,
+        source: WindowSource<'_>,
+        dense: DenseColumn<'_>,
+        rows: &[u32],
+        (column, col_index, n_cols): (usize, usize, usize),
+    ) {
+        let row_count = source.sheet.cells.row_count();
+        let in_sheet = rows
+            .iter()
+            .enumerate()
+            .filter(|&(_, &row)| (row as usize) < row_count);
+        for (row_index, &row) in in_sheet {
+            let sheet_row = row as usize;
+            let at = WindowCell {
+                row: sheet_row,
+                column,
+                slot: row_index * n_cols + col_index,
+            };
+            self.fill(source, at, Some(dense.cell(sheet_row)));
         }
     }
 
@@ -1033,6 +1052,15 @@ fn local_error_index(
     *slot
 }
 
+/// Whether the formula at (`row`, `column`) of `data` holds an error.
+fn formula_has_error(store: &CellStore, data: &SheetData, row: usize, column: usize) -> bool {
+    let Some(cell) = cell_key(row, column) else {
+        return false;
+    };
+    let entry = data.formulas.get(cell, &store.formula_slots);
+    formula_error_with_entry(data, cell, entry).is_some()
+}
+
 /// [`visit_rule_values`] over the rows and columns of one area.
 fn visit_area_values<'a>(
     store: &'a CellStore,
@@ -1046,23 +1074,13 @@ fn visit_area_values<'a>(
                 return;
             };
             let shown = match kind {
-                KIND_NUMBER => Shown::Number(payload_num(payload)),
+                KIND_FORMULA if formula_has_error(store, data, row, column) => return,
+                KIND_NUMBER | KIND_FORMULA => Shown::Number(payload_num(payload)),
                 KIND_BOOL => Shown::Logical(payload_num(payload) != 0.0),
                 KIND_STRING => match store.strings.get(payload_str_id(payload)) {
                     Some(text) => Shown::Text(text),
                     None => return,
                 },
-                KIND_FORMULA => {
-                    let key = cell_key(row, column);
-                    let entry = key.and_then(|cell| data.formulas.get(cell, &store.formula_slots));
-                    if key
-                        .and_then(|cell| formula_error_with_entry(data, cell, entry))
-                        .is_some()
-                    {
-                        return;
-                    }
-                    Shown::Number(payload_num(payload))
-                }
                 _ => return,
             };
             visit(shown);

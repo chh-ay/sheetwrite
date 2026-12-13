@@ -365,11 +365,12 @@ impl CellStore {
         let (sheet_row, column) = ((first_row + row) as usize, sheet_column as usize);
         if cells.contains_cell(sheet_row, column) && cells.is_loaded(sheet_row, column) {
             let index = cells.index(sheet_row, column);
-            if cells.source_kind_at(index) == KIND_STRING {
-                let id = payload_str_id(cells.source_payload_at(index));
-                if let Some(text) = string_from_pool_ref(&self.strings, id) {
-                    return KeyCell::Text(text, id);
-                }
+            let string_id = (cells.source_kind_at(index) == KIND_STRING)
+                .then(|| payload_str_id(cells.source_payload_at(index)));
+            let pooled =
+                string_id.and_then(|id| Some((string_from_pool_ref(&self.strings, id)?, id)));
+            if let Some((text, id)) = pooled {
+                return KeyCell::Text(text, id);
             }
         }
         KeyCell::Value(self.key_value(key_column, row))

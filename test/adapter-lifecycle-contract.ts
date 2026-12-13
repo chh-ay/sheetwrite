@@ -471,6 +471,9 @@ export function runSharedAdapterLifecycleContract(adapter: string, mount: MountA
 
       expect(mounted.host.querySelector('[role="columnheader"]')?.textContent).toBe("Name");
       grid.beginEdit(0, 0);
+      // The custom-editor host loads on first use, once per process: the edit
+      // opens when its code arrives, at once only if an earlier test loaded it.
+      await waitFor(() => lifecycle.length > 0);
       expect([lifecycle, signal?.aborted]).toEqual([["mount"], false]);
 
       await mounted.unmount();

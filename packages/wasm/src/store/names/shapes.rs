@@ -53,25 +53,31 @@ impl CellStore {
     pub(super) fn mark_definition_shapes(&mut self) {
         let mut definitions = Vec::new();
         let mut scoped_sheets = Vec::new();
-        for (entry_index, entry) in self.bindings.names.entries().iter().enumerate() {
-            for (definition_index, (scope, definition)) in entry.definitions.iter().enumerate() {
-                if let Some(own) = *scope {
-                    if !scoped_sheets.contains(&own) {
-                        scoped_sheets.push(own);
-                    }
-                }
-                if let super::DefinedName::Formula(_) = definition {
-                    let sheet = scope.unwrap_or(super::NO_SHEET);
-                    definitions.push(((entry_index, definition_index), sheet));
-                }
+        let all_definitions =
+            self.bindings
+                .names
+                .entries()
+                .iter()
+                .enumerate()
+                .flat_map(|(entry_index, entry)| {
+                    let definitions = entry.definitions.iter().enumerate();
+                    definitions.map(move |(index, definition)| ((entry_index, index), definition))
+                });
+        for (at, (scope, definition)) in all_definitions {
+            if let Some(own) = scope.filter(|own| !scoped_sheets.contains(own)) {
+                scoped_sheets.push(own);
+            }
+            if let super::DefinedName::Formula(_) = definition {
+                definitions.push((at, scope.unwrap_or(super::NO_SHEET)));
             }
         }
         for &(at, _) in &definitions {
-            if let Some(formula) = self.bindings.names.formula_at_position(at) {
-                formula.facts = NameFacts::default();
-                if let Some(by_sheet) = &mut formula.sheet_shapes {
-                    **by_sheet = SheetFacts::default();
-                }
+            let Some(formula) = self.bindings.names.formula_at_position(at) else {
+                continue;
+            };
+            formula.facts = NameFacts::default();
+            if let Some(by_sheet) = &mut formula.sheet_shapes {
+                **by_sheet = SheetFacts::default();
             }
         }
         for _ in 0..=definitions.len() {
