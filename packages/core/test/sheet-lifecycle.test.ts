@@ -173,11 +173,29 @@ describe("Grid worksheet lifecycle", () => {
     grid.destroy();
   });
 
-  it("keeps a conditional format reading a sheet that was removed and brought back", async () => {
+  // A rule on another sheet keeps the removed sheet's engine handle in its
+  // formula. The sheet itself gets that handle back; a new sheet never does,
+  // so its ID is not the removed sheet's, though that ID is the default one.
+  it.each([
+    {
+      outcome: "applies again once the removal is undone",
+      // Returns the sheet whose A1 the rule's formula names.
+      back(grid: GridImpl) {
+        grid.actions.undo();
+        return "sheet";
+      },
+      background: "#00FF00",
+    },
+    {
+      outcome: "reads nothing from a new sheet added after the removal",
+      back: (grid: GridImpl) => grid.addSheet({ name: "Other", rowCount: 4 }).sheet,
+      background: undefined,
+    },
+  ])("a conditional format reading a removed sheet $outcome", async (row) => {
     await Promise.all([conditionalPaint.load(), conditionalFormulas.load()]);
     const model = workbook([
       { id: "one", name: "One" },
-      { id: "two", name: "Two" },
+      { id: "sheet", name: "Two" },
     ]);
     const cell = { sheet: "one", row: 0, col: 0 };
     model.sheets[0]!.conditionalFormats = [
@@ -188,20 +206,22 @@ describe("Grid worksheet lifecycle", () => {
       },
     ];
     const grid = new GridImpl(mountHost(), { workbook: model });
-    grid.applyTransaction({
-      patches: [
-        { op: "set", addr: { sheet: "two", row: 0, col: 0 }, value: { kind: "literal", value: 7 } },
-      ],
-    });
+    const set_seven = (sheet: string) =>
+      grid.applyTransaction({
+        patches: [
+          { op: "set", addr: { sheet, row: 0, col: 0 }, value: { kind: "literal", value: 7 } },
+        ],
+      });
     const background = () => {
       const view = grid.store.getVisibleWindow("one", { start: 0, end: 1 }, [0]);
       return view.styles[view.styleIds[0]!]?.backgroundColor;
     };
+    set_seven("sheet");
     expect(background()).toBe("#00FF00");
 
-    expect(grid.removeSheet("two").status).toBe("applied");
-    grid.actions.undo();
-    expect(background()).toBe("#00FF00");
+    expect(grid.removeSheet("sheet").status).toBe("applied");
+    set_seven(row.back(grid));
+    expect(background()).toBe(row.background);
     grid.destroy();
   });
 

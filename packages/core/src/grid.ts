@@ -171,7 +171,7 @@ import { currentRegion, looksLikeHeader } from "./sort-target.js";
 import type { SplitBars, SplitPlacement } from "./split-bars.js";
 import { IncompleteDataError, SHEET_LIFECYCLE_MESSAGES, SheetwriteStore } from "./store.js";
 import { autoFilterBody, filterScopes } from "./store/autofilter.js";
-import { storeEngine, storeGeneration } from "./store/engine-registry.js";
+import { addedSheetId, storeEngine, storeGeneration } from "./store/engine-registry.js";
 import {
   addRowGroup,
   collapseRowGroup,
@@ -5144,10 +5144,7 @@ export class GridImpl implements Grid {
   }
 
   addSheet(input: AddSheetInput): SheetLifecycleResult {
-    const used = new Set(this.store.getWorkbook().sheets.map((sheet) => sheet.id));
-    let id = input.id?.trim() || "sheet";
-    let suffix = 2;
-    while (used.has(id)) id = `${input.id?.trim() || "sheet"}-${suffix++}`;
+    const id = addedSheetId(this.store, input.id);
     const columns = input.columns?.map((column) => ({ ...column })) ?? [
       { key: "a", header: "A", width: DEFAULT_COL_WIDTH, type: "general" as const },
     ];
@@ -5202,7 +5199,7 @@ export class GridImpl implements Grid {
 
   copySheet(id: SheetId, options: { index?: number; name?: string } = {}): SheetLifecycleResult {
     const plan = planSheetCopy(
-      this.store.getWorkbook(),
+      this.store,
       (sheet) => this.document.snapshotSheet(sheet),
       id,
       options,

@@ -132,6 +132,7 @@ class CellStore
     resetFormulaMatrixResourceStats: () => void;
     resetQueryResourceStats: () => void;
     restoreRange: (sheet: number, r0: number, c0: number, snapshot: RangeSnapshot) => boolean;
+    reviveSheet: (retired: number) => void;
     rowCount: (sheet: number) => number;
     rowOrderTargets: (order: Uint32Array | number[]) => Uint32Array;
     search: (sheet: number, columns: Uint32Array | number[], query: string, case_insensitive: boolean, whole_cell: boolean, formulas: boolean) => Uint32Array;
@@ -402,6 +403,7 @@ interface InitOutput
     readonly cellstore_resetFormulaMatrixResourceStats: (a: number) => void;
     readonly cellstore_resetQueryResourceStats: (a: number) => void;
     readonly cellstore_restoreRange: (a: number, b: number, c: number, d: number, e: number) => number;
+    readonly cellstore_reviveSheet: (a: number, b: number) => void;
     readonly cellstore_rowCount: (a: number, b: number) => number;
     readonly cellstore_rowOrderTargets: (a: number, b: number, c: number) => [number,
       number];

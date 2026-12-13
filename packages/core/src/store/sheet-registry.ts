@@ -56,6 +56,11 @@ export class SheetRegistry {
     return this.retired.get(sheet);
   }
 
+  /** The IDs of the removed sheets that have not come back. */
+  retiredIds(): IterableIterator<SheetId> {
+    return this.retired.keys();
+  }
+
   /** Metadata of `sheet`, or undefined when the workbook has no such sheet. */
   find(sheet: SheetId): Sheet | undefined {
     return this.by_id.get(sheet);

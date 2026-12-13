@@ -279,6 +279,15 @@ export interface Workbook {
 
 /** The sheet that `addSheet` adds: its name, and optionally its ID, kind, size, columns and tab position. */
 export interface AddSheetInput {
+  /**
+   * The sheet's stable ID. Absent, the grid makes one up that no sheet of the
+   * grid has had, removed sheets included.
+   *
+   * The ID of a removed sheet means that sheet: it brings the sheet's
+   * identity back, as undoing its removal does, so what still refers to the
+   * removed sheet, such as a conditional format on another sheet, reads the
+   * added one. Pass a removed sheet's ID only to add that sheet back.
+   */
   id?: SheetId;
   name: string;
   /** `"dashboard"` adds a dashboard, which ignores `rowCount` and `columns`. */

@@ -15,6 +15,7 @@ import { pivotDialogsOf } from "../pivot-dialog-host.js";
 import type { PlacedPivot } from "../pivot-ui.js";
 import { selectionCell } from "../selection.js";
 import { newSheetShape, nextSheetName } from "../sheet-commands.js";
+import { takenSheetIds } from "../store/engine-registry.js";
 import type { ChartDefinition, ChartRef } from "../types/chart.js";
 import type { CellAddress, SheetId } from "../types/coordinates.js";
 import type { DashboardItem } from "../types/dashboard.js";
@@ -644,7 +645,7 @@ export function insertPivot(
     }
     anchor = { sheet: parsed.range.sheet, ...parsed.range.start };
   } else {
-    new_sheet = pivot_sheet(workbook.sheets, grid.getActiveSheet());
+    new_sheet = pivot_sheet(workbook.sheets, takenSheetIds(grid.store), grid.getActiveSheet());
     anchor = { sheet: new_sheet.id, ...NEW_SHEET_ANCHOR };
   }
 
@@ -722,9 +723,9 @@ function insert_dashboard_pivot(grid: Grid, table: string): string | null {
  */
 function pivot_sheet(
   sheets: readonly { readonly id: SheetId; readonly name: string }[],
+  ids: ReadonlySet<SheetId>,
   active: SheetId,
 ): SheetSnapshot {
-  const ids = new Set(sheets.map((sheet) => sheet.id));
   let suffix = sheets.length + 1;
   while (ids.has(`sheet-${suffix}`)) suffix += 1;
   const at = sheets.findIndex((sheet) => sheet.id === active);
