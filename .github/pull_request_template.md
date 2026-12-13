@@ -1,37 +1,49 @@
+<!-- Delete every section that does not apply. One line or a short table per answer is enough. -->
+
 ## What and why
 
-<!-- What changes for someone who uses Sheetwrite, and why. Write it in their terms: what they see, type or call, before and after. -->
+<!-- What changes for someone who uses Sheetwrite, in their terms: what they see, type or call, before and after. -->
 
 Closes #
+<!-- Or "Part of #". -->
 
-## How it was checked
+## Excel behaviour
 
-<!--
-- Tests added: name each one and confirm it fails without this change and passes with it.
-- Commands run, such as `bun test path/to/focused.test.ts`, `bun run verify:ci`, `bun run test:browser` or `cargo test`.
-- A change no unit test can reach (canvas paint, real keyboard or clipboard input, browser layout) lists the steps under "Test plan".
--->
+<!-- For a change that follows Excel: the Excel version, the steps or the formula, and Excel's result. Or link the Excel check file under docs/contributing/excel-checks/. -->
+
+## Tests
+
+<!-- Name each new test and confirm it fails before this change and passes after it. List the commands you ran. -->
 
 ### Test plan
 
-<!-- Steps a reviewer follows to see the change, and what they should see. Delete this section when the tests above reach the change. -->
+<!-- Steps for what no test reaches (canvas paint, real keyboard or clipboard input, browser layout), and what the reviewer should see. -->
 
 1.
 
-## Changeset
+## Speed
 
-<!-- A change to a published package's shipped files under `packages/<name>/` needs one (`bunx changeset`). Tests, docs, scripts and CI need none. -->
-
-- [ ] Added a changeset, or none is needed
+<!-- Engine, paint or input path, import/export or another hot path: the Linux formula gate table (median, largest row, any A/A and second A/B) or the relevant benchmark before and after, with the machine named. Otherwise: "None: not a hot path." -->
 
 ## Size
 
-<!-- The size report's change for the packages this touches, and any speed measured, with the numbers before and after. -->
+<!-- CI's Delivery Size change per package, in Brotli bytes, and any budget change with its reason. -->
 
-## Pictures
+## UI
 
-<!-- For a visible change, before and after pictures from the `pr-assets` branch, linked here. Delete this section otherwise. -->
+<!-- Pictures from the `pr-assets` branch at 390 and 1440 px wide, light and dark, plus a close-up. The geometry checks run (control-fit, touch-targets, `test:ui-sweep`), and the keyboard and screen-reader behaviour. -->
+
+## API
+
+<!-- Public API changes and the `bun run api:check` result. A breaking change with its migration note. The changeset (`bunx changeset`), or why none is needed. -->
+
+## Checklist
+
+- [ ] `bun run typecheck` and `bun run lint`, plus `bun run lint:rust` for Rust
+- [ ] The tests above, failing before and passing after
+- [ ] Changeset added, or none needed
+- [ ] Docs updated for user-visible changes
 
 ---
 
-This repository is public, and this pull request stays in its history. Keep secrets and tokens, local paths, machine and host names, and dates out of the title, body, commits and pictures.
+This repository is public, and this pull request stays in its history. Keep secrets and tokens, local paths, host and user names, and dates out of the title, body, commits and pictures.
