@@ -123,6 +123,11 @@
       "file": "packages/core/src/grid.ts",
       "lines": 6974,
       "reason": "dense load state per cell for getCellLoadState"
+    },
+    {
+      "file": "packages/core/src/types/grid.ts",
+      "lines": 2098,
+      "reason": "Grid getViewState, restoreViewState, getScrollPosition and setScrollPosition"
     }
   ]
 }
