@@ -1,116 +1,20 @@
 [
   {
-    "where": "*",
-    "check": "control-covered",
-    "element": "button.sheetwrite-button.sheetwrite-tab[role=tab] \"Orders sheet\"",
-    "why": "The sheet tab strip lays its add, scroll and options buttons over the ends of the tabs."
-  },
-  {
-    "where": "*",
-    "check": "control-covered",
-    "element": "button.sheetwrite-button.sheetwrite-tab[role=tab] \"Quarterly mix sheet\"",
-    "why": "The sheet tab strip lays its add, scroll and options buttons over the ends of the tabs."
-  },
-  {
-    "where": "*",
-    "check": "control-covered",
-    "element": "button.sheetwrite-button.sheetwrite-tab[role=tab] \"Summary sheet\"",
-    "why": "The sheet tab strip lays its add, scroll and options buttons over the ends of the tabs."
-  },
-  {
-    "where": "*",
-    "check": "control-covered",
-    "element": "button.sheetwrite-button.sheetwrite-tab[role=tab] \"Targets sheet\"",
-    "why": "The sheet tab strip lays its add, scroll and options buttons over the ends of the tabs."
-  },
-  {
-    "where": "*",
-    "check": "controls-overlap",
-    "element": "button.sheetwrite-button.sheetwrite-tab[role=tab] \"Quarterly mix sheet\" / button.sheetwrite-icon-button.sheetwrite-tab-add \"Add sheet\"",
-    "why": "The sheet tab strip lays its add, scroll and options buttons over the ends of the tabs."
-  },
-  {
-    "where": "*",
-    "check": "controls-overlap",
-    "element": "button.sheetwrite-button.sheetwrite-tab[role=tab] \"Quarterly mix sheet\" / button.sheetwrite-icon-button.sheetwrite-tab-scroll \"Show later sheets\"",
-    "why": "The sheet tab strip lays its add, scroll and options buttons over the ends of the tabs."
-  },
-  {
-    "where": "/vanilla/",
-    "check": "controls-overlap",
-    "element": "button.sheetwrite-button.sheetwrite-tab[role=tab] \"Revenue pipeline sheet\" / button.sheetwrite-icon-button.sheetwrite-tab-options-button \"Options for Revenue pipeline sheet\"",
-    "why": "The sheet tab strip lays its add, scroll and options buttons over the ends of the tabs."
-  },
-  {
-    "where": "*",
-    "check": "controls-overlap",
-    "element": "button.sheetwrite-button.sheetwrite-tab[role=tab] \"Sales sheet\" / button.sheetwrite-icon-button.sheetwrite-tab-options-button \"Options for Sales sheet\"",
-    "why": "The sheet tab strip lays its add, scroll and options buttons over the ends of the tabs."
-  },
-  {
-    "where": "*",
-    "check": "controls-overlap",
-    "element": "button.sheetwrite-button.sheetwrite-tab[role=tab] \"Summary sheet\" / button.sheetwrite-icon-button.sheetwrite-tab-add \"Add sheet\"",
-    "why": "The sheet tab strip lays its add, scroll and options buttons over the ends of the tabs."
-  },
-  {
-    "where": "*",
-    "check": "controls-overlap",
-    "element": "button.sheetwrite-button.sheetwrite-tab[role=tab] \"Summary sheet\" / button.sheetwrite-icon-button.sheetwrite-tab-options-button \"Options for Summary sheet\"",
-    "why": "The sheet tab strip lays its add, scroll and options buttons over the ends of the tabs."
-  },
-  {
-    "where": "*",
-    "check": "controls-overlap",
-    "element": "button.sheetwrite-button.sheetwrite-tab[role=tab] \"Summary sheet\" / button.sheetwrite-icon-button.sheetwrite-tab-scroll \"Show later sheets\"",
-    "why": "The sheet tab strip lays its add, scroll and options buttons over the ends of the tabs."
-  },
-  {
-    "where": "*",
-    "check": "controls-overlap",
-    "element": "button.sheetwrite-button.sheetwrite-tab[role=tab] \"Targets sheet\" / button.sheetwrite-icon-button.sheetwrite-tab-add \"Add sheet\"",
-    "why": "The sheet tab strip lays its add, scroll and options buttons over the ends of the tabs."
-  },
-  {
-    "where": "*",
-    "check": "controls-overlap",
-    "element": "button.sheetwrite-icon-button.sheetwrite-tab-scroll \"Show earlier sheets\" / button.sheetwrite-button.sheetwrite-tab[role=tab] \"Orders sheet\"",
-    "why": "The sheet tab strip lays its add, scroll and options buttons over the ends of the tabs."
-  },
-  {
-    "where": "/showcases/interoperability/",
-    "check": "label-wraps",
-    "element": "button \"Add operator at a boundary value=60+0\"",
-    "why": "A long label breaks over two lines at this width."
-  },
-  {
-    "where": "lists/format-cells-font",
-    "check": "light-surface-in-dark",
-    "element": "div.sheetwrite-dialog-preview.sheetwrite-format-cells-font-preview \"AaBbCcYyZz\"",
-    "why": "Found on develop when the gate began; not triaged yet."
-  },
-  {
-    "where": "slicers/timeline-tab",
-    "check": "scroller-cuts-control",
-    "element": "button.sheetwrite-timeline-period[role=option] \"Q2\"",
-    "why": "Found on develop when the gate began; not triaged yet."
-  },
-  {
     "where": "lists/custom-lists",
     "check": "truncated-label",
     "element": "div.sheetwrite-row[role=option] \"Jan, Feb, Mar, Apr, May, Jun, Jul, Aug, \"",
-    "why": "Found on develop when the gate began; not triaged yet."
+    "why": "Custom Lists cuts a long list with an ellipsis in its one-line row, as Excel's box does; the whole list shows only once picked, in List entries."
   },
   {
     "where": "lists/custom-lists",
     "check": "truncated-label",
     "element": "div.sheetwrite-row[role=option] \"January, February, March, April, May, Ju\"",
-    "why": "Found on develop when the gate began; not triaged yet."
+    "why": "Custom Lists cuts a long list with an ellipsis in its one-line row, as Excel's box does; the whole list shows only once picked, in List entries."
   },
   {
     "where": "lists/custom-lists",
     "check": "truncated-label",
     "element": "div.sheetwrite-row[role=option] \"Sunday, Monday, Tuesday, Wednesday, Thur\"",
-    "why": "Found on develop when the gate began; not triaged yet."
+    "why": "Custom Lists cuts a long list with an ellipsis in its one-line row, as Excel's box does; the whole list shows only once picked, in List entries."
   }
 ]
