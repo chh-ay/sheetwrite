@@ -1,5 +1,6 @@
 ---
 title: Number formats
+headTitle: Excel number formats
 description: Show numbers and dates with Excel-style format codes and an explicit locale.
 ---
 

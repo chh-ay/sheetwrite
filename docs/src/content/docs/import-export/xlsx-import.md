@@ -1,6 +1,7 @@
 ---
 title: XLSX import
-description: Import workbook snapshots or rectangular tables with explicit fidelity warnings.
+headTitle: Import Excel XLSX files in JavaScript
+description: Open Excel XLSX files as whole workbooks or as plain tables, with an explicit warning for anything that does not come through.
 ---
 
 ## Open a file from the ribbon

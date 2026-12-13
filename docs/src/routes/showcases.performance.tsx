@@ -40,14 +40,11 @@ import targetsStylesheet from "../styles/showcases/touch-targets.css?url";
 import featureStylesheet from "@docs/styles/feature-showcases.css?url";
 import layoutStylesheet from "@docs/styles/showcase-layout.css?url";
 
-const description =
-  "A live grid over 1,000,000 rows by 1,000 columns: windowed loading, a bounded cache, sparse edits and measured runtime evidence, in your browser.";
-
 export const Route = createFileRoute("/showcases/performance")({
   head: () => ({
     meta: pageMeta(
-      "One-billion-address Grid and live recalculation — Sheetwrite showcases",
-      `${description} Or edit a cell under 100,000 formulas and time each recalculation and paint.`,
+      "One-billion-address Grid — Sheetwrite showcases",
+      "A live grid over 1,000,000 rows by 1,000 columns in your browser, and a cell edit under 100,000 formulas with each recalculation timed.",
     ),
     links: [
       { rel: "stylesheet", href: artStylesheet },

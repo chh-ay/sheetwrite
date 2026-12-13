@@ -25,10 +25,10 @@ const DOCUMENT_COMPONENTS: DocumentComponents = { FormulaReference, PackageComma
 export type DocumentMetadata = DocumentRecord & { readonly href: string };
 
 export function documentHead(metadata: DocumentMetadata) {
-  const { title, description, href } = metadata;
+  const { title, headTitle, description, href } = metadata;
   return {
     meta: [
-      ...pageMeta(pageTitle(title), description),
+      ...pageMeta(pageTitle(headTitle), description),
       { property: "og:type", content: "article" },
       ...pageImageMeta(href, title),
     ],

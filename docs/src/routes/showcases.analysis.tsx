@@ -50,8 +50,8 @@ import layoutStylesheet from "@docs/styles/showcase-layout.css?url";
 export const Route = createFileRoute("/showcases/analysis")({
   head: () => ({
     meta: pageMeta(
-      "Pivot tables, charts, the data model and dashboards — Sheetwrite showcases",
-      "A pivot table and a live chart over two years of orders; a pivot across related tables with a DAX measure; and a dashboard of KPI cards, a PivotChart and a pivot that slicers filter together.",
+      "Pivot tables, charts and dashboards — Sheetwrite showcases",
+      "A pivot table and live chart over two years of orders, a pivot across related tables with a DAX measure, and a dashboard that slicers filter.",
     ),
     links: [
       { rel: "stylesheet", href: artStylesheet },

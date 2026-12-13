@@ -24,7 +24,7 @@ export const Route = createFileRoute("/showcases/spreadsheet")({
   head: () => ({
     meta: pageMeta(
       "Spreadsheet app — Sheetwrite showcases",
-      "A full spreadsheet app in the browser: an Excel-style ribbon, name box, formula bar, sheet tabs and a three-sheet sales workbook (Sales, Summary, Targets) with cross-sheet formulas.",
+      "A full spreadsheet app in the browser: an Excel-style ribbon, name box, formula bar and sheet tabs over a sales workbook with cross-sheet formulas.",
     ),
     links: [
       { rel: "stylesheet", href: artStylesheet },

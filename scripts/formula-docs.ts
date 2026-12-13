@@ -590,7 +590,8 @@ export function renderFormulaFunctionPages(
     const lines = [
       "---",
       `title: ${JSON.stringify(`${family.title} functions`)}`,
-      `description: ${JSON.stringify(`Every ${family.title.toLowerCase()} formula function: its syntax and what it does.`)}`,
+      `headTitle: ${JSON.stringify(`Excel ${family.title.toLowerCase()} functions`)}`,
+      `description: ${JSON.stringify(`Every Excel ${family.title.toLowerCase()} function Sheetwrite calculates, with its syntax and a one-line summary of what it does.`)}`,
       "---",
       "",
       `This page lists the ${family.functions.length} ${family.title.toLowerCase()} functions. The [formula functions overview](${FORMULA_FUNCTIONS_ROUTE}) has every category and an A to Z index.`,

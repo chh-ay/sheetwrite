@@ -1,6 +1,6 @@
 ---
 title: Upgrade to 0.8.0
-description: Move the sync, collaboration and rebase imports to @sheetwrite/core/sync and the chart drawing imports to @sheetwrite/charts/svg, remove @sheetwrite/formulas, preload engine families, await the resource report, install the dashboards and pivots add-ons, replace the deprecated tab style tokens and the density and corner inputs, and review the behavior that changes in 0.8.0.
+description: "Upgrade to Sheetwrite 0.8.0: the imports that moved, the package to remove, the add-ons to install, the tokens to replace, and what behaves differently."
 added: "0.8.0"
 ---
 
