@@ -34,7 +34,7 @@ mod number_format_corpus_tests;
 mod operators;
 #[cfg(test)]
 mod pass_rule_tests;
-mod place;
+pub(crate) mod place;
 mod preview;
 mod preview_limits;
 #[cfg(test)]
@@ -108,15 +108,6 @@ pub(crate) use lookup::LookupStates;
 pub(crate) use matrix::range_from_ast as static_range;
 use matrix::{argument_range, range_from_ast, EvalMatrix};
 pub(crate) use matrix::{intersection_range, matrix_resource_stats, reset_matrix_resource_stats};
-pub(crate) use place::current_formula_origin;
-pub(crate) use place::placed_cell;
-pub(crate) use place::placed_range;
-pub(crate) use place::read_shifted;
-pub(crate) use place::reference_shift;
-pub(crate) use place::shifted_cell;
-pub(crate) use place::shifted_range;
-pub(crate) use place::with_formula_origin;
-pub(crate) use place::FormulaOriginGuard;
 pub(crate) use random::RandomSource;
 pub(crate) use range_operator::read_envelopes;
 use reference::{finish_runtime_reads, start_runtime_reads, RewriteAt, RewriteScope, RuntimeReads};
@@ -648,7 +639,7 @@ impl CellStore {
             // a defined name reads before the pass has computed it, reads its
             // own references where they are written. Top-level evaluations
             // start unshifted.
-            if reference_shift() != (0, 0) {
+            if place::reference_shift() != (0, 0) {
                 return self.eval_unshifted_family(id, pass, depth + 1);
             }
             return self.eval_formula_id(id, pass, depth + 1);
@@ -675,7 +666,7 @@ impl CellStore {
         pass: &mut EvalPass<'_>,
         depth: usize,
     ) -> EvalResult {
-        read_shifted((0, 0), || self.eval_formula_id(id, pass, depth))
+        place::read_shifted((0, 0), || self.eval_formula_id(id, pass, depth))
     }
 
     /// Evaluate a selected id without repeating its address-index lookup.
@@ -744,7 +735,7 @@ impl CellStore {
         let Some(ast) = &entry.ast else {
             return Value::Error(entry.source_error().unwrap_or(FormulaError::Value));
         };
-        let _origin = FormulaOriginGuard::push(local);
+        let _origin = place::FormulaOriginGuard::push(local);
         let result = if entry.has_spill_refs() {
             let resolved = self.resolve_spill_refs(ast, sheet, pass, depth + 1);
             if range_from_ast(&resolved, self.name_scope(sheet)).is_some() {
@@ -780,8 +771,8 @@ impl CellStore {
             affected: &affected,
             results,
         };
-        let _origin = FormulaOriginGuard::push(target);
-        read_shifted(shift, || self.eval_ast(ast, sheet, &mut pass, 0))
+        let _origin = place::FormulaOriginGuard::push(target);
+        place::read_shifted(shift, || self.eval_ast(ast, sheet, &mut pass, 0))
     }
 
     pub(crate) fn eval_ast(
@@ -812,7 +803,7 @@ impl CellStore {
                 values.first().cloned().unwrap_or(Value::Blank)
             }
             Ast::Cell(row, column, flags) => {
-                let (placed_row, placed_col) = placed_cell(*row, *column, *flags);
+                let (placed_row, placed_col) = place::placed_cell(*row, *column, *flags);
                 self.eval_at(
                     EvalAt::new(sheet, depth + 1),
                     placed_row as usize,
@@ -821,7 +812,7 @@ impl CellStore {
                 )
             }
             Ast::AbsCell(sheet_ref, row, column, flags) => {
-                let (placed_row, placed_col) = placed_cell(*row, *column, *flags);
+                let (placed_row, placed_col) = place::placed_cell(*row, *column, *flags);
                 self.eval_at(
                     EvalAt::new(sheet_ref.handle as usize, depth + 1),
                     placed_row as usize,
@@ -995,7 +986,7 @@ impl CellStore {
             Some(InPlace::Range(range)) => self.named_range_value(range, pass, depth),
             Some(InPlace::Formula(expression)) => self.eval_ast(expression, sheet, pass, depth + 1),
             Some(InPlace::Shifted(expression, shift)) => {
-                read_shifted(shift, || self.eval_ast(expression, sheet, pass, depth + 1))
+                place::read_shifted(shift, || self.eval_ast(expression, sheet, pass, depth + 1))
             }
             None => self.eval_defined_name_read_family(id, sheet, pass, depth),
         }
