@@ -128,6 +128,11 @@
       "file": "packages/core/src/types/grid.ts",
       "lines": 2098,
       "reason": "Grid getViewState, restoreViewState, getScrollPosition and setScrollPosition"
+    },
+    {
+      "file": "packages/core/src/canvas-paint.ts",
+      "lines": 2663,
+      "reason": "cells draw under the row gutter, so a sideways blit keeps what a full repaint paints"
     }
   ]
 }
