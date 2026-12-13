@@ -71,6 +71,9 @@ class CellStore
     exportMemoryState: () => Uint8Array;
     filterRows: (sheet: number, column: number, needle: string) => Uint32Array;
     filterRowsMulti: (sheet: number, columns: Uint32Array | number[], kinds: Uint8Array | number[], flags: Uint8Array | number[], nums: Float64Array | number[], num_counts: Uint32Array | number[], text_counts: Uint32Array | number[], value_nums: Float64Array | number[], value_texts: string[]) => Uint32Array;
+    findTextsBuild: (cells: number) => boolean;
+    findTextsEnd: () => void;
+    findTextsStart: (sheet: number) => void;
     formulaMatrixResourceStats: () => Float64Array;
     formulaReadBands: (sheet: number, start_row: number, end_row: number, columns: Uint32Array | number[], max_cells: number) => Uint32Array;
     formulaSource: (sheet: number, row: number, column: number) => string | undefined;
@@ -212,6 +215,19 @@ type EngineInstance
     retire(): void;
   };
 
+interface EngineModules
+  export interface EngineModules {
+    readonly engine: WebAssembly.Module;
+    readonly families: Readonly<Record<EngineFamily, WebAssembly.Module>>;
+  }
+
+type EngineSource
+  export type EngineSource = BufferSource
+    | URL
+    | string
+    | Request
+    | EngineModules;
+
 variable FAMILY_BITS
   Readonly<Record<EngineFamily, number>>
 
@@ -302,6 +318,9 @@ interface InitOutput
       number];
     readonly cellstore_filterRowsMulti: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number, i: number, j: number, k: number, l: number, m: number, n: number, o: number, p: number, q: number, r: number) => [number,
       number];
+    readonly cellstore_findTextsBuild: (a: number, b: number) => number;
+    readonly cellstore_findTextsEnd: (a: number) => void;
+    readonly cellstore_findTextsStart: (a: number, b: number) => void;
     readonly cellstore_formulaMatrixResourceStats: (a: number) => [number,
       number];
     readonly cellstore_formulaReadBands: (a: number, b: number, c: number, d: number, e: number, f: number, g: number) => [number,
@@ -627,7 +646,7 @@ function convertXlsxFormulas
   (joined: string, ends: Uint32Array | number[], exporting: boolean, legacy: boolean, changed_indices: Uint32Array): string[]
 
 function createEngine
-  (source?: Parameters<typeof load>[0]): Promise<EngineInstance>
+  (source?: EngineSource | WebAssembly.Module): Promise<EngineInstance>
 
 function exportXlsxFormulas
   (joined: string, ends: Uint32Array | number[], changed_indices: Uint32Array, dynamic_arrays: Uint8Array): string[]
@@ -667,7 +686,7 @@ function isLoaded
   (): boolean
 
 function load
-  (source?: BufferSource | URL | string | Request | WebAssembly.Module): Promise<void>
+  (source?: EngineSource): Promise<void>
 
 function moveFormulaAxis
   (source: string, columns: boolean, from: number, count: number, to: number): string

@@ -26,13 +26,39 @@ export type { SyncInitInput } from "./pkg/sheetwrite_wasm.js";
  * ```
  * @see /docs/start/installation/
  *
- * @param source - Where the WASM comes from: a URL, a `Request`,
- *   the module's bytes or a compiled `WebAssembly.Module`. Omitted, the
- *   package's own `pkg/sheetwrite_wasm_bg.wasm` is loaded.
+ * @param source - Where the WASM comes from: a URL, a `Request`, the
+ *   primary module's bytes, or the whole engine compiled ({@link EngineModules}).
+ *   Omitted, the package's own `engine.wasm` is loaded.
  */
-export declare function load(
-  source?: BufferSource | URL | string | Request | WebAssembly.Module,
-): Promise<void>;
+export declare function load(source?: EngineSource): Promise<void>;
+
+/**
+ * Where the engine's WASM comes from: the primary module's location or bytes,
+ * from which the families load next to it, or the whole engine compiled.
+ */
+export type EngineSource = BufferSource | URL | string | Request | EngineModules;
+
+/**
+ * The whole engine compiled: the primary module and every family. With it the
+ * engine reads and fetches no `.wasm` file, so it runs where compiling WASM
+ * from bytes is not allowed, such as Cloudflare Workers, and one compiled set
+ * can serve every worker. `@sheetwrite/wasm/modules` exports one built with
+ * `import source`.
+ *
+ * @example
+ * ```ts
+ * import { initSheetwrite } from "@sheetwrite/core";
+ * import { engineModules } from "@sheetwrite/wasm/modules";
+ *
+ * await initSheetwrite({ source: engineModules });
+ * ```
+ */
+export interface EngineModules {
+  /** `@sheetwrite/wasm/engine.wasm`, compiled. */
+  readonly engine: WebAssembly.Module;
+  /** Each family's `@sheetwrite/wasm/families/<family>.wasm`, compiled. */
+  readonly families: Readonly<Record<EngineFamily, WebAssembly.Module>>;
+}
 
 /**
  * Whether the WASM module has finished initializing.
@@ -54,11 +80,15 @@ export type EngineInstance = Omit<typeof WasmExports, "default"> & {
 /**
  * Initialize a fresh engine; a compiled module can be reused without retaining its memory.
  *
- * @param source - Where the engine's WASM comes from, as for `load`; pass a
- *   compiled `WebAssembly.Module` to reuse it.
+ * @param source - Where the engine's WASM comes from, as for `load`, or the
+ *   compiled primary of a running engine (`getModule()`) to reuse it. On that
+ *   path only the primary is reused: a family not loaded yet still loads from
+ *   its file. To hand over every module, pass {@link EngineModules}.
  * @returns The new engine, with its own memory; `retire()` releases it.
  */
-export declare function createEngine(source?: Parameters<typeof load>[0]): Promise<EngineInstance>;
+export declare function createEngine(
+  source?: EngineSource | WebAssembly.Module,
+): Promise<EngineInstance>;
 
 /**
  * A family of engine functions in its own module, loaded when a formula

@@ -8,7 +8,7 @@ import { chromium } from "@playwright/test";
 
 import { optionValue } from "../bench/src/cli-options.js";
 import { assertPublishedDeclarations } from "./package-dist.js";
-import { packageTargets } from "./package-targets.js";
+import { packageTargetExists, packageTargets } from "./package-targets.js";
 import {
   assertPublishedFilePolicy,
   packBuiltPackages,
@@ -224,7 +224,9 @@ async function assert_tarball(
   }
 
   for (const target of packageTargets(packed_manifest)) {
-    await access(join(package_root, target));
+    if (!packageTargetExists(package_root, target)) {
+      throw new Error(`${manifest.name} tarball lacks its export target ./${target}`);
+    }
   }
   await assertPublishedDeclarations(package_root, [...packed_files]);
 
