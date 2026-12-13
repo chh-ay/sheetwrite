@@ -22,11 +22,11 @@ export function pageTitle(name: string): string {
 
 /**
  * Sections whose pages show the card of the group above them: an API symbol
- * page its entry point's card (`/docs/api/core/from-csv/` → `/docs/api/core/`).
- * Nobody shares one of those pages on its own, and a card for each of them
- * would outgrow the deploy's upload limit.
+ * page its entry point's card (`/docs/api/core/from-csv/` → `/docs/api/core/`),
+ * a function page its family's card. Nobody shares one of those pages on its
+ * own, and a card for each of them would outgrow the deploy's upload limit.
  */
-const SHARED_CARD_SECTIONS = ["/docs/api/"] as const;
+const SHARED_CARD_SECTIONS = ["/docs/api/", "/docs/reference/formula-functions/"] as const;
 
 /** The page whose social card `href` shows: itself, or the group above it in a shared-card section. */
 export function cardHref(href: string): string {
