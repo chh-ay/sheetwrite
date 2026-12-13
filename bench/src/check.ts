@@ -236,6 +236,7 @@ export async function runCheck(args: readonly string[]): Promise<number> {
     const baseline = parseControlledBaseline(JSON.parse(baseline_json) as unknown);
     validateControlledBaselineProvenance(baseline, REPOSITORY_ROOT);
     const fresh = validateRenderGateArtifact(JSON.parse(fresh_json) as unknown, "full", {
+      file: fresh_path,
       rounds: baseline.source.rounds,
       nowMs: Date.now(),
       maxAgeMs: FRESH_RESULT_MAX_AGE_MS,

@@ -1,5 +1,9 @@
+import { text } from "./evidence-schema.js";
+
 const SEMVER =
   /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-(?:0|[1-9]\d*|\d*[a-zA-Z-][0-9a-zA-Z-]*)(?:\.(?:0|[1-9]\d*|\d*[a-zA-Z-][0-9a-zA-Z-]*))*)?(?:\+[0-9a-zA-Z-]+(?:\.[0-9a-zA-Z-]+)*)?$/u;
+
+export const SEMVER_VERSION = text({ pattern: SEMVER, means: "a semver version" });
 
 export function validateEngineVersions<Engine extends string>(
   value: unknown,

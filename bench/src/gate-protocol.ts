@@ -4,6 +4,18 @@ import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { DEFAULT_SEED } from "./dataset.js";
+import {
+  checkEvidence,
+  dict,
+  evidenceError,
+  GIT_SHA,
+  NON_NEGATIVE,
+  number,
+  object,
+  refine,
+  SHA256,
+  text,
+} from "./evidence-schema.js";
 import { sha256 } from "./harness.js";
 import { RENDER_PROTOCOL_VERSION } from "./render-protocol.js";
 import type { Stat } from "./stats.js";
@@ -124,6 +136,17 @@ export function assertFiniteNonNegative(value: number, path: string): void {
     throw new Error(`${path} must be finite and non-negative`);
   }
 }
+
+/** A persisted `Stat` summary; `validateRawStat` proves it derives from its samples. */
+export const STAT_SHAPE = object({
+  median: NON_NEGATIVE,
+  p95: NON_NEGATIVE,
+  mean: NON_NEGATIVE,
+  stddev: NON_NEGATIVE,
+  min: NON_NEGATIVE,
+  max: NON_NEGATIVE,
+  iters: number({ min: 1, integer: true }),
+});
 
 export function validateStat(stat: Stat, path: string): void {
   for (const field of ["median", "p95", "mean", "stddev", "min", "max"] as const) {
@@ -355,44 +378,53 @@ export function parseEngineBaselineLabel(
   return { engineVersion: match[1], harnessVersion: match[2] };
 }
 
+export const ENGINE_BASELINE_CONTEXT_SHAPE = object({
+  label: refine(
+    text(),
+    (label) => parseEngineBaselineLabel(label as string) !== undefined,
+    "must read `<release> engine (WASM) under <major.minor> core and harness`",
+  ),
+  engineCommit: GIT_SHA,
+  harnessCommit: GIT_SHA,
+  engineFiles: dict(SHA256),
+  currentWasmFiles: dict(SHA256),
+});
+
+/** Checks a baseline engine context, read from `field` of `file` (empty when it is the file). */
 export function validateEngineBaselineContext(
-  context: EngineBaselineContext,
+  context: unknown,
   harnessCommit: string,
   packages: readonly BenchmarkEnginePackage[],
-): void {
-  validateExactMatrix(
-    "baseline context fields",
-    ["label", "engineCommit", "harnessCommit", "engineFiles", "currentWasmFiles"],
-    Object.keys(context),
-  );
-  if (
-    parseEngineBaselineLabel(context.label) === undefined ||
-    !/^[0-9a-f]{40}$/u.test(context.engineCommit) ||
-    context.harnessCommit !== harnessCommit ||
-    !/^[0-9a-f]{40}$/u.test(harnessCommit)
-  )
-    throw new Error("Invalid baseline engine provenance");
-
+  file = "baseline engine context",
+  field = "",
+): asserts context is EngineBaselineContext {
+  checkEvidence<EngineBaselineContext>(ENGINE_BASELINE_CONTEXT_SHAPE, context, file, field);
+  const at = (key: string): string => (field === "" ? key : `${field}.${key}`);
+  if (context.harnessCommit !== harnessCommit) {
+    throw evidenceError(file, at("harnessCommit"), `must be the harness commit ${harnessCommit}`);
+  }
   const split = packages.some((name) => `packages/${name}/families.mjs` in context.engineFiles);
   const runtime_paths = packages.flatMap((name) =>
     engine_runtime_files(split).map((path) => `packages/${name}/${path}`),
   );
   const wasm_paths = packages.map((name) => `packages/${name}/pkg/sheetwrite_wasm_bg.wasm`);
-  validateExactMatrix("baseline engine files", runtime_paths, Object.keys(context.engineFiles));
   validateExactMatrix(
-    "baseline current WASM files",
+    `${file}: ${at("engineFiles")}`,
+    runtime_paths,
+    Object.keys(context.engineFiles),
+  );
+  validateExactMatrix(
+    `${file}: ${at("currentWasmFiles")}`,
     wasm_paths,
     Object.keys(context.currentWasmFiles),
   );
-  for (const digest of [
-    ...Object.values(context.engineFiles),
-    ...Object.values(context.currentWasmFiles),
-  ]) {
-    if (!/^[0-9a-f]{64}$/u.test(digest)) throw new Error("Invalid baseline file digest");
-  }
   for (const path of wasm_paths) {
     if (context.engineFiles[path] === context.currentWasmFiles[path]) {
-      throw new Error(`Baseline loaded the current WASM: ${path}`);
+      throw evidenceError(
+        file,
+        at(`engineFiles.${path}`),
+        "is the current WASM, not the baseline's",
+      );
     }
   }
 }

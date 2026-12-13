@@ -14,7 +14,7 @@ import { type PagedBenchmarkResult, validatePagedBenchmark } from "./paged-bench
 import { type RangeGateArtifact, validateRangeArtifact } from "./range-gate.js";
 import { validateRenderGateArtifact } from "./render-gate.js";
 import { renderBenchmarkMarkdown } from "./render-protocol.js";
-import { type ResourceBenchmarkArtifact, validateResourceBenchmark } from "./resource-protocol.js";
+import { validateResourceBenchmark } from "./resource-protocol.js";
 import { BENCH_SUITES } from "./suites.js";
 import { validateXlsxBenchmarkArtifact } from "./xlsx-bench.js";
 
@@ -121,7 +121,7 @@ function validate_family(family: string, value: unknown): void {
       validateRangeArtifact(value as RangeGateArtifact, "smoke");
       break;
     case "resource":
-      validateResourceBenchmark(value as ResourceBenchmarkArtifact, "smoke");
+      validateResourceBenchmark(value, "smoke", "resource smoke output");
       break;
     case "datasource-prefetch":
       validateDatasourcePrefetchReport(value as PrefetchBenchmarkReport);
@@ -137,6 +137,7 @@ function validate_family(family: string, value: unknown): void {
       break;
     case "render":
       validateRenderGateArtifact(value, "smoke", {
+        file: "render smoke output",
         nowMs: Date.now(),
         maxAgeMs: 60 * 60 * 1_000,
       });
@@ -198,6 +199,7 @@ async function verify_render(): Promise<void> {
   }
   const raw = readFileSync(json_path, "utf8");
   const artifact = validateRenderGateArtifact(JSON.parse(raw) as unknown, "smoke", {
+    file: json_path,
     nowMs: Date.now(),
     maxAgeMs: 60 * 60 * 1_000,
   });

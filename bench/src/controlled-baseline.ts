@@ -341,9 +341,7 @@ export function validateControlledBaselineProvenance(
   const artifact = validateRenderGateArtifact(
     JSON.parse(raw_bytes.toString("utf8")) as unknown,
     "full",
-    {
-      rounds: baseline.source.rounds,
-    },
+    { file: baseline.source.rawArtifact, rounds: baseline.source.rounds },
   );
   if (artifact.metadata.commit !== baseline.source.commit) {
     throw new Error(
