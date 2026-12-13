@@ -15,6 +15,28 @@ const ENGINES = new WeakMap<object, StoreDataEngine>();
 /** Engine generation (see `engineGeneration`) of the instance each store was built on. */
 const GENERATIONS = new WeakMap<object, number>();
 
+/**
+ * What recalculates the callers of host functions on each store and tells
+ * its listeners, kept with the facade, which owns the change listeners.
+ */
+const HOST_CALLER_RECALCULATIONS = new WeakMap<object, (names: readonly string[]) => void>();
+
+/** Record how `store` recalculates host function callers. Called once per constructed store. */
+export function registerHostCallerRecalculation(
+  store: object,
+  recalculate: (names: readonly string[]) => void,
+): void {
+  HOST_CALLER_RECALCULATIONS.set(store, recalculate);
+}
+
+/**
+ * Recalculates the formulas of `store` that call the host functions `names`,
+ * then sends one change event. Async host functions settle through here.
+ */
+export function recalculateHostCallers(store: object, names: readonly string[]): void {
+  HOST_CALLER_RECALCULATIONS.get(store)?.(names);
+}
+
 /** Live engines and the engine generation each was built on. */
 const LIVE_ENGINES = new Map<WeakRef<StoreDataEngine>, number>();
 

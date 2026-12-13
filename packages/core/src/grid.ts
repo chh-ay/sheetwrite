@@ -1208,6 +1208,15 @@ export class GridImpl implements Grid {
       },
       sheet.rowCount,
     );
+    // A dense sheet holds a cell that waits for its page as empty; the
+    // controller knows it waits, so the store reports it as the grid shows it.
+    const dense_engine = storeEngine(this.store);
+    dense_engine?.setDenseUnloaded(
+      (address) =>
+        address.sheet === this.active_sheet &&
+        !dense_engine.isPaged(address.sheet) &&
+        this.datasource_controller.isUnloaded(address.col, address.row),
+    );
 
     this.search_controller = new SearchController({
       store: this.store,
@@ -6727,6 +6736,7 @@ export class GridImpl implements Grid {
     const cleanup = (operation: () => void): void => failures.run(operation);
 
     cleanup(() => this.lifetime.close());
+    cleanup(() => storeEngine(this.store)?.setDenseUnloaded(undefined));
     cleanup(() => this.datasource_controller.destroy());
     cleanup(() => this.mutation_revisions.clear());
     cleanup(() => this.read_windows.destroy());

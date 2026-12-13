@@ -116,6 +116,7 @@ class CellStore
     rangeStyleIds: (sheet: number, r0: number, c0: number, r1: number, c1: number) => Uint32Array;
     readsRowVisibility: () => boolean;
     recalculateFamilies: (mask: number) => void;
+    recalculateHostCallers: (names: string[]) => void;
     recalculatedRectCount: () => number;
     recalculatedRects: () => Uint32Array;
     recompute: (sheet: number) => void;
@@ -385,6 +386,7 @@ interface InitOutput
       number];
     readonly cellstore_readsRowVisibility: (a: number) => number;
     readonly cellstore_recalculateFamilies: (a: number, b: number) => void;
+    readonly cellstore_recalculateHostCallers: (a: number, b: number, c: number) => void;
     readonly cellstore_recalculatedRectCount: (a: number) => number;
     readonly cellstore_recalculatedRects: (a: number) => [number,
       number];

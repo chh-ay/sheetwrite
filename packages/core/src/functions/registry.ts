@@ -4,9 +4,11 @@ import { errorMessage } from "../error-text.js";
 import { SheetwriteError, type SheetwriteErrorMessage } from "../errors.js";
 import type { HostFunctionHooks } from "../store/data-engine.js";
 import { storeEngine } from "../store/engine-registry.js";
+import type { SheetId } from "../types/coordinates.js";
 import type { Store } from "../types/store.js";
-import { type HostCall, hostCall } from "./host-call.js";
-import type { BuiltInFunctionTable, FormulaFunction, FormulaFunctionMetadata } from "./types.js";
+import { type AsyncCallHost, AsyncCalls } from "./async-calls.js";
+import { type HostCall, hostCall, type HostImplementation } from "./host-call.js";
+import type { BuiltInFunctionTable, FormulaFunctionMetadata } from "./types.js";
 
 /** Row flag bit; `scripts/formula-docs.ts` writes the same bit. */
 const FUNCTION_FLAG_VOLATILE = 1;
@@ -158,6 +160,19 @@ export class HostFunctionRegistry implements HostFunctionHooks {
   private readonly entries = new Map<string, HostFunctionEntry>();
   private running_calls = 0;
   private wasm: CellStore | undefined;
+  /** The async calls of the store's host functions. */
+  readonly calls: AsyncCalls;
+
+  /**
+   * `host` recalculates and reads the store; `sheetId` names the sheet of an
+   * engine sheet handle, for the cell a call comes from.
+   */
+  constructor(
+    host: AsyncCallHost,
+    private readonly sheetId: (handle: number) => SheetId | undefined,
+  ) {
+    this.calls = new AsyncCalls(host);
+  }
 
   /**
    * A host function runs inside recalculation, while the engine store is
@@ -205,9 +220,9 @@ export class HostFunctionRegistry implements HostFunctionHooks {
     }
   }
 
-  register(metadata: FormulaFunctionMetadata, implementation: FormulaFunction): void {
+  register(metadata: FormulaFunctionMetadata, implementation: HostImplementation): void {
     const frozen = frozen_metadata(metadata);
-    if (typeof implementation !== "function") {
+    if (typeof implementation.run !== "function") {
       throw invalidFunction(
         errorMessage(
           "host-function-implementation-invalid",
@@ -217,8 +232,14 @@ export class HostFunctionRegistry implements HostFunctionHooks {
       );
     }
 
-    const call = hostCall(implementation, (running) => {
-      this.running_calls += running ? 1 : -1;
+    const call = hostCall(implementation, {
+      name: frozen.name,
+      volatile: frozen.volatile === true,
+      calls: this.calls,
+      sheetId: this.sheetId,
+      onCall: (running) => {
+        this.running_calls += running ? 1 : -1;
+      },
     });
     if (!this.adopted().setHostFunction(frozen.name, call, frozen.volatile === true, true)) {
       throw invalidFunction(
@@ -243,6 +264,10 @@ export class HostFunctionRegistry implements HostFunctionHooks {
   /** Host function metadata in registration order. */
   metadata(): FormulaFunctionMetadata[] {
     return [...this.entries.values()].map((entry) => entry.metadata);
+  }
+
+  dispose(): void {
+    this.calls.dispose();
   }
 
   private adopted(): CellStore {

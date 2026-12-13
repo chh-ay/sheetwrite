@@ -1658,7 +1658,7 @@ mod tests {
             assert!(store.install_custom_function(
                 "TICK",
                 CustomFunction {
-                    implementation: Rc::new(move |_| {
+                    implementation: Rc::new(move |_, _| {
                         counter.set(counter.get() + 1);
                         Value::number(1.0)
                     }),

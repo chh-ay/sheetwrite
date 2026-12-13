@@ -1,9 +1,14 @@
 import { errorMessage } from "./error-text.js";
 import { HostFunctionRegistry, invalidFunction, storeFunctions } from "./functions/registry.js";
-import type { FormulaFunction, FormulaFunctionMetadata } from "./functions/types.js";
+import type {
+  CancelableFormulaFunction,
+  FormulaFunction,
+  FormulaFunctionMetadata,
+} from "./functions/types.js";
 import type { StoreDataEngine } from "./store/data-engine.js";
-import { storeEngine } from "./store/engine-registry.js";
+import { recalculateHostCallers, storeEngine } from "./store/engine-registry.js";
 import type { SheetwriteAddon } from "./types/addon.js";
+import type { CellAddress } from "./types/coordinates.js";
 import type { Store } from "./types/store.js";
 
 export {
@@ -30,11 +35,16 @@ export {
 } from "./formula-preview.js";
 
 export type {
+  CancelableFormulaFunction,
   FormulaArgument,
   FormulaArgumentChoice,
   FormulaArgumentMetadata,
   FormulaFunction,
+  FormulaFunctionCall,
+  FormulaFunctionError,
+  FormulaFunctionErrorCode,
   FormulaFunctionMetadata,
+  FormulaResult,
   FormulaScalar,
 } from "./functions/types.js";
 
@@ -60,13 +70,26 @@ function registry_of(engine: StoreDataEngine): HostFunctionRegistry | undefined 
   return registry;
 }
 
-/** One host function: its metadata and the JavaScript that computes it. */
-export interface FormulaFunctionDefinition {
-  /** Name, arguments and help text of the function. */
-  readonly metadata: FormulaFunctionMetadata;
-  /** The function itself, called with the argument values on each evaluation. */
-  readonly implementation: FormulaFunction;
-}
+/**
+ * One host function: its metadata and the JavaScript that computes it. With
+ * `cancelable: true` the function receives a {@link FormulaFunctionCall} first, whose
+ * signal aborts when no formula waits for its result any more.
+ */
+export type FormulaFunctionDefinition =
+  | {
+      /** Name, arguments and help text of the function. */
+      readonly metadata: FormulaFunctionMetadata;
+      readonly cancelable?: false;
+      /** The function itself, called with the argument values on each evaluation. */
+      readonly implementation: FormulaFunction;
+    }
+  | {
+      /** Name, arguments and help text of the function. */
+      readonly metadata: FormulaFunctionMetadata;
+      readonly cancelable: true;
+      /** The function itself, called with the call, then the argument values. */
+      readonly implementation: CancelableFormulaFunction;
+    };
 
 /**
  * Register `functions` on the store of a new grid. The engine recalculates as
@@ -78,12 +101,29 @@ function register_functions(store: Store, functions: readonly FormulaFunctionDef
   const engine = engine_of(store);
   let registry = registry_of(engine);
   if (registry === undefined) {
-    registry = new HostFunctionRegistry();
-    engine.installHostFunctions(registry);
-    registries.set(engine, registry);
+    const calls_host = {
+      recalculate: (names: readonly string[]) => recalculateHostCallers(store, names),
+      formulaAt: (cell: CellAddress) =>
+        engine.sheets.handles.has(cell.sheet) ? store.getFormula(cell) : null,
+    };
+    const created = new HostFunctionRegistry(
+      calls_host,
+      (handle) => engine.sheets.idsByHandle[handle],
+    );
+    engine.installHostFunctions(created);
+    registries.set(engine, created);
+    store.on("change", () => created.calls.afterChange());
+    registry = created;
   }
 
-  for (const { metadata, implementation } of functions) registry.register(metadata, implementation);
+  for (const definition of functions) {
+    registry.register(
+      definition.metadata,
+      definition.cancelable === true
+        ? { cancelable: true, run: definition.implementation }
+        : { cancelable: false, run: definition.implementation },
+    );
+  }
 
   // The engine already recalculated every formula. This public call sends the
   // change event that a grid repaints on; it also refreshes volatile values.
@@ -91,8 +131,34 @@ function register_functions(store: Store, functions: readonly FormulaFunctionDef
 }
 
 /**
- * The custom functions add-on. Each function is a synchronous JavaScript
- * function that formulas can call. `functions` apply to every grid created
+ * Resolves once no async host function of `store` is running and every
+ * result that arrived is in the cells. Resolves at once for a store without
+ * host functions.
+ *
+ * @example
+ * ```ts
+ * import type { Grid } from "@sheetwrite/core";
+ * import { whenFormulasCalculated } from "@sheetwrite/core/functions";
+ *
+ * async function settledValue(grid: Grid) {
+ *   await whenFormulasCalculated(grid.store);
+ *   return grid.store.getCell({ sheet: "sheet1", row: 0, col: 1 }).resolved; // not "#BUSY!"
+ * }
+ * ```
+ * @param store - The store whose calls to wait for.
+ * @returns A promise that resolves when the calls have settled.
+ */
+export function whenFormulasCalculated(store: Store): Promise<void> {
+  const engine = storeEngine(store);
+  const registry = engine === null ? undefined : registries.get(engine);
+
+  return registry === undefined ? Promise.resolve() : registry.calls.whenIdle();
+}
+
+/**
+ * The custom functions add-on. Each function is a JavaScript function that
+ * formulas can call; an async function returns a promise, and its formulas
+ * show `#BUSY!` until it settles. `functions` apply to every grid created
  * after `initSheetwrite`; grid-specific functions go in
  * `createGrid(host, { addons: { functions: [...] } })` and apply to that grid
  * only. A grid-specific function replaces an init function with the same name
@@ -100,10 +166,12 @@ function register_functions(store: Store, functions: readonly FormulaFunctionDef
  * later add or remove.
  *
  * A function receives each argument as a scalar, or as row arrays for a block
- * of more than one cell, and returns a number, text, boolean, or `null` for an
- * empty result. A thrown error or any other result shows `#VALUE!`. The
- * function must not read calculated cells or change the store: calls that
- * need the engine throw a `blocked` error. Snapshots keep only formula text.
+ * of more than one cell, and returns a number, text, boolean, `null` for an
+ * empty result, or an error such as `{ kind: "error", error: "#N/A" }`, or a
+ * promise of one. A thrown error, a rejected promise or any other result
+ * shows `#VALUE!`. The function must not read calculated cells or change the
+ * store: calls that need the engine throw a `blocked` error. Snapshots keep
+ * only formula text.
  *
  * `createGrid` throws a `SheetwriteError` with code `invalid-function` when a
  * name is a built-in function, a cell reference or not a function name, or the
