@@ -1,12 +1,13 @@
-import { afterEach, beforeAll, beforeEach, describe, expect, it } from "bun:test";
+import { afterEach, beforeAll, beforeEach, describe, expect, it, mock } from "bun:test";
 
 import {
   MAX_CELL_FONT_SIZE,
   MIN_CELL_FONT_SIZE,
   sanitizeCellStyle,
 } from "../src/cell-style-fields.js";
+import { ContextMenu } from "../src/context-menu.js";
 import { SheetwriteError } from "../src/errors.js";
-import { GridImpl, initSheetwrite } from "../src/grid.js";
+import { DEFAULT_THEME, GridImpl, initSheetwrite } from "../src/grid.js";
 import {
   hyperlinkAt,
   isSafeExternalHyperlink,
@@ -16,7 +17,7 @@ import {
 import { SheetwriteStore } from "../src/store.js";
 import { installCanvasTestStubs } from "../src/testing.js";
 import type { CellHyperlink, GridOptions, Workbook } from "../src/types.js";
-import { makeWorkbook, mountHost } from "./fixtures.js";
+import { makeWorkbook, mountHost, scrollerOf, sheet } from "./fixtures.js";
 
 function external_link(url = "https://example.com/report?q=1"): CellHyperlink {
   return {
@@ -40,7 +41,10 @@ beforeEach(() => {
 
 const grids: GridImpl[] = [];
 
+const restore_after: (() => void)[] = [];
+
 afterEach(() => {
+  for (const restore of restore_after.splice(0)) restore();
   for (const grid of grids.splice(0)) grid.destroy();
   restore_canvas();
   document.body.replaceChildren();
@@ -48,9 +52,21 @@ afterEach(() => {
 
 function mount_grid(options: GridOptions & { workbook: Workbook }) {
   const store = new SheetwriteStore(options.workbook);
-  const grid = new GridImpl(mountHost(), options, store);
+  const host = mountHost();
+  const grid = new GridImpl(host, options, store);
   grids.push(grid);
-  return { grid, store };
+  return { grid, store, host };
+}
+
+/** Replace `window.open` until the test ends; returns the recorder. */
+function mock_window_open() {
+  const open = mock((..._args: unknown[]) => null);
+  const original = window.open;
+  window.open = open;
+  restore_after.push(() => {
+    window.open = original;
+  });
+  return open;
 }
 
 describe("hyperlink policy", () => {
@@ -274,15 +290,18 @@ describe("hyperlink policy", () => {
     const { grid } = mount_grid({ workbook, hyperlinkActivation: "event-only" });
     const events: unknown[] = [];
     grid.on("hyperlink-activate", (event) => events.push(event));
+    const open = mock_window_open();
 
     expect(grid.activateHyperlink({ sheet: "s1", row: 0, col: 0 })).toBe(true);
     expect(events).toEqual([
-      {
+      expect.objectContaining({
         address: { sheet: "s1", row: 0, col: 0 },
         hyperlink: external_link(),
         target: { kind: "external", href: "https://example.com/report?q=1" },
-      },
+        defaultPrevented: false,
+      }),
     ]);
+    expect(open).not.toHaveBeenCalled();
   });
 
   it("revalidates after host mutation and emits nothing for an unsafe target", () => {
@@ -300,6 +319,154 @@ describe("hyperlink policy", () => {
 
     expect(grid.activateHyperlink({ sheet: "s1", row: 0, col: 0 })).toBe(false);
     expect(emitted).toBe(false);
+  });
+
+  describe("following a link", () => {
+    const HREF = "https://example.com/report?q=1";
+    const NEW_TAB = [HREF, "_blank", "noopener,noreferrer"];
+
+    function linked_grid(options: Partial<GridOptions> = {}) {
+      const workbook = makeWorkbook(4);
+      const first = workbook.sheets[0];
+      if (first === undefined) throw new Error("expected the fixture's sheet");
+      first.hyperlinks = [external_link()];
+      return { ...mount_grid({ workbook, ...options }), workbook };
+    }
+
+    /** The centre of cell A1 on the scroller, where the grid has no toolbar. */
+    function a1_point(workbook: Workbook): { clientX: number; clientY: number } {
+      const width = workbook.sheets[0]?.columns[0]?.width;
+      if (width === undefined) throw new Error("expected the fixture's first column");
+      return {
+        clientX: DEFAULT_THEME.rowHeaderWidth + width / 2,
+        clientY: DEFAULT_THEME.headerHeight + DEFAULT_THEME.rowHeight / 2,
+      };
+    }
+
+    function press(
+      target: EventTarget,
+      type: string,
+      init: PointerEventInit & { clientX: number; clientY: number },
+      time_stamp = 0,
+    ): void {
+      const event = new PointerEvent(type, {
+        button: 0,
+        pointerId: 1,
+        bubbles: true,
+        cancelable: true,
+        ...init,
+      });
+      Object.defineProperty(event, "timeStamp", { value: time_stamp });
+      target.dispatchEvent(event);
+    }
+
+    let platform: PropertyDescriptor | undefined;
+    beforeEach(() => {
+      platform = Object.getOwnPropertyDescriptor(navigator, "platform");
+      Object.defineProperty(navigator, "platform", { configurable: true, value: "Win32" });
+    });
+    afterEach(() => {
+      if (platform) Object.defineProperty(navigator, "platform", platform);
+      else Reflect.deleteProperty(navigator, "platform");
+    });
+
+    it("opens a safe external link in a new tab from the API by default", () => {
+      const { grid } = linked_grid();
+      const open = mock_window_open();
+
+      expect(grid.activateHyperlink({ sheet: "s1", row: 0, col: 0 })).toBe(true);
+      expect(open.mock.calls).toEqual([NEW_TAB]);
+    });
+
+    it("leaves the link to a host that prevents the event's default", () => {
+      const { grid } = linked_grid();
+      const open = mock_window_open();
+      grid.on("hyperlink-activate", (event) => event.preventDefault());
+
+      expect(grid.activateHyperlink({ sheet: "s1", row: 0, col: 0 })).toBe(true);
+      expect(open).not.toHaveBeenCalled();
+    });
+
+    it("goes to an internal link's cells and selects them, as Excel does", () => {
+      const workbook = makeWorkbook(4);
+      const first = workbook.sheets[0];
+      if (first === undefined) throw new Error("expected the fixture's sheet");
+      workbook.sheets.push(sheet("s2", 20));
+      first.hyperlinks = [
+        {
+          id: "link-internal",
+          range: { sheet: "s1", start: { row: 0, col: 0 }, end: { row: 0, col: 0 } },
+          target: {
+            kind: "internal",
+            range: { sheet: "s2", start: { row: 5, col: 1 }, end: { row: 6, col: 2 } },
+          },
+        },
+      ];
+      const { grid } = mount_grid({ workbook });
+
+      expect(grid.activateHyperlink({ sheet: "s1", row: 0, col: 0 })).toBe(true);
+      expect(grid.getActiveSheet()).toBe("s2");
+      expect(grid.getSelection()).toEqual({
+        kind: "range",
+        range: { sheet: "s2", start: { row: 5, col: 1 }, end: { row: 6, col: 2 } },
+      });
+    });
+
+    it("opens the link on Ctrl+click, and on Cmd+click but not Ctrl+click on macOS", () => {
+      const { host, workbook } = linked_grid();
+      const scroller = scrollerOf(host);
+      const open = mock_window_open();
+
+      press(scroller, "pointerdown", { ...a1_point(workbook), ctrlKey: true });
+      expect(open.mock.calls).toEqual([NEW_TAB]);
+
+      Object.defineProperty(navigator, "platform", { configurable: true, value: "MacIntel" });
+      press(scroller, "pointerdown", { ...a1_point(workbook), ctrlKey: true });
+      press(scroller, "pointerup", a1_point(workbook));
+      expect(open).toHaveBeenCalledTimes(1);
+      press(scroller, "pointerdown", { ...a1_point(workbook), metaKey: true });
+      expect(open.mock.calls).toEqual([NEW_TAB, NEW_TAB]);
+    });
+
+    it("opens the link on a tap, not on a touch that scrolls", () => {
+      const { host, grid, workbook } = linked_grid();
+      const scroller = scrollerOf(host);
+      const open = mock_window_open();
+      const at = a1_point(workbook);
+      // A tap on the active cell opens its menu; the link is elsewhere.
+      grid.setSelection({ kind: "cell", addr: { sheet: "s1", row: 2, col: 1 } });
+
+      press(scroller, "pointerdown", { ...at, pointerType: "touch", pointerId: 2 });
+      press(document, "pointercancel", { ...at, pointerType: "touch", pointerId: 2 });
+      expect(open).not.toHaveBeenCalled();
+
+      // Later than a double tap's window, so this press is a tap of its own.
+      grid.setSelection({ kind: "cell", addr: { sheet: "s1", row: 2, col: 1 } });
+      const later = 1000;
+      press(scroller, "pointerdown", { ...at, pointerType: "touch", pointerId: 3 }, later);
+      press(document, "pointerup", { ...at, pointerType: "touch", pointerId: 3 }, later);
+      expect(open.mock.calls).toEqual([NEW_TAB]);
+    });
+
+    it("opens the link from Open Hyperlink in the cell menu with Enter", () => {
+      const { host, grid } = linked_grid();
+      const menu = new ContextMenu(host, {}, DEFAULT_THEME, grid.actions, grid);
+      const open = mock_window_open();
+      const cell = { sheet: "s1", row: 0, col: 0 };
+      grid.setSelection({ kind: "cell", addr: cell });
+
+      try {
+        menu.open({ cell, clientX: 10, clientY: 10 });
+        const item = host.querySelector<HTMLElement>('[data-context-menu-item="openHyperlink"]');
+        if (item === null) throw new Error("expected Open Hyperlink in the cell menu");
+        item.focus();
+        item.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+      } finally {
+        menu.destroy();
+      }
+
+      expect(open.mock.calls).toEqual([NEW_TAB]);
+    });
   });
 
   it("returns cloned metadata from range lookup", () => {
