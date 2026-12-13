@@ -20,6 +20,7 @@ import { createFileSystemLayer } from "typescript/fs";
 import { apiAnchor as anchor, apiPageSlugs } from "../docs/src/lib/api-page-slugs.js";
 import { MOVED_PAGES, type MovedPage } from "../docs/src/lib/moved-pages.js";
 import { repositorySourceUrl } from "../docs/src/lib/repository.js";
+import { SEARCH_TITLE_LIMIT } from "../docs/src/lib/seo.js";
 import { formatDeclaration, formatTypeExpression } from "../docs/src/lib/sheetwrite-code-hovers.js";
 import { contentPathForRoute } from "./docs-content-checks.js";
 import { entryLabel, entrySlug } from "./docs-paths.js";
@@ -1214,6 +1215,7 @@ export async function renderSymbolPage(
   const declaration = parseableDeclaration(item);
   await prepareDeclarationShapes([declaration]);
   const shape = declaration_shape(declaration);
+  const title = `${item.name} | ${label}`;
   const description = symbol_description(item.name, item.kind, label, compact_summary(summary));
   const aliases = await union_alias_index(pkg, entry, routes);
   const fields = item.kind === "function" ? functionFields(item.signature, item.name) : undefined;
@@ -1244,7 +1246,15 @@ export async function renderSymbolPage(
   // beside the summary and the rest of the reference.
   const has_aside = parts.examples.length > 0;
   const body = [
-    frontmatter(`${item.name} | ${label}`, description, item.kind).trimEnd(),
+    frontmatter(title, description, {
+      kind: item.kind,
+      // A long symbol and entry point overflow a search result. Without the scope
+      // the entry point still tells apart a symbol that two entry points export.
+      headTitle:
+        title.length > SEARCH_TITLE_LIMIT
+          ? `${item.name} | ${label.replace(/^@sheetwrite\//, "")}`
+          : undefined,
+    }).trimEnd(),
     `<!-- api-export:${pkg.name}|${entry.subpath}|${item.name} -->`,
     "",
     ...(has_aside ? ['<div class="api-layout">', "", '<div class="api-layout__summary">', ""] : []),
@@ -1361,12 +1371,9 @@ export function renderEntryPage(
           ? "Testing-only public entry point"
           : "CSS or binary asset entry point";
   const body = [
-    frontmatter(
-      label,
-      entry_lead(label, entry),
-      undefined,
-      entry.kind === "asset" ? undefined : entry.exports.length,
-    ).trimEnd(),
+    frontmatter(label, entry_lead(label, entry), {
+      symbols: entry.kind === "asset" ? undefined : entry.exports.length,
+    }).trimEnd(),
     `<span class="api-status" data-status="${entry.classification}">${entry.classification}</span>`,
     "",
     `**${status}.** Import this entry point as \`${label}\`.`,

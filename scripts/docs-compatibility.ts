@@ -18,10 +18,23 @@ import { compareReviewedObservation } from "./conformance/compare.js";
 import { loadCorpus } from "./conformance/corpus.js";
 import { generateConformanceEvidence, readFormulaInventory } from "./conformance/generate.js";
 import { runOffline } from "./conformance/offline.js";
+import type { ConformanceCorpus } from "./conformance/types.js";
 import { repositoryRoot } from "./docs-shared.js";
 import { html } from "./evidence-format.js";
 
 let compatibility_results_promise: Promise<CompatibilityResults> | undefined;
+let corpus_promise: Promise<ConformanceCorpus> | undefined;
+
+const CONFORMANCE_PATHS = {
+  inventory: join(repositoryRoot, "test/conformance/formula-contract.inventory.json"),
+  captures: join(repositoryRoot, "scripts/conformance/captures"),
+};
+
+/** The compatibility test set with its captured observations, loaded once per run. */
+export function conformanceCorpus(): Promise<ConformanceCorpus> {
+  corpus_promise ??= loadCorpus(undefined, CONFORMANCE_PATHS);
+  return corpus_promise;
+}
 
 /** The version of the packages; the release group keeps every package at the same one. */
 async function sheetwrite_version(): Promise<string> {
@@ -41,18 +54,13 @@ async function sheetwrite_version(): Promise<string> {
 
 export function compatibilityResults(): Promise<CompatibilityResults> {
   compatibility_results_promise ??= (async () => {
-    const test_directory = join(repositoryRoot, "test/conformance");
-    const paths = {
-      inventory: join(test_directory, "formula-contract.inventory.json"),
-      captures: join(repositoryRoot, "scripts/conformance/captures"),
-    };
     const [corpus, inventory, library_version] = await Promise.all([
-      loadCorpus(undefined, paths),
-      readFormulaInventory(paths.inventory),
+      conformanceCorpus(),
+      readFormulaInventory(CONFORMANCE_PATHS.inventory),
       sheetwrite_version(),
     ]);
     const { manifest } = generateConformanceEvidence(inventory);
-    const offline = await runOffline(corpus, paths);
+    const offline = await runOffline(corpus, CONFORMANCE_PATHS);
     return buildCompatibilityResults({
       corpus,
       manifest,

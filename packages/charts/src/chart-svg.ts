@@ -8,7 +8,6 @@ import {
   type ChartView,
   formatNumber,
   type ReadonlyChartDefinition,
-  type WorkbookThemeColors,
 } from "@sheetwrite/core";
 import {
   CHART_AUTOMATIC_AXIS_TITLE_POINTS as AXIS_TITLE_POINTS,
@@ -47,29 +46,11 @@ import {
   strokeAttributes,
   valueAxisFormat,
 } from "./chart-format.js";
+import type { ChartSize, ChartSvgOptions } from "./chart-svg-options.js";
 import { type DateSlots, dateSlots } from "./date-axis.js";
 import { type SvgAttributes, SvgBuilder } from "./svg-dom.js";
 import { thinToPixels } from "./thin.js";
 import { boundedTickScale, type TickScale, tickScale } from "./ticks.js";
-
-/** Box size in CSS pixels. */
-export interface ChartSize {
-  /** Width in CSS pixels; a negative width draws as `0`. */
-  width: number;
-  /** Height in CSS pixels; a negative height draws as `0`. */
-  height: number;
-}
-
-/** Options for `renderChartSvg`. */
-export interface ChartSvgOptions {
-  /** Document that owns the new elements; the global `document` by default. */
-  document?: Document;
-  /**
-   * The workbook theme's colors, which the chart's automatic and theme
-   * colors follow; without them, Excel's default Office theme.
-   */
-  themeColors?: WorkbookThemeColors;
-}
 
 /** Excel's chart text is Text 1 at 65%: #595959 on white, which a chart outside a grid draws. */
 const TEXT_COLOR = "var(--sheetwrite-color-text-secondary, #595959)";
@@ -3048,11 +3029,13 @@ export function renderChartSvg(
     },
     root,
   );
+  // Controls the host draws over the chart's edges keep the chart's parts clear of them.
+  const { top = 0, bottom = 0 } = options.reserve ?? {};
   let box: Box = {
     left: OUTER_PADDING,
-    top: OUTER_PADDING,
+    top: Math.max(OUTER_PADDING, top + AXIS_LABEL_GAP),
     right: width - OUTER_PADDING,
-    bottom: height - OUTER_PADDING,
+    bottom: height - Math.max(OUTER_PADDING, bottom + AXIS_LABEL_GAP),
   };
   box = draw_title(context, box);
   box = draw_notes(context, box);

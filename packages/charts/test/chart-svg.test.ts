@@ -688,6 +688,28 @@ describe("legend", () => {
     expect(overlaid.lastElementChild?.getAttribute("class")).toBe("sheetwrite-chart-legend");
   });
 
+  /**
+   * Goal: a PivotChart's legend and title stay clear of the field buttons
+   * the grid draws over its edges, as Excel lays them out. Method: render a
+   * chart with a bottom legend and a title, with 40 px reserved at the
+   * bottom and 30 px at the top, and compare each entry's and the title's
+   * text box with those strips.
+   */
+  it("lays the legend and the title out clear of reserved edges", () => {
+    const reserve = { top: 30, bottom: 40 };
+    const view = chartView("column", [NORTH, SOUTH], { legend: "bottom", title: "Revenue" });
+    const svg = renderChartSvg(view, SIZE, { reserve });
+    const font_size = (node: Element) => number_attribute(node, "font-size");
+    for (const text of svg.querySelectorAll(".sheetwrite-chart-legend-item text")) {
+      expect(number_attribute(text, "y") + font_size(text) / 2).toBeLessThanOrEqual(
+        SIZE.height - reserve.bottom,
+      );
+    }
+    const title = svg.querySelector(".sheetwrite-chart-title");
+    expect(title).not.toBeNull();
+    if (title) expect(number_attribute(title, "y")).toBeGreaterThanOrEqual(reserve.top);
+  });
+
   it("wraps a bottom legend that does not fit into equal columns", () => {
     const names = [
       "North America",

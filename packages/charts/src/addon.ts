@@ -1,4 +1,10 @@
-import type { ChartRenderer, MountedChart, SheetwriteAddon, Store } from "@sheetwrite/core";
+import type {
+  ChartEdgeReserve,
+  ChartRenderer,
+  MountedChart,
+  SheetwriteAddon,
+  Store,
+} from "@sheetwrite/core";
 
 import type * as SvgRendererChunk from "./svg-renderer.js";
 import { createChartViewCache } from "./view-cache.js";
@@ -45,6 +51,7 @@ function create_lazy_chart_renderer(store: Store): ChartRenderer {
 
       let width = size.width;
       let height = size.height;
+      let reserved: ChartEdgeReserve | undefined;
       let mounted: MountedChart | undefined;
       let is_unmounted = false;
       // A static chart shape (`.sheetwrite-chart-skeleton` in charts.css) holds
@@ -57,7 +64,9 @@ function create_lazy_chart_renderer(store: Store): ChartRenderer {
       load().then(
         (ready) => {
           skeleton.remove();
-          if (ready && !is_unmounted) mounted = ready.mount(host, chart, { width, height });
+          if (!ready || is_unmounted) return;
+          mounted = ready.mount(host, chart, { width, height });
+          if (reserved) mounted.reserve?.(reserved);
         },
         (error: unknown) => {
           skeleton.remove();
@@ -70,6 +79,10 @@ function create_lazy_chart_renderer(store: Store): ChartRenderer {
           width = next_width;
           height = next_height;
           mounted?.resize(next_width, next_height);
+        },
+        reserve(edges) {
+          reserved = edges;
+          mounted?.reserve?.(edges);
         },
         dispose() {
           is_unmounted = true;

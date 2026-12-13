@@ -34,8 +34,9 @@ const database_description =
 export const Route = createFileRoute("/showcases/collaboration")({
   head: () => ({
     meta: pageMeta(
-      "Live collaboration and durable storage — Sheetwrite showcases",
-      `${description} Or save to the browser's database: ${database_description}`,
+      "Live collaboration and storage — Sheetwrite showcases",
+      "Two live clients edit one workbook, offline and back, and converge with no lost updates; or save a ledger to the browser's database and reopen it.",
+      "/showcases/collaboration/",
     ),
     links: [
       { rel: "stylesheet", href: artStylesheet },
