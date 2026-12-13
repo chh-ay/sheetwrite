@@ -241,7 +241,11 @@ export interface Store {
   setDetailedChangeCapture?(enabled: boolean): void;
   /** Explicit partial-data state for paged datasource stores. */
   queryCapability?(sheet: SheetId): QueryCapability;
-  /** Loaded/empty/local state; dense stores always return a loaded state. */
+  /**
+   * Loaded/empty/local state. A cell the grid shows loading is `"unloaded"`:
+   * on a dense sheet, an empty cell of the active sheet whose datasource page
+   * has not arrived; without a datasource, a dense store reports it loaded.
+   */
   getCellLoadState?(addr: CellAddress): CellLoadState;
   /** Release sparse paged edits after server acknowledgement. */
   acknowledgeOperations?(operations: readonly DocumentOp[], storageRevision?: bigint): void;

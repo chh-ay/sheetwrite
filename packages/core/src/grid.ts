@@ -171,7 +171,12 @@ import { currentRegion, looksLikeHeader } from "./sort-target.js";
 import type { SplitBars, SplitPlacement } from "./split-bars.js";
 import { IncompleteDataError, SHEET_LIFECYCLE_MESSAGES, SheetwriteStore } from "./store.js";
 import { autoFilterBody, filterScopes } from "./store/autofilter.js";
-import { addedSheetId, storeEngine, storeGeneration } from "./store/engine-registry.js";
+import {
+  addedSheetId,
+  setDenseLoadProbe,
+  storeEngine,
+  storeGeneration,
+} from "./store/engine-registry.js";
 import {
   addRowGroup,
   collapseRowGroup,
@@ -1209,6 +1214,15 @@ export class GridImpl implements Grid {
         },
       },
       sheet.rowCount,
+    );
+    // A dense sheet holds a cell that waits for its page as empty; the
+    // controller knows it waits, so the store reports it as the grid shows it.
+    setDenseLoadProbe(
+      this.store,
+      (address) =>
+        address.sheet === this.active_sheet &&
+        storeEngine(this.store)?.isPaged(address.sheet) === false &&
+        this.datasource_controller.isUnloaded(address.col, address.row),
     );
 
     this.search_controller = new SearchController({
@@ -6761,6 +6775,7 @@ export class GridImpl implements Grid {
     const cleanup = (operation: () => void): void => failures.run(operation);
 
     cleanup(() => this.lifetime.close());
+    cleanup(() => setDenseLoadProbe(this.store, undefined));
     cleanup(() => this.datasource_controller.destroy());
     cleanup(() => this.mutation_revisions.clear());
     cleanup(() => this.read_windows.destroy());
