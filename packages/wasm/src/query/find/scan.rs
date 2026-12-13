@@ -6,7 +6,7 @@
 use super::number_texts::{with_number_texts, NumberTexts, TextWalk};
 use super::*;
 use crate::cells::values_revision;
-use crate::convert::u32_from_usize;
+use crate::convert::{u32_from_usize, u32_halves};
 
 const BITS_PER_WORD: usize = usize_from_u32(u64::BITS);
 
@@ -352,9 +352,21 @@ impl<'a> FindScan<'a> {
     /// The marked cells as a flat `[row, column, ...]` list, row by row and
     /// each row's by column number.
     fn emit(&self) -> Vec<u32> {
-        let mut order: Vec<usize> = (0..self.columns.len()).collect();
-        order.sort_by_key(|&slot| self.columns[slot]);
-        let numbers: Vec<u32> = order.iter().map(|&slot| self.columns[slot]).collect();
+        // Each slot keyed by its column number, so the plain `u64` sort the
+        // engine already holds orders them; a keyed sort would add its own
+        // copy of the sort code (about 6 KB).
+        let mut keys: Vec<u64> = (0u32..)
+            .zip(&self.columns)
+            .map(|(slot, &column)| (u64::from(column) << u32::BITS) | u64::from(slot))
+            .collect();
+        keys.sort_unstable();
+        let mut numbers = Vec::with_capacity(keys.len());
+        let mut order = Vec::with_capacity(keys.len());
+        for &key in &keys {
+            let (column, slot) = u32_halves(key);
+            numbers.push(column);
+            order.push(usize_from_u32(slot));
+        }
         let count = self
             .marks
             .iter()

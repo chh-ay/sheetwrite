@@ -1,7 +1,7 @@
 import { writeFileSync } from "node:fs";
 import { parseArgs } from "node:util";
 
-import { CellStore, load, setColumnBlockCells } from "@sheetwrite/wasm";
+import { createEngine, type EngineInstance, setColumnBlockCells } from "@sheetwrite/wasm";
 
 import { median, now } from "./stats.js";
 
@@ -37,9 +37,8 @@ interface BuildReport {
   readonly chunks: number;
   readonly chunkMedianMs: number;
   readonly chunkMaxMs: number;
-  readonly textBytes: number;
-  readonly rowBytes: number;
-  readonly skipped: boolean;
+  /** Growth of the engine's linear memory over the build: the texts and their row index. */
+  readonly memoryGrowthBytes: number;
 }
 
 interface Keystroke {
@@ -52,6 +51,8 @@ const { values } = parseArgs({
   options: { output: { type: "string" }, rows: { type: "string" } },
 });
 const rows = Number(values.rows ?? ROWS_DEFAULT);
+
+type CellStore = InstanceType<EngineInstance["CellStore"]>;
 
 /** A linear congruential generator, so every run writes the same sheet. */
 function random_below(): (bound: number) => number {
@@ -91,10 +92,15 @@ function write_sheet(store: CellStore): number {
 }
 
 /** Builds `texts` of the number texts: half is the text columns and half the number columns. */
-function build_texts(store: CellStore, sheet: number, texts: TextsBuilt): BuildReport | null {
-  store.findTextsEnd();
+function build_texts(
+  store: CellStore,
+  memory: WebAssembly.Memory,
+  sheet: number,
+  texts: TextsBuilt,
+): BuildReport | null {
   if (texts === "none") return null;
   store.findTextsStart(sheet);
+  const memory_before = memory.buffer.byteLength;
   const cell_goal = texts === "half" ? rows * (TEXT_COLUMNS + NUMBER_COLUMNS / 2) : Infinity;
   const chunks: number[] = [];
   for (let cells = 0; cells < cell_goal; cells += BUILD_CHUNK_CELLS) {
@@ -103,15 +109,12 @@ function build_texts(store: CellStore, sheet: number, texts: TextsBuilt): BuildR
     chunks.push(now() - start);
     if (done) break;
   }
-  const [text_bytes = 0, row_bytes = 0, skipped = 0] = store.findTextsStats();
   return {
     totalMs: chunks.reduce((sum, ms) => sum + ms, 0),
     chunks: chunks.length,
     chunkMedianMs: median(chunks),
     chunkMaxMs: Math.max(...chunks),
-    textBytes: text_bytes,
-    rowBytes: row_bytes,
-    skipped: skipped !== 0,
+    memoryGrowthBytes: memory.buffer.byteLength - memory_before,
   };
 }
 
@@ -136,19 +139,23 @@ function type_query(store: CellStore, sheet: number, query: string): Keystroke[]
   }));
 }
 
-await load();
-const store = new CellStore();
-try {
-  const sheet = write_sheet(store);
-  const report = TEXTS_BUILT.map((texts) => {
-    const build = build_texts(store, sheet, texts);
+/** One engine per case, so its memory growth is the build's alone. */
+async function measure(texts: TextsBuilt) {
+  const engine = await createEngine();
+  const store = new engine.CellStore();
+  try {
+    const sheet = write_sheet(store);
+    const build = build_texts(store, engine.getMemory(), sheet, texts);
     const keystrokes = QUERIES.map((query) => type_query(store, sheet, query));
     return { texts, build, keystrokes };
-  });
-  store.findTextsEnd();
-  const json = `${JSON.stringify({ rows, columns: COLUMNS, report }, null, 2)}\n`;
-  if (values.output) writeFileSync(values.output, json);
-  process.stdout.write(json);
-} finally {
-  store.free();
+  } finally {
+    store.free();
+    engine.retire();
+  }
 }
+
+const report = [];
+for (const texts of TEXTS_BUILT) report.push(await measure(texts));
+const json = `${JSON.stringify({ rows, columns: COLUMNS, report }, null, 2)}\n`;
+if (values.output) writeFileSync(values.output, json);
+process.stdout.write(json);

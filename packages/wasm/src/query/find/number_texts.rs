@@ -181,27 +181,22 @@ impl CellStore {
     pub fn find_texts_end(&self) {
         NUMBER_TEXTS.set(None);
     }
+}
 
-    /// Bytes the built number texts hold now, `[text bytes, row bytes,
-    /// skipped]`: the texts, and each row's length with each block's
-    /// offset. Empty before the find bar starts them.
-    #[wasm_bindgen(js_name = findTextsStats)]
-    pub fn find_texts_stats(&self) -> Vec<u32> {
-        NUMBER_TEXTS.with_borrow(|session| {
-            session.as_ref().map_or_else(Vec::new, |texts| {
-                let built = texts.columns.iter().flatten();
-                let text: usize = built.clone().map(|column| column.text.len()).sum();
-                let rows: usize = built
-                    .map(|column| column.lengths.len() + 4 * column.block_starts.len())
-                    .sum();
-                vec![
-                    u32_from_usize(text),
-                    u32_from_usize(rows),
-                    u32::from(texts.skipped),
-                ]
-            })
+/// Text bytes the built number texts hold, so a test can tell built texts
+/// from skipped ones.
+#[cfg(test)]
+pub(super) fn built_text_bytes() -> usize {
+    NUMBER_TEXTS.with_borrow(|session| {
+        session.as_ref().map_or(0, |texts| {
+            texts
+                .columns
+                .iter()
+                .flatten()
+                .map(|column| column.text.len())
+                .sum()
         })
-    }
+    })
 }
 
 impl NumberTexts {

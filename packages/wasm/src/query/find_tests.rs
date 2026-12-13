@@ -64,13 +64,7 @@ fn build_texts(store: &CellStore, sheet: usize, state: Texts) {
         Texts::Warm => {
             store.find_texts_start(sheet);
             while !store.find_texts_build(rows.div_euclid(3) + 1) {}
-            assert!(
-                store
-                    .find_texts_stats()
-                    .first()
-                    .is_some_and(|&bytes| bytes > 0),
-                "the texts are built"
-            );
+            assert!(number_texts::built_text_bytes() > 0, "the texts are built");
         }
     }
 }
