@@ -187,7 +187,7 @@ impl FindFormats {
 }
 
 /// Whether `code` is General, which shows a number as its own text.
-fn is_general(code: &str) -> bool {
+const fn is_general(code: &str) -> bool {
     code.is_empty() || code.eq_ignore_ascii_case("general")
 }
 
