@@ -20,7 +20,8 @@ import {
   createSimpleGridInput,
   createSimpleRowBridge,
   extractGridOptions,
-  type GridAdapterEventHandlers,
+  type GridAdapterEventForwarders,
+  type GridAdapterEventName,
   type GridControllerHandlers,
   type GridPublicationAdapter,
   type GridReadyEvent,
@@ -257,7 +258,7 @@ const grid_emits = {
   "custom-lists-change": (_event: GridEvents["custom-lists-change"]) => true,
   ready: (_event: GridReadyEvent) => true,
   "initialization-error": (_error: SheetwriteError) => true,
-};
+} satisfies Record<GridAdapterEventName, (payload: never) => boolean>;
 
 const SheetwriteGridComponent = defineComponent({
   name: "SheetwriteGrid",
@@ -279,7 +280,7 @@ const SheetwriteGridComponent = defineComponent({
     > = (event) => {
       emit("command-state-change", event);
     };
-    const handlers: GridAdapterEventHandlers = {
+    const handlers: GridAdapterEventForwarders = {
       onGridChange: (event) => emit("grid-change", event),
       onRowDelta: (projection) => emit("row-delta", projection),
       onSelectionChange: (selection) => emit("selection-change", selection),

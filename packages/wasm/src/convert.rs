@@ -38,6 +38,19 @@ pub(crate) fn u32_from_usize(value: usize) -> u32 {
     u32::try_from(value).unwrap_or(u32::MAX)
 }
 
+/// Splits a `u64` into its high and low `u32` halves, as packed by
+/// `u64::from(high) << 32 | u64::from(low)`. Lossless.
+#[inline(always)]
+pub(crate) const fn u32_halves(value: u64) -> (u32, u32) {
+    #[expect(
+        clippy::as_conversions,
+        clippy::cast_possible_truncation,
+        reason = "each half holds exactly 32 bits of the value"
+    )]
+    let halves = ((value >> u32::BITS) as u32, value as u32);
+    halves
+}
+
 /// Narrows a small count or index, such as a pivot level or a table slot, to
 /// `u16`. Callers keep these far below `u16::MAX`, so a larger value is a
 /// bug: debug builds stop on it, and release builds saturate rather than

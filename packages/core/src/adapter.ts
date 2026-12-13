@@ -150,6 +150,99 @@ export interface GridAdapterEventHandlers<Id extends RowBridgeId = RowBridgeId> 
   onInitializationError?: (error: SheetwriteError) => void;
 }
 
+/**
+ * Every event handler the framework adapters forward, with the event name the
+ * Vue adapter emits for it. It is keyed by `GridAdapterEventHandlers`, so a
+ * handler added there fails the typecheck until it is listed here, and each
+ * adapter checks its own props or emits against this list.
+ */
+export const GRID_ADAPTER_EVENTS = {
+  onGridChange: "grid-change",
+  onRowDelta: "row-delta",
+  onSelectionChange: "selection-change",
+  onViewportChange: "viewport-change",
+  onEditBegin: "edit-begin",
+  onEditCommit: "edit-commit",
+  onSearch: "search",
+  onActiveSheetChange: "active-sheet-change",
+  onCommandStateChange: "command-state-change",
+  onMutationRejected: "mutation-rejected",
+  onRendererFallback: "renderer-fallback",
+  onDatasourceError: "datasource-error",
+  onLoadingChange: "loading-change",
+  onExportError: "export-error",
+  onKeyBindingsChange: "key-bindings-change",
+  onCustomListsChange: "custom-lists-change",
+  onReady: "ready",
+  onInitializationError: "initialization-error",
+} as const satisfies Record<keyof GridAdapterEventHandlers, string>;
+
+/** The name of an adapter event handler prop, such as `onGridChange`. */
+export type GridAdapterEventHandlerName = keyof typeof GRID_ADAPTER_EVENTS;
+
+/** The event name the Vue adapter emits, such as `grid-change`. */
+export type GridAdapterEventName = (typeof GRID_ADAPTER_EVENTS)[GridAdapterEventHandlerName];
+
+/**
+ * An adapter's own handlers for every event of `GRID_ADAPTER_EVENTS`: each key
+ * is required, though its value may be `undefined`, so a new event fails the
+ * typecheck of an adapter that does not handle it.
+ */
+export type GridAdapterEventForwarders<Id extends RowBridgeId = RowBridgeId> = {
+  [Name in GridAdapterEventHandlerName]: GridAdapterEventHandlers<Id>[Name];
+};
+
+/** `props` without the adapter event handlers, such as the attributes an adapter puts on its host. */
+export function withoutAdapterEventHandlers<Props extends object>(
+  props: Props,
+): Omit<Props, GridAdapterEventHandlerName> {
+  const rest: Record<string, unknown> = {};
+  for (const [key, value] of Object.entries(props)) {
+    if (!Object.hasOwn(GRID_ADAPTER_EVENTS, key)) rest[key] = value;
+  }
+  // The loop copied every own key of `props` except the handler names.
+  return rest as Omit<Props, GridAdapterEventHandlerName>;
+}
+
+/**
+ * The handlers an adapter passes to `createAdapterGridController`: each one
+ * calls the handler that `current()` returns when its event fires, so a host
+ * can replace its handlers without a remount. `onCommandStateChange` is
+ * defined only while the current handlers have one, because the controller
+ * derives command state only while someone listens.
+ */
+export function forwardAdapterEvents<Id extends RowBridgeId = RowBridgeId>(
+  current: () => GridAdapterEventHandlers<Id> | null | undefined,
+): GridAdapterEventHandlers<Id> {
+  const forward_command_state_change = (event: GridEvents["command-state-change"]): void =>
+    current()?.onCommandStateChange?.(event);
+  const forwarded: GridAdapterEventForwarders<Id> = {
+    onGridChange: (event) => current()?.onGridChange?.(event),
+    onRowDelta: (projection) => current()?.onRowDelta?.(projection),
+    onSelectionChange: (selection) => current()?.onSelectionChange?.(selection),
+    onViewportChange: (event) => current()?.onViewportChange?.(event),
+    onEditBegin: (event) => current()?.onEditBegin?.(event),
+    onEditCommit: (event) => current()?.onEditCommit?.(event),
+    onSearch: (result) => current()?.onSearch?.(result),
+    onActiveSheetChange: (event) => current()?.onActiveSheetChange?.(event),
+    get onCommandStateChange() {
+      return current()?.onCommandStateChange === undefined
+        ? undefined
+        : forward_command_state_change;
+    },
+    onMutationRejected: (event) => current()?.onMutationRejected?.(event),
+    onRendererFallback: (event) => current()?.onRendererFallback?.(event),
+    onDatasourceError: (event) => current()?.onDatasourceError?.(event),
+    onLoadingChange: (event) => current()?.onLoadingChange?.(event),
+    onExportError: (event) => current()?.onExportError?.(event),
+    onKeyBindingsChange: (event) => current()?.onKeyBindingsChange?.(event),
+    onCustomListsChange: (event) => current()?.onCustomListsChange?.(event),
+    onReady: (event) => current()?.onReady?.(event),
+    onInitializationError: (error) => current()?.onInitializationError?.(error),
+  };
+  return forwarded;
+}
+
 /** Optional explicit WASM source and initialization error callback for adapters. */
 export interface SheetwriteInitializationProps {
   /**
