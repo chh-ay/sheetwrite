@@ -1105,7 +1105,12 @@ function render_number_text(value: number, code: string | undefined, locale: str
   if (format.numberSections.length === 0) return formatGeneral(value, GENERAL_WIDTH, locale) ?? "";
   const { section, magnitude } = section_for(value, format);
   if (section.fraction) return render_fraction(magnitude, section.fraction, locale);
-  if (section.dateTokens) return render_date(magnitude, section.dateTokens, locale);
+  if (section.dateTokens) {
+    // Past JavaScript's calendar (about ±1e8 days) a serial has no date to show.
+    if (Number.isNaN(serialToDate(magnitude).getTime()))
+      return formatGeneral(value, GENERAL_WIDTH, locale) ?? "";
+    return render_date(magnitude, section.dateTokens, locale);
+  }
 
   const descriptor = section.numeric;
   if (!descriptor) return section.literal.replaceAll("@", "");
