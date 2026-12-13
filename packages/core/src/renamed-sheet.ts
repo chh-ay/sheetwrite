@@ -10,16 +10,21 @@ import type { DocumentOp, Sheet } from "./types/document.js";
 
 /**
  * Write the name `to` where a rule formula of `sheets` names the sheet
- * called `from`, the renamed sheet's own rules included. Returns the sheets
- * with a changed conditional format: the engine holds those rules parsed,
- * so the caller sends them again.
+ * called `from`, the renamed sheet's own rules included. The engine holds
+ * conditional formats parsed, so `engine_rules` hears of each sheet with a
+ * changed one and sends its rules again; the engine has the new name by then.
  */
-export function renameSheetInRules(sheets: readonly Sheet[], from: string, to: string): SheetId[] {
-  return sheets
-    .filter((owner) =>
-      rewriteRuleFormulas(owner, (formula) => renameSheetReferences(formula, from, to)),
-    )
-    .map((owner) => owner.id);
+export function renameSheetInRules(
+  sheets: readonly Sheet[],
+  from: string,
+  to: string,
+  engine_rules: { conditionalRulesChanged(sheet: SheetId): void },
+): void {
+  for (const owner of sheets) {
+    if (rewriteRuleFormulas(owner, (formula) => renameSheetReferences(formula, from, to))) {
+      engine_rules.conditionalRulesChanged(owner.id);
+    }
+  }
 }
 
 /**

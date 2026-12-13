@@ -4489,10 +4489,9 @@ export class StoreDataEngine {
           !this.renameSheetFormulaIdentity(patch.sheet, name.name)
         )
           return false;
-        const followed = renameSheetInRules(this.workbook.sheets, sheet.name, name.name);
+        renameSheetInRules(this.workbook.sheets, sheet.name, name.name, this.window_reader);
         sheet.name = name.name;
         this.refresh_named_formulas();
-        for (const id of followed) this.window_reader.conditionalRulesChanged(id);
         return true;
       }
 
