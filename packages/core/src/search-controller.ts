@@ -88,6 +88,8 @@ function schedule_after_frame(step: (budget_ms: number) => void): () => void {
  */
 interface FindSession {
   sheet: SheetId;
+  /** Whether the sheet keeps texts: a paged sheet loads its cells as they come, and keeps none. */
+  writes: boolean;
   lookIn: FindLookIn;
   engineDone: boolean;
   formattedDone: boolean;
@@ -432,8 +434,9 @@ export class SearchController {
     const sheet = this.deps.activeSheet();
     this.session = {
       sheet,
+      writes: this.start_engine_texts(sheet),
       lookIn: this.search_opts.lookIn === "values" ? "values" : "formulas",
-      engineDone: !this.start_engine_texts(sheet),
+      engineDone: false,
       formattedDone: false,
       cancel: null,
     };
@@ -456,7 +459,8 @@ export class SearchController {
     const sheet = this.deps.activeSheet();
     if (!session || session.sheet === sheet) return;
     session.sheet = sheet;
-    session.engineDone = !this.start_engine_texts(sheet);
+    session.writes = this.start_engine_texts(sheet);
+    session.engineDone = false;
     session.formattedDone = false;
     this.formatted?.keepOnly(sheet);
     this.schedule_prefill();
@@ -475,7 +479,7 @@ export class SearchController {
 
   private schedule_prefill(): void {
     const session = this.session;
-    if (!session || session.cancel || (session.engineDone && session.formattedDone)) return;
+    if (!session?.writes || session.cancel || (session.engineDone && session.formattedDone)) return;
     const schedule = this.deps.schedulePrefill ?? schedule_after_frame;
     session.cancel = schedule((budget_ms) => this.prefill(session, budget_ms));
   }
@@ -1129,7 +1133,10 @@ export class SearchController {
         columns,
         lookIn: look_in,
       });
-      return this.formatted?.correct(sheet_id, query, opts, searched, found) ?? found;
+      const corrected = this.formatted?.correct(sheet_id, query, opts, searched, found) ?? found;
+      // A paged sheet's cells change as its pages load: it keeps no texts.
+      if (this.deps.loadable.isPaged(sheet_id)) this.formatted?.invalidate(sheet_id, "all");
+      return corrected;
     }
 
     // Fallback for a non-SheetwriteStore store: bulk-read the sheet and scan in JS.
