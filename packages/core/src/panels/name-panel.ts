@@ -22,6 +22,9 @@ import {
   rejectionMessage,
 } from "./panel-dom.js";
 
+/** Names list A to Z ignoring letter case and accents, as Excel's Name Manager lists them. */
+const NAME_ORDER = new Intl.Collator(undefined, { sensitivity: "base" });
+
 function absolute_formula(grid: Grid, range: Range): string {
   const sheet = grid.store.getWorkbook().sheets.find((sheet) => sheet.id === range.sheet);
   if (sheet === undefined) return "=#REF!";
@@ -85,7 +88,16 @@ export function namePanel(grid: Grid, define = false, icons?: IconOverrides): Gr
         editor.hidden = false;
         entries.replaceChildren();
         empty.hidden = (workbook.namedRanges?.length ?? 0) > 0;
-        for (const definition of workbook.namedRanges ?? []) {
+        // `namedRanges` keeps the order names were defined in, and an undone
+        // removal defines its name again: sorted, a name keeps its row.
+        // The workbook's definition of a name comes before a sheet's.
+        const tab_of = (definition: NamedRangeSnapshot): number =>
+          workbook.sheets.findIndex((sheet) => sheet.id === definition.scope);
+        const listed = [...(workbook.namedRanges ?? [])].sort(
+          (left, right) =>
+            NAME_ORDER.compare(left.name, right.name) || tab_of(left) - tab_of(right),
+        );
+        for (const definition of listed) {
           const scope_label =
             definition.scope === undefined
               ? "Workbook"
