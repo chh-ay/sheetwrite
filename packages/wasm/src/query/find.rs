@@ -300,8 +300,8 @@ impl<'a> FindScan<'a> {
 
     #[inline]
     fn mark(&mut self, slot: usize, row: usize, matched: bool) {
-        self.marks[slot * self.words_per_column + row / BITS_PER_WORD] |=
-            u64::from(matched) << (row % BITS_PER_WORD);
+        self.marks[slot * self.words_per_column + row.div_euclid(BITS_PER_WORD)] |=
+            u64::from(matched) << row.rem_euclid(BITS_PER_WORD);
     }
 
     fn cell_matches(&mut self, index: usize) -> bool {

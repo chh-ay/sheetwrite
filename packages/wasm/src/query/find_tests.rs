@@ -3,6 +3,7 @@
 //! with formulas, errors, edits and the columns asked for in any order.
 
 use super::*;
+use crate::convert::f64_from_usize;
 
 /// Rows of the local sheet: more than two local pages, so runs cross pages.
 const LOCAL_ROWS: usize = 9_000;
@@ -43,7 +44,8 @@ impl Random {
         self.0 ^= self.0 << 13;
         self.0 ^= self.0 >> 7;
         self.0 ^= self.0 << 17;
-        usize::try_from(self.0 % bound as u64).unwrap_or_default()
+        let modulus = u64::try_from(bound).unwrap_or(u64::MAX);
+        usize::try_from(self.0 % modulus).unwrap_or_default()
     }
 }
 
@@ -61,7 +63,7 @@ fn mixed_store(local: bool, rows: usize) -> (CellStore, usize) {
         set_random_cell(&mut store, sheet, (row, column), &mut random);
     }
     store.recompute(sheet);
-    for edit in 0..rows / 10 {
+    for edit in 0..rows.div_euclid(10) {
         let row = random.below(rows);
         store.set_number(sheet, row, edit % COLUMNS, -0.5, 0);
     }
@@ -81,7 +83,7 @@ fn set_random_cell(
             sheet,
             row,
             column,
-            (random.below(400) as f64 - 100.0) / 8.0,
+            (f64_from_usize(random.below(400)) - 100.0) / 8.0,
             0,
         ),
         4 => store.set_bool(sheet, row, column, random.below(2) == 0, 0),
@@ -115,9 +117,9 @@ fn cell_by_cell(
     let mut pairs = Vec::new();
     for &column in columns
         .iter()
-        .filter(|&&column| (column as usize) < data.cells.n_cols())
+        .filter(|&&column| usize_from_u32(column) < data.cells.n_cols())
     {
-        let base = column as usize * data.cells.row_count();
+        let base = usize_from_u32(column) * data.cells.row_count();
         for row in 0..data.cells.row_count() {
             let cell = FilterCell {
                 data,

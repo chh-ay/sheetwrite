@@ -106,6 +106,10 @@ const RANDOM_DECIMALS: usize = 50_000;
 /// Numbers that the short decimal path reads, or almost does: random
 /// `n / 10^d`, sums that are a short decimal only after rounding (`0.1 +
 /// 0.2`), and numbers on both sides of 10^15.
+#[expect(
+    clippy::expect_used,
+    reason = "a test helper: a failure fails the test"
+)]
 fn decimal_numbers() -> Vec<f64> {
     let mut random = Numbers(SEED ^ 0x5bd1_e995);
     let mut numbers = vec![
@@ -128,8 +132,9 @@ fn decimal_numbers() -> Vec<f64> {
     ];
     for _ in 0..RANDOM_DECIMALS {
         let digits = random.next() % 10u64.pow(1 + u32::try_from(random.next() % 15).unwrap_or(0));
-        let places = i32::try_from(random.next() % 16).unwrap_or(0);
-        numbers.push(digits as f64 / 10f64.powi(places));
+        let places = random.next() % 16;
+        let typed = format!("{digits}e-{places}");
+        numbers.push(typed.parse().expect("a decimal"));
     }
     numbers.retain(|number| *number > 0.0);
     numbers
