@@ -278,8 +278,8 @@ impl<'a> FindScan<'a> {
     /// could.
     fn mark_texts(&mut self, slot: usize, numbers: Range<usize>) -> bool {
         let column = usize_from_u32(self.columns[slot]);
-        let built = self.texts.and_then(|texts| texts.column(column));
-        let Some((needle, built)) = self.find.number_needle().zip(built) else {
+        let column_texts = self.texts.and_then(|texts| texts.column(column));
+        let Some((needle, built)) = self.find.number_needle().zip(column_texts) else {
             return false;
         };
         for (row, text) in numbers.clone().zip(built.texts(numbers)) {
