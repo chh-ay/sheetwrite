@@ -80,10 +80,9 @@ const CHOICES_PLACEMENT: PopupPlacement = { side: "above", gap: 4 };
 const LONG_PRESS_MS = 500;
 /** A touch that moves farther than this, in CSS px, is a scroll, not a long press. */
 const LONG_PRESS_SLOP = 10;
-/** What the strip's edges cut (data-tabs-cut-start and so on), which tabs.css draws. */
-const TAB_EDGE_MARKS = ["cut-start", "cut-end", "cover-start", "cover-end"].map(
-  (edge) => `data-tabs-${edge}`,
-);
+/** What the strip's edges cut, which tabs.css draws, in update_overflow's order. */
+const TAB_EDGE_MARKS =
+  "data-tabs-cut-start data-tabs-cut-end data-tabs-cover-start data-tabs-cover-end".split(" ");
 /** The list of all sheets shows this many before it scrolls. */
 const SHEET_LIST_ROWS = 12;
 /** The list of all sheets keeps this far inside the page's visible area, in CSS px. */
