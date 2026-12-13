@@ -3014,9 +3014,7 @@ export class StoreDataEngine {
   }
 
   /**
-   * Find's number texts, written ahead so a search compares them: start them
-   * for `sheet` (dropping any other's), write `cells` more cells' (true once
-   * all are written; a value change starts them over), or drop them.
+   * Find's number texts, written ahead: start for `sheet`, write `cells` more (true once done), drop.
    */
   findTextsStart(sheet: SheetId): void {
     this.wasm.findTextsStart(this.sheets.handleOf(sheet));
