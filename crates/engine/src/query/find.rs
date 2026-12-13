@@ -374,6 +374,14 @@ impl FindQuery {
         }
     }
 
+    /// Whether a cell Excel fills with `#`, a date it cannot show, matches:
+    /// as Excel's Find reads it, a plain query of only `#`, as a part of the
+    /// cell and never the whole cell, whatever the fill's length.
+    fn matches_fill(&self) -> bool {
+        matches!(&self.text, FindText::Plain(needle) if needle.bytes().all(|byte| byte == b'#'))
+            && !self.settings.whole_cell
+    }
+
     fn matches_text(&self, text: &str) -> bool {
         match &self.text {
             FindText::Plain(needle) => self.needle(needle).matches(text),

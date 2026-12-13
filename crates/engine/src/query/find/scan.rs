@@ -3,9 +3,10 @@
 //! the matches are written out row by row. The last scan's matches are kept
 //! so a query that narrows it re-reads only them.
 
+use super::formats::{with_find_formats, FindFormats, FormattedText};
 use super::number_texts::{char_mask, with_number_texts, NumberTexts, TextWalk};
 use super::*;
-use crate::cells::values_revision;
+use crate::cells::{values_revision, CellStorage};
 use crate::convert::{u32_from_usize, u32_halves};
 
 const BITS_PER_WORD: usize = usize_from_u32(u64::BITS);
@@ -33,36 +34,49 @@ pub(super) fn search(
     let Some(data) = store.sheets.get(sheet.index()) else {
         return Vec::new();
     };
-    let key = FindKey {
-        store: std::ptr::from_ref(store).addr(),
-        sheet,
-        settings: find.settings,
-        revision: values_revision(),
-    };
-    with_number_texts(store, sheet, |texts| {
-        let mut scan = FindScan::new(store, data, find, columns, texts);
-        let previous = FIND_MEMO
-            .take()
-            .filter(|memo| memo.narrows(&key, &scan.columns, find));
-        let earlier = previous.as_ref().map(|memo| memo.marks.as_slice());
-        for slot in 0..scan.columns.len() {
-            scan.mark_column(slot, earlier);
-        }
-        let found = scan.emit();
-        if let FindText::Plain(needle) = &find.text {
-            FIND_MEMO.set(Some(FindMemo {
+    with_find_formats(store, sheet, |formats| {
+        let key = FindKey {
+            store: std::ptr::from_ref(store).addr(),
+            sheet,
+            settings: find.settings,
+            revision: values_revision(),
+            formats: formats.map_or(0, FindFormats::generation),
+        };
+        with_number_texts(store, sheet, key.formats, |texts| {
+            scan_sheet(
+                FindScan::new(store, data, find, columns, (texts, formats)),
                 key,
-                columns: scan.columns,
-                needle: needle.clone(),
-                marks: scan.marks,
-            }));
-        }
-        found
+            )
+        })
     })
 }
 
+/// Marks every searched column of `scan`, narrowing from the last scan's
+/// matches when `key` allows, then writes the matches out and keeps them.
+fn scan_sheet(mut scan: FindScan<'_>, key: FindKey) -> Vec<u32> {
+    let find = scan.find;
+    let previous = FIND_MEMO
+        .take()
+        .filter(|memo| memo.narrows(&key, &scan.columns, find));
+    let earlier = previous.as_ref().map(|memo| memo.marks.as_slice());
+    for slot in 0..scan.columns.len() {
+        scan.mark_column(slot, earlier);
+    }
+    let found = scan.emit();
+    if let FindText::Plain(needle) = &find.text {
+        FIND_MEMO.set(Some(FindMemo {
+            key,
+            columns: scan.columns,
+            needle: needle.clone(),
+            marks: scan.marks,
+        }));
+    }
+    found
+}
+
 /// What a Find scan's matches hold for: the store and sheet, the settings,
-/// and the value revision ([`values_revision`]) they were read at.
+/// the value revision ([`values_revision`]) they were read at, and the
+/// generation of the number formats they compared ([`FindFormats::generation`]).
 #[derive(Clone, Copy, PartialEq, Eq)]
 struct FindKey {
     /// The store's address. A store that takes a freed one's address
@@ -71,6 +85,7 @@ struct FindKey {
     sheet: SheetHandle,
     settings: FindSettings,
     revision: u64,
+    formats: u64,
 }
 
 /// A Find scan's matches, kept for the next query.
@@ -115,6 +130,9 @@ struct FindScan<'a> {
     find: &'a FindQuery,
     /// The sheet's built number texts, when the find bar built them.
     texts: Option<&'a NumberTexts>,
+    /// The number formats of the sheet's cells and columns, when the host
+    /// sent them; a number in one is compared by the text it shows.
+    formats: Option<&'a FindFormats>,
     /// The searched columns that the sheet has, in the order asked for. A
     /// column listed twice is searched and listed twice, as before.
     columns: Vec<u32>,
@@ -133,7 +151,7 @@ impl<'a> FindScan<'a> {
         data: &'a SheetData,
         find: &'a FindQuery,
         asked: &[u32],
-        texts: Option<&'a NumberTexts>,
+        (texts, formats): (Option<&'a NumberTexts>, Option<&'a FindFormats>),
     ) -> Self {
         let columns: Vec<u32> = asked
             .iter()
@@ -147,6 +165,7 @@ impl<'a> FindScan<'a> {
             data,
             find,
             texts,
+            formats,
             columns,
             string_hits: vec![STRING_UNREAD; store.strings.len()],
             words_per_column,
@@ -170,6 +189,13 @@ impl<'a> FindScan<'a> {
         let end = base + cells.row_count();
         let earlier =
             previous.map(|marks| &marks[slot * self.words_per_column..][..self.words_per_column]);
+        if let Some(formats) = self
+            .formats
+            .filter(|formats| column_formatted(formats, cells, column))
+        {
+            self.mark_formatted(slot, formats, earlier);
+            return;
+        }
         let mut start = base;
         while start < end {
             let run = cells.run(start, end);
@@ -297,6 +323,67 @@ impl<'a> FindScan<'a> {
         true
     }
 
+    /// Marks every row of the column at `slot`, one of whose cells may show
+    /// a number in a number format, cell by cell: such a number by the text
+    /// it shows, any other cell as the cell path reads it. With `earlier`,
+    /// only the rows it marks are read again.
+    fn mark_formatted(&mut self, slot: usize, formats: &FindFormats, earlier: Option<&[u64]>) {
+        let column = usize_from_u32(self.columns[slot]);
+        let rows = self.data.cells.row_count();
+        let mut walk = self
+            .texts
+            .and_then(|texts| texts.column(column))
+            .map(|texts| texts.walk(0));
+        let mut mark_row = |scan: &mut Self, row: usize| {
+            let matched = scan.formatted_cell_matches(formats, column, (row, walk.as_mut()));
+            scan.mark(slot, row, matched);
+        };
+        match earlier {
+            Some(words) => rows_marked(words, 0..rows).for_each(|row| mark_row(self, row)),
+            None => (0..rows).for_each(|row| mark_row(self, row)),
+        }
+    }
+
+    /// Whether the cell at `row` of `column` matches: a number in a number
+    /// format by the text it shows (its kept text in `walk`, else written
+    /// now), any other cell as [`Self::cell_matches`] reads it. Under Look
+    /// in: Formulas a formula cell is found by its formula.
+    fn formatted_cell_matches(
+        &mut self,
+        formats: &FindFormats,
+        column: usize,
+        (row, walk): (usize, Option<&mut TextWalk<'_>>),
+    ) -> bool {
+        let cells = &self.data.cells;
+        let index = column * cells.row_count() + row;
+        let style = cells.style_at(index);
+        if !formats.formatted(style, column) {
+            return self.cell_matches(index);
+        }
+        let number = match cells.kind_at(index) {
+            KIND_NUMBER => cells.num_at(index),
+            KIND_FORMULA if !formats.look_in_formulas() => {
+                match resolve_formula_cell(self.data, index, &self.store.formula_slots) {
+                    Some(FormulaShows::Number(number)) => number,
+                    Some(_) | None => return self.cell_matches(index),
+                }
+            }
+            _ => return self.cell_matches(index),
+        };
+        let kept = walk
+            .filter(|_| cells.kind_at(index) == KIND_NUMBER)
+            .and_then(|walk| walk.text(row))
+            .and_then(|bytes| std::str::from_utf8(bytes).ok());
+        if let Some(text) = kept {
+            return self.find.matches_text(text);
+        }
+        match formats.text(number, style, column) {
+            Some(FormattedText::Shown(text)) => self.find.matches_text(&text),
+            Some(FormattedText::Filled) => self.find.matches_fill(),
+            None => self.cell_matches(index),
+        }
+    }
+
     #[inline]
     fn mark(&mut self, slot: usize, row: usize, matched: bool) {
         self.marks[slot * self.words_per_column + row.div_euclid(BITS_PER_WORD)] |=
@@ -408,6 +495,24 @@ impl<'a> FindScan<'a> {
         }
         out.truncate(written);
         out
+    }
+}
+
+/// Whether a cell of `column` may show a number in a number format: the
+/// column has one, or one of its cells carries a style that has one. A
+/// paged column's styles are not read up front: it may.
+fn column_formatted(formats: &FindFormats, cells: &CellStorage, column: usize) -> bool {
+    if !formats.column_may_format(column) {
+        return false;
+    }
+    let rows = cells.row_count();
+    match cells.dense_column(column) {
+        Some(dense) if rows > 0 => dense
+            .styles(0..=rows - 1)
+            .iter()
+            .any(|&style| formats.formatted(style, column)),
+        Some(_) => false,
+        None => true,
     }
 }
 
