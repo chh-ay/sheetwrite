@@ -267,6 +267,7 @@ export type {
   ChartDataLabels,
   ChartDataTable,
   ChartDefinition,
+  ChartEdgeReserve,
   ChartKind,
   ChartLabelPosition,
   ChartLine,

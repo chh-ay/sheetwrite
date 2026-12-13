@@ -1,6 +1,6 @@
 ---
 title: Custom editors
-description: Replace the stock cell editor with your own editor for a column.
+description: Replace the stock cell editor with your own editor for a column, such as a lookup that searches your API, and keep it in step with the grid.
 ---
 
 Set `Column.editor` to a key in `GridOptions.editors`, and Sheetwrite mounts your editor over the active cell.

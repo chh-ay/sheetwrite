@@ -28,6 +28,7 @@ export const Route = createFileRoute("/showcases/queries")({
     meta: pageMeta(
       "Saved queries — Sheetwrite showcases",
       "Saved queries shape a CSV order feed and a JSON region list into workbook tables. Refresh them, change a step, and open Queries & Connections.",
+      "/showcases/queries/",
     ),
     links: [
       { rel: "stylesheet", href: artStylesheet },

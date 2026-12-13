@@ -531,10 +531,25 @@ export interface ChartViewProvider {
   dispose(): void;
 }
 
+/**
+ * Space at a chart's top and bottom edges, in CSS pixels, that core covers
+ * with its own controls (a PivotChart's field buttons). A renderer lays the
+ * chart out clear of it, as Excel lays a PivotChart out around its buttons.
+ */
+export interface ChartEdgeReserve {
+  readonly top: number;
+  readonly bottom: number;
+}
+
 /** Draws one chart into a box that core places and sizes. */
 export interface MountedChart {
   /** Core calls this after it changes the box size in CSS pixels. */
   resize(width: number, height: number): void;
+  /**
+   * Core calls this when it draws controls over the chart's edges, and again
+   * when they change; a renderer without it draws under them.
+   */
+  reserve?(edges: ChartEdgeReserve): void;
   /** Core calls this before it removes the chart's box; free what the chart holds. */
   dispose(): void;
 }

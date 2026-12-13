@@ -24,14 +24,12 @@ import targetsStylesheet from "../styles/showcases/touch-targets.css?url";
 import featureStylesheet from "@docs/styles/feature-showcases.css?url";
 import layoutStylesheet from "@docs/styles/showcase-layout.css?url";
 
-const description =
-  "Thirteen live formulas over 20,000 orders: GROUPBY, PIVOTBY, statistics, LINEST, NPV, LAMBDA and spills. Then Excel's function families, calculated live: engineering, financial, statistics, information, LOOKUP, TRIMRANGE, GETPIVOTDATA and REGEX.";
-
 export const Route = createFileRoute("/showcases/formulas")({
   head: () => ({
     meta: pageMeta(
-      "Formulas and Excel functions, calculated live — Sheetwrite showcases",
-      description,
+      "Excel formulas, calculated live — Sheetwrite showcases",
+      "Thirteen live formulas over 20,000 orders, from GROUPBY, PIVOTBY and LAMBDA to LINEST and NPV, then each Excel function family calculated live.",
+      "/showcases/formulas/",
     ),
     links: [
       { rel: "stylesheet", href: artStylesheet },

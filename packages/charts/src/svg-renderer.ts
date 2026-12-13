@@ -1,4 +1,10 @@
-import type { ChartRef, ChartRenderer, MountedChart, Store } from "@sheetwrite/core";
+import type {
+  ChartEdgeReserve,
+  ChartRef,
+  ChartRenderer,
+  MountedChart,
+  Store,
+} from "@sheetwrite/core";
 
 import { renderChartSvg } from "./chart-svg.js";
 import type { ChartViewCache } from "./view-cache.js";
@@ -25,6 +31,7 @@ export function createSvgChartRenderer(views: ChartViewCache, store: Store): Cha
       const host_window = host.ownerDocument.defaultView ?? globalThis;
       let width = size.width;
       let height = size.height;
+      let reserved: ChartEdgeReserve | undefined;
       let frame: number | null = null;
 
       const draw = (): void => {
@@ -35,7 +42,11 @@ export function createSvgChartRenderer(views: ChartViewCache, store: Store): Cha
             renderChartSvg(
               view,
               { width, height },
-              { document: host.ownerDocument, themeColors: store.getWorkbook().themeColors },
+              {
+                document: host.ownerDocument,
+                themeColors: store.getWorkbook().themeColors,
+                reserve: reserved,
+              },
             ),
           );
         else host.replaceChildren();
@@ -60,6 +71,12 @@ export function createSvgChartRenderer(views: ChartViewCache, store: Store): Cha
 
           width = next_width;
           height = next_height;
+          schedule_draw();
+        },
+        reserve(edges) {
+          if (edges.top === reserved?.top && edges.bottom === reserved.bottom) return;
+
+          reserved = edges;
           schedule_draw();
         },
         dispose() {
