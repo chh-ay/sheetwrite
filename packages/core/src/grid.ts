@@ -1408,6 +1408,7 @@ export class GridImpl implements Grid {
         return focus ? this.cell_client_rect(focus.row, focus.col) : null;
       },
       headerHeight: () => this.theme.headerHeight,
+      bottomInset: () => this.tab_bar_height,
     });
     this.action_feedback = attachActionFeedback(this, this.notices);
     first_frame_waiters.set(this, []);

@@ -106,7 +106,7 @@
     },
     {
       "file": "packages/core/src/grid.ts",
-      "lines": 6997,
+      "lines": 6998,
       "reason": "grid.notify and grid.progress, and Try again on a failed export"
     },
     {

@@ -50,6 +50,8 @@ export interface NoticeHost {
   readonly activeCellRect: () => { readonly top: number; readonly bottom: number } | null;
   /** The height of the column headers, under which notices and the progress pill sit. */
   readonly headerHeight: () => number;
+  /** The height of the grid's own sheet tabs at its bottom, above which notices sit. */
+  readonly bottomInset: () => number;
 }
 
 interface ShownNotice {
@@ -176,7 +178,9 @@ export class NoticeCenter {
     if (this.stack.hidden && pill === undefined) return;
     const cell = this.options.activeCellRect();
     const header = `${this.options.headerHeight()}px`;
+    const bottom = `${this.options.bottomInset()}px`;
     if (!this.stack.hidden) {
+      this.stack.style.setProperty("--sheetwrite-notices-bottom", bottom);
       this.stack.toggleAttribute("data-narrow", this.options.host.clientWidth < NARROW_WIDTH);
       this.stack.removeAttribute("data-placement");
       if (cell !== null && overlaps(cell, this.stack.getBoundingClientRect())) {
@@ -186,6 +190,7 @@ export class NoticeCenter {
     }
     if (pill) {
       pill.style.setProperty("--sheetwrite-notices-top", header);
+      pill.style.setProperty("--sheetwrite-notices-bottom", bottom);
       pill.removeAttribute("data-placement");
       if (cell !== null && overlaps(cell, pill.getBoundingClientRect())) {
         pill.dataset.placement = "bottom";
