@@ -49,6 +49,7 @@
   },
   "text": {
     "paths": ["eval::analysis::text::", "eval::analysis::bytes::"],
+    "entries": ["query::find::formats::find_(text|formats)_family$"],
     "bit": 6
   },
   "dates": {

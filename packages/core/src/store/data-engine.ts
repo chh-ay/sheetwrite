@@ -3032,9 +3032,12 @@ export class StoreDataEngine {
    * Sends Find the number formats of `sheet`'s cell styles and columns and
    * the locales of its columns, so it compares a number in a format by the
    * text it shows (Look in: Values) or the formula bar's text (Look in:
-   * Formulas). Send again after a format, locale or Look in change.
+   * Formulas). Send again after a format, locale or Look in change. Returns
+   * false, keeping nothing, while the engine's text family, which formats,
+   * loads: this asks for it, and the caller sends again once it arrives
+   * (`onEngineFamilies`).
    */
-  findTextsFormats(sheet: SheetId, lookIn: FindLookIn): void {
+  findTextsFormats(sheet: SheetId, lookIn: FindLookIn): boolean {
     const codes: string[] = [];
     const code_index = new Map<string, number>();
     /** A code's index in `codes` plus one; 0 for none. */
@@ -3081,7 +3084,7 @@ export class StoreDataEngine {
       }
       column_tags[col] = index;
     }
-    this.wasm.findTextsFormats(
+    const sent = this.wasm.findTextsFormats(
       this.sheets.handleOf(sheet),
       locales,
       codes,
@@ -3090,6 +3093,8 @@ export class StoreDataEngine {
       column_tags,
       lookIn === "formulas",
     );
+    if (!sent) requestEngineFamily("text");
+    return sent;
   }
 
   viewRowCount(sheet: SheetId): number {

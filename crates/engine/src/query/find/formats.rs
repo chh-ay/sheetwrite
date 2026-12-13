@@ -90,11 +90,7 @@ impl FindFormats {
         let locales = rows.iter().map(|row| (row[0].clone(), locale_of(row)));
         let shows: Vec<bool> = codes
             .iter()
-            .map(|code| {
-                !code.is_empty()
-                    && !code.eq_ignore_ascii_case("general")
-                    && (!table.formulas || formula_bar_shows(code))
-            })
+            .map(|code| !is_general(code) && (!table.formulas || formula_bar_shows(code)))
             .collect();
         let code_shows = |index: u32| {
             index
@@ -163,11 +159,7 @@ impl FindFormats {
             .get(column)
             .and_then(|&tag| tag.checked_sub(1))
             .map(|tag| self.tags[usize_from_u32(tag)].as_str());
-        let text = if self.formulas {
-            self.locales.formula_bar_text(number, code, tag)?
-        } else {
-            self.locales.cell_text(number, Some(code), tag)
-        };
+        let text = find_text_family(&self.locales, number, code, tag, self.formulas)?;
         // A date Excel cannot show is written as one `#`, the cell's fill.
         Some(if text == "#" {
             FormattedText::Filled
@@ -189,6 +181,40 @@ impl FindFormats {
         index
             .checked_sub(1)
             .is_some_and(|code| self.shows[usize_from_u32(code)])
+    }
+}
+
+/// Whether `code` is General, which shows a number as its own text.
+fn is_general(code: &str) -> bool {
+    code.is_empty() || code.eq_ignore_ascii_case("general")
+}
+
+/// The text family's body of the table [`CellStore::find_texts_formats`]
+/// sets: reading the locales and the codes is its code too.
+#[inline(never)]
+fn find_formats_family(
+    store: &CellStore,
+    sheet: SheetHandle,
+    table: FormatTable,
+) -> Option<FindFormats> {
+    FindFormats::new(store, sheet, table)
+}
+
+/// The text family's body of [`FindFormats::text`]: the number formatter is
+/// the text family's code, so the primary module carries none of it. A
+/// table is set only while the text family is resident.
+#[inline(never)]
+fn find_text_family(
+    locales: &NumberLocales,
+    number: f64,
+    code: &str,
+    tag: Option<&str>,
+    formulas: bool,
+) -> Option<String> {
+    if formulas {
+        locales.formula_bar_text(number, code, tag)
+    } else {
+        Some(locales.cell_text(number, Some(code), tag))
     }
 }
 
@@ -251,7 +277,10 @@ impl CellStore {
     /// `columnCodes[column]` the same for the column's own format, 0 for
     /// General; `columnTags[column]` the index of its locale plus one, 0 for
     /// US English. With `formulas`, a number is compared by the formula bar's
-    /// text. Returns `false`, changing nothing, for a malformed table.
+    /// text. Returns `false`, changing nothing, for a malformed table, and
+    /// for one with a format while the text family, whose code formats, is
+    /// not resident: the call asks for it, and the host sends the table again
+    /// once it arrives.
     #[wasm_bindgen(js_name = findTextsFormats)]
     #[expect(
         clippy::too_many_arguments,
@@ -275,7 +304,15 @@ impl CellStore {
             column_tags,
             formulas,
         };
-        let Some(formats) = FindFormats::new(self, SheetHandle::from_raw(sheet), table) else {
+        // The formatter and the table are the text family's code: a table
+        // with a format waits for it.
+        #[cfg(feature = "analysis")]
+        if table.codes.iter().any(|code| !is_general(code))
+            && !crate::families::is_resident(crate::families::Module::Text)
+        {
+            return false;
+        }
+        let Some(formats) = find_formats_family(self, SheetHandle::from_raw(sheet), table) else {
             return false;
         };
         FIND_FORMATS.with_borrow_mut(|tables| {
