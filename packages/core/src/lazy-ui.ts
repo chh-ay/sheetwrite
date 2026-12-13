@@ -1,3 +1,4 @@
+import { datePickerModule } from "./date-picker-module.js";
 import { lazyModule } from "./lazy-module.js";
 import { scheduleFrame } from "./scope.js";
 
@@ -16,7 +17,6 @@ export const sheetTabsModule = lazyModule(() => import("./sheet-tabs.js"));
 export const notePopoverModule = lazyModule(() => import("./note-popover.js"));
 export const validationEditorModule = lazyModule(() => import("./validation-editor.js"));
 export const customEditorModule = lazyModule(() => import("./custom-editor.js"));
-export const datePickerModule = lazyModule(() => import("./date-picker.js"));
 export const objectLayerModule = lazyModule(() => import("./object-layer.js"));
 
 const GRID_UI_MODULES = [

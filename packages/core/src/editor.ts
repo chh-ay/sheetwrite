@@ -1,5 +1,6 @@
 import { cellPadding } from "./canvas-paint.js";
 import type { DateEntry } from "./date-entry.js";
+import { datePickerModule } from "./date-picker-module.js";
 import type { DatePicker } from "./date-picker.js";
 import { h } from "./dom.js";
 import {
@@ -16,7 +17,6 @@ import type { AssistDeps } from "./formula-help.js";
 import { toggleReferenceAnchors } from "./formula-references.js";
 import { type FormulaDiagnostic, formulaEntry } from "./formula-syntax.js";
 import type { FormulaFunctionMetadata } from "./functions/types.js";
-import { datePickerModule } from "./lazy-ui.js";
 import type { CellAlign, CellFormat } from "./types/cell.js";
 import type { CellMode } from "./types/grid.js";
 import type { Theme } from "./types/render.js";

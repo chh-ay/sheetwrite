@@ -1,7 +1,8 @@
 import { afterEach, beforeAll, beforeEach, describe, expect, it } from "bun:test";
 
+import { datePickerModule } from "../src/date-picker-module.js";
 import { GridImpl, initSheetwrite } from "../src/grid.js";
-import { customEditorModule, datePickerModule } from "../src/lazy-ui.js";
+import { customEditorModule } from "../src/lazy-ui.js";
 import { SheetwriteStore } from "../src/store.js";
 import { installCanvasTestStubs } from "../src/testing.js";
 import type { CellEditor, Grid, GridOptions } from "../src/types.js";

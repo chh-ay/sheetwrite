@@ -8,7 +8,22 @@ import {
 } from "./date-serial.js";
 import { h } from "./dom.js";
 import { EDIT_SURFACE_ATTRIBUTE } from "./editor-textarea.js";
-import type { EditNavigate, EditRect } from "./editor.js";
+
+/**
+ * Where a commit from the picker moves the active cell, as Enter does in
+ * the editor: down, up with Shift, or nowhere with Ctrl (one of the
+ * editor's `EditNavigate` moves, named here so the picker needs nothing
+ * from the editor).
+ */
+type PickerNavigate = "down" | "up" | "stay";
+
+/** The editor's box in the viewport's coordinates, as the editor's `EditRect`. */
+interface PickerRect {
+  readonly x: number;
+  readonly y: number;
+  readonly w: number;
+  readonly h: number;
+}
 
 /** The first serial a date cell holds: 1 January 1900. */
 const FIRST_SERIAL = 1;
@@ -34,7 +49,7 @@ export interface DatePickerOptions {
   /** The editor's text, which the picker shows as its chosen day and time. */
   readonly text: string;
   /** The editor's box, in the viewport's coordinates. */
-  readonly rect: EditRect;
+  readonly rect: PickerRect;
   /** Move the focus into the calendar (Alt+Down); otherwise it stays in the editor. */
   readonly focus: boolean;
   /** A touch screen: the picker offers Type, which brings the keyboard up for typed entry. */
@@ -43,7 +58,7 @@ export interface DatePickerOptions {
   /** A day or time was chosen: the editor shows `text`. */
   readonly onPick: (text: string) => void;
   /** Commit the editor's text and move by `navigate`, as Enter does in the editor. */
-  readonly onCommit: (navigate: EditNavigate) => void;
+  readonly onCommit: (navigate: PickerNavigate) => void;
   readonly onCancel: () => void;
   /** Back to the editor's text: Alt+Up, or Type on a touch screen (`type` true). */
   readonly onReturn: (type: boolean) => void;
@@ -277,7 +292,7 @@ export class DatePicker {
    * Follow the editor: under it, or over it where there is no room below,
    * inside the viewport. A bottom sheet stays where it is.
    */
-  position(rect: EditRect): void {
+  position(rect: PickerRect): void {
     const root = this.root;
     const options = this.options;
     if (root === null || options === null || this.is_sheet) return;
