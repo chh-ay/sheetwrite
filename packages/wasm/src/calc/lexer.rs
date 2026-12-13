@@ -334,6 +334,17 @@ fn ident_token<'a>(source: &'a str, index: &mut usize) -> Tok<'a> {
             if !(byte.is_ascii_alphanumeric() || matches!(byte, b'$' | b'_' | b'.' | b'\\')) {
                 break;
             }
+            // `C1..C8`: two dots after a cell, column or row are Lotus's
+            // range, as Excel reads them, and end the name there.
+            if byte == b'.'
+                && bytes.get(*index + 1) == Some(&b'.')
+                && source
+                    .get(start..*index)
+                    .and_then(AreaEnd::of_name)
+                    .is_some()
+            {
+                return Tok::Ident(Cow::Borrowed(&source[start..*index]), false);
+            }
             *index += 1;
             continue;
         }
@@ -345,19 +356,6 @@ fn ident_token<'a>(source: &'a str, index: &mut usize) -> Tok<'a> {
             break;
         }
         *index += ch.len_utf8();
-    }
-
-    // `C1..C8`: two dots after a cell, column or row are Lotus's range, as
-    // Excel reads them, and end the name there.
-    if let Some(dots) = source[start..*index].find("..") {
-        if source
-            .get(start..start + dots)
-            .and_then(AreaEnd::of_name)
-            .is_some()
-        {
-            *index = start + dots;
-            return Tok::Ident(Cow::Borrowed(&source[start..*index]), false);
-        }
     }
 
     // `A1.:B9`: a dot before `:` after a cell, column or row starts the trim
