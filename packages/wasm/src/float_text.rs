@@ -16,6 +16,8 @@
 
 use std::cmp::Ordering;
 
+use crate::convert::usize_from_u32;
+
 /// Significant digits the shortest form can need: 17 identify every double.
 const MAX_DIGITS: u32 = 17;
 /// Excel keeps 15 significant digits; a number that reads back from 15 or
@@ -85,17 +87,47 @@ impl Digits {
 }
 
 /// Powers of ten that a double holds exactly, up to the most decimals
-/// [`short_decimal_digits`] tries.
+/// [`short_decimal`] tries.
 const EXACT_POWERS_OF_TEN: [f64; 16] = [
     1.0, 1e1, 1e2, 1e3, 1e4, 1e5, 1e6, 1e7, 1e8, 1e9, 1e10, 1e11, 1e12, 1e13, 1e14, 1e15,
 ];
-/// [`short_decimal_digits`] reads numbers of at most this many digits.
+/// [`short_decimal`] reads numbers of at most this many digits.
 const SHORT_DECIMAL_LIMIT: f64 = 1e15;
+/// Decimal digits that a `u32` half of a short decimal holds.
+const HALF_DIGITS: u32 = 8;
+const HALF_SCALE: u64 = 100_000_000;
 
-/// [`shortest_digits`] of a number (positive, finite, not a whole number)
-/// that is `n / 10^d` for an integer `n` below 10^15 and `d` at most 15,
-/// as typed and computed spreadsheet numbers mostly are: integer arithmetic
-/// only. `None` for any other number, which the exact path reads.
+/// A number (positive, finite, not zero) as `n / 10^d` with `n` below 2^53
+/// and its shortest digits: a whole number (`d` is 0) or a
+/// [`short_decimal`]. `None` for any other number. A whole number below
+/// 2^53 differs from every other number of as few digits by at least 1,
+/// more than the gap to its neighbours: its digits are its shortest form.
+#[expect(
+    clippy::as_conversions,
+    clippy::cast_possible_truncation,
+    clippy::cast_sign_loss,
+    reason = "a whole number below 2^53, which `u64` holds exactly"
+)]
+fn plain_decimal(number: f64) -> Option<(u64, u32)> {
+    if number < EXACT_INTEGER_LIMIT && number.fract() == 0.0 {
+        return Some((number as u64, 0));
+    }
+    short_decimal(number)
+}
+
+/// [`shortest_digits`] of a number that [`plain_decimal`] reads.
+fn plain_decimal_digits(number: f64) -> Option<Digits> {
+    let (integer, places) = plain_decimal(number)?;
+    let count = integer.ilog10() + 1;
+    let leading_place = i32::try_from(count).ok()? - i32::try_from(places).ok()? - 1;
+    Some(Digits::new(integer, count, leading_place))
+}
+
+/// A number (positive, finite, not a whole number) as `n / 10^d`, for an
+/// integer `n` below 10^15 and `d` from 1 to 15, as typed and computed
+/// spreadsheet numbers mostly are; `None` for any other number. `n` has no
+/// trailing zero, and its digits with the point `d` places from the right
+/// are the number's shortest digits.
 ///
 /// The fewest decimals `d` whose nearest integer `n` to `number × 10^d`
 /// reads back as `number` give the shortest digits: each further decimal
@@ -111,25 +143,48 @@ const SHORT_DECIMAL_LIMIT: f64 = 1e15;
     clippy::cast_sign_loss,
     reason = "the scaled number is a whole number from 1 to 10^15, which `u64` holds exactly"
 )]
-fn short_decimal_digits(number: f64) -> Option<Digits> {
+fn short_decimal(number: f64) -> Option<(u64, u32)> {
     if number >= SHORT_DECIMAL_LIMIT {
         return None;
     }
-    for (places, &power) in (1i32..).zip(&EXACT_POWERS_OF_TEN[1..]) {
+    for (places, &power) in (1u32..).zip(&EXACT_POWERS_OF_TEN[1..]) {
         // Ties to even is one WebAssembly instruction; a valid product lies
         // within a fifth of `n`, so the tie rule never decides.
         let scaled = (number * power).round_ties_even();
         if scaled >= SHORT_DECIMAL_LIMIT {
             return None;
         }
+        // A trailing zero would have read back one decimal earlier.
         if scaled / power == number {
-            let integer = scaled as u64;
-            let count = integer.ilog10() + 1;
-            let leading_place = i32::try_from(count).ok()? - 1;
-            return Some(Digits::new(integer, count, leading_place - places));
+            return Some((scaled as u64, places));
         }
     }
     None
+}
+
+/// Writes `value`, below 10^16, as decimal digits ending at the end of
+/// `text`, at least `min_count` of them (leading zeros), and returns them.
+/// Each half of eight digits is a `u32`, whose division by ten WebAssembly
+/// runs as a multiplication; a `u64` division is a slow instruction there.
+#[expect(
+    clippy::as_conversions,
+    clippy::cast_possible_truncation,
+    reason = "each half is below 10^8, and each digit below 10"
+)]
+fn write_short_integer(value: u64, min_count: usize, text: &mut [u8; 16]) -> &[u8] {
+    let (high, low) = ((value / HALF_SCALE) as u32, (value % HALF_SCALE) as u32);
+    let mut start = text.len();
+    for (mut half, last) in [(low, high == 0), (high, true)] {
+        for _ in 0..HALF_DIGITS {
+            start -= 1;
+            text[start] = b'0' + (half % 10) as u8;
+            half /= 10;
+            if half == 0 && last && text.len() - start >= min_count {
+                return &text[start..];
+            }
+        }
+    }
+    &text[start..]
 }
 
 /// `number` (positive, finite, not zero) rounded to `count` significant
@@ -216,15 +271,7 @@ fn push_ascii(text: &mut String, digits: &[u8]) {
 /// finite, not zero), and of those the closest, halfway rounding up: the
 /// digits that `f64::to_string` writes.
 pub(crate) fn shortest_digits(number: f64) -> Digits {
-    // A whole number below 2^53 differs from every other number of as few
-    // digits by at least 1, more than the gap to its neighbours: its digits
-    // are its shortest form.
-    if number < EXACT_INTEGER_LIMIT && number.fract() == 0.0 {
-        let integer = number as u64;
-        let exponent = integer.ilog10();
-        return Digits::new(integer, exponent + 1, exponent as i32);
-    }
-    if let Some(digits) = short_decimal_digits(number) {
+    if let Some(digits) = plain_decimal_digits(number) {
         return digits;
     }
 
@@ -380,10 +427,26 @@ impl NumberText {
             text.push(b"inf");
         } else if number == 0.0 {
             text.push(b"0");
+        } else if let Some((integer, places)) = plain_decimal(number.abs()) {
+            text.push_decimal(integer, places);
         } else {
             text.push_plain(shortest_digits(number.abs()));
         }
         text
+    }
+
+    /// `integer` with a point `places` digits from the right, and a zero
+    /// before the point when the integer has no more digits than that.
+    fn push_decimal(&mut self, integer: u64, places: u32) {
+        let places = usize_from_u32(places);
+        let mut buffer = [0; 16];
+        let digits = write_short_integer(integer, places + 1, &mut buffer);
+        let whole = digits.len() - places;
+        self.push(&digits[..whole]);
+        if places > 0 {
+            self.push(b".");
+            self.push(&digits[whole..]);
+        }
     }
 
     pub(crate) fn as_str(&self) -> &str {
