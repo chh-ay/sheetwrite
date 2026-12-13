@@ -1689,10 +1689,11 @@
   display: grid;
 }
 
+/* The sample text keeps 4.5:1 on the preview's fill. */
 .sheetwrite-format-cells-border-cells > span {
   display: grid;
   place-items: center;
-  color: var(--sheetwrite-color-text-tertiary);
+  color: var(--sheetwrite-color-text-secondary);
 }
 
 /* Fill: the palette, and beside it Pattern Color, Pattern Style and the

@@ -74,8 +74,9 @@ impl CellStore {
 
     /// The reference one operand of the range operator gives now: a written
     /// or named reference, a union's bounding range, or the reference that
-    /// a call returns (INDEX, OFFSET, INDIRECT, IF, CHOOSE, IFS, SWITCH, `@`,
-    /// `A1#`). An operand that gives a value is its error, or `#VALUE!`.
+    /// a call returns (INDEX, OFFSET, INDIRECT, IF, CHOOSE, IFS, SWITCH,
+    /// XLOOKUP, a LAMBDA call, `@`, `A1#`). An operand that gives a value is
+    /// its error, or `#VALUE!`.
     #[expect(
         clippy::wildcard_enum_match_arm,
         reason = "every other node and call gives a value, which evaluation tells apart; listing the other Ast and Func variants adds nothing"
@@ -103,6 +104,16 @@ impl CellStore {
                 }
                 Ast::LetSlot { expression, .. } => {
                     self.operand_reference(expression, at.deeper(), pass)
+                }
+                #[cfg(feature = "analysis")]
+                Ast::UnknownFunc(call) if call.name == super::analysis::lambda::CALL => {
+                    super::analysis::lambda::call_reference(
+                        self,
+                        &call.args,
+                        at.deeper(),
+                        pass,
+                        &mut |body, inner, pass| self.operand_reference(body, inner, pass),
+                    )
                 }
                 value => Err(self.value_error(value, at, pass)),
             };
@@ -134,12 +145,62 @@ impl CellStore {
                 Ok(CellRange::new(range.sheet, row, column, row, column))
             }
             Func::Index => self.index_reference(arguments, at, pass),
+            Func::XLookup => self.xlookup_reference(arguments, at, pass),
             branching => match self.returned_argument(branching, arguments, at, pass) {
                 Some(Ok(returned)) => self.operand_reference(returned, at.deeper(), pass),
                 Some(Err(Value::Error(error))) => Err(error),
                 Some(Err(_)) => Err(FormulaError::Value),
                 None => Err(self.value_error(operand, at, pass)),
             },
+        }
+    }
+
+    /// The cell, row or column of XLOOKUP's return range at the position
+    /// where it finds its key, as Excel's XLOOKUP returns a reference when
+    /// that argument is one; its `if_not_found` reference when the key is
+    /// missing. A return range must be as long as the lookup array, or as
+    /// tall (as wide) for a lookup column (row), which gives a whole row
+    /// (column) of it.
+    fn xlookup_reference(
+        &self,
+        arguments: &[Ast],
+        at: EvalAt,
+        pass: &mut EvalPass<'_>,
+    ) -> Result<CellRange, FormulaError> {
+        let found = self.xlookup_position(arguments, at, pass)?;
+        let Some(position) = found.position else {
+            return match arguments.get(3) {
+                Some(fallback) if !matches!(fallback, Ast::Missing) => {
+                    self.operand_reference(fallback, at.deeper(), pass)
+                }
+                _ => Err(FormulaError::Na),
+            };
+        };
+        let returned = self.operand_reference(&arguments[2], at.deeper(), pass)?;
+        let offset = u32_from_usize(position);
+        let rows = returned.row_end - returned.row_start + 1;
+        let columns = returned.col_end - returned.col_start + 1;
+        let length = u32_from_usize(found.len);
+        if found.down && rows == length {
+            let row = returned.row_start + offset;
+            Ok(CellRange::new(
+                returned.sheet,
+                row,
+                returned.col_start,
+                row,
+                returned.col_end,
+            ))
+        } else if !found.down && columns == length {
+            let column = returned.col_start + offset;
+            Ok(CellRange::new(
+                returned.sheet,
+                returned.row_start,
+                column,
+                returned.row_end,
+                column,
+            ))
+        } else {
+            Err(FormulaError::Value)
         }
     }
 

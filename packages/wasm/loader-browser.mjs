@@ -1,5 +1,5 @@
 import { createFamilyLoader, FAMILY_URLS } from "./families.mjs";
-import { createLoader } from "./loader-state.mjs";
+import { createLoader, engineModulesOf } from "./loader-state.mjs";
 import init from "./pkg/sheetwrite_wasm.js";
 import {
   adoptPublishedModule,
@@ -15,11 +15,19 @@ export { FAMILY_BITS, FAMILY_NAMES } from "./families.mjs";
 const WASM_MIME = "application/wasm";
 
 /**
+ * The family modules a host compiled and handed over with the engine; they replace fetching.
+ * @type {Readonly<Record<string, WebAssembly.Module>> | undefined}
+ */
+let handed_over;
+
+/**
  * Fetches and compiles one family. It compiles while the bytes arrive when the server sends
  * them as `application/wasm`, which streaming compilation requires, and after they arrive
  * otherwise. @param {string} name
  */
 async function compile_family(name) {
+  const compiled = handed_over?.[name];
+  if (compiled !== undefined) return compiled;
   const response = await fetch(FAMILY_URLS[name]());
   if (!response.ok) {
     throw new Error(
@@ -35,12 +43,24 @@ async function compile_family(name) {
 export const families = createFamilyLoader({ compile: compile_family });
 setFamilyHook(families.attach);
 
+/**
+ * The primary's source for wasm-bindgen's `init`; a compiled engine also hands its families to
+ * the family loader, which then fetches none.
+ * @param {Parameters<typeof createEngine>[0]} source
+ */
+function primary_source(source) {
+  const modules = engineModulesOf(source);
+  if (modules === undefined) return source;
+  handed_over = modules.families;
+  return modules.engine;
+}
+
 const loader = createLoader(async (source) => {
   if (source === undefined) {
     await init();
     return;
   }
-  await init({ module_or_path: source });
+  await init({ module_or_path: primary_source(source) });
 });
 
 export const { load, isLoaded } = loader;
@@ -48,7 +68,7 @@ export const { load, isLoaded } = loader;
 /** Create an independently collectible engine, optionally reusing compiled code. */
 export async function createEngine(source) {
   const engine = createInstance();
-  await engine.init(source === undefined ? undefined : { module_or_path: source });
+  await engine.init(source === undefined ? undefined : { module_or_path: primary_source(source) });
   await loader.adopt(source, () => adoptPublishedModule(engine.getModule()));
   return engine;
 }

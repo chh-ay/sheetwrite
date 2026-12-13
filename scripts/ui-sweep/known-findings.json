@@ -1,41 +1,5 @@
 [
   {
-    "where": "lists/name-manager-selected",
-    "check": "contrast<4.5",
-    "element": "p.sheetwrite-panel-note \"References without $ signs are relative \"",
-    "why": "Found on develop when the gate began; not triaged yet."
-  },
-  {
-    "where": "touch-dialogs/format-cells-border",
-    "check": "contrast<4.5",
-    "element": "span \"Text\"",
-    "why": "Found on develop when the gate began; not triaged yet."
-  },
-  {
-    "where": "lists/name-manager-selected",
-    "check": "contrast<4.5",
-    "element": "span.sheetwrite-panel-label \"Name\"",
-    "why": "Found on develop when the gate began; not triaged yet."
-  },
-  {
-    "where": "lists/name-manager-selected",
-    "check": "contrast<4.5",
-    "element": "span.sheetwrite-panel-label \"Refers to\"",
-    "why": "Found on develop when the gate began; not triaged yet."
-  },
-  {
-    "where": "lists/name-manager-selected",
-    "check": "contrast<4.5",
-    "element": "span.sheetwrite-panel-label \"Scope\"",
-    "why": "Found on develop when the gate began; not triaged yet."
-  },
-  {
-    "where": "context-menu/cell",
-    "check": "contrast<4.5",
-    "element": "span.sheetwrite-row-hint.sheetwrite-context-menu-shortcut \"Ctrl+X\"",
-    "why": "Found on develop when the gate began; not triaged yet."
-  },
-  {
     "where": "*",
     "check": "control-covered",
     "element": "button.sheetwrite-button.sheetwrite-tab[role=tab] \"Orders sheet\"",

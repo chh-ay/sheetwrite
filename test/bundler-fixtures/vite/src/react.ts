@@ -2,7 +2,7 @@ import type { Grid } from "@sheetwrite/core";
 import { SheetwriteGrid } from "@sheetwrite/react";
 
 import "@sheetwrite/react/styles.css";
-import wasmUrl from "@sheetwrite/wasm/wasm?url";
+import wasmUrl from "@sheetwrite/wasm/engine.wasm?url";
 import { createElement, useState } from "react";
 import { createRoot } from "react-dom/client";
 

@@ -210,6 +210,18 @@ fn a_colon_between_any_references_covers_the_range_around_them() {
         ("=SUM(A1:INDIRECT(\"A3\"))", "6"),
         ("=SUM(A1:IF(TRUE,A3,A4))", "6"),
         ("=SUM(A1:CHOOSE(2,A2,A4))", "10"),
+        ("=SUM(A1:XLOOKUP(3,A1:A5,A1:A5))", "6"),
+        ("=SUM(XLOOKUP(2,A1:A5,A1:A5):XLOOKUP(4,A1:A5,A1:A5))", "9"),
+        ("=SUM(A1:XLOOKUP(3,A1:A5,A1:B5))", "66"),
+        ("=SUM(A1:XLOOKUP(20,B1:B3,A1:A3))", "3"),
+        ("=SUM(A1:XLOOKUP(2,A1:A5,A1:A5,,0,-1))", "3"),
+        ("=SUM(A1:XLOOKUP(9,A1:A5,A1:A5,A4))", "10"),
+        ("=SUM(A1:XLOOKUP(9,A1:A5,A1:A5))", "#N/A"),
+        ("=SUM(A1:XLOOKUP(9,A1:A5,A1:A5,7))", "#VALUE!"),
+        ("=SUM(A1:XLOOKUP(3,A1:A5,{1;2;3;4;5}))", "#VALUE!"),
+        ("=SUM(C1..C8)", "6"),
+        ("=SUM(A1..B3)", "66"),
+        ("=ROWS(A1:Y1#)", "#REF!"),
         ("=SUM((A1:A2):A3)", "6"),
         ("=SUM(A1:(A3))", "6"),
         ("=LET(x,A3,SUM(A1:x))", "6"),
@@ -240,6 +252,23 @@ fn a_colon_between_any_references_covers_the_range_around_them() {
         ("=SUM(Data!A1:A2:A3)", "#VALUE!"),
         ("=SUM(A1:Data!A3)", "#VALUE!"),
         ("=@A1:A2:A3", "#VALUE!"),
+    ];
+    let (mut store, sheet) = range_workbook(cases.len());
+    assert_range_cases(&mut store, sheet, &cases);
+}
+
+/// A LAMBDA call on either side of `:` gives the reference its body gives,
+/// as in Excel 16.0.20625.
+#[cfg(feature = "analysis")]
+#[test]
+fn a_colon_takes_the_reference_a_lambda_call_gives() {
+    let cases = [
+        ("=SUM(A1:LAMBDA(r,r)(A3))", "6"),
+        ("=SUM(LAMBDA(r,r)(A2):A4)", "9"),
+        ("=SUM(A1:LAMBDA(r,OFFSET(r,1,0))(A2))", "6"),
+        ("=SUM(A1:LAMBDA(r,r)(A2:A3))", "6"),
+        ("=SUM(A1:LAMBDA(x,A3)(1))", "6"),
+        ("=SUM(A1:LAMBDA(x,x)(3))", "#VALUE!"),
     ];
     let (mut store, sheet) = range_workbook(cases.len());
     assert_range_cases(&mut store, sheet, &cases);
