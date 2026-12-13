@@ -1,5 +1,8 @@
 // Captures the 0.8.0 surfaces in their interactive states, at each width and
 // theme in one engine. Usage: node states.mjs <engine> <width> [flow…]
+import { readFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
+
 import {
   THEMES,
   image_path,
@@ -269,6 +272,75 @@ async function flow(context_info, page, surface, steps) {
     }
     await capture(context_info, page, surface, state, expect_visible);
   }
+}
+
+/** A 160 by 100 scene, a sun over hills, which the pictures flow inserts through the file picker. */
+const PICTURE_FILE = {
+  name: "scene.png",
+  mimeType: "image/png",
+  buffer: readFileSync(fileURLToPath(new URL("fixtures/scene.png", import.meta.url))),
+};
+const PICTURE_SIZE = { width: 160, height: 100 };
+/** Popups keep this far from the window's edges (POPUP_VIEWPORT_MARGIN in core). */
+const POPUP_MARGIN = 8;
+
+/**
+ * An inserted picture shows its image at its own aspect ratio: at its
+ * natural size, or scaled down whole to fit the visible cells, as Excel
+ * inserts one.
+ */
+async function picture_drawn(picture) {
+  const drawn = await picture.evaluate((frame) => {
+    const image = frame.querySelector("img");
+    const box = frame.getBoundingClientRect();
+    return {
+      loaded: image instanceof HTMLImageElement && image.complete && image.naturalWidth > 0,
+      width: box.width,
+      height: box.height,
+    };
+  });
+  if (!drawn.loaded) throw new Error("the picture shows no image");
+  const ratio = PICTURE_SIZE.width / PICTURE_SIZE.height;
+  // A pixel of rounding either way, on each side.
+  if (Math.abs(drawn.width - drawn.height * ratio) > 2 || drawn.width > PICTURE_SIZE.width + 1) {
+    throw new Error(`the picture is drawn ${drawn.width}×${drawn.height}, not at 16:10`);
+  }
+}
+
+/**
+ * The picture's menu keeps the window's margin and opens with no row
+ * focused; on touch it is the action bar, beside the picture, not over it.
+ */
+async function picture_menu_placed(page, picture, shown_menu) {
+  await shown_menu.waitFor({ timeout: STEP_TIMEOUT_MS });
+  await next_frames(page);
+  const box = await shown_menu.boundingBox();
+  const frame = await picture.boundingBox();
+  const viewport = page.viewportSize();
+  if (!box || !frame || !viewport) throw new Error("the picture's menu has no box");
+  const room = {
+    left: box.x,
+    top: box.y,
+    right: viewport.width - box.x - box.width,
+    bottom: viewport.height - box.y - box.height,
+  };
+  const tight = Object.entries(room).filter(([, gap]) => gap < POPUP_MARGIN - 0.5);
+  if (tight.length) {
+    throw new Error(`the picture's menu is within ${POPUP_MARGIN} px of the ${tight[0][0]} edge`);
+  }
+  const chosen = await page.evaluate(
+    () =>
+      document.activeElement?.matches(".sheetwrite-row:focus, .sheetwrite-row:focus-visible") ??
+      false,
+  );
+  if (chosen) throw new Error("the picture's menu opens with a row focused");
+  if (!touch) return;
+  const covers =
+    box.x < frame.x + frame.width &&
+    frame.x < box.x + box.width &&
+    box.y < frame.y + frame.height &&
+    frame.y < box.y + box.height;
+  if (covers) throw new Error("the picture's touch menu covers the picture");
 }
 
 const SPREADSHEET = ["/showcases/spreadsheet/", "Narrow"];
@@ -574,6 +646,72 @@ const FLOWS = {
             .getByRole("heading", { name: "Format Axis" })
             .waitFor({ timeout: STEP_TIMEOUT_MS }),
       ],
+    ]);
+  },
+
+  async pictures(info, page) {
+    await open_showcase(page, ...SPREADSHEET);
+    const picture = page.locator(".sheetwrite-object[data-picture-id]").first();
+    const shown_menu = page.locator(".sheetwrite-context-menu").locator("visible=true").first();
+    await flow(info, page, "pictures", [
+      [
+        "inserted",
+        async () => {
+          // A cell every width shows, so the picture lands in view.
+          await name_box(page, "B3");
+          await ribbon_tab(page, "Insert");
+          const chooser = page.waitForEvent("filechooser", { timeout: STEP_TIMEOUT_MS });
+          await ribbon_button(page, "Pictures", "Illustrations");
+          await (await chooser).setFiles(PICTURE_FILE);
+          await picture.waitFor({ timeout: STEP_TIMEOUT_MS });
+          await picture.scrollIntoViewIfNeeded();
+        },
+        () => picture_drawn(picture),
+      ],
+      [
+        "picture-menu",
+        async () => {
+          const box = await picture.boundingBox();
+          if (!box) throw new Error("the picture has no box");
+          const [x, y] = [box.x + box.width / 2, box.y + box.height / 2];
+          // A tap on the selected picture opens its menu on touch, as a right-click does.
+          if (touch) await page.touchscreen.tap(x, y);
+          else await page.mouse.click(x, y, { button: "right" });
+        },
+        () => picture_menu_placed(page, picture, shown_menu),
+      ],
+      [
+        "alt-text",
+        async () => {
+          // The touch bar moves what the phone's width cannot hold into More.
+          const command = page.getByRole("menuitem", { name: "Edit Alt Text…" });
+          if (!(await command.locator("visible=true").count())) {
+            await press(shown_menu.getByRole("menuitem", { name: "More" }));
+          }
+          await menu_item(page, "Edit Alt Text…");
+        },
+        dialog(page, "Alt Text"),
+      ],
+      ...(touch
+        ? []
+        : [
+            [
+              "picture-menu-keyboard",
+              async () => {
+                await escape(page);
+                await picture.focus();
+                await page.keyboard.press("Shift+F10");
+              },
+              async () => {
+                await shown_menu.waitFor({ timeout: STEP_TIMEOUT_MS });
+                // The keyboard's menu starts on its first row, with the focus ring.
+                const row = await page.evaluate(
+                  () => document.activeElement?.matches(".sheetwrite-row:focus-visible") ?? false,
+                );
+                if (!row) throw new Error("the keyboard's menu has no focused first row");
+              },
+            ],
+          ]),
     ]);
   },
 

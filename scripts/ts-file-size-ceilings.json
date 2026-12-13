@@ -115,6 +115,11 @@
       "reason": "a tap follows a link; Cmd+click on macOS"
     },
     {
+      "file": "packages/core/src/interaction-sessions.ts",
+      "lines": 2919,
+      "reason": "an object's menu opens as the touch action bar, and a pointer's menu opens with no row focused"
+    },
+    {
       "file": "packages/core/src/types/grid.ts",
       "lines": 2077,
       "reason": "hyperlinkActivation \"open\" and the event's preventDefault"

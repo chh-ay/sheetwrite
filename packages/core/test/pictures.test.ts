@@ -586,6 +586,38 @@ describe("a picture's menu and alt text", () => {
     expect(grid.getPictures().map((picture) => picture.id)).toEqual([back.id, front.id]);
   });
 
+  it("opens the menu of a picture a finger holds as the action bar, with the picture's commands", async () => {
+    const { grid, host } = mount_grid();
+    await grid.insertPicture(png(10, 10));
+    const { id } = only_picture(grid);
+
+    picture_frame(host, id).dispatchEvent(
+      new PointerEvent("contextmenu", {
+        pointerType: "touch",
+        clientX: 120,
+        clientY: 90,
+        bubbles: true,
+        cancelable: true,
+      }),
+    );
+
+    const bar = host.querySelector<HTMLElement>(".sheetwrite-context-menu-bar");
+    if (!bar) throw new Error("expected the action bar");
+    expect(
+      [...bar.querySelectorAll<HTMLElement>("[data-context-menu-item]")].map(
+        (row) => row.dataset.contextMenuItem,
+      ),
+    ).toEqual([
+      "cut",
+      "copy",
+      "paste",
+      "bringToFront",
+      "sendToBack",
+      "editAltText",
+      "deletePicture",
+    ]);
+  });
+
   it("edits the alt text a screen reader reads, and marks a picture decorative", async () => {
     const { grid, host } = mount_grid();
     await grid.insertPicture(png(10, 10), { altText: "Old" });

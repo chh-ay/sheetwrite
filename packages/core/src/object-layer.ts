@@ -60,6 +60,8 @@ const HANDLES = [
 type HandleDirection = (typeof HANDLES)[number];
 
 type ArrowKey = "ArrowUp" | "ArrowDown" | "ArrowLeft" | "ArrowRight";
+/** What opened an object's menu, which sets where it opens and what it focuses. */
+type MenuOpener = "pointer" | "touch" | "keyboard";
 
 /**
  * Frozen panes and a split: an object lives in the pane of its anchor cell,
@@ -106,8 +108,13 @@ export interface ObjectLayerOptions {
   onElements: (chart: ChartRef, anchor: HTMLElement) => void;
   /** Open the Format pane of a chart, from Format Chart Area…. */
   onFormat: (chart: ChartRef) => void;
-  /** Open a context menu at a client point. */
-  openMenu: (items: readonly ContextMenuItem[], clientX: number, clientY: number) => void;
+  /** Open a context menu at a client point; with `bar`, the touch action bar by that box. */
+  openMenu: (
+    items: readonly ContextMenuItem[],
+    clientX: number,
+    clientY: number,
+    opening: { readonly keyboard: boolean; readonly bar?: DOMRect },
+  ) => void;
   /** Slicers and timelines on the active sheet, drawn over its charts. */
   slicers: () => readonly SheetSlicer[];
   /** Commit one `setSlicer` on the active sheet; one undo step. */
@@ -624,7 +631,9 @@ export class ObjectLayer {
       // Ours replaces the browser's menu, and the grid's cell menu must not open too.
       event.preventDefault();
       event.stopPropagation();
-      this.open_menu(entry, event.clientX, event.clientY);
+      // A long press on Android comes as a touch context menu.
+      const touch = event instanceof PointerEvent && event.pointerType === "touch";
+      this.open_menu(entry, event.clientX, event.clientY, touch ? "touch" : "pointer");
     });
   }
 
@@ -1047,7 +1056,7 @@ export class ObjectLayer {
         DRAG_THRESHOLD,
         was_selected
           ? () => {
-              if (this.entries.get(key) === entry) this.open_menu(entry, x, y);
+              if (this.entries.get(key) === entry) this.open_menu(entry, x, y, "touch");
             }
           : null,
       );
@@ -1172,7 +1181,7 @@ export class ObjectLayer {
     if (event.key === "ContextMenu" || (event.key === "F10" && event.shiftKey)) {
       event.preventDefault();
       const box = entry.frame.getBoundingClientRect();
-      this.open_menu(entry, box.left, box.top);
+      this.open_menu(entry, box.left, box.top, "keyboard");
       return;
     }
 
@@ -1229,17 +1238,20 @@ export class ObjectLayer {
    * but not delete the chart. Edit chart and Format Chart Area come with the
    * charts add-on.
    */
-  private open_menu(entry: ObjectEntry, client_x: number, client_y: number): void {
+  private open_menu(entry: ObjectEntry, client_x: number, client_y: number, by: MenuOpener): void {
     const object = entry.object;
     this.select_key(object_key(object), true);
+    const keyboard = by === "keyboard";
     if (is_picture(object)) {
       const { options } = this;
-      const actions = options.pictureMenu(object.id);
-      options.openMenu(
-        pictureMenuItems(object.picture, options.pictures(), actions),
-        client_x,
-        client_y,
+      const items = pictureMenuItems(
+        object.picture,
+        options.pictures(),
+        options.pictureMenu(object.id),
       );
+      // On touch a picture's menu is the action bar beside it, as a cell's is.
+      const bar = by === "touch" ? entry.frame.getBoundingClientRect() : undefined;
+      options.openMenu(items, client_x, client_y, { keyboard, ...(bar ? { bar } : {}) });
       return;
     }
     if (!is_chart(object)) return;
@@ -1275,7 +1287,7 @@ export class ObjectLayer {
         },
       },
     ];
-    this.options.openMenu(items, client_x, client_y);
+    this.options.openMenu(items, client_x, client_y, { keyboard });
   }
 
   /** Move by one document pixel, or by one cell with `by_cell`; one commit per press. */

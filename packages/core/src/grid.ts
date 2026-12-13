@@ -1800,8 +1800,8 @@ export class GridImpl implements Grid {
       openPanel: (chart) => requestPanel(this, (panels) => panels.openChartPanel(this, chart)),
       onElements: (chart, anchor) => showChartElements(this, chart, anchor),
       onFormat: (chart) => showFormatChart(this, chart),
-      openMenu: (items, client_x, client_y) =>
-        this.interactions.openMenu(items, client_x, client_y),
+      openMenu: (items, client_x, client_y, opening) =>
+        this.interactions.openMenu(items, client_x, client_y, opening),
       isHistoryShortcut: (event) => {
         const action = this.keymap.action(event);
         return action === "undo" || action === "redo";
