@@ -207,12 +207,12 @@
     },
     {
       "file": "packages/core/src/grid.ts",
-      "lines": 7185,
+      "lines": 7199,
       "reason": "pictures: Insert › Pictures' picker, dropped files, and Copy and Cut of a picture"
     },
     {
       "file": "packages/core/src/types/grid.ts",
-      "lines": 2142,
+      "lines": 2163,
       "reason": "pictures: insertPictures and the insert offset"
     },
     {
