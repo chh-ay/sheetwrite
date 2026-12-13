@@ -20,7 +20,7 @@ import { FormulaGhost } from "./formula-ghost.js";
 import { boxIn, layerParent, type MirrorMark, TextMirror } from "./formula-mirror.js";
 import type { FormulaReference } from "./formula-references.js";
 import { formulaEntry, formulaTokens } from "./formula-syntax.js";
-import { storeFunctions } from "./functions/registry.js";
+import { storeFunctions } from "./functions/function-list.js";
 import { argumentLabel, signature } from "./functions/signature.js";
 import type { FormulaFunctionMetadata } from "./functions/types.js";
 import { listStep } from "./list-step.js";

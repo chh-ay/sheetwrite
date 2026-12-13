@@ -3,15 +3,10 @@ import type { CellStore } from "@sheetwrite/wasm";
 import { errorMessage } from "../error-text.js";
 import { SheetwriteError, type SheetwriteErrorMessage } from "../errors.js";
 import type { HostFunctionHooks } from "../store/data-engine.js";
-import { storeEngine } from "../store/engine-registry.js";
 import type { SheetId } from "../types/coordinates.js";
-import type { Store } from "../types/store.js";
 import { type AsyncCallHost, AsyncCalls } from "./async-calls.js";
 import { type HostCall, hostCall, type HostImplementation } from "./host-call.js";
-import type { BuiltInFunctionTable, FormulaFunctionMetadata } from "./types.js";
-
-/** Row flag bit; `scripts/formula-docs.ts` writes the same bit. */
-const FUNCTION_FLAG_VOLATILE = 1;
+import type { FormulaFunctionMetadata } from "./types.js";
 
 /** The spelling that the formula parser reads as a function call. */
 const FUNCTION_NAME = /^[A-Za-z_][A-Za-z0-9_.]*$/u;
@@ -100,55 +95,6 @@ function frozen_metadata(metadata: FormulaFunctionMetadata): FormulaFunctionMeta
     examples: Object.freeze([...(metadata.examples ?? [])]),
     volatile: metadata.volatile === true,
   });
-}
-
-/**
- * The engine's built-in functions. A static import would put the table in
- * every bundle that includes the store, so it loads on the first call and
- * bundlers split it into its own chunk, with the values Excel's Formula
- * AutoComplete lists for some arguments.
- */
-async function built_in_functions(): Promise<FormulaFunctionMetadata[]> {
-  const { BUILT_IN_FUNCTIONS, ARGUMENT_CHOICES } =
-    await import("../generated/function-metadata.js");
-  // The decoder reads the declared row layout, not whatever the generated module infers.
-  const table: BuiltInFunctionTable = BUILT_IN_FUNCTIONS;
-
-  return table.functions.flatMap(([name, family, profile, flags, names]) => {
-    const family_title = table.families[family];
-    const signature = table.profiles[profile];
-    const argument_names = table.argumentNames[names];
-    if (family_title === undefined || signature === undefined || argument_names === undefined) {
-      return [];
-    }
-
-    const choices = ARGUMENT_CHOICES[name];
-    return [
-      {
-        name,
-        description: `${family_title} function.`,
-        arguments: signature.arguments.map((argument, index) => {
-          const argument_choices = choices?.[index];
-          const named = { ...argument, name: argument_names[index] ?? "" };
-          return argument_choices === undefined ? named : { ...named, choices: argument_choices };
-        }),
-        returnKind: signature.returnKind,
-        examples: [],
-        volatile: (flags & FUNCTION_FLAG_VOLATILE) !== 0,
-      },
-    ];
-  });
-}
-
-/**
- * The engine's built-in functions, then the host functions of `store` in
- * registration order. A store without an engine has only the built-in
- * functions.
- */
-export async function storeFunctions(store: Store): Promise<FormulaFunctionMetadata[]> {
-  const host_functions = storeEngine(store)?.hostFunctions?.metadata() ?? [];
-
-  return [...(await built_in_functions()), ...host_functions];
 }
 
 /**

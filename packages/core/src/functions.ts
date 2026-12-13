@@ -1,5 +1,6 @@
 import { errorMessage } from "./error-text.js";
-import { HostFunctionRegistry, invalidFunction, storeFunctions } from "./functions/registry.js";
+import { storeFunctions } from "./functions/function-list.js";
+import { HostFunctionRegistry, invalidFunction } from "./functions/registry.js";
 import type {
   CancelableFormulaFunction,
   FormulaFunction,
