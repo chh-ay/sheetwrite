@@ -124,8 +124,9 @@ const TABS_SCRIPT = `(() => {
   };
   addEventListener("hashchange", sync);
   sync();
-  // The product's strip fades an end that hides tabs (grid.css), once the
-  // end is marked, as its dialog tabs mark theirs.
+  // The product's scroll fade (.sheetwrite-scroll-fade, primitives.css) fades
+  // an end that hides tabs, once the end is marked, as core's scroll-ends.ts
+  // marks a dialog's.
   const mark = () => {
     const hidden = list.scrollWidth - list.clientWidth;
     const scrolled = Math.abs(list.scrollLeft);
@@ -166,7 +167,7 @@ export function ShowcaseTabsPage(props: ShowcaseTabsPageProps) {
           <h1 class="sw-eyebrow">{props.label}</h1>
           <div
             aria-label={props.label}
-            class="sheetwrite-scope sheetwrite-dialog-tabs"
+            class="sheetwrite-scope sheetwrite-dialog-tabs sheetwrite-scroll-fade"
             data-density="touch"
             role="tablist"
           >
