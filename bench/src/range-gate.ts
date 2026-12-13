@@ -1,8 +1,21 @@
 import {
-  assertFiniteNonNegative,
-  assertGateIdentity,
+  checkEvidence,
+  COUNT,
+  list,
+  literal,
+  NON_NEGATIVE,
+  number,
+  object,
+  oneOf,
+  type Shape,
+  text,
+} from "./evidence-schema.js";
+import {
   type BenchmarkMode,
   type GateIdentity,
+  MATRIX_IDS,
+  PERFORMANCE_GATE_PROTOCOL_VERSION,
+  STAT_SHAPE,
   validateExactMatrix,
   validateRawStat,
 } from "./gate-protocol.js";
@@ -48,34 +61,52 @@ export interface RangeGateArtifact extends GateIdentity {
   readonly results: readonly RangeStructuralResult[];
 }
 
-const STRUCTURAL_METRICS = [
-  "addressedCells",
-  "heapDeltaBytes",
-  "wasmDeltaBytes",
-  "documentOperationCount",
-  "jsPatchObjectCount",
-  "ffiCalls",
-  "maxTransferredArrayLength",
-  "retainedRevisionPointsBefore",
-  "retainedRevisionRectanglesBefore",
-  "retainedRevisionPointsAfter",
-  "retainedRevisionRectanglesAfter",
-  "maxVisibleWindowCells",
-  "autoFitChunkCellLimit",
-  "visibleWindowRequests",
-  "scheduledChunks",
-  "historyBytes",
-] as const;
-
 function range_result_key(result: Pick<RangeStructuralResult, "rows" | "workload">): string {
   return `${result.rows}:${result.workload}`;
 }
 
+function range_shape(mode: BenchmarkMode): Shape {
+  return object({
+    protocolVersion: literal(PERFORMANCE_GATE_PROTOCOL_VERSION),
+    mode: literal(mode),
+    matrixId: literal(MATRIX_IDS.range[mode]),
+    results: list(
+      object({
+        rows: number({ min: 1, integer: true }),
+        workload: oneOf(RANGE_WORKLOADS),
+        addressedCells: COUNT,
+        timingSamplesMs: list(NON_NEGATIVE),
+        timing: STAT_SHAPE,
+        heapDeltaBytes: COUNT,
+        wasmDeltaBytes: COUNT,
+        documentOperationCount: COUNT,
+        jsPatchObjectCount: COUNT,
+        ffiCalls: COUNT,
+        maxTransferredArrayLength: COUNT,
+        retainedRevisionPointsBefore: COUNT,
+        retainedRevisionRectanglesBefore: COUNT,
+        // A completed workload releases every revision it retained.
+        retainedRevisionPointsAfter: literal(0),
+        retainedRevisionRectanglesAfter: literal(0),
+        maxVisibleWindowCells: COUNT,
+        autoFitChunkCellLimit: COUNT,
+        visibleWindowRequests: COUNT,
+        scheduledChunks: COUNT,
+        historyBytes: COUNT,
+        outputSentinel: text({ empty: true }),
+      }),
+    ),
+  });
+}
+const RANGE_SHAPES = { smoke: range_shape("smoke"), full: range_shape("full") };
+
 export function validateRangeArtifact(
-  artifact: RangeGateArtifact,
+  value: unknown,
   mode: BenchmarkMode,
+  file = "range output",
 ): RangeGateArtifact {
-  assertGateIdentity("range", mode, artifact);
+  checkEvidence<RangeGateArtifact>(RANGE_SHAPES[mode], value, file);
+  const artifact = value;
   const row_counts = mode === "smoke" ? [10_000] : [10_000, 100_000, 1_000_000];
   const expected = row_counts.flatMap((rows) =>
     RANGE_WORKLOADS.map((workload) => `${rows}:${workload}`),
@@ -88,21 +119,7 @@ export function validateRangeArtifact(
 
   for (const result of artifact.results) {
     const path = `range.${range_result_key(result)}`;
-    if (!Number.isInteger(result.rows) || result.rows <= 0) {
-      throw new Error(`${path}.rows must be a positive integer`);
-    }
-    for (const metric of STRUCTURAL_METRICS) {
-      const value = result[metric];
-      assertFiniteNonNegative(value, `${path}.${metric}`);
-      if (!Number.isInteger(value)) throw new Error(`${path}.${metric} must be an integer`);
-    }
     validateRawStat(result.timingSamplesMs, result.timing, `${path}.timing`);
-    if (result.retainedRevisionPointsAfter !== 0) {
-      throw new Error(`${path} retained revision points after completion`);
-    }
-    if (result.retainedRevisionRectanglesAfter !== 0) {
-      throw new Error(`${path} retained revision rectangles after completion`);
-    }
 
     switch (result.workload) {
       case "style merge and clear":

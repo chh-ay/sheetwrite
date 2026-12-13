@@ -33,7 +33,7 @@ test("accepts the recorded full matrix and rejects drifted traversal, provenance
     ],
     [
       (result) => Object.assign(result.meta, { commit: "", timestamp: "not a timestamp" }),
-      "paged capture provenance is incomplete",
+      "meta.commit must be a non-empty string",
     ],
     [
       (result) => (probe_of(result, "viewport").allocatedBytes = result.cacheBudgetBytes + 1),

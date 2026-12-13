@@ -91,7 +91,7 @@ describe("controlled zero-regression comparison", () => {
       () => mutableCopy(baseline_fixture()),
       parseControlledBaseline,
       [
-        [(baseline) => Reflect.deleteProperty(baseline.runner, "cpu"), "missing cpu"],
+        [(baseline) => Reflect.deleteProperty(baseline.runner, "cpu"), "runner.cpu is required"],
         [
           (baseline) => Reflect.deleteProperty(must(baseline.cells[0], "cell"), "samplesMs"),
           "samplesMs",
@@ -102,7 +102,7 @@ describe("controlled zero-regression comparison", () => {
         ],
         [
           (baseline) => Reflect.set(must(baseline.cells[0], "cell"), "absoluteFloorMs", 100),
-          "unexpected absoluteFloorMs",
+          "absoluteFloorMs is not a known field",
         ],
       ],
     );

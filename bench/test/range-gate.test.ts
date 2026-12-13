@@ -89,7 +89,7 @@ it("fails closed on incomplete matrices, retained revisions and oversized auto-f
     [
       (value) =>
         (result_of(value, "datasource revision retention").retainedRevisionRectanglesAfter = 1),
-      /retained revision rectangles/,
+      /retainedRevisionRectanglesAfter must be 0/,
     ],
     [
       (value) =>

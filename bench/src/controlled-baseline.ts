@@ -1,9 +1,22 @@
 import { readFileSync } from "node:fs";
 import { isAbsolute, normalize, resolve } from "node:path";
 
+import {
+  checkEvidence,
+  dict,
+  evidenceError,
+  list,
+  literal,
+  NON_NEGATIVE,
+  number,
+  object,
+  refine,
+  SHA256,
+  text,
+} from "./evidence-schema.js";
 import type { ControlledRunnerFingerprint, HarnessFingerprint } from "./gate-protocol.js";
 import { fingerprintMismatches, MATRIX_IDS, validateExactMatrix } from "./gate-protocol.js";
-import { finite, record, sha256, text } from "./harness.js";
+import { sha256 } from "./harness.js";
 import { validateRenderGateArtifact } from "./render-gate.js";
 import {
   RENDER_PROTOCOL_VERSION,
@@ -131,198 +144,99 @@ export function buildControlledBaseline(
   };
 }
 
-function exact_keys(
-  value: Record<string, unknown>,
-  expected: readonly string[],
-  path: string,
-): void {
-  const expected_set = new Set(expected);
-  const unexpected = Object.keys(value)
-    .filter((key) => !expected_set.has(key))
-    .sort();
-  const missing = expected.filter((key) => !(key in value));
-  if (missing.length > 0 || unexpected.length > 0) {
-    throw new TypeError(
-      `${path} fields are not exact: ${[
-        ...missing.map((key) => `missing ${key}`),
-        ...unexpected.map((key) => `unexpected ${key}`),
-      ].join("; ")}`,
-    );
-  }
-}
+const CONTROLLED_BASELINE_FILE = "bench/results/render-baseline.json";
+const REPOSITORY_PATH = refine(
+  text(),
+  (path) =>
+    typeof path === "string" &&
+    !isAbsolute(path) &&
+    normalize(path) === path &&
+    !path.includes("\\") &&
+    path !== ".." &&
+    !path.startsWith("../"),
+  "must be a normalized repository-relative path",
+);
+const CONTROLLED_BASELINE = object({
+  schemaVersion: literal(CONTROLLED_BASELINE_SCHEMA_VERSION),
+  renderProtocolVersion: literal(RENDER_PROTOCOL_VERSION),
+  matrixId: literal(MATRIX_IDS.render.full),
+  comparison: object(
+    Object.fromEntries(
+      Object.entries(CONTROLLED_COMPARISON_POLICY).map(([key, expected]) => [
+        key,
+        literal(expected),
+      ]),
+    ),
+  ),
+  source: object({
+    commit: text(),
+    rawArtifact: REPOSITORY_PATH,
+    rawSha256: SHA256,
+    rounds: number({ min: CONTROLLED_BASELINE_MINIMUM_ROUNDS, integer: true }),
+  }),
+  harness: object({
+    digest: text(),
+    protocol: text(),
+    matrix: text(),
+    dataset: text(),
+    sampling: text(),
+    schema: text(),
+    sources: refine(
+      dict(text()),
+      (sources) => Object.keys(sources as object).length > 0,
+      "must not be empty",
+    ),
+  }),
+  runner: object({
+    os: text(),
+    arch: text(),
+    cpu: text(),
+    bun: text(),
+    node: text(),
+    browser: text(),
+    powerMode: text(),
+    concurrency: number({ min: 1, integer: true }),
+  }),
+  cells: list(
+    object({
+      key: text(),
+      samplesMs: list(NON_NEGATIVE),
+      medianMs: NON_NEGATIVE,
+      p95Ms: NON_NEGATIVE,
+      observedMadMs: NON_NEGATIVE,
+    }),
+  ),
+});
 
-function positive_integer(value: unknown, path: string): number {
-  const parsed = finite(value, path, 1);
-  if (!Number.isInteger(parsed)) throw new TypeError(`${path} must be an integer`);
-  return parsed;
-}
-
-function parse_harness(value: unknown): HarnessFingerprint {
-  const input = record(value, "baseline.harness");
-  exact_keys(
-    input,
-    ["digest", "protocol", "matrix", "dataset", "sampling", "schema", "sources"],
-    "baseline.harness",
-  );
-  const source_input = record(input.sources, "baseline.harness.sources");
-  const sources = Object.fromEntries(
-    Object.entries(source_input).map(([path, digest]) => [
-      path,
-      text(digest, `baseline.harness.sources.${path}`),
-    ]),
-  );
-  if (Object.keys(sources).length === 0) {
-    throw new TypeError("baseline.harness.sources must not be empty");
-  }
-  return {
-    digest: text(input.digest, "baseline.harness.digest"),
-    protocol: text(input.protocol, "baseline.harness.protocol"),
-    matrix: text(input.matrix, "baseline.harness.matrix"),
-    dataset: text(input.dataset, "baseline.harness.dataset"),
-    sampling: text(input.sampling, "baseline.harness.sampling"),
-    schema: text(input.schema, "baseline.harness.schema"),
-    sources,
-  };
-}
-
-function parse_runner(value: unknown): ControlledRunnerFingerprint {
-  const input = record(value, "baseline.runner");
-  exact_keys(
-    input,
-    ["os", "arch", "cpu", "bun", "node", "browser", "powerMode", "concurrency"],
-    "baseline.runner",
-  );
-  return {
-    os: text(input.os, "baseline.runner.os"),
-    arch: text(input.arch, "baseline.runner.arch"),
-    cpu: text(input.cpu, "baseline.runner.cpu"),
-    bun: text(input.bun, "baseline.runner.bun"),
-    node: text(input.node, "baseline.runner.node"),
-    browser: text(input.browser, "baseline.runner.browser"),
-    powerMode: text(input.powerMode, "baseline.runner.powerMode"),
-    concurrency: positive_integer(input.concurrency, "baseline.runner.concurrency"),
-  };
-}
-
-function parse_comparison(value: unknown): typeof CONTROLLED_COMPARISON_POLICY {
-  const input = record(value, "baseline.comparison");
-  exact_keys(
-    input,
-    ["method", "familywiseConfidenceLevel", "resamples", "maximumRegressionMs"],
-    "baseline.comparison",
-  );
-  for (const [key, expected] of Object.entries(CONTROLLED_COMPARISON_POLICY)) {
-    if (input[key] !== expected) {
-      throw new TypeError(
-        `baseline.comparison.${key} must be ${JSON.stringify(expected)}, observed ${JSON.stringify(input[key])}`,
+export function parseControlledBaseline(
+  value: unknown,
+  file = CONTROLLED_BASELINE_FILE,
+): ControlledRenderBaseline {
+  checkEvidence<ControlledRenderBaseline>(CONTROLLED_BASELINE, value, file);
+  const expected_samples = value.source.rounds * 3;
+  for (const [index, cell] of value.cells.entries()) {
+    if (cell.samplesMs.length !== expected_samples) {
+      throw evidenceError(
+        file,
+        `cells[${index}].samplesMs`,
+        `must contain ${expected_samples} raw samples`,
       );
     }
-  }
-  return CONTROLLED_COMPARISON_POLICY;
-}
-
-function repository_artifact_path(value: unknown): string {
-  const path = text(value, "baseline.source.rawArtifact");
-  const normalized = normalize(path);
-  if (
-    isAbsolute(path) ||
-    normalized !== path ||
-    path.includes("\\") ||
-    path === ".." ||
-    path.startsWith("../")
-  ) {
-    throw new TypeError(
-      "baseline.source.rawArtifact must be a normalized repository-relative path",
-    );
-  }
-  return path;
-}
-
-export function parseControlledBaseline(value: unknown): ControlledRenderBaseline {
-  const input = record(value, "baseline");
-  exact_keys(
-    input,
-    [
-      "schemaVersion",
-      "renderProtocolVersion",
-      "matrixId",
-      "comparison",
-      "source",
-      "harness",
-      "runner",
-      "cells",
-    ],
-    "baseline",
-  );
-  if (input.schemaVersion !== CONTROLLED_BASELINE_SCHEMA_VERSION) {
-    throw new TypeError(`stale controlled baseline schema: ${String(input.schemaVersion)}`);
-  }
-  if (input.renderProtocolVersion !== RENDER_PROTOCOL_VERSION) {
-    throw new TypeError(`stale render protocol: ${String(input.renderProtocolVersion)}`);
-  }
-  if (input.matrixId !== MATRIX_IDS.render.full) {
-    throw new TypeError(`stale controlled matrix: ${String(input.matrixId)}`);
-  }
-  const source_input = record(input.source, "baseline.source");
-  exact_keys(source_input, ["commit", "rawArtifact", "rawSha256", "rounds"], "baseline.source");
-  const raw_sha256 = text(source_input.rawSha256, "baseline.source.rawSha256");
-  if (!/^[a-f0-9]{64}$/u.test(raw_sha256)) {
-    throw new TypeError("baseline.source.rawSha256 must be a lowercase SHA-256 digest");
-  }
-  const source = {
-    commit: text(source_input.commit, "baseline.source.commit"),
-    rawArtifact: repository_artifact_path(source_input.rawArtifact),
-    rawSha256: raw_sha256,
-    rounds: positive_integer(source_input.rounds, "baseline.source.rounds"),
-  };
-  if (source.rounds < CONTROLLED_BASELINE_MINIMUM_ROUNDS) {
-    throw new TypeError(
-      `baseline.source.rounds must be at least ${CONTROLLED_BASELINE_MINIMUM_ROUNDS}`,
-    );
-  }
-  if (!Array.isArray(input.cells)) throw new TypeError("baseline.cells must be an array");
-  const expected_samples = source.rounds * 3;
-  const cells = input.cells.map((value, index): ControlledBaselineCell => {
-    const path = `baseline.cells[${index}]`;
-    const cell = record(value, path);
-    exact_keys(cell, ["key", "samplesMs", "medianMs", "p95Ms", "observedMadMs"], path);
-    if (!Array.isArray(cell.samplesMs)) throw new TypeError(`${path}.samplesMs must be an array`);
-    const samples_ms = cell.samplesMs.map((sample, sample_index) =>
-      finite(sample, `${path}.samplesMs[${sample_index}]`, 0),
-    );
-    if (samples_ms.length !== expected_samples) {
-      throw new TypeError(`${path}.samplesMs must contain ${expected_samples} raw samples`);
+    const summary = summarizeFinite(cell.samplesMs);
+    if (
+      cell.medianMs !== summary.median ||
+      cell.p95Ms !== summary.p95 ||
+      cell.observedMadMs !== summary.mad
+    ) {
+      throw evidenceError(file, `cells[${index}]`, "statistics do not match raw samples");
     }
-    const summary = summarizeFinite(samples_ms);
-    const median_ms = finite(cell.medianMs, `${path}.medianMs`, 0);
-    const p95_ms = finite(cell.p95Ms, `${path}.p95Ms`, 0);
-    const observed_mad_ms = finite(cell.observedMadMs, `${path}.observedMadMs`, 0);
-    if (median_ms !== summary.median || p95_ms !== summary.p95 || observed_mad_ms !== summary.mad) {
-      throw new TypeError(`${path} statistics do not match raw samples`);
-    }
-    return {
-      key: text(cell.key, `${path}.key`),
-      samplesMs: samples_ms,
-      medianMs: median_ms,
-      p95Ms: p95_ms,
-      observedMadMs: observed_mad_ms,
-    };
-  });
+  }
   validateExactMatrix(
-    "controlled baseline",
+    `${file}: cells`,
     expected_controlled_cell_keys(),
-    cells.map((cell) => cell.key),
+    value.cells.map((cell) => cell.key),
   );
-  return {
-    schemaVersion: CONTROLLED_BASELINE_SCHEMA_VERSION,
-    renderProtocolVersion: RENDER_PROTOCOL_VERSION,
-    matrixId: MATRIX_IDS.render.full,
-    comparison: parse_comparison(input.comparison),
-    source,
-    harness: parse_harness(input.harness),
-    runner: parse_runner(input.runner),
-    cells,
-  };
+  return value;
 }
 
 export function validateControlledBaselineProvenance(
@@ -341,9 +255,7 @@ export function validateControlledBaselineProvenance(
   const artifact = validateRenderGateArtifact(
     JSON.parse(raw_bytes.toString("utf8")) as unknown,
     "full",
-    {
-      rounds: baseline.source.rounds,
-    },
+    { file: baseline.source.rawArtifact, rounds: baseline.source.rounds },
   );
   if (artifact.metadata.commit !== baseline.source.commit) {
     throw new Error(
