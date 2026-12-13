@@ -14,6 +14,10 @@
  * when it opens (`fullCalcOnLoad`). Every result in the file Excel saves is
  * therefore Excel's own.
  *
+ * A check of `SHEET` expects its sheet to be the first one, and only one
+ * sheet can be, so each of those checks gets a workbook of its own
+ * (`writePositionWorkbooks`) with its sheet first and `Checks` after it.
+ *
  * `readExcelWorkbook` reads those results back as a capture artifact: the
  * results recorded from Excel. It finds each check by the ID and the
  * `checkSha256` the `Checks` sheet lists, so a file saved from an older test
@@ -69,7 +73,8 @@ const CASE_COLUMN_WIDTH = 100;
 
 /**
  * `SHEET` gives the position of a check's sheet, and the checks expect their
- * sheet to be the first one. Only one sheet can be, so these checks stay out.
+ * sheet to be the first one. Only one sheet can be, so each of these checks
+ * gets a workbook of its own.
  */
 const POSITION_DEPENDENT = /\bSHEET\(/u;
 
@@ -77,7 +82,7 @@ const POSITION_DEPENDENT = /\bSHEET\(/u;
 export interface ExcelWorkbookChecks {
   /** In sheet order: the first is on `Case0001`. */
   readonly cases: readonly ConformanceCase[];
-  /** Checks whose result depends on their sheet's position (`SHEET`). */
+  /** Checks whose result depends on their sheet's position (`SHEET`): one workbook each. */
   readonly positionDependent: readonly ConformanceCase[];
   /**
    * Checks whose formula Excel refuses at entry: Excel removes them from a
@@ -171,7 +176,7 @@ function inputs_text(entry: ConformanceCase): string {
     .join("; ");
 }
 
-function case_sheet(entry: ConformanceCase, index: number): SheetSnapshot {
+function case_sheet(entry: ConformanceCase, index: number, order: number): SheetSnapshot {
   const cells: SnapshotCell[] = (entry.inputs ?? []).map((input) => ({
     ...cell_position(input.cell),
     value: { kind: "literal", value: input.value },
@@ -189,7 +194,7 @@ function case_sheet(entry: ConformanceCase, index: number): SheetSnapshot {
   return {
     id: `case-${index + 1}`,
     name: case_sheet_name(index),
-    order: index + 1,
+    order,
     rowCount: rows,
     columns: general_columns(Array.from({ length: columns }, () => CASE_COLUMN_WIDTH)),
     cells: [{ startRow: 0, startCol: 0, rowCount: rows, colCount: columns, cells }],
@@ -214,7 +219,7 @@ function index_row(entry: ConformanceCase, index: number): (CellValue | null)[] 
   ];
 }
 
-function index_sheet(cases: readonly ConformanceCase[]): SheetSnapshot {
+function index_sheet(cases: readonly ConformanceCase[], order: number): SheetSnapshot {
   const headers = INDEX_COLUMNS.map((column): CellValue => ({
     kind: "literal",
     value: column.header,
@@ -228,7 +233,7 @@ function index_sheet(cases: readonly ConformanceCase[]): SheetSnapshot {
   return {
     id: "checks",
     name: INDEX_SHEET,
-    order: 0,
+    order,
     rowCount: rows.length,
     frozenRows: 1,
     columns: general_columns(INDEX_COLUMNS.map((column) => column.width)),
@@ -239,12 +244,34 @@ function index_sheet(cases: readonly ConformanceCase[]): SheetSnapshot {
 }
 
 /** The workbook's bytes, written by Sheetwrite's XLSX export. */
-export async function writeExcelWorkbook(corpus: ConformanceCorpus): Promise<Uint8Array> {
+export function writeExcelWorkbook(corpus: ConformanceCorpus): Promise<Uint8Array> {
   const { cases } = excelWorkbookChecks(corpus);
+  return workbook_bytes(cases, [
+    index_sheet(cases, 0),
+    ...cases.map((entry, index) => case_sheet(entry, index, index + 1)),
+  ]);
+}
+
+/**
+ * One workbook per check whose result depends on its sheet's position, with
+ * the check's sheet first and `Checks` after it.
+ */
+export function writePositionWorkbooks(corpus: ConformanceCorpus): Promise<Uint8Array[]> {
+  return Promise.all(
+    excelWorkbookChecks(corpus).positionDependent.map((entry) =>
+      workbook_bytes([entry], [case_sheet(entry, 0, 0), index_sheet([entry], 1)]),
+    ),
+  );
+}
+
+/** `sheets` written by Sheetwrite's XLSX export; `cases` are on `Case0001` on. */
+async function workbook_bytes(
+  cases: readonly ConformanceCase[],
+  sheets: SheetSnapshot[],
+): Promise<Uint8Array> {
   // The corpus validator allows one calculation setting for every check, and
   // iteration leaves formulas without a circular reference unchanged.
   const calculation = cases.find((entry) => entry.calculation)?.calculation;
-  const sheets = [index_sheet(cases), ...cases.map(case_sheet)];
   const snapshot: WorkbookSnapshot = {
     schemaVersion: 1,
     workbook: {
@@ -328,7 +355,10 @@ export interface ExcelWorkbookCapture {
   readonly artifact: CaptureArtifact;
   /** Checks the file lists that the current test set no longer has, or has changed. */
   readonly stale: readonly string[];
-  /** Applicable checks of the current test set that the file does not hold. */
+  /**
+   * Applicable checks of the current test set that the file does not hold;
+   * the workbook of a position-dependent check holds only that check.
+   */
   readonly missing: readonly ConformanceCase[];
   /** How the save time was found, when the document does not record it. */
   readonly saveTimeNote?: string;
@@ -403,7 +433,7 @@ export function readExcelWorkbook(
   if (issues.length > 0) throw new Error(issues.join("\n"));
 
   const recorded = new Set([...observations.map((observation) => observation.caseId), ...stale]);
-  const { cases } = excelWorkbookChecks(corpus);
+  const { cases, positionDependent: position_dependent } = excelWorkbookChecks(corpus);
   const { capturedAt: captured_at, note } = saved_at(saved);
   return {
     artifact: {
@@ -415,7 +445,7 @@ export function readExcelWorkbook(
       observations,
     },
     stale,
-    missing: cases.filter((entry) => !recorded.has(entry.id)),
+    missing: [...cases, ...position_dependent].filter((entry) => !recorded.has(entry.id)),
     ...(note === undefined ? {} : { saveTimeNote: note }),
   };
 }

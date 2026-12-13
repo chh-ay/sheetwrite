@@ -112,7 +112,9 @@ export async function generateBaseline(args: readonly string[]): Promise<string>
     throw new Error("raw controlled artifact must be stored inside the repository");
   }
   const raw_sha256 = sha256(raw_bytes);
-  const artifact = parseRenderArtifact(JSON.parse(raw_bytes.toString("utf8")) as unknown);
+  const artifact = parseRenderArtifact(JSON.parse(raw_bytes.toString("utf8")) as unknown, {
+    file: raw_artifact,
+  });
   if (artifact.metadata.dirty && !diagnostic) {
     throw new Error("raw controlled artifact was recorded from a dirty tree");
   }

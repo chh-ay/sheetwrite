@@ -233,9 +233,10 @@ export async function runCheck(args: readonly string[]): Promise<number> {
     const concurrency = Number(optionValue(args, "--concurrency") ?? Number.NaN);
     const baseline_json = readFileSync(baseline_path, "utf8");
     const fresh_json = readFileSync(fresh_path, "utf8");
-    const baseline = parseControlledBaseline(JSON.parse(baseline_json) as unknown);
+    const baseline = parseControlledBaseline(JSON.parse(baseline_json) as unknown, baseline_path);
     validateControlledBaselineProvenance(baseline, REPOSITORY_ROOT);
     const fresh = validateRenderGateArtifact(JSON.parse(fresh_json) as unknown, "full", {
+      file: fresh_path,
       rounds: baseline.source.rounds,
       nowMs: Date.now(),
       maxAgeMs: FRESH_RESULT_MAX_AGE_MS,

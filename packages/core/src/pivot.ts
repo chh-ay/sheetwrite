@@ -1488,7 +1488,7 @@ const NO_STRING = -1;
  * Unused bound slots after a table id, and after the absent-string slot of an
  * invalid source, so every source takes the slots of a range (sheet, r0, c0,
  * r1, c1). Twins of `TABLE_SOURCE_PADDING` and `INVALID_SOURCE_PADDING` in
- * `packages/wasm/src/store/pivots.rs`.
+ * `crates/engine/src/store/pivots.rs`.
  */
 const TABLE_SOURCE_PADDING = 4;
 const INVALID_SOURCE_PADDING = 4;

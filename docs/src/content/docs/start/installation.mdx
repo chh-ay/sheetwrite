@@ -103,6 +103,16 @@ Chrome and Firefox on iOS use Safari's engine, so they need iOS 18.2 too. Node 2
 
 The browser and Node versions are the first with the `Uint8Array` base64 and hex methods of ECMAScript 2026, the newest built-ins Sheetwrite calls. On an older runtime `initSheetwrite()` rejects with a `SheetwriteError` whose `code` is `"unsupported-runtime"`; see [Failure UI and retries](#failure-ui-and-retries).
 
+## Verify what you install
+
+Every `@sheetwrite/*` package is published from the repository's release workflow with npm provenance. To check the packages in your project, run this in the project folder:
+
+```sh verify
+npm audit signatures
+```
+
+npm checks each installed package's registry signature and, where the package has one, its provenance attestation. It reports lines such as "3 packages have verified registry signatures" and "2 packages have verified attestations", and names any package that fails. On a package's page on npmjs.com, the Provenance panel shows where it was built and signed: it links the build summary of the workflow run, the source commit and the build file.
+
 ## Server-rendered host boundaries
 
 The adapter host, its `Grid`, and WASM initialization are client-owned. Server rendering may produce surrounding layout and fallback content, but it must not instantiate a Sheetwrite component or call `createGrid`.
@@ -164,6 +174,38 @@ In Node, this start takes as long as the default one: compiling all 16 modules t
 `historyModule`, from the same entry, is the version history's diff kernel compiled; pass it as the `kernel` option.
 
 webpack and Next.js need no `IgnorePlugin`; package export conditions keep Node filesystem code out of browser graphs.
+
+### Package a Bun app as one executable
+
+`bun build --compile` writes one executable that runs where neither Bun nor your `node_modules` is installed. Under Bun, `@sheetwrite/wasm` imports each of its `.wasm` files with `with { type: "file" }`, so the build embeds the primary module, the 15 families and the version history's kernel. Both the default start and `engineModules` work in the executable.
+
+```ts compile title="report.ts"
+import { initSheetwrite, SheetwriteStore } from "@sheetwrite/core";
+
+await initSheetwrite();
+using store = new SheetwriteStore(
+  {
+    activeSheet: "s",
+    sheets: [{ id: "s", name: "Sheet1", rowCount: 4, columns: [
+      { key: "amount", header: "Amount", width: 100, type: "number" },
+      { key: "result", header: "Result", width: 100, type: "number" },
+    ] }],
+  },
+  { rowCount: 4, columns: { amount: [120, 4_800, 75, 9_100] } },
+);
+store.applyTransaction({
+  patches: [{ op: "set", addr: { sheet: "s", row: 0, col: 1 },
+    value: { kind: "formula", src: "=STDEV.S(A1:A4)" } }],
+});
+console.log(store.getCell({ sheet: "s", row: 0, col: 1 }).resolved);
+```
+
+```sh verify
+bun build --compile ./report.ts --outfile report
+./report
+```
+
+The executable holds the Bun runtime as well, about 90 MB on macOS, of which the engine's files take under 3 MB. As under `bun run`, every family loads with the engine.
 
 ## Engine families
 

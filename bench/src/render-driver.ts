@@ -645,8 +645,8 @@ async function validate_existing_artifact(
   const json = await Bun.file(path).text();
   const value: unknown = JSON.parse(json);
   const artifact = gate_mode
-    ? validateRenderGateArtifact(value, gate_mode)
-    : parseRenderArtifactJson(json);
+    ? validateRenderGateArtifact(value, gate_mode, { file: path })
+    : parseRenderArtifactJson(json, { file: path });
   const markdown_path = markdown_path_for(path);
   const expected_markdown = renderBenchmarkMarkdown(artifact);
   const observed_markdown = await Bun.file(markdown_path).text();

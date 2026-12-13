@@ -34,17 +34,17 @@ const TYPESCRIPT_EXTENSIONS = new Set([".ts", ".tsx", ".svelte"]);
 const RUST_CRATES = [
   {
     name: "wasm",
-    directory: "packages/wasm",
+    directory: "crates/engine",
     testArguments: ["--features", "analysis"],
   },
   {
     name: "history",
-    directory: "packages/wasm/history",
+    directory: "crates/history",
     testArguments: [],
   },
   {
     name: "queries",
-    directory: "packages/queries/engine",
+    directory: "crates/queries",
     testArguments: [],
   },
 ] as const;
