@@ -219,9 +219,13 @@ check behind the numbers above is in the
 
 ## 🤖 For AI agents
 
-Point your agent at [`/llms.txt`](https://www.sheetwrite.dev/llms.txt): it indexes the
-task-oriented docs and links [`/llms-full.txt`](https://www.sheetwrite.dev/llms-full.txt), which
-holds every guide and all of the packages' API declarations in one file.
+Point your agent at [`/llms.txt`](https://www.sheetwrite.dev/llms.txt): an index of the
+documentation with the steps an agent should follow before it writes code.
+[`/llms-full.txt`](https://www.sheetwrite.dev/llms-full.txt) holds every guide and every public
+API declaration in one file, and each docs page has a Markdown copy at the same address ending in
+`.md` (for example
+[`/docs/start/installation.md`](https://www.sheetwrite.dev/docs/start/installation.md)), so an
+agent can fetch one page's text without the HTML.
 
 ## Releases
 
