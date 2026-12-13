@@ -31,6 +31,11 @@
   margin-bottom: var(--sw-space-4);
 }
 
+/* The install command, for every package manager, over the link to the guide. */
+.sw-lp-split__install {
+  margin-top: var(--sw-space-6);
+}
+
 .sw-code-tabs {
   min-width: 0;
   overflow: hidden;
@@ -56,8 +61,10 @@
   cursor: pointer;
 }
 
-.sw-code-tabs__list button:hover {
-  color: var(--sw-fg-strong);
+@media (hover: hover) {
+  .sw-code-tabs__list button:hover {
+    color: var(--sw-fg-strong);
+  }
 }
 
 .sw-code-tabs__list button[aria-selected="true"] {
