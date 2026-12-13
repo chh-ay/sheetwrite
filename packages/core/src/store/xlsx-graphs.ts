@@ -40,7 +40,9 @@ export function withoutStaleXlsxGraphs(
       patch.op === "setChart" ||
       patch.op === "removeChart" ||
       patch.op === "setSlicer" ||
-      patch.op === "removeSlicer"
+      patch.op === "removeSlicer" ||
+      patch.op === "setPicture" ||
+      patch.op === "removePicture"
     ) {
       continue;
     }

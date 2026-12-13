@@ -43,6 +43,7 @@ Framework `onGridChange` / `grid-change` callbacks carry the same committed even
 | `loading-change` | `{ sheet: SheetId; waiting: boolean }`, when the rows the grid shows start or stop waiting on `DataSource.getRows`; once per change, a microtask after it. `sheet` is the sheet whose rows were awaited. Adapters: React `onLoadingChange`, Vue `@loading-change`, Svelte `onLoadingChange`. See [Loading states](/docs/frameworks/lifecycle/#react-to-loading). |
 | `export-error` | `{ format: "csv" \| "xlsx"; error: SheetwriteError }`, when a built-in toolbar or context-menu export fails. |
 | `chart-select` | `ChartRef \| null`, when a chart on the active sheet is selected; `null` when no chart is selected. |
+| `picture-select` | `PictureRef \| null`, when a picture on the active sheet is selected; `null` when no picture is selected. |
 | `chart-activate` | `ChartRef`, when the user presses Enter on a selected chart, for example to open its editor. |
 | `engine-failed` | `{ error: SheetwriteError }`, once, when the engine stopped after a WASM trap. The grid stays read-only; see [Engine failure](/docs/concepts/error-handling/#engine-failure). |
 | `key-bindings-change` | `{ bindings: KeyBindings }`, after each change in the Keyboard shortcuts panel. `bindings` holds every action whose keys differ from Excel's defaults (`{}` after Reset all); store it and pass it back as `config.keyboard.bindings`. |

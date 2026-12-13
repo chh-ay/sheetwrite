@@ -1025,6 +1025,29 @@ export class DocumentController {
         );
       }
 
+      // Media is never removed, so adding it needs no undo; a picture's undo
+      // adds its media back, for a document whose saved copy left it out.
+      case "addMedia":
+        return [];
+
+      case "setPicture":
+      case "removePicture": {
+        const id = patch.op === "setPicture" ? patch.picture.id : patch.id;
+        const pictures = this.sheet_by_id(patch.sheet)?.pictures ?? [];
+        const index = pictures.findIndex((entry) => entry.id === id);
+        const previous = pictures[index];
+        if (previous === undefined) {
+          return patch.op === "setPicture" ? [{ op: "removePicture", sheet: patch.sheet, id }] : [];
+        }
+        const media = this.options.store
+          .getWorkbook()
+          .media?.find((entry) => entry.id === previous.media);
+        return [
+          ...(media ? [{ op: "addMedia" as const, media: { ...media } }] : []),
+          { op: "setPicture", sheet: patch.sheet, picture: structuredClone(previous), index },
+        ];
+      }
+
       case "setSlicer":
       case "removeSlicer": {
         const id = patch.op === "setSlicer" ? patch.slicer.id : patch.id;
@@ -1573,6 +1596,10 @@ export class DocumentController {
       for (const slicer of owner.slicers ?? []) {
         restores.push({ op: "setSlicer", sheet, slicer: structuredClone(slicer) });
       }
+      // A deleted row or column collapses the corners it held; undo puts them back.
+      for (const [index, picture] of (owner.pictures ?? []).entries()) {
+        restores.push({ op: "setPicture", sheet, picture: structuredClone(picture), index });
+      }
     }
     return restores;
   }
@@ -1641,6 +1668,7 @@ export class DocumentController {
       charts: sheet.charts?.map(cloneChartDefinition),
       pivots: sheet.pivots?.map(clonePivot),
       slicers: structuredClone(sheet.slicers),
+      pictures: structuredClone(sheet.pictures),
       cells:
         cells.length === 0
           ? []

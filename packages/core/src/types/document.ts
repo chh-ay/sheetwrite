@@ -23,6 +23,7 @@ import type {
   TableRelationship,
 } from "./data-model.js";
 import type { ExternalLink } from "./external-link.js";
+import type { SheetPicture, WorkbookMedia } from "./picture.js";
 import type { PivotDefinition } from "./pivot.js";
 import type { SavedQuery } from "./query.js";
 import type { SheetSlicer } from "./slicer.js";
@@ -166,6 +167,8 @@ export interface Sheet {
   pivots?: PivotDefinition[];
   /** Slicers and timelines anchored on this sheet; IDs are unique in the workbook. */
   slicers?: SheetSlicer[];
+  /** Pictures on this sheet, in drawing order: a later one draws over an earlier one. */
+  pictures?: SheetPicture[];
 }
 
 /** One key of a multi-column sort, applied in array order (first = primary). */
@@ -275,6 +278,8 @@ export interface Workbook {
   queries?: SavedQuery[];
   /** Saved values of linked workbooks; absent means none. */
   externalLinks?: ExternalLink[];
+  /** The images that pictures show, each once; absent means none. */
+  media?: WorkbookMedia[];
 }
 
 /** The sheet that `addSheet` adds: its name, and optionally its ID, kind, size, columns and tab position. */
@@ -734,6 +739,8 @@ export interface SheetSnapshot {
   pivots?: PivotDefinition[];
   /** Slicers and timelines anchored on this sheet. */
   slicers?: SheetSlicer[];
+  /** Pictures on this sheet, in drawing order. */
+  pictures?: SheetPicture[];
   /** The sheet's non-empty cells, in rectangular blocks. */
   cells: CellBlock[];
 }
@@ -923,6 +930,8 @@ export interface WorkbookSnapshot {
     queries?: SavedQuery[];
     /** Saved values of linked workbooks; omitted when there are none. */
     externalLinks?: ExternalLink[];
+    /** The images the sheets' pictures show; omitted when no picture shows one. */
+    media?: WorkbookMedia[];
   };
   /** Every sheet of the workbook, worksheets and dashboards alike. */
   sheets: SheetSnapshot[];
@@ -1052,6 +1061,16 @@ export type DocumentOp =
   /** Insert or replace the slicer or timeline with `slicer.id` on `sheet`. */
   | { op: "setSlicer"; sheet: SheetId; slicer: SheetSlicer }
   | { op: "removeSlicer"; sheet: SheetId; id: string }
+
+  /** Add an image to `Workbook.media`; one with the same ID already there makes it a no-op. */
+  | { op: "addMedia"; media: WorkbookMedia }
+  /**
+   * Insert or replace the picture with `picture.id` on `sheet`, at `index` in
+   * the drawing order when given (Bring to Front, Send to Back), else in its
+   * place or last. Its media must be in the workbook.
+   */
+  | { op: "setPicture"; sheet: SheetId; picture: SheetPicture; index?: number }
+  | { op: "removePicture"; sheet: SheetId; id: string }
 
   /** Insert or replace the item with `item.id` on the dashboard `sheet`. */
   | { op: "setDashboardItem"; sheet: SheetId; item: DashboardItem }

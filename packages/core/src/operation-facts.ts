@@ -27,7 +27,8 @@ type WorkbookOp = Extract<
       | "setHierarchy"
       | "removeHierarchy"
       | "setQuery"
-      | "removeQuery";
+      | "removeQuery"
+      | "addMedia";
   }
 >;
 
@@ -65,6 +66,7 @@ export function patchSheetId(patch: DocumentOp): SheetId | null {
     case "removeHierarchy":
     case "setQuery":
     case "removeQuery":
+    case "addMedia":
       return null;
     case "addSheet":
       return patch.sheet.id;

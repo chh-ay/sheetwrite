@@ -179,6 +179,31 @@
       "file": "packages/core/src/grid.ts",
       "lines": 7045,
       "reason": "the freeze bars' grips"
+    },
+    {
+      "file": "packages/core/src/document-controller.ts",
+      "lines": 2004,
+      "reason": "pictures: undo of picture and media operations"
+    },
+    {
+      "file": "packages/core/src/document-protocol.ts",
+      "lines": 4219,
+      "reason": "pictures: snapshot and operation validation of pictures and media"
+    },
+    {
+      "file": "packages/core/src/grid.ts",
+      "lines": 7132,
+      "reason": "pictures: the Grid picture API and the object layer's picture options"
+    },
+    {
+      "file": "packages/core/src/types/grid.ts",
+      "lines": 2232,
+      "reason": "pictures: the Grid picture API and picture-select"
+    },
+    {
+      "file": "packages/core/src/store/data-engine.ts",
+      "lines": 6582,
+      "reason": "pictures: picture and media operations and anchor rebase"
     }
   ]
 }

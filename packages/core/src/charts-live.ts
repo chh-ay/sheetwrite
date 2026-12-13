@@ -722,6 +722,12 @@ function classify_patch(patch: DocumentOp, context: PatchContext): void {
       // A slicer filters pivots through their setPivot; the slicer itself writes no cell.
       return;
 
+    case "addMedia":
+    case "setPicture":
+    case "removePicture":
+      // A picture reads no cell.
+      return;
+
     default: {
       const unhandled: never = patch;
       return unhandled;

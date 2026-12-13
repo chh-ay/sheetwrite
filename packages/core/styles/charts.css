@@ -105,6 +105,40 @@
   cursor: nesw-resize;
 }
 
+/* A finger grabs a handle from a 44 px area around its small square. */
+@media (pointer: coarse) {
+  .sheetwrite-object-handle::before {
+    content: "";
+    position: absolute;
+    left: 50%;
+    top: 50%;
+    width: var(--sheetwrite-size-touch);
+    height: var(--sheetwrite-size-touch);
+    translate: -50% -50%;
+  }
+}
+
+/* A picture is its image: no frame or fill of its own, as in Excel. */
+.sheetwrite-object[data-picture-id] {
+  border: none;
+  background: none;
+}
+
+.sheetwrite-picture-image {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: fill;
+  pointer-events: none;
+  user-select: none;
+}
+
+/* A picture whose image cannot be drawn shows Excel's words in a frame. */
+.sheetwrite-object[data-picture-id][data-broken] {
+  border: var(--sheetwrite-hairline) solid var(--sheetwrite-color-border-subtle);
+  background: var(--sheetwrite-color-surface);
+}
+
 /* Edit chart on a selected chart's frame (src/object-layer.ts), for touch
    screens only: iOS opens no menu on a long press, and a mouse or keyboard
    has the menu and Enter. It sits inside the top-right corner, clear of the

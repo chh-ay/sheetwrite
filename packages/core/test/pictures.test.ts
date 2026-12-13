@@ -1,0 +1,349 @@
+import { afterEach, beforeAll, beforeEach, describe, expect, it } from "bun:test";
+
+import { validateWorkbookSnapshot } from "../src/document-protocol.js";
+import { SheetwriteError } from "../src/errors.js";
+import { GridImpl, initSheetwrite } from "../src/grid.js";
+import { readImageHeader } from "../src/picture-bytes.js";
+import { rebasePictureAnchor, sanitizeMedia } from "../src/picture.js";
+import { installCanvasTestStubs } from "../src/testing.js";
+import type { SheetPicture, WorkbookMedia, WorkbookSnapshot } from "../src/types.js";
+import { makeWorkbook } from "./fixtures.js";
+
+/** A PNG's signature and header chunk, as far as the header reader looks. */
+function png(width: number, height: number): Uint8Array<ArrayBuffer> {
+  const bytes = new Uint8Array(33);
+  bytes.set([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 13]);
+  bytes.set([0x49, 0x48, 0x44, 0x52], 12);
+  const view = new DataView(bytes.buffer);
+  view.setUint32(16, width);
+  view.setUint32(20, height);
+  return bytes;
+}
+
+function jpeg(width: number, height: number): Uint8Array {
+  // SOI, an APP0 segment to skip, then SOF0 with the size.
+  return new Uint8Array([
+    0xff,
+    0xd8,
+    0xff,
+    0xe0,
+    0x00,
+    0x04,
+    0x00,
+    0x00,
+    0xff,
+    0xc0,
+    0x00,
+    0x0b,
+    0x08,
+    height >> 8,
+    height & 0xff,
+    width >> 8,
+    width & 0xff,
+    0x01,
+    0x01,
+    0x11,
+    0x00,
+  ]);
+}
+
+function text(source: string): Uint8Array<ArrayBuffer> {
+  return new TextEncoder().encode(source);
+}
+
+/** Media for `bytes`, under an ID that only needs the right form here. */
+function media(bytes: Uint8Array, type: WorkbookMedia["type"], width: number, height: number) {
+  return { id: `sha256-${"a".repeat(64)}`, type, data: bytes.toBase64(), width, height };
+}
+
+describe("picture bytes", () => {
+  it("reads each format and its size from the header, never from a declared type", () => {
+    const gif = new Uint8Array([...text("GIF89a"), 0x40, 0x01, 0xc8, 0x00]);
+    const webp = new Uint8Array(30);
+    webp.set(text("RIFF"));
+    webp.set(text("WEBPVP8X"), 8);
+    webp.set([0x7f, 0x02, 0x00, 0xdf, 0x01, 0x00], 24);
+    const bmp = new Uint8Array(26);
+    bmp.set(text("BM"));
+    const bmp_view = new DataView(bmp.buffer);
+    bmp_view.setUint32(14, 40, true);
+    bmp_view.setInt32(18, 12, true);
+    bmp_view.setInt32(22, -34, true);
+
+    expect(readImageHeader(png(640, 400))).toEqual({ type: "image/png", width: 640, height: 400 });
+    expect(readImageHeader(jpeg(300, 200))).toEqual({
+      type: "image/jpeg",
+      width: 300,
+      height: 200,
+    });
+    expect(readImageHeader(gif)).toEqual({ type: "image/gif", width: 320, height: 200 });
+    expect(readImageHeader(webp)).toEqual({ type: "image/webp", width: 640, height: 480 });
+    expect(readImageHeader(bmp)).toEqual({ type: "image/bmp", width: 12, height: 34 });
+    expect(
+      readImageHeader(
+        text('<?xml version="1.0"?><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 48 24"/>'),
+      ),
+    ).toEqual({ type: "image/svg+xml", width: 48, height: 24 });
+  });
+
+  it("refuses what is not a bounded image of a known format", () => {
+    for (const refused of [
+      text("<html><body>not an image</body></html>"),
+      text('<svg xmlns="http://www.w3.org/1999/xhtml"/>'),
+      text(
+        '<!DOCTYPE svg [<!ENTITY x "x">]><svg xmlns="http://www.w3.org/2000/svg" width="1" height="1"/>',
+      ),
+      png(20_000, 10),
+      png(10_000, 10_000),
+      png(0, 10),
+      png(10, 10).subarray(0, 20),
+    ]) {
+      expect(readImageHeader(refused)).toBeNull();
+    }
+  });
+
+  it("refuses media whose declared type or size differs from its bytes", () => {
+    expect(sanitizeMedia(media(png(4, 2), "image/png", 4, 2))).not.toBeNull();
+    expect(sanitizeMedia(media(jpeg(4, 2), "image/png", 4, 2))).toBeNull();
+    expect(sanitizeMedia(media(png(4, 2), "image/png", 4, 3))).toBeNull();
+    expect(sanitizeMedia({ ...media(png(4, 2), "image/png", 4, 2), data: "%%%" })).toBeNull();
+    expect(sanitizeMedia({ ...media(png(4, 2), "image/png", 4, 2), id: "picture" })).toBeNull();
+  });
+});
+
+describe("picture anchors", () => {
+  const from = { row: 2, col: 1, offsetX: 4, offsetY: 6 };
+  const to = { row: 5, col: 3, offsetX: 8, offsetY: 10 };
+
+  it("moves a top-left corner with its cell and keeps the size of a oneCell picture", () => {
+    const anchor = { kind: "oneCell" as const, from, width: 120, height: 80 };
+    expect(
+      rebasePictureAnchor(anchor, { kind: "insert", sheet: "s1", axis: "row", at: 0, count: 3 }),
+    ).toEqual({ ...anchor, from: { ...from, row: 5 } });
+  });
+
+  it("stretches a twoCell picture over rows inserted under it and shrinks it when they go", () => {
+    const anchor = { kind: "twoCell" as const, from, to };
+    expect(
+      rebasePictureAnchor(anchor, { kind: "insert", sheet: "s1", axis: "row", at: 4, count: 2 }),
+    ).toEqual({ ...anchor, to: { ...to, row: 7 } });
+    expect(
+      rebasePictureAnchor(anchor, {
+        kind: "delete",
+        sheet: "s1",
+        axis: "row",
+        at: 1,
+        count: 10,
+        remaining: 40,
+      }),
+    ).toEqual({
+      kind: "twoCell",
+      from: { ...from, row: 1, offsetY: 0 },
+      to: { ...to, row: 1, offsetY: 0 },
+    });
+  });
+
+  it("leaves an absolute picture where it is", () => {
+    const anchor = { kind: "absolute" as const, x: 10, y: 20, width: 30, height: 40 };
+    expect(
+      rebasePictureAnchor(anchor, { kind: "insert", sheet: "s1", axis: "column", at: 0, count: 5 }),
+    ).toBe(anchor);
+  });
+});
+
+let restore_stubs: () => void;
+const original_raf = globalThis.requestAnimationFrame;
+const original_bitmap = globalThis.createImageBitmap;
+const hosts: GridImpl[] = [];
+
+beforeAll(async () => {
+  await initSheetwrite();
+});
+
+beforeEach(() => {
+  restore_stubs = installCanvasTestStubs();
+  globalThis.requestAnimationFrame = ((callback: FrameRequestCallback): number => {
+    callback(0);
+    return 0;
+  }) as typeof globalThis.requestAnimationFrame;
+  // The browser decodes the image; this one accepts any bytes it is given.
+  globalThis.createImageBitmap = (async () => ({
+    width: 1,
+    height: 1,
+    close: () => {},
+  })) as unknown as typeof globalThis.createImageBitmap;
+});
+
+afterEach(() => {
+  for (const grid of hosts.splice(0)) grid.destroy();
+  restore_stubs();
+  globalThis.requestAnimationFrame = original_raf;
+  globalThis.createImageBitmap = original_bitmap;
+  document.body.replaceChildren();
+});
+
+function mount_grid(): { grid: GridImpl; host: HTMLElement } {
+  const host = document.createElement("div");
+  Object.defineProperty(host, "clientWidth", { value: 800, configurable: true });
+  Object.defineProperty(host, "clientHeight", { value: 400, configurable: true });
+  document.body.appendChild(host);
+  const grid = new GridImpl(host, { workbook: makeWorkbook(50), config: { tabs: false } });
+  hosts.push(grid);
+  return { grid, host };
+}
+
+function picture_frame(host: HTMLElement, id: string): HTMLElement {
+  const frame = host.querySelector<HTMLElement>(`.sheetwrite-object[data-picture-id="${id}"]`);
+  if (!frame) throw new Error(`expected a frame for picture ${id}`);
+  return frame;
+}
+
+function only_picture(grid: GridImpl): SheetPicture {
+  const [picture, ...rest] = grid.getPictures();
+  if (!picture || rest.length > 0) throw new Error("expected one picture");
+  return picture;
+}
+
+describe("inserting pictures", () => {
+  it("places an image at the active cell at its size, moving with its cell, as one undo step", async () => {
+    const { grid, host } = mount_grid();
+    grid.setSelection({ kind: "cell", addr: { sheet: "s1", row: 3, col: 1 } });
+
+    const result = await grid.insertPicture(png(120, 60), { altText: "Sales by region" });
+
+    expect(result.status).toBe("applied");
+    const picture = only_picture(grid);
+    expect(picture).toMatchObject({
+      name: "Picture 1",
+      altText: "Sales by region",
+      anchor: {
+        kind: "oneCell",
+        from: { row: 3, col: 1, offsetX: 0, offsetY: 0 },
+        width: 120,
+        height: 60,
+      },
+    });
+    expect(grid.getSelectedPicture()).toEqual({ sheet: "s1", id: picture.id });
+    const frame = picture_frame(host, picture.id);
+    expect(frame.getAttribute("role")).toBe("img");
+    expect(frame.getAttribute("aria-label")).toBe("Sales by region");
+    expect(frame.querySelector("img")?.getAttribute("src")).toStartWith("blob:");
+
+    grid.undo();
+    expect(grid.getPictures()).toEqual([]);
+    grid.redo();
+    expect(only_picture(grid).id).toBe(picture.id);
+  });
+
+  it("scales a large image down to fit the visible cells, keeping its proportions", async () => {
+    const { grid } = mount_grid();
+
+    await grid.insertPicture(png(4000, 1000));
+
+    const anchor = only_picture(grid).anchor;
+    if (anchor.kind !== "oneCell") throw new Error("expected a oneCell picture");
+    expect(anchor.width).toBeLessThan(800);
+    expect(anchor.width / anchor.height).toBeCloseTo(4, 1);
+  });
+
+  it("refuses bytes that are not a picture, whatever the file is called", async () => {
+    const { grid } = mount_grid();
+    const html = new File([text("<script>alert(1)</script>")], "photo.png", { type: "image/png" });
+
+    const refused = await grid.insertPicture(html).catch((error: unknown) => error);
+
+    expect(refused).toBeInstanceOf(SheetwriteError);
+    expect(refused).toMatchObject({ code: "invalid-picture", context: { reason: "type" } });
+    expect(grid.getPictures()).toEqual([]);
+  });
+});
+
+describe("pictures in the document", () => {
+  it("follows rows inserted above it, and undo of a deletion gives back its exact corners", async () => {
+    const { grid } = mount_grid();
+    grid.setSelection({ kind: "cell", addr: { sheet: "s1", row: 4, col: 1 } });
+    await grid.insertPicture(png(100, 50));
+    const inserted = only_picture(grid);
+
+    grid.applyTransaction({ patches: [{ op: "addRows", sheet: "s1", at: 0, count: 2 }] });
+    expect(only_picture(grid).anchor).toMatchObject({ from: { row: 6, col: 1 } });
+
+    grid.applyTransaction({ patches: [{ op: "removeRows", sheet: "s1", at: 5, count: 3 }] });
+    expect(only_picture(grid).anchor).toMatchObject({ from: { row: 5, offsetY: 0 } });
+    grid.undo();
+    grid.undo();
+    expect(only_picture(grid)).toEqual(inserted);
+  });
+
+  it("brings back a removed picture's image on undo, after a saved copy left it out", async () => {
+    const { grid } = mount_grid();
+    await grid.insertPicture(png(10, 10));
+    const picture = only_picture(grid);
+
+    grid.removePicture(picture.id);
+    expect(grid.exportSnapshot().workbook.media).toBeUndefined();
+    grid.undo();
+    expect(only_picture(grid)).toEqual(picture);
+    expect(grid.exportSnapshot().workbook.media?.map((entry) => entry.id)).toEqual([picture.media]);
+  });
+
+  it("removes the selected picture with Delete, as one undo step", async () => {
+    const { grid, host } = mount_grid();
+    await grid.insertPicture(png(10, 10));
+    const picture = only_picture(grid);
+
+    picture_frame(host, picture.id).dispatchEvent(
+      new KeyboardEvent("keydown", { key: "Delete", bubbles: true }),
+    );
+    expect(grid.getPictures()).toEqual([]);
+    grid.undo();
+    expect(grid.getPictures()).toHaveLength(1);
+  });
+
+  it("keeps a picture's proportions when a corner handle resizes it", async () => {
+    const { grid, host } = mount_grid();
+    await grid.insertPicture(png(200, 100));
+    const handle = picture_frame(host, only_picture(grid).id).querySelector<HTMLElement>(
+      '[data-handle="se"]',
+    );
+    if (!handle) throw new Error("expected the se handle");
+
+    const start = { clientX: 100, clientY: 100, pointerId: 1, bubbles: true };
+    handle.dispatchEvent(new PointerEvent("pointerdown", { ...start, button: 0 }));
+    document.dispatchEvent(
+      new PointerEvent("pointermove", { ...start, clientX: 140, clientY: 104 }),
+    );
+    document.dispatchEvent(new PointerEvent("pointerup", { ...start, clientX: 140, clientY: 104 }));
+
+    expect(only_picture(grid).anchor).toMatchObject({ width: 240, height: 120 });
+  });
+
+  it("refuses a snapshot whose picture shows an image the workbook does not hold", () => {
+    const snapshot: WorkbookSnapshot = {
+      schemaVersion: 1,
+      workbook: { activeSheet: "s1" },
+      sheets: [
+        {
+          id: "s1",
+          name: "Sheet 1",
+          order: 0,
+          rowCount: 10,
+          columns: [{ key: "a", header: "A", width: 80, type: "text" }],
+          pictures: [
+            {
+              id: "p1",
+              media: `sha256-${"b".repeat(64)}`,
+              anchor: { kind: "absolute", x: 0, y: 0, width: 10, height: 10 },
+            },
+          ],
+          cells: [],
+        },
+      ],
+    };
+
+    expect(validateWorkbookSnapshot(snapshot)).toMatchObject({
+      ok: false,
+      errors: [expect.objectContaining({ path: "sheets[0].pictures" })],
+    });
+  });
+});

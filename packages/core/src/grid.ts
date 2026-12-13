@@ -255,6 +255,8 @@ import type {
   GridOptions,
   GridPanel,
   GridPresentation,
+  InsertPictureOptions,
+  InsertPictureResult,
   ReplacePreview,
   ReplaceResult,
   SearchOptions,
@@ -263,6 +265,7 @@ import type {
   SheetLifecycleResult,
 } from "./types/grid.js";
 import type { Notice, NoticeOptions, ProgressOptions, ProgressTask } from "./types/notice.js";
+import type { PictureRef, SheetPicture } from "./types/picture.js";
 import type { PivotDefinition, PivotResultView, PivotSourceField } from "./types/pivot.js";
 import type { CellRenderer, FilterHeaderSpan, Renderer, Theme } from "./types/render.js";
 import type { SheetSlicer } from "./types/slicer.js";
@@ -890,6 +893,7 @@ export class GridImpl implements Grid {
     "export-error": new Set(),
     "theme-change": new Set(),
     "chart-select": new Set(),
+    "picture-select": new Set(),
     "chart-activate": new Set(),
     "engine-failed": new Set(),
     "key-bindings-change": new Set(),
@@ -1000,6 +1004,8 @@ export class GridImpl implements Grid {
   private readonly object_layer_options: ObjectLayerOptions;
   /** The chart `selectChart` picked while the object layer's code was loading. */
   private pending_chart: string | null = null;
+  /** The picture `selectPicture` picked while the object layer's code was loading. */
+  private pending_picture: string | null = null;
   private readonly panel_host: HTMLDivElement;
   /** The side panel's width, kept for every panel this grid opens. */
   private readonly panel_width: PanelWidth;
@@ -1792,6 +1798,13 @@ export class GridImpl implements Grid {
         const action = this.keymap.action(event);
         return action === "undo" || action === "redo";
       },
+      pictures: () => this.sheet_by_id(this.active_sheet)?.pictures ?? [],
+      media: (id) => this.store.getWorkbook().media?.find((entry) => entry.id === id),
+      setPicture: (picture) => this.setPicture(picture, this.active_sheet),
+      removePicture: (id) => this.removePicture(id, this.active_sheet),
+      onSelectPicture: (picture) => {
+        for (const fn of this.listeners["picture-select"]) fn(picture);
+      },
     };
     // The grid emits no selection at construction; start from the real one so
     // the first re-emit (an undo, say) does not count as a move.
@@ -2551,7 +2564,9 @@ export class GridImpl implements Grid {
       this.object_layer = layer;
       layer.sync();
       if (this.pending_chart !== null) layer.select(this.pending_chart);
+      if (this.pending_picture !== null) layer.selectPicture(this.pending_picture);
       this.pending_chart = null;
+      this.pending_picture = null;
       this.schedule_render();
     }
     const freeze = freezeBarsModule.loaded;
@@ -2582,7 +2597,8 @@ export class GridImpl implements Grid {
     if (this.object_layer) this.object_layer.sync();
     else if (
       this.object_layer_options.charts().length > 0 ||
-      this.object_layer_options.slicers().length > 0
+      this.object_layer_options.slicers().length > 0 ||
+      this.object_layer_options.pictures().length > 0
     ) {
       this.load_lazy_ui(objectLayerModule);
     }
@@ -3325,6 +3341,7 @@ export class GridImpl implements Grid {
       this.last_selection_key = selection_key;
       this.object_layer?.select(null);
       this.pending_chart = null;
+      this.pending_picture = null;
     }
 
     const focus = this.selection.focusCell;
@@ -5535,6 +5552,73 @@ export class GridImpl implements Grid {
       : { sheet: this.active_sheet, id: this.pending_chart };
   }
 
+  getPictures(sheet: SheetId = this.active_sheet): readonly SheetPicture[] {
+    return structuredClone(this.sheet_by_id(sheet)?.pictures ?? []);
+  }
+
+  setPicture(picture: SheetPicture, sheet: SheetId = this.active_sheet): ApplyTransactionResult {
+    return this.document.commit(
+      [{ op: "setPicture", sheet, picture: structuredClone(picture) }],
+      "api",
+    );
+  }
+
+  removePicture(id: string, sheet: SheetId = this.active_sheet): ApplyTransactionResult {
+    return this.document.commit([{ op: "removePicture", sheet, id }], "api");
+  }
+
+  async insertPicture(
+    source: Blob | ArrayBuffer | Uint8Array,
+    options: InsertPictureOptions = {},
+  ): Promise<InsertPictureResult> {
+    // A chunk of its own: a grid that never inserts a picture never downloads the checks.
+    const pictures = await import("./picture-import.js");
+    const focus = this.selection.focusCell;
+    const at = options.at ??
+      (focus && { sheet: this.active_sheet, row: this.to_data_row(focus.row), col: focus.col }) ??
+      this.hidden_active ?? { sheet: this.active_sheet, row: 0, col: 0 };
+    // `theme` is scaled by the zoom, as the scroller's box is.
+    const visible = {
+      width: (this.scroller.clientWidth - this.theme.rowHeaderWidth) / this.zoom,
+      height: (this.scroller.clientHeight - this.theme.headerHeight) / this.zoom,
+    };
+    const { media, picture } = await pictures.planPictureInsert(source, {
+      ...options,
+      at,
+      pictures: this.sheet_by_id(at.sheet)?.pictures,
+      visible,
+    });
+    const result = this.document.commit(
+      [
+        { op: "addMedia", media },
+        { op: "setPicture", sheet: at.sheet, picture },
+      ],
+      "api",
+    );
+    if (result.status === "applied" && at.sheet === this.active_sheet) {
+      this.selectPicture(picture.id);
+    }
+    return { ...result, picture: { sheet: at.sheet, id: picture.id } };
+  }
+
+  selectPicture(id: string | null, sheet: SheetId = this.active_sheet): void {
+    if (id !== null && sheet !== this.active_sheet) this.setActiveSheet(sheet);
+    // Pictures on other sheets are never selected, so there is nothing to deselect there.
+    if (sheet !== this.active_sheet) return;
+    if (this.object_layer) this.object_layer.selectPicture(id);
+    else {
+      this.pending_picture = id;
+      if (id !== null) this.load_lazy_ui(objectLayerModule);
+    }
+  }
+
+  getSelectedPicture(): PictureRef | null {
+    if (this.object_layer) return this.object_layer.selectedPicture;
+    return this.pending_picture === null
+      ? null
+      : { sheet: this.active_sheet, id: this.pending_picture };
+  }
+
   openPanel(panel: GridPanel | null): void {
     if (this.lifetime.closed) return;
     const was_open = this.side_panels.active;
@@ -6997,6 +7081,9 @@ function annotates_sheet(patch: DocumentOp): boolean {
     case "removeChart":
     case "setSlicer":
     case "removeSlicer":
+    case "addMedia":
+    case "setPicture":
+    case "removePicture":
       return true;
     default:
       return false;

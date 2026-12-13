@@ -59,6 +59,15 @@ import {
 import { boundedJsonByteLength, JsonByteLengthError, measureJson } from "./json-bytes.js";
 import { formulaNameKey } from "./name-key.js";
 import { patchSheetId } from "./operation-facts.js";
+import {
+  MAX_PICTURES_PER_SHEET,
+  MAX_WORKBOOK_MEDIA,
+  MAX_WORKBOOK_MEDIA_BYTES,
+  mediaByteLength,
+  pictureFitsSheet,
+  sanitizeMedia,
+  sanitizePicture,
+} from "./picture.js";
 import { validateSnapshotPivots } from "./pivot-references.js";
 import { clonePivot, validatePivotShape } from "./pivot.js";
 import { compareCodeUnits, isPlainRecord, ownValue, type PlainRecord } from "./plain-data.js";
@@ -615,6 +624,12 @@ const SNAPSHOT_RESOURCE_KEYS = [
 /** Why a slicer or timeline is refused; see `Slicer` and `Timeline`. */
 const SLICER_SHAPE =
   "Slicer must have a valid kind, ID, name, anchor, PivotTable IDs, field and bounded options";
+/** Why a picture is refused; see `SheetPicture`. */
+const PICTURE_SHAPE =
+  "Picture must have a valid ID, media ID, anchor and bounded name, alt text and options";
+/** Why an image is refused; see `WorkbookMedia`. */
+const MEDIA_SHAPE =
+  "Media must be a PNG, JPEG, GIF, WebP or SVG image whose ID, type and size match its base64 bytes, within the size limits";
 
 const SHEET_METADATA_ARRAY_KEYS = [
   "rowMeta",
@@ -631,6 +646,7 @@ const SHEET_METADATA_ARRAY_KEYS = [
   "charts",
   "pivots",
   "slicers",
+  "pictures",
   "cells",
 ] as const;
 
@@ -1026,6 +1042,7 @@ export function assertWorkbookAllocationLimits(
       (sheet.charts?.length ?? 0) +
       (sheet.pivots?.length ?? 0) +
       (sheet.slicers?.length ?? 0) +
+      (sheet.pictures?.length ?? 0) +
       (sheet.pivots?.reduce((count, pivot) => count + (pivot.savedOutput?.cells.length ?? 0), 0) ??
         0);
     if (metadata_entries > limits.maxMetadataEntries) {
@@ -2090,6 +2107,19 @@ function validate_sheet_shape(
       if (!sanitizeSlicer(slicer)) invalid(errors, `${path}.slicers[${index}]`, SLICER_SHAPE);
     });
   }
+  const pictures = optionalArray(sheet, "pictures", path, errors);
+  if (pictures && pictures.length > MAX_PICTURES_PER_SHEET) {
+    invalid(
+      errors,
+      `${path}.pictures`,
+      `Picture limit ${MAX_PICTURES_PER_SHEET} exceeded`,
+      "resource-limit",
+    );
+  } else {
+    pictures?.forEach((picture, index) => {
+      if (!sanitizePicture(picture)) invalid(errors, `${path}.pictures[${index}]`, PICTURE_SHAPE);
+    });
+  }
 
   const blocks = arrayAt(ownValue(sheet, "cells"), `${path}.cells`, errors);
   // Cells can share a style object; each one is checked once per sheet.
@@ -2371,6 +2401,47 @@ const THEME_COLOR_KEYS = [
   "followedHyperlink",
 ] as const;
 
+/**
+ * `workbook.media`: images checked against their own bytes, with unique IDs,
+ * within the workbook's count and byte ceilings.
+ */
+function validate_media_shape(workbook: PlainRecord, errors: DocumentValidationError[]): void {
+  const entries = optionalArray(workbook, "media", "workbook", errors);
+  if (!entries) return;
+  if (entries.length > MAX_WORKBOOK_MEDIA) {
+    invalid(
+      errors,
+      "workbook.media",
+      `Media limit ${MAX_WORKBOOK_MEDIA} exceeded`,
+      "resource-limit",
+    );
+    return;
+  }
+
+  const media = [];
+  const ids = new Set<string>();
+  for (const [index, entry] of entries.entries()) {
+    const sanitized = sanitizeMedia(entry);
+    if (!sanitized) {
+      invalid(errors, `workbook.media[${index}]`, MEDIA_SHAPE);
+      continue;
+    }
+    if (ids.has(sanitized.id)) {
+      invalid(errors, `workbook.media[${index}].id`, "Media IDs must be unique", "duplicate-id");
+    }
+    ids.add(sanitized.id);
+    media.push(sanitized);
+  }
+  if (mediaByteLength(media) > MAX_WORKBOOK_MEDIA_BYTES) {
+    invalid(
+      errors,
+      "workbook.media",
+      `Media byte limit ${MAX_WORKBOOK_MEDIA_BYTES} exceeded`,
+      "resource-limit",
+    );
+  }
+}
+
 /** Workbook theme colors name all twelve theme slots, each `#rrggbb`. */
 function validate_theme_colors_shape(
   value: unknown,
@@ -2528,6 +2599,24 @@ const OPERATION_SCHEMAS: Readonly<Record<DocumentOp["op"], OperationSchema>> = {
     if (!sanitizeSlicer(value)) invalid(errors, path, SLICER_SHAPE);
   }),
   removeSlicer: SHEET_ITEM_ID,
+  addMedia: {
+    payload: [
+      "media",
+      (value, path, errors) => {
+        if (!sanitizeMedia(value)) invalid(errors, path, MEDIA_SHAPE);
+      },
+    ],
+  },
+  setPicture: {
+    fields: fieldRules({ sheet: "id", index: "index?" }),
+    payload: [
+      "picture",
+      (value, path, errors) => {
+        if (!sanitizePicture(value)) invalid(errors, path, PICTURE_SHAPE);
+      },
+    ],
+  },
+  removePicture: SHEET_ITEM_ID,
   setDashboardItem: on_sheet("item", validateDashboardItemShape),
   removeDashboardItem: SHEET_ITEM_ID,
 };
@@ -3079,6 +3168,7 @@ const OPTIONAL_SHEET_FIELDS = [
   "charts",
   "pivots",
   "slicers",
+  "pictures",
   "dashboard",
 ] as const satisfies readonly (keyof SheetSnapshot)[];
 
@@ -3544,6 +3634,8 @@ function validate_json_safe_snapshot(
     if (external_links !== undefined) {
       validateExternalLinksShape(external_links, "workbook.externalLinks", errors);
     }
+
+    validate_media_shape(workbook, errors);
   }
 
   const sheets = arrayAt(ownValue(candidate, "sheets"), "sheets", errors);
@@ -3796,6 +3888,7 @@ function validate_json_safe_snapshot(
         ? [...sheet.pivots].sort((a, b) => compareCodeUnits(a.id, b.id)).map(clonePivot)
         : undefined,
       slicers: sheet.slicers?.map((slicer) => structuredClone(slicer)),
+      pictures: sheet.pictures?.map((picture) => structuredClone(picture)),
       cells: sheet.cells.map((block) => ({
         ...block,
         cells: [...block.cells].sort(
@@ -3871,6 +3964,24 @@ function validate_json_safe_snapshot(
         break;
       }
       sheet_ids.add(slicer.id);
+    }
+
+    // A picture shows an image of the workbook, from cells of its own sheet.
+    const picture_ids = new Set<string>();
+    for (const picture of sheet.pictures ?? []) {
+      if (
+        picture_ids.has(picture.id) ||
+        !pictureFitsSheet(picture, sheet, validated.workbook.media)
+      ) {
+        invalid(
+          errors,
+          `sheets[${sheet_index}].pictures`,
+          "Pictures must have unique IDs, media in workbook.media and corners inside their sheet",
+          "out-of-bounds",
+        );
+        break;
+      }
+      picture_ids.add(picture.id);
     }
   }
 
@@ -4098,6 +4209,9 @@ export function documentOpTarget(operation: DocumentOp): string {
 
     case "removeQuery":
       return `query:${operation.id}`;
+
+    case "addMedia":
+      return `media:${operation.media.id}`;
 
     default:
       return patchSheetId(operation);
