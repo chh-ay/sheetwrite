@@ -1,8 +1,8 @@
 {
   "wasm": {
-    "clippy::as_conversions": 1423,
-    "clippy::cast_possible_truncation": 375,
-    "clippy::cast_possible_wrap": 47,
+    "clippy::as_conversions": 1422,
+    "clippy::cast_possible_truncation": 373,
+    "clippy::cast_possible_wrap": 46,
     "clippy::cast_precision_loss": 296,
     "clippy::cast_sign_loss": 89,
     "clippy::cognitive_complexity": 4,
