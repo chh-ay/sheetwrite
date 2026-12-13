@@ -44,6 +44,10 @@ unsafe impl GlobalAlloc for CountingAllocator {
 #[global_allocator]
 static ALLOCATOR: CountingAllocator = CountingAllocator;
 
+#[expect(
+    clippy::unwrap_used,
+    reason = "a test helper: the sheet's size always fits in usize, and a failure fails the test"
+)]
 fn store_with_rules() -> (CellStore, usize) {
     let mut store = CellStore::new();
     let sheet = store.add_sheet(
@@ -51,12 +55,12 @@ fn store_with_rules() -> (CellStore, usize) {
         usize::try_from(ROWS).unwrap(),
     );
     for row in 0..ROWS {
-        for col in 0..COLS {
+        for column in 0..COLS {
             store.set_number(
                 sheet,
                 usize::try_from(row).unwrap(),
-                usize::try_from(col).unwrap(),
-                f64::from((row * 7 + col * 3) % 10),
+                usize::try_from(column).unwrap(),
+                f64::from((row * 7 + column * 3) % 10),
                 0,
             );
         }
@@ -90,10 +94,10 @@ fn window_allocations(
     store: &CellStore,
     sheet: usize,
     rows: usize,
-    cols: &[u32],
+    columns: &[u32],
 ) -> (usize, Vec<u8>) {
     let before = ALLOCATIONS.load(Ordering::Relaxed);
-    let mut view = store.get_window(sheet, 0, rows, cols);
+    let mut view = store.get_window(sheet, 0, rows, columns);
     let allocations = ALLOCATIONS.load(Ordering::Relaxed) - before;
     (allocations, view.take_packed())
 }

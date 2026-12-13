@@ -11,6 +11,10 @@ use support::{
     unpivot,
 };
 
+#[expect(
+    clippy::unwrap_used,
+    reason = "a test helper: a failed plan fails the test"
+)]
 fn query(source: &str, steps: &[Step]) -> Batch {
     let batch = json_batch(
         source.as_bytes(),

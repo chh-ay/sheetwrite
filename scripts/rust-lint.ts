@@ -65,22 +65,19 @@ interface CompilerMessage {
   };
 }
 
-/** Fails unless every crate's Cargo.toml ends with the `[lints]` tables of the first crate's. */
-async function check_lint_tables_match(): Promise<void> {
-  const [source = "", ...copies] = await Promise.all(
-    Object.values(CRATES).map(async (dir) => {
-      const manifest = await readFile(resolve(root, dir, "Cargo.toml"), "utf8");
-      const start = manifest.search(/^\[lints[.\]]/m);
-      return start < 0 ? "" : manifest.slice(start).trim();
-    }),
-  );
-  const differing = Object.values(CRATES)
-    .slice(1)
-    .filter((_, index) => source === "" || copies[index] !== source);
-  if (differing.length > 0) {
+/** Fails unless every crate takes the workspace's lint set and sets none of its own. */
+async function check_workspace_lints(): Promise<void> {
+  const own: string[] = [];
+  for (const dir of Object.values(CRATES)) {
+    const manifest = await readFile(resolve(root, dir, "Cargo.toml"), "utf8");
+    if (!/^\[lints\]\nworkspace = true$/m.test(manifest) || /^\[lints\./m.test(manifest)) {
+      own.push(dir);
+    }
+  }
+  if (own.length > 0) {
     throw new Error(
-      `The [lints] tables of ${differing.join(", ")} differ from ${CRATES.wasm}; ` +
-        "every Cargo.toml must end with the same, non-empty lint set.",
+      `${own.join(", ")} must take the root Cargo.toml's lint set: ` +
+        "`[lints]` with `workspace = true` and no `[lints.*]` table.",
     );
   }
 }
@@ -224,16 +221,17 @@ async function run_supply_checks(): Promise<void> {
       resolve(root, "typos.toml"),
       ...crate_dirs.map((dir) => resolve(dir, "src")),
     ],
-    ...crate_dirs.map((dir) => [
+    [
       "cargo",
       "deny",
       "--manifest-path",
-      resolve(dir, "Cargo.toml"),
+      resolve(root, "Cargo.toml"),
+      "--workspace",
       "check",
       "licenses",
       "bans",
       "sources",
-    ]),
+    ],
   ];
   for (const command of commands) {
     await runInherited(command, { cwd: root }).catch((error: unknown) => {
@@ -429,8 +427,8 @@ async function check_shape(update: boolean): Promise<void> {
 }
 
 /**
- * All Rust lives under `crates/`, and `crates/` holds no npm package: `packages/` ships what
- * npm publishes, built from the crates.
+ * All Rust lives under `crates/`, beside the workspace's root `Cargo.toml` and `Cargo.lock`, and
+ * `crates/` holds no npm package: `packages/` ships what npm publishes, built from the crates.
  */
 function check_layout(): void {
   const listed = Bun.spawnSync(["git", "ls-files", "-z"], { cwd: root, stdout: "pipe" });
@@ -441,7 +439,7 @@ function check_layout(): void {
     .filter((path) =>
       path.startsWith("crates/")
         ? /(?:^|\/)package\.json$/.test(path)
-        : /\.rs$|(?:^|\/)Cargo\.(?:toml|lock)$/.test(path),
+        : /\.rs$|\/Cargo\.(?:toml|lock)$/.test(path),
     );
   if (misplaced.length > 0) {
     throw new Error(
@@ -453,7 +451,7 @@ function check_layout(): void {
 async function main(): Promise<void> {
   const mode = process.argv[2];
   check_layout();
-  await check_lint_tables_match();
+  await check_workspace_lints();
   await check_shape(mode === "--update");
   await run_supply_checks();
   const findings = await collect_findings();
