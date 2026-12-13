@@ -133,7 +133,7 @@ interface InteractionDependencies {
   grid: Grid;
   customEditors: ReadonlyMap<string, CellEditor>;
   /** `GridOptions.datePicker`: the built-in picker, the host's editor for date cells, or none. */
-  datePicker: () => boolean | CellEditor;
+  datePicker: boolean | CellEditor;
   highlightCells: (ranges: HighlightRange[] | null) => void;
   columnHeader: (col: number) => string;
   toViewRow: (dataRow: number) => number | null;
@@ -1030,7 +1030,7 @@ export class InteractionSessions {
         (rule.condition.kind === "list" || rule.condition.kind === "checkbox"),
     );
     const plain = formula === null && validation_rule === undefined;
-    const date = datePickerChoice(this.deps.datePicker(), column, number_format, plain);
+    const date = datePickerChoice(this.deps.datePicker, column, number_format, plain);
     const custom = column.editor ? this.deps.customEditors.get(column.editor) : date?.editor;
     // A list opens only on request (its arrow, Alt+Down or typing); F2 and a
     // double-click edit the text, as in Excel. A checkbox opens on any edit.
