@@ -10,8 +10,10 @@ export interface LazyModule<T> {
 
 /**
  * Wraps `import_module`, a dynamic `import()`, as a module that loads on
- * first use; `on_load` runs each time a load arrives. Grid UI (lazy-ui.ts)
- * and paint code (lazy-paint.ts) load this way.
+ * first use; `on_load` runs each time a load arrives. Grid UI (lazy-ui.ts),
+ * paint code (lazy-paint.ts), AutoComplete, formula help, the side panels and
+ * the dashboard view load this way. A failed load is forgotten, so the next
+ * use fetches the chunk again.
  */
 export function lazyModule<T>(
   import_module: () => Promise<T>,

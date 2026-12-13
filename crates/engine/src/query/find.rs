@@ -3,14 +3,17 @@
 
 use super::*;
 
+mod number_texts;
+mod scan;
+
 #[wasm_bindgen]
 impl CellStore {
     /// Cell coordinates that Find's `query` matches, as a flat
     /// `[row, column, ...]` list. `query` takes Excel's wildcards: `*`, `?` and
     /// `~`. With `formulas`, a formula cell matches by its formula text, as in
     /// Excel's "Look in: Formulas"; otherwise every cell matches by its value.
-    /// Scans the requested columns column-major (cache-local), then sorts
-    /// row-major so search navigation runs top-to-bottom, left-to-right.
+    /// The list is row-major, then by column number, so search navigation
+    /// runs top-to-bottom, left-to-right.
     #[wasm_bindgen(js_name = search)]
     #[expect(
         clippy::too_many_arguments,
@@ -39,38 +42,7 @@ impl CellStore {
             return Vec::new();
         };
 
-        let Some(data) = self.sheets.get(sheet) else {
-            return Vec::new();
-        };
-        let mut pairs: Vec<(u32, u32)> = Vec::new();
-        let mut cache = MatchCache::new();
-
-        for &col_u in columns {
-            let column = col_u as usize;
-            if column >= data.cells.n_cols() {
-                continue;
-            }
-
-            let base = column * data.cells.row_count();
-            for row in 0..data.cells.row_count() {
-                let cell = FilterCell {
-                    data,
-                    store: self,
-                    index: base + row,
-                };
-                let matched = find.cell_matches(cell, &mut cache);
-                pairs.extend(matched.then_some((row as u32, col_u)));
-            }
-        }
-
-        pairs.sort_unstable();
-
-        let mut out = Vec::with_capacity(pairs.len() * 2);
-        for (row, column) in pairs {
-            out.push(row);
-            out.push(column);
-        }
-        out
+        scan::search(self, sheet, columns, &find)
     }
 }
 
@@ -130,8 +102,57 @@ impl TextNeedle<'_> {
         if value.is_finite() && !self.text.bytes().all(is_number_text_byte) {
             return false;
         }
-        self.matches(NumberText::of(value).as_str())
+        self.number_text_matches(value)
     }
+
+    /// [`Self::matches_number`] for a needle of only number-text bytes, or
+    /// a number that is not finite.
+    #[inline]
+    fn number_text_matches(self, value: f64) -> bool {
+        let text = NumberText::of(value);
+        if !value.is_finite() {
+            return self.matches(text.as_str());
+        }
+        self.finite_text_matches(text.as_str().as_bytes())
+    }
+
+    /// Whether `hay`, a finite number's text, matches a needle of only
+    /// number-text bytes. Digits, `-` and `.` have no case, so the bytes
+    /// compare as they are.
+    #[inline]
+    fn finite_text_matches(self, hay: &[u8]) -> bool {
+        let needle = self.text.as_bytes();
+        if self.whole_cell {
+            return hay == needle;
+        }
+        contains_bytes(hay, needle)
+    }
+}
+
+/// Whether `needle` occurs in `hay`, for the short texts of numbers: each
+/// start is tested on its first byte, and the rest compared byte by byte,
+/// without a call per position.
+#[inline]
+fn contains_bytes(hay: &[u8], needle: &[u8]) -> bool {
+    let Some((&first, rest)) = needle.split_first() else {
+        return true;
+    };
+    // One byte, as the first keystroke types: every byte is compared,
+    // without a branch on each.
+    if rest.is_empty() {
+        return hay
+            .iter()
+            .fold(0, |found, &byte| found | u8::from(byte == first))
+            != 0;
+    }
+    let starts = hay.len().saturating_sub(rest.len());
+    (0..starts).any(|start| {
+        hay[start] == first
+            && rest
+                .iter()
+                .zip(&hay[start + 1..])
+                .all(|(wanted, found)| wanted == found)
+    })
 }
 
 /// The answer for a literal cell of a dense column, from its raw kind byte
@@ -252,7 +273,7 @@ enum LookIn {
 
 /// Excel's Find options: Match case (unset in `case_insensitive`), Match
 /// entire cell contents and Look in.
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, PartialEq, Eq)]
 struct FindSettings {
     case_insensitive: bool,
     whole_cell: bool,
@@ -263,6 +284,9 @@ struct FindSettings {
 struct FindQuery {
     text: FindText,
     settings: FindSettings,
+    /// Whether the plain text holds only the bytes a finite number's text
+    /// can (digits, `-` and `.`): no finite number matches any other.
+    number_needle: bool,
 }
 
 impl FindQuery {
@@ -283,7 +307,13 @@ impl FindQuery {
         } else {
             FindText::Pattern(pattern.within_text()?)
         };
-        Some(Self { text, settings })
+        let number_needle =
+            matches!(&text, FindText::Plain(needle) if needle.bytes().all(is_number_text_byte));
+        Some(Self {
+            text,
+            settings,
+            number_needle,
+        })
     }
 
     /// The plain text `needle` with this query's case and extent.
@@ -292,6 +322,53 @@ impl FindQuery {
             text: needle,
             case_insensitive: self.settings.case_insensitive,
             whole_cell: self.settings.whole_cell,
+        }
+    }
+
+    /// Whether a number's value text matches, as a value search reads it.
+    #[inline]
+    fn number_matches(&self, number: f64) -> bool {
+        match &self.text {
+            FindText::Plain(_) if number.is_finite() && !self.number_needle => false,
+            FindText::Plain(needle) => self.needle(needle).number_text_matches(number),
+            FindText::Pattern(pattern) => pattern.matches_with_case(
+                NumberText::of(number).as_str(),
+                !self.settings.case_insensitive,
+            ),
+        }
+    }
+
+    /// The needle of a plain query of only number-text bytes, which a
+    /// finite number's text matches byte for byte.
+    fn number_needle(&self) -> Option<TextNeedle<'_>> {
+        match &self.text {
+            FindText::Plain(needle) if self.number_needle => Some(self.needle(needle)),
+            FindText::Plain(_) | FindText::Pattern(_) => None,
+        }
+    }
+
+    /// Whether no finite number can match: a plain query with a character
+    /// that no finite number's text has.
+    const fn misses_finite_numbers(&self) -> bool {
+        matches!(self.text, FindText::Plain(_)) && !self.number_needle
+    }
+
+    /// [`Self::number_matches`] for a number whose text `built` may give:
+    /// a finite number's text written ahead by the find bar, which a plain
+    /// query of number-text bytes compares without writing it again.
+    #[inline]
+    fn built_number_matches<'t>(
+        &self,
+        number: f64,
+        built: impl FnOnce() -> Option<&'t [u8]>,
+    ) -> bool {
+        let built_text = match &self.text {
+            FindText::Plain(needle) if self.number_needle => built().map(|text| (needle, text)),
+            FindText::Plain(_) | FindText::Pattern(_) => None,
+        };
+        match built_text {
+            Some((needle, text)) => self.needle(needle).finite_text_matches(text),
+            None => self.number_matches(number),
         }
     }
 
@@ -398,3 +475,7 @@ pub(super) fn cell_matches_text(
         _ => false,
     }
 }
+
+#[cfg(test)]
+#[path = "find_tests.rs"]
+mod tests;
