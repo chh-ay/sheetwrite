@@ -19,8 +19,11 @@ const NOTICE_MS: Record<NoticeKind, number> = {
   error: 10_000,
 };
 
-/** At most this many notices show; a newer one takes the oldest one's place. */
+/** At most this many notices show; older ones wait for a place. */
 const MAX_SHOWN = 3;
+
+/** Notices kept waiting beyond the shown ones; older ones than these are dropped. */
+const MAX_WAITING = 20;
 
 /** A grid narrower than this lays its notices across its width. */
 const NARROW_WIDTH = 600;
@@ -94,6 +97,8 @@ export class NoticeCenter {
   private readonly polite: HTMLElement;
   private readonly assertive: HTMLElement;
   private readonly shown: ShownNotice[] = [];
+  /** Older notices that wait for a place, oldest first; they show again as shown ones go. */
+  private readonly waiting: ShownNotice[] = [];
   private readonly tasks: RunningTask[] = [];
   /** The shell's status bar, which a shell lends; null shows the pill. */
   private status_slot: HTMLElement | null = null;
@@ -137,8 +142,7 @@ export class NoticeCenter {
   notify(options: NoticeOptions): Notice {
     if (this.options.lifetime.closed) return { dismiss: () => {} };
     const entry: ShownNotice = { element: this.card(options), options };
-    const oldest = this.shown.length >= MAX_SHOWN ? this.shown[0] : undefined;
-    if (oldest) this.dismiss(oldest);
+    if (this.shown.length >= MAX_SHOWN) this.park_oldest();
     this.show(entry);
 
     return { dismiss: () => this.dismiss(entry) };
@@ -187,6 +191,7 @@ export class NoticeCenter {
         this.stack.dataset.placement = "top";
         this.stack.style.setProperty("--sheetwrite-notices-top", header);
       }
+      this.fit();
     }
     if (pill) {
       pill.style.setProperty("--sheetwrite-notices-top", header);
@@ -272,11 +277,47 @@ export class NoticeCenter {
   }
 
   private dismiss(entry: ShownNotice): void {
+    const waiting = this.waiting.indexOf(entry);
+    if (waiting !== -1) {
+      this.waiting.splice(waiting, 1);
+      return;
+    }
     const index = this.shown.indexOf(entry);
     if (index === -1) return;
     this.shown.splice(index, 1);
     entry.element.remove();
+    // The newest waiting notice takes the freed place, above the shown ones.
+    const next = this.waiting.pop();
+    if (next) {
+      this.shown.unshift(next);
+      this.stack.prepend(next.element);
+      this.fit();
+    }
     if (this.shown.length === 0) this.stack.hidden = true;
+  }
+
+  /** Moves the oldest shown notice to the waiting ones; its time starts again when it shows. */
+  private park_oldest(): void {
+    const oldest = this.shown.shift();
+    if (oldest === undefined) return;
+    oldest.element.remove();
+    this.waiting.push(oldest);
+    if (this.waiting.length > MAX_WAITING) this.waiting.shift();
+  }
+
+  /**
+   * Parks the oldest shown notices until the rest fit between the column
+   * headers and the bottom of the cells, so no notice is ever cut off.
+   */
+  private fit(): void {
+    // The stack keeps the same gap from the header and the bottom as from the side.
+    const gap = Number.parseFloat(getComputedStyle(this.stack).insetInlineEnd) || 0;
+    const room =
+      this.options.host.clientHeight -
+      this.options.headerHeight() -
+      this.options.bottomInset() -
+      2 * gap;
+    while (this.shown.length > 1 && this.stack.offsetHeight > room) this.park_oldest();
   }
 
   /** Sets a live region's text; an empty frame first makes a repeated message read again. */

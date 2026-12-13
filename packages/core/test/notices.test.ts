@@ -89,11 +89,13 @@ describe("notices", () => {
     expect(host.querySelector(".sheetwrite-notices")?.hasAttribute("hidden")).toBe(true);
   });
 
-  it("shows at most three notices, a newer one in the oldest one's place", () => {
+  it("shows at most three notices; an older one waits and shows again when one goes", () => {
     const { grid, host } = mount();
-    for (const message of ["one", "two", "three", "four"]) grid.notify({ message });
+    const notices = ["one", "two", "three", "four"].map((message) => grid.notify({ message }));
 
     expect(cards(host).map((card) => card.textContent)).toEqual(["two", "three", "four"]);
+    notices[3]?.dismiss();
+    expect(cards(host).map((card) => card.textContent)).toEqual(["one", "two", "three"]);
   });
 });
 

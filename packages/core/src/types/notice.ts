@@ -31,7 +31,7 @@ export interface NoticeOptions {
   readonly duration?: number;
 }
 
-/** A shown notice. */
+/** A notice that shows, or waits for a place among the shown ones. */
 export interface Notice {
   /** Removes the notice; nothing happens when it is already gone. */
   dismiss(): void;

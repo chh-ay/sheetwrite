@@ -25,7 +25,7 @@ grid.notify({
 `notify` returns `{ dismiss() }`.
 
 - A notice never takes the focus. The time left runs only while the pointer is not over the notices and the focus is not in them; a thin bar along its bottom shows it.
-- Notices stack at the bottom end of the cells, newest nearest the edge, and at most three show: a newer one takes the oldest one's place. When the active cell is behind them, they move to the top of the cells, under the column headers, so they never cover the active cell. In a grid narrower than 600 px they take its width. They never cover the formula bar, which lies outside the grid's cells.
+- Notices stack at the bottom end of the cells, newest nearest the edge, and at most three show, as many as fit above the sheet tabs: older ones wait and show again as shown ones go. When the active cell is behind them, they move to the top of the cells, under the column headers, so they never cover the active cell. In a grid narrower than 600 px they take its width. They never cover the formula bar, which lies outside the grid's cells.
 - Screen readers read each notice once when it shows: a warning or an error at once, an info or success notice when the reader is free. The notices are a region named Notifications.
 - In the spreadsheet shell, F6 and Shift+F6 reach the notices between the sheet and the sheet tabs, as Office's F6 reaches its message bar. Escape dismisses the focused notice and returns to the sheet.
 

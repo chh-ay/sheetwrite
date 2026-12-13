@@ -99,7 +99,7 @@
   z-index: var(--sheetwrite-z-status);
   display: flex;
   flex-direction: column;
-  gap: var(--sheetwrite-space-sm);
+  gap: var(--sheetwrite-space-md);
   width: min(var(--sheetwrite-width-md), calc(100% - 2 * var(--sheetwrite-space-lg)));
   pointer-events: none;
   font: var(--sheetwrite-font);
@@ -257,7 +257,9 @@
   white-space: nowrap;
 }
 
-/* Progress in the shell's status bar, as Excel shows Calculating there. */
+/* Progress in the shell's status bar, as Excel shows Calculating there. In a
+   narrow status bar the message gives way first, then the bar down to a short
+   one, so it never runs into the status text or past the bar's end. */
 .sheetwrite-progress {
   display: inline-flex;
   align-items: center;
@@ -269,14 +271,17 @@
 }
 
 .sheetwrite-progress-label {
+  flex: 0 1000 auto;
+  min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
 }
 
 .sheetwrite-progress-track {
   position: relative;
-  flex: none;
+  flex: 0 1 auto;
   width: calc(var(--sheetwrite-unit-length) * 30);
+  min-width: calc(var(--sheetwrite-unit-length) * 8);
   height: calc(var(--sheetwrite-unit-length) * 1.5);
   overflow: hidden;
   border-radius: var(--sheetwrite-radius-sm);
@@ -325,10 +330,12 @@
   align-items: center;
   gap: var(--sheetwrite-space-sm);
   max-width: calc(100% - 2 * var(--sheetwrite-space-sm));
-  min-height: var(--sheetwrite-size-control);
+  /* Cancel is a whole target, inset by the same small space all round. */
+  min-height: calc(var(--sheetwrite-size-control) + 2 * var(--sheetwrite-space-2xs));
+  padding-block: var(--sheetwrite-space-2xs);
   padding-inline: var(--sheetwrite-space-lg) var(--sheetwrite-space-2xs);
   overflow: hidden;
-  border-radius: var(--sheetwrite-pill);
+  border-radius: calc(var(--sheetwrite-pill) + var(--sheetwrite-space-2xs));
   background: var(--sheetwrite-color-text);
   color: var(--sheetwrite-color-surface);
   box-shadow: var(--sheetwrite-elevation-3);
@@ -389,7 +396,7 @@
 
 .sheetwrite-progress-cancel {
   min-width: var(--sheetwrite-size-control);
-  min-height: calc(var(--sheetwrite-size-control) - 2 * var(--sheetwrite-space-xs));
+  min-height: var(--sheetwrite-size-control);
   padding-inline: var(--sheetwrite-space-md);
   border: 0;
   border-radius: var(--sheetwrite-pill);
