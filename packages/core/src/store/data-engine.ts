@@ -139,6 +139,7 @@ import {
   referenceTargetFromPacked,
 } from "../reference.js";
 import { forgetRemovedSheet } from "../removed-sheet.js";
+import { renameSheetInRules } from "../renamed-sheet.js";
 import {
   BoundaryResourceAccounting,
   createRuntimeResourceSnapshot,
@@ -4502,6 +4503,7 @@ export class StoreDataEngine {
           !this.renameSheetFormulaIdentity(patch.sheet, name.name)
         )
           return false;
+        renameSheetInRules(this.workbook.sheets, sheet.name, name.name, this.window_reader);
         sheet.name = name.name;
         this.refresh_named_formulas();
         return true;
