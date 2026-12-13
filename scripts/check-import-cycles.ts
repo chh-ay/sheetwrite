@@ -4,6 +4,8 @@ import { dirname, extname, join, normalize, relative, resolve, sep } from "node:
 export interface ImportGraphIssue {
   readonly kind:
     | "cycle"
+    | "dom"
+    | "dom-exception"
     | "generic-module"
     | "leaf-facade"
     | "store-edge"
@@ -105,6 +107,49 @@ const STORE_EDGES: Readonly<Record<string, readonly string[]>> = {
     "wire-tags.ts",
   ],
 };
+
+/**
+ * Entries that load without a DOM (headless servers, workers, tests): the files their
+ * value imports reach, directly or not, must not touch the DOM when they run. Every file
+ * under `DOM_FREE_FOLDERS` is an entry too.
+ */
+const DOM_FREE_ENTRIES: Readonly<Record<string, true>> = {
+  "packages/core/src/codec.ts": true,
+  "packages/core/src/external-links.ts": true,
+  "packages/core/src/functions.ts": true,
+  "packages/core/src/history-archive.ts": true,
+  "packages/core/src/history-indexeddb.ts": true,
+  "packages/core/src/sync-entry.ts": true,
+  "packages/core/src/testing.ts": true,
+};
+const DOM_FREE_FOLDERS: readonly string[] = [
+  "packages/core/src/functions/",
+  "packages/core/src/store/",
+];
+
+/**
+ * Files those entries reach that use the DOM today, with the use. The list only shrinks:
+ * a listed file that no entry reaches, or that no longer uses the DOM, fails the check.
+ */
+const DOM_EXCEPTIONS: Readonly<Record<string, string>> = {
+  "packages/core/src/collaboration.ts": "heartbeat timer on window.setInterval, from ./sync",
+  "packages/core/src/scope.ts": "frame scheduling on requestAnimationFrame, from ./history",
+};
+
+const DOM_GLOBAL_OBJECTS = "document|window|navigator";
+const DOM_USE = new RegExp(
+  [
+    `(?<![\\w$.])(?<global>globalThis\\.)?(?<object>${DOM_GLOBAL_OBJECTS})\\s*\\??\\.`,
+    "(?<![\\w$.])(?:globalThis\\.)?(?:requestAnimationFrame|cancelAnimationFrame|getComputedStyle|matchMedia)\\s*\\(",
+    "(?<![\\w$.])new\\s+(?:ResizeObserver|MutationObserver|IntersectionObserver|Image|DOMParser|XMLSerializer|OffscreenCanvas|Path2D|FontFace)\\b",
+    "\\.getContext\\s*\\(",
+  ].join("|"),
+  "g",
+);
+const LOCAL_DOM_NAME = new RegExp(
+  `(?:\\b(?:const|let|var|function|class)\\s+|[(,]\\s*)(${DOM_GLOBAL_OBJECTS})\\b(?!\\s*\\??\\.)`,
+  "g",
+);
 
 export interface PublicTypeDomain {
   readonly source: string;
@@ -744,7 +789,155 @@ export function analyzeImportGraph(files: ReadonlyMap<string, string>): ImportGr
   };
 
   for (const file of graph.keys()) if (!state.has(file)) visit(file);
+  issues.push(...dom_free_issues(normalized_files));
   return issues;
+}
+
+/**
+ * Walks the value imports from each DOM-free entry and reports every reached file that
+ * uses the DOM and is not a listed exception, with the import path that reaches it.
+ */
+function dom_free_issues(files: ReadonlyMap<string, string>): ImportGraphIssue[] {
+  const entries = [...files.keys()].filter(
+    (file) =>
+      DOM_FREE_ENTRIES[file] === true || DOM_FREE_FOLDERS.some((folder) => file.startsWith(folder)),
+  );
+  if (entries.length === 0) return [];
+
+  const issues: ImportGraphIssue[] = [];
+  const reached_parent = new Map<string, string | null>();
+  for (const entry of entries) if (!reached_parent.has(entry)) reached_parent.set(entry, null);
+  const queue = [...reached_parent.keys()];
+  for (let index = 0; index < queue.length; index++) {
+    const file = queue[index] ?? "";
+    for (const specifier of value_imports(files.get(file) ?? "")) {
+      if (!specifier.startsWith(".")) continue;
+      const target = resolve_import(file, specifier, files);
+      if (target === null || reached_parent.has(target)) continue;
+      reached_parent.set(target, file);
+      queue.push(target);
+    }
+  }
+
+  const dom_users = new Set<string>();
+  for (const file of queue) {
+    const use = dom_use(files.get(file) ?? "");
+    if (use === null) continue;
+    dom_users.add(file);
+    if (DOM_EXCEPTIONS[file] !== undefined) continue;
+    const path = [file];
+    for (let parent = reached_parent.get(file); parent; parent = reached_parent.get(parent)) {
+      path.unshift(parent);
+    }
+    issues.push({
+      kind: "dom",
+      message: `${file}: uses the DOM (${use}) and is loaded by a DOM-free entry: ${path.join(" -> ")}`,
+    });
+  }
+  for (const file of Object.keys(DOM_EXCEPTIONS)) {
+    if (dom_users.has(file)) continue;
+    issues.push({
+      kind: "dom-exception",
+      message: `${file}: listed in DOM_EXCEPTIONS but no DOM-free entry loads a DOM use there; remove it`,
+    });
+  }
+  return issues;
+}
+
+/** The first run-time DOM use in a source file, or null. Comments and string text are skipped. */
+function dom_use(source: string): string | null {
+  const code = mask_comments_and_strings(source);
+  const locals = new Set([...code.matchAll(LOCAL_DOM_NAME)].map((match) => match[1]));
+  for (const match of code.matchAll(DOM_USE)) {
+    const object = match.groups?.object;
+    if (object !== undefined && match.groups?.global === undefined && locals.has(object)) continue;
+    return match[0].replace(/\s+/g, " ");
+  }
+  return null;
+}
+
+/** Replaces comments, string text and regular expression literals with spaces, keeping template substitutions. */
+function mask_comments_and_strings(source: string): string {
+  let masked = "";
+  let index = 0;
+  const template_depths: number[] = [];
+  let brace_depth = 0;
+  const skip_to = (end: number): void => {
+    masked += " ".repeat(end - index);
+    index = end;
+  };
+  const string_end = (quote: string, from: number): number => {
+    let at = from;
+    while (at < source.length && source[at] !== quote) at += source[at] === "\\" ? 2 : 1;
+    return Math.min(at + 1, source.length);
+  };
+  const template_end = (from: number): number => {
+    let at = from;
+    while (at < source.length && source[at] !== "`" && !source.startsWith("${", at)) {
+      at += source[at] === "\\" ? 2 : 1;
+    }
+    return at;
+  };
+  while (index < source.length) {
+    const char = source[index];
+    if (source.startsWith("//", index)) {
+      const end = source.indexOf("\n", index);
+      skip_to(end === -1 ? source.length : end);
+    } else if (source.startsWith("/*", index)) {
+      const end = source.indexOf("*/", index + 2);
+      skip_to(end === -1 ? source.length : end + 2);
+    } else if (char === '"' || char === "'") {
+      skip_to(string_end(char, index + 1));
+    } else if (char === "`" || (char === "}" && template_depths.at(-1) === brace_depth)) {
+      if (char === "}") template_depths.pop();
+      masked += char;
+      index++;
+      skip_to(template_end(index));
+      if (source.startsWith("${", index)) {
+        masked += "${";
+        index += 2;
+        template_depths.push(brace_depth);
+      } else if (index < source.length) {
+        masked += "`";
+        index++;
+      }
+    } else if (char === "/" && starts_regex(masked)) {
+      let at = index + 1;
+      let in_class = false;
+      while (at < source.length && source[at] !== "\n" && (in_class || source[at] !== "/")) {
+        if (source[at] === "[") in_class = true;
+        else if (source[at] === "]") in_class = false;
+        at += source[at] === "\\" ? 2 : 1;
+      }
+      skip_to(Math.min(at + 1, source.length));
+    } else {
+      if (char === "{") brace_depth++;
+      else if (char === "}") brace_depth--;
+      masked += char;
+      index++;
+    }
+  }
+  return masked;
+}
+
+/** Whether a `/` after this code starts a regular expression literal, not a division. */
+function starts_regex(code_before: string): boolean {
+  const before = code_before.trimEnd();
+  if (before === "") return true;
+  if (/(?:^|[^\w$])(?:return|typeof|case|in|of|void|throw|delete|yield|await)$/.test(before)) {
+    return true;
+  }
+  return /[(,=:[!&|?{};+\-*%<>~^]$/.test(before);
+}
+
+/** Static imports and re-exports that load the module at run time: not `import type` or `export type`. */
+function value_imports(source: string): string[] {
+  const imports: string[] = [];
+  const declaration = /\b(?:import|export)\s+(type\s+)?(?:[^"'`;]*?\s+from\s+)?["']([^"']+)["']/g;
+  for (const match of source.matchAll(declaration)) {
+    if (match[1] === undefined && match[2] !== undefined) imports.push(match[2]);
+  }
+  return imports;
 }
 
 export async function readTypeScriptSources(root: string): Promise<Map<string, string>> {
@@ -807,7 +1000,7 @@ if (import.meta.main) {
     process.exitCode = 1;
   } else {
     console.log(
-      `check:cycles: ${files.size} core modules are acyclic with exact store and public-type ownership`,
+      `check:cycles: ${files.size} core modules are acyclic with exact store and public-type ownership, and the DOM-free entries load no DOM`,
     );
   }
 }
