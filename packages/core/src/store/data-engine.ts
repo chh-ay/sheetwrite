@@ -740,6 +740,8 @@ export interface HostFunctionHooks {
   adopt(wasm: CellStore): void;
   /** The registered functions, for chrome that lists them (Formulas › Insert Function). */
   metadata(): readonly FormulaFunctionMetadata[];
+  /** Aborts the async calls still running; the store is going away. */
+  dispose(): void;
 }
 
 /**
@@ -2710,6 +2712,18 @@ export class StoreDataEngine {
     // A list source may hold a volatile formula.
     this.validation_reads_cache?.invalidate();
     this.wasm.recomputeVolatile(dateToSerial(now));
+    if (this.chart_recalculation_tracked)
+      this.recalculated_rect_count = this.wasm.recalculatedRectCount();
+  }
+
+  /**
+   * Recalculates the formulas that call the host functions `names`, and their
+   * dependents, once `@sheetwrite/core/functions` holds results of async calls.
+   */
+  recalculateHostCallers(names: readonly string[]): void {
+    this.validation_reads_cache?.invalidate();
+    // A function name has no line break (see FUNCTION_NAME in functions/registry.ts).
+    this.wasm.recalculateHostCallers(names.join("\n"));
     if (this.chart_recalculation_tracked)
       this.recalculated_rect_count = this.wasm.recalculatedRectCount();
   }
@@ -6262,6 +6276,7 @@ export class StoreDataEngine {
   /** Release the WASM-side cell store immediately; the store is unusable afterwards. */
   dispose(): void {
     if (this.disposed) return;
+    this.hostFunctions?.dispose();
     const committed = this.wasm.wasmCommittedBytes();
     this.committed_bytes_after_dispose = committed > 0 ? committed : null;
     this.boundary_accounting.record("teardown", "js-to-wasm", 0, "scalar");

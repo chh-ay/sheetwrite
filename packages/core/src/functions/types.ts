@@ -1,5 +1,26 @@
-/** A scalar passed to or returned from a synchronous host formula function. */
+import type { CellAddress } from "../types/coordinates.js";
+
+/** A scalar passed to or returned from a host formula function. */
 export type FormulaScalar = number | string | boolean | null;
+
+/** The errors a host function can return, as Excel's custom functions can. */
+export type FormulaFunctionErrorCode =
+  | "#NULL!"
+  | "#DIV/0!"
+  | "#VALUE!"
+  | "#REF!"
+  | "#NAME?"
+  | "#NUM!"
+  | "#N/A";
+
+/** An error result, such as `{ kind: "error", error: "#N/A" }` for a lookup that found nothing. */
+export interface FormulaFunctionError {
+  readonly kind: "error";
+  readonly error: FormulaFunctionErrorCode;
+}
+
+/** What a host function returns: a scalar, `null` for an empty result, or an error. */
+export type FormulaResult = FormulaScalar | FormulaFunctionError;
 
 /**
  * Ranges use row-major nested arrays; a one-cell range arrives as its scalar,
@@ -59,8 +80,33 @@ export interface FormulaFunctionMetadata {
   readonly volatile?: boolean;
 }
 
-/** A synchronous host function. Promises and other non-scalar results become `#VALUE!`. */
-export type FormulaFunction = (...arguments_: readonly FormulaArgument[]) => FormulaScalar;
+/**
+ * A host function. It returns its result, or a promise of it for a value that
+ * arrives later, such as a server lookup: the formula shows `#BUSY!` until the
+ * promise settles. Any other result, a thrown error or a rejected promise
+ * shows `#VALUE!`.
+ */
+export type FormulaFunction = (
+  ...arguments_: readonly FormulaArgument[]
+) => FormulaResult | PromiseLike<FormulaResult>;
+
+/** The call of a cancelable host function (`cancelable: true`). */
+export interface FormulaFunctionCall {
+  /**
+   * Aborted when no formula waits for the result any more: the cell that
+   * asked was edited, cleared or recalculated with other arguments, or the
+   * store was disposed.
+   */
+  readonly signal: AbortSignal;
+  /** The cell whose formula asked first; `null` for a formula no cell holds. */
+  readonly cell: CellAddress | null;
+}
+
+/** A cancelable host function: the call comes first, then the formula's arguments. */
+export type CancelableFormulaFunction = (
+  call: FormulaFunctionCall,
+  ...arguments_: readonly FormulaArgument[]
+) => FormulaResult | PromiseLike<FormulaResult>;
 
 /** Compact generated rows keep repeated descriptions and signatures out of the lazy chunk. */
 export interface BuiltInFunctionTable {

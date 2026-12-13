@@ -27,6 +27,7 @@ export const ERROR_SENTINELS: readonly string[] = [
   "#CALC!",
   "#GETTING_DATA",
   "#NULL!",
+  "#BUSY!",
 ];
 
 /** Column filter kinds read by `filterRowsMulti` (`FILTER_*` in crates/engine/src/query/filter.rs). */
