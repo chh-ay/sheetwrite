@@ -77,17 +77,17 @@
     {
       "file": "packages/core/src/datasource-controller.ts",
       "lines": 1868,
-      "reason": "named datasource protocol version (#1363)"
+      "reason": "named constants for #1363's magic numbers"
     },
     {
       "file": "packages/core/src/grid.ts",
       "lines": 6930,
-      "reason": "named command activity bits (#1363)"
+      "reason": "named constants for #1363's magic numbers"
     },
     {
       "file": "packages/core/src/overlay-painter.ts",
       "lines": 2227,
-      "reason": "named presence limits and fallback colour (#1363)"
+      "reason": "named constants for #1363's magic numbers"
     }
   ]
 }
