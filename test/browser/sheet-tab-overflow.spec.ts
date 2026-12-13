@@ -237,6 +237,25 @@ test("on a phone the scroll arrows and + cover the tabs scrolled under them", as
   expect(with_tabs.map((shot, index) => without_tabs[index]?.equals(shot))).toEqual([true, true]);
 });
 
+test.describe("on a touch phone", () => {
+  test.use({ hasTouch: true, isMobile: true });
+
+  test("a long selection status leaves the active tab whole between the 44 px arrows and +", async ({
+    page,
+  }) => {
+    await open(page, 390, []);
+    // Three columns give the status its longest line: Average, Count and Sum.
+    const name_box = page.getByRole("textbox", { name: "Cell reference" }).first();
+    await name_box.fill("A1:A12,E1:E12,G1:G12");
+    await name_box.press("Enter");
+    await nextFrames(page);
+    await nextFrames(page);
+    await expect(page.locator(".sheetwrite-shell-status")).toContainText("Sum");
+    await expect(page.getByRole("button", { name: "Show later sheets" })).toBeVisible();
+    expect(await tab_in_view(page, "Sales")).toBe(true);
+  });
+});
+
 test("the list of all sheets stays inside the page and shows that it scrolls", async ({ page }) => {
   // Twenty sheets: more than the list shows before it scrolls, and too many to fit at 1440 px.
   const many = Array.from({ length: 17 }, (_, index) => `Region ${index + 1}`);

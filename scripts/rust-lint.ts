@@ -93,7 +93,7 @@ async function check_lint_tables_match(): Promise<void> {
  * like the Clippy lints. A lint leaves this list when it reaches zero and is
  * set to "deny" in the tables.
  */
-const COUNTED_RUSTC_LINTS = ["unused_qualifications"] as const;
+const COUNTED_RUSTC_LINTS: readonly string[] = [];
 
 async function run_clippy(crate: CrateName, args: readonly string[]): Promise<Finding[]> {
   const manifest = resolve(root, CRATES[crate], "Cargo.toml");

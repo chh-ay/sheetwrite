@@ -197,14 +197,7 @@ impl KeyIndex {
             let target = match (&key, &cell) {
                 (Key::Blank, _) => BLANK_KEY,
                 (_, KeyCell::Text(_, id)) => {
-                    let slot = *id as usize;
-                    if slot >= by_pool_id.len() {
-                        by_pool_id.resize(slot + 1, UNSEARCHED);
-                    }
-                    if by_pool_id[slot] == UNSEARCHED {
-                        by_pool_id[slot] = self.find_key(&key, &mut scratch);
-                    }
-                    by_pool_id[slot]
+                    self.find_pooled_key(&mut by_pool_id, *id, &key, &mut scratch)
                 }
                 _ => self.find_key(&key, &mut scratch),
             };
@@ -291,6 +284,25 @@ impl KeyIndex {
     #[cfg(test)]
     pub(crate) fn find(&self, value: &Value, scratch: &mut Vec<u8>) -> u32 {
         self.find_key(&key_of_cell(&KeyCell::Value(value.clone())), scratch)
+    }
+
+    /// [`Self::find_key`] for a text key with string pool id `id`, searched
+    /// once per id: `by_pool_id` keeps the row found for each id.
+    fn find_pooled_key(
+        &self,
+        by_pool_id: &mut Vec<u32>,
+        id: u32,
+        key: &Key<'_>,
+        scratch: &mut Vec<u8>,
+    ) -> u32 {
+        let slot = id as usize;
+        if slot >= by_pool_id.len() {
+            by_pool_id.resize(slot + 1, UNSEARCHED);
+        }
+        if by_pool_id[slot] == UNSEARCHED {
+            by_pool_id[slot] = self.find_key(key, scratch);
+        }
+        by_pool_id[slot]
     }
 
     fn find_key(&self, key: &Key<'_>, scratch: &mut Vec<u8>) -> u32 {

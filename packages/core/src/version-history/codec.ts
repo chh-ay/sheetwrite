@@ -203,14 +203,7 @@ async function digest(record: Omit<HistoryStoredRecord, "id">): Promise<string> 
   input.set(prefix);
   input.set(record.bytes, prefix.length);
 
-  const hash = new Uint8Array(await crypto.subtle.digest("SHA-256", input));
-
-  let result = "";
-  for (const byte of hash) {
-    result += byte.toString(16).padStart(2, "0");
-  }
-
-  return result;
+  return new Uint8Array(await crypto.subtle.digest("SHA-256", input)).toHex();
 }
 
 /** Compress JSON of `value` into one content-addressed record. */

@@ -51,7 +51,8 @@ flow or the product is fixed.
 
 The `UI Sweep` job of `ci.yml` runs the `states` phase and the `checks` phase
 on the pages in `ci-pages.txt` (the showcases, the workbenches and the home
-page), in Chromium at 390 and 1440, light and dark, with
+page), in Chromium at 390 and 1440, light and dark, and the `states` phase
+again in WebKit at 390, for Safari's phone layout, with
 `SWEEP_CHECKS_ONLY=1`, which records the checks without images. Then
 `gate.mjs` fails the job on any finding, failed step or state not reached
 that `known-findings.json` does not list. Run the same on a machine:
@@ -60,12 +61,14 @@ that `known-findings.json` does not list. Run the same on a machine:
 export SWEEP_CHECKS_ONLY=1
 node scripts/ui-sweep/run.mjs states checks --engines chromium --widths 390,1440 --pages scripts/ui-sweep/ci-pages.txt
 node scripts/ui-sweep/gate.mjs
+node scripts/ui-sweep/run.mjs states --engines webkit --widths 390 --pages scripts/ui-sweep/ci-pages.txt
+node scripts/ui-sweep/gate.mjs states
 ```
 
 Each entry of `known-findings.json` is a fault the sweep finds on `develop`
 today: `where` (a page's address or `flow/state`, or `*` for every one),
 `check`, `element` as the log names it, and `why`, one line on why it is
-known. The entries are what CI's Chromium on Linux finds; another system's
+known. The entries are what CI's Chromium and WebKit on Linux find; another system's
 fonts move a few labels, so a run there lists some findings of its own. The
 job uploads its logs as `ui-sweep-*` artifacts. Remove an entry with the fix
 that clears it; `gate.mjs` names the entries no longer found. A new entry needs a reason a reviewer accepts, never
@@ -81,10 +84,16 @@ small text, a large light surface in the dark theme, touch targets under
 links and code are exempt), controls off the screen, covered by another
 element or overlapping one. A control under an open popup, menu or dialog (a
 collapsed ribbon group's popup included) is covered by design and not reported.
-The site's own sticky bars (its header, a sidebar's brand) cover what
-scrolls under them by design. A control's position on screen and text at the
-window's edge count only the part its clipping ancestors leave: a chart's
-control half out of the grid is cut by the grid, not by the window.
+The site's own sticky bars (its header, a sidebar's brand) and the
+spreadsheet's sticky bands as wide as their scroller (a panel's OK and
+Cancel) cover what scrolls under them by design; inside one popup, panel or
+dialog only such a band does. A control's position on screen, text at the
+window's edge, what covers a control and what it overlaps count only the
+part its clipping ancestors leave: a chart's control half out of the grid is
+cut by the grid, not by the window, and a field half scrolled out of a panel
+or a dialog's body is not covered by, and does not overlap, what lies past
+its edge. A modal dialog or an open popover is in the top layer, which no
+ancestor clips.
 It also reports what a list or a control does when it runs out of room:
 
 - `shorter-than-content`: a row or control shorter than the text and

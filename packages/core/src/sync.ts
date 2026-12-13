@@ -260,27 +260,16 @@ function sync_storage_failure(error: unknown, context?: SheetwriteErrorContext):
 }
 
 const MUTATION_ID_RANDOM_BYTES = 16;
-const BYTE_VALUES = 256;
-
-/** Two lowercase hex digits per byte value, made at the first default mutation ID. */
-let hex_byte_digits: readonly string[] | undefined;
 
 /**
  * Random default mutation ID. Servers deduplicate by this ID, so two clients
  * must never produce the same one; a clock and a per-page counter can collide.
- * `getRandomValues` also works on pages without a secure context. Every commit
- * makes one, so the digits come from a table instead of formatting each byte.
+ * `getRandomValues` also works on pages without a secure context.
  */
 function create_default_mutation_id(): string {
   const bytes = new Uint8Array(MUTATION_ID_RANDOM_BYTES);
   globalThis.crypto.getRandomValues(bytes);
-  hex_byte_digits ??= Array.from({ length: BYTE_VALUES }, (_, byte) =>
-    byte.toString(16).padStart(2, "0"),
-  );
-
-  let id = "sheetwrite-";
-  for (const byte of bytes) id += hex_byte_digits[byte] ?? "";
-  return id;
+  return `sheetwrite-${bytes.toHex()}`;
 }
 
 /**

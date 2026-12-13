@@ -67,6 +67,11 @@
       "lines": 1528,
       "reason": "[Symbol.dispose] for `using`"
     },
-    { "file": "packages/core/src/sync.ts", "lines": 2291, "reason": "[Symbol.dispose] for `using`" }
+    { "file": "packages/core/src/store.ts", "lines": 1615, "reason": "cellValues range reader" },
+    {
+      "file": "packages/core/src/store.ts",
+      "lines": 1622,
+      "reason": "[Symbol.dispose] for `using`"
+    }
   ]
 }
