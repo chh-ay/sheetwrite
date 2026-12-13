@@ -544,14 +544,16 @@ export class Ribbon {
 
   /**
    * Fit after a resize: the groups again too when their widths changed at the
-   * same panel width (see content-width.ts). The tabs fit on every fit. An
-   * open popup has groups' commands on loan, which changes their widths; its
-   * close returns them, which fires the observer again.
+   * same panel width (see content-width.ts). The tabs fit on every fit. A fit
+   * would close an open popup, which may have groups' commands on loan, so a
+   * change seen while one is open waits for it to close.
    */
   private refit(): void {
     const panel = this.panels[this.active_tab];
-    const changed = panel !== undefined && contentWidth(panel.element) !== this.fitted_content;
-    if (changed && this.popup.top() === undefined) this.fitted_width = -1;
+    if (panel !== undefined && contentWidth(panel.element) !== this.fitted_content) {
+      if (this.popup.top() === undefined) this.fitted_width = -1;
+      else this.popup.whenAllClosed(() => this.refit());
+    }
     this.schedule_fit();
   }
 

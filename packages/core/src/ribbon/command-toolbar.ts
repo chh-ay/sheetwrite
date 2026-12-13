@@ -291,14 +291,17 @@ export class CommandToolbar {
     // Absent in some test environments. The row then fits only at mount and
     // when command availability changes, not on resize. It watches the items
     // too: their widths can change at the same row width (see
-    // content-width.ts). The overflow popup has items on loan; its close
-    // returns them, which fires the observer again.
+    // content-width.ts). A fit would close an open popup, which may have items
+    // on loan, so a change seen while one is open waits for it to close.
     if (typeof ResizeObserver === "function") {
-      const resize_observer = new ResizeObserver(() => {
-        const changed = contentWidth(this.row) !== this.fitted_content;
-        if (changed && this.popup.top() === undefined) this.fitted_width = -1;
+      const refit = (): void => {
+        if (contentWidth(this.row) !== this.fitted_content) {
+          if (this.popup.top() === undefined) this.fitted_width = -1;
+          else this.popup.whenAllClosed(refit);
+        }
         this.schedule_fit();
-      });
+      };
+      const resize_observer = new ResizeObserver(refit);
       resize_observer.observe(this.element);
       for (const item of this.items) resize_observer.observe(item);
       this.lifetime.add(() => resize_observer.disconnect());
