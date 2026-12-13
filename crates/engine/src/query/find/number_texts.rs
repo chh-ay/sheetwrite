@@ -203,16 +203,16 @@ impl CellStore {
     /// change to what cells hold starts them again.
     #[wasm_bindgen(js_name = findTextsBuild)]
     pub fn find_texts_build(&self, cells: usize) -> bool {
-        NUMBER_TEXTS.with_borrow_mut(|session| {
-            let Some(texts) = session.as_mut() else {
-                return true;
-            };
-            with_find_formats(self, texts.sheet, |formats| {
-                let generation = formats.map_or(0, FindFormats::generation);
-                if texts.revision != values_revision() || texts.formats != generation {
-                    *texts = NumberTexts::new(self, texts.sheet, generation);
-                }
-                texts.build(self, cells, formats)
+        let session_sheet =
+            NUMBER_TEXTS.with_borrow(|session| session.as_ref().map(|texts| texts.sheet));
+        let Some(sheet) = session_sheet else {
+            return true;
+        };
+        with_find_formats(self, sheet, |formats| {
+            NUMBER_TEXTS.with_borrow_mut(|session| {
+                session
+                    .as_mut()
+                    .is_none_or(|texts| texts.build_current(self, cells, formats))
             })
         })
     }
@@ -273,6 +273,21 @@ impl NumberTexts {
         }
     }
 
+    /// [`Self::build`], after starting over when what the cells hold or
+    /// their number formats changed since the texts were begun.
+    fn build_current(
+        &mut self,
+        store: &CellStore,
+        budget: usize,
+        formats: Option<&FindFormats>,
+    ) -> bool {
+        let generation = formats.map_or(0, FindFormats::generation);
+        if self.revision != values_revision() || self.formats != generation {
+            *self = Self::new(store, self.sheet, generation);
+        }
+        self.build(store, budget, formats)
+    }
+
     /// Builds up to `budget` more cells, a number in a number format of
     /// `formats` as the text it shows; whether every column is built.
     fn build(&mut self, store: &CellStore, budget: usize, formats: Option<&FindFormats>) -> bool {
@@ -325,8 +340,12 @@ impl NumberTexts {
                 None => run.clean_sources().map(|sources| (sources, run.start)),
             };
             let formatted = formats
-                .filter(|formats| formats.column_may_format(column))
-                .map(|formats| (formats, &data.cells, column));
+                .filter(|table| table.column_may_format(column))
+                .map(|table| ShownIn {
+                    formats: table,
+                    cells: &data.cells,
+                    column,
+                });
             self.push_run(literal, run.start..run.end, formatted);
             start = run.end;
         }
@@ -341,28 +360,29 @@ impl NumberTexts {
         &mut self,
         literal: Option<(RawCells<'_>, usize)>,
         indices: Range<usize>,
-        formatted: Option<(&FindFormats, &CellStorage, usize)>,
+        formatted: Option<ShownIn<'_>>,
     ) {
         for index in indices {
             let number = literal.and_then(|(sources, first)| {
                 let raw = *sources.kinds.get(index - first)?;
                 (raw == KIND_NUMBER).then(|| payload_num(sources.payloads[index - first]))
             });
-            let shown = formatted.and_then(|(formats, cells, column)| {
-                let style = cells.style_at(index);
-                formats
-                    .formatted(style, column)
-                    .then_some((formats, style, column))
+            let shown_style = formatted.as_ref().and_then(|shown| {
+                let style = shown.cells.style_at(index);
+                shown
+                    .formats
+                    .formatted(style, shown.column)
+                    .then_some((shown, style))
             });
-            match (number, shown) {
-                (Some(value), Some((formats, style, column))) => {
+            match (number, shown_style) {
+                (Some(value), Some((shown, style))) => {
                     // A `#`-filled date keeps no text; a search reads it again.
-                    match formats.text(value, style, column) {
+                    match shown.formats.text(value, style, shown.column) {
                         Some(FormattedText::Shown(text)) => self.push_text(Some(text.as_bytes())),
                         Some(FormattedText::Filled) | None => self.push_text(None),
                     }
                 }
-                (number, _) => self.push_number(number),
+                (plain, _) => self.push_number(plain),
             }
         }
     }
@@ -377,10 +397,18 @@ impl NumberTexts {
     /// Adds the next row's text, `None` when it keeps none. A text longer
     /// than a row's length byte is not kept: a search writes it again.
     fn push_text(&mut self, text: Option<&[u8]>) {
-        let bytes = text.filter(|bytes| bytes.len() <= usize::from(u8::MAX));
+        let bytes = text.filter(|bytes| u8::try_from(bytes.len()).is_ok());
         self.bytes += ROW_BYTES + bytes.map_or(0, <[u8]>::len);
         self.building.push(bytes);
     }
+}
+
+/// Where a column's numbers in a number format are written as they show:
+/// the formats, the cells whose styles they read, and the column.
+struct ShownIn<'a> {
+    formats: &'a FindFormats,
+    cells: &'a CellStorage,
+    column: usize,
 }
 
 /// Calls `read` with the built number texts of `sheet` of `store`, when the

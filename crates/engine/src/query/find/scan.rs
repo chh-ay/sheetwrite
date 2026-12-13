@@ -74,6 +74,10 @@ fn scan_sheet(mut scan: FindScan<'_>, key: FindKey) -> Vec<u32> {
     found
 }
 
+/// What the find session has written for a sheet: its number texts, and
+/// the number formats of its cells and columns.
+type SessionTables<'a> = (Option<&'a NumberTexts>, Option<&'a FindFormats>);
+
 /// What a Find scan's matches hold for: the store and sheet, the settings,
 /// the value revision ([`values_revision`]) they were read at, and the
 /// generation of the number formats they compared ([`FindFormats::generation`]).
@@ -151,7 +155,7 @@ impl<'a> FindScan<'a> {
         data: &'a SheetData,
         find: &'a FindQuery,
         asked: &[u32],
-        (texts, formats): (Option<&'a NumberTexts>, Option<&'a FindFormats>),
+        (texts, formats): SessionTables<'a>,
     ) -> Self {
         let columns: Vec<u32> = asked
             .iter()
@@ -372,7 +376,7 @@ impl<'a> FindScan<'a> {
         };
         let kept = walk
             .filter(|_| cells.kind_at(index) == KIND_NUMBER)
-            .and_then(|walk| walk.text(row))
+            .and_then(|reader| reader.text(row))
             .and_then(|bytes| std::str::from_utf8(bytes).ok());
         if let Some(text) = kept {
             return self.find.matches_text(text);
