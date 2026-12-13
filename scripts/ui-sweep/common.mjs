@@ -128,7 +128,7 @@ function layout_checks({ touch, theme, scope, min_contrast, body_contrast, touch
    * panel's pinned OK and Cancel, a table's header), which is where what
    * scrolls under it leaves view. A narrower sticky part of the spreadsheet
    * (a tab strip's buttons) over its scrolled content is checked as any
-   * control is.
+   * control is, apart from what tab_strip_lays allows.
    */
   const sticky_of = (element) => {
     const product = element.closest(".sheetwrite, .sheetwrite-scope") !== null;
@@ -143,6 +143,31 @@ function layout_checks({ touch, theme, scope, min_contrast, body_contrast, touch
     }
     return null;
   };
+
+  /**
+   * Whether the sheet tab strip lays `over` on `under` by design. Its scroll
+   * arrows and + sit over the inactive tabs scrolled under them while it
+   * marks that end cut (sheet-tabs.ts), which fades the cut tab or covers
+   * it with the bar's surface; the active tab's ⋯ button sits in that tab's
+   * own end padding.
+   */
+  const tab_strip_lays = (over, under) => {
+    const tab = under.closest(".sheetwrite-tab");
+    if (!tab) return false;
+    if (tab.matches(".sheetwrite-tab-active"))
+      return (
+        over.closest(".sheetwrite-tab-options-button") !== null &&
+        over.closest(".sheetwrite-tabstrip") === tab.closest(".sheetwrite-tabstrip")
+      );
+    const end = over.closest(".sheetwrite-tab-end, .sheetwrite-tab-scroll-previous");
+    const host = end?.parentElement;
+    if (!end || !host?.contains(tab)) return false;
+    return end.matches(".sheetwrite-tab-end")
+      ? host.hasAttribute("data-tabs-cut-end")
+      : host.matches("[data-tabs-cut-start], [data-tabs-cover-start]");
+  };
+  const tab_strip_pair = (first, second) =>
+    tab_strip_lays(first, second) || tab_strip_lays(second, first);
 
   const is_hidden_by_tree = (element) =>
     element.closest("[hidden], [aria-hidden='true'], [inert], template, noscript") !== null;
@@ -448,13 +473,16 @@ function layout_checks({ touch, theme, scope, min_contrast, body_contrast, touch
       !element.matches("img, video, canvas, picture, svg, iframe")
     ) {
       const fill = parse_rgba(style.backgroundColor);
-      // A filled control (a primary button) is not a surface.
+      // A filled control (a primary button) is not a surface, and a dialog's
+      // preview of the cell's own colours is the document's, not the theme's.
       if (
         fill &&
         fill.a >= 0.9 &&
         luminance(fill) > 0.6 &&
         !element.matches(CONTROLS) &&
-        !element.closest("[data-theme='light'], .sheetwrite-chart, figure")
+        !element.closest(
+          "[data-theme='light'], .sheetwrite-chart, figure, .sheetwrite-dialog-preview",
+        )
       )
         findings.push({
           check: "light-surface-in-dark",
@@ -668,7 +696,7 @@ function layout_checks({ touch, theme, scope, min_contrast, body_contrast, touch
               `.sheetwrite-tooltip, [role=tooltip], dialog.sheetwrite-modal, [aria-modal=true], ${LAYERS}`,
             );
             const cover = layer && !layer.contains(element) ? layer : sticky_of(hit);
-            if (!cover || cover.contains(element))
+            if ((!cover || cover.contains(element)) && !tab_strip_lays(hit, element))
               findings.push({
                 check: "control-covered",
                 element: describe(element),
@@ -677,14 +705,24 @@ function layout_checks({ touch, theme, scope, min_contrast, body_contrast, touch
           }
         }
         // Overlaps count the shown parts: a control scrolled half under a
-        // dialog's foot does not overlap the foot's buttons.
+        // dialog's foot does not overlap the foot's buttons. An inline link
+        // that wraps counts its lines, not the box around them.
         const shown = {
           left: lineage.shown_left,
           right: lineage.shown_right,
           top: lineage.shown_top,
           bottom: lineage.shown_bottom,
         };
-        seen_controls.push({ element, shown, sticky: sticky_of(element) });
+        const parts =
+          style.display === "inline"
+            ? [...element.getClientRects()].map((line) => ({
+                left: Math.max(line.left, shown.left),
+                right: Math.min(line.right, shown.right),
+                top: Math.max(line.top, shown.top),
+                bottom: Math.min(line.bottom, shown.bottom),
+              }))
+            : [shown];
+        seen_controls.push({ element, parts, sticky: sticky_of(element) });
       }
     }
   }
@@ -696,9 +734,19 @@ function layout_checks({ touch, theme, scope, min_contrast, body_contrast, touch
       if (a.element.contains(b.element) || b.element.contains(a.element)) continue;
       if (a.sticky !== b.sticky) continue;
       if (a.element.closest(LAYERS) !== b.element.closest(LAYERS)) continue;
-      const width = Math.min(a.shown.right, b.shown.right) - Math.max(a.shown.left, b.shown.left);
-      const height = Math.min(a.shown.bottom, b.shown.bottom) - Math.max(a.shown.top, b.shown.top);
-      if (width > 2 && height > 2)
+      if (tab_strip_pair(a.element, b.element)) continue;
+      let width = 0;
+      let height = 0;
+      for (const one of a.parts)
+        for (const other of b.parts) {
+          const across = Math.min(one.right, other.right) - Math.max(one.left, other.left);
+          const down = Math.min(one.bottom, other.bottom) - Math.max(one.top, other.top);
+          if (across > 2 && down > 2 && across * down > width * height) {
+            width = across;
+            height = down;
+          }
+        }
+      if (width > 0)
         findings.push({
           check: "controls-overlap",
           element: `${describe(a.element)} / ${describe(b.element)}`,

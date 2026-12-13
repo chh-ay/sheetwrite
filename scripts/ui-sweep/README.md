@@ -79,7 +79,8 @@ a way to pass a regression.
 `layout_checks` in `common.mjs` runs in the page and reports, per element:
 clipped or vertically clipped text, a truncated control label, text that
 spills out of a control, contrast under 3:1 (`low-contrast`) or under 4.5:1 for
-small text, a large light surface in the dark theme, touch targets under
+small text, a large light surface in the dark theme (a filled control and a
+dialog's preview of a cell's own colours are not surfaces), touch targets under
 44 px on a coarse pointer (a positioned `::before` or `::after` and the label around a check count as hit area; inline
 links and code are exempt), controls off the screen, covered by another
 element or overlapping one. A control under an open popup, menu or dialog (a
@@ -93,7 +94,10 @@ part its clipping ancestors leave: a chart's control half out of the grid is
 cut by the grid, not by the window, and a field half scrolled out of a panel
 or a dialog's body is not covered by, and does not overlap, what lies past
 its edge. A modal dialog or an open popover is in the top layer, which no
-ancestor clips.
+ancestor clips. An inline link that wraps overlaps only by its lines. The
+sheet tab strip lays its scroll arrows and + over the inactive tabs scrolled
+under them while it marks that end cut (and fades or covers it), and the
+active tab's ⋯ button in that tab's end padding: both by design.
 It also reports what a list or a control does when it runs out of room:
 
 - `shorter-than-content`: a row or control shorter than the text and
