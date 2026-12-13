@@ -556,9 +556,9 @@ mod javascript {
         /// every bundle already loads.
         #[wasm_bindgen(js_name = recalculateHostCallers)]
         pub fn recalculate_host_callers(&mut self, names: &str) {
-            let names: Vec<String> = names.lines().map(str::to_owned).collect();
+            let functions: Vec<String> = names.lines().map(str::to_owned).collect();
             self.reset_recalculation();
-            self.recompute_custom_callers(&names);
+            self.recompute_custom_callers(&functions);
         }
     }
 }
