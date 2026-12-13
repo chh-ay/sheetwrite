@@ -58,8 +58,12 @@ export interface FormattedTextSource {
   isFormula(sheet: SheetId, row: number, col: number): boolean;
 }
 
-/** Rows one block covers: a build step writes at least one block. */
-const BLOCK_ROWS = 4_096;
+/**
+ * Rows one block covers: a prefill step writes at least one, so a step
+ * overruns its budget by at most one block (about 5 ms for a formatted
+ * column on a slow machine).
+ */
+const BLOCK_ROWS = 2_048;
 /** Separates kept texts; a needle holding it compares text by text. */
 const SEPARATOR = "\u0000";
 /** ASCII code units, one bit each, of the characters a set of texts can hold. */
@@ -293,7 +297,7 @@ interface Candidates {
 export class FormattedTexts {
   private readonly sheets = new Map<string, SheetTexts>();
 
-  constructor(private readonly source: FormattedTextSource) {}
+  constructor(private readonly source: FormattedTextSource) { }
 
   /** Drops every kept text. */
   clear(): void {
@@ -560,12 +564,12 @@ class KeptRows {
   private block = 0;
   private position = 0;
 
-  constructor(private readonly blocks: readonly TextBlock[]) {}
+  constructor(private readonly blocks: readonly TextBlock[]) { }
 
   /** Whether `row`, at or after the last row asked, is kept. */
   has(row: number): boolean {
     const blocks = this.blocks;
-    for (;;) {
+    for (; ;) {
       const rows = blocks[this.block]?.rows;
       if (!rows) return false;
       while (this.position < rows.length && rows[this.position]! < row) this.position++;
