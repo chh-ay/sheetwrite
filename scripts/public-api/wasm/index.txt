@@ -523,6 +523,8 @@ interface InitOutput
       number];
     readonly rangesnapshot_styleIds: (a: number) => [number,
       number];
+    readonly removeFormulaSheet: (a: number, b: number, c: number, d: number) => [number,
+      number];
     readonly renameDaxReference: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number) => [number,
       number];
     readonly renameStructuredReference: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number) => [number,
@@ -701,6 +703,9 @@ function packTexts
     textBuf: Uint8Array;
     textOffsets: Uint32Array;
   }
+
+function removeFormulaSheet
+  (source: string, sheet: string): string
 
 function renameDaxReference
   (source: string, table: string, column: string, to: string): string

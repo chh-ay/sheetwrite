@@ -77,6 +77,44 @@ fn a_sort_moves_only_the_relative_rows_of_a_formula() {
     }
 }
 
+/// Deleting a sheet turns the references to it into `#REF!`, as Excel
+/// shows them, and leaves the rest of the text as written. Method: one
+/// formula per shape of reference, each against its text after the deletion.
+#[test]
+fn a_deleted_sheet_leaves_ref_errors_where_its_references_were() {
+    use crate::formula_rewrite::remove_formula_sheet;
+
+    // (source, deleted sheet, rewritten source)
+    let deletions = [
+        ("=Data!$A$1>5", "data", "=#REF!>5"),
+        (
+            "= SUM( 'My Data'!A1:B2 ) + a1",
+            "My Data",
+            "= SUM( #REF! ) + a1",
+        ),
+        (
+            "=Data!A1:Data!B2+Data!A:A+Data!1:2",
+            "Data",
+            "=#REF!+#REF!+#REF!",
+        ),
+        ("=Data!A1#&'It''s'!A1", "It's", "=Data!A1#&#REF!"),
+        // A name scoped to the sheet goes with it.
+        ("=Data!Rate*2", "Data", "=#REF!*2"),
+        // Another sheet, a 3-D span, another workbook and text stay.
+        ("=Data2!A1+Data:Last!A1", "Data", "=Data2!A1+Data:Last!A1"),
+        (
+            "=[Book.xlsx]Data!A1&\"Data!A1\"",
+            "Data",
+            "=[Book.xlsx]Data!A1&\"Data!A1\"",
+        ),
+        // Text that does not lex stays unchanged.
+        ("=Data!A1&\"open", "Data", "=Data!A1&\"open"),
+    ];
+    for (source, sheet, rewritten) in deletions {
+        assert_eq!(remove_formula_sheet(source, sheet), rewritten, "{source}");
+    }
+}
+
 /// Renaming a table or a column updates the structured references that name
 /// it, as Excel updates formulas: "Rename an Excel table" and "Using
 /// structured references with Excel tables" on Microsoft Support.

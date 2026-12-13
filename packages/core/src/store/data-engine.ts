@@ -138,6 +138,7 @@ import {
   type RangeSourceProjection,
   referenceTargetFromPacked,
 } from "../reference.js";
+import { forgetRemovedSheet } from "../removed-sheet.js";
 import {
   BoundaryResourceAccounting,
   createRuntimeResourceSnapshot,
@@ -5674,10 +5675,7 @@ export class StoreDataEngine {
     );
     this.refresh_named_formulas();
     for (const owner of this.workbook.sheets) {
-      owner.hyperlinks = owner.hyperlinks?.filter(
-        (hyperlink) =>
-          hyperlink.target.kind !== "internal" || hyperlink.target.range.sheet !== sheet_id,
-      );
+      if (forgetRemovedSheet(owner, removed)) this.window_reader.conditionalRulesChanged(owner.id);
     }
 
     // A chart keeps a source on a removed sheet as an explicit `#REF!`.

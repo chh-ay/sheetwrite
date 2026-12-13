@@ -154,6 +154,8 @@ A formula, and a formula operand, is anchored at the top-left cell of the rule's
 
 When rows or columns are inserted or deleted, each area moves on its own, and an area that is deleted goes; a rule with no area left goes. When the first area goes, the formulas are rewritten for the new first area. Cutting cells moves the areas inside the cut, and pasting over part of a rule leaves the rest of its areas as one rule, as Excel's Applies to keeps them.
 
+When a sheet is removed, a formula on another sheet that reads it keeps its text except for the references to that sheet, which become `#REF!`, as in Excel: `=Data!$A$1>5` becomes `=#REF!>5`. Undoing the removal restores the formula.
+
 ## Colour scales, data bars and icon sets
 
 Three kinds draw in the number cells of their range instead of applying `style` (give them `style: {}`). Each places its points with a `ConditionalThreshold`: `min` and `max` (the range's lowest and highest number), `autoMin` and `autoMax` (the same, or 0 when 0 is further out), `number`, `percent` (of the way from lowest to highest), `percentile` or `formula`. The value of `number`, `percent`, `percentile` and `formula` is a number or a formula.
