@@ -1,3 +1,5 @@
+import type { CellStore } from "@sheetwrite/wasm";
+
 import { formulaBarText } from "./cell-input.js";
 import { isGeneralCode } from "./general-format.js";
 import { formatNumberUncached } from "./number-format.js";
@@ -42,17 +44,7 @@ export interface FindSheetFormats {
 }
 
 /** The engine's Find, which takes a sheet's {@link FindFormatsTable}. */
-interface FindFormatsEngine {
-  findTextsFormats(
-    sheet: number,
-    locales: string[],
-    codes: string[],
-    styleCodes: Uint32Array,
-    columnCodes: Uint32Array,
-    columnTags: Uint32Array,
-    formulas: boolean,
-  ): boolean;
-}
+type FindFormatsEngine = Pick<CellStore, "findTextsFormats">;
 
 /**
  * Sends the engine's Find the number formats of the sheet at `handle`, so it
