@@ -316,8 +316,26 @@ impl TextNeedle<'_> {
         if self.whole_cell {
             return hay == needle;
         }
-        needle.is_empty() || hay.windows(needle.len()).any(|window| window == needle)
+        contains_bytes(hay, needle)
     }
+}
+
+/// Whether `needle` occurs in `hay`, for the short texts of numbers: each
+/// start is tested on its first byte, and the rest compared byte by byte,
+/// without a call per position.
+#[inline]
+fn contains_bytes(hay: &[u8], needle: &[u8]) -> bool {
+    let Some((&first, rest)) = needle.split_first() else {
+        return true;
+    };
+    let starts = hay.len().saturating_sub(rest.len());
+    (0..starts).any(|start| {
+        hay[start] == first
+            && rest
+                .iter()
+                .zip(&hay[start + 1..])
+                .all(|(wanted, found)| wanted == found)
+    })
 }
 
 /// The answer for a literal cell of a dense column, from its raw kind byte
