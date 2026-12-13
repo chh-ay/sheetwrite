@@ -1844,7 +1844,7 @@ export interface Grid extends Disposable {
    * one undo step. The last column is never removed.
    */
   removeColumns(at: number, count?: number): void;
-  /** Add a sheet with a stable ID. Returns the transaction's outcome, which the host can act on. */
+  /** Add a sheet with a stable ID (see `AddSheetInput.id`). Returns the transaction's outcome, which the host can act on. */
   addSheet(input: AddSheetInput): SheetLifecycleResult;
   /** Remove a sheet while preserving at least one visible worksheet. */
   removeSheet(id: SheetId): SheetLifecycleResult;

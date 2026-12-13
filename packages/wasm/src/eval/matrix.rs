@@ -6,7 +6,8 @@ use crate::store::names::NameScope;
 use crate::store::CellStore;
 use crate::types::{CellRange, FormulaError, Value};
 
-use super::{placed_cell, placed_range, range_view, EvalPass};
+use super::place::{placed_cell, placed_range};
+use super::{range_view, EvalPass};
 
 use super::preview_limits;
 use std::cell::Cell;

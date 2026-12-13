@@ -2,6 +2,7 @@
 //! formulas that wait for a sheet name.
 
 use super::*;
+use crate::convert::u32_from_usize;
 
 #[wasm_bindgen]
 impl CellStore {
@@ -237,6 +238,28 @@ impl CellStore {
         true
     }
 
+    /// Gives the sheet added last the handle of the removed sheet `retired`
+    /// and drops its own. The host calls it, before it names the sheet, when
+    /// it adds back a sheet it removed: undoing the removal, or applying
+    /// another client's restore. A sheet then keeps one handle for as long as
+    /// the store lives, so what still holds the handle (a range snapshot's
+    /// references, a conditional format's formula, the host's maps) reads the
+    /// same sheet again.
+    #[wasm_bindgen(js_name = reviveSheet)]
+    pub fn revive_sheet(&mut self, retired: usize) {
+        // The added sheet is the last tab, with or without a stored order.
+        let mut tabs = self.tab_order().into_owned();
+        if let Some(tab) = tabs.last_mut() {
+            *tab = u32_from_usize(retired);
+        }
+        self.sheet_order = Some(Box::new(tabs));
+
+        // The slot's own entries are a removed sheet's: empty data, no name.
+        self.sheets.swap_remove(retired);
+        self.sheet_names.pop();
+        self.sheet_alive.swap_remove(retired);
+    }
+
     /// Set the workbook tab order: every live sheet handle exactly once.
     /// 3-D references such as `Sheet1:Sheet3!A1` span the tabs between their
     /// endpoints, so formulas whose span changed are re-placed, their
@@ -432,7 +455,7 @@ impl CellStore {
         let ids = &self.sheet_ids;
         let lookup = &self.sheet_lookup;
         let names = NameScope::new(&self.bindings, location.sheet);
-        crate::eval::with_formula_origin((location.row, location.column), || {
+        crate::eval::place::with_formula_origin((location.row, location.column), || {
             entry.bind_sheets(
                 names,
                 &|name| {
@@ -531,7 +554,7 @@ fn replaced_sheet_spans(
     names: NameScope<'_>,
 ) -> Option<FormulaEntry> {
     let mut placed = entry.clone();
-    let changed = crate::eval::with_formula_origin(key, || {
+    let changed = crate::eval::place::with_formula_origin(key, || {
         placed.refresh_sheet_spans(order, sheet_names, names)
     });
     changed.then_some(placed)

@@ -1,3 +1,5 @@
+import type { SheetId } from "../types/coordinates.js";
+import type { Store } from "../types/store.js";
 import type { StoreDataEngine } from "./data-engine.js";
 
 /**
@@ -61,6 +63,36 @@ export function storeEngine(store: object): StoreDataEngine | null {
   engine?.hostFunctions?.assertIdle();
 
   return engine ?? null;
+}
+
+/**
+ * The sheet IDs a new sheet may not take: those of the workbook's sheets, and
+ * those of sheets removed since the store was created. A removed sheet's ID
+ * stays its own: only bringing that sheet back (an undo, a redo, another
+ * client's restore) uses it again, and with it the engine handle that an
+ * undo step or a conditional format may still hold. A new sheet under that
+ * ID would be read in the removed sheet's place.
+ */
+export function takenSheetIds(store: Store): Set<SheetId> {
+  const taken = new Set(store.getWorkbook().sheets.map((sheet) => sheet.id));
+  for (const id of ENGINES.get(store)?.sheets.retiredIds() ?? []) taken.add(id);
+  return taken;
+}
+
+/**
+ * The ID `Grid.addSheet` gives a sheet. The host's own ID (`given`) is used
+ * whenever no sheet holds it, so it can bring a removed sheet back. Otherwise
+ * the ID is made up, and one no sheet has had.
+ */
+export function addedSheetId(store: Store, given: SheetId | undefined): SheetId {
+  const own = given?.trim();
+  if (own && !store.getWorkbook().sheets.some((sheet) => sheet.id === own)) return own;
+
+  const base = own || "sheet";
+  const taken = takenSheetIds(store);
+  let id = base;
+  for (let suffix = 2; taken.has(id); suffix++) id = `${base}-${suffix}`;
+  return id;
 }
 
 /**

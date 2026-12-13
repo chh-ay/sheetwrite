@@ -261,7 +261,7 @@ impl CellStore {
             let names = NameScope::new(&self.bindings, location.sheet);
             let origin = (location.row, location.column);
             let rebound = self.formula_slots.get_mut(formula).and_then(|entry| {
-                crate::eval::with_formula_origin(origin, || rebind(entry, location, names))
+                crate::eval::place::with_formula_origin(origin, || rebind(entry, location, names))
             });
             if let Some(entry) = rebound {
                 self.replace_bound_formula(location, entry);

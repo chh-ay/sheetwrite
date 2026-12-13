@@ -154,7 +154,7 @@ impl CellStore {
             })
             .collect::<TransferResult<Vec<_>>>()?;
 
-        let mut entry = crate::eval::with_formula_origin((row, column), || {
+        let mut entry = crate::eval::place::with_formula_origin((row, column), || {
             FormulaEntry::transferred_source(
                 ast,
                 source,

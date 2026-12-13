@@ -7,8 +7,10 @@ import { mapPredicateFormulas } from "./conditional-format.js";
 import { getEngine } from "./engine.js";
 import { formulaTokens } from "./formula-syntax.js";
 import { formulaNameKey, sheetNameKey } from "./name-key.js";
+import { takenSheetIds } from "./store/engine-registry.js";
 import type { SheetId } from "./types/coordinates.js";
 import type { DocumentOp, NamedRangeSnapshot, SheetSnapshot, Workbook } from "./types/document.js";
+import type { Store } from "./types/store.js";
 import { mapValidationFormulas } from "./validation-rule.js";
 
 /** The longest sheet name Excel allows, in UTF-16 code units. */
@@ -27,18 +29,19 @@ interface SheetCopy {
  * after it), named `name` or like `Sales (2)`; null when there is no such sheet.
  */
 export function planSheetCopy(
-  workbook: Workbook,
+  store: Store,
   snapshotSheet: (id: SheetId) => SheetSnapshot | null,
   id: SheetId,
   options: { index?: number; name?: string },
 ): { readonly sheet: SheetId; readonly operations: DocumentOp[] } | null {
+  const workbook = store.getWorkbook();
+  const taken = takenSheetIds(store);
   const from = workbook.sheets.findIndex((sheet) => sheet.id === id);
   const source = from < 0 ? null : snapshotSheet(id);
   if (!source) return null;
 
-  const used = new Set(workbook.sheets.map((sheet) => sheet.id));
   let copy_id = `${id}-copy`;
-  for (let suffix = 2; used.has(copy_id); suffix++) copy_id = `${id}-copy-${suffix}`;
+  for (let suffix = 2; taken.has(copy_id); suffix++) copy_id = `${id}-copy-${suffix}`;
   const name =
     options.name ??
     copy_sheet_name(
