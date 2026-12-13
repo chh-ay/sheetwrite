@@ -1,6 +1,11 @@
 import { cellScalarToText, parseCellInput } from "./cell-input.js";
 import { getEngine } from "./engine.js";
-import { type FindLookIn, FormattedTexts, formattedNumberText } from "./find-formatted-texts.js";
+import {
+  type FindLookIn,
+  findsFilledDate,
+  formattedNumberText,
+  isFilledText,
+} from "./find-formatted-texts.js";
 import { scheduleFrame } from "./scope.js";
 import { findMatcher, replaceInText } from "./search-replace.js";
 import type { SelRect } from "./selection.js";
@@ -83,16 +88,14 @@ function schedule_after_frame(step: (budget_ms: number) => void): () => void {
 
 /**
  * The texts a find session writes ahead of the first search: the engine's
- * text of every number of the sheet, then the text of each number in a
- * number format. A search reads whatever is written so far.
+ * text of every number of the sheet, a number in a number format as the
+ * text it shows. A search reads whatever is written so far.
  */
 interface FindSession {
   sheet: SheetId;
   /** Whether the sheet keeps texts: a paged sheet loads its cells as they come, and keeps none. */
   writes: boolean;
-  lookIn: FindLookIn;
-  engineDone: boolean;
-  formattedDone: boolean;
+  done: boolean;
   /** Cancels the scheduled step; null when none is scheduled. */
   cancel: (() => void) | null;
 }
@@ -359,37 +362,14 @@ function engine_search_text(value: CellScalar): string | null {
 }
 
 /**
- * The columns of `sheet` whose formatted texts `patch` can change: none when
- * it touches no cell of the sheet, null when it can change any (a formula, a
- * structure change, a column's format).
+ * What the number formats the engine compares with depend on: the Look in,
+ * the style table (which only grows), and each column's format and locale.
  */
-function touched_columns(patch: DocumentOp, sheet: SheetId): number[] | null {
-  switch (patch.op) {
-    case "setNote":
-      return [];
-    case "set":
-      if (patch.addr.sheet !== sheet) return [];
-      return patch.value.kind === "literal" ? [patch.addr.col] : null;
-    case "setRangeStyle":
-    case "setRange": {
-      if (patch.range.sheet !== sheet) return [];
-      if (patch.op === "setRange" && patch.cells.some((cell) => cell.value.kind !== "literal"))
-        return null;
-      const first = Math.min(patch.range.start.col, patch.range.end.col);
-      const last = Math.max(patch.range.start.col, patch.range.end.col);
-      return Array.from({ length: last - first + 1 }, (_, index) => first + index);
-    }
-    default:
-      return null;
-  }
-}
-
-/** The formula cells of a sheet, by `row * width + col`, or null when the store can't list them at once. */
-function formula_cells(store: SheetwriteStore, sheet: SheetId): ReadonlySet<number> | null {
-  const engine = storeEngine(store);
-  if (!engine || engine.isPaged(sheet)) return null;
-  const sources = engine.captureSheetSources(sheet);
-  return new Set(sources?.formulaOffsets);
+function formats_signature(sheet: Sheet, styles: number, look_in: FindLookIn): string {
+  const columns = sheet.columns.map(
+    (column) => `${column.numberFormat}\u0001${column.numberLocale}`,
+  );
+  return `${look_in}\u0002${styles}\u0002${columns.join("\u0002")}`;
 }
 
 /**
@@ -406,22 +386,12 @@ export class SearchController {
   /** The selection a search runs in, in view rows; null searches the whole sheet. */
   private search_scope: { sheet: SheetId; rects: readonly SelRect[] } | null = null;
   private revision = 0;
-  /** Formatted numbers' texts, kept while the find bar is open; none without the engine store. */
-  private readonly formatted: FormattedTexts | null;
   private session: FindSession | null = null;
+  /** Each sheet's last number formats sent to the engine ({@link formats_signature}). */
+  private readonly sent_formats = new Map<SheetId, string>();
 
   constructor(deps: SearchControllerDeps) {
     this.deps = deps;
-    const store = deps.loadable;
-    this.formatted = store
-      ? new FormattedTexts({
-          sheet: (id) => deps.sheet(id),
-          styleTable: () => storeEngine(store)?.styleTable(),
-          window: (sheet, rows, cols) => store.getDataWindow(sheet, rows, cols),
-          formulaCells: (sheet) => formula_cells(store, sheet),
-          isFormula: (sheet, row, col) => store.getFormula({ sheet, row, col }) !== null,
-        })
-      : null;
   }
 
   /**
@@ -432,14 +402,7 @@ export class SearchController {
   openSession(): void {
     if (this.session || !this.deps.loadable) return;
     const sheet = this.deps.activeSheet();
-    this.session = {
-      sheet,
-      writes: this.start_engine_texts(sheet),
-      lookIn: this.search_opts.lookIn === "values" ? "values" : "formulas",
-      engineDone: false,
-      formattedDone: false,
-      cancel: null,
-    };
+    this.session = { sheet, writes: this.start_engine_texts(sheet), done: false, cancel: null };
     this.schedule_prefill();
   }
 
@@ -449,8 +412,7 @@ export class SearchController {
     if (!session) return;
     session.cancel?.();
     this.session = null;
-    if (this.deps.loadable) storeEngine(this.deps.loadable)?.findTextsEnd();
-    this.formatted?.clear();
+    this.end_engine_texts();
   }
 
   /** Writes the texts of the sheet now shown, freeing the last one's. */
@@ -460,9 +422,7 @@ export class SearchController {
     if (!session || session.sheet === sheet) return;
     session.sheet = sheet;
     session.writes = this.start_engine_texts(sheet);
-    session.engineDone = false;
-    session.formattedDone = false;
-    this.formatted?.keepOnly(sheet);
+    session.done = false;
     this.schedule_prefill();
   }
 
@@ -470,61 +430,78 @@ export class SearchController {
   private start_engine_texts(sheet: SheetId): boolean {
     const engine = this.deps.loadable ? storeEngine(this.deps.loadable) : undefined;
     if (!engine || engine.isPaged(sheet)) {
-      engine?.findTextsEnd();
+      this.end_engine_texts();
       return false;
     }
+    this.send_formats(sheet, this.look_in());
     engine.findTextsStart(sheet);
     return true;
   }
 
+  /** Drops the engine's number texts, and the number formats it dropped with them. */
+  private end_engine_texts(): void {
+    if (this.deps.loadable) storeEngine(this.deps.loadable)?.findTextsEnd();
+    this.sent_formats.clear();
+  }
+
+  /** The text Find compares for a number in a number format, by the last search's Look in. */
+  private look_in(): FindLookIn {
+    return this.search_opts.lookIn === "values" ? "values" : "formulas";
+  }
+
+  /**
+   * Sends the engine the number formats of `sheet`'s cells and columns, so
+   * it compares a number in one by the text it shows, when they changed
+   * since they were last sent. New formats start the session's texts over.
+   */
+  private send_formats(sheet: SheetId, look_in: FindLookIn): void {
+    const engine = this.deps.loadable ? storeEngine(this.deps.loadable) : undefined;
+    if (!engine) return;
+    const signature = formats_signature(
+      this.deps.sheet(sheet),
+      engine.styleTable().length,
+      look_in,
+    );
+    if (this.sent_formats.get(sheet) === signature) return;
+    engine.findTextsFormats(sheet, look_in);
+    this.sent_formats.set(sheet, signature);
+    const session = this.session;
+    if (session?.sheet === sheet && session.done) {
+      session.done = false;
+      this.schedule_prefill();
+    }
+  }
+
   private schedule_prefill(): void {
     const session = this.session;
-    if (!session?.writes || session.cancel || (session.engineDone && session.formattedDone)) return;
+    if (!session?.writes || session.cancel || session.done) return;
     const schedule = this.deps.schedulePrefill ?? schedule_after_frame;
     session.cancel = schedule((budget_ms) => this.prefill(session, budget_ms));
   }
 
-  /**
-   * One prefill step: engine texts first, then formatted ones, a chunk at a
-   * time until `budget_ms` runs out, and at least one chunk.
-   */
+  /** One prefill step: a chunk at a time until `budget_ms` runs out, and at least one chunk. */
   private prefill(session: FindSession, budget_ms: number): void {
     session.cancel = null;
     if (this.session !== session || !this.deps.loadable) return;
     const engine = storeEngine(this.deps.loadable);
     const end = performance.now() + budget_ms;
     do {
-      if (!session.engineDone) {
-        session.engineDone = engine?.findTextsBuild(PREFILL_ENGINE_CELLS) ?? true;
-      } else if (!session.formattedDone) {
-        session.formattedDone = this.formatted?.buildStep(session.sheet, session.lookIn) ?? true;
-      } else {
-        return;
-      }
+      session.done = engine?.findTextsBuild(PREFILL_ENGINE_CELLS) ?? true;
+      if (session.done) return;
     } while (performance.now() < end);
     this.schedule_prefill();
   }
 
-  /** Drops the texts `patches` change, and writes them again while a session is open. */
-  private invalidate_texts(
-    patches: readonly DocumentOp[],
-    active_sheet: SheetId,
-    independent_cells: boolean,
-  ): void {
-    const formatted = this.formatted;
-    if (!formatted) return;
-    // Another sheet's formulas can read the changed cells.
-    formatted.keepOnly(active_sheet);
-    for (const patch of patches) {
-      const columns = independent_cells ? touched_columns(patch, active_sheet) : null;
-      formatted.invalidate(active_sheet, columns ?? "all");
-      if (!columns) break;
-    }
+  /**
+   * After a change, sends the session sheet's formats again when they
+   * changed, and writes its texts again: the engine drops them when any
+   * cell value changes.
+   */
+  private refresh_texts(): void {
     const session = this.session;
-    if (!session) return;
-    // The engine drops its texts when any cell value changes, and writes them again.
-    session.engineDone = false;
-    session.formattedDone = false;
+    if (!session?.writes) return;
+    this.send_formats(session.sheet, this.look_in());
+    session.done = false;
     this.schedule_prefill();
   }
 
@@ -555,7 +532,7 @@ export class SearchController {
     activeSheet: SheetId,
     independentCells: boolean,
   ): void {
-    this.invalidate_texts(patches, activeSheet, independentCells);
+    this.refresh_texts();
     if (!this.search_query) return;
     const previous = this.found;
     const only = previous.sheets.length === 1 ? previous.sheets[0] : undefined;
@@ -597,8 +574,10 @@ export class SearchController {
     if (!this.in_scope(sheet, patch.addr.row, patch.addr.col)) return true;
 
     const cell = this.deps.store.getCell(patch.addr);
-    const text = this.formatted_text(patch.addr, cell) ?? engine_search_text(cell.resolved);
-    if (text === null) return false;
+    const formatted = this.formatted_text(patch.addr, cell);
+    const text = formatted ?? engine_search_text(cell.resolved);
+    // A date Excel fills with `#` follows its own rule: search again.
+    if (text === null || (formatted !== null && isFilledText(formatted))) return false;
     if (!this.search_opts.matchCase && (NON_ASCII.test(text) || NON_ASCII.test(this.search_query)))
       return false;
     const matches_now = this.search_matcher(text);
@@ -625,13 +604,6 @@ export class SearchController {
     this.search_query = query;
     this.search_opts = opts;
     this.search_matcher = findMatcher(query, opts);
-    const session = this.session;
-    const look_in: FindLookIn = opts.lookIn === "values" ? "values" : "formulas";
-    if (session && session.lookIn !== look_in) {
-      session.lookIn = look_in;
-      session.formattedDone = false;
-      this.schedule_prefill();
-    }
     const active_sheet = this.deps.activeSheet();
     const sheet = opts.sheet ?? active_sheet;
     const rects =
@@ -947,7 +919,7 @@ export class SearchController {
     return { change: { addr, kind: "value", before: text, after: next }, style: cell.style };
   }
 
-  /** {@link formatted_number_text} of one cell, in its own format or its column's. */
+  /** {@link formattedNumberText} of one cell, in its own format or its column's. */
   private formatted_text(
     addr: CellAddress,
     cell: Pick<ResolvedCell, "resolved" | "style">,
@@ -1073,8 +1045,6 @@ export class SearchController {
       const set = this.scan_matches(sheet, query, opts);
       if (set.length > 0) parts.push({ sheet, tab: this.tab_of(sheet), set });
     }
-    // Texts outlive a search only in a find session, which frees them as it ends.
-    if (!this.session) this.formatted?.clear();
     return parts.length === 0 ? NO_MATCHES : new MatchList(parts);
   }
 
@@ -1136,27 +1106,17 @@ export class SearchController {
   private scan_cells(sheet_id: SheetId, query: string, opts: SearchOptions): Uint32Array {
     const look_in = opts.lookIn === "values" ? "values" : "formulas";
     // Fast path: scan the columnar store in WASM (no per-cell JS materialization),
-    // then correct it for numbers in a number format, which it reads as stored.
+    // which compares a number in a number format by the text it shows.
     if (this.deps.loadable) {
-      const searched = opts.columns ?? this.deps.sheet(sheet_id).columns.map((_, col) => col);
-      // Columns the formatted texts decide alone need no engine search.
-      const decided = this.formatted?.decidedColumns(sheet_id, opts, searched);
-      const columns = decided?.size ? searched.filter((col) => !decided.has(col)) : searched;
-      const found = this.deps.loadable.searchCellsFlat(sheet_id, query, {
-        ...opts,
-        columns,
-        lookIn: look_in,
-      });
-      const corrected = this.formatted?.correct(sheet_id, query, opts, searched, found) ?? found;
-      // A paged sheet's cells change as its pages load: it keeps no texts.
-      if (this.deps.loadable.isPaged(sheet_id)) this.formatted?.invalidate(sheet_id, "all");
-      return corrected;
+      this.send_formats(sheet_id, look_in);
+      return this.deps.loadable.searchCellsFlat(sheet_id, query, { ...opts, lookIn: look_in });
     }
 
     // Fallback for a non-SheetwriteStore store: bulk-read the sheet and scan in JS.
     const sheet = this.deps.sheet(sheet_id);
     const cols = opts.columns ?? sheet.columns.map((_, i) => i);
     const matches = findMatcher(query, opts);
+    const finds_filled = findsFilledDate(query, opts);
     const formulas = look_in === "formulas";
     const pairs: number[] = [];
     if (sheet.rowCount === 0 || cols.length === 0) return new Uint32Array(0);
@@ -1183,9 +1143,12 @@ export class SearchController {
           column?.numberLocale,
           look_in,
         );
-        if (matches(formula ?? shown ?? String(v))) {
-          pairs.push(r, cols[c]!);
-        }
+        // A date Excel fills with `#` is found only by a query of `#`.
+        const found =
+          formula === null && shown !== null && isFilledText(shown)
+            ? finds_filled
+            : matches(formula ?? shown ?? String(v));
+        if (found) pairs.push(r, cols[c]!);
       }
     }
     return Uint32Array.from(pairs);
