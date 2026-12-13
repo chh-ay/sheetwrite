@@ -84,6 +84,52 @@ impl Digits {
     }
 }
 
+/// Powers of ten that a double holds exactly, up to the most decimals
+/// [`short_decimal_digits`] tries.
+const EXACT_POWERS_OF_TEN: [f64; 16] = [
+    1.0, 1e1, 1e2, 1e3, 1e4, 1e5, 1e6, 1e7, 1e8, 1e9, 1e10, 1e11, 1e12, 1e13, 1e14, 1e15,
+];
+/// [`short_decimal_digits`] reads numbers of at most this many digits.
+const SHORT_DECIMAL_LIMIT: f64 = 1e15;
+
+/// [`shortest_digits`] of a number (positive, finite, not a whole number)
+/// that is `n / 10^d` for an integer `n` below 10^15 and `d` at most 15,
+/// as typed and computed spreadsheet numbers mostly are: integer arithmetic
+/// only. `None` for any other number, which the exact path reads.
+///
+/// The fewest decimals `d` whose nearest integer `n` to `number × 10^d`
+/// reads back as `number` give the shortest digits: each further decimal
+/// adds a digit, and the leading digit's place is the number's. `n` and
+/// `10^d` are exact doubles, so `n / 10^d` rounds as reading the decimal
+/// text does. Below 10^15 the gap between doubles is under a fifth of a
+/// unit in the last place of `n`, so no other integer reads back as the
+/// same number, and the product `number × 10^d` errs by less than that, so
+/// rounding it finds `n`.
+#[expect(
+    clippy::as_conversions,
+    clippy::cast_possible_truncation,
+    clippy::cast_sign_loss,
+    reason = "the scaled number is a whole number from 1 to 10^15, which `u64` holds exactly"
+)]
+fn short_decimal_digits(number: f64) -> Option<Digits> {
+    if number >= SHORT_DECIMAL_LIMIT {
+        return None;
+    }
+    for (places, &power) in (1i32..).zip(&EXACT_POWERS_OF_TEN[1..]) {
+        let scaled = (number * power).round();
+        if scaled >= SHORT_DECIMAL_LIMIT {
+            return None;
+        }
+        if scaled / power == number {
+            let integer = scaled as u64;
+            let count = integer.ilog10() + 1;
+            let leading_place = i32::try_from(count).ok()? - 1;
+            return Some(Digits::new(integer, count, leading_place - places));
+        }
+    }
+    None
+}
+
 /// `number` (positive, finite, not zero) rounded to `count` significant
 /// digits, half to even on the exact binary value: the digits that
 /// `format!("{:.*e}", count - 1, number)` writes.
@@ -175,6 +221,9 @@ pub(crate) fn shortest_digits(number: f64) -> Digits {
         let integer = number as u64;
         let exponent = integer.ilog10();
         return Digits::new(integer, exponent + 1, exponent as i32);
+    }
+    if let Some(digits) = short_decimal_digits(number) {
+        return digits;
     }
 
     let binary = Binary::of(number);
