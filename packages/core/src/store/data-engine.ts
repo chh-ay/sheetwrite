@@ -515,15 +515,15 @@ function moved_span_range(
   const last = Math.max(patch.from, patch.to) + patch.count - 1;
   return axis === "row"
     ? {
-        sheet: patch.sheet,
-        start: { row: first, col: 0 },
-        end: { row: last, col: sheet.columns.length - 1 },
-      }
+      sheet: patch.sheet,
+      start: { row: first, col: 0 },
+      end: { row: last, col: sheet.columns.length - 1 },
+    }
     : {
-        sheet: patch.sheet,
-        start: { row: 0, col: first },
-        end: { row: sheet.rowCount - 1, col: last },
-      };
+      sheet: patch.sheet,
+      start: { row: 0, col: first },
+      end: { row: sheet.rowCount - 1, col: last },
+    };
 }
 
 /** Row heights, hidden rows and row groups after a row insert or delete. */
@@ -652,11 +652,11 @@ function rebase_validation_rules(
   return rebaseRangeItems(rules, edited_sheet, axis, remap).map((rule) =>
     rule.range.sheet === edited_sheet
       ? {
-          ...rule,
-          condition: mapValidationFormulas(rule.condition, (formula) =>
-            remapFormulaA1Refs(formula, axis, formula_edit),
-          ),
-        }
+        ...rule,
+        condition: mapValidationFormulas(rule.condition, (formula) =>
+          remapFormulaA1Refs(formula, axis, formula_edit),
+        ),
+      }
       : rule,
   );
 }
@@ -900,14 +900,14 @@ export class StoreDataEngine {
       this.paged_dirty_preflight =
         options.storage === "paged"
           ? new PagedDirtyPreflight(
-              this.wasm,
-              this.sheets,
-              this.sheets.idsByHandle,
-              this.range_mutation_stats,
-              this.boundary_accounting,
-              options.dirtyCellLimit ?? DEFAULT_PAGED_DIRTY_CELL_LIMIT,
-              options.referenceSimulationLimit ?? MAX_PAGED_REFERENCE_SIMULATION_ENTRIES,
-            )
+            this.wasm,
+            this.sheets,
+            this.sheets.idsByHandle,
+            this.range_mutation_stats,
+            this.boundary_accounting,
+            options.dirtyCellLimit ?? DEFAULT_PAGED_DIRTY_CELL_LIMIT,
+            options.referenceSimulationLimit ?? MAX_PAGED_REFERENCE_SIMULATION_ENTRIES,
+          )
           : null;
 
       for (const sheet of workbook.sheets) {
@@ -1568,8 +1568,8 @@ export class StoreDataEngine {
       const normalized_header = (column.header || fallback).normalize("NFC");
       const raw_name =
         /[[\],]/u.test(normalized_header) ||
-        normalized_header.startsWith("@") ||
-        normalized_header.startsWith("#")
+          normalized_header.startsWith("@") ||
+          normalized_header.startsWith("#")
           ? fallback
           : normalized_header;
       let name = raw_name.slice(0, DEFAULT_WORKBOOK_TABLE_RESOURCE_LIMITS.maxNameLength);
@@ -1724,12 +1724,12 @@ export class StoreDataEngine {
     const added =
       this.storage_options.storage === "paged"
         ? this.wasm.addPagedSheet(
-            columns,
-            rows,
-            this.storage_options.chunkRows ?? DEFAULT_PAGED_CHUNK_ROWS,
-            this.storage_options.cacheBytes ?? DEFAULT_PAGED_CACHE_BYTES,
-            this.storage_options.dirtyCellLimit ?? DEFAULT_PAGED_DIRTY_CELL_LIMIT,
-          )
+          columns,
+          rows,
+          this.storage_options.chunkRows ?? DEFAULT_PAGED_CHUNK_ROWS,
+          this.storage_options.cacheBytes ?? DEFAULT_PAGED_CACHE_BYTES,
+          this.storage_options.dirtyCellLimit ?? DEFAULT_PAGED_DIRTY_CELL_LIMIT,
+        )
         : this.wasm.addSheet(columns, rows);
     this.boundary_accounting.record(this.resource_operation ?? "edit", "js-to-wasm", 0, "scalar");
     // A sheet that comes back takes the handle it had before it was removed.
@@ -2725,30 +2725,30 @@ export class StoreDataEngine {
   /**
    * Recalculates the formulas that call the host functions `names`, and their
    * dependents, once `@sheetwrite/core/functions` holds results of async calls.
+   * Names have no line break (`FUNCTION_NAME` in functions/registry.ts).
    */
   recalculateHostCallers(names: readonly string[]): void {
     this.validation_reads_cache?.invalidate();
-    // A function name has no line break (see FUNCTION_NAME in functions/registry.ts).
     this.wasm.recalculateHostCallers(names.join("\n"));
     if (this.chart_recalculation_tracked)
       this.recalculated_rect_count = this.wasm.recalculatedRectCount();
   }
 
   /**
-   * Lets the grid that loads a dense datasource sheet say which empty cells
-   * still wait for their page, so `getCellLoadState` reports them as
-   * `"unloaded"`, as the grid shows them; `undefined` removes it.
+   * Le   the   id that loads a dense datasource sheet say which empty cells
+   * still wa   for their page, so `getCellLoadState` reports them as
+   * `"unload   `, as the grid shows them; `undefined` removes it.
    */
-  setDenseUnloaded(probe: ((address: CellAddress) => boolean) | undefined): void {
+  setDe   Unloaded(probe: ((address: CellAddress) => boolean) | undefined): void {
     this.dense_unloaded = probe;
   }
 
   /**
-   * Gives `@sheetwrite/core/functions` the WASM store. Core holds only this
-   * slot, so a bundle that never registers a host function carries no
-   * registry code.
+   * Gi  s `@   etwrite/core/functions` the WASM store. Core holds only this
+   * slot, so   bundle that never registers a host function carries no
+   * registry   de.
    */
-  installHostFunctions(hooks: HostFunctionHooks): void {
+  insta   ostFunctions(hooks: HostFunctionHooks): void {
     this.hostFunctions = hooks;
     hooks.adopt(this.wasm);
   }
@@ -2866,10 +2866,10 @@ export class StoreDataEngine {
   }
 
   /**
-   * Close the engine mutation. The engine returns the size of its chart
-   * recalculation report with it, so a commit costs no extra boundary call.
+   * Cl  e th   ngine mutation. The engine returns the size of its chart
+   * recalcul   on report with it, so a commit costs no extra boundary call.
    */
-  private commit_engine_sources(): void {
+  priva   commit_engine_sources(): void {
     this.recalculated_rect_count = this.wasm.commitSources();
   }
 
@@ -2882,10 +2882,10 @@ export class StoreDataEngine {
   }
 
   /**
-   * Take the engine report of the commit `epoch` before any change listener runs, so a
-   * listener that commits again replaces it with its own commit's report.
+   * Ta   the   gine report of the commit `epoch` before any change listener runs, so a
+   * listener   at commits again replaces it with its own commit's report.
    */
-  captureChartRecalculation(epoch: number | undefined): void {
+  captu   hartRecalculation(epoch: number | undefined): void {
     if (!this.chart_recalculation_tracked) return;
     const count = this.recalculated_rect_count;
     this.chart_recalculation_epoch = epoch;
@@ -2899,13 +2899,13 @@ export class StoreDataEngine {
   }
 
   /**
-   * The half-open `[sheet handle, row start, row end, col start, col end)`
-   * rectangles the commit `epoch` recalculated, or null to refresh
-   * conservatively: tracking off, an overflowing report, or a listener that
-   * committed again before this one ran. Read-only; resolve handles with
-   * {@link sheetIdOfHandle}.
+   * Th  half   en `[sheet handle, row start, row end, col start, col end)`
+   * rectangl   the commit `epoch` recalculated, or null to refresh
+   * conserva   ely: tracking off, an overflowing report, or a listener that
+   * committe   gain before this one ran. Read-only; resolve handles with
+   * {@link s   tIdOfHandle}.
    */
-  recalculatedRects(epoch: number | undefined): Uint32Array | null {
+  recal   atedRects(epoch: number | undefined): Uint32Array | null {
     return epoch === this.chart_recalculation_epoch ? this.chart_recalculation : null;
   }
 
@@ -2925,13 +2925,13 @@ export class StoreDataEngine {
   }
 
   /**
-   * Distinct resolved values of a column in first-seen order, capped at `limit`
-   * distinct values (`0` = uncapped). Blanks collapse to a single `null` entry.
-   * `rows`, end-exclusive canonical data rows, limits the scan to a source
-   * range; without it the whole column is read. `only`, with `rows`, reads
-   * just those data rows of the range, in their order.
+   * Di  inct   solved values of a column in first-seen order, capped at `limit`
+   * distinct   lues (`0` = uncapped). Blanks collapse to a single `null` entry.
+   * `rows`,    -exclusive canonical data rows, limits the scan to a source
+   * range; w   out it the whole column is read. `only`, with `rows`, reads
+   * just tho   data rows of the range, in their order.
    */
-  distinctValues(
+  disti   Values(
     sheet: SheetId,
     col: number,
     limit = DEFAULT_DISTINCT_VALUES_LIMIT,
@@ -2943,11 +2943,11 @@ export class StoreDataEngine {
   }
 
   /**
-   * {@link distinctValues} with the number format each value shows with (its
-   * first cell's, or `undefined` when that cell has none) and how many rows
-   * hold it. The counts cover every row of `rows`, past `limit` values too.
+   * {@  nk d   inctValues} with the number format each value shows with (its
+   * first ce   s, or `undefined` when that cell has none) and how many rows
+   * hold it.   e counts cover every row of `rows`, past `limit` values too.
    */
-  distinctEntries(
+  disti   Entries(
     sheet: SheetId,
     col: number,
     limit: number,
@@ -2987,12 +2987,12 @@ export class StoreDataEngine {
   }
 
   /**
-   * Ctrl+Arrow destination. With an active view order `row` is a VIEW position
-   * and the scan runs in view space (`dataEdgeOrdered`): a vertical move returns
-   * the destination VIEW position, a horizontal move returns a column index.
-   * Without a view it scans data space (`dataEdge`).
+   * Ct  +Arr   destination. With an active view order `row` is a VIEW position
+   * and the    n runs in view space (`dataEdgeOrdered`): a vertical move returns
+   * the dest   tion VIEW position, a horizontal move returns a column index.
+   * Without    iew it scans data space (`dataEdge`).
    */
-  dataEdge(sheet: SheetId, row: number, col: number, dRow: number, dCol: number): number {
+  dataE   (sheet: SheetId, row: number, col: number, dRow: number, dCol: number): number {
     this.requireCompleteQuery(sheet);
     return this.view.dataEdge(sheet, row, col, dRow, dCol);
   }
@@ -3045,9 +3045,9 @@ export class StoreDataEngine {
   }
 
   /**
-   * Find's number texts, written ahead: start for `sheet`, write `cells` more (true once done), drop.
+   * Fi  's n   er texts, written ahead: start for `sheet`, write `cells` more (true once done), drop.
    */
-  findTextsStart(sheet: SheetId): void {
+  findT   sStart(sheet: SheetId): void {
     this.wasm.findTextsStart(this.sheets.handleOf(sheet));
   }
   findTextsBuild(cells: number): boolean {
@@ -3160,11 +3160,11 @@ export class StoreDataEngine {
   }
 
   /**
-   * Cells, at their address before the move, whose formula a `permute_rows`
-   * operation adjusts in a way that its inverse cannot undo. History captures
-   * them before the operation applies.
+   * Ce  s, a   heir address before the move, whose formula a `permute_rows`
+   * operatio   djusts in a way that its inverse cannot undo. History captures
+   * them bef    the operation applies.
    */
-  permuteRowsLosses(patch: PermuteRowsOperation): CellAddress[] {
+  permu   owsLosses(patch: PermuteRowsOperation): CellAddress[] {
     const bounds = normalizedRange(patch.range);
     const handle = this.sheets.handles.get(bounds.sheet);
     const order = decodeRowOrder(patch);
@@ -3186,11 +3186,11 @@ export class StoreDataEngine {
   }
 
   /**
-   * Cells, at their address before the move, whose formula a move back
-   * cannot restore: a range that lost a moved row or column at its edge.
-   * History captures them before the move applies.
+   * Ce  s, a   heir address before the move, whose formula a move back
+   * cannot r   ore: a range that lost a moved row or column at its edge.
+   * History    tures them before the move applies.
    */
-  moveLosses(patch: Extract<DocumentOp, { op: "moveRows" | "moveColumns" }>): CellAddress[] {
+  moveL   es(patch: Extract<DocumentOp, { op: "moveRows" | "moveColumns" }>): CellAddress[] {
     const handle = this.sheets.handles.get(patch.sheet);
     if (handle === undefined) return [];
 
@@ -3214,11 +3214,11 @@ export class StoreDataEngine {
   }
 
   /**
-   * Cells outside both blocks, at their address before the move, whose
-   * formula a move back cannot restore: a reference that became `#REF!` or a
-   * range whose edge moved. History captures them before the move applies.
+   * Ce  s ou   de both blocks, at their address before the move, whose
+   * formula    ove back cannot restore: a reference that became `#REF!` or a
+   * range wh    edge moved. History captures them before the move applies.
    */
-  moveCellsLosses(patch: MoveCellsOperation): CellAddress[] {
+  moveC   sLosses(patch: MoveCellsOperation): CellAddress[] {
     const move = cellBlockMove(patch);
     const { from, to } = move;
     const handle = this.sheets.handles.get(from.sheet);
@@ -3277,12 +3277,12 @@ export class StoreDataEngine {
   }
 
   /**
-   * The plan that sorts the data rows of `range` by `keys`: a `permute_rows`
-   * operation, no change, or Excel's refusal. Rows that are hidden or
-   * filtered out keep their place, as in Excel; the others take the sorted
-   * order among the visible positions. Keys are columns inside the range.
+   * Th  plan   at sorts the data rows of `range` by `keys`: a `permute_rows`
+   * operatio   no change, or Excel's refusal. Rows that are hidden or
+   * filtered   t keep their place, as in Excel; the others take the sorted
+   * order am    the visible positions. Keys are columns inside the range.
    */
-  sortRangePlan(range: Range, keys: readonly SortKey[], hasHeader: boolean): SortRangePlan {
+  sortR   ePlan(range: Range, keys: readonly SortKey[], hasHeader: boolean): SortRangePlan {
     const bounds = normalizedRange(range);
     const sheet = this.sheets.sheetMeta(bounds.sheet);
     const data_start = bounds.start.row + (hasHeader ? 1 : 0);
@@ -3336,23 +3336,21 @@ export class StoreDataEngine {
     const table = tableWithBody(sheet.tables ?? [], sorted_range);
     const operations: DocumentOp[] = table
       ? [
-          permute,
-          {
-            op: "updateTable",
-            sheet: bounds.sheet,
-            tableId: table.id,
-            patch: { sortState: tableSortState(sorted_range, keys) },
+          per              {
+          o          ble",
+            s          .sheet,
+            t          e.id,
+            p          State: tableSortState(sorted_range, keys) },
           },
-        ]
-      : [permute];
+                 rmute];
     return { kind: "move", operations };
   }
 
   /**
-   * Visible rows from `first` to `last` that start a record of `height`
-   * rows, in sheet order. A record is visible when its first row is.
+   * Vi  ble    s from `first` to `last` that start a record of `height`
+   * rows, in   eet order. A record is visible when its first row is.
    */
-  private visible_record_starts(
+  priva   visible_record_starts(
     sheet: SheetId,
     first: number,
     last: number,
@@ -3372,13 +3370,13 @@ export class StoreDataEngine {
   }
 
   /**
-   * Rows per sorted record, or `null` when Excel refuses the sort. Merged
-   * cells in the data rows must all have the same size, start on record
-   * boundaries, lie inside the range and repeat in every record; they then
-   * make records of their height, which sort as units. Microsoft Learn, "An
-   * error message when you sort a range that contains merged cells in Excel".
+   * Ro   per   rted record, or `null` when Excel refuses the sort. Merged
+   * cells in   e data rows must all have the same size, start on record
+   * boundari    lie inside the range and repeat in every record; they then
+   * make rec   s of their height, which sort as units. Microsoft Learn, "An
+   * error me   ge when you sort a range that contains merged cells in Excel".
    */
-  private record_height(sheet: Sheet, bounds: Range, data_start: number): number | null {
+  priva   record_height(sheet: Sheet, bounds: Range, data_start: number): number | null {
     const merges = (sheet.merges ?? []).filter(
       (merge) =>
         merge.r0 <= bounds.end.row &&
@@ -3408,11 +3406,11 @@ export class StoreDataEngine {
   }
 
   /**
-   * Capture resolved cells and serializable sources in input order. Rows with
-   * the same selected columns share a source read, without capturing the empty
-   * bounding rectangle of a sparse selection.
+   * Ca  ure    olved cells and serializable sources in input order. Rows with
+   * the same   lected columns share a source read, without capturing the empty
+   * bounding   ctangle of a sparse selection.
    */
-  captureCells(
+  captu   ells(
     sheet: SheetId,
     coordinates: readonly { row: number; col: number }[],
   ): Array<ResolvedCell & { value: CellValue; isSpillChild: boolean }> {
@@ -3507,10 +3505,10 @@ export class StoreDataEngine {
   }
 
   /**
-   * The distinct styles of a rectangle of data rows and columns, collected
-   * inside the engine. A paged sheet leaves its unloaded cells out.
+   * Th  dist   t styles of a rectangle of data rows and columns, collected
+   * inside t   engine. A paged sheet leaves its unloaded cells out.
    */
-  rangeStyles(sheet: SheetId, r0: number, c0: number, r1: number, c1: number): CellStyle[] {
+  range   les(sheet: SheetId, r0: number, c0: number, r1: number, c1: number): CellStyle[] {
     return Array.from(
       this.wasm.rangeStyleIds(this.sheets.handleOf(sheet), r0, c0, r1, c1),
       (style_id) => this.styles.get(style_id),
@@ -3518,13 +3516,13 @@ export class StoreDataEngine {
   }
 
   /**
-   * Previous values of a sparse cell list, read in one batched call.
+   * Pr  ious   lues of a sparse cell list, read in one batched call.
    *
-   * Entry `n` belongs to cell `n` of `cells` and matches what `getCell` reports
-   * for that address; the batch exists so a large `setRange` costs one crossing
-   * instead of one per captured cell.
+   * Ent   `n   elongs to cell `n` of `cells` and matches what `getCell` reports
+   * for that   dress; the batch exists so a large `setRange` costs one crossing
+   * instead    one per captured cell.
    */
-  private capture_sparse_before_cells(
+  priva   capture_sparse_before_cells(
     bounds: Range,
     cells: readonly { rowOffset: number; colOffset: number }[],
   ): ResolvedCell[] {
@@ -3543,13 +3541,13 @@ export class StoreDataEngine {
   }
 
   /**
-   * Previous values of one dense block, read in one packed call.
+   * Pr  ious   lues of one dense block, read in one packed call.
    *
-   * Each entry is the resolved value and style `getCell` reports for the same
-   * address, so the captured `oldValue`/`oldStyle` payloads match `getCell`,
-   * and the read costs one crossing, not one per cell.
+   * Eac   nt   is the resolved value and style `getCell` reports for the same
+   * address,    the captured `oldValue`/`oldStyle` payloads match `getCell`,
+   * and the    d costs one crossing, not one per cell.
    */
-  private capture_block_before_cells(
+  priva   capture_block_before_cells(
     bounds: Range,
     rows: number,
     cols: number,
@@ -3740,12 +3738,12 @@ export class StoreDataEngine {
   }
 
   /**
-   * Peer operations and history may restore a source that blocks derived
-   * output. Uninstall only the pivots whose output a replayed write touches;
-   * `flush_pivots` reinstalls them at the barrier. The engine keeps the caches
-   * of unchanged definitions, so other pivots on the sheet are not rebuilt.
+   * Pe   ope   ions and history may restore a source that blocks derived
+   * output.    nstall only the pivots whose output a replayed write touches;
+   * `flush_p   ts` reinstalls them at the barrier. The engine keeps the caches
+   * of uncha   d definitions, so other pivots on the sheet are not rebuilt.
    */
-  private release_replayed_pivot_outputs(patches: readonly DocumentOp[]): void {
+  priva   release_replayed_pivot_outputs(patches: readonly DocumentOp[]): void {
     // One status call per sheet, not per patch; null marks a sheet without pivots.
     const outputs_by_sheet = new Map<SheetId, Array<{ id: string; range: Range }> | null>();
     const released_by_sheet = new Map<SheetId, Set<string>>();
@@ -4090,12 +4088,9 @@ export class StoreDataEngine {
         const before_cells =
           changes && capture_detailed_changes && clear_contents
             ? this.capture_block_before_cells(
-                bounds,
-                bounds.end.row - bounds.start.row + 1,
-                bounds.end.col - bounds.start.col + 1,
-                true,
-              )
-            : null;
+                                                 w - bounds.start.row + 1,
+                           l - bounds.start.col + 1,
+                                              : null;
 
         const applied = this.wasm.clearRange(
           this.sheets.handleOf(bounds.sheet),
@@ -4866,9 +4861,8 @@ export class StoreDataEngine {
         const model =
           patch.op === "setMeasure"
             ? this.with_renames(withMeasure(current, patch.measure), [
-                ["", previous?.name ?? "", patch.measure.name],
-              ])
-            : withoutMeasure(current, patch.id);
+                           ?.name ?? "", patch.measure.name],
+                           : withoutMeasure(current, patch.id);
         if (!this.sync_relationships(model)) return false;
         this.workbook.dataModel = model;
         return true;
@@ -4999,13 +4993,13 @@ export class StoreDataEngine {
   }
 
   /**
-   * Move whole rows or columns, as Excel's Cut and Insert Cut Cells does.
-   * The engine moves the cells and makes every formula and defined name
-   * follow the cells it names; this moves the row heights, column
-   * definitions, merges and tables with them and carries every range-keyed
-   * item (rules, notes, hyperlinks, charts, names) to the moved positions.
+   * Mo   who   rows or columns, as Excel's Cut and Insert Cut Cells does.
+   * The engi   moves the cells and makes every formula and defined name
+   * follow t   cells it names; this moves the row heights, column
+   * definiti   , merges and tables with them and carries every range-keyed
+   * item (ru   , notes, hyperlinks, charts, names) to the moved positions.
    */
-  private move_axis(
+  priva   move_axis(
     patch: Extract<DocumentOp, { op: "moveRows" | "moveColumns" }>,
     changes: ChangeEvent["changes"] | null,
     capture_detailed_changes: boolean,
@@ -5093,10 +5087,10 @@ export class StoreDataEngine {
   }
 
   /**
-   * Copies of the range-keyed items a move carries, taken before the move
-   * and put back at the moved positions.
+   * Co  es o   he range-keyed items a move carries, taken before the move
+   * and put    k at the moved positions.
    */
-  private capture_moved_items(sheet: Sheet, axis: SheetAxis): MovedItems {
+  priva   capture_moved_items(sheet: Sheet, axis: SheetAxis): MovedItems {
     return {
       namedRanges: (this.workbook.namedRanges ?? [])
         .filter(
@@ -5184,11 +5178,11 @@ export class StoreDataEngine {
   }
 
   /**
-   * Move the rows of a range by the operation's permutation. The engine moves
-   * cells and adjusts their formulas; notes, hyperlinks and merged cells of
-   * the range move here. Nothing changes when a check fails.
+   * Mo   the   ws of a range by the operation's permutation. The engine moves
+   * cells an   djusts their formulas; notes, hyperlinks and merged cells of
+   * the rang   ove here. Nothing changes when a check fails.
    */
-  private permute_rows(
+  priva   permute_rows(
     patch: PermuteRowsOperation,
     changes: ChangeEvent["changes"] | null,
     capture_detailed_changes: boolean,
@@ -5239,14 +5233,14 @@ export class StoreDataEngine {
   }
 
   /**
-   * Move a block of cells, as Excel's Cut and Paste does. The engine moves
-   * the cells and makes every formula and defined name follow them; this
-   * carries the block's notes, hyperlinks and merged cells, which replace
-   * those of the cells it lands on, and moves named ranges and chart sources
-   * by the engine's rule. A block that would cut through a table, pivot
-   * output or merged cell does not move.
+   * Mo   a b   k of cells, as Excel's Cut and Paste does. The engine moves
+   * the cell   nd makes every formula and defined name follow them; this
+   * carries     block's notes, hyperlinks and merged cells, which replace
+   * those of   e cells it lands on, and moves named ranges and chart sources
+   * by the e   ne's rule. A block that would cut through a table, pivot
+   * output o   erged cell does not move.
    */
-  private move_cells(
+  priva   move_cells(
     patch: MoveCellsOperation,
     changes: ChangeEvent["changes"] | null,
     capture_detailed_changes: boolean,
@@ -5296,14 +5290,11 @@ export class StoreDataEngine {
     const before =
       changes && capture_detailed_changes
         ? bounds.map((block) => ({
-            bounds: block,
-            cells: this.capture_block_before_cells(
-              block,
-              block.end.row - block.start.row + 1,
-              block.end.col - block.start.col + 1,
-            ),
-          }))
-        : null;
+            b          ,
+            c          apture_block_before_cells(
+                                             - block.start.row + 1,
+                          - block.start.col + 1,
+            )          }))         null;
 
     this.note_range_mutation_ffi(rows);
     const status = this.wasm.moveCells(
@@ -5345,10 +5336,10 @@ export class StoreDataEngine {
   }
 
   /**
-   * Carry the notes, hyperlinks, validation and conditional-format rules,
-   * named ranges and chart sources that a block move takes along.
+   * Ca  y th   otes, hyperlinks, validation and conditional-format rules,
+   * named ra   s and chart sources that a block move takes along.
    */
-  private move_block_items(from_sheet: Sheet, to_sheet: Sheet, move: CellBlockMove): void {
+  priva   move_block_items(from_sheet: Sheet, to_sheet: Sheet, move: CellBlockMove): void {
     const place = <K extends MovedSheetItems>(key: K, lists: { from: Sheet[K]; to: Sheet[K] }) => {
       if (from_sheet[key] || lists.from?.length) from_sheet[key] = lists.from;
       if (to_sheet[key] || lists.to?.length) to_sheet[key] = lists.to;
@@ -5393,10 +5384,10 @@ export class StoreDataEngine {
   }
 
   /**
-   * Cell-level effects of a row permutation, for listeners that ask for them
-   * (such as a row bridge). Other listeners read the operation's range.
+   * Ce  -lev   effects of a row permutation, for listeners that ask for them
+   * (such as   row bridge). Other listeners read the operation's range.
    */
-  private push_permuted_changes(
+  priva   push_permuted_changes(
     bounds: Range,
     before_cells: Array<{ addr: CellAddress; before: ResolvedCell }>,
     changes: ChangeEvent["changes"],
@@ -5419,15 +5410,15 @@ export class StoreDataEngine {
   }
 
   /**
-   * A move runs as remove then add, which drops the moved columns' table
-   * metadata and rebuilds them as new columns. When a table's columns still
-   * form one rectangle after the move, put back its original column objects
-   * (names, totals and calculated-column rules) in moved order and carry its
-   * filter and sort rules with them. A table that would be split, would
-   * overlap another table, or that the engine rejects keeps the remove/add
-   * result, so a move never stops half-applied after its cells moved.
+   * A   ve r    as remove then add, which drops the moved columns' table
+   * metadata   d rebuilds them as new columns. When a table's columns still
+   * form one   ctangle after the move, put back its original column objects
+   * (names,    als and calculated-column rules) in moved order and carry its
+   * filter a   sort rules with them. A table that would be split, would
+   * overlap    ther table, or that the engine rejects keeps the remove/add
+   * result,    a move never stops half-applied after its cells moved.
    */
-  private restore_moved_tables(
+  priva   restore_moved_tables(
     sheet: Sheet,
     originals: readonly WorkbookTable[],
     move_col: (col: number) => number,
@@ -5490,21 +5481,21 @@ export class StoreDataEngine {
   }
 
   /**
-   * Rewrite every chart that is anchored on, or reads from, the edited
-   * sheet, and move the slicers and timelines anchored on it.
+   * Re  ite    ry chart that is anchored on, or reads from, the edited
+   * sheet, a   move the slicers and timelines anchored on it.
    */
-  private rebase_charts(edit: ChartAxisEdit): void {
+  priva   rebase_charts(edit: ChartAxisEdit): void {
     this.rewrite_charts((chart, owner_id) => rebaseChartAxis(chart, owner_id, edit));
     const owner = this.sheets.find(edit.sheet);
     if (owner?.slicers) owner.slicers = rebaseSlicers(owner.slicers, edit);
   }
 
   /**
-   * The live chart lists before a move. A move runs as remove then add, which
-   * would turn sources inside the moved block into `#REF!`; the lists are
-   * replaced rather than mutated, so these references keep the pre-move state.
+   * Th  live   art lists before a move. A move runs as remove then add, which
+   * would tu   sources inside the moved block into `#REF!`; the lists are
+   * replaced   ther than mutated, so these references keep the pre-move state.
    */
-  private capture_charts(): Map<Sheet, readonly ChartDefinition[]> | null {
+  priva   capture_charts(): Map<Sheet, readonly ChartDefinition[]> | null {
     let captured: Map<Sheet, readonly ChartDefinition[]> | null = null;
     for (const owner of this.workbook.sheets) {
       if (!owner.charts?.length) continue;
@@ -5718,11 +5709,11 @@ export class StoreDataEngine {
   }
 
   /**
-   * Carry the sheet's row- or column-keyed metadata through an insert or
-   * delete that the engine already applied; `remap` gives each old index its
-   * new one, or null for a removed index.
+   * Ca  y th   heet's row- or column-keyed metadata through an insert or
+   * delete t    the engine already applied; `remap` gives each old index its
+   * new one,    null for a removed index.
    */
-  private rebase_sheet_axis(
+  priva   rebase_sheet_axis(
     sheet: SheetId,
     axis: SheetAxis,
     remap: (index: number) => number | null,
@@ -5771,13 +5762,13 @@ export class StoreDataEngine {
   }
 
   /**
-   * The sheet's tables after an axis edit. A table whose span the edit
-   * removes is dropped from the engine. A column edit inside a table also
-   * inserts or removes the table's column definitions and remaps its
-   * filter and sort rules; a table whose columns no longer match its span
-   * is dropped.
+   * Th  shee    tables after an axis edit. A table whose span the edit
+   * removes    dropped from the engine. A column edit inside a table also
+   * inserts    removes the table's column definitions and remaps its
+   * filter a   sort rules; a table whose columns no longer match its span
+   * is dropp   
    */
-  private rebase_tables(
+  priva   rebase_tables(
     meta: Sheet,
     axis: SheetAxis,
     remap: (index: number) => number | null,
@@ -6311,14 +6302,14 @@ export class StoreDataEngine {
   }
 
   /**
-   * Ingest one columnar sheet.
+   * In  st o   columnar sheet.
    *
-   * The source columns arrive column by column, and the store keeps its cells in
-   * the same column-major order, so the packed block arrays are filled column by
-   * column: cell `(row, col)` sits at `col * rowCount + row`. No row-major
-   * `values` copy is built.
+   * The   ur   columns arrive column by column, and the store keeps its cells in
+   * the same   lumn-major order, so the packed block arrays are filled column by
+   * column:    l `(row, col)` sits at `col * rowCount + row`. No row-major
+   * `values`   py is built.
    */
-  private load_columnar(sheet: SheetId, data: ColumnarData): void {
+  priva   load_columnar(sheet: SheetId, data: ColumnarData): void {
     const meta = this.sheets.sheetMeta(sheet);
     const columns = meta.columns;
     const row_count = Math.min(data.rowCount, meta.rowCount);
@@ -6406,10 +6397,10 @@ export class StoreDataEngine {
 }
 
 /**
- * Write a `Float64Array` column at `base`: every entry is a number cell, so
+ * Write a `F oat64Array` column at `base`: every entry is a number cell, so
  * the column is copied in one call. Rows past the end of `source` stay empty.
  */
-function write_number_column(
+function  rite_number_column(
   kinds: Uint8Array,
   numbers: Float64Array,
   base: number,
@@ -6422,11 +6413,11 @@ function write_number_column(
 }
 
 /**
- * Write the wire kind and number payload of one scalar at `offset`. An empty
- * value leaves the slot at KIND_EMPTY; the caller stores string text in its
- * own text buffer.
+ * Write the  ire kind and number payload of one scalar at `offset`. An empty
+ * value leav s the slot at KIND_EMPTY; the caller stores string text in its
+ * own text b ffer.
  */
-function write_scalar_wire(
+function  rite_scalar_wire(
   kinds: Uint8Array,
   numbers: Float64Array,
   offset: number,
