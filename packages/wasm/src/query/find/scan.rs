@@ -160,7 +160,8 @@ impl<'a> FindScan<'a> {
     /// other cell by the cell path.
     ///
     /// With `previous`, an earlier scan's match bits over the same columns,
-    /// only the rows it marks are read again.
+    /// only the rows it marks are read again; a run of plain sources where
+    /// it marks many rows is read whole, which is faster and finds the same.
     fn mark_column(&mut self, slot: usize, previous: Option<&[u64]>) {
         let cells = &self.data.cells;
         let column = usize_from_u32(self.columns[slot]);
@@ -178,15 +179,15 @@ impl<'a> FindScan<'a> {
                 Some(dense) => Some((dense.raw_slices(), 0)),
                 None => run.clean_sources().map(|sources| (sources, rows.start)),
             };
-            let Some(words) = earlier else {
-                match literal {
-                    Some((sources, first)) => self.mark_run(slot, sources, first, rows),
-                    None => self.mark_rows(slot, None, rows.clone(), rows),
+            let narrowed = earlier.filter(|words| literal.is_none() || few_marked(words, &rows));
+            match (narrowed, literal) {
+                (Some(words), _) => {
+                    let marked = rows_marked(words, rows.clone());
+                    self.mark_rows(slot, literal, rows, marked);
                 }
-                continue;
-            };
-            let marked = rows_marked(words, rows.clone());
-            self.mark_rows(slot, literal, rows, marked);
+                (None, Some((sources, first))) => self.mark_run(slot, sources, first, rows),
+                (None, None) => self.mark_rows(slot, None, rows.clone(), rows),
+            }
         }
     }
 
@@ -400,6 +401,19 @@ fn finite_numbers_only(kinds: &[u8], payloads: &[u64]) -> bool {
     const EXPONENT: u64 = 0x7ff0_0000_0000_0000;
     kinds.iter().all(|&kind| kind == KIND_NUMBER)
         && payloads.iter().all(|&bits| bits & EXPONENT != EXPONENT)
+}
+
+/// Whether `words`, one bit per row of a column, marks few enough of
+/// `rows` (an eighth, counted by whole words) that reading only those is
+/// faster than reading them all.
+fn few_marked(words: &[u64], rows: &Range<usize>) -> bool {
+    let first_word = rows.start.div_euclid(BITS_PER_WORD);
+    let last_word = rows.end.div_ceil(BITS_PER_WORD).min(words.len());
+    let marked: usize = words[first_word..last_word]
+        .iter()
+        .map(|word| usize_from_u32(word.count_ones()))
+        .sum();
+    marked * 8 < rows.len()
 }
 
 /// The rows of `rows` that `words`, one bit per row of a column, marks.
