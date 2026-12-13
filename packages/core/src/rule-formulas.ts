@@ -53,13 +53,16 @@ function rewritten_rules(owner: Sheet, rewrite: (formula: string) => string): Re
  * caller sends them again.
  */
 export function rewriteRuleFormulas(owner: Sheet, rewrite: (formula: string) => string): boolean {
-  const { conditionalFormats, validationRules } = rewritten_rules(owner, rewrite);
-  if (conditionalFormats) owner.conditionalFormats = conditionalFormats;
-  if (validationRules.length > 0) {
-    const rewritten = new Map(validationRules.map((rule) => [rule.id, rule]));
+  const { conditionalFormats: formats, validationRules: validation } = rewritten_rules(
+    owner,
+    rewrite,
+  );
+  if (formats) owner.conditionalFormats = formats;
+  if (validation.length > 0) {
+    const rewritten = new Map(validation.map((rule) => [rule.id, rule]));
     owner.validationRules = owner.validationRules?.map((rule) => rewritten.get(rule.id) ?? rule);
   }
-  return conditionalFormats !== undefined;
+  return formats !== undefined;
 }
 
 /**
@@ -71,10 +74,13 @@ export function ruleFormulaRestores(
   owner: Sheet,
   rewrite: (formula: string) => string,
 ): DocumentOp[] {
-  const { conditionalFormats, validationRules } = rewritten_rules(owner, rewrite);
-  const changed = new Set(validationRules.map((rule) => rule.id));
+  const { conditionalFormats: formats, validationRules: validation } = rewritten_rules(
+    owner,
+    rewrite,
+  );
+  const changed = new Set(validation.map((rule) => rule.id));
   const restores: DocumentOp[] = [];
-  if (conditionalFormats) {
+  if (formats) {
     restores.push({
       op: "setSheetMeta",
       sheet: owner.id,

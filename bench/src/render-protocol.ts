@@ -137,10 +137,11 @@ export interface MemoryDelta {
 export interface RenderResourceMetrics {
   readonly compiledFormats: number;
   readonly numberFormatters: number;
-  readonly dateTimeFormatters: number;
   readonly formatCacheEntries: number;
   readonly numberFormatterCacheEntries: number;
-  readonly dateTimeFormatterCacheEntries: number;
+  /** Captured before month and day names came from the locale table; no longer counted. */
+  readonly dateTimeFormatters?: number;
+  readonly dateTimeFormatterCacheEntries?: number;
 }
 
 export interface MergeIndexResourceMetrics {
@@ -442,10 +443,11 @@ const SCENARIO_RESULT = variant("status", {
       object({
         compiledFormats: COUNT,
         numberFormatters: COUNT,
-        dateTimeFormatters: COUNT,
         formatCacheEntries: COUNT,
         numberFormatterCacheEntries: COUNT,
-        dateTimeFormatterCacheEntries: COUNT,
+        // Earlier artifacts counted Intl date formatters, which no longer exist.
+        dateTimeFormatters: optional(COUNT),
+        dateTimeFormatterCacheEntries: optional(COUNT),
       }),
     ),
     mergeResources: optional(object({ indexConstructions: COUNT, candidatesExamined: COUNT })),
