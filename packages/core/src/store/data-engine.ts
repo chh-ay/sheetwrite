@@ -3011,6 +3011,29 @@ export class StoreDataEngine {
     );
   }
 
+  /**
+   * Starts writing the text of every number of `sheet` ahead of Find, which
+   * then compares those texts instead of writing them per search; drops any
+   * other sheet's. {@link findTextsBuild} writes them a chunk at a time.
+   */
+  findTextsStart(sheet: SheetId): void {
+    this.wasm.findTextsStart(this.sheets.handleOf(sheet));
+  }
+
+  /**
+   * Writes the next `cells` cells' number texts; whether the sheet's are all
+   * written. Any change to cell values drops them, and the next call starts
+   * again.
+   */
+  findTextsBuild(cells: number): boolean {
+    return this.wasm.findTextsBuild(cells);
+  }
+
+  /** Drops the number texts {@link findTextsStart} started. */
+  findTextsEnd(): void {
+    this.wasm.findTextsEnd();
+  }
+
   viewRowCount(sheet: SheetId): number {
     return this.view.viewRowCount(sheet);
   }

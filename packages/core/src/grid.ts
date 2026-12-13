@@ -1231,6 +1231,7 @@ export class GridImpl implements Grid {
       readOnly: () => this.read_only,
       commit: (patches) => this.document.commit(patches, "replace"),
     });
+    this.lifetime.add(() => this.search_controller.closeSession());
 
     this.clipboard = new ClipboardController({
       lifetime: this.lifetime,
@@ -3915,6 +3916,7 @@ export class GridImpl implements Grid {
     this.apply_layout();
     if (!view) this.open_split_at_top_left_cell();
     this.render_tabs();
+    this.search_controller.activeSheetChanged();
     for (const fn of this.listeners["active-sheet"]) fn({ sheet: id });
     this.emit_selection();
     this.render();
@@ -4271,6 +4273,8 @@ export class GridImpl implements Grid {
       this.find_bar.open(options);
       return;
     }
+    // The texts Find compares start while the bar's chunk loads.
+    this.search_controller.openSession();
 
     // Opens during the load share one build, so the bar is made once.
     const build = this.find_bar_builds.current();
@@ -4285,6 +4289,10 @@ export class GridImpl implements Grid {
             this,
             this.read_only,
             this.config?.icons,
+            {
+              open: () => this.search_controller.openSession(),
+              close: () => this.search_controller.closeSession(),
+            },
           );
           this.find_bar = find_bar;
           build.add(() => {
@@ -4296,6 +4304,7 @@ export class GridImpl implements Grid {
       },
       (error: unknown) => {
         if (build.closed) return;
+        this.search_controller.closeSession();
         // Tell the user; the load error still reaches the host.
         this.action_feedback.show(`The find bar could not load: ${errorDetail(error)}`);
         throw error;
