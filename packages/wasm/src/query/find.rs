@@ -54,13 +54,9 @@ impl CellStore {
         let previous = FIND_MEMO
             .take()
             .filter(|memo| memo.narrows(&key, &scan.columns, &find));
-        match previous {
-            Some(memo) => scan.mark_narrowed(&memo.marks),
-            None => {
-                for slot in 0..scan.columns.len() {
-                    scan.mark_column(slot);
-                }
-            }
+        let earlier = previous.as_ref().map(|memo| memo.marks.as_slice());
+        for slot in 0..scan.columns.len() {
+            scan.mark_column(slot, earlier);
         }
         let found = scan.emit();
         if let FindText::Plain(needle) = &find.text {
@@ -177,125 +173,66 @@ impl<'a> FindScan<'a> {
     /// Marks the matching rows of the column at `slot`, run by run: a run
     /// of plain sources is answered from its kind bytes and payloads, any
     /// other cell by the cell path.
-    fn mark_column(&mut self, slot: usize) {
+    ///
+    /// With `previous`, an earlier scan's match bits over the same columns,
+    /// only the rows it marks are read again.
+    fn mark_column(&mut self, slot: usize, previous: Option<&[u64]>) {
         let cells = &self.data.cells;
         let column = usize_from_u32(self.columns[slot]);
         let base = column * cells.row_count();
         let end = base + cells.row_count();
+        let earlier =
+            previous.map(|marks| &marks[slot * self.words_per_column..][..self.words_per_column]);
         let mut start = base;
         while start < end {
             let run = cells.run(start, end);
             let rows = run.start - base..run.end - base;
+            start = run.end;
             // A dense column's slices start at row 0, a paged run's at its own.
             let literal = match cells.dense_column(column) {
                 Some(dense) => Some((dense.raw_slices(), 0)),
                 None => run.clean_sources().map(|sources| (sources, rows.start)),
             };
-            match literal {
-                Some((sources, first)) => self.mark_sources(slot, sources, first, rows),
-                None => self.mark_cells(slot, base, rows),
-            }
-            start = run.end;
+            let Some(words) = earlier else {
+                self.mark_rows(slot, literal, rows.clone(), rows);
+                continue;
+            };
+            let marked = rows_marked(words, rows.clone());
+            self.mark_rows(slot, literal, rows, marked);
         }
     }
 
-    /// Marks `rows` of the column at `slot` from `sources`, its kind bytes
-    /// and payloads from row `first` on. A local page that holds no cell has
-    /// empty slices: its rows are empty and match nothing. A formula or
-    /// calculated cell takes the cell path.
-    fn mark_sources(
+    /// Marks `rows`, rows of one run of the column at `slot`, from
+    /// `literal`: the run's kind bytes and payloads from the given row on,
+    /// when its cells are plain sources. A local page that holds no cell
+    /// has empty slices: its rows are empty and match nothing. A formula or
+    /// calculated cell, and every cell of any other run, takes the cell
+    /// path.
+    fn mark_rows(
         &mut self,
         slot: usize,
-        sources: RawCells<'_>,
-        first: usize,
-        rows: Range<usize>,
+        literal: Option<(RawCells<'_>, usize)>,
+        run: Range<usize>,
+        rows: impl Iterator<Item = usize>,
     ) {
         let base = usize_from_u32(self.columns[slot]) * self.data.cells.row_count();
-        for row in rows {
-            let Some(&raw) = sources.kinds.get(row - first) else {
-                break;
-            };
-            let payload = sources.payloads[row - first];
+        let Some((sources, first)) = literal else {
+            for row in rows {
+                let matched = self.cell_matches(base + row);
+                self.mark(slot, row, matched);
+            }
+            return;
+        };
+        // Rows past the slices of a run are empty.
+        let held = run.start..run.end.min(first + sources.kinds.len());
+        for row in rows.take_while(|row| held.contains(row)) {
+            let (raw, payload) = (sources.kinds[row - first], sources.payloads[row - first]);
             let matched = match self.literal_matches(raw, payload) {
                 Some(matched) => matched,
                 None => self.cell_matches(base + row),
             };
             self.mark(slot, row, matched);
         }
-    }
-
-    /// Marks `rows` of the column at `slot` cell by cell.
-    fn mark_cells(&mut self, slot: usize, base: usize, rows: Range<usize>) {
-        for row in rows {
-            let matched = self.cell_matches(base + row);
-            self.mark(slot, row, matched);
-        }
-    }
-
-    /// Marks the cells of `previous`, an earlier scan's match bits over the
-    /// same columns, that still match.
-    fn mark_narrowed(&mut self, previous: &[u64]) {
-        let data = self.data;
-        let rows = data.cells.row_count();
-        for slot in 0..self.columns.len() {
-            let column = usize_from_u32(self.columns[slot]);
-            let dense = data
-                .cells
-                .dense_column(column)
-                .map(|dense| dense.raw_slices());
-            let base = column * rows;
-            let mut run: Option<CellRun<'_>> = None;
-            let words = &previous[slot * self.words_per_column..][..self.words_per_column];
-            let marked = words.iter().enumerate().flat_map(|(word, &bits)| {
-                set_bits(bits).map(move |bit| word * BITS_PER_WORD + usize_from_u32(bit))
-            });
-            for row in marked {
-                let matched = self.recheck(dense, &mut run, base, row);
-                self.mark(slot, row, matched);
-            }
-        }
-    }
-
-    /// Whether the cell at `row` of the column from `base` matches: from
-    /// `dense`, the column's slices, or from the paged run that holds it,
-    /// for a literal source; by the cell path otherwise.
-    fn recheck(
-        &mut self,
-        dense: Option<RawCells<'_>>,
-        run: &mut Option<CellRun<'a>>,
-        base: usize,
-        row: usize,
-    ) -> bool {
-        let index = base + row;
-        let literal = if let Some(cells) = dense {
-            self.literal_matches(cells.kinds[row], cells.payloads[row])
-        } else {
-            self.paged_literal_matches(run, base, index)
-        };
-        literal.unwrap_or_else(|| self.cell_matches(index))
-    }
-
-    /// The answer for the paged cell at `index` of the column from `base`
-    /// when its source is a literal, read from `run` or the run that now
-    /// holds it; `None` for any other cell.
-    fn paged_literal_matches(
-        &mut self,
-        run: &mut Option<CellRun<'a>>,
-        base: usize,
-        index: usize,
-    ) -> Option<bool> {
-        let end = base + self.data.cells.row_count();
-        let covering = run
-            .filter(|current| current.contains(index))
-            .unwrap_or_else(|| self.data.cells.run(index, end));
-        *run = Some(covering);
-        // A calculated value sits only over an empty or formula source, so
-        // a literal source is what the cell shows.
-        let (kind, payload) = covering.source(index);
-        if !matches!(kind, KIND_STRING | KIND_NUMBER | KIND_BOOL) {
-            return None;
-        }
-        self.literal_matches(kind, payload)
     }
 
     #[inline]
@@ -378,6 +315,17 @@ impl<'a> FindScan<'a> {
         }
         out
     }
+}
+
+/// The rows of `rows` that `words`, one bit per row of a column, marks.
+fn rows_marked(words: &[u64], rows: Range<usize>) -> impl Iterator<Item = usize> + '_ {
+    let first_word = rows.start.div_euclid(BITS_PER_WORD);
+    let last_word = rows.end.div_ceil(BITS_PER_WORD).min(words.len());
+    (first_word..last_word)
+        .flat_map(move |word| {
+            set_bits(words[word]).map(move |bit| word * BITS_PER_WORD + usize_from_u32(bit))
+        })
+        .filter(move |row| rows.contains(row))
 }
 
 /// The positions of the set bits of `bits`, lowest first.
