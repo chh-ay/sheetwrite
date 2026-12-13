@@ -100,6 +100,7 @@ import {
   removeExternalLinks,
   replaceExternalLinks,
 } from "../external-link.js";
+import type { FindLookIn } from "../find-formatted-texts.js";
 import type { FormulaFunctionMetadata } from "../functions/types.js";
 import { DEFAULT_DISTINCT_VALUES_LIMIT } from "../grid-constants.js";
 import {
@@ -109,6 +110,7 @@ import {
 } from "../hyperlink.js";
 import { formulaNameKey } from "../name-key.js";
 import { numberFormatDateKind } from "../number-format-kind.js";
+import { numberLocale } from "../number-locales.js";
 import { movedCellBounds, patchSheetId, pivotWrittenRange } from "../operation-facts.js";
 import { packedCellValue, packedSources } from "../packed-cell.js";
 import {
@@ -3024,6 +3026,70 @@ export class StoreDataEngine {
   }
   findTextsEnd(): void {
     this.wasm.findTextsEnd();
+  }
+
+  /**
+   * Sends Find the number formats of `sheet`'s cell styles and columns and
+   * the locales of its columns, so it compares a number in a format by the
+   * text it shows (Look in: Values) or the formula bar's text (Look in:
+   * Formulas). Send again after a format, locale or Look in change.
+   */
+  findTextsFormats(sheet: SheetId, lookIn: FindLookIn): void {
+    const codes: string[] = [];
+    const code_index = new Map<string, number>();
+    /** A code's index in `codes` plus one; 0 for none. */
+    const index_of = (code: string | undefined): number => {
+      if (code === undefined) return 0;
+      let index = code_index.get(code);
+      if (index === undefined) {
+        index = codes.push(code);
+        code_index.set(code, index);
+      }
+      return index;
+    };
+    const styles = this.styles.table;
+    const style_codes = new Uint32Array(styles.length);
+    for (let id = 0; id < styles.length; id++) style_codes[id] = index_of(styles[id]?.numberFormat);
+    const columns = this.sheets.sheetMeta(sheet).columns;
+    const column_codes = new Uint32Array(columns.length);
+    const column_tags = new Uint32Array(columns.length);
+    const locales: string[] = [];
+    const tag_index = new Map<string, number>();
+    for (let col = 0; col < columns.length; col++) {
+      const column = columns[col];
+      column_codes[col] = index_of(column?.numberFormat);
+      const tag = column?.numberLocale;
+      // US English is the engine's own default.
+      if (tag === undefined || tag === "en-US") continue;
+      let index = tag_index.get(tag);
+      if (index === undefined) {
+        const shown = numberLocale(tag);
+        locales.push(
+          tag,
+          shown.decimal,
+          shown.group,
+          shown.dateSeparator,
+          shown.shortDate,
+          shown.longTime,
+          ...shown.monthNames,
+          ...shown.monthAbbreviations,
+          ...shown.dayNames,
+          ...shown.dayAbbreviations,
+        );
+        index = tag_index.size + 1;
+        tag_index.set(tag, index);
+      }
+      column_tags[col] = index;
+    }
+    this.wasm.findTextsFormats(
+      this.sheets.handleOf(sheet),
+      locales,
+      codes,
+      style_codes,
+      column_codes,
+      column_tags,
+      lookIn === "formulas",
+    );
   }
 
   viewRowCount(sheet: SheetId): number {
