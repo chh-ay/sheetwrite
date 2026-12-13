@@ -163,6 +163,7 @@ await initSheetwrite({
 - Formulas that call the function with the same arguments share one call, and its result. A later formula with those arguments shows the result at once, without a new call. A [volatile](#volatility) function calls again at each recalculation.
 - A settled call recalculates only the formulas that call the function, and the formulas that read them, in one change event. Calls that settle together recalculate together.
 - A rejected promise shows `#VALUE!`, as in Excel.
+- While calls run, the grid shows [progress](/docs/features/grid/notices-and-progress/#progress) such as `Waiting on 3 results`. Its Cancel aborts every running call: the formulas show `#VALUE!` until they calculate again, which calls the function again.
 - With `cancelable: true`, the function receives a call object first, then the formula's arguments. Its `signal` aborts when no formula waits for the result any more: the cell that asked was edited, cleared, or recalculated with other arguments, or the grid was destroyed. Its `cell` is the cell whose formula asked first, or `null` for a formula no cell holds. A result that arrives after the abort is dropped.
 - Formulas calculate whether or not they are on screen, as in Excel. To load values only for the rows on screen, and abort them when the view moves on, use a [datasource](/docs/features/data/datasources/).
 - `await whenFormulasCalculated(store)`, from `@sheetwrite/core/functions`, resolves once no call runs and every result is in its cell. Pass `grid.store` for a grid.

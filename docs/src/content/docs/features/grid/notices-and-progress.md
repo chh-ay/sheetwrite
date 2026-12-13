@@ -53,7 +53,7 @@ progress.done({ message: "Uploaded Sales.xlsx.", kind: "success" });
 - Progress shows only after 400 ms, so fast work never flashes, and once shown it stays at least 600 ms.
 - In the spreadsheet shell it shows in the status bar, before the cell mode, as Excel shows `Calculating: 45%`: the message, the share or the count, and a bar. When several tasks run, the earliest shows, with `+1` for each other one.
 - A screen reader hears the message once when the progress shows and once when it ends. The bar is a `progressbar` with `aria-valuenow`; a new share does not announce itself.
-- The grid's own long work uses it: an XLSX import and export, and Refresh All.
+- The grid's own long work uses it: an XLSX import and export, Refresh All, and the calls of [async functions](/docs/features/formulas/custom-functions/#async-functions).
 
 ## Presentation
 
