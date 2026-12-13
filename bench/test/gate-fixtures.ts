@@ -96,10 +96,10 @@ function scenario_resources(engine: EngineId, scenario_id: ScenarioId) {
     return {
       resources: {
         compiledFormats: formats,
-        numberFormatters: formatters,
+        numberFormatters: 0,
         dateTimeFormatters: formatters,
         formatCacheEntries: formats,
-        numberFormatterCacheEntries: formatters,
+        numberFormatterCacheEntries: 0,
         dateTimeFormatterCacheEntries: formatters,
       },
     };

@@ -171,10 +171,10 @@ export function validateRenderGateArtifact(
         result.engine === "sheetwrite"
           ? {
               compiledFormats: 2,
-              numberFormatters: 1,
+              numberFormatters: 0,
               dateTimeFormatters: 1,
               formatCacheEntries: 2,
-              numberFormatterCacheEntries: 1,
+              numberFormatterCacheEntries: 0,
               dateTimeFormatterCacheEntries: 1,
             }
           : {
