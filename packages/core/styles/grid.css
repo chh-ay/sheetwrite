@@ -891,8 +891,9 @@
 /* A dialog's own actions over its list (the Rules Manager's New Rule… to
    Move Down, the Sort dialog's level buttons) are compact, so the answer
    (OK) stays the one strong button. On a phone they fill a grid of equal
-   cells, three across from five buttons and two across below that, so they
-   never wrap into ragged rows; anything else in the row, such as a check,
+   cells, three across from five buttons and two across below that, or on a
+   phone too narrow for three cells to hold "Duplicate Rule" on one line, so
+   they never wrap into ragged rows; anything else in the row, such as a check,
    takes a line of its own. Cells are apart by at least twice the slack a
    touch button's target reaches past its box, so no two targets overlap. */
 .sheetwrite-dialog-actions {
@@ -909,6 +910,12 @@
 
   .sheetwrite-modal .sheetwrite-dialog-actions:has(> .sheetwrite-button:nth-of-type(5)) {
     grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+
+  @media (max-width: 22.5em) {
+    .sheetwrite-modal .sheetwrite-dialog-actions:has(> .sheetwrite-button:nth-of-type(5)) {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
   }
 
   /* Equal cells hold the labels on one line where they can: a cell's

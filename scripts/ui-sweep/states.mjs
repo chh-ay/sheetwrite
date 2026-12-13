@@ -20,6 +20,8 @@ const CHECKS_ONLY = process.env.SWEEP_CHECKS_ONLY === "1";
 const READY_TIMEOUT_MS = 40_000;
 const STEP_TIMEOUT_MS = 8_000;
 const SETTLE_MS = 350;
+/** How near the screen a showcase's grid host must come to start (near-viewport.ts). */
+const SHOWCASE_PRELOAD_MARGIN_PX = 200;
 /** Overlays a capture crops to and checks on their own, topmost first. */
 const OVERLAYS = [
   "[role=dialog]:not([hidden])",
@@ -66,6 +68,15 @@ async function show_in_grid(page, locator) {
 async function open_showcase(page, path, ready) {
   await page.goto(path);
   await page.getByRole("button", { name: ready }).first().waitFor({ timeout: READY_TIMEOUT_MS });
+  // A showcase starts its grid once the grid's host comes within 200 px of the
+  // screen (docs/src/showcases/lib/near-viewport.ts). On a short phone the
+  // host starts lower than that, so scroll it up to the screen's foot, as a
+  // reader would; a host already near the screen stays where it is.
+  await page.evaluate((margin) => {
+    const host = document.querySelector(".sw-showcase__grid");
+    const top = host?.getBoundingClientRect().top ?? 0;
+    if (top > innerHeight + margin) scrollBy(0, top - innerHeight);
+  }, SHOWCASE_PRELOAD_MARGIN_PX);
   await page.locator(".sheetwrite canvas").first().waitFor({ timeout: READY_TIMEOUT_MS });
   await page.waitForTimeout(SETTLE_MS);
 }
