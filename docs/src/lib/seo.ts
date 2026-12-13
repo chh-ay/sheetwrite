@@ -20,28 +20,51 @@ export function pageTitle(name: string): string {
   return branded.length <= SEARCH_TITLE_LIMIT ? branded : name;
 }
 
-/** Where the build writes a docs page's social card: `/docs/start/first-grid/` → `/og/docs/start/first-grid.png`. */
-export function ogImagePath(href: string): string {
-  return `/og${href.replace(/\/$/, "")}.png`;
+/**
+ * Sections whose pages show the card of the group above them: an API symbol
+ * page its entry point's card (`/docs/api/core/from-csv/` → `/docs/api/core/`).
+ * Nobody shares one of those pages on its own, and a card for each of them
+ * would outgrow the deploy's upload limit.
+ */
+const SHARED_CARD_SECTIONS = ["/docs/api/"] as const;
+
+/** The page whose social card `href` shows: itself, or the group above it in a shared-card section. */
+export function cardHref(href: string): string {
+  for (const section of SHARED_CARD_SECTIONS) {
+    if (!href.startsWith(section)) continue;
+    const [group, page] = href.slice(section.length).split("/").filter(Boolean);
+    if (group !== undefined && page !== undefined) return `${section}${group}/`;
+  }
+  return href;
 }
 
-/** The social-card image of a docs page; the root's og:image size tags hold for every card. */
-export function pageImageMeta(href: string, title: string) {
+/** Where the build writes a page's social card: `/docs/start/first-grid/` → `/og/docs/start/first-grid.png`. */
+export function ogImagePath(href: string): string {
+  return `/og${cardHref(href).replace(/\/$/, "")}.png`;
+}
+
+/**
+ * The social-card image of a page; the root's og:image size tags hold for
+ * every card. `alt` describes the card, which is the group's card on a page
+ * that shares one.
+ */
+export function pageImageMeta(href: string, alt: string) {
   const image = `${SITE_URL}${ogImagePath(href)}`;
   return [
     { property: "og:image", content: image },
-    { property: "og:image:alt", content: title },
+    { property: "og:image:alt", content: alt },
     { name: "twitter:image", content: image },
-    { name: "twitter:image:alt", content: title },
+    { name: "twitter:image:alt", content: alt },
   ];
 }
 
 /**
  * Page title/description mirrored into the OG/Twitter card tags. Route-level
  * meta overrides the root defaults key-by-key, so every page shares one
- * social-card contract without repeating the tag list.
+ * social-card contract without repeating the tag list. A page with its own
+ * card passes its address as `card`; others keep the root's site card.
  */
-export function pageMeta(title: string, description: string) {
+export function pageMeta(title: string, description: string, card?: string) {
   return [
     { title },
     { name: "description", content: description },
@@ -49,6 +72,7 @@ export function pageMeta(title: string, description: string) {
     { property: "og:description", content: description },
     { name: "twitter:title", content: title },
     { name: "twitter:description", content: description },
+    ...(card === undefined ? [] : pageImageMeta(card, title)),
   ];
 }
 
