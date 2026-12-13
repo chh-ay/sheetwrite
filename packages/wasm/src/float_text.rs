@@ -172,7 +172,11 @@ fn short_decimal(number: f64) -> Option<(u64, u32)> {
     reason = "each half is below 10^8, and each digit below 10"
 )]
 fn write_short_integer(value: u64, min_count: usize, text: &mut [u8; 16]) -> &[u8] {
-    let (high, low) = ((value / HALF_SCALE) as u32, (value % HALF_SCALE) as u32);
+    let (high, low) = if value < HALF_SCALE {
+        (0, value as u32)
+    } else {
+        ((value / HALF_SCALE) as u32, (value % HALF_SCALE) as u32)
+    };
     let mut start = text.len();
     for (mut half, last) in [(low, high == 0), (high, true)] {
         for _ in 0..HALF_DIGITS {
