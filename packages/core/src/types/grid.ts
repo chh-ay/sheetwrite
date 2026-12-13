@@ -2062,6 +2062,21 @@ export interface Grid extends Disposable {
    * `insertPicture` adds a new image and its picture together.
    */
   setPicture(picture: SheetPicture, sheet?: SheetId): ApplyTransactionResult;
+  /**
+   * Bring to Front (`"front"`) or Send to Back (`"back"`): move the picture
+   * with `id` to the top or the bottom of the drawing order of the pictures
+   * on `sheet` (default: the active sheet), as one undo entry. Pictures draw
+   * under charts and slicers either way.
+   */
+  arrangePicture(id: string, to: "front" | "back", sheet?: SheetId): ApplyTransactionResult;
+  /**
+   * Open Excel's Alt Text dialog for the picture with `id` on the active
+   * sheet, or for the selected picture: its description, which screen readers
+   * read, and "Mark as decorative". OK writes both as one undo entry. Does
+   * nothing on a read-only grid or without such a picture; the dialog's code
+   * loads the first time it opens.
+   */
+  editPictureAltText(id?: string): void;
   /** Remove the picture `id` from `sheet` (default: the active sheet) as one undo entry. */
   removePicture(id: string, sheet?: SheetId): ApplyTransactionResult;
   /**

@@ -135,6 +135,8 @@ interface Grid {
   getSelectedChart(): ChartRef | null;
   getPictures(sheet?: SheetId): readonly SheetPicture[];
   setPicture(picture: SheetPicture, sheet?: SheetId): ApplyTransactionResult;
+  arrangePicture(id: string, to: "front" | "back", sheet?: SheetId): ApplyTransactionResult;
+  editPictureAltText(id?: string): void;
   removePicture(id: string, sheet?: SheetId): ApplyTransactionResult;
   insertPicture(
     source: Blob | ArrayBuffer | Uint8Array,

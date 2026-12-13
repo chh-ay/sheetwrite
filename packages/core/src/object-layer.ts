@@ -3,6 +3,7 @@ import { CHART_KIND_LABELS } from "./chart-definition.js";
 import { h } from "./dom.js";
 import type { GeometryLayoutController } from "./geometry-layout-controller.js";
 import { iconNode } from "./icons/resolve.js";
+import { type PictureMenuActions, pictureMenuItems } from "./picture-menu.js";
 import { PictureImages } from "./picture-view.js";
 import { type MountedSlicer, mountSlicer, type SlicerSelection } from "./slicer-view.js";
 import { checkStylePart } from "./style-parts.js";
@@ -136,6 +137,8 @@ export interface ObjectLayerOptions {
   setPicture: (picture: SheetPicture) => void;
   /** Commit one `removePicture` on the active sheet; one undo step. */
   removePicture: (id: string) => void;
+  /** What the menu of the picture `id` on the active sheet runs. */
+  pictureMenu: (id: string) => PictureMenuActions;
   /** The selected picture; null when none is. */
   onSelectPicture: (picture: PictureRef | null) => void;
 }
@@ -1229,6 +1232,16 @@ export class ObjectLayer {
   private open_menu(entry: ObjectEntry, client_x: number, client_y: number): void {
     const object = entry.object;
     this.select_key(object_key(object), true);
+    if (is_picture(object)) {
+      const { options } = this;
+      const actions = options.pictureMenu(object.id);
+      options.openMenu(
+        pictureMenuItems(object.picture, options.pictures(), actions),
+        client_x,
+        client_y,
+      );
+      return;
+    }
     if (!is_chart(object)) return;
     const ref = this.ref_of(entry);
     const editable = (): boolean => !this.options.readOnly();

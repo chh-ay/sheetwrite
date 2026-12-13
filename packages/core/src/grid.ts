@@ -1819,6 +1819,16 @@ export class GridImpl implements Grid {
       media: (id) => this.store.getWorkbook().media?.find((entry) => entry.id === id),
       setPicture: (picture) => this.setPicture(picture, this.active_sheet),
       removePicture: (id) => this.removePicture(id, this.active_sheet),
+      pictureMenu: (id) => ({
+        editable: () => !this.read_only,
+        arrange: (to) => this.arrangePicture(id, to, this.active_sheet),
+        editAltText: () => this.editPictureAltText(id),
+        remove: () => {
+          this.removePicture(id, this.active_sheet);
+          // As Delete chart: the frame the menu would refocus is gone.
+          this.host.focus({ preventScroll: true });
+        },
+      }),
       onSelectPicture: (picture) => {
         // Copy writes the clipboard inside the key's gesture, so its code is here first.
         if (picture) void this.picture_inputs();
@@ -5598,6 +5608,41 @@ export class GridImpl implements Grid {
 
   removePicture(id: string, sheet: SheetId = this.active_sheet): ApplyTransactionResult {
     return this.document.commit([{ op: "removePicture", sheet, id }], "api");
+  }
+
+  arrangePicture(
+    id: string,
+    to: "front" | "back",
+    sheet: SheetId = this.active_sheet,
+  ): ApplyTransactionResult {
+    const pictures = this.sheet_by_id(sheet)?.pictures ?? [];
+    const picture = pictures.find((entry) => entry.id === id);
+    const index = to === "front" ? pictures.length - 1 : 0;
+    // A picture already there, or none, is a change of nothing.
+    const operations: DocumentOp[] =
+      picture && pictures[index] !== picture ? [{ op: "setPicture", sheet, picture, index }] : [];
+    return this.document.commit(operations, "api");
+  }
+
+  editPictureAltText(id?: string): void {
+    if (this.read_only) return;
+    const sheet = this.active_sheet;
+    const target = id ?? this.getSelectedPicture()?.id;
+    const picture = this.sheet_by_id(sheet)?.pictures?.find((entry) => entry.id === target);
+    if (!picture) return;
+    void this.open_dialog(import("./picture-alt-text.js"), async (module, host) => {
+      const chosen = await module.altTextDialog(host, picture);
+      // The picture may have changed or gone while the dialog was open.
+      const current = this.sheet_by_id(sheet)?.pictures?.find((entry) => entry.id === picture.id);
+      if (!chosen || !current || this.read_only) return null;
+      const { altText: _alt_text, decorative: _decorative, ...rest } = current;
+      const next: SheetPicture = {
+        ...rest,
+        ...(chosen.altText ? { altText: chosen.altText } : {}),
+        ...(chosen.decorative ? { decorative: true } : {}),
+      };
+      return this.setPicture(next, sheet);
+    });
   }
 
   async insertPicture(

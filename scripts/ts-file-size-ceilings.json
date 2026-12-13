@@ -219,6 +219,16 @@
       "file": "packages/core/src/clipboard-controller.ts",
       "lines": 2474,
       "reason": "pictures: a pasted image becomes a picture"
+    },
+    {
+      "file": "packages/core/src/grid.ts",
+      "lines": 7230,
+      "reason": "pictures: Bring to Front, Send to Back and Edit Alt Text"
+    },
+    {
+      "file": "packages/core/src/types/grid.ts",
+      "lines": 2157,
+      "reason": "pictures: arrangePicture and editPictureAltText"
     }
   ]
 }
