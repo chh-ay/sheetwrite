@@ -4,6 +4,7 @@ import { h } from "./dom.js";
 import { dropdown, type Dropdown } from "./dropdown.js";
 import type { IconName } from "./icons/icon-names.js";
 import { iconNode } from "./icons/resolve.js";
+import { searchMatchAt, searchMatchCount, searchMatchIndex } from "./search-controller.js";
 import { checkStylePart } from "./style-parts.js";
 import type {
   Grid,
@@ -16,6 +17,24 @@ import type {
 import type { Theme } from "./types/render.js";
 import { seedWidgetTheme } from "./widget-theme.js";
 
+/**
+ * The grid's find session, whose texts searches compare: the bar starts it
+ * as it opens, moves it to the sheet shown, and ends it as it closes.
+ */
+export interface FindSession {
+  openSession(): void;
+  activeSheetChanged(): void;
+  closeSession(): void;
+}
+
+/** How the grid builds its find bar. */
+export interface FindBarOptions {
+  /** Hides Replace. */
+  readOnly?: boolean;
+  icons?: IconOverrides;
+  session?: FindSession;
+}
+
 /** Rows drawn beyond the list's visible height, so a fast scroll shows no gap. */
 const RESULT_OVERSCAN = 4;
 /** How long typing must pause before the Replace all preview is planned again. */
@@ -23,11 +42,12 @@ const PREVIEW_DELAY_MS = 150;
 
 /** Counter label: empty when idle, "No results", or "<active+1> of <total>". */
 function format_count(result: SearchResult): string {
-  if (result.matches.length === 0) {
+  const count = searchMatchCount(result);
+  if (count === 0) {
     return result.query ? "No results" : "";
   }
 
-  return `${result.active + 1} of ${result.matches.length}`;
+  return `${result.active + 1} of ${count}`;
 }
 
 /**
@@ -278,6 +298,7 @@ export class FindBar {
   private readonly grid: Grid;
   private readonly read_only: boolean;
   private readonly icons: IconOverrides | undefined;
+  private readonly session: FindSession | undefined;
   private elements: FindBarElements | null = null;
   private _open = false;
   private options: SearchOptions = {};
@@ -288,6 +309,7 @@ export class FindBar {
   private result: SearchResult = { query: "", matches: [], active: -1 };
   private formula_column: FormulaColumn | null = null;
   private unsubscribe: (() => void) | null = null;
+  private unsubscribe_sheet: (() => void) | null = null;
   /** Re-fits the bar's layout while it is open and the grid's width changes. */
   private resize_observer: ResizeObserver | null = null;
 
@@ -295,19 +317,20 @@ export class FindBar {
     host: HTMLElement,
     theme: Theme,
     grid: Grid,
-    readOnly = false,
-    icons?: IconOverrides,
+    { readOnly = false, icons, session }: FindBarOptions = {},
   ) {
     this.host = host;
     this.grid = grid;
     this.read_only = readOnly;
     this.icons = icons;
+    this.session = session;
 
     seedWidgetTheme(host, theme);
   }
 
   /** Show the bar. `replace: true` shows the replace row and focuses its field (Ctrl/Cmd+H). */
   open(opts: { replace?: boolean } = {}): void {
+    this.session?.openSession();
     const elements = this.elements ?? this.build();
     elements.el.hidden = false;
     this.fit_layout(elements.el);
@@ -331,6 +354,7 @@ export class FindBar {
     this._open = false;
 
     this.grid.clearSearch();
+    this.session?.closeSession();
     this.host.focus();
   }
 
@@ -340,8 +364,11 @@ export class FindBar {
 
   destroy(): void {
     clearTimeout(this.preview_timer);
+    this.session?.closeSession();
     this.unsubscribe?.();
     this.unsubscribe = null;
+    this.unsubscribe_sheet?.();
+    this.unsubscribe_sheet = null;
     this.resize_observer?.disconnect();
     this.resize_observer = null;
     this.elements?.el.remove();
@@ -542,6 +569,9 @@ export class FindBar {
     this.unsubscribe = this.grid.on("search", (result) => {
       this.update(result);
     });
+    this.unsubscribe_sheet = this.grid.on("active-sheet", () => {
+      this.session?.activeSheetChanged();
+    });
     return this.elements;
   }
 
@@ -702,22 +732,28 @@ export class FindBar {
   private formula_column_shown(): boolean {
     if (this.formula_column?.result === this.result) return this.formula_column.shown;
     const store = this.grid.store;
-    const shown = this.result.matches.some((addr) => (store.getFormula(addr) ?? "") !== "");
-    this.formula_column = { result: this.result, shown };
+    const result = this.result;
+    let shown = false;
+    for (let index = 0; index < searchMatchCount(result) && !shown; index++) {
+      const addr = searchMatchAt(result, index);
+      shown = addr !== null && (store.getFormula(addr) ?? "") !== "";
+    }
+    this.formula_column = { result, shown };
     return shown;
   }
 
   private render_find_all(): void {
-    const { matches, active } = this.result;
+    const result = this.result;
+    const count = searchMatchCount(result);
     const store = this.grid.store;
     const names = new Map(store.getWorkbook().sheets.map((sheet) => [sheet.id, sheet.name]));
     const columns = this.formula_column_shown() ? 4 : 3;
     this.elements?.findAll.show(
-      matches.length,
-      active,
-      `${matches.length} ${matches.length === 1 ? "cell" : "cells"} found`,
+      count,
+      result.active,
+      `${count} ${count === 1 ? "cell" : "cells"} found`,
       (index) => {
-        const addr = matches[index];
+        const addr = searchMatchAt(result, index);
         if (!addr) return [];
         return [
           names.get(addr.sheet) ?? addr.sheet,
@@ -762,7 +798,7 @@ export class FindBar {
     const planned = this.grid.previewReplaceAll(replace_input.value);
     const { changes } = planned;
     this.changes = changes;
-    const active = this.result.matches[this.result.active];
+    const active = searchMatchAt(this.result, this.result.active);
     const active_row = active
       ? changes.findIndex(
           ({ addr }) =>
@@ -789,9 +825,7 @@ export class FindBar {
   private go_to_change(index: number): void {
     const addr = this.changes[index]?.addr;
     if (!addr) return;
-    const match = this.result.matches.findIndex(
-      (cell) => cell.sheet === addr.sheet && cell.row === addr.row && cell.col === addr.col,
-    );
+    const match = searchMatchIndex(this.result, addr);
     if (match >= 0) this.grid.selectMatch(match);
   }
 

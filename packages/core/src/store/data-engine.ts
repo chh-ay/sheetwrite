@@ -3013,6 +3013,19 @@ export class StoreDataEngine {
     );
   }
 
+  /**
+   * Find's number texts, written ahead: start for `sheet`, write `cells` more (true once done), drop.
+   */
+  findTextsStart(sheet: SheetId): void {
+    this.wasm.findTextsStart(this.sheets.handleOf(sheet));
+  }
+  findTextsBuild(cells: number): boolean {
+    return this.wasm.findTextsBuild(cells);
+  }
+  findTextsEnd(): void {
+    this.wasm.findTextsEnd();
+  }
+
   viewRowCount(sheet: SheetId): number {
     return this.view.viewRowCount(sheet);
   }

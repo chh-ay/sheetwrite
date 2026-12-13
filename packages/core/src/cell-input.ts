@@ -105,6 +105,23 @@ function date_kind_of(format: string | undefined): "date" | "time" | null {
   return kind;
 }
 
+/** Most characters a plain shortest number text of at most 15 significant digits has. */
+const PLAIN_15_DIGITS_LENGTH = 15;
+
+/**
+ * `percent` rounded to Excel's 15 significant digits, as the shortest text:
+ * `Number(percent.toPrecision(15))` printed. A shortest text of at most 15
+ * digits is that already: it lies within half a unit in the last place of
+ * the binary value, far closer than any other 15-digit decimal, so rounding
+ * to 15 digits gives it back. Find writes this per cell, and the shortest
+ * text is several times cheaper than `toPrecision`.
+ */
+function percent_text(percent: number): string {
+  const shortest = String(percent);
+  if (shortest.length <= PLAIN_15_DIGITS_LENGTH && !shortest.includes("e")) return shortest;
+  return String(Number(percent.toPrecision(15)));
+}
+
 /** Whether each locale writes a time on the 12-hour clock; a workbook uses few locales. */
 const twelve_hour_locales = new Map<string, boolean>();
 
@@ -136,9 +153,7 @@ export function formulaBarText(
   locale?: string,
 ): string | null {
   const kind = date_kind_of(numberFormat);
-  if (kind === null) {
-    return numberFormat?.endsWith("%") ? `${Number((value * 100).toPrecision(15))}%` : null;
-  }
+  if (kind === null) return numberFormat?.endsWith("%") ? `${percent_text(value * 100)}%` : null;
   const time = twelve_hour_clock(locale) ? "h:mm:ss AM/PM" : "h:mm:ss";
   if (kind === "date" || (kind === "time" && value >= 1)) {
     const date = shortDateOf(locale).code;
