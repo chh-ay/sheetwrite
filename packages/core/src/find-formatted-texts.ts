@@ -376,7 +376,7 @@ export class FormattedTexts {
   ): Uint32Array {
     const look_in: FindLookIn = opts.lookIn === "values" ? "values" : "formulas";
     const metadata = this.source.sheet(sheet);
-    const { columns, cellFormats } = this.candidates(sheet, searched, look_in);
+    const { columns, cellFormats: cell_formats } = this.candidates(sheet, searched, look_in);
     if (columns.length === 0 || metadata.rowCount === 0) return found;
 
     const texts = this.sheet_texts(sheet, look_in);
@@ -388,7 +388,7 @@ export class FormattedTexts {
       const unbuilt =
         column.built < metadata.rowCount &&
         codes !== null &&
-        this.unbuilt_lacks(metadata.columns[col], cellFormats, look_in, codes);
+        this.unbuilt_lacks(metadata.columns[col], cell_formats, look_in, codes);
       if (!unbuilt) {
         while (column.built < metadata.rowCount) this.build_block(sheet, look_in, col, column);
       }
