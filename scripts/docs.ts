@@ -40,6 +40,7 @@ import {
 import {
   collectCompatibilityDigestIssues,
   compatibilityResults,
+  conformanceCorpus,
   emittedXlsxWarningCodes,
   publicCompatibilitySource,
   publishedCompatibilityFixtures,
@@ -94,7 +95,10 @@ import {
   loadFormulaReferenceEntries,
   renderExcelCoveragePage,
   renderFormulaFunctionPages,
+  renderFunctionReferencePages,
 } from "./formula-docs.js";
+import { checksByFunction, engineFamiliesByFunction } from "./formula-function-pages.js";
+import { engineVolatileFunctions } from "./function-metadata.js";
 import { extractFigureAssets } from "./perf-figures.js";
 import type { ApiExport, PublicApiAnalysis, PublicApiManifest } from "./public-api.js";
 import { writeIfChanged } from "./script-io.js";
@@ -130,6 +134,7 @@ const ADAPTER_DOC_CONTRACT = {
     "datasourceStorage",
     "presentation",
     "editors",
+    "datePicker",
     "renderer",
     "workerUrl",
     "renderers",
@@ -394,6 +399,20 @@ async function expected_generated_files(manifest: PublicApiManifest): Promise<Ex
   const function_count = formulas.length;
 
   const formula_pages = renderFormulaFunctionPages(formula_inventory, formula_reference_entries);
+  const [corpus, engine_families, volatile_names] = await Promise.all([
+    conformanceCorpus(),
+    engineFamiliesByFunction(repositoryRoot),
+    engineVolatileFunctions(repositoryRoot),
+  ]);
+  const function_pages = renderFunctionReferencePages(
+    formula_inventory,
+    formula_reference_entries,
+    {
+      checks: checksByFunction(corpus),
+      engineFamilies: engine_families,
+      volatileNames: volatile_names,
+    },
+  );
   const excel_catalog: unknown = JSON.parse(
     await readFile(join(repositoryRoot, "scripts/excel-functions.json"), "utf8"),
   );
@@ -416,7 +435,7 @@ async function expected_generated_files(manifest: PublicApiManifest): Promise<Ex
       path: join(contentRoot, "reference/compatibility-results.md"),
       content: renderCompatibilityResults(compatibility_fixtures),
     },
-    ...formula_pages.map((page) => ({
+    ...[...formula_pages, ...function_pages].map((page) => ({
       path: join(contentRoot, page.route),
       content: page.content,
     })),

@@ -293,7 +293,7 @@ grid.on("loading-change", ({ waiting }) => {
   </Tab>
 </Tabs>
 
-To ask about particular cells, a paged store has `getCellLoadState(address)` (`"unloaded"`, `"loaded-empty"`, `"loaded-value"` or `"local-edit"`) and `isRangeFullyLoaded(range)`. A dense store reports every cell as loaded.
+To ask about particular cells, the store has `getCellLoadState(address)`: `"unloaded"`, `"loaded-empty"`, `"loaded-value"` or `"local-edit"`. It reports a cell as `"unloaded"` while the grid shows it loading, in both storage modes: on a dense sheet, an empty cell of the active sheet whose row no page has loaded yet. A dense store without a datasource reports every cell as loaded. A paged store also has `isRangeFullyLoaded(range)`.
 
 ## Initialization failures
 

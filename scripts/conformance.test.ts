@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
 
 import { formulaEntry } from "../packages/core/src/formula-syntax.js";
-import { storeFunctions } from "../packages/core/src/functions/registry.js";
+import { storeFunctions } from "../packages/core/src/functions/function-list.js";
 import { initSheetwrite, SheetwriteStore } from "../packages/core/src/index.js";
 import { createCodecContext } from "../packages/xlsx/src/resources.js";
 import { writeZip } from "../packages/xlsx/src/zip.js";

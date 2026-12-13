@@ -1,6 +1,7 @@
 ---
 title: XLSX import
-description: Import workbook snapshots or rectangular tables with explicit fidelity warnings.
+headTitle: Import Excel XLSX files in JavaScript
+description: Open Excel XLSX files as whole workbooks or as plain tables, with an explicit warning for anything that does not come through.
 ---
 
 ## Open a file from the ribbon
@@ -164,9 +165,9 @@ Each sheet takes the view of the file's first window: its frozen panes, active c
 
 Hyperlinks retain stable IDs in Sheetwrite metadata. Internal targets use stable sheet IDs: a sheet rename does not retarget a link. Removing the destination atomically removes inbound links; undo restores them with the sheet. Activating a link whose target no longer exists is refused.
 
-External mutation and activation allow only absolute `https://` and `mailto:` targets. `javascript:`, `data:`, `file:`, HTTP, credentials, malformed URLs and internal OOXML relationship traversal are rejected before document mutation or activation.
+External targets may be absolute `http://` and `https://` URLs with a host, as Excel saves them, and `mailto:` addresses. Every other scheme (`javascript:`, `vbscript:`, `data:`, `file:` and the rest), user names and passwords in a URL, control characters, malformed URLs and internal OOXML relationship traversal are rejected before document mutation or activation. Import drops such a link with a `hyperlink` warning; the same rule applies to `setHyperlink`, synced operations, pasted links and the ribbon's **Link** form.
 
-Sheetwrite never calls `window.open`. Ctrl/Meta-click, the cell menu's **Open Hyperlink** and `grid.activateHyperlink()` emit `hyperlink-activate` with a validated target. Set `hyperlinkActivation: "internal-navigation"` to also navigate internal targets, or `"disabled"` to suppress activation.
+Ctrl+click (Cmd+click on macOS), a tap on touch, the cell menu's **Open Hyperlink** and `grid.activateHyperlink()` emit `hyperlink-activate` with the target validated again, then follow the link as Excel does: an external target opens in a new tab with `noopener,noreferrer`, and an internal one selects its cells. A listener that calls `event.preventDefault()` follows the link itself, or not at all. Set `hyperlinkActivation: "event-only"` to only emit the event, `"internal-navigation"` to follow only internal targets, or `"disabled"` to suppress activation.
 
 ## Conditional formats
 

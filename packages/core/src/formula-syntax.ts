@@ -1,6 +1,6 @@
 // What formula help reads from the engine: the tokens of a formula and its
 // first syntax error. Both come from the engine's own lexer and parser
-// (`formulaTokens` and `checkFormulaSyntax`, packages/wasm/src/formula_tokens.rs),
+// (`formulaTokens` and `checkFormulaSyntax`, crates/engine/src/formula_tokens.rs),
 // so formula help cannot disagree with the engine about the syntax. This file
 // adds only what needs function metadata: the calls, their argument counts,
 // and the names the active engine and the store do not know.

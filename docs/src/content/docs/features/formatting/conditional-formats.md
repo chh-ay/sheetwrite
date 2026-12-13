@@ -1,6 +1,7 @@
 ---
 title: Conditional formats
-description: Conditional formatting as in Excel. Style cells by comparison, text, date, top, average, duplicate and formula rules, and draw colour scales, data bars and icon sets.
+headTitle: Conditional formatting
+description: "Conditional formatting as in Excel: comparison, text, date, top, average, duplicate and formula rules, colour scales, data bars and icon sets."
 ---
 
 A conditional format is an ordered rule on a sheet: when a cell in the rule's range matches the predicate, the rule's `CellStyle` paints over the cell's own style.
@@ -153,6 +154,10 @@ Rules live in `Sheet.conditionalFormats` (and `SheetSnapshot.conditionalFormats`
 A formula, and a formula operand, is anchored at the top-left cell of the rule's first area (`range`). Relative A1 references move with each target cell, in every area, also an area above or left of the first; `$`-absolute parts stay fixed. Formula rules are calculated again when the cells they depend on change. Top, average and duplicate rules read every cell of their areas together, including the cells off screen.
 
 When rows or columns are inserted or deleted, each area moves on its own, and an area that is deleted goes; a rule with no area left goes. When the first area goes, the formulas are rewritten for the new first area. Cutting cells moves the areas inside the cut, and pasting over part of a rule leaves the rest of its areas as one rule, as Excel's Applies to keeps them.
+
+When a sheet is renamed, the formulas that name it take the new name, in quotes when the name needs them, as in Excel: after `Data` becomes `Sales Data`, `=Data!$A$1>5` reads `='Sales Data'!$A$1>5`. Undoing the rename restores the formula as it was written.
+
+When a sheet is removed, a formula on another sheet that reads it keeps its text except for the references to that sheet, which become `#REF!`, as in Excel: `=Data!$A$1>5` becomes `=#REF!>5`. Undoing the removal restores the formula.
 
 ## Colour scales, data bars and icon sets
 

@@ -74,14 +74,14 @@
     "icons:generate": "bun scripts/icon-sheet.ts",
     "lint:rust": "bun run format:rust:check && bun scripts/rust-lint.ts",
     "format": "bun fmt",
-    "format:rust:check": "cargo fmt --manifest-path packages/wasm/Cargo.toml --check && cargo fmt --manifest-path packages/wasm/history/Cargo.toml --check && cargo fmt --manifest-path packages/queries/engine/Cargo.toml --check",
+    "format:rust:check": "cargo fmt --manifest-path crates/engine/Cargo.toml --check && cargo fmt --manifest-path crates/history/Cargo.toml --check && cargo fmt --manifest-path crates/queries/Cargo.toml --check",
     "test": "bun test"
   },
   "devDependencies": {
     "@changesets/changelog-github": "2.0.1",
     "@changesets/cli": "3.1.0",
     "@happy-dom/global-registrator": "^21.0.4",
-    "@playwright/test": "~1.64.1",
+    "@playwright/test": "~1.66.0",
     "@sheetwrite/wasm": "workspace:*",
     "@types/bun": "^1.4.5",
     "@types/node": "^26.6.11",

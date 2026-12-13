@@ -6,6 +6,7 @@ import { expect, nextFrames, test } from "./fixtures.js";
 declare global {
   interface Window {
     __sheetwriteSpreadsheetGrid?: Grid;
+    __sheetwriteAnalysisGrid?: Grid;
   }
 }
 
@@ -166,6 +167,27 @@ function shown_cut_at_start(page: Page): Promise<string[]> {
   });
 }
 
+/** The same before the trailing arrow and +, past the cover the strip's end draws on a phone. */
+function shown_cut_at_end(page: Page): Promise<string[]> {
+  return page.evaluate(() => {
+    const strip = document.querySelector(".sheetwrite-shell-tabs");
+    const end = strip?.querySelector(".sheetwrite-tab-end");
+    if (!strip || !end) return [];
+    const edge = end.getBoundingClientRect().left;
+    const cover = getComputedStyle(end, "::before");
+    const covered_from =
+      cover.content !== "none" && cover.backgroundImage === "none"
+        ? edge - Number.parseFloat(cover.width)
+        : edge;
+    return [...strip.querySelectorAll<HTMLElement>(".sheetwrite-tab:not(.sheetwrite-tab-active)")]
+      .filter((tab) => {
+        const box = tab.getBoundingClientRect();
+        return box.right > edge + 1 && box.left < covered_from - 1;
+      })
+      .map((tab) => tab.textContent ?? "");
+  });
+}
+
 test("no part of an inactive tab shows beside the leading arrow, and cut tab text fades out before the trailing one", async ({
   page,
 }) => {
@@ -181,7 +203,8 @@ test("no part of an inactive tab shows beside the leading arrow, and cut tab tex
   }
   expect(await fades(page)).toEqual({ start: false, end: false });
 
-  // On a phone, as in Excel, no sliver of a tab shows beside the leading arrow at any step.
+  // On a phone no sliver of a tab shows beside either arrow at any step:
+  // beside the leading one as in Excel, and the trailing end covers its cut tab.
   const many = Array.from({ length: 14 }, (_, index) => `Region ${index + 1}`);
   await open(page, 390, many);
   const phone_next = page
@@ -190,6 +213,7 @@ test("no part of an inactive tab shows beside the leading arrow, and cut tab tex
   const tab_count = await page.locator(".sheetwrite-shell-tabs .sheetwrite-tab").count();
   for (let press = 1; press < tab_count; press++) {
     if ((await phone_next.getAttribute("aria-disabled")) === "true") break;
+    expect(await shown_cut_at_end(page), `after ${press - 1} presses`).toEqual([]);
     await phone_next.click();
     await nextFrames(page);
     expect(await shown_cut_at_start(page), `after ${press} presses`).toEqual([]);
@@ -253,6 +277,54 @@ test.describe("on a touch phone", () => {
     await expect(page.locator(".sheetwrite-shell-status")).toContainText("Sum");
     await expect(page.getByRole("button", { name: "Show later sheets" })).toBeVisible();
     expect(await tab_in_view(page, "Sales")).toBe(true);
+  });
+
+  test("an idle status that only says Ready gives its room to the tabs, and Edit brings it back", async ({
+    page,
+  }) => {
+    // At 390 the three sheets fit whole, so no arrow shows.
+    await open(page, 390, []);
+    await expect(page.getByRole("button", { name: "Show later sheets" })).toBeHidden();
+    for (const name of ["Sales", "Summary", "Targets"])
+      expect(await tab_in_view(page, name)).toBe(true);
+    // At 320 they overflow; the arrows leave the active tab whole, whichever it is.
+    for (const sheet of ["sales", "summary"]) {
+      await open(page, 320, []);
+      await page.evaluate((id) => window.__sheetwriteSpreadsheetGrid?.setActiveSheet(id), sheet);
+      await nextFrames(page);
+      await nextFrames(page);
+      expect(await tab_in_view(page, sheet === "sales" ? "Sales" : "Summary")).toBe(true);
+    }
+    const status = page.locator(".sheetwrite-shell-status");
+    expect((await status.boundingBox())?.width ?? 0).toBeLessThan(1);
+    await page.evaluate(() => window.__sheetwriteSpreadsheetGrid?.beginEdit(1, 1));
+    await expect(status).toContainText("Edit");
+    expect((await status.boundingBox())?.width ?? 0).toBeGreaterThan(20);
+  });
+
+  test("the selected tab shows whole between the arrows once the page has loaded, and after each activation", async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.goto("/showcases/analysis/");
+    // The demo boots as it nears the screen, after the strip first laid out.
+    await expect
+      .poll(() => page.evaluate(() => Boolean(window.__sheetwriteAnalysisGrid)), {
+        timeout: 30_000,
+      })
+      .toBe(true);
+    await expect(page.getByRole("button", { name: "Show later sheets" })).toBeVisible();
+    await expect.poll(() => tab_in_view(page, "Summary")).toBe(true);
+
+    const names = await page.evaluate(() => {
+      const grid = window.__sheetwriteAnalysisGrid;
+      if (!grid) throw new Error("The analysis showcase has not published its grid");
+      return grid.exportSnapshot().sheets.map(({ id, name }) => ({ id, name }));
+    });
+    for (const { id, name } of names) {
+      await page.evaluate((sheet) => window.__sheetwriteAnalysisGrid?.setActiveSheet(sheet), id);
+      await expect.poll(() => tab_in_view(page, name)).toBe(true);
+    }
   });
 });
 

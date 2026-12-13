@@ -19,7 +19,7 @@ packages/wasm/pkg/
 packages/wasm/pkg-full/
 packages/wasm/pkg-split/
 packages/wasm/pkg-history/
-packages/wasm/target-analysis/
+crates/engine/target-analysis/
 packages/queries/pkg/
 
 # Generated from repository sources by the core build (scripts/function-metadata.ts)
@@ -30,6 +30,8 @@ packages/core/src/generated/
 docs/src/generated/
 docs/public/llms.txt
 docs/public/llms-full.txt
+docs/public/docs/
+docs/public/docs.md
 docs/public/changelog/
 docs/contributing/excel-checks/INDEX.md
 docs/src/content/docs/api/

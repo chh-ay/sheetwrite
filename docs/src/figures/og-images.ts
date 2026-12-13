@@ -1,7 +1,9 @@
 /**
- * Renders the social card of every docs page after `vite build`: one
- * 1200×630 PNG per prerendered page under dist/client/og/, at the path
- * `ogImagePath` gives the page's `og:image`. Each card shows the page's
+ * Renders the social cards after `vite build`: one 1200×630 PNG under
+ * dist/client/og/ per indexed page that has its own card, at the path
+ * `ogImagePath` gives the page's `og:image`. The landing page keeps the site
+ * card, and a page in a shared-card section shows its group's card
+ * (`cardHref`), so neither gets one here. Each card shows the page's
  * section, title and description beside the section's illustration, in the
  * dark theme's tokens and the site's own fonts.
  *
@@ -19,7 +21,7 @@ import { renderAsync } from "@resvg/resvg-js";
 import { themeTokens, tokenColour } from "../lib/design-tokens.ts";
 import { DOCS_NAVIGATION, type NavigationItem } from "../lib/navigation.ts";
 import { RELEASES, releaseHref } from "../lib/releases.ts";
-import { ogImagePath } from "../lib/seo.ts";
+import { cardHref, ogImagePath } from "../lib/seo.ts";
 
 const DOCS = join(import.meta.dir, "../..");
 const [client_directory] = process.argv.slice(2);
@@ -62,6 +64,11 @@ const SECTION_ART: Readonly<Record<string, string>> = {
   api: "api-reference",
   reference: "formulas",
   releases: "grid",
+  showcases: "features",
+  react: "react",
+  vue: "vue",
+  svelte: "svelte",
+  vanilla: "vanilla",
 };
 
 /** Section labels of the paths the sidebar does not list page by page. */
@@ -76,7 +83,15 @@ const PATH_SECTIONS: Readonly<Record<string, string>> = {
   reference: "Reference",
   performance: "Performance",
   releases: "Releases",
+  showcases: "Showcases",
+  react: "Frameworks",
+  vue: "Frameworks",
+  svelte: "Frameworks",
+  vanilla: "Frameworks",
 };
+
+/** The key of a page's section: the segment after `/docs/`, or the first one outside the docs. */
+const section_key = (href: string) => href.split("/")[href.startsWith("/docs/") ? 2 : 1] ?? "";
 
 const colours = themeTokens("dark");
 const colour = (name: string) => tokenColour(colours, name);
@@ -157,8 +172,8 @@ const decode_entities = (text: string) =>
     .replaceAll("&gt;", ">")
     .replaceAll("&amp;", "&");
 
-/** Every prerendered docs page that search engines index. */
-function docs_pages(): Page[] {
+/** Every prerendered page that search engines index and that has its own card. */
+function card_pages(): Page[] {
   const pages: Page[] = [];
   const walk = (directory: string) => {
     for (const entry of readdirSync(directory)) {
@@ -176,6 +191,7 @@ function docs_pages(): Page[] {
         const description = meta("og:description");
         if (title === undefined || description === undefined) continue;
         const href = `/${relative(CLIENT, dirname(path)).split("\\").join("/")}/`;
+        if (cardHref(href) !== href) continue;
         pages.push({
           href,
           title: decode_entities(title).trim(),
@@ -184,7 +200,11 @@ function docs_pages(): Page[] {
       }
     }
   };
-  walk(join(CLIENT, "docs"));
+  // The landing page (the client root's own index.html) keeps the site card.
+  for (const entry of readdirSync(CLIENT)) {
+    const path = join(CLIENT, entry);
+    if (statSync(path).isDirectory()) walk(path);
+  }
   return pages;
 }
 
@@ -201,8 +221,7 @@ function section_of(href: string): string {
   const lists = (items: readonly NavigationItem[]): boolean =>
     items.some((item) => item.href === href || lists(item.items ?? []));
   const section = DOCS_NAVIGATION.find((entry) => entry.href === href || lists(entry.items));
-  const segment = href.split("/")[2] ?? "";
-  return section?.label ?? PATH_SECTIONS[segment] ?? "Documentation";
+  return section?.label ?? PATH_SECTIONS[section_key(href)] ?? "Documentation";
 }
 
 /** Greedy word wrap to `max_lines`, the last line ending in an ellipsis when cut. */
@@ -242,7 +261,7 @@ function art(name: string): string {
 
 const ART_CACHE = new Map<string, string>();
 const art_for = (href: string) => {
-  const name = SECTION_ART[href.split("/")[2] ?? ""] ?? "grid";
+  const name = SECTION_ART[section_key(href)] ?? "grid";
   let drawing = ART_CACHE.get(name);
   if (drawing === undefined) {
     drawing = art(name);
@@ -309,7 +328,7 @@ const font_files = FONT_FILES.map((path, index) => {
   writeFileSync(font, unpack_woff(readFileSync(path)));
   return font;
 });
-const pages = docs_pages();
+const pages = card_pages();
 const queue = [...pages];
 let largest = 0;
 const worker = async () => {

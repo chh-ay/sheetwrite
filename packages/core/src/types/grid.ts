@@ -65,6 +65,7 @@ import type {
   RemoteOperationOptions,
   TransactionResourceLimits,
 } from "./transaction.js";
+import type { GridViewState, ScrollPosition } from "./view-state.js";
 import type { XlsxWorkbookWarning } from "./xlsx.js";
 
 /** One side panel that `Grid.openPanel` shows on the grid's right edge. */
@@ -1122,11 +1123,16 @@ export interface GridOptions {
   /** Disables mutating interactions while preserving navigation and selection. */
   readOnly?: boolean;
   /**
-   * Hyperlink activation never opens a browser URL. `event-only` (default)
-   * emits a safe resolved target; `internal-navigation` additionally moves to
-   * stable internal destinations; `disabled` rejects every activation request.
+   * What following a link does, by Ctrl+click (Cmd+click on macOS), a tap, the
+   * cell menu's Open Hyperlink or `activateHyperlink`. Each emits
+   * `hyperlink-activate` first; a listener that calls `preventDefault()` keeps
+   * the grid from following it. `open` (default) opens a safe external target
+   * (`http:`, `https:` or `mailto:`) in a new tab with `noopener,noreferrer` and goes to
+   * an internal target, as Excel does. `internal-navigation` goes to internal
+   * targets only; `event-only` only emits the event; `disabled` rejects every
+   * activation.
    */
-  hyperlinkActivation?: "event-only" | "internal-navigation" | "disabled";
+  hyperlinkActivation?: "open" | "event-only" | "internal-navigation" | "disabled";
   /**
    * Host-owned client UX permission check. Servers must independently authorize
    * every submitted operation; this resolver is not an authentication boundary.
@@ -1140,6 +1146,14 @@ export interface GridOptions {
   renderers?: Record<string, CellRenderer>;
   /** Named custom editors resolved from each column's `editor` field. */
   editors?: Record<string, CellEditor>;
+  /**
+   * The date and time picker of cells formatted as a date or time (default
+   * true). It opens under the cell editor on F2, a double-click or a tap,
+   * and on Alt+Down while typing; typed entry works as without it. `false`
+   * turns it off; a {@link CellEditor} edits those cells in its place. A
+   * column's own `editor`, a formula and a list rule keep their edit.
+   */
+  datePicker?: boolean | CellEditor;
   /**
    * Extra row and visible-column positions painted on each viewport edge.
    * Defaults to 6; use 0 to disable the buffer.
@@ -1257,6 +1271,10 @@ interface HyperlinkActivationEvent {
   readonly address: CellAddress;
   readonly hyperlink: CellHyperlink;
   readonly target: ResolvedHyperlinkTarget;
+  /** True once a listener called `preventDefault()`. */
+  readonly defaultPrevented: boolean;
+  /** Keep the grid from opening or going to the target; the host follows it, or not. */
+  preventDefault(): void;
 }
 
 /** Payload map for events emitted by a Grid. */
@@ -1877,8 +1895,10 @@ export interface Grid extends Disposable {
   /** The hyperlink covering `addr`, or null. */
   getHyperlink(addr: CellAddress): CellHyperlink | null;
   /**
-   * Validate and emit a host-owned activation event. External targets are never
-   * opened by Sheetwrite; internal navigation occurs only under the explicit policy.
+   * Follow the link covering `addr` under `hyperlinkActivation`: emit
+   * `hyperlink-activate` with the revalidated target, then, unless a listener
+   * prevented it, open or go to it. False when no link covers `addr` or
+   * activation is disabled.
    */
   activateHyperlink(addr: CellAddress): boolean;
   /** Add a data validation rule on the active sheet, or replace the one with the same id. */
@@ -2021,6 +2041,26 @@ export interface Grid extends Disposable {
   setZoom(zoom: number): void;
   /** The active sheet's zoom factor, from 0.1 to 4. */
   getZoom(): number;
+  /**
+   * Where the active sheet is scrolled to: the top-left cell of its scrolling
+   * pane and how far into it, which holds at any zoom and in either direction.
+   */
+  getScrollPosition(): ScrollPosition;
+  /** Scroll the active sheet to `position`, clamped to the sheet; a hidden row scrolls to the next one that shows. */
+  setScrollPosition(position: ScrollPosition): void;
+  /**
+   * The active sheet and each sheet's selection, scroll and zoom, as plain
+   * JSON to keep and give to `restoreViewState` after a reload.
+   */
+  getViewState(): GridViewState;
+  /**
+   * Show a view state that `getViewState` gave. It applies all of it or, when
+   * it is not a view state, none: it throws a `SheetwriteError` with code
+   * `"invalid-argument"` naming the first field that is wrong. Sheets the
+   * workbook lacks or hides are skipped, and rows, columns and zoom out of
+   * range are clamped. Sheets it leaves out keep their view.
+   */
+  restoreViewState(state: GridViewState): void;
   /**
    * Which renderer is active. It is `"worker"` when the OffscreenCanvas worker
    * constructed successfully, `"canvas"` otherwise (including after a

@@ -1,6 +1,6 @@
 // The result preview of formula help: what a formula text would give in a
 // cell, read from the engine without changing the store (`previewFormula` in
-// packages/wasm/src/eval/preview.rs).
+// crates/engine/src/eval/preview.rs).
 
 import { errorMessage } from "./error-text.js";
 import { SheetwriteError, type SheetwriteErrorMessage } from "./errors.js";

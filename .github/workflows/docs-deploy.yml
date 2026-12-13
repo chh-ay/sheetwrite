@@ -97,7 +97,7 @@ jobs:
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.cache/sheetwrite/wasm-opt
-          key: wasm-opt-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('rust-toolchain.toml', 'packages/wasm/**/Cargo.toml', 'packages/wasm/**/Cargo.lock', 'packages/wasm/**/*.rs', 'packages/queries/engine/**/Cargo.*', 'packages/queries/engine/**/*.rs', 'scripts/workspace-tooling.ts') }}
+          key: wasm-opt-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('rust-toolchain.toml', 'Cargo.toml', 'Cargo.lock', 'crates/**/Cargo.toml', 'crates/**/*.rs', 'scripts/workspace-tooling.ts') }}
           restore-keys: |
             wasm-opt-v1-${{ runner.os }}-${{ runner.arch }}-
       # CI artifacts expire after 7 days, so a redeploy of an older release
@@ -138,7 +138,7 @@ jobs:
     # The image ships the browsers and their system libraries (as in ci.yml).
     # Keep the tag equal to the locked @playwright/test version.
     container:
-      image: mcr.microsoft.com/playwright:v1.64.1-noble@sha256:2f05f8a734509a7b3f26a912639488ee08f58a7b292d14d62271bcff9038768f
+      image: mcr.microsoft.com/playwright:v1.66.0-noble@sha256:34fd38488e4367bb217f88795119f8f07eb2822ee8684d7f24d3430945319bbe
       options: --user 1001
     timeout-minutes: 20
     steps:

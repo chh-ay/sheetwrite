@@ -173,6 +173,10 @@ interface Grid
     setFrozen(rows: number, cols?: number): void;
     setZoom(zoom: number): void;
     getZoom(): number;
+    getScrollPosition(): ScrollPosition;
+    setScrollPosition(position: ScrollPosition): void;
+    getViewState(): GridViewState;
+    restoreViewState(state: GridViewState): void;
     rendererKind(): "canvas"
       | "worker";
     on<E extends keyof GridEvents>(evt: E, fn: (e: GridEvents[E]) => void): () => void;
@@ -292,6 +296,7 @@ interface SheetwriteGridProps
     addons?: GridOptions["addons"];
     renderers?: Record<string, CellRenderer>;
     editors?: GridOptions["editors"];
+    datePicker?: GridOptions["datePicker"];
     overscan?: number;
     minColumns?: number;
     config?: GridOptions["config"];

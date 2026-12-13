@@ -86,7 +86,7 @@ import { downloadBytesIn, toCsv } from "./export.js";
 import type { FindBar } from "./find-bar.js";
 import { GRID_EXIT_HINT } from "./focus-exit.js";
 import { stepFontSizePx, stepNumberFormatDecimals } from "./format-presets.js";
-import { GeometryLayoutController, type SplitView } from "./geometry-layout-controller.js";
+import { GeometryLayoutController } from "./geometry-layout-controller.js";
 import {
   ZOOM_MIN,
   ZOOM_MAX,
@@ -171,7 +171,12 @@ import { currentRegion, looksLikeHeader } from "./sort-target.js";
 import type { SplitBars, SplitPlacement } from "./split-bars.js";
 import { IncompleteDataError, SHEET_LIFECYCLE_MESSAGES, SheetwriteStore } from "./store.js";
 import { autoFilterBody, filterScopes } from "./store/autofilter.js";
-import { addedSheetId, storeEngine, storeGeneration } from "./store/engine-registry.js";
+import {
+  addedSheetId,
+  setDenseLoadProbe,
+  storeEngine,
+  storeGeneration,
+} from "./store/engine-registry.js";
 import {
   addRowGroup,
   collapseRowGroup,
@@ -265,8 +270,10 @@ import type {
   RemoteOperationOptions,
   TransactionResourceLimits,
 } from "./types/transaction.js";
+import type { GridViewState, ScrollPosition } from "./types/view-state.js";
 import type { XlsxWorkbookWarning } from "./types/xlsx.js";
 import { hasInputMessage } from "./validation-rule.js";
+import { ViewStateController } from "./view-state-controller.js";
 import { registerVisibleCells, type VisibleCells } from "./visible-cells.js";
 import { seedWidgetTheme } from "./widget-theme.js";
 import { withWorkbookFont } from "./workbook-font.js";
@@ -774,8 +781,27 @@ export class GridImpl implements Grid {
   private keymap: Keymap;
   /** The active sheet's zoom: its saved `Sheet.zoom` until zoomed here. */
   private zoom = 1;
-  /** Each sheet's zoom once it was zoomed in this grid; saves write it. */
-  private readonly sheet_zooms = new Map<SheetId, number>();
+  /** Each sheet's selection, scroll, split and zoom while another sheet shows. */
+  private readonly view_states = new ViewStateController({
+    geometry: () => this.geometry,
+    scroller: () => this.scroller,
+    activeSheet: () => this.active_sheet,
+    sheet: () => this.sheet(),
+    sheetById: (id) => this.sheet_by_id(id),
+    zoom: () => this.zoom,
+    toViewRow: (row) => this.to_view_row(row),
+    toDataRow: (row) => this.to_data_row(row),
+    nearestShownRow: (row, direction) => this.nearest_shown_row(row, direction),
+    selection: () => this.getSelection(),
+    activeCell: () => this.getActiveSheetCell(),
+    setActiveSheet: (id) => this.setActiveSheet(id),
+    setZoom: (zoom) => this.setZoom(zoom),
+    setSelection: (selection) => this.setSelection(selection),
+    scrolled: () => {
+      this.read_windows.noteViewportMoved();
+      this.schedule_render();
+    },
+  });
   private base_theme: Theme;
   /**
    * `base_theme` with the workbook default font as its font: what cells,
@@ -826,7 +852,7 @@ export class GridImpl implements Grid {
   private is_first_frame_held = false;
   private config: GridConfig | undefined;
   private readonly presentation: GridPresentation;
-  private readonly hyperlink_activation: "event-only" | "internal-navigation" | "disabled";
+  private readonly hyperlink_activation: NonNullable<GridOptions["hyperlinkActivation"]>;
   private toolbar_height = 0;
   private readonly viewport_el: HTMLDivElement;
   private readonly custom_renderers = new Map<string, CellRenderer>();
@@ -894,21 +920,6 @@ export class GridImpl implements Grid {
   private table_styles_requested = false;
   /** The `min_columns` option, as constructed or last set. */
   private min_columns: number | undefined;
-  /**
-   * Each sheet's selection and scroll when another sheet became active, with
-   * its active cell as a sheet address, which a save writes, and its split's
-   * pane scrolls.
-   */
-  private readonly sheet_views = new Map<
-    SheetId,
-    {
-      selection: Selection | null;
-      active: CellAddress | null;
-      top: number;
-      left: number;
-      split: SplitView;
-    }
-  >();
   /**
    * Each sheet's split once View › Split or a split bar changed it (null:
    * removed); a sheet not here shows the split it was loaded with. It is view
@@ -1011,8 +1022,9 @@ export class GridImpl implements Grid {
     this.presentation = opts.presentation ?? "spreadsheet";
     this.hyperlink_activation =
       opts.hyperlinkActivation === undefined
-        ? "event-only"
-        : opts.hyperlinkActivation === "event-only" ||
+        ? "open"
+        : opts.hyperlinkActivation === "open" ||
+            opts.hyperlinkActivation === "event-only" ||
             opts.hyperlinkActivation === "internal-navigation" ||
             opts.hyperlinkActivation === "disabled"
           ? opts.hyperlinkActivation
@@ -1048,6 +1060,7 @@ export class GridImpl implements Grid {
     this.read_only = opts.readOnly ?? false;
     this.config = opts.config;
     this.overscan = opts.overscan ?? DEFAULT_OVERSCAN;
+    host.classList.add("sheetwrite");
     this.base_theme = { ...DEFAULT_THEME, ...resolveThemeFromCss(host), ...opts.theme };
 
     this.active_sheet = resolveActiveSheet(workbook.sheets, opts.workbook.activeSheet);
@@ -1056,7 +1069,7 @@ export class GridImpl implements Grid {
     this.displayed_hidden_rows = new Set(this.sheet().hiddenRows);
     this.displayed_has_view = this.loadable?.hasView(this.active_sheet) ?? false;
     this.content_theme = withWorkbookFont(this.base_theme, this.store.getWorkbook().defaultFont);
-    this.zoom = this.saved_zoom(this.active_sheet);
+    this.zoom = this.view_states.savedZoom(this.active_sheet);
     this.theme = this.with_adaptive_gutter(
       zoomed_theme(this.content_theme, this.zoom),
       workbook.sheets.find((sheet) => sheet.id === this.active_sheet)?.rowCount ?? 0,
@@ -1207,6 +1220,15 @@ export class GridImpl implements Grid {
         },
       },
       sheet.rowCount,
+    );
+    // A dense sheet holds a cell that waits for its page as empty; the
+    // controller knows it waits, so the store reports it as the grid shows it.
+    setDenseLoadProbe(
+      this.store,
+      (address) =>
+        address.sheet === this.active_sheet &&
+        storeEngine(this.store)?.isPaged(address.sheet) === false &&
+        this.datasource_controller.isUnloaded(address.col, address.row),
     );
 
     this.search_controller = new SearchController({
@@ -1382,7 +1404,6 @@ export class GridImpl implements Grid {
     this.actions = this.build_actions();
 
     // host chrome: optional toolbar (top) + viewport (cells) + optional tab bar.
-    host.classList.add("sheetwrite");
     checkStylePart(host, "grid", "The grid");
     host.style.position = host.style.position || "relative";
     host.style.overflow = "hidden";
@@ -1457,6 +1478,7 @@ export class GridImpl implements Grid {
       geometry: this.geometry,
       grid: this,
       customEditors: this.custom_editors,
+      datePicker: opts.datePicker ?? true,
       highlightCells: (ranges) => this.highlightCells(ranges),
       columnHeader: (col) => this.column_header(col),
       toViewRow: (row) => this.to_view_row(row),
@@ -1583,6 +1605,7 @@ export class GridImpl implements Grid {
           return false;
         }
       },
+      hasHyperlink: (addr) => this.getHyperlink(addr) !== null,
       canActivateHyperlinks: this.hyperlink_activation !== "disabled",
       scheduleRender: () => this.schedule_render(),
       undo: () => this.undo(),
@@ -3854,21 +3877,14 @@ export class GridImpl implements Grid {
       return;
 
     if (reset) {
-      this.sheet_views.clear();
-      this.sheet_zooms.clear();
+      this.view_states.clear();
       this.splits.clear();
-    } else {
+    } else if (this.sheet_by_id(this.active_sheet)) {
       // The split keeps its trailing pane's top-left cell, which a save writes.
       // A sheet that was just removed keeps nothing.
-      const split = this.sheet_by_id(this.active_sheet) ? this.geometry.split() : null;
+      const split = this.geometry.split();
       if (split) this.splits.set(this.active_sheet, this.with_top_left_cell(split));
-      this.sheet_views.set(this.active_sheet, {
-        selection: this.getSelection(),
-        active: this.getActiveSheetCell(),
-        top: this.scroller.scrollTop,
-        left: this.scroll_left(),
-        split: this.geometry.splitView,
-      });
+      this.view_states.leave(this.geometry.splitView);
     }
 
     this.interactions.reconcile("sheet");
@@ -3881,7 +3897,7 @@ export class GridImpl implements Grid {
     this.active_sheet_cache = null;
     const sheet = this.sheet();
     // Each sheet shows at its own zoom, as in Excel.
-    const zoom = this.saved_zoom(id);
+    const zoom = this.view_states.savedZoom(id);
     if (zoom !== this.zoom) {
       this.zoom = zoom;
       this.apply_zoomed_theme();
@@ -3894,26 +3910,16 @@ export class GridImpl implements Grid {
     this.selection = new SelectionModel(this.geometry.rowCount, this.first_col(), this.last_col());
     this.datasource_controller.reset(sheet.rowCount);
 
-    // As in Excel, a sheet shows the selection and scroll it was left with;
-    // a sheet shown for the first time opens on its saved active cell.
-    const view = this.sheet_views.get(id);
-    const first_cell = this.start_selection();
-    this.selection.set(view ? view.selection : first_cell);
-    // Rows or columns removed while the sheet was away can leave the old active cell outside it.
-    const focus = this.selection.focusCell;
-    if (focus && (focus.row >= this.geometry.rowCount || focus.col > this.last_col())) {
-      this.selection.set(first_cell);
-    }
-    this.geometry.splitView = view?.split ?? {
-      top: 0,
-      left: 0,
-      leadRowActive: false,
-      leadColumnActive: false,
-    };
+    // As in Excel, a sheet shows the selection and scroll it was left with (see
+    // `viewSelection`); a sheet shown for the first time opens on its saved active cell.
+    const view = this.view_states.views.get(id);
+    this.selection.set(
+      view ? this.view_states.viewSelection(view.selection) : this.start_selection(),
+    );
+    this.geometry.splitView = this.view_states.split(id);
     this.geometry.paneVersion += 1;
     this.sync_direction();
-    this.scroller.scrollTop = view?.top ?? 0;
-    this.geometry.setScrollLeft(this.scroller, view?.left ?? 0);
+    this.view_states.scrollTo(view?.scroll);
     this.read_windows.noteViewportMoved();
 
     this.sync_objects();
@@ -3974,7 +3980,7 @@ export class GridImpl implements Grid {
    */
   private saved_views(): Map<SheetId, SavedSheetView> {
     const views = new Map<SheetId, SavedSheetView>();
-    for (const [id, view] of this.sheet_views) {
+    for (const [id, view] of this.view_states.views) {
       views.set(id, { activeCell: view.active ?? undefined, split: this.splits.get(id) });
     }
     const split = this.geometry.split();
@@ -3982,14 +3988,24 @@ export class GridImpl implements Grid {
       activeCell: this.getActiveSheetCell() ?? undefined,
       split: split ? this.with_top_left_cell(split) : this.splits.get(this.active_sheet),
     });
-    for (const [id, zoom] of this.sheet_zooms) views.set(id, { ...views.get(id), zoom });
+    for (const [id, zoom] of this.view_states.zooms) views.set(id, { ...views.get(id), zoom });
     return views;
   }
 
-  /** The zoom `id` shows at: the one it was zoomed to here, else the one it was saved with. */
-  private saved_zoom(id: SheetId): number {
-    const saved = this.store.getWorkbook().sheets.find((sheet) => sheet.id === id)?.zoom;
-    return this.sheet_zooms.get(id) ?? Math.min(ZOOM_MAX, Math.max(ZOOM_MIN, saved ?? 1));
+  getScrollPosition(): ScrollPosition {
+    return this.view_states.scrollPosition();
+  }
+
+  setScrollPosition(position: ScrollPosition): void {
+    this.view_states.setScrollPosition(position);
+  }
+
+  getViewState(): GridViewState {
+    return this.view_states.viewState();
+  }
+
+  restoreViewState(state: GridViewState): void {
+    this.view_states.restore(state);
   }
 
   /** `split` with its trailing pane's top-left cell where the scroller is now, in sheet rows. */
@@ -4928,7 +4944,7 @@ export class GridImpl implements Grid {
     view.left *= ratio;
     this.geometry.paneVersion += 1;
     this.zoom = next;
-    this.sheet_zooms.set(this.active_sheet, next);
+    this.view_states.zooms.set(this.active_sheet, next);
     this.apply_zoomed_theme();
     if (top_left) {
       this.scroll_to_top_left_cell(top_left);
@@ -5288,16 +5304,48 @@ export class GridImpl implements Grid {
     const hyperlink = hyperlinkAt(this.store.getWorkbook(), addr);
     if (!hyperlink) return false;
     const target = resolveHyperlinkTarget(this.store.getWorkbook(), hyperlink.target);
-    for (const listener of this.listeners["hyperlink-activate"]) {
-      listener({ address: { ...addr }, hyperlink, target });
+    let is_prevented = false;
+    const event = {
+      address: { ...addr },
+      hyperlink,
+      target,
+      get defaultPrevented() {
+        return is_prevented;
+      },
+      preventDefault: () => {
+        is_prevented = true;
+      },
+    };
+    for (const listener of this.listeners["hyperlink-activate"]) listener(event);
+
+    if (is_prevented || this.hyperlink_activation === "event-only") return true;
+    if (target.kind === "external") {
+      // `target` was revalidated above, so only an `http:`, `https:` or `mailto:` URL
+      // reaches the browser; the new tab gets no handle back to this page.
+      if (this.hyperlink_activation === "open") {
+        this.host.ownerDocument.defaultView?.open(target.href, "_blank", "noopener,noreferrer");
+      }
+      return true;
     }
-    if (target.kind === "internal" && this.hyperlink_activation === "internal-navigation") {
-      // The link names a sheet row; a filter or view sort may show it at
-      // another view row, or not at all.
-      const { address } = target;
-      if (address.sheet !== this.active_sheet) this.setActiveSheet(address.sheet);
-      const row = this.to_view_row(address.row);
-      if (row !== null) this.scrollToCell({ ...address, row });
+
+    // As in Excel, the link's cells are selected. `goToCell` selects the first
+    // one, scrolled into view and in view rows, or nothing when its row is
+    // hidden; a range is selected whole when the view shows its rows together.
+    if (!this.goToCell(target.address) || hyperlink.target.kind !== "internal") return true;
+    const { start, end } = hyperlink.target.range;
+    const first = this.to_view_row(start.row);
+    const last = this.to_view_row(end.row);
+    if (
+      (end.row !== start.row || end.col !== start.col) &&
+      first !== null &&
+      last !== null &&
+      last - first === end.row - start.row
+    ) {
+      const sheet = target.address.sheet;
+      this.setSelection({
+        kind: "range",
+        range: { sheet, start: { row: first, col: start.col }, end: { row: last, col: end.col } },
+      });
     }
     return true;
   }
@@ -6727,6 +6775,7 @@ export class GridImpl implements Grid {
     const cleanup = (operation: () => void): void => failures.run(operation);
 
     cleanup(() => this.lifetime.close());
+    cleanup(() => setDenseLoadProbe(this.store, undefined));
     cleanup(() => this.datasource_controller.destroy());
     cleanup(() => this.mutation_revisions.clear());
     cleanup(() => this.read_windows.destroy());

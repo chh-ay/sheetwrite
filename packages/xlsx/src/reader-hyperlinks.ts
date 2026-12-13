@@ -117,7 +117,7 @@ export function parseHyperlinks(
         emitWarning(context, {
           code: "hyperlink",
           message:
-            "Hyperlink external target is not an absolute HTTPS or mailto URL and was dropped",
+            "Hyperlink external target is not an absolute HTTP, HTTPS or mailto URL and was dropped",
           sheet,
           cell: reference,
         });

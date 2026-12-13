@@ -8,7 +8,7 @@ import { h } from "../dom.js";
 import { analyzeFormula, argumentOf, type FormulaAnalysis } from "../formula-analysis.js";
 import { referenceColor } from "../formula-colors.js";
 import type { FormulaReference } from "../formula-references.js";
-import { storeFunctions } from "../functions/registry.js";
+import { storeFunctions } from "../functions/function-list.js";
 import { signature } from "../functions/signature.js";
 import type { FormulaFunctionMetadata } from "../functions/types.js";
 import { selectionCell } from "../selection.js";

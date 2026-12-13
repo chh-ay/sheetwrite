@@ -77,6 +77,8 @@ const CYCLE_ERROR = "#CYCLE!";
 const LOADING_ERROR = "#GETTING_DATA";
 /** The error Excel 365 saves for a typed `#GETTING_DATA`, which a file cannot hold. */
 const LOADING_ERROR_SAVED = "#N/A";
+/** An async host function that has not returned yet; it has no result to cache yet. */
+const BUSY_ERROR = "#BUSY!";
 
 /** The `t` and `vm` attributes and `<v>` element of a cell's value. */
 interface CellValueXml {
@@ -136,7 +138,7 @@ function formula_error(
 
 /**
  * A formula's cached value, as Excel writes it. A circular reference is
- * cached as Excel shows it, 0 with no error; a loading value is left
+ * cached as Excel shows it, 0 with no error; a loading or busy value is left
  * uncached, and Excel calculates it on load. `formula` is the formula's
  * current value from core, which says why it shows `#SPILL!` or `#CALC!`.
  */
@@ -146,7 +148,9 @@ function cached_value(
   sheet: SheetSnapshot,
   context: XlsxCodecContext,
 ): CellValueXml {
-  if (value === undefined || value === null || value === LOADING_ERROR) return UNCACHED;
+  if (value === undefined || value === null || value === LOADING_ERROR || value === BUSY_ERROR) {
+    return UNCACHED;
+  }
   if (value === CYCLE_ERROR) return { type: "", metadata: "", element: "<v>0</v>" };
   if (typeof value === "number") return { type: "", metadata: "", element: `<v>${value}</v>` };
   if (typeof value === "boolean") {

@@ -9,8 +9,8 @@ import type { DocumentOp } from "../src/types/document.js";
 import type { SearchOptions } from "../src/types/grid.js";
 
 const SHEET = "s1";
-/** Past three of the cache's blocks of rows, so a sheet is built in several steps. */
-const ROWS = 12_500;
+/** Four columns past one of the engine's 65,536-cell build chunks, so a sheet is built in two steps. */
+const ROWS = 20_000;
 const stores: SheetwriteStore[] = [];
 
 beforeAll(async () => {
@@ -167,7 +167,7 @@ describe("Find session texts", () => {
         controller.closeSession();
 
         controller.openSession();
-        prefill(3);
+        prefill(1);
         expect(pending()).toBe(1);
         expect(every_search(controller, look_in)).toEqual(cold);
 

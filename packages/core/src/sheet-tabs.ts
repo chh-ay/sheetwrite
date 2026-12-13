@@ -80,6 +80,9 @@ const CHOICES_PLACEMENT: PopupPlacement = { side: "above", gap: 4 };
 const LONG_PRESS_MS = 500;
 /** A touch that moves farther than this, in CSS px, is a scroll, not a long press. */
 const LONG_PRESS_SLOP = 10;
+/** What the strip's edges cut, which tabs.css draws, in update_overflow's order. */
+const TAB_EDGE_MARKS =
+  "data-tabs-cut-start data-tabs-cut-end data-tabs-cover-start data-tabs-cover-end".split(" ");
 /** The list of all sheets shows this many before it scrolls. */
 const SHEET_LIST_ROWS = 12;
 /** The list of all sheets keeps this far inside the page's visible area, in CSS px. */
@@ -178,7 +181,9 @@ export class SheetTabs {
   private readonly overflow_observer: ResizeObserver | null =
     typeof ResizeObserver === "undefined"
       ? null
-      : new ResizeObserver(() => this.schedule_overflow());
+      : new ResizeObserver(() => this.schedule_overflow(true));
+  /** The strip or its active tab resized, or arrows appeared: show the active tab whole again. */
+  private reveal_active = false;
   /** The active tab, observed so the ⋯ button follows its size. */
   private observed_tab: HTMLButtonElement | null = null;
   private buttons: HTMLButtonElement[] = [];
@@ -284,12 +289,9 @@ export class SheetTabs {
     this.sheet_list_dismiss?.();
     this.sheet_list_dismiss = null;
     this.host.replaceChildren();
-    this.host.removeAttribute("role");
-    this.host.removeAttribute("aria-label");
-    this.host.removeAttribute("data-tabs-cut-start");
-    this.host.removeAttribute("data-tabs-cut-end");
-    this.host.removeAttribute("data-tabs-cover-start");
+    for (const name of ["role", "aria-label", ...TAB_EDGE_MARKS]) this.host.removeAttribute(name);
     this.host.style.removeProperty("--sheetwrite-tab-cover-width");
+    this.host.style.removeProperty("--sheetwrite-tab-cover-end-width");
     this.rendering = false;
     this.sheets = [];
     this.buttons = [];
@@ -1157,7 +1159,8 @@ export class SheetTabs {
     return arrow;
   }
 
-  private schedule_overflow(): void {
+  private schedule_overflow(reveal = false): void {
+    this.reveal_active ||= reveal;
     if (this.overflow_frame !== 0 || this.destroyed) return;
     this.overflow_frame = requestAnimationFrame(() => {
       this.overflow_frame = 0;
@@ -1179,37 +1182,37 @@ export class SheetTabs {
     if (previous.hidden === overflow) {
       previous.hidden = !overflow;
       next.hidden = !overflow;
-      // The arrows now take room at the strip's edges, which can cover the
-      // active tab's end and its ⋯ button: bring the tab back into view.
-      const active_tab = this.button_for(this.active_id);
-      if (overflow && active_tab) this.scroll_into_view(active_tab);
+      // The arrows take room at the strip's edges, over the active tab's end.
+      this.reveal_active ||= overflow;
     }
+    // As in Excel, the active tab stays whole while the strip's layout settles.
+    const active_tab = this.button_for(this.active_id);
+    if (this.reveal_active && active_tab) this.scroll_into_view(active_tab);
+    this.reveal_active = false;
     const at_start = !overflow || this.host.scrollLeft <= 1;
     const edges = this.view_edges();
-    // As in Excel, no part of an inactive tab shows beside the leading arrow:
-    // the arrow's cover (tabs.css) runs over what the arrow leaves of the tab
-    // it cuts, which stays painted beneath. The active tab is never covered:
-    // one wider than the strip shows its end, where its ⋯ button is, and its
-    // label's start fades under the arrow.
-    const cut_edge = at_start ? Number.NEGATIVE_INFINITY : edges.left;
-    const active_tab = this.button_for(this.active_id);
-    let active_cut = false;
-    let cover_width = 0;
-    for (const tab of this.buttons) {
-      const box = tab.getBoundingClientRect();
-      if (box.left >= cut_edge - 1 || box.right <= cut_edge + 1) continue;
-      if (tab === active_tab) active_cut = true;
-      else cover_width = Math.max(cover_width, box.right - cut_edge);
-    }
-    this.host.toggleAttribute("data-tabs-cut-start", active_cut);
-    this.host.toggleAttribute("data-tabs-cover-start", cover_width > 0);
-    this.host.style.setProperty("--sheetwrite-tab-cover-width", `${Math.ceil(cover_width)}px`);
     // The last tab in view, not the scroll range: tabs are fractional pixels
     // wide (their height follows the text), and WebKit rounds scrollLeft.
     const last_tab = this.buttons.at(-1)?.getBoundingClientRect();
     const at_end = !overflow || last_tab === undefined || last_tab.right <= edges.right + 1;
-    // Cut tab text fades out before the trailing arrow while that edge hides tabs (tabs.css).
-    this.host.toggleAttribute("data-tabs-cut-end", !at_end);
+    // As in Excel, a cover hides what the leading arrow leaves of an inactive tab
+    // it cuts (and on a phone the trailing end too; elsewhere its text fades). The
+    // active tab is never covered: one wider than the strip shows its ⋯ end.
+    const start = at_start ? Number.NEGATIVE_INFINITY : edges.left;
+    const end = at_end ? Number.POSITIVE_INFINITY : edges.right;
+    let [active_cut, cover_start, cover_end] = [false, 0, 0];
+    for (const tab of this.buttons) {
+      const box = tab.getBoundingClientRect();
+      const cut_start = box.left < start - 1 && box.right > start + 1;
+      if (cut_start && tab === active_tab) active_cut = true;
+      else if (cut_start) cover_start = Math.max(cover_start, box.right - start);
+      if (tab !== active_tab && box.left < end - 1 && box.right > end + 1)
+        cover_end = Math.max(cover_end, end - box.left);
+    }
+    const marks = [active_cut, !at_end, cover_start > 0, cover_end > 0];
+    TAB_EDGE_MARKS.forEach((mark, index) => this.host.toggleAttribute(mark, marks[index]));
+    this.host.style.setProperty("--sheetwrite-tab-cover-width", `${Math.ceil(cover_start)}px`);
+    this.host.style.setProperty("--sheetwrite-tab-cover-end-width", `${Math.ceil(cover_end)}px`);
     if (!overflow) return;
     previous.setAttribute("aria-disabled", String(at_start));
     next.setAttribute("aria-disabled", String(at_end));

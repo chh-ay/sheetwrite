@@ -379,6 +379,7 @@ for (const [mode, stored] of [
     expect(grid_cell(host, 0, 0)?.textContent).toBe("Loading");
     // Only the painting and the mirror change: the cell keeps its stored value.
     expect(grid.store.getCell({ sheet: "s1", row: 0, col: 0 }).resolved).toBe(stored);
+    expect(grid.store.getCellLoadState?.({ sheet: "s1", row: 0, col: 0 })).toBe("unloaded");
 
     page_ready.resolve();
     for (let turn = 0; turn < 16; turn++) await Promise.resolve();
@@ -390,6 +391,7 @@ for (const [mode, stored] of [
     ]);
     expect(mirror(host).hasAttribute("aria-busy")).toBe(false);
     expect(grid_cell(host, 0, 0)?.textContent).toBe("Item 0");
+    expect(grid.store.getCellLoadState?.({ sheet: "s1", row: 0, col: 0 })).toBe("loaded-value");
   });
 }
 

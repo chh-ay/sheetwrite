@@ -20,6 +20,7 @@ import type { ClientBox, ContextMenu } from "./context-menu.js";
 import type { CustomEditorController } from "./custom-editor.js";
 import type { CustomList } from "./custom-lists.js";
 import { isDashboard } from "./dashboard.js";
+import { datePickerChoice } from "./date-entry.js";
 import { dateToSerial } from "./date-serial.js";
 import type { DialogSurface } from "./dialog.js";
 import type { EditDraftSink } from "./edit-draft.js";
@@ -32,11 +33,11 @@ import {
 } from "./editor.js";
 import { type AutoFillChoice, FillController, type FillTip } from "./fill-controller.js";
 import { focusOutside } from "./focus-exit.js";
-import { storeFunctions } from "./functions/registry.js";
+import { storeFunctions } from "./functions/function-list.js";
 import type { FormulaFunctionMetadata } from "./functions/types.js";
 import type { GeometryLayoutController, PaneAxis } from "./geometry-layout-controller.js";
 import { FILL_HANDLE_HIT_RADIUS, FILL_HANDLE_TOUCH_HIT_RADIUS } from "./grid-constants.js";
-import type { Keymap } from "./keymap.js";
+import { isMac, type Keymap } from "./keymap.js";
 import { type LazyModule, lazyModule } from "./lazy-module.js";
 import { contextMenuModule, customEditorModule, validationEditorModule } from "./lazy-ui.js";
 import { listButtonRect } from "./overlay-painter.js";
@@ -131,6 +132,8 @@ interface InteractionDependencies {
   geometry: GeometryLayoutController;
   grid: Grid;
   customEditors: ReadonlyMap<string, CellEditor>;
+  /** `GridOptions.datePicker`: the built-in picker, the host's editor for date cells, or none. */
+  datePicker: boolean | CellEditor;
   highlightCells: (ranges: HighlightRange[] | null) => void;
   columnHeader: (col: number) => string;
   toViewRow: (dataRow: number) => number | null;
@@ -249,8 +252,10 @@ interface InteractionDependencies {
   clearSelection: () => void;
   emitSelection: () => void;
   scrollToCell: (addr: CellAddress) => void;
-  /** Ctrl/Meta-click host-safe hyperlink activation. */
+  /** Follows the link at a sheet address, from Ctrl/Meta-click or a tap; false when none. */
   activateHyperlink: (addr: CellAddress) => boolean;
+  /** Whether a link covers a sheet address. */
+  hasHyperlink: (addr: CellAddress) => boolean;
   /** False when the grid's `hyperlinkActivation` is "disabled": the menu offers no Open Hyperlink. */
   canActivateHyperlinks: boolean;
   scheduleRender: () => void;
@@ -1011,16 +1016,12 @@ export class InteractionSessions {
     const formula = this.deps.store.getFormula(data_addr);
     const cell = this.deps.store.getCell(data_addr);
     const current = cell.resolved;
+    const number_format = this.number_format_of(cell.style, column);
     const text =
       initial ??
       formula ??
       cell.error ??
-      cellEditText(
-        current,
-        column.type,
-        this.number_format_of(cell.style, column),
-        column.numberLocale,
-      );
+      cellEditText(current, column.type, number_format, column.numberLocale);
     const origin = this.deps.viewOrigin();
 
     const validation_rule = sheet.validationRules?.find(
@@ -1028,7 +1029,9 @@ export class InteractionSessions {
         rangeContains(rule.range, data_addr) &&
         (rule.condition.kind === "list" || rule.condition.kind === "checkbox"),
     );
-    const custom = column.editor ? this.deps.customEditors.get(column.editor) : undefined;
+    const plain = formula === null && validation_rule === undefined;
+    const date = datePickerChoice(this.deps.datePicker, column, number_format, plain);
+    const custom = column.editor ? this.deps.customEditors.get(column.editor) : date?.editor;
     // A list opens only on request (its arrow, Alt+Down or typing); F2 and a
     // double-click edit the text, as in Excel. A checkbox opens on any edit.
     const condition = validation_rule?.condition;
@@ -1170,6 +1173,8 @@ export class InteractionSessions {
       onMode: () => this.report_cell_mode(),
       onRefuse: (message) => this.refuse_formula(message),
       functions: this.call_functions(),
+      date: date?.entry,
+      rightToLeft: this.deps.geometry.rightToLeft,
     });
     // A formula bar showing the draft starts from the opened text, completed or not.
     this.deps.editDraft.text(this.editor.value);
@@ -1662,9 +1667,11 @@ export class InteractionSessions {
         return;
       }
     }
+    // Ctrl+click follows a link, Cmd+click on macOS, where Ctrl+click is a
+    // right click that opens the cell menu.
     if (
       !is_touch &&
-      additive &&
+      (isMac() ? e.metaKey : e.ctrlKey) &&
       !e.shiftKey &&
       this.deps.activateHyperlink({
         sheet: this.deps.activeSheet(),
@@ -1728,7 +1735,19 @@ export class InteractionSessions {
     const is_tap_again =
       !additive && this.menu_settings !== null && focus?.row === cell.row && focus.col === cell.col;
     if (!is_tap_again) {
-      this.tap_menu.press(e, TAP_SLOP, null);
+      // As in Excel for iPad, a tap on a link follows it. A tap on the active
+      // cell opens its menu instead, which offers Open Hyperlink, so a linked
+      // cell can still be edited.
+      const address = {
+        sheet: this.deps.activeSheet(),
+        row: this.deps.toDataRow(cell.row),
+        col: cell.col,
+      };
+      if (this.deps.canActivateHyperlinks && this.deps.hasHyperlink(address)) {
+        this.tap_menu.tap(e, TAP_SLOP, () => this.deps.activateHyperlink(address));
+      } else {
+        this.tap_menu.press(e, TAP_SLOP, null);
+      }
       return false;
     }
     const { clientX: x, clientY: y } = e;

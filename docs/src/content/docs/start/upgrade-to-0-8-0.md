@@ -1,6 +1,6 @@
 ---
 title: Upgrade to 0.8.0
-description: Move the sync, collaboration and rebase imports to @sheetwrite/core/sync and the chart drawing imports to @sheetwrite/charts/svg, remove @sheetwrite/formulas, preload engine families, await the resource report, install the dashboards and pivots add-ons, replace the deprecated tab style tokens and the density and corner inputs, and review the behavior that changes in 0.8.0.
+description: "Upgrade to Sheetwrite 0.8.0: the imports that moved, the package to remove, the add-ons to install, the tokens to replace, and what behaves differently."
 added: "0.8.0"
 ---
 
@@ -26,6 +26,7 @@ full.
 | `import { renderChartSvg } from "@sheetwrite/charts"` | `import { renderChartSvg } from "@sheetwrite/charts/svg"` |
 | Dashboards showed in every grid | `initSheetwrite({ addons: [dashboardsAddon()] })` |
 | The pivot UI showed in every grid | `initSheetwrite({ addons: [pivotsAddon()] })` |
+| Following a link only emitted `hyperlink-activate` | The grid opens or goes to the link after the event; `hyperlinkActivation: "event-only"` keeps 0.7 |
 | `--sheetwrite-tab-font`, `--sheetwrite-tab-hover-bg`, `--sheetwrite-tab-active-bg` | `--sheetwrite-widget-font`, `--sheetwrite-menu-hover`, `--sheetwrite-widget-selection` on `.sheetwrite-tabbar` |
 | `--sheetwrite-py`, `--sheetwrite-px`, `--sheetwrite-radius-policy`, `data-size="sm"` | `--sheetwrite-unit`, `--sheetwrite-radius-scale` and the radius roles, `data-density="compact"` |
 | No stated minimum browser or Node | Chrome 140, Edge 140, Firefox 133, Safari 18.2, Node 25 |
@@ -342,6 +343,53 @@ written over a `mmm yyyy` cell showed a serial such as `46023`. A `set` with a
 
 `setRange` and `setBlock` still write each cell's style as given, as a full
 Paste does. Operations saved or synced by 0.7 replay with the 0.8.0 meaning.
+
+## Links open by default
+
+Following a link now does what Excel does. Ctrl+click (Cmd+click on macOS),
+a tap on touch, the cell menu's **Open Hyperlink** and
+`grid.activateHyperlink()` open an `http:`, `https:` or `mailto:` link in a new tab,
+with `noopener,noreferrer`, and go to a link into the workbook, selecting its
+cells. In 0.7 the grid only emitted `hyperlink-activate` and left the link to
+the host. The event still comes first, and its new `preventDefault()` keeps
+the grid from following the link.
+
+| 0.7 | 0.8.0 |
+| --- | --- |
+| No `hyperlinkActivation`: only the event | No `hyperlinkActivation` (or `"open"`): the event, then the grid opens or goes to the link |
+| A `hyperlink-activate` listener that opens the link | Call `event.preventDefault()` in it, or set `hyperlinkActivation: "event-only"` |
+| `hyperlinkActivation: "internal-navigation"` | Unchanged: goes to internal links, opens no external one |
+
+A host that opens links itself keeps its 0.7 behavior with
+`hyperlinkActivation: "event-only"`. Or it keeps the default and takes over
+only the links it handles:
+
+```ts compile title="Open mail links in the host"
+import { createGrid, initSheetwrite, type Workbook } from "@sheetwrite/core";
+
+const host = document.querySelector<HTMLElement>("#grid");
+if (host === null) throw new Error("Missing #grid host");
+const workbook: Workbook = {
+  activeSheet: "s1",
+  sheets: [
+    {
+      id: "s1",
+      name: "Sheet1",
+      rowCount: 10,
+      columns: [{ key: "contact", header: "Contact", width: 200, type: "text" }],
+    },
+  ],
+};
+
+await initSheetwrite();
+const grid = createGrid(host, { workbook });
+grid.on("hyperlink-activate", (event) => {
+  if (event.target.kind === "external" && event.target.href.startsWith("mailto:")) {
+    event.preventDefault();
+    host.dispatchEvent(new CustomEvent("compose-mail", { detail: event.target.href }));
+  }
+});
+```
 
 ## Chart drawing moves to `@sheetwrite/charts/svg`
 

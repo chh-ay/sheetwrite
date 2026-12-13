@@ -116,13 +116,6 @@ jobs:
       - name: Install cargo-audit
         run: command -v cargo-audit >/dev/null || cargo install cargo-audit --version "$CARGO_AUDIT_VERSION" --locked
       - name: Rust dependency audit
-        working-directory: packages/wasm
-        run: cargo audit
-      - name: History kernel dependency audit
-        working-directory: packages/wasm/history
-        run: cargo audit
-      - name: Query dependency audit
-        working-directory: packages/queries/engine
         run: cargo audit
       - name: Rust lint
         run: bun run lint:rust
@@ -288,7 +281,7 @@ jobs:
       - name: Default-feature engine tests
         env:
           RUSTFLAGS: "-D warnings"
-        run: cargo test --manifest-path packages/wasm/Cargo.toml
+        run: cargo test --manifest-path crates/engine/Cargo.toml
       - name: Rust tests under coverage
         env:
           RUSTFLAGS: "-D warnings"
@@ -480,7 +473,7 @@ jobs:
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.cache/sheetwrite/wasm-opt
-          key: wasm-opt-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('rust-toolchain.toml', 'packages/wasm/**/Cargo.toml', 'packages/wasm/**/Cargo.lock', 'packages/wasm/**/*.rs', 'packages/queries/engine/**/Cargo.*', 'packages/queries/engine/**/*.rs', 'scripts/workspace-tooling.ts') }}
+          key: wasm-opt-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('rust-toolchain.toml', 'Cargo.toml', 'Cargo.lock', 'crates/**/Cargo.toml', 'crates/**/*.rs', 'scripts/workspace-tooling.ts') }}
           restore-keys: |
             wasm-opt-v1-${{ runner.os }}-${{ runner.arch }}-
       - name: Validate compatibility test set
@@ -794,7 +787,7 @@ jobs:
     # with apt on every run took up to the whole timeout on slow mirrors.
     # Keep the tag equal to the locked @playwright/test version.
     container:
-      image: mcr.microsoft.com/playwright:v1.64.1-noble@sha256:2f05f8a734509a7b3f26a912639488ee08f58a7b292d14d62271bcff9038768f
+      image: mcr.microsoft.com/playwright:v1.66.0-noble@sha256:34fd38488e4367bb217f88795119f8f07eb2822ee8684d7f24d3430945319bbe
       options: --user 1001
     timeout-minutes: 20
     strategy:
@@ -868,7 +861,7 @@ jobs:
     needs: [artifact-build, docs-build]
     runs-on: ubuntu-latest
     container:
-      image: mcr.microsoft.com/playwright:v1.64.1-noble@sha256:2f05f8a734509a7b3f26a912639488ee08f58a7b292d14d62271bcff9038768f
+      image: mcr.microsoft.com/playwright:v1.66.0-noble@sha256:34fd38488e4367bb217f88795119f8f07eb2822ee8684d7f24d3430945319bbe
       options: --user 1001
     timeout-minutes: 15
     strategy:

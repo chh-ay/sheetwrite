@@ -297,6 +297,14 @@ it.each([
     painted: ["1234.6", "1E+11", "######"],
   },
   {
+    // Excel 16.0 fills the cell with # at any width for a date it cannot show.
+    name: "fills the cell of a date before 1900 or after 9999 with #, however wide",
+    column: { width: 150, type: "number" as const, numberFormat: "yyyy-mm-dd" },
+    values: [-1, 2_958_466, 45_351],
+    styles: [{}, {}, {}],
+    painted: ["#".repeat(19), "#".repeat(19), "2024-02-29"],
+  },
+  {
     name: "paints a loading cell as a static bar instead of its #GETTING_DATA text",
     column: { width: 100, type: "text" as const },
     values: ["#GETTING_DATA", "Ready"],

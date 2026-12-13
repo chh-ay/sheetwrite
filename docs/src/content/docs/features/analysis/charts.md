@@ -1,6 +1,7 @@
 ---
 title: Charts
-description: "Add column, bar, line, area, pie, doughnut, scatter, radar and combo charts that read cell ranges and redraw when those cells change; place, move and edit them in the grid."
+headTitle: Spreadsheet charts in JavaScript
+description: "Add column, bar, line, area, pie, doughnut, scatter, radar and combo charts that redraw when their cells change, and place, move and edit them in the grid."
 ---
 
 A chart reads cell ranges and redraws when they change, whether by an edit, a
@@ -561,8 +562,9 @@ As in Excel, series take the workbook theme's six accents in order, then
 darker and lighter variations of them. An imported workbook keeps its theme's
 colors in `workbook.themeColors`; a workbook without them uses Excel's default
 Office theme, whose accents are `--sheetwrite-chart-default-1` to `-6`. In the
-dark theme those defaults are Excel's Lighter 40% tints, so they keep their
-contrast. Export writes `themeColors` as the file's theme when the workbook
+dark theme those defaults are Excel's lighter tints of the accents (Lighter 20%
+for accents 1 and 3, Lighter 40% for the rest), so they keep their contrast
+and the first six series stay apart. Export writes `themeColors` as the file's theme when the workbook
 kept no theme part of its own.
 
 To use your own palette whatever the workbook's theme, set
