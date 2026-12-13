@@ -1,5 +1,5 @@
 import { readdir, readFile } from "node:fs/promises";
-import { dirname, join, sep } from "node:path";
+import { basename, dirname, join, sep } from "node:path";
 
 import { formatTokens } from "../docs/src/lib/grid-result.js";
 import {
@@ -9,7 +9,7 @@ import {
   navigationPages,
 } from "../docs/src/lib/navigation.js";
 import { sectionCardsMarkdown } from "../docs/src/lib/section-cards.js";
-import { SITE_URL } from "../docs/src/lib/seo.js";
+import { markdownTwinPath, SITE_URL } from "../docs/src/lib/seo.js";
 import { entryLabel, entrySlug, routeForContentPath } from "./docs-paths.js";
 import { fenceBlocks } from "./markdown-fences.js";
 import type { ApiEntryPoint, ApiExport, ApiPackage, PublicApiManifest } from "./public-api.js";
@@ -20,20 +20,25 @@ import type { ApiEntryPoint, ApiExport, ApiPackage, PublicApiManifest } from "./
  * - `llms.txt` is the curated, task-based index an agent reads first.
  * - `llms-full.txt` is the readable text of every authored guide plus every
  *   public API declaration, so an agent can answer without parsing site HTML.
+ * - Every docs page has a Markdown copy beside its HTML (`markdownTwinPath`),
+ *   the same readable text for that one page; the index links these copies.
  *
  * Both files come from the authored Markdown/MDX under
  * `docs/src/content/docs` and from the compiler-verified public API manifest.
  * Presentation markup, copy controls, and page metadata are never copied
  * through: API declarations come from the manifest, and the generator-owned
  * pages (API reference pages, formula/compatibility tables, the performance
- * evidence page) are linked as HTML from the index instead of being dumped as
- * prose. The caller passes its in-memory generated file list, which is the
+ * evidence page) are linked from the index, through their Markdown copies,
+ * instead of being repeated in the full text. The caller passes its in-memory generated file list, which is the
  * authoritative set of generator-owned pages, so this module never guesses
  * which page the generator owns and never reads a stale generated page.
  */
 const LLMS_SITE_BASE = SITE_URL;
 const LLMS_INDEX_PATH = "docs/public/llms.txt";
 export const LLMS_FULL_PATH = "docs/public/llms-full.txt";
+/** The Markdown copies go under the site's public folder, at each page's address. */
+export const MARKDOWN_TWIN_ROOT = "docs/public";
+const FORMULA_TABLE_ROOT = "docs/src/generated/formula-tables";
 
 const content_root = "docs/src/content/docs";
 
@@ -90,7 +95,7 @@ interface GeneratedInventory {
   readonly pages: readonly GeneratedPage[];
 }
 
-/** Both endpoints, exactly as the docs pipeline must write them. */
+/** Both endpoints and every page's Markdown copy, exactly as the docs pipeline must write them. */
 export async function expectedLlmsFiles(
   manifest: PublicApiManifest,
   repositoryRoot: string,
@@ -108,7 +113,110 @@ export async function expectedLlmsFiles(
       path: join(repositoryRoot, LLMS_FULL_PATH),
       content: render_full_text(manifest, documents, version),
     },
+    ...(await markdown_twins(repositoryRoot, documents, generatedFiles)),
   ];
+}
+
+function twin_url(route: string): string {
+  return site_url(markdownTwinPath(route));
+}
+
+/** The Markdown copy of every docs page, authored and generated. */
+async function markdown_twins(
+  repository_root: string,
+  documents: readonly AuthoredDocument[],
+  generated_files: readonly LlmsGeneratedFile[],
+): Promise<LlmsFile[]> {
+  const document_root = join(repository_root, content_root);
+  const table_root = join(repository_root, FORMULA_TABLE_ROOT);
+  const tables = new Map(
+    generated_files.flatMap((file) =>
+      file.path.startsWith(`${table_root}${sep}`) && file.content !== undefined
+        ? [[basename(file.path, ".html"), file.content] as const]
+        : [],
+    ),
+  );
+  const generated_pages = await Promise.all(
+    generated_files
+      .filter((file) => file.path.startsWith(`${document_root}${sep}`) && /\.mdx?$/.test(file.path))
+      .map(async (file): Promise<AuthoredDocument> => {
+        const { data, body } = parse_frontmatter(
+          file.content ?? (await readFile(file.path, "utf8")),
+        );
+        const route = routeForContentPath(document_root, file.path);
+        return {
+          route,
+          title: data.get("title") ?? route,
+          description: data.get("description") ?? "",
+          body,
+        };
+      }),
+  );
+  const pages = [...documents, ...generated_pages];
+  const descriptions = new Map(pages.map((page) => [page.route, page.description]));
+  return pages.map((page) => ({
+    path: join(repository_root, MARKDOWN_TWIN_ROOT, markdownTwinPath(page.route)),
+    content: render_twin(page, descriptions, tables),
+  }));
+}
+
+/** One page's Markdown copy: its title, description, web address and readable text. */
+function render_twin(
+  page: AuthoredDocument,
+  descriptions: ReadonlyMap<string, string>,
+  tables: ReadonlyMap<string, string>,
+): string {
+  const body = page.body
+    .replace(/<div class="sw-section-cards"><\/div>/g, () =>
+      sectionCardsMarkdown(page.route, (href) => descriptions.get(href), site_url),
+    )
+    .replace(
+      /<FormulaReference family="([^"]+)">\s*<\/FormulaReference>/g,
+      (match, family: string) => {
+        const table = tables.get(family);
+        return table === undefined ? match : formula_table_markdown(table);
+      },
+    );
+  return [
+    `# ${page.title}`,
+    "",
+    ...(page.description.length === 0 ? [] : [`> ${page.description}`, ""]),
+    `Web page: ${site_url(page.route)}`,
+    "",
+    convert_document_body(body),
+    "",
+  ].join("\n");
+}
+
+const TABLE_ROW = /<tr\b[^>]*>([\s\S]*?)<\/tr>/g;
+const TABLE_CELL = /<td\b[^>]*>([\s\S]*?)<\/td>/g;
+const INDEX_ITEM =
+  /<li data-formula-name="[^"]*"><a href="([^"]+)">([^<]+)<\/a><span>([\s\S]*?)<\/span><\/li>/g;
+
+/** Markup as text, without the spaces `strip_tags` puts where tags were. */
+function tag_free(markup: string): string {
+  return plain_text(markup.replace(/<[^>]*>/g, ""));
+}
+
+/**
+ * A formula table (a family's functions, or the A to Z index) as a Markdown
+ * list: each function's syntax or name, linked to its page, and what it does.
+ */
+function formula_table_markdown(table_html: string): string {
+  const items: string[] = [];
+  for (const [, row = ""] of table_html.matchAll(TABLE_ROW)) {
+    const [syntax_cell = "", summary_cell = ""] = [...row.matchAll(TABLE_CELL)].map(
+      ([, cell = ""]) => cell,
+    );
+    const syntax = /<code\b[^>]*>([\s\S]*?)<\/code>/.exec(syntax_cell)?.[1];
+    const href = /<a href="([^"]+)"/.exec(syntax_cell)?.[1];
+    if (syntax === undefined || href === undefined) continue;
+    items.push(`- [\`${tag_free(syntax)}\`](${absolute_url(href)}): ${tag_free(summary_cell)}`);
+  }
+  for (const [, href = "", name = "", summary = ""] of table_html.matchAll(INDEX_ITEM)) {
+    items.push(`- [${tag_free(name)}](${absolute_url(href)}): ${tag_free(summary)}`);
+  }
+  return items.join("\n");
 }
 
 function site_url(route: string): string {
@@ -279,6 +387,7 @@ function render_index(
     "## Full text",
     "",
     `- [llms-full.txt](${site_url("/llms-full.txt")}): every authored guide plus every public API declaration in one plain-text file. Fetch this when you need to answer a question or write code.`,
+    `- Every docs page also has a Markdown copy at its address with \`.md\` in place of the trailing slash, such as ${twin_url("/docs/start/installation/")}. The links below open these copies; fetch one when you need a single page.`,
     "",
     "## Agent workflow",
     "",
@@ -326,7 +435,7 @@ function render_index(
   if (inventory.indexPage !== undefined) {
     lines.push("", "## Public API", "");
     lines.push(
-      `- [${inventory.indexPage.title}](${site_url(inventory.indexPage.route)})${
+      `- [${inventory.indexPage.title}](${twin_url(inventory.indexPage.route)})${
         inventory.indexPage.description.length === 0 ? "" : `: ${inventory.indexPage.description}`
       }`,
     );
@@ -335,7 +444,7 @@ function render_index(
       if (entry === undefined) continue;
       const route = `/docs/api/${entrySlug(pkg.name, entry.subpath)}/`;
       lines.push(
-        `- [\`${pkg.name}\`](${site_url(route)}): ${entry.exports.length} exports across ${pkg.entryPoints.length} entry points (primary entry point: ${entry.classification}).`,
+        `- [\`${pkg.name}\`](${twin_url(route)}): ${entry.exports.length} exports across ${pkg.entryPoints.length} entry points (primary entry point: ${entry.classification}).`,
       );
     }
     lines.push(
@@ -346,14 +455,14 @@ function render_index(
   if (inventory.pages.length > 0) {
     lines.push(
       "",
-      "## Generated reference pages (HTML)",
+      "## Generated reference pages",
       "",
-      "These pages are generated from checked inventories and evidence. Their tables are published as HTML, not reproduced as plain text, so fetch these links directly.",
+      "These pages are generated from checked inventories and evidence, so llms-full.txt does not repeat them; fetch their Markdown copies below.",
       "",
     );
     for (const page of inventory.pages) {
       const suffix = page.description.length === 0 ? "" : `: ${page.description}`;
-      lines.push(`- [${page.title}](${site_url(page.route)})${suffix}`);
+      lines.push(`- [${page.title}](${twin_url(page.route)})${suffix}`);
     }
   }
   return `${lines.join("\n").trimEnd()}\n`;
@@ -361,7 +470,7 @@ function render_index(
 
 function index_entry(document: AuthoredDocument): string {
   const suffix = document.description.length === 0 ? "" : `: ${document.description}`;
-  return `- [${document.title}](${site_url(document.route)})${suffix}`;
+  return `- [${document.title}](${twin_url(document.route)})${suffix}`;
 }
 
 function render_full_text(

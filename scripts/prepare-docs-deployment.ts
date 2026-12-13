@@ -20,12 +20,20 @@ const required_files = [
  */
 const IMMUTABLE_CACHE = "public, max-age=31536000, immutable";
 /**
- * Files whose type the static host cannot tell from the extension. The
- * changelog feed is RSS, which feed readers expect as `application/rss+xml`,
- * not the `application/xml` an `.xml` file gets.
+ * A docs page's Markdown copy (`/docs/start/installation.md`). It repeats the
+ * page, so search engines index only the HTML page; the copy is for agents,
+ * which the page links it to.
+ */
+const MARKDOWN_TWIN_PATH = "^/docs(?:/.+)?\\.md$";
+/**
+ * Files whose type the static host cannot tell from the extension, or tells
+ * too loosely. The changelog feed is RSS, which feed readers expect as
+ * `application/rss+xml`, not the `application/xml` an `.xml` file gets; a
+ * Markdown copy says it is UTF-8.
  */
 const CONTENT_TYPES: Readonly<Record<string, string>> = {
   "^/changelog/rss\\.xml$": "application/rss+xml; charset=utf-8",
+  [MARKDOWN_TWIN_PATH]: "text/markdown; charset=utf-8",
 };
 const IMMUTABLE_PATHS = [
   // Vite emits every bundled script, stylesheet, font, and WASM file here with a content hash.
@@ -140,6 +148,7 @@ export async function prepareDocsDeployment(root = repository_root): Promise<voi
             headers: { "content-type": type },
             continue: true,
           })),
+          { src: MARKDOWN_TWIN_PATH, headers: { "x-robots-tag": "noindex" }, continue: true },
           // Moved docs pages, merged showcases and removed API pages answer
           // with a permanent redirect; a new docs page forwards an old
           // #fragment itself, because a server never sees it.

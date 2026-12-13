@@ -38,6 +38,15 @@ export function cardHref(href: string): string {
   return href;
 }
 
+/**
+ * The address of a docs page's Markdown copy, beside its HTML: the page's
+ * address with `.md` in place of its trailing slash (`installation/` becomes
+ * `installation.md`).
+ */
+export function markdownTwinPath(href: string): string {
+  return `${href.replace(/\/$/, "")}.md`;
+}
+
 /** Where the build writes a page's social card: `/docs/start/first-grid/` → `/og/docs/start/first-grid.png`. */
 export function ogImagePath(href: string): string {
   return `/og${cardHref(href).replace(/\/$/, "")}.png`;
