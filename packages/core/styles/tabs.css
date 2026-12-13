@@ -109,10 +109,12 @@
   }
 }
 
-/* Qualified so a hover keeps the selected look. */
+/* Qualified so a hover keeps the selected look. Its label takes the accent's
+   text colour, which keeps 4.5:1 on the accent's tint; the accent itself does
+   not (4.29:1 for the default blue). */
 .sheetwrite-tab.sheetwrite-tab-active {
   background-color: var(--sheetwrite-color-fill-selected);
-  color: var(--sheetwrite-color-accent);
+  color: var(--sheetwrite-color-text-accent);
   font-weight: var(--sheetwrite-weight-strong);
 }
 
