@@ -116,7 +116,9 @@ fn short_decimal_digits(number: f64) -> Option<Digits> {
         return None;
     }
     for (places, &power) in (1i32..).zip(&EXACT_POWERS_OF_TEN[1..]) {
-        let scaled = (number * power).round();
+        // Ties to even is one WebAssembly instruction; a valid product lies
+        // within a fifth of `n`, so the tie rule never decides.
+        let scaled = (number * power).round_ties_even();
         if scaled >= SHORT_DECIMAL_LIMIT {
             return None;
         }
