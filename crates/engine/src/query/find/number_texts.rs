@@ -64,7 +64,11 @@ pub(super) struct NumberTexts {
     /// Each column's texts, `None` before it is built or for a column
     /// without a number.
     columns: Vec<Option<ColumnTexts>>,
-    /// The column being built, and the next row of it.
+    /// The columns in the order they are built: those whose own number
+    /// format shows a formatted text first, as a search writes those texts
+    /// slowest. Set by the first build.
+    order: Vec<usize>,
+    /// The place in `order` of the column being built, and its next row.
     next: (usize, usize),
     /// The column being built.
     building: ColumnTexts,
@@ -163,6 +167,11 @@ impl ColumnTexts {
             row,
             offset,
         }
+    }
+
+    /// The bytes [`NumberTexts::push_text`] counted for the rows so far.
+    const fn counted_bytes(&self) -> usize {
+        self.lengths.len() * ROW_BYTES + self.text.len()
     }
 
     /// Adds the next row's text, `None` when it keeps none.
@@ -266,6 +275,7 @@ impl NumberTexts {
             revision: values_revision(),
             formats,
             columns: (0..built).map(|_| None).collect(),
+            order: Vec::new(),
             next: (0, 0),
             building: ColumnTexts::new(),
             bytes: 0,
@@ -298,9 +308,17 @@ impl NumberTexts {
             return true;
         };
         let rows = data.cells.row_count();
+        if self.order.is_empty() {
+            let shows = |column: usize| formats.is_some_and(|table| table.column_shows(column));
+            let columns = 0..self.columns.len();
+            self.order
+                .extend(columns.clone().filter(|&column| shows(column)));
+            self.order.extend(columns.filter(|&column| !shows(column)));
+        }
         let mut left = budget;
-        while self.next.0 < self.columns.len() && left > 0 {
-            let (column, start) = self.next;
+        while self.next.0 < self.order.len() && left > 0 {
+            let (place, start) = self.next;
+            let column = self.order[place];
             let end = (start + left).min(rows);
             self.build_rows((data, formats), column, start..end);
             left -= end - start;
@@ -311,16 +329,27 @@ impl NumberTexts {
                 return true;
             }
             self.next = if end == rows {
-                (column + 1, 0)
+                (place + 1, 0)
             } else {
-                (column, end)
+                (place, end)
             };
             if end == rows {
-                let built = std::mem::replace(&mut self.building, ColumnTexts::new());
-                self.columns[column] = built.any_number.then_some(built);
+                self.finish_column(column);
             }
         }
-        self.next.0 >= self.columns.len()
+        self.next.0 >= self.order.len()
+    }
+
+    /// Keeps the built texts of `column` when it holds a number. A column
+    /// without one keeps nothing, so its bytes leave room for the columns
+    /// after it.
+    fn finish_column(&mut self, column: usize) {
+        let built = std::mem::replace(&mut self.building, ColumnTexts::new());
+        if built.any_number {
+            self.columns[column] = Some(built);
+        } else {
+            self.bytes -= built.counted_bytes();
+        }
     }
 
     /// Writes the texts of `rows` of `column` into the column being built.

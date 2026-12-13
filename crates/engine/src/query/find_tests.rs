@@ -420,8 +420,9 @@ fn scan_finds_what_the_cell_by_cell_reading_finds() {
 
 /// A sheet whose column 1 has the format `#,##0.00`, with 1234.5, 7 and
 /// 12345 at its top and again at its bottom, past what a part build
-/// writes. Column 0 holds 3s, with 7 at row 7, 0.25 in `0.0%` at row 3
-/// and -5 in `d-mmm-yy`, a date Excel fills with `#`, at row 4.
+/// writes. Column 0 holds 3s, with 7 at row 7, 0.25 in `0.0%` at row 3,
+/// -5 in `d-mmm-yy`, a date Excel fills with `#`, at row 4 and 12 in
+/// `0 "kg"` at row 5.
 fn formatted_store(local: bool, rows: usize) -> (CellStore, u32) {
     let mut store = CellStore::new();
     if local {
@@ -434,6 +435,7 @@ fn formatted_store(local: bool, rows: usize) -> (CellStore, u32) {
     store.set_number(sheet, 7, 0, 7.0, 0);
     store.set_number(sheet, 3, 0, 0.25, 1);
     store.set_number(sheet, 4, 0, -5.0, 2);
+    store.set_number(sheet, 5, 0, 12.0, 3);
     for top in [0, rows - 3] {
         for (offset, number) in [1234.5, 7.0, 12_345.0].into_iter().enumerate() {
             store.set_number(sheet, top + offset, 1, number, 0);
@@ -444,14 +446,17 @@ fn formatted_store(local: bool, rows: usize) -> (CellStore, u32) {
 }
 
 /// Passes `formatted_store`'s formats for Look in: Formulas or Values, in
-/// US English: style 1 `0.0%`, style 2 `d-mmm-yy`, column 1 `#,##0.00`.
+/// US English: style 1 `0.0%`, style 2 `d-mmm-yy`, style 3 `0 "kg"`,
+/// column 1 `#,##0.00`.
 fn pass_formatted_store_formats(store: &CellStore, sheet: u32, formulas: bool) {
-    let codes = ["0.0%", "d-mmm-yy", "#,##0.00"].map(str::to_owned).to_vec();
+    let codes = ["0.0%", "d-mmm-yy", "#,##0.00", "0 \"kg\""]
+        .map(str::to_owned)
+        .to_vec();
     assert!(store.find_texts_formats(
         sheet,
         Vec::new(),
         codes,
-        vec![0, 1, 2],
+        vec![0, 1, 2, 4],
         vec![0, 3],
         vec![0, 0],
         formulas
@@ -470,12 +475,16 @@ fn scan_compares_a_formatted_number_by_the_text_it_shows() {
         ("#", false, vec![4]),
         ("#", true, vec![]),
         ("-5", false, vec![]),
+        ("kg", false, vec![5]),
+        ("KG", false, vec![]),
+        ("2 k", false, vec![5]),
     ];
     let formulas = [
         ("1234", false, vec![0, 2]),
         ("1,234", false, vec![]),
         ("25%", true, vec![3]),
         ("25.0%", false, vec![]),
+        ("kg", false, vec![]),
     ];
     let mut failures = Vec::new();
     let sheets = [(false, DENSE_ROWS), (true, LOCAL_ROWS)];

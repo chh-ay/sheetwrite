@@ -193,9 +193,10 @@ impl<'a> FindScan<'a> {
         let end = base + cells.row_count();
         let earlier =
             previous.map(|marks| &marks[slot * self.words_per_column..][..self.words_per_column]);
+        let chars = self.find.plain_chars;
         if let Some(formats) = self
             .formats
-            .filter(|formats| column_formatted(formats, cells, column))
+            .filter(|formats| column_formatted(formats, cells, (column, chars)))
         {
             find_formatted_column_family(self, (slot, formats), earlier);
             return;
@@ -353,6 +354,13 @@ impl<'a> FindScan<'a> {
             }
             _ => return self.cell_matches(index),
         };
+        if self
+            .find
+            .plain_chars
+            .is_some_and(|chars| formats.rules_out(style, column, chars))
+        {
+            return false;
+        }
         let kept = walk
             .filter(|_| cells.kind_at(index) == KIND_NUMBER)
             .and_then(|reader| reader.text(row))
@@ -495,12 +503,30 @@ fn find_formatted_column_family(
 ) {
     let column = usize_from_u32(scan.columns[slot]);
     let rows = scan.data.cells.row_count();
-    let mut walk = scan
-        .texts
-        .and_then(|texts| texts.column(column))
-        .map(|texts| texts.walk(0));
+    let built = scan.texts.and_then(|texts| texts.column(column));
+    let mut walk = built.map(|texts| texts.walk(0));
+    // A row's kept text is the text it is compared by, formatted or not, so
+    // a query of a number's characters reads its mask, and its text only
+    // when the mask holds every character. A row without a mask keeps no
+    // text (or one without digits) and takes the cell path.
+    let find = scan.find;
+    let quick = built.zip(find.number_needle()).map(|(texts, needle)| {
+        let query_mask = char_mask(needle.text.as_bytes());
+        let mask_decides = needle.text.len() == 1 && !needle.whole_cell;
+        (texts.masks(0..rows), query_mask, mask_decides, needle)
+    });
     let mut mark_row = |scan: &mut FindScan<'_>, row: usize| {
-        let matched = scan.formatted_cell_matches(formats, column, (row, walk.as_mut()));
+        let matched = match quick {
+            Some((masks, query_mask, mask_decides, needle)) if masks[row] != 0 => {
+                masks[row] & query_mask == query_mask
+                    && (mask_decides
+                        || walk
+                            .as_mut()
+                            .and_then(|reader| reader.text(row))
+                            .is_some_and(|text| needle.finite_text_matches(text)))
+            }
+            _ => scan.formatted_cell_matches(formats, column, (row, walk.as_mut())),
+        };
         scan.mark(slot, row, matched);
     };
     match earlier {
@@ -512,16 +538,30 @@ fn find_formatted_column_family(
 /// Whether a cell of `column` may show a number in a number format: the
 /// column has one, or one of its cells carries a style that has one. A
 /// paged column's styles are not read up front: it may.
-fn column_formatted(formats: &FindFormats, cells: &CellStorage, column: usize) -> bool {
+fn column_formatted(
+    formats: &FindFormats,
+    cells: &CellStorage,
+    (column, chars): (usize, Option<u128>),
+) -> bool {
     if !formats.column_may_format(column) {
         return false;
     }
     let rows = cells.row_count();
+    // A number whose format rules out a character of the query matches no
+    // more than its stored number does: that query holds a character no
+    // number's own text holds.
+    let compared = |style: u32| {
+        formats.formatted(style, column)
+            && !chars.is_some_and(|query| formats.rules_out(style, column, query))
+    };
+    if !formats.any_style_shows() {
+        return compared(0);
+    }
     match cells.dense_column(column) {
         Some(dense) if rows > 0 => dense
             .styles(0..=rows - 1)
             .iter()
-            .any(|&style| formats.formatted(style, column)),
+            .any(|&style| compared(style)),
         Some(_) => false,
         None => true,
     }

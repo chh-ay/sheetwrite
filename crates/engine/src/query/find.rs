@@ -289,6 +289,9 @@ struct FindQuery {
     /// Whether the plain text holds only the bytes a finite number's text
     /// can (digits, `-` and `.`): no finite number matches any other.
     number_needle: bool,
+    /// The plain text's ASCII characters ([`formats::ascii_set`]); `None`
+    /// for a pattern, whose wildcards make characters optional.
+    plain_chars: Option<u128>,
 }
 
 impl FindQuery {
@@ -311,10 +314,15 @@ impl FindQuery {
         };
         let number_needle =
             matches!(&text, FindText::Plain(needle) if needle.bytes().all(is_number_text_byte));
+        let plain_chars = match &text {
+            FindText::Plain(needle) => Some(formats::ascii_set(needle)),
+            FindText::Pattern(_) => None,
+        };
         Some(Self {
             text,
             settings,
             number_needle,
+            plain_chars,
         })
     }
 

@@ -36,6 +36,10 @@ pub(super) struct FindFormats {
     tags: Vec<String>,
     /// The distinct format codes in use.
     codes: Vec<String>,
+    /// The ASCII characters, folded to lower case, a number shown with each
+    /// code can hold ([`code_alphabet`]); `None` for a code that can show
+    /// any, such as a date's month names.
+    alphabets: Vec<Option<u128>>,
     /// Whether a number with each code is compared by a formatted text:
     /// any code but General, and under Look in: Formulas only a code the
     /// formula bar writes (a date, a time or a percentage).
@@ -86,6 +90,15 @@ impl FindFormats {
         {
             return None;
         }
+        // US English's separators, and each passed locale's decimal and group.
+        let separators = rows
+            .iter()
+            .flat_map(|row| [&row[1], &row[2]])
+            .fold(ascii_set(".,"), |set, text| set | ascii_set(text));
+        let alphabets = codes
+            .iter()
+            .map(|code| code_alphabet(code, table.formulas).map(|set| set | separators))
+            .collect();
         let tags = rows.iter().map(|row| row[0].clone()).collect();
         let locales = rows.iter().map(|row| (row[0].clone(), locale_of(row)));
         let shows: Vec<bool> = codes
@@ -107,6 +120,7 @@ impl FindFormats {
             locales: NumberLocales::new(locales),
             tags,
             codes: table.codes,
+            alphabets,
             shows,
             style_codes: table.style_codes,
             any_style_shows,
@@ -128,14 +142,23 @@ impl FindFormats {
         self.formulas
     }
 
+    /// Whether some cell style's own code shows a formatted text; without
+    /// one, every cell of a column reads its column's code.
+    pub(super) const fn any_style_shows(&self) -> bool {
+        self.any_style_shows
+    }
+
+    /// Whether `column`'s own number format shows a formatted text.
+    pub(super) fn column_shows(&self, column: usize) -> bool {
+        self.column_codes
+            .get(column)
+            .is_some_and(|&index| self.index_shows(index))
+    }
+
     /// Whether any cell of `column` can be compared by a formatted text: the
     /// column's own code shows one, or a style's does, which any cell can carry.
     pub(super) fn column_may_format(&self, column: usize) -> bool {
-        self.any_style_shows
-            || self
-                .column_codes
-                .get(column)
-                .is_some_and(|&index| self.index_shows(index))
+        self.any_style_shows || self.column_shows(column)
     }
 
     /// Whether a number in a cell of style `style_id` in `column` is compared
@@ -178,12 +201,73 @@ impl FindFormats {
         }
     }
 
+    /// Whether the text a number shows in a cell of style `style_id` in
+    /// `column` can't hold one of the characters in `chars`, an
+    /// [`ascii_set`]: a query holding one can't match it.
+    pub(super) fn rules_out(&self, style_id: u32, column: usize, chars: u128) -> bool {
+        self.code_index(style_id, column)
+            .and_then(|index| index.checked_sub(1))
+            .and_then(|code| self.alphabets[usize_from_u32(code)])
+            .is_some_and(|alphabet| chars & !alphabet != 0)
+    }
+
     /// Whether the code at `index` plus one shows a formatted text; 0 is General.
     fn index_shows(&self, index: u32) -> bool {
         index
             .checked_sub(1)
             .is_some_and(|code| self.shows[usize_from_u32(code)])
     }
+}
+
+/// The ASCII characters of `text`, folded to lower case, one bit each.
+pub(super) fn ascii_set(text: &str) -> u128 {
+    text.bytes()
+        .filter(u8::is_ascii)
+        .fold(0, |set, byte| set | 1 << byte.to_ascii_lowercase())
+}
+
+/// The characters any number's text can hold besides its code's literals:
+/// digits, signs, the exponent, the percent sign, a fraction's slash, the
+/// parentheses and spaces of accounting codes.
+const NUMBER_CHARACTERS: &str = "0123456789-+.,%/ ()e";
+
+/// The ASCII characters (folded, [`ascii_set`]) a number shown with `code`
+/// can hold, besides its locale's separators: under Look in: Values the
+/// code's quoted, escaped and fill characters and its currency symbol too.
+/// Colors, conditions and locale tags in brackets show nothing. `None` when the code can
+/// show any: one with a date or time part, an elapsed time or another
+/// letter token (`General`, `AM/PM`) besides the exponent's `E`.
+fn code_alphabet(code: &str, formulas: bool) -> Option<u128> {
+    let mut literals = String::new();
+    let mut chars = code.chars();
+    while let Some(ch) = chars.next() {
+        match ch {
+            '"' => literals.extend(chars.by_ref().take_while(|&next| next != '"')),
+            '\\' | '*' => literals.extend(chars.next()),
+            '_' => {
+                chars.next();
+            }
+            '[' => {
+                let inside: String = chars.by_ref().take_while(|&next| next != ']').collect();
+                if !inside.is_empty()
+                    && inside
+                        .chars()
+                        .all(|next| matches!(next.to_ascii_lowercase(), 'h' | 'm' | 's'))
+                {
+                    return None;
+                }
+                // A currency tag (`[$USD-409]`) shows its symbol.
+                if let Some(currency) = inside.strip_prefix('$') {
+                    literals.extend(currency.chars().take_while(|&next| next != '-'));
+                }
+            }
+            'e' | 'E' => {}
+            _ if ch.is_ascii_alphabetic() => return None,
+            _ => literals.push(ch),
+        }
+    }
+    let shown = if formulas { 0 } else { ascii_set(&literals) };
+    Some(ascii_set(NUMBER_CHARACTERS) | shown)
 }
 
 /// Whether `code` is General, which shows a number as its own text.
