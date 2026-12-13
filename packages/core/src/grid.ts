@@ -154,7 +154,7 @@ import type { Ribbon } from "./ribbon/ribbon.js";
 import { registerSheetViews, type SavedSheetView, withSheetViews } from "./saved-sheet-views.js";
 import { FirstFailure, scheduleFrame, Scope, ScopeSlot } from "./scope.js";
 import { SearchController } from "./search-controller.js";
-import { type CellRef, SelectionModel, type SelRect } from "./selection.js";
+import { type CellRef, SelectionModel, type SelRect, selectionCell } from "./selection.js";
 import {
   changesSheetTabs,
   insertSheet,
@@ -265,8 +265,10 @@ import type {
   RemoteOperationOptions,
   TransactionResourceLimits,
 } from "./types/transaction.js";
+import type { GridViewState, ScrollPosition, SheetViewState } from "./types/view-state.js";
 import type { XlsxWorkbookWarning } from "./types/xlsx.js";
 import { hasInputMessage } from "./validation-rule.js";
+import { mapSelection, parseViewState, SCROLL_START } from "./view-state.js";
 import { registerVisibleCells, type VisibleCells } from "./visible-cells.js";
 import { seedWidgetTheme } from "./widget-theme.js";
 import { withWorkbookFont } from "./workbook-font.js";
@@ -902,10 +904,10 @@ export class GridImpl implements Grid {
   private readonly sheet_views = new Map<
     SheetId,
     {
+      /** In sheet rows, so rows hidden or shown while the sheet was away keep it. */
       selection: Selection | null;
       active: CellAddress | null;
-      top: number;
-      left: number;
+      scroll: ScrollPosition;
       split: SplitView;
     }
   >();
@@ -3865,10 +3867,9 @@ export class GridImpl implements Grid {
       const split = this.sheet_by_id(this.active_sheet) ? this.geometry.split() : null;
       if (split) this.splits.set(this.active_sheet, this.with_top_left_cell(split));
       this.sheet_views.set(this.active_sheet, {
-        selection: this.getSelection(),
+        selection: this.sheet_selection(),
         active: this.getActiveSheetCell(),
-        top: this.scroller.scrollTop,
-        left: this.scroll_left(),
+        scroll: this.getScrollPosition(),
         split: this.geometry.splitView,
       });
     }
@@ -3900,7 +3901,7 @@ export class GridImpl implements Grid {
     // a sheet shown for the first time opens on its saved active cell.
     const view = this.sheet_views.get(id);
     const first_cell = this.start_selection();
-    this.selection.set(view ? view.selection : first_cell);
+    this.selection.set(view ? this.view_selection(view.selection) : first_cell);
     // Rows or columns removed while the sheet was away can leave the old active cell outside it.
     const focus = this.selection.focusCell;
     if (focus && (focus.row >= this.geometry.rowCount || focus.col > this.last_col())) {
@@ -3914,8 +3915,7 @@ export class GridImpl implements Grid {
     };
     this.geometry.paneVersion += 1;
     this.sync_direction();
-    this.scroller.scrollTop = view?.top ?? 0;
-    this.geometry.setScrollLeft(this.scroller, view?.left ?? 0);
+    this.apply_scroll(view?.scroll ?? SCROLL_START);
     this.read_windows.noteViewportMoved();
 
     this.sync_objects();
@@ -3992,6 +3992,145 @@ export class GridImpl implements Grid {
   private saved_zoom(id: SheetId): number {
     const saved = this.store.getWorkbook().sheets.find((sheet) => sheet.id === id)?.zoom;
     return this.sheet_zooms.get(id) ?? Math.min(ZOOM_MAX, Math.max(ZOOM_MIN, saved ?? 1));
+  }
+
+  getScrollPosition(): ScrollPosition {
+    const { geometry, zoom } = this;
+    const content_top = geometry.toContent(this.scroller.scrollTop);
+    const scroll_left = this.scroll_left();
+    const anchor = geometry.viewportAnchor(content_top, scroll_left);
+    const top = content_top + geometry.rowPanes().shift;
+    const left = scroll_left + geometry.columnPanes().shift;
+    if (geometry.rowCount === 0) return { ...SCROLL_START, col: anchor.col };
+    return {
+      row: this.to_data_row(anchor.row),
+      col: anchor.col,
+      rowOffset: Math.max(0, top - geometry.rowOffset(anchor.row)) / zoom,
+      colOffset: Math.max(0, left - geometry.columnLeft(anchor.col)) / zoom,
+    };
+  }
+
+  setScrollPosition(position: ScrollPosition): void {
+    this.apply_scroll(position);
+    this.read_windows.noteViewportMoved();
+    this.schedule_render();
+  }
+
+  getViewState(): GridViewState {
+    const sheets: SheetViewState[] = [];
+    for (const [sheet, view] of this.sheet_views) {
+      if (sheet === this.active_sheet || !this.sheet_by_id(sheet)) continue;
+      const { selection, scroll } = structuredClone(view);
+      sheets.push({ sheet, selection, scroll, zoom: this.saved_zoom(sheet) });
+    }
+    sheets.push({
+      sheet: this.active_sheet,
+      selection: this.sheet_selection(),
+      scroll: this.getScrollPosition(),
+      zoom: this.zoom,
+    });
+    return { version: 1, activeSheet: this.active_sheet, sheets };
+  }
+
+  restoreViewState(value: GridViewState): void {
+    const state = parseViewState(value);
+    const shown = (id: SheetId): Sheet | null => {
+      const sheet = this.sheet_by_id(id);
+      return sheet && (sheet.visibility ?? "visible") === "visible" ? sheet : null;
+    };
+    if (shown(state.activeSheet)) this.setActiveSheet(state.activeSheet);
+    for (const view of state.sheets) {
+      const sheet = shown(view.sheet);
+      if (!sheet) continue;
+      const zoom = Math.min(ZOOM_MAX, Math.max(ZOOM_MIN, view.zoom));
+      if (view.sheet === this.active_sheet) {
+        this.setZoom(zoom);
+        this.setSelection(this.view_selection(view.selection));
+        this.setScrollPosition(view.scroll);
+        continue;
+      }
+      // Another sheet takes it as its view when it next shows (see `setActiveSheet`).
+      const last_row = Math.max(0, sheet.rowCount - 1);
+      const last_col = Math.max(0, sheet.columns.length - 1);
+      const selection =
+        view.selection &&
+        mapSelection(
+          view.selection,
+          view.sheet,
+          (row) => Math.min(row, last_row),
+          (col) => Math.min(col, last_col),
+        );
+      this.sheet_views.set(view.sheet, {
+        selection,
+        active: selectionCell(selection),
+        scroll: view.scroll,
+        split: this.sheet_views.get(view.sheet)?.split ?? {
+          top: 0,
+          left: 0,
+          leadRowActive: false,
+          leadColumnActive: false,
+        },
+      });
+      this.sheet_zooms.set(view.sheet, zoom);
+    }
+  }
+
+  /** The selection with sheet rows, which hidden, sorted or filtered rows leave alone. */
+  private sheet_selection(): Selection | null {
+    const selection = this.getSelection();
+    return (
+      selection &&
+      mapSelection(
+        selection,
+        this.active_sheet,
+        (row) => this.to_data_row(row),
+        (col) => col,
+      )
+    );
+  }
+
+  /** `selection`, with sheet rows, on the active sheet: each row as the nearest that shows. */
+  private view_selection(selection: Selection | null): Selection | null {
+    if (selection === null || this.geometry.rowCount === 0) return null;
+    const first = this.first_col();
+    const last = this.last_col();
+    return mapSelection(
+      selection,
+      this.active_sheet,
+      (row) => this.shown_row(row),
+      (col) => Math.min(last, Math.max(first, col)),
+    );
+  }
+
+  /** The view row that shows sheet row `row`, or the nearest one that shows; 0 without one. */
+  private shown_row(row: number): number {
+    const clamped = Math.min(row, Math.max(0, this.sheet().rowCount - 1));
+    return (
+      this.to_view_row(clamped) ??
+      this.nearest_shown_row(clamped, 1) ??
+      this.nearest_shown_row(clamped, -1) ??
+      0
+    );
+  }
+
+  /** Scrolls the trailing panes to `position` (see `ScrollPosition`), clamped to the sheet. */
+  private apply_scroll({ row, col, rowOffset, colOffset }: ScrollPosition): void {
+    const { geometry, zoom } = this;
+    let top = 0;
+    if (geometry.rowCount > 0) {
+      const view_row = this.shown_row(row);
+      top =
+        geometry.rowOffset(view_row) +
+        Math.min(rowOffset * zoom, geometry.rowHeight(view_row)) -
+        geometry.rowPanes().shift;
+    }
+    const column = Math.min(this.last_col(), Math.max(this.first_col(), col));
+    const left =
+      geometry.columnLeft(column) +
+      Math.min(colOffset * zoom, geometry.columnWidth(column)) -
+      geometry.columnPanes().shift;
+    this.scroller.scrollTop = geometry.toScroll(Math.max(0, top));
+    geometry.setScrollLeft(this.scroller, Math.max(0, left));
   }
 
   /** `split` with its trailing pane's top-left cell where the scroller is now, in sheet rows. */
