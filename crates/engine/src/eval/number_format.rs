@@ -429,10 +429,18 @@ fn parse_section(code: &str) -> Option<Section<'_>> {
                 chars.next();
                 continue;
             }
-            // Colors and conditions change no characters.
+            // Colors and conditions change no characters; a currency tag
+            // (`[$€-407]`, `[$CHF]`) writes its symbol.
             '[' => {
-                chars.by_ref().find(|&(_, next)| next == ']');
-                continue;
+                let end = chars
+                    .by_ref()
+                    .find(|&(_, next)| next == ']')
+                    .map_or(code.len(), |(end, _)| end);
+                let symbol = bracket_symbol(&code[index + 1..end]);
+                if symbol.is_empty() {
+                    continue;
+                }
+                Token::Literal(symbol)
             }
             'E' | 'e' if matches!(chars.peek(), Some((_, '+' | '-'))) => Token::Exponent {
                 always_signed: chars.next().map(|(_, sign)| sign) == Some('+'),
@@ -454,24 +462,44 @@ fn parse_section(code: &str) -> Option<Section<'_>> {
     Some(section)
 }
 
-/// A comma between integer digit placeholders groups thousands; commas
-/// after the last integer placeholder divide the value by 1,000 each.
-/// Other commas are literal text.
+/// The symbol of a bracketed currency or locale tag: `€` in `[$€-407]`,
+/// `CHF` in `[$CHF]`; empty for a locale tag alone (`[$-407]`) and for any
+/// other bracket (a color or a condition).
+fn bracket_symbol(content: &str) -> &str {
+    let Some(tag) = content.strip_prefix('$') else {
+        return "";
+    };
+    tag.split_once('-').map_or(tag, |(symbol, _)| symbol)
+}
+
+/// A comma between integer digit placeholders groups thousands. Commas
+/// right after the last integer placeholder, or right after the last
+/// placeholder of all (`#,##0.0,,`), divide the value by 1,000 each. Other
+/// commas are literal text.
 fn resolve_commas(section: &mut Section<'_>) {
+    let is_digit = |token: &Token<'_>| matches!(token, Token::Digit(_));
     let integer_end = section
         .tokens
         .iter()
         .position(|token| matches!(token, Token::Point | Token::Exponent { .. }))
         .unwrap_or(section.tokens.len());
-    let last_digit_at = section.tokens[..integer_end]
-        .iter()
-        .rposition(|token| matches!(token, Token::Digit(_)));
-    let first_digit_at = section.tokens[..integer_end]
-        .iter()
-        .position(|token| matches!(token, Token::Digit(_)));
-    let (Some(first_digit), Some(last_digit)) = (first_digit_at, last_digit_at) else {
+    let first_digit_at = section.tokens[..integer_end].iter().position(is_digit);
+    let last_integer_at = section.tokens[..integer_end].iter().rposition(is_digit);
+    let last_digit_at = section.tokens.iter().rposition(is_digit);
+    let (Some(first_digit), Some(last_integer), Some(last_digit)) =
+        (first_digit_at, last_integer_at, last_digit_at)
+    else {
         return;
     };
+    let commas_after = |at: usize| {
+        at + 1
+            + section.tokens[at + 1..]
+                .iter()
+                .take_while(|token| **token == Token::Literal(","))
+                .count()
+    };
+    let (integer_scale_end, last_scale_end) =
+        (commas_after(last_integer), commas_after(last_digit));
 
     let mut index = 0;
     section.tokens.retain(|token| {
@@ -480,11 +508,13 @@ fn resolve_commas(section: &mut Section<'_>) {
         if *token != Token::Literal(",") {
             return true;
         }
-        if position > first_digit && position < last_digit {
+        if position > first_digit && position < last_integer {
             section.grouped = true;
             return false;
         }
-        if position > last_digit && position < integer_end {
+        if (position > last_integer && position < integer_scale_end)
+            || (position > last_digit && position < last_scale_end)
+        {
             section.thousands_scale += 1;
             return false;
         }
@@ -524,7 +554,7 @@ pub(super) fn format_number(number: f64, code: &str) -> Result<Option<String>, F
         return Ok(Some(fraction.render(value)));
     }
     let Some(section) = parse_section(part) else {
-        return Ok(super::date::format_date_serial(value, part));
+        return super::date::format_date_serial(value, part);
     };
     render(&section, value).map(Some)
 }
@@ -694,8 +724,13 @@ fn render(section: &Section<'_>, value: f64) -> Result<String, FormulaError> {
         return Ok(text);
     }
 
-    let percents = section
+    // A `%` after the exponent is literal text (`0.0E+00%` writes `1.0E+00%` for 1).
+    let exponent_at = section
         .tokens
+        .iter()
+        .position(|token| matches!(token, Token::Exponent { .. }))
+        .unwrap_or(section.tokens.len());
+    let percents = section.tokens[..exponent_at]
         .iter()
         .filter(|token| **token == Token::Percent)
         .count();
@@ -712,8 +747,14 @@ fn render(section: &Section<'_>, value: f64) -> Result<String, FormulaError> {
     };
     let rounded = Decimal::of(mantissa).round(layout.fraction_digits as i32, Rounding::Nearest);
     let mut integer = rounded.integer_digits();
-    if integer.len() < layout.integer_zeros {
-        integer.insert_str(0, &"0".repeat(layout.integer_zeros - integer.len()));
+    // A scientific zero fills every integer placeholder with 0 (`##0.0E+0` writes `000.0E+0`).
+    let zeros = if layout.exponent_digits.is_some() && rounded.is_zero() {
+        layout.integer_placeholders
+    } else {
+        layout.integer_zeros
+    };
+    if integer.len() < zeros {
+        integer.insert_str(0, &"0".repeat(zeros - integer.len()));
     }
     if section.grouped {
         integer = grouped(&integer);
@@ -748,6 +789,8 @@ const fn literal_text<'a>(token: &Token<'a>) -> &'a str {
 /// Where the digit placeholders of a section sit.
 struct Layout {
     integer_placeholders: usize,
+    /// Integer digits always written: the placeholders from the first `0`
+    /// on, so `0#` writes `05` and `#0` writes `5`.
     integer_zeros: usize,
     fraction_digits: usize,
     exponent_digits: Option<usize>,
@@ -771,7 +814,8 @@ impl Layout {
                     None if after_point => layout.fraction_digits += 1,
                     None => {
                         layout.integer_placeholders += 1;
-                        layout.integer_zeros += usize::from(*placeholder == '0');
+                        layout.integer_zeros +=
+                            usize::from(*placeholder == '0' || layout.integer_zeros > 0);
                     }
                 },
                 Token::Literal(_) | Token::Percent | Token::General => {}
@@ -781,32 +825,31 @@ impl Layout {
     }
 }
 
-/// The mantissa and exponent of a scientific format: the mantissa has as many
-/// integer digits as the format has `0` placeholders before the point, and at
-/// least one.
+/// The mantissa and exponent of a scientific format: the exponent is a
+/// multiple of the section's integer placeholders (three in `##0.0E+0`), and
+/// the rounded mantissa has fewer integer digits than that multiple.
 fn scientific_parts(value: f64, layout: &Layout) -> (f64, i32) {
     if value == 0.0 {
         return (0.0, 0);
     }
 
-    let integer_digits = layout.integer_zeros.max(1) as i32;
+    let step = layout.integer_placeholders.max(1) as i32;
     let decimal = Decimal::of(value);
-    let exponent = decimal.point - integer_digits;
-    let mantissa = Decimal {
-        point: integer_digits,
-        ..decimal
-    };
-    let rounded = mantissa.round(layout.fraction_digits as i32, Rounding::Nearest);
-    // Rounding can carry into one more integer digit, as 9.99 to 10.0.
-    let carry = rounded.point - integer_digits;
-    (
+    let mut exponent = (decimal.point - 1).div_euclid(step) * step;
+    let mantissa_at = |exponent: i32| {
         Decimal {
-            point: rounded.point - carry,
-            ..rounded
+            point: decimal.point - exponent,
+            ..decimal.clone()
         }
-        .to_f64(),
-        exponent + carry,
-    )
+        .round(layout.fraction_digits as i32, Rounding::Nearest)
+    };
+    let mut rounded = mantissa_at(exponent);
+    // Rounding can carry into one more integer digit, as 9.99 to 10.0.
+    if rounded.point > step {
+        exponent += step;
+        rounded = mantissa_at(exponent);
+    }
+    (rounded.to_f64(), exponent)
 }
 
 fn grouped(integer: &str) -> String {
@@ -1055,7 +1098,7 @@ impl Fraction {
                 f64::from(*denominator),
             ),
             Denominator::Digits(digits) => {
-                closest_fraction(part, 10_u32.pow(digits.len() as u32) - 1)
+                excel_fraction(part, 10_u32.pow(digits.len() as u32) - 1)
             }
         };
         if self.integer.is_some() && numerator >= denominator {
@@ -1149,12 +1192,13 @@ const fn pad(placeholder: char) -> Option<char> {
     }
 }
 
-/// The fraction closest to `value` whose denominator is at most
-/// `max_denominator`, as numerator and denominator. On a tie the smaller
-/// denominator wins. The closest fraction is the last convergent of
-/// `value`'s continued fraction within the bound, or the semiconvergent
-/// after it, so a few steps find it instead of trying every denominator.
-fn closest_fraction(value: f64, max_denominator: u32) -> (f64, f64) {
+/// The fraction Excel writes for `value` with a denominator of at most
+/// `max_denominator`, as numerator and denominator: the last convergent of
+/// `value`'s continued fraction within the bound, computed in doubles as
+/// Excel computes it. Excel takes no semiconvergent, so `0.14159265` with
+/// `??/??` is 1/7, not the closer 14/99 (read off in Excel 16.0 on 3,024
+/// fractions).
+fn excel_fraction(value: f64, max_denominator: u32) -> (f64, f64) {
     let max = f64::from(max_denominator);
     // The two latest convergents, oldest first, starting from 0/1 and 1/0.
     let (mut p0, mut q0, mut p1, mut q1) = (0.0, 1.0, 1.0, 0.0);
@@ -1163,24 +1207,13 @@ fn closest_fraction(value: f64, max_denominator: u32) -> (f64, f64) {
         let term = rest.floor();
         let next_q = term * q1 + q0;
         if next_q > max {
-            let steps = ((max - q0) / q1).floor();
-            let (numerator, denominator) = (steps * p1 + p0, steps * q1 + q0);
-            let (error, latest) = (
-                (value - numerator / denominator).abs(),
-                (value - p1 / q1).abs(),
-            );
-            return if error < latest || (error == latest && denominator < q1) {
-                (numerator, denominator)
-            } else {
-                (p1, q1)
-            };
-        }
-        (p0, q0, p1, q1) = (p1, q1, term * p1 + p0, next_q);
-        let fraction = rest - term;
-        if fraction == 0.0 || p1 / q1 == value {
             return (p1, q1);
         }
-        rest = 1.0 / fraction;
+        (p0, q0, p1, q1) = (p1, q1, term * p1 + p0, next_q);
+        if rest == term {
+            return (p1, q1);
+        }
+        rest = 1.0 / (rest - term);
     }
 }
 

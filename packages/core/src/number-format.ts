@@ -6,16 +6,12 @@
 
 import { FICTIONAL_LEAP_DAY_SERIAL, serialToDate, serialToWeekdayDate } from "./date-serial.js";
 import { formatGeneral, GENERAL_WIDTH, isGeneralCode } from "./general-format.js";
-
-interface NumericDescriptor {
-  percent: boolean;
-  decimals: number;
-  grouped: boolean;
-  prefix: string;
-  suffix: string;
-  scientific: boolean;
-  exponentDigits: number;
-}
+import {
+  bracketSymbol,
+  compileNumericSection,
+  type NumericSection,
+  renderNumericSection,
+} from "./number-format-numeric.js";
 
 type DateTokenKind =
   | "year4"
@@ -29,6 +25,8 @@ type DateTokenKind =
   | "weekdayLong"
   | "hour"
   | "second"
+  /** `.0` to `.000` after seconds: tenths to thousandths; `text` holds the zeros. */
+  | "secondFraction"
   /** `[h]`, `[m]` and `[s]`: elapsed time in hours, minutes or seconds. */
   | "elapsedHours"
   | "elapsedMinutes"
@@ -54,7 +52,7 @@ interface CompiledSection {
   readonly color: string | null;
   readonly condition: SectionCondition | null;
   readonly dateTokens: readonly DateToken[] | null;
-  readonly numeric: NumericDescriptor | null;
+  readonly numeric: NumericSection | null;
   readonly fraction: FractionDescriptor | null;
   /** Holds `@`, the text placeholder. */
   readonly text: boolean;
@@ -461,15 +459,16 @@ function decode_literal(source: string): string {
       output += source[++index]!;
       continue;
     }
-    if ((char === "_" || char === "*") && index + 1 < source.length) {
+    // `_x` leaves the room of `x`, written as one space; `*x` fills the cell's width.
+    if ((char === "_" || char === "*") && index + 1 < source.length && !quoted) {
       index++;
+      if (char === "_") output += " ";
       continue;
     }
     if (char === "[" && !quoted) {
       const close = source.indexOf("]", index + 1);
-      const currency = /^\$([^-]*)-[0-9A-F]+$/i.exec(source.slice(index + 1, close));
       if (close >= 0) {
-        if (currency?.[1]) output += currency[1];
+        output += bracketSymbol(source.slice(index + 1, close)) ?? "";
         index = close;
         continue;
       }
@@ -477,52 +476,6 @@ function decode_literal(source: string): string {
     output += char;
   }
   return output.includes("¤") ? output.replaceAll("¤", get_currency_symbol()) : output;
-}
-
-function placeholder_bounds(section: string): [number, number] | null {
-  let first = -1;
-  let last = -1;
-  let quoted = false;
-  for (let index = 0; index < section.length; index++) {
-    const char = section[index]!;
-    if (char === '"') quoted = !quoted;
-    else if (char === "[" && !quoted) {
-      const close = section.indexOf("]", index + 1);
-      if (close >= 0) index = close;
-    } else if (char === "\\") index++;
-    else if (!quoted && /[0#?]/.test(char)) {
-      if (first < 0) first = index;
-      last = index;
-    }
-  }
-  return first < 0 ? null : [first, last];
-}
-
-function parse_numeric_format(section: string): NumericDescriptor | null {
-  const bounds = placeholder_bounds(section);
-  if (!bounds) return null;
-  const [first, last] = bounds;
-  const pattern = section.slice(first, last + 1);
-  const exponent = /E[+-]?(0+)/i.exec(pattern);
-  const mantissa = exponent ? pattern.slice(0, exponent.index) : pattern;
-  const dot = mantissa.indexOf(".");
-  let decimals = 0;
-  if (dot >= 0) {
-    for (let index = dot + 1; index < mantissa.length; index++) {
-      if (/[0#?]/.test(mantissa[index]!)) decimals++;
-      else break;
-    }
-  }
-  const descriptor: NumericDescriptor = {
-    percent: section.includes("%"),
-    decimals,
-    grouped: mantissa.includes(","),
-    prefix: decode_literal(section.slice(0, first)),
-    suffix: decode_literal(section.slice(last + 1)),
-    scientific: exponent !== null,
-    exponentDigits: exponent?.[1]?.length ?? 0,
-  };
-  return descriptor;
 }
 
 function formatter(locale: string, decimals: number, grouped: boolean): Intl.NumberFormat {
@@ -570,11 +523,8 @@ function elapsed_kind(section: string, open: number, close: number): DateTokenKi
   return lower === "s" ? "elapsedSeconds" : null;
 }
 
-const ELAPSED_KINDS: ReadonlySet<DateTokenKind> = new Set([
-  "elapsedHours",
-  "elapsedMinutes",
-  "elapsedSeconds",
-]);
+/** Excel shows seconds to the thousandth at most. */
+const MAX_SECOND_DIGITS = 3;
 
 function tokenize_date(section: string): DateToken[] {
   const tokens: DateToken[] = [];
@@ -637,6 +587,21 @@ function tokenize_date(section: string): DateToken[] {
         });
       } else if (lower === "h") tokens.push({ kind: "hour", pad: run >= 2, text: "" });
       else tokens.push({ kind: "second", pad: run >= 2, text: "" });
+      index = end;
+      continue;
+    }
+
+    const previous = tokens[tokens.length - 1]?.kind;
+    if (
+      section[index] === "." &&
+      section[index + 1] === "0" &&
+      (previous === "second" || previous === "elapsedSeconds")
+    ) {
+      let end = index + 1;
+      while (end < section.length && end - index <= MAX_SECOND_DIGITS && section[end] === "0") {
+        end++;
+      }
+      tokens.push({ kind: "secondFraction", pad: false, text: section.slice(index + 1, end) });
       index = end;
       continue;
     }
@@ -709,7 +674,9 @@ function compile_format(code: string): CompiledFormat {
     source,
     ...section_brackets(source),
     dateTokens: compile_date_format(source),
-    numeric: parse_numeric_format(source),
+    numeric: compileNumericSection(
+      source.includes("¤") ? source.replaceAll("¤", get_currency_symbol()) : source,
+    ),
     fraction: parse_fraction(source),
     text: has_text_placeholder(source),
     literal: decode_literal(source),
@@ -745,29 +712,58 @@ function calendar_formatter(
   );
 }
 
+const SECONDS_PER_DAY = 86_400;
+const SECONDS_PER_HOUR = 3_600;
+const SECONDS_PER_MINUTE = 60;
+/** Excel's last date, 31 December 9999. */
+const LAST_DATE_SERIAL = 2_958_465;
+
 /**
- * Render date tokens for a serial. `serialToDate` gives serial 60 as 28 February
- * 1900, which has the year, month and time Excel shows for its fictional 29
- * February, so only the day of the month changes. Weekday names follow Excel's
- * count through `serialToWeekdayDate`, which differs from the real date's before 1
- * March 1900. Elapsed time (`[h]:mm:ss`) counts whole seconds from serial 0,
- * rounded as Excel shows them, and the minutes and seconds beside it come from
- * the same count.
+ * The text of a date or time Excel cannot show: a negative serial or one past
+ * 31 December 9999. Excel fills such a cell with `#` at any width, and TEXT
+ * gives `#VALUE!`; the grid's paint widens this to the cell.
+ */
+const DATE_OUT_OF_RANGE_TEXT = "#";
+
+/**
+ * Whether `text`, `formatNumber`'s text of `value` with `format`, is a date
+ * Excel cannot show, which fills its cell with `#` at any width.
+ */
+export function isDateOutOfRange(text: string, value: number, format: string | undefined): boolean {
+  if (text !== DATE_OUT_OF_RANGE_TEXT || isGeneralCode(format)) return false;
+  const { section, magnitude } = section_for(value, compile_format(format ?? ""));
+  return (
+    section.dateTokens !== null &&
+    section.fraction === null &&
+    render_date(magnitude, section.dateTokens, "en-US") === DATE_OUT_OF_RANGE_TEXT
+  );
+}
+
+/**
+ * Render date tokens for a serial, rounded to the second, or to the fraction
+ * of a second the code shows, as Excel shows it. Serial 0 is 0 January 1900.
+ * `serialToDate` gives serial 60 as 28 February 1900, which has the year and
+ * month Excel shows for its fictional 29 February, so only the day of the
+ * month changes. Weekday names follow Excel's count through
+ * `serialToWeekdayDate`, which differs from the real date's before 1 March
+ * 1900. Elapsed time (`[h]:mm:ss`) counts from serial 0.
  */
 function render_date(serial: number, tokens: readonly DateToken[], locale: string): string {
-  const date = serialToDate(serial);
+  const fraction_digits = tokens.find((token) => token.kind === "secondFraction")?.text.length ?? 0;
+  const fraction_scale = 10 ** fraction_digits;
+  const units = Math.round(serial * SECONDS_PER_DAY * fraction_scale);
+  const total_seconds = Math.floor(units / fraction_scale);
+  const days = Math.floor(total_seconds / SECONDS_PER_DAY);
+  if (serial < 0 || days > LAST_DATE_SERIAL) return DATE_OUT_OF_RANGE_TEXT;
+  const day_seconds = total_seconds - days * SECONDS_PER_DAY;
+  // Day 0 has January 1900's names and year.
+  const date = serialToDate(Math.max(days, 1));
   const year = date.getUTCFullYear();
   const month = date.getUTCMonth() + 1;
-  const day = Math.floor(serial) === FICTIONAL_LEAP_DAY_SERIAL ? 29 : date.getUTCDate();
-  const hour24 = date.getUTCHours();
-  let minute = date.getUTCMinutes();
-  let second = date.getUTCSeconds();
-  const elapsed = tokens.some((token) => ELAPSED_KINDS.has(token.kind));
-  const total_seconds = elapsed ? Math.round(serial * 86_400) : 0;
-  if (elapsed) {
-    minute = Math.floor(total_seconds / 60) % 60;
-    second = total_seconds % 60;
-  }
+  const day = days === 0 ? 0 : days === FICTIONAL_LEAP_DAY_SERIAL ? 29 : date.getUTCDate();
+  const hour24 = Math.floor(day_seconds / SECONDS_PER_HOUR);
+  const minute = Math.floor(day_seconds / SECONDS_PER_MINUTE) % SECONDS_PER_MINUTE;
+  const second = day_seconds % SECONDS_PER_MINUTE;
   const uses_am_pm = tokens.some((token) => token.kind === "ampm");
   let output = "";
   for (const token of tokens) {
@@ -811,7 +807,7 @@ function render_date(serial: number, tokens: readonly DateToken[], locale: strin
           locale,
           "weekday",
           token.kind === "weekdayLong" ? "long" : "short",
-        ).format(serialToWeekdayDate(serial));
+        ).format(serialToWeekdayDate(days));
         break;
 
       case "hour": {
@@ -822,6 +818,10 @@ function render_date(serial: number, tokens: readonly DateToken[], locale: strin
 
       case "second":
         output += token.pad ? String(second).padStart(2, "0") : String(second);
+        break;
+
+      case "secondFraction":
+        output += `.${String(units % fraction_scale).padStart(fraction_digits, "0")}`;
         break;
 
       case "elapsedHours":
@@ -844,13 +844,6 @@ function render_date(serial: number, tokens: readonly DateToken[], locale: strin
   }
 
   return output;
-}
-
-function format_scientific(value: number, decimals: number, exponent_digits: number): string {
-  const [mantissa, raw_exponent = "0"] = value.toExponential(decimals).toUpperCase().split("E");
-  const exponent = Number(raw_exponent);
-  const sign = exponent >= 0 ? "+" : "-";
-  return `${mantissa}E${sign}${String(Math.abs(exponent)).padStart(exponent_digits, "0")}`;
 }
 
 /** Whether a section holds `@` outside quotes and escapes. */
@@ -957,31 +950,23 @@ function significant(value: number): number {
 }
 
 /**
- * The fraction closest to `value` whose denominator is at most
- * `max_denominator`, as numerator and denominator. On a tie the smaller
- * denominator wins. The closest fraction is the last convergent of
- * `value`'s continued fraction within the bound, or the semiconvergent after
- * it, so a few steps find it instead of trying every denominator.
+ * The fraction Excel writes for `value` with a denominator of at most
+ * `max_denominator`, as numerator and denominator: the last convergent of
+ * `value`'s continued fraction within the bound, computed in doubles as Excel
+ * computes it. Excel takes no semiconvergent, so `0.14159265` with `??/??`
+ * is 1/7, not the closer 14/99 (read off in Excel 16.0 on 3,024 fractions).
  */
-function closest_fraction(value: number, max_denominator: number): [number, number] {
+function excel_fraction(value: number, max_denominator: number): [number, number] {
   // The two latest convergents, oldest first, starting from 0/1 and 1/0.
   let [p0, q0, p1, q1] = [0, 1, 1, 0];
   let rest = value;
   for (;;) {
     const term = Math.floor(rest);
-    const next_q = term * q1 + q0;
-    if (next_q > max_denominator) {
-      const steps = Math.floor((max_denominator - q0) / q1);
-      const p = steps * p1 + p0;
-      const q = steps * q1 + q0;
-      const error = Math.abs(value - p / q);
-      const latest = Math.abs(value - p1 / q1);
-      return error < latest || (error === latest && q < q1) ? [p, q] : [p1, q1];
-    }
-    [p0, q0, p1, q1] = [p1, q1, term * p1 + p0, next_q];
-    const fraction = rest - term;
-    if (fraction === 0 || p1 / q1 === value) return [p1, q1];
-    rest = 1 / fraction;
+    const q = term * q1 + q0;
+    if (q > max_denominator) return [p1, q1];
+    [p0, q0, p1, q1] = [p1, q1, term * p1 + p0, q];
+    if (rest === term) return [p1, q1];
+    rest = 1 / (rest - term);
   }
 }
 
@@ -1012,7 +997,7 @@ function render_fraction(value: number, fraction: FractionDescriptor, locale: st
   const [rounded, denominator] =
     typeof fraction.denominator === "number"
       ? [Math.round(significant(part * fraction.denominator)), fraction.denominator]
-      : closest_fraction(part, 10 ** fraction.denominator.length - 1);
+      : excel_fraction(part, 10 ** fraction.denominator.length - 1);
   let numerator = rounded;
   if (fraction.integer !== null && numerator >= denominator) {
     whole += 1;
@@ -1073,17 +1058,10 @@ export function formatNumber(value: number | string, format?: string, locale = "
   }
   if (!Number.isFinite(value)) return "";
 
-  // `-0` and `0` share one Map key under SameValueZero but can render
-  // differently (a one-section code keeps the raw negative magnitude), so
-  // negative zero never enters the cache.
-  const cacheable = !Object.is(value, -0);
   const format_code = code ?? "";
-  if (cacheable) {
-    const cached = lookup_number_text(format_code, locale, value);
-    if (cached !== undefined) return cached;
-  }
-  const text = render_number_text(value, code, locale);
-  return cacheable ? remember_number_text(format_code, locale, value, text) : text;
+  const cached = lookup_number_text(format_code, locale, value);
+  if (cached !== undefined) return cached;
+  return remember_number_text(format_code, locale, value, render_number_text(value, code, locale));
 }
 
 /**
@@ -1105,22 +1083,10 @@ function render_number_text(value: number, code: string | undefined, locale: str
   if (format.numberSections.length === 0) return formatGeneral(value, GENERAL_WIDTH, locale) ?? "";
   const { section, magnitude } = section_for(value, format);
   if (section.fraction) return render_fraction(magnitude, section.fraction, locale);
-  if (section.dateTokens) {
-    // Past JavaScript's calendar (about ±1e8 days) a serial has no date to show.
-    if (Number.isNaN(serialToDate(magnitude).getTime()))
-      return formatGeneral(value, GENERAL_WIDTH, locale) ?? "";
-    return render_date(magnitude, section.dateTokens, locale);
-  }
+  if (section.dateTokens) return render_date(magnitude, section.dateTokens, locale);
 
-  const descriptor = section.numeric;
-  if (!descriptor) return section.literal.replaceAll("@", "");
-  // Only the first-section fallback keeps a negative magnitude. Its automatic
-  // sign goes before all affixes, not inside the formatted digit run.
-  const automatic_minus = magnitude < 0;
-  const numeric_value = automatic_minus ? -magnitude : magnitude;
-  const scaled = descriptor.percent ? numeric_value * 100 : numeric_value;
-  const body = descriptor.scientific
-    ? format_scientific(scaled, descriptor.decimals, descriptor.exponentDigits)
-    : formatter(locale, descriptor.decimals, descriptor.grouped).format(scaled);
-  return `${automatic_minus ? "-" : ""}${descriptor.prefix}${body}${descriptor.suffix}`;
+  if (!section.numeric) return section.literal.replaceAll("@", "");
+  // Only the first-section fallback keeps a negative magnitude, and its sign
+  // goes before all literals.
+  return renderNumericSection(section.numeric, magnitude, locale);
 }

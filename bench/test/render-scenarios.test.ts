@@ -121,10 +121,10 @@ function fake_adapter(faults: FakeFaults = {}): FakeAdapter {
     formattedSentinels: () => faults.formattedSentinels ?? ["1,234.50", "Feb 29, 2024"],
     formatResources: () => ({
       compiledFormats: 2,
-      numberFormatters: 1,
+      numberFormatters: 0,
       dateTimeFormatters: 1,
       formatCacheEntries: 2,
-      numberFormatterCacheEntries: 1,
+      numberFormatterCacheEntries: 0,
       dateTimeFormatterCacheEntries: 1,
     }),
     installFormulaDense: inert,
