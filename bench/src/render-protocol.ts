@@ -120,10 +120,8 @@ export interface MemoryDelta {
 export interface RenderResourceMetrics {
   readonly compiledFormats: number;
   readonly numberFormatters: number;
-  readonly dateTimeFormatters: number;
   readonly formatCacheEntries: number;
   readonly numberFormatterCacheEntries: number;
-  readonly dateTimeFormatterCacheEntries: number;
 }
 
 export interface MergeIndexResourceMetrics {
@@ -432,16 +430,10 @@ function parse_resources(value: unknown, path: string): RenderResourceMetrics {
   return {
     compiledFormats: integer(input.compiledFormats, `${path}.compiledFormats`, 0),
     numberFormatters: integer(input.numberFormatters, `${path}.numberFormatters`, 0),
-    dateTimeFormatters: integer(input.dateTimeFormatters, `${path}.dateTimeFormatters`, 0),
     formatCacheEntries: integer(input.formatCacheEntries, `${path}.formatCacheEntries`, 0),
     numberFormatterCacheEntries: integer(
       input.numberFormatterCacheEntries,
       `${path}.numberFormatterCacheEntries`,
-      0,
-    ),
-    dateTimeFormatterCacheEntries: integer(
-      input.dateTimeFormatterCacheEntries,
-      `${path}.dateTimeFormatterCacheEntries`,
       0,
     ),
   };

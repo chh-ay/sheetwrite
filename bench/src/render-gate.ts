@@ -172,18 +172,14 @@ export function validateRenderGateArtifact(
           ? {
               compiledFormats: 2,
               numberFormatters: 0,
-              dateTimeFormatters: 1,
               formatCacheEntries: 2,
               numberFormatterCacheEntries: 0,
-              dateTimeFormatterCacheEntries: 1,
             }
           : {
               compiledFormats: 0,
               numberFormatters: 0,
-              dateTimeFormatters: 0,
               formatCacheEntries: 0,
               numberFormatterCacheEntries: 0,
-              dateTimeFormatterCacheEntries: 0,
             };
       if (JSON.stringify(result.resources) !== JSON.stringify(expected)) {
         throw new Error(`${key}.resources does not match bounded formatter construction`);
