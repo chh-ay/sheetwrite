@@ -21,7 +21,12 @@
   <a href="LICENSE"><img src="https://img.shields.io/badge/licence-MIT-blue" alt="MIT licence"></a>
 </p>
 
-<!-- PREVIEW PICTURE: SiteDesign adds the product picture here before this merges. -->
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset=".github/readme/preview-dark.webp">
+    <img src=".github/readme/preview-light.webp" width="900" alt="Sheetwrite running a workbook: the ribbon, a PivotTable of revenue by month and region, its PivotChart, a slicer and a timeline.">
+  </picture>
+</p>
 
 Sheetwrite is a spreadsheet, not a data grid with formulas added on. Its engine computes Excel's
 functions and is checked against Excel itself, it opens and saves real Excel workbooks with their
