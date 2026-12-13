@@ -738,10 +738,16 @@
    longest format name shows whole. The words between the controls ("and",
    "with") are the sentence's own, at body size on the fields' baseline.
    "with" and the format wrap as one, so a narrow dialog reads "[value]",
-   then "with [format]". */
+   then "with [format]". The row may narrow below the format name's width,
+   which then ends in an ellipsis, so on a 320 px phone it stays inside the
+   dialog's content edges, in line with the title and the message. */
 .sheetwrite-rule-dialog-row,
 .sheetwrite-rule-dialog-with {
   align-items: baseline;
+}
+
+.sheetwrite-rule-dialog-row {
+  min-width: 0;
 }
 
 .sheetwrite-rule-dialog-words {
