@@ -15,6 +15,7 @@ import { h } from "./dom.js";
 import { iconNode } from "./icons/resolve.js";
 import { formatNumber } from "./number-format.js";
 import { scalarLabel } from "./panels/pivot-model.js";
+import { markScrollEnds } from "./scroll-ends.js";
 import { applySlicerStyle } from "./slicer-style.js";
 import { slicerPivots, slicerSelection, timelineSelection } from "./slicers.js";
 import { storeEngine } from "./store/engine-registry.js";
@@ -351,7 +352,7 @@ function mount_timeline(host: HTMLElement, context: SlicerViewContext): MountedS
     parts.push(bar);
 
     const band = h("div", {
-      class: "sheetwrite-timeline-band",
+      class: "sheetwrite-timeline-band sheetwrite-scroll-fade",
       "data-scrollbar": String(current.showScrollbar !== false),
       role: "listbox",
       "aria-label": caption_of(context, current),
@@ -403,6 +404,8 @@ function mount_timeline(host: HTMLElement, context: SlicerViewContext): MountedS
     band.addEventListener("scroll", () => {
       band_scroll = band.scrollLeft;
     });
+    // On a phone the band's scroll bar is hidden, so its cut ends fade.
+    markScrollEnds(band);
     parts.push(band);
     host.replaceChildren(...parts);
     band.scrollLeft = band_scroll;
