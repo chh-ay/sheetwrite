@@ -626,18 +626,20 @@ function merged_hits(corrections: readonly ColumnCorrection[], count: number): U
   const active = corrections
     .filter((correction) => correction.hits.length > 0)
     .sort((left, right) => left.col - right.col);
-  const heads = new Array<number>(active.length).fill(0);
+  const lists = active.map((correction) => correction.hits);
+  const cols = active.map((correction) => correction.col);
+  const heads = new Uint32Array(active.length);
   let written = 0;
   while (written < out.length) {
     let row = Number.POSITIVE_INFINITY;
-    for (const [index, correction] of active.entries()) {
-      const head = correction.hits[heads[index]!];
+    for (let index = 0; index < lists.length; index++) {
+      const head = lists[index]![heads[index]!];
       if (head !== undefined && head < row) row = head;
     }
-    for (const [index, correction] of active.entries()) {
-      if (correction.hits[heads[index]!] !== row) continue;
+    for (let index = 0; index < lists.length; index++) {
+      if (lists[index]![heads[index]!] !== row) continue;
       out[written++] = row;
-      out[written++] = correction.col;
+      out[written++] = cols[index]!;
       heads[index]! += 1;
     }
   }

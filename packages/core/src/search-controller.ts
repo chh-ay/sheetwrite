@@ -1018,6 +1018,20 @@ export class SearchController {
     anchor: { row: number; col: number },
   ): { after: number; first: number } {
     const by_columns = this.search_opts.searchBy === "columns";
+    // Without a sort or filter, view rows are data rows and the matches are in view order.
+    if (this.deps.loadable?.hasView(this.deps.activeSheet()) === false) {
+      let start = 0;
+      let end = matches.length;
+      while (start < end) {
+        const middle = start + ((end - start) >>> 1);
+        if (
+          precedes(by_columns, matches.rowAt(middle), matches.colAt(middle), anchor.row, anchor.col)
+        )
+          start = middle + 1;
+        else end = middle;
+      }
+      return { after: start < matches.length ? start : -1, first: matches.length > 0 ? 0 : -1 };
+    }
     let first_index = -1;
     let first_row = Number.MAX_SAFE_INTEGER;
     let first_col = Number.MAX_SAFE_INTEGER;

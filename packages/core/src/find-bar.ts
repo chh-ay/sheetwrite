@@ -17,10 +17,22 @@ import type {
 import type { Theme } from "./types/render.js";
 import { seedWidgetTheme } from "./widget-theme.js";
 
-/** The grid's find session: the bar starts it as it opens and ends it as it closes. */
-export interface FindSessionHooks {
-  open(): void;
-  close(): void;
+/**
+ * The grid's find session, whose texts searches compare: the bar starts it
+ * as it opens, moves it to the sheet shown, and ends it as it closes.
+ */
+export interface FindSession {
+  openSession(): void;
+  activeSheetChanged(): void;
+  closeSession(): void;
+}
+
+/** How the grid builds its find bar. */
+export interface FindBarOptions {
+  /** Hides Replace. */
+  readOnly?: boolean;
+  icons?: IconOverrides;
+  session?: FindSession;
 }
 
 /** Rows drawn beyond the list's visible height, so a fast scroll shows no gap. */
@@ -286,8 +298,7 @@ export class FindBar {
   private readonly grid: Grid;
   private readonly read_only: boolean;
   private readonly icons: IconOverrides | undefined;
-  /** Starts and ends the grid's find session, whose texts searches compare. */
-  private readonly session: FindSessionHooks | undefined;
+  private readonly session: FindSession | undefined;
   private elements: FindBarElements | null = null;
   private _open = false;
   private options: SearchOptions = {};
@@ -298,6 +309,7 @@ export class FindBar {
   private result: SearchResult = { query: "", matches: [], active: -1 };
   private formula_column: FormulaColumn | null = null;
   private unsubscribe: (() => void) | null = null;
+  private unsubscribe_sheet: (() => void) | null = null;
   /** Re-fits the bar's layout while it is open and the grid's width changes. */
   private resize_observer: ResizeObserver | null = null;
 
@@ -305,9 +317,7 @@ export class FindBar {
     host: HTMLElement,
     theme: Theme,
     grid: Grid,
-    readOnly = false,
-    icons?: IconOverrides,
-    session?: FindSessionHooks,
+    { readOnly = false, icons, session }: FindBarOptions = {},
   ) {
     this.host = host;
     this.grid = grid;
@@ -320,7 +330,7 @@ export class FindBar {
 
   /** Show the bar. `replace: true` shows the replace row and focuses its field (Ctrl/Cmd+H). */
   open(opts: { replace?: boolean } = {}): void {
-    this.session?.open();
+    this.session?.openSession();
     const elements = this.elements ?? this.build();
     elements.el.hidden = false;
     this.fit_layout(elements.el);
@@ -344,7 +354,7 @@ export class FindBar {
     this._open = false;
 
     this.grid.clearSearch();
-    this.session?.close();
+    this.session?.closeSession();
     this.host.focus();
   }
 
@@ -354,9 +364,11 @@ export class FindBar {
 
   destroy(): void {
     clearTimeout(this.preview_timer);
-    this.session?.close();
+    this.session?.closeSession();
     this.unsubscribe?.();
     this.unsubscribe = null;
+    this.unsubscribe_sheet?.();
+    this.unsubscribe_sheet = null;
     this.resize_observer?.disconnect();
     this.resize_observer = null;
     this.elements?.el.remove();
@@ -556,6 +568,9 @@ export class FindBar {
 
     this.unsubscribe = this.grid.on("search", (result) => {
       this.update(result);
+    });
+    this.unsubscribe_sheet = this.grid.on("active-sheet", () => {
+      this.session?.activeSheetChanged();
     });
     return this.elements;
   }
