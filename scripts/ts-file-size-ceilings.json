@@ -121,13 +121,13 @@
     },
     {
       "file": "packages/core/src/grid.ts",
-      "lines": 6994,
+      "lines": 6993,
       "reason": "dense load state per cell for getCellLoadState; grid.notify and grid.progress, and Try again on a failed export"
     },
     {
       "file": "packages/core/src/types/grid.ts",
-      "lines": 2108,
-      "reason": "grid.notify, grid.progress and the progress option"
+      "lines": 2129,
+      "reason": "Grid getViewState, restoreViewState, getScrollPosition and setScrollPosition; grid.notify, grid.progress and the progress option"
     }
   ]
 }

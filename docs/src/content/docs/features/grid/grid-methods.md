@@ -206,6 +206,10 @@ interface Grid {
   setFrozen(rows: number, cols?: number): void;
   setZoom(zoom: number): void;
   getZoom(): number;
+  getScrollPosition(): ScrollPosition;
+  setScrollPosition(position: ScrollPosition): void;
+  getViewState(): GridViewState;
+  restoreViewState(state: GridViewState): void;
   setRowHeight(row: number, height: number): void;
   setColumnWidth(col: number, width: number): void;
   autoFitRows(range?: Range): void;
@@ -298,6 +302,8 @@ interface Grid {
 | [`setFrozen(rows, cols?)`](/docs/api/core/grid/#grid-set-frozen) | Pin leading view rows/columns while the body scrolls. |
 | [`actions.toggleSplit()`](/docs/api/core/grid-actions/#grid-actions-toggle-split) | Excel's View › Split: split the window above and left of the active cell into panes that scroll on their own, or remove the split. See [Split panes](#split-panes). |
 | [`setZoom(z)`](/docs/api/core/grid/#grid-set-zoom) / `getZoom()` | Scale the active sheet's content from `0.1` to `4` (Excel's 10 % to 400 %) without mutating workbook base sizes. Each sheet keeps its own zoom, as in Excel: a sheet opens at its saved `Sheet.zoom`, and `exportSnapshot()` and an XLSX export of the grid save the zoom each sheet was set to. It is view state, so it makes no undo step and no collaborator sees it. |
+| [`getScrollPosition()`](/docs/api/core/grid/#grid-get-scroll-position) / [`setScrollPosition(position)`](/docs/api/core/grid/#grid-set-scroll-position) | Read or set where the active sheet is scrolled to: the top-left cell of its scrolling pane and how far into that cell, in CSS pixels at 100 % zoom. See [View state](#view-state). |
+| [`getViewState()`](/docs/api/core/grid/#grid-get-view-state) / [`restoreViewState(state)`](/docs/api/core/grid/#grid-restore-view-state) | Keep what a person sees of the workbook and give it back after a reload. See [View state](#view-state). |
 | [`setRowHeight(row, h)`](/docs/api/core/grid/#grid-set-row-height) / `setColumnWidth(col, w)` | Set one row height or column width. `row` is a displayed row; the height is saved on its data row, so it stays with the row when the view changes. |
 | [`autoFitRows(range?)`](/docs/api/core/grid/#grid-auto-fit-rows) / `autoFitColumns(cols?)` | Explicit, undoable geometry fitting from bulk reads; auto-fit never runs during paint. |
 | [`setTheme(partial)`](/docs/api/core/grid/#grid-set-theme) | Merge a partial theme and repaint. |
@@ -313,6 +319,25 @@ interface Grid {
 - A zoom keeps each pane's first cell, and the bars move with the cells, so the top and left panes keep their rows and columns, as in Excel.
 - Splitting and freezing are exclusive, as in Excel: Freeze Panes over a split freezes at the split, and **View › Split** over frozen panes only unfreezes them, leaving one pane.
 - The split is view state, like the active cell: `Sheet.split` holds the bars' positions and the bottom-right pane's first cell, an XLSX export writes them as Excel's `<pane>`, and no undo step records a change.
+
+### View state
+
+As in Excel, each sheet keeps its own selection, scroll and zoom: switch to another sheet and back, and it shows what it showed when you left it. `getViewState()` returns all of it, with the active sheet, as plain JSON, so a host can keep it (in `localStorage`, say) and give it to `restoreViewState()` after a reload:
+
+```ts prelude="core" partial="requires an initialized grid" title="Keep the view across reloads"
+const key = "view:workbook-42";
+addEventListener("pagehide", () => localStorage.setItem(key, JSON.stringify(grid.getViewState())));
+
+// After the reload:
+const saved = localStorage.getItem(key);
+if (saved) grid.restoreViewState(JSON.parse(saved));
+```
+
+- Rows are sheet rows, so a sort, filter or hidden rows applied since leave the selection on the same cells. The scroll is the top-left cell of the scrolling pane (below frozen panes or a split, the trailing pane's), as Excel saves `topLeftCell`, plus how far into that cell, at 100 % zoom, so it holds at any zoom and in a right-to-left sheet.
+- A saved row that is hidden now scrolls to the top of the next row that shows. Rows past the sheet's last row clamp to it, columns clamp to the grid's last column, and zoom to `0.1`–`4`.
+- Sheets the workbook no longer has, or hides, are skipped; sheets the state leaves out keep their view.
+- A value that is not a view state applies none of it: `restoreViewState` throws a `SheetwriteError` with code `"invalid-argument"` naming the first field that is wrong.
+- Sort, filters, column widths and frozen panes are document state, saved with the workbook, not here. Like zoom, the view state makes no undo step and no collaborator sees it.
 
 ## Lifecycle
 

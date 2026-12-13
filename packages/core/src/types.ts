@@ -20,4 +20,5 @@ export type * from "./types/slicer.js";
 export type * from "./types/store.js";
 export type * from "./types/table.js";
 export type * from "./types/transaction.js";
+export type * from "./types/view-state.js";
 export type * from "./types/xlsx.js";

@@ -543,6 +543,7 @@ export const PUBLIC_TYPE_DOMAINS: Readonly<Record<string, PublicTypeDomain>> = {
       "slicer",
       "store",
       "transaction",
+      "view-state",
       "xlsx",
     ],
     exports: [
@@ -607,6 +608,11 @@ export const PUBLIC_TYPE_DOMAINS: Readonly<Record<string, PublicTypeDomain>> = {
       "ProgressPresentation",
       "ProgressTask",
     ],
+  },
+  "view-state": {
+    source: "packages/core/src/types/view-state.ts",
+    dependencies: ["coordinates"],
+    exports: ["GridViewState", "ScrollPosition", "SheetViewState"],
   },
   "formula-suggestion": {
     source: "packages/core/src/types/formula-suggestion.ts",

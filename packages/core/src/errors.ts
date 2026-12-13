@@ -112,6 +112,7 @@ export const SHEETWRITE_ERROR_OPERATIONS = [
   "chart-view",
   "host-function",
   "external-link",
+  "view-state",
 ] as const;
 
 /** Stable operation at which a consumer-visible failure can surface. */
