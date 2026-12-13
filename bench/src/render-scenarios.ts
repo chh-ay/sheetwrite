@@ -1100,15 +1100,9 @@ function scenario_actions(
             );
             checkpoint(
               observations,
-              "formatted-paint constructs formatters by unique descriptor",
-              1,
+              "formatted-paint fills digit placeholders without an Intl number formatter",
+              0,
               resources.numberFormatters,
-            );
-            checkpoint(
-              observations,
-              "formatted-paint constructs one named-date formatter",
-              1,
-              resources.dateTimeFormatters,
             );
           }
         } finally {

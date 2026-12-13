@@ -3,8 +3,8 @@
 //! and parentheses, and gets no new ones.
 
 use crate::calc::{parse, WrittenNames};
-use crate::convert::{u32_from_usize, usize_from_u32};
 use crate::formula_rewrite::write_references;
+use crate::sheet_handle::SheetHandle;
 use crate::store::CellStore;
 use crate::tests::support::{set_header_table, tree_address};
 use crate::types::AbsCellKey;
@@ -13,7 +13,7 @@ const COLS: usize = 4;
 const ROWS: usize = 8;
 
 /// A store with `Sales` and `Summary`, in that tab order.
-fn two_sheets() -> (CellStore, usize, usize) {
+fn two_sheets() -> (CellStore, u32, u32) {
     let mut store = CellStore::new();
     let sales = store.add_sheet(COLS, ROWS);
     let summary = store.add_sheet(COLS, ROWS);
@@ -23,14 +23,14 @@ fn two_sheets() -> (CellStore, usize, usize) {
 }
 
 /// Enter each formula in column A of `sheet`, one per row from row 1.
-fn enter(store: &mut CellStore, sheet: usize, formulas: &[&str]) {
+fn enter(store: &mut CellStore, sheet: u32, formulas: &[&str]) {
     for (row, formula) in formulas.iter().enumerate() {
         store.set_formula(sheet, row, 0, formula, 0);
     }
 }
 
 /// The text of the formulas in column A of `sheet` from row `first`.
-fn texts(store: &CellStore, sheet: usize, first: usize, count: usize) -> Vec<String> {
+fn texts(store: &CellStore, sheet: u32, first: usize, count: usize) -> Vec<String> {
     (first..first + count)
         .map(|row| store.formula_source(sheet, row, 0).unwrap_or_default())
         .collect()
@@ -148,21 +148,15 @@ fn a_tab_move_changes_only_the_three_d_reference() {
     let [first, middle, last, summary] = ["First", "Middle", "Last", "Summary"].map(|name| {
         let sheet = store.add_sheet(COLS, ROWS);
         store.set_sheet_name(sheet, name, name);
-        u32_from_usize(sheet)
+        sheet
     });
-    store.set_formula(
-        usize_from_u32(summary),
-        0,
-        0,
-        "=(SUM(First:Last!B1) + 1)*2",
-        0,
-    );
+    store.set_formula(summary, 0, 0, "=(SUM(First:Last!B1) + 1)*2", 0);
 
     // Moving the first endpoint past the last one drops it from the span.
     assert!(store.set_sheet_order(&[summary, middle, last, first]));
 
     assert_eq!(
-        texts(&store, usize_from_u32(summary), 0, 1),
+        texts(&store, summary, 0, 1),
         ["=(SUM(Middle:Last!B1) + 1)*2"]
     );
 }
@@ -255,7 +249,7 @@ fn overwritten_and_moved_pending_formulas_do_not_leave_stale_sheet_users() {
 
 /// Table Sales over A1:B`last_row + 1` of `sheet`, with a header row and
 /// columns `amount` (ID `a`, A) and Double (ID `d`, B).
-fn set_sales(store: &mut CellStore, sheet: usize, last_row: usize, amount: &str) -> bool {
+fn set_sales(store: &mut CellStore, sheet: u32, last_row: usize, amount: &str) -> bool {
     set_header_table(
         store,
         ("sales", "Sales"),
@@ -268,7 +262,7 @@ fn set_sales(store: &mut CellStore, sheet: usize, last_row: usize, amount: &str)
 /// A sheet with Sales over amounts 2, 3 and 4, `[@Amount]*2` in B2,
 /// `SUM(sales[amount])` in D1, a formula without tables in D2, and one
 /// that names a table that does not exist yet in D3.
-fn sales_sheet() -> (CellStore, usize) {
+fn sales_sheet() -> (CellStore, u32) {
     let mut store = CellStore::new();
     let sheet = store.add_sheet(8, 8);
     store.set_sheet_name(sheet, "data", "Data");
@@ -350,7 +344,7 @@ fn a_new_table_binds_only_the_formulas_waiting_for_it() {
 
 /// Table1 over A`row + 1`:B`row + 1 + amounts.len()` of `sheet`, with a header
 /// row, ID `id` and columns Amount and Other, holding `amounts`.
-fn table_one(store: &mut CellStore, sheet: usize, row: usize, id: &str, amounts: &[f64]) -> bool {
+fn table_one(store: &mut CellStore, sheet: u32, row: usize, id: &str, amounts: &[f64]) -> bool {
     for (offset, &amount) in amounts.iter().enumerate() {
         store.set_number(sheet, row + 1 + offset, 0, amount, 0);
     }
@@ -432,7 +426,7 @@ fn a_table_slot_freed_by_removing_its_cells_does_not_rebind_old_users() {
         store.recompute(report);
         ref_error(&store);
         let stale = AbsCellKey {
-            sheet: u32_from_usize(report),
+            sheet: SheetHandle::from_raw(report),
             row: 0,
             column: 0,
         };

@@ -5,7 +5,7 @@ use super::*;
 /// The fixture with named sheets, its SUM pivot at A1 of `Output`, and a
 /// `Report` sheet for formulas that read the pivot:
 /// `(store, source, output, report)`.
-fn pivot_data_fixture() -> (CellStore, usize, usize, usize) {
+fn pivot_data_fixture() -> (CellStore, u32, u32, u32) {
     let (mut store, source, output) = fixture(12);
     let report = store.add_sheet(4, 20);
     store.set_sheet_name(source, "source", "Source");
@@ -15,7 +15,7 @@ fn pivot_data_fixture() -> (CellStore, usize, usize, usize) {
     (store, source, output, report)
 }
 
-fn report_cell(store: &mut CellStore, report: usize, formula: &str) -> CellOut {
+fn report_cell(store: &mut CellStore, report: u32, formula: &str) -> CellOut {
     store.set_formula(report, 0, 0, formula, 0);
     store.recompute(report);
     store.get_cell(report, 0, 0)
@@ -104,17 +104,20 @@ fn getpivotdata_skips_edits_that_leave_its_pivot_unchanged() {
     let (mut store, _, output, report) = pivot_data_fixture();
     let formula = "=GETPIVOTDATA(\"Sales\",Output!A1,\"Region\",1)";
     assert_eq!(report_cell(&mut store, report, formula).num(), 36.0);
-    let entry = store.sheets[report]
+    let entry = store.sheets[SheetHandle::from_raw(report)]
         .formulas
         .get((0, 0), &store.formula_slots)
         .expect("the formula is stored");
     assert!(!entry.volatile(), "GETPIVOTDATA is not volatile");
-    let reads = store.pivot_output_reads(output, 0);
+    let reads = store.pivot_output_reads(SheetHandle::from_raw(output), 0);
 
     store.set_number(report, 5, 3, 1.0, 0);
     store.recompute(report);
 
-    assert_eq!(store.pivot_output_reads(output, 0), reads);
+    assert_eq!(
+        store.pivot_output_reads(SheetHandle::from_raw(output), 0),
+        reads
+    );
     assert_eq!(store.get_cell(report, 0, 0).num(), 36.0);
 }
 

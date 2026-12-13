@@ -133,8 +133,8 @@ impl Order {
 /// table over `customer_rows` rows, and writes their header rows.
 fn install_tables(
     store: &mut CellStore,
-    orders_sheet: usize,
-    customers_sheet: usize,
+    orders_sheet: u32,
+    customers_sheet: u32,
     customer_rows: usize,
 ) {
     for (table, sheet, rows, ids) in [
@@ -176,8 +176,8 @@ fn install_tables(
 
 struct Fixture {
     store: CellStore,
-    customers_sheet: usize,
-    output: usize,
+    customers_sheet: u32,
+    output: u32,
     /// Months down and regions across, instead of regions down.
     transposed: bool,
     customers: Vec<Customer>,
@@ -429,9 +429,9 @@ impl Fixture {
     }
 }
 
-fn settled(store: &CellStore, sheet: usize, row: usize, column: usize) -> Value {
+fn settled(store: &CellStore, sheet: u32, row: usize, column: usize) -> Value {
     settled_cell_value(
-        &store.sheets[sheet],
+        &store.sheets[SheetHandle::from_raw(sheet)],
         &store.strings,
         row,
         column,

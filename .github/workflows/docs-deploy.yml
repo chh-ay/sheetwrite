@@ -97,7 +97,7 @@ jobs:
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.cache/sheetwrite/wasm-opt
-          key: wasm-opt-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('rust-toolchain.toml', 'crates/**/Cargo.toml', 'crates/**/Cargo.lock', 'crates/**/*.rs', 'scripts/workspace-tooling.ts') }}
+          key: wasm-opt-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('rust-toolchain.toml', 'Cargo.toml', 'Cargo.lock', 'crates/**/Cargo.toml', 'crates/**/*.rs', 'scripts/workspace-tooling.ts') }}
           restore-keys: |
             wasm-opt-v1-${{ runner.os }}-${{ runner.arch }}-
       # CI artifacts expire after 7 days, so a redeploy of an older release

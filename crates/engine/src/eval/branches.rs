@@ -14,6 +14,7 @@
 use std::cmp::Ordering;
 
 use crate::calc::{Ast, Func};
+use crate::sheet_handle::SheetHandle;
 use crate::store::CellStore;
 use crate::types::{FormulaError, FormulaResult, Value};
 
@@ -190,7 +191,7 @@ fn pick_switch(count: usize, mut element: impl FnMut(usize) -> Value) -> Pick {
 struct LiftedCall<'a> {
     kind: Branching,
     args: &'a [Ast],
-    sheet: usize,
+    sheet: SheetHandle,
     depth: usize,
 }
 
@@ -204,7 +205,7 @@ impl CellStore {
     pub(super) fn eval_branches_family(
         &self,
         call: &Ast,
-        sheet: usize,
+        sheet: SheetHandle,
         pass: &mut EvalPass<'_>,
         depth: usize,
     ) -> Option<Result<EvalMatrix, FormulaError>> {
@@ -249,7 +250,7 @@ impl CellStore {
     fn eval_branches(
         &self,
         call: &Ast,
-        sheet: usize,
+        sheet: SheetHandle,
         pass: &mut EvalPass<'_>,
         depth: usize,
     ) -> Result<EvalMatrix, FormulaError> {
@@ -294,7 +295,7 @@ impl CellStore {
     pub(super) fn branches_shape(
         &self,
         call: &Ast,
-        formula_sheet: usize,
+        formula_sheet: SheetHandle,
         pass: &mut EvalPass<'_>,
     ) -> FormulaResult<ArrayShape> {
         let Ast::Func(func, arguments, _) = call else {
@@ -327,7 +328,7 @@ impl CellStore {
     pub(super) fn argument_shape(
         &self,
         argument: &Ast,
-        formula_sheet: usize,
+        formula_sheet: SheetHandle,
         pass: &mut EvalPass<'_>,
     ) -> FormulaResult<ArrayShape> {
         if ast_produces_array(argument, pass.shapes(self.name_scope(formula_sheet))) {
@@ -345,7 +346,7 @@ impl CellStore {
     pub(super) fn branches_bound(
         &self,
         arguments: &[Ast],
-        formula_sheet: usize,
+        formula_sheet: SheetHandle,
         pass: &mut EvalPass<'_>,
     ) -> usize {
         arguments
@@ -365,7 +366,7 @@ impl CellStore {
     fn branch_operand(
         &self,
         argument: &Ast,
-        sheet: usize,
+        sheet: SheetHandle,
         pass: &mut EvalPass<'_>,
         depth: usize,
     ) -> Operand {

@@ -3,8 +3,9 @@
 //! trim references.
 
 use crate::calc::{parse, serialize, shift_cols, shift_rows, translate_relative_refs, Ast};
+use crate::sheet_handle::SheetHandle;
 
-const SHEET: u32 = 0;
+const SHEET: SheetHandle = SheetHandle::from_raw(0);
 
 #[expect(clippy::panic, reason = "a test helper: a failure fails the test")]
 fn round_trip(source: &str) -> String {

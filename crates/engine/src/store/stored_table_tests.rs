@@ -108,7 +108,7 @@ fn identifiers_that_do_not_fit_change_nothing() {
 /// (region, manager), with the measure `formula` and a model pivot over the
 /// sales with managers down. Sales rows: East 2, West 3, East 4, North 5,
 /// and a blank region with 6, which matches no region.
-fn install(formula: &str) -> (CellStore, usize) {
+fn install(formula: &str) -> (CellStore, u32) {
     let mut store = CellStore::new();
     let regions = store.add_sheet(2, 4);
     let output = store.add_sheet(4, 20);
@@ -173,7 +173,7 @@ fn pivot_numbers(fields: &[f64]) -> Vec<f64> {
     numbers
 }
 
-fn output_grid(store: &CellStore, output: usize) -> Vec<Vec<Value>> {
+fn output_grid(store: &CellStore, output: u32) -> Vec<Vec<Value>> {
     let status = store.pivot_status(output);
     assert_eq!(status[0], 0, "the pivot shows output");
     let (rows, columns) = (usize_from_u32(status[3]), usize_from_u32(status[4]));

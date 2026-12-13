@@ -4,6 +4,7 @@ use std::cell::RefCell;
 use std::cmp::Ordering;
 
 use crate::formula_slots::{FormulaBits, FormulaId, FormulaResults, FormulaStore, FormulaWork};
+use crate::sheet_handle::SheetHandle;
 use rustc_hash::FxHashSet;
 
 use crate::graph::{offset_or_search, DirtyRect, DirtySeeds, FORMULA_INDEX_PAGE_ROWS};
@@ -75,7 +76,7 @@ struct EdgeChange {
 
 /// The exact readers of one source column.
 struct ExactColumn {
-    sheet: u32,
+    sheet: SheetHandle,
     column: u32,
     /// Sorted by band; empty bands are removed.
     bands: Vec<ExactBand>,
@@ -222,16 +223,13 @@ fn apply_edge_changes(band: &mut ExactBand, run: &[EdgeChange]) {
     }
 }
 
-/// Each exact source cell of `column`, on sheet `sheet`, with its readers.
+/// Each exact source cell of `column` with its readers.
 fn exact_column_sources(
-    sheet: u32,
     column: &ExactColumn,
 ) -> impl Iterator<Item = (AbsCellKey, &[FormulaId])> + '_ {
-    let column_index = column.column;
     column.bands.iter().flat_map(move |band| {
-        band.edges().map(move |(row, readers)| {
-            (AbsCellKey::new(sheet as usize, row, column_index), readers)
-        })
+        band.edges()
+            .map(move |(row, readers)| (AbsCellKey::new(column.sheet, row, column.column), readers))
     })
 }
 
@@ -277,7 +275,7 @@ impl DepIndex {
         matches.clear();
         row_matches.clear();
 
-        let Some(sheet) = self.range_sheets.get(cell.sheet as usize) else {
+        let Some(sheet) = self.range_sheets.get(cell.sheet.index()) else {
             return;
         };
 
@@ -375,13 +373,13 @@ impl DepIndex {
 
     fn exact_sources_of(
         &self,
-        sheet: u32,
+        sheet: SheetHandle,
     ) -> impl Iterator<Item = (AbsCellKey, &[FormulaId])> + '_ {
         let first = self.exact.partition_point(|column| column.sheet < sheet);
         self.exact[first..]
             .iter()
             .take_while(move |column| column.sheet == sheet)
-            .flat_map(move |column| exact_column_sources(sheet, column))
+            .flat_map(exact_column_sources)
     }
 
     fn group_readers(&self, group: usize) -> &[FormulaId] {
@@ -538,7 +536,8 @@ impl DepIndex {
             u128::from(change.added) << 32 | u128::from(change.reader.raw())
         });
         sort_by_key96(changes, |change| {
-            key96(change.source.sheet, change.source.column, change.source.row)
+            let (sheet, column, row) = column_major(change.source);
+            key96(sheet.raw(), column, row)
         });
         let mut edges = Vec::new();
         for run in changes.chunk_by(|left, right| {
@@ -789,7 +788,7 @@ impl DepIndex {
         {
             let Some(sheet) = self
                 .range_sheets
-                .get_mut(groups[ids[0]].range.sheet as usize)
+                .get_mut(groups[ids[0]].range.sheet.index())
             else {
                 continue;
             };
@@ -887,7 +886,7 @@ impl DepIndex {
         for interval in later {
             interval.group += 1;
         }
-        if let Some(sheet) = self.range_sheets.get_mut(range.sheet as usize) {
+        if let Some(sheet) = self.range_sheets.get_mut(range.sheet.index()) {
             reserve_one(&mut sheet.row_intervals);
             reserve_one(&mut sheet.col_intervals);
             merge_intervals(
@@ -1072,7 +1071,7 @@ fn range_sheet_indexes(groups: &[RangeGroup], sheet_count: usize) -> Vec<RangeSh
         .map(|_| RangeSheetIndex::default())
         .collect();
     for (group, RangeGroup { range, .. }) in groups.iter().enumerate() {
-        if let Some(sheet) = sheets.get_mut(range.sheet as usize) {
+        if let Some(sheet) = sheets.get_mut(range.sheet.index()) {
             sheet
                 .row_intervals
                 .push(RangeInterval::new(range.row_start, range.row_end, group));
@@ -1249,7 +1248,7 @@ fn with_group_marks<R>(index: &DepIndex, walk: impl FnOnce(&mut GroupMarks) -> R
 
 fn formula_exists(sheets: &[SheetData], key: AbsCellKey) -> bool {
     sheets
-        .get(key.sheet as usize)
+        .get(key.sheet.index())
         .is_some_and(|sheet| sheet.formulas.contains(key.local()))
 }
 
@@ -1531,7 +1530,7 @@ impl DependencyFrame<'_> {
     }
 }
 
-const fn column_major(key: AbsCellKey) -> (u32, u32, u32) {
+const fn column_major(key: AbsCellKey) -> (SheetHandle, u32, u32) {
     (key.sheet, key.column, key.row)
 }
 
@@ -1571,7 +1570,7 @@ impl<'a> DependencyDepthWalk<'a> {
                     let key = slots.location(id)?;
                     debug_assert_eq!(
                         sheets
-                            .get(key.sheet as usize)
+                            .get(key.sheet.index())
                             .and_then(|sheet| sheet.formulas.id(key.local())),
                         Some(id),
                         "an occupied formula slot is indexed at its location"
@@ -1751,7 +1750,7 @@ mod tests {
             .flat_map(|column| {
                 column.bands.iter().flat_map(move |band| {
                     band.edges().map(move |(row, readers)| SourceReaders {
-                        source: AbsCellKey::new(column.sheet as usize, row, column.column),
+                        source: AbsCellKey::new(column.sheet, row, column.column),
                         readers: sorted_readers(readers),
                     })
                 })
@@ -1799,7 +1798,7 @@ mod tests {
     /// twenty formulas in C read A1: more changes in A's first band than an
     /// in-place patch takes, with the removal at a later row than the
     /// additions.
-    fn store_with_rebuilt_band() -> (CellStore, usize) {
+    fn store_with_rebuilt_band() -> (CellStore, u32) {
         const ADDED_READERS: usize = 20;
 
         let mut store = CellStore::new();
@@ -1837,7 +1836,7 @@ mod tests {
         let (mut matches, mut scratch) = (Vec::new(), Vec::new());
         let cells = (0..40).flat_map(|row| (0..9).map(move |column| (row, column)));
         for (row, column) in cells {
-            let cell = AbsCellKey::new(sheet, row, column);
+            let cell = AbsCellKey::new(SheetHandle::from_raw(sheet), row, column);
             index.collect_matching_range_groups(cell, &mut matches, &mut scratch);
             let mut expected: Vec<usize> = (0..index.range_groups.len())
                 .filter(|&group| index.range_groups[group].range.contains(cell))
@@ -1870,7 +1869,7 @@ mod tests {
         store.set_formula(sheet, 1, 1, "=SUM(A1:A2)", 0);
         store.recompute(sheet);
         let removed = store
-            .formula_id(AbsCellKey::new(sheet, 0, 1))
+            .formula_id(AbsCellKey::new(SheetHandle::from_raw(sheet), 0, 1))
             .expect("formula");
 
         // The removed slot is free for the next formula, at another address
@@ -1878,7 +1877,7 @@ mod tests {
         store.clear_cell(sheet, 0, 1, 0);
         store.set_formula(sheet, 2, 2, "=A2+B2", 0);
         assert_eq!(
-            store.formula_id(AbsCellKey::new(sheet, 2, 2)),
+            store.formula_id(AbsCellKey::new(SheetHandle::from_raw(sheet), 2, 2)),
             Some(removed)
         );
         store.recompute(sheet);
@@ -1973,7 +1972,7 @@ mod tests {
     }
 
     /// Sets `formula` in the first `rows` rows of column C.
-    fn set_readers(store: &mut CellStore, sheet: usize, rows: usize, formula: &str) {
+    fn set_readers(store: &mut CellStore, sheet: u32, rows: usize, formula: &str) {
         for row in 0..rows {
             store.set_formula(sheet, row, 2, formula, 0);
         }
@@ -2000,7 +1999,10 @@ mod tests {
             if row > 0 {
                 store.set_formula(sheet, row, 0, &read_of_row(reads_range, row), 0);
             }
-            affected.select(&store.sheets, AbsCellKey::new(sheet, row as u32, 0));
+            affected.select(
+                &store.sheets,
+                AbsCellKey::new(SheetHandle::from_raw(sheet), row as u32, 0),
+            );
         }
 
         let index = build_dep_index(&store.sheets, &store.formula_slots);
@@ -2014,7 +2016,7 @@ mod tests {
         );
         assert_eq!(memo.seeded.len(), ROWS - FORMULA_RECURSION_LIMIT);
         for row in 0..ROWS {
-            let key = AbsCellKey::new(sheet, row as u32, 0);
+            let key = AbsCellKey::new(SheetHandle::from_raw(sheet), row as u32, 0);
             let seeded = memo.seeded_result(store.formula_id(key).expect("formula"));
             if row < FORMULA_RECURSION_LIMIT {
                 assert!(seeded.is_none());

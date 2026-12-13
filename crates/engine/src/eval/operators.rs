@@ -3,6 +3,7 @@
 use std::cmp::Ordering;
 
 use crate::calc::{Ast, CmpOp, Op};
+use crate::sheet_handle::SheetHandle;
 use crate::store::CellStore;
 use crate::types::{FormulaError, Value, FORMULA_RECURSION_LIMIT};
 
@@ -139,7 +140,7 @@ impl CellStore {
     fn operator_operand(
         &self,
         ast: &Ast,
-        sheet: usize,
+        sheet: SheetHandle,
         pass: &mut EvalPass<'_>,
         depth: usize,
     ) -> Result<Operand, FormulaError> {
@@ -152,7 +153,7 @@ impl CellStore {
     pub(super) fn eval_operator_array(
         &self,
         ast: &Ast,
-        sheet: usize,
+        sheet: SheetHandle,
         pass: &mut EvalPass<'_>,
         depth: usize,
     ) -> Result<EvalMatrix, FormulaError> {

@@ -6,6 +6,7 @@
 // https://support.microsoft.com/en-us/office/available-number-formats-in-excel-0afe8f52-97db-41f1-b972-4b46e9f1e8d2
 
 import { componentsToSerial, parseDateInput } from "./date-serial.js";
+import { numberLocale } from "./number-locales.js";
 
 /** A number read from General text, and the format Excel gives the cell, if any. */
 export interface GeneralNumber {
@@ -169,56 +170,21 @@ const MONTH_DAY_YEAR = /^([A-Za-z]{3,9})\s(\d{1,2}),?\s(\d{4})$/;
 const MONTH_NUMBER = /^([A-Za-z]{3,9})[-\s](\d{1,2}|\d{4})$/;
 
 /**
- * How a locale writes a short date in numbers, as `Intl` formats it: the
- * order of day, month and year, the separator, and the date code with a
- * four-digit year (`m/d/yyyy` in en-US, `dd.mm.yyyy` in de-DE).
+ * How a locale writes a short date in numbers: the order of day, month and
+ * year, the separator, and the date code with a four-digit year (`m/d/yyyy`
+ * in en-US, `dd.mm.yyyy` in de-DE), from `numberLocale`.
  */
-export interface ShortDate {
+interface ShortDate {
   readonly order: "mdy" | "dmy" | "ymd";
   readonly separator: string;
   readonly code: string;
 }
 
-const US_SHORT_DATE: ShortDate = { order: "mdy", separator: "/", code: "m/d/yyyy" };
-const short_date_cache = new Map<string, ShortDate>();
-
-/** The short date of `locale`, read once from `Intl` and cached; US English when unset. */
-export function shortDateOf(locale: string | undefined): ShortDate {
-  if (locale === undefined || locale === "en-US") return US_SHORT_DATE;
-  let found = short_date_cache.get(locale);
-  if (found === undefined) {
-    const parts = new Intl.DateTimeFormat(locale, {
-      dateStyle: "short",
-      timeZone: "UTC",
-    }).formatToParts(Date.UTC(2026, 0, 5));
-    let order = "";
-    let separator = "";
-    let padded = false;
-    for (const part of parts) {
-      if (part.type === "day" || part.type === "month" || part.type === "year") {
-        order += part.type[0];
-        if (part.type === "day") padded = part.value.length === 2;
-      } else if (part.type === "literal" && separator === "") {
-        separator = part.value.trim();
-      }
-    }
-    const known = order === "dmy" || order === "ymd" ? order : "mdy";
-    const sign = separator.length === 1 ? separator : "/";
-    const day = padded ? "dd" : "d";
-    const month = padded ? "mm" : "m";
-    found = {
-      order: known,
-      separator: sign,
-      code:
-        known === "dmy"
-          ? `${day}${sign}${month}${sign}yyyy`
-          : known === "ymd"
-            ? `yyyy${sign}${month}${sign}${day}`
-            : `${month}${sign}${day}${sign}yyyy`,
-    };
-    short_date_cache.set(locale, found);
-  }
-  return found;
+/** The short date of `locale`; US English when unset. */
+function short_date_of(locale: string | undefined): ShortDate {
+  const { shortDate: code, dateSeparator: separator } = numberLocale(locale);
+  const order = code.startsWith("y") ? "ymd" : code.startsWith("d") ? "dmy" : "mdy";
+  return { order, separator, code };
 }
 
 /**
@@ -229,7 +195,7 @@ export function shortDateOf(locale: string | undefined): ShortDate {
  * @param locale - BCP 47 locale, such as a column's `numberLocale`.
  */
 export function shortDateFormat(locale?: string): string {
-  return shortDateOf(locale).code;
+  return short_date_of(locale).code;
 }
 
 /** The date `day` of `month` in the current year, shown as `d-mmm`, or null. */
@@ -376,7 +342,7 @@ export function parseGeneralNumber(text: string, locale?: string): GeneralNumber
 
   const time = general_time(text);
   if (time !== null) return time;
-  const dates = shortDateOf(locale);
+  const dates = short_date_of(locale);
   const date = general_date(text, dates);
   if (date !== null) return date;
 

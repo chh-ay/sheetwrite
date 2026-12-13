@@ -147,7 +147,7 @@ fn columns_fully_loaded_tracks_disjoint_columns_holes_bounds_and_sparse_accounti
     assert!(!store.columns_fully_loaded(sheet, 0, 5, &[0]));
     assert!(!store.columns_fully_loaded(sheet, 0, 9, &[0]));
     assert!(!store.columns_fully_loaded(sheet, 0, 4, &[3]));
-    assert!(!store.columns_fully_loaded(usize::MAX, 0, 4, &[0]));
+    assert!(!store.columns_fully_loaded(u32::MAX, 0, 4, &[0]));
     assert!(store.columns_fully_loaded(sheet, 2, 2, &[0, 1, 2]));
     assert!(store.columns_fully_loaded(sheet, 0, 8, &[]));
 
@@ -243,7 +243,7 @@ fn formula_read_bands_follow_same_sheet_formula_chains_within_the_budget() {
         .formula_read_bands(sheet, 0, 40, &[6, 7], 1_000)
         .is_empty());
     assert!(store
-        .formula_read_bands(usize::MAX, 40, 42, &[7], 1_000)
+        .formula_read_bands(u32::MAX, 40, 42, &[7], 1_000)
         .is_empty());
 }
 
@@ -369,7 +369,7 @@ fn loaded_spans_cover_loaded_and_dirty_rows_inside_the_sheet() {
     assert_eq!(store.loaded_spans(sheet, 0, 8, 2), Vec::<u32>::new());
     assert_eq!(store.loaded_spans(sheet, 3, 1, 0), Vec::<u32>::new());
     assert_eq!(store.loaded_spans(sheet, 0, 8, 9), Vec::<u32>::new());
-    assert_eq!(store.loaded_spans(usize::MAX, 0, 8, 0), Vec::<u32>::new());
+    assert_eq!(store.loaded_spans(u32::MAX, 0, 8, 0), Vec::<u32>::new());
     // Rows past the sheet never join a run.
     assert_eq!(store.loaded_spans(sheet, 0, 20, 0), vec![0, 4, 7, 8]);
 }
@@ -436,7 +436,7 @@ mod aggregate_storage_parity {
 
     /// The same column A on a dense and a paged sheet: a number literal and
     /// one formula, recomputed.
-    fn dense_and_paged(formula: &str) -> [(CellStore, usize); 2] {
+    fn dense_and_paged(formula: &str) -> [(CellStore, u32); 2] {
         let mut dense = CellStore::new();
         let dense_sheet = dense.add_sheet(COLS, ROWS);
         let mut paged = CellStore::new();

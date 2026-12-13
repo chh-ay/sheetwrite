@@ -9,6 +9,7 @@
 use crate::calc::{lookup_func, parse, parse_a1, Ast, Func, TableSection, Tok};
 use crate::eval::{ast_produces_array, value_args, Shapes};
 use crate::formula_tokens::{lex_tolerant, Spanned};
+use crate::sheet_handle::SheetHandle;
 use crate::store::names::{Bindings, NameScope};
 use wasm_bindgen::prelude::wasm_bindgen;
 
@@ -1139,7 +1140,7 @@ fn changed_formula_batch(
     }
     // With no workbook, a name stands for nothing.
     let bindings = Bindings::default();
-    let shapes = Shapes::top(NameScope::new(&bindings, 0));
+    let shapes = Shapes::top(NameScope::new(&bindings, SheetHandle::from_raw(0)));
     let ascii = joined.is_ascii();
     let mut previous = (0, 0);
     let mut formulas = Vec::new();
@@ -1259,7 +1260,7 @@ fn export_formula_batch(
     }
     // With no workbook, a name stands for nothing.
     let bindings = Bindings::default();
-    let shapes = Shapes::top(NameScope::new(&bindings, 0));
+    let shapes = Shapes::top(NameScope::new(&bindings, SheetHandle::from_raw(0)));
     let ascii = joined.is_ascii();
     let mut previous = (0, 0);
     let mut formulas = Vec::new();
@@ -1286,7 +1287,7 @@ fn export_formula_batch(
 fn array_formula_batch(joined: &str, ends: &[u32]) -> Result<Vec<u32>, &'static str> {
     let ascii = joined.is_ascii();
     let bindings = Bindings::default();
-    let shapes = Shapes::top(NameScope::new(&bindings, 0));
+    let shapes = Shapes::top(NameScope::new(&bindings, SheetHandle::from_raw(0)));
     let mut previous = (0, 0);
     let mut arrays = Vec::new();
     for (index, &end) in ends.iter().enumerate() {
@@ -1359,12 +1360,16 @@ mod tests {
         Conversion,
     };
     use crate::eval::Shapes;
+    use crate::sheet_handle::SheetHandle;
     use crate::store::names::{Bindings, NameScope};
 
     /// Runs `read` with the shapes of formulas outside any workbook.
     fn without_workbook<R>(read: impl FnOnce(Shapes<'_>) -> R) -> R {
         let bindings = Bindings::default();
-        read(Shapes::top(NameScope::new(&bindings, 0)))
+        read(Shapes::top(NameScope::new(
+            &bindings,
+            SheetHandle::from_raw(0),
+        )))
     }
 
     fn formula_from_xlsx(source: &str) -> String {

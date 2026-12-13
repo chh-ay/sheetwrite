@@ -6,7 +6,7 @@ use super::*;
 pub(crate) type ParseResult = Result<(Ast, ParseFeatures), String>;
 
 /// Finds the handle of the workbook sheet a formula names.
-pub(crate) type SheetResolver<'a> = dyn Fn(&str) -> Option<u32> + 'a;
+pub(crate) type SheetResolver<'a> = dyn Fn(&str) -> Option<SheetHandle> + 'a;
 
 /// Gives a 3-D reference with bound endpoints the sheets it spans; fails when
 /// an endpoint is not in the tab order.
@@ -827,7 +827,7 @@ impl<'a> Parser<'a, '_> {
         sheet_name: Cow<'a, str>,
         quoted: bool,
         start: AreaEnd,
-        bound: Option<u32>,
+        bound: Option<SheetHandle>,
     ) -> Result<Ast, String> {
         let AreaEnd::Cell(CellRef {
             row,
@@ -885,7 +885,7 @@ impl<'a> Parser<'a, '_> {
                 quoted,
             },
             None => SheetSpanEndpoint {
-                handle: UNRESOLVED_SHEET,
+                handle: SheetHandle::NONE,
                 name: Some(name.into_boxed_str()),
                 quoted,
             },
@@ -901,7 +901,7 @@ impl<'a> Parser<'a, '_> {
             flags: range_flags,
             cell,
         };
-        if span.first.handle == UNRESOLVED_SHEET || span.last.handle == UNRESOLVED_SHEET {
+        if span.first.handle.is_none() || span.last.handle.is_none() {
             self.features.detached_sheets = true;
         } else if let Some(binding) = self.sheets {
             (binding.place_span)(&mut span);

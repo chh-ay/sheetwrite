@@ -17,7 +17,7 @@
 use super::matrix::EvalMatrix;
 use super::{ast_produces_array, range_from_ast, CellStore, EvalAt, EvalPass};
 use crate::calc::{parse, Ast};
-use crate::convert::u32_from_usize;
+use crate::sheet_handle::SheetHandle;
 use crate::store::names::NameScope;
 use crate::types::{FormulaError, Value};
 use rustc_hash::FxHashMap;
@@ -125,7 +125,10 @@ impl CellStore {
     /// volatility when it is parsed, but host functions can change after that,
     /// so this check reads the current set. It visits every formula only while
     /// a volatile host function is registered.
-    pub(super) fn with_custom_volatile_seeds(&mut self, mut seeds: Vec<usize>) -> Vec<usize> {
+    pub(super) fn with_custom_volatile_seeds(
+        &mut self,
+        mut seeds: Vec<SheetHandle>,
+    ) -> Vec<SheetHandle> {
         let Some(functions) = self.custom_functions.as_deref() else {
             return seeds;
         };
@@ -133,8 +136,8 @@ impl CellStore {
             return seeds;
         }
 
-        for (index, sheet) in self.sheets.iter_mut().enumerate() {
-            let names = NameScope::new(&self.bindings, u32_from_usize(index));
+        for (index, sheet) in SheetHandle::enumerate(self.sheets.iter_mut()) {
+            let names = NameScope::new(&self.bindings, index);
             let keys: Vec<_> = sheet
                 .formulas
                 .iter(&self.formula_slots)
@@ -216,7 +219,7 @@ impl CellStore {
         pass: &mut EvalPass<'_>,
     ) -> Value {
         let sheet = at.sheet;
-        let Some(id) = self.bindings.names.formula_id(name, u32_from_usize(sheet)) else {
+        let Some(id) = self.bindings.names.formula_id(name, sheet) else {
             return Value::Error(FormulaError::Name);
         };
         let mut call = Vec::with_capacity(arguments.len() + 1);
@@ -510,7 +513,7 @@ mod tests {
         }
     }
 
-    fn text(store: &CellStore, sheet: usize, row: usize, column: usize) -> Option<String> {
+    fn text(store: &CellStore, sheet: u32, row: usize, column: usize) -> Option<String> {
         store.get_cell(sheet, row, column).string()
     }
 

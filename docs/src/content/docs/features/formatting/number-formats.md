@@ -1,5 +1,6 @@
 ---
 title: Number formats
+headTitle: Excel number formats
 description: Show numbers and dates with Excel-style format codes and an explicit locale.
 ---
 
@@ -198,7 +199,7 @@ These examples use `"en-US"`, the formatter's default locale. Set `numberLocale`
 
 ### Numeric codes
 
-Numeric formats support fixed decimals, optional grouping, percent scaling, scientific exponents with an explicit width, quoted and escaped literals, and currency prefixes and suffixes.
+Numeric formats support fixed decimals, optional grouping, percent scaling, scientific exponents with an explicit width, quoted and escaped literals, and currency prefixes and suffixes, as Excel shows them. A number rounds on its 15 significant decimal digits, as Excel rounds what it shows, so `0.365` with `0.0E+00` is `3.7E-01`, and a negative that rounds to zero has no minus sign: `-0.004` with `0.00` is `0.00`. Scientific codes with more than one integer placeholder show engineering notation, as in Excel: `##0.0E+0` keeps the exponent a multiple of three, so `12345` is `12.3E+3`. `_)` leaves one space for the `)` it stands for, so `#,##0_);(#,##0)` lines up positives with negatives. `*` repeats its character to the cell's width in Excel; Sheetwrite leaves the fill out, as `TEXT()` does. A currency tag writes its symbol: `[$€-407] #,##0.00` shows `€ 1,234.50`, and `[$CHF] 0.00` shows `CHF 1.50`.
 
 Up to four semicolon sections select the positive, negative, zero and text output. A section's color paints the number in that color, as in Excel, and it takes priority over the cell's font color: one of the eight names `[Black]`, `[Blue]`, `[Cyan]`, `[Green]`, `[Magenta]`, `[Red]`, `[White]` and `[Yellow]`, or `[Color1]` to `[Color56]` from Excel's default palette. So `#,##0;[Red]-#,##0` shows -1200 as a red `-1,200`.
 
@@ -206,19 +207,31 @@ A condition in brackets chooses a section instead of the sign: `[Red][<=100]0;[B
 
 ### Fractions and Text
 
-A fraction code such as `# ?/?`, `# ??/??` or `# ???/???` shows the closest fraction whose denominator has at most that many digits; a fixed denominator such as `# ?/4`, `# ??/16` or `# ??/100` rounds to that many parts and is not reduced. The `#` part is the whole number; without it the fraction is improper (`?/?` shows `1.25` as `5/4`). The numerator is right-aligned and the denominator left-aligned in their `?` places, and a fraction that rounds to zero leaves spaces, so a column of fractions lines up. `TEXT()` in formulas follows the same rules.
+A fraction code such as `# ?/?`, `# ??/??` or `# ???/???` shows the fraction Excel picks among those whose denominator has at most that many digits: the last convergent of the number's continued fraction, which is not always the closest one (`3.14159265` with `# ??/??` is `3  1/7 `, not `3 14/99`); a fixed denominator such as `# ?/4`, `# ??/16` or `# ??/100` rounds to that many parts and is not reduced. The `#` part is the whole number; without it the fraction is improper (`?/?` shows `1.25` as `5/4`). The numerator is right-aligned and the denominator left-aligned in their `?` places, and a fraction that rounds to zero leaves spaces, so a column of fractions lines up. `TEXT()` in formulas follows the same rules.
 
 The Text format `@` shows a number as General would. What you type into a cell formatted as Text stays text exactly as typed, as in Excel: `0123` keeps its zero, and `=A1` is not a formula.
 
 ### Date and time codes
 
-Date and time formats support numeric and named month and day fields, 12-hour and 24-hour time, minutes, seconds, and AM/PM. Neighboring time tokens decide whether `m` means month or minute. Elapsed time in brackets counts past one day or one hour, as in Excel: `[h]:mm:ss` shows 1.5 days as `36:00:00`, `[mm]:ss` shows 1.5 hours as `90:00`, and `[ss]` shows 1.5 minutes as `90`. `TEXT()` in formulas reads the same codes: `=TEXT(40944,"d mmm yyyy")` is `5 Feb 2012`.
+Date and time formats support numeric and named month and day fields, 12-hour and 24-hour time, minutes, seconds and their fractions (`ss.000`), and AM/PM. Serial 0 shows as January 0, 1900, as in Excel. A negative serial or one past December 31, 9999 is no date: the cell fills with `#` at any width, and `TEXT()` returns `#VALUE!`. Neighboring time tokens decide whether `m` means month or minute. Elapsed time in brackets counts past one day or one hour, as in Excel: `[h]:mm:ss` shows 1.5 days as `36:00:00`, `[mm]:ss` shows 1.5 hours as `90:00`, and `[ss]` shows 1.5 minutes as `90`. `TEXT()` in formulas reads the same codes: `=TEXT(40944,"d mmm yyyy")` is `5 Feb 2012`.
 
-UTC fields make date rendering the same in every host timezone. Locale-specific separators come from `numberLocale`, not from the browser's locale.
+UTC fields make date rendering the same in every host timezone. Locale-specific separators and names come from `numberLocale`, not from the browser's locale.
+
+### Locales
+
+A column's `numberLocale` sets the decimal and group separators, the month and day names, what `/` in a date code writes, and the short date and long time the formula bar shows. For `en-US`, `en-GB`, `de-DE` and `fr-FR` these are Excel's own, read off in Excel with Windows set to each region. Excel takes them from Windows, not from the browser's `Intl`, so they can differ: in `fr-FR` Excel groups digits with a space and abbreviates January as `janv`, and in `de-DE` it abbreviates March as `Mrz`. Any other tag uses what `Intl` gives for it, which may differ from Excel.
+
+| Locale | `#,##0.00` for 1234567.891 | `d/m/yyyy` for January 15, 2026 | `mmm` for March | Formula bar for 9:30 |
+| --- | --- | --- | --- | --- |
+| `en-US` | `1,234,567.89` | `15/1/2026` | `Mar` | `9:30:00 AM` |
+| `en-GB` | `1,234,567.89` | `15/1/2026` | `Mar` | `09:30:00` |
+| `de-DE` | `1.234.567,89` | `15.1.2026` | `Mrz` | `09:30:00` |
+| `fr-FR` | `1 234 567,89` | `15/1/2026` | `mars` | `09:30:00` |
+
+A locale tag in a date code, such as `[$-407]mmmm`, shows the month and day names of that locale (`Januar`) when it is one of the four, and keeps the column's separators. `A/P` writes `A` or `P` as the code spells it, and `AM/PM` writes `AM` or `PM` in every locale, as Excel does. `TEXT()` in formulas keeps US English.
 
 ## Edge cases and limits
 
-- Fractional seconds, such as `ss.00`, are not supported in cell formats; `TEXT()` shows up to three digits of them.
 - A color in the text section, such as `[Red]@`, does not color text.
 - Formula errors are explicit values such as `#DIV/0!` and `#CYCLE!`. They are not non-finite numbers that the formatter hides. See [Formulas](/docs/features/formulas/authoring-and-references/#scalars-coercion-and-errors).
 - Native boolean values use the normal cell style model and render as uppercase `TRUE` or `FALSE`. They are centered unless `CellStyle.align` overrides it.

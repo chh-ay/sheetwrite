@@ -2,21 +2,28 @@
   "name": "@sheetwrite/formula-assist",
   "version": "0.7.4",
   "type": "module",
-  "description": "Optional formula bar add-on for Sheetwrite that suggests the rest of a formula, accepted with Tab.",
+  "description": "Formula autocomplete for the Sheetwrite formula bar: suggests the rest of an Excel formula as you type, accepted with Tab.",
   "license": "MIT",
   "repository": {
     "type": "git",
     "url": "git+https://github.com/chh-ay/sheetwrite.git",
     "directory": "packages/formula-assist"
   },
-  "homepage": "https://www.sheetwrite.dev/",
+  "homepage": "https://www.sheetwrite.dev/docs/features/formulas/formula-assist/",
   "bugs": {
     "url": "https://github.com/chh-ay/sheetwrite/issues"
   },
   "keywords": [
-    "spreadsheet",
-    "formula",
+    "formula autocomplete",
     "autocomplete",
+    "formula bar",
+    "formula",
+    "excel formulas",
+    "formula engine",
+    "spreadsheet",
+    "excel",
+    "data grid",
+    "datagrid",
     "typescript"
   ],
   "sideEffects": false,

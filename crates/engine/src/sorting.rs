@@ -11,6 +11,7 @@ use std::cmp::Ordering;
 
 use crate::convert::{u32_from_usize, usize_from_u32};
 use crate::formula_slots::FormulaId;
+use crate::sheet_handle::SheetHandle;
 use crate::types::AbsCellKey;
 
 #[inline(never)]
@@ -132,12 +133,12 @@ fn permute<T>(items: &mut [T], order: &mut [u32]) {
 pub(crate) fn sort_cells_row_major(cells: &mut [AbsCellKey]) {
     let mut keys: Vec<u128> = cells
         .iter()
-        .map(|cell| key96(cell.sheet, cell.row, cell.column))
+        .map(|cell| key96(cell.sheet.raw(), cell.row, cell.column))
         .collect();
     sort_u128(&mut keys);
     for (cell, key) in cells.iter_mut().zip(keys) {
         *cell = AbsCellKey {
-            sheet: key_index(key >> 64),
+            sheet: SheetHandle::from_raw(key_index(key >> 64)),
             row: key_index(key >> 32),
             column: key_index(key),
         };
@@ -176,7 +177,7 @@ mod tests {
         let mut random = Random(SEED);
         let mut cells: Vec<AbsCellKey> = (0..ITEMS)
             .map(|_| AbsCellKey {
-                sheet: random.field(),
+                sheet: SheetHandle::from_raw(random.field()),
                 row: random.field(),
                 column: random.field(),
             })

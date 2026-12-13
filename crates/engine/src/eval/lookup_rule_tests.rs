@@ -14,7 +14,7 @@ const SHARED_COPIES: usize = 4;
 /// text, D a list with an error, E results, F a list with formula cells, G
 /// descending numbers, H numbers around an infinity, I non-ASCII and mixed
 /// case text. Rows 1-10.
-fn store() -> (CellStore, usize) {
+fn store() -> (CellStore, u32) {
     let mut store = CellStore::new();
     let sheet = store.add_sheet(12, 20);
 
@@ -182,7 +182,7 @@ const LONG_TEXT_ROWS: usize = 2_100;
 
 /// A sheet whose column `long_column` holds [`LONG_TEXT_ROWS`] cells of the
 /// longest text, and whose column B holds `short_column` in the same rows.
-fn long_text_store(long_column: usize, short_column: &[&str]) -> (CellStore, usize) {
+fn long_text_store(long_column: usize, short_column: &[&str]) -> (CellStore, u32) {
     let mut store = CellStore::new();
     let sheet = store.add_sheet(3, LONG_TEXT_ROWS);
     let long_text = "x".repeat(LONGEST_CELL_TEXT);
@@ -196,7 +196,7 @@ fn long_text_store(long_column: usize, short_column: &[&str]) -> (CellStore, usi
 }
 
 /// The displayed result of `source`, written in column C of `store`.
-fn long_text_result((mut store, sheet): (CellStore, usize), source: &str) -> String {
+fn long_text_result((mut store, sheet): (CellStore, u32), source: &str) -> String {
     store.set_formula(sheet, 0, 2, source, 0);
     store.recompute(sheet);
     shown(&store, sheet, 0, 2)

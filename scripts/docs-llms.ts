@@ -1,5 +1,5 @@
 import { readdir, readFile } from "node:fs/promises";
-import { join, sep } from "node:path";
+import { dirname, join, sep } from "node:path";
 
 import { formatTokens } from "../docs/src/lib/grid-result.js";
 import {
@@ -142,6 +142,7 @@ function parse_frontmatter(source: string): { data: ReadonlyMap<string, string>;
  * Split the generator's expected files into the pages the index links as HTML
  * (generated reference material) and the API index page. Entry and symbol pages
  * are skipped: their declarations are reproduced from the manifest instead.
+ * Function pages are skipped too: each family page lists its functions.
  */
 async function generated_inventory(
   repository_root: string,
@@ -150,11 +151,14 @@ async function generated_inventory(
   const document_root = join(repository_root, content_root);
   const api_root = join(document_root, "api");
   const api_index_path = join(api_root, "index.md");
+  // A function's page sits in its family's folder; the family page, listed, links each one.
+  const function_page_roots = join(document_root, "reference", "formula-functions");
   const pages: GeneratedPage[] = [];
   let index_page: GeneratedPage | undefined;
   for (const file of generated_files) {
     if (!file.path.startsWith(`${document_root}${sep}`) || !/\.mdx?$/.test(file.path)) continue;
     if (file.path !== api_index_path && file.path.startsWith(`${api_root}${sep}`)) continue;
+    if (dirname(file.path).startsWith(`${function_page_roots}${sep}`)) continue;
     const page = await generated_page(repository_root, file);
     if (file.path === api_index_path) index_page = page;
     else pages.push(page);
