@@ -1,0 +1,197 @@
+---
+title: Runtime ownership
+description: Understand Sheetwrite runtime, renderer, store, virtualization, and document ownership boundaries.
+---
+import RuntimeArchitecture from "../../../components/RuntimeArchitecture";
+
+This page explains which part of Sheetwrite owns what: the engine owns cell
+data, the renderer only paints, and the grid connects them. Read it before you
+write a custom store or move rendering to a worker.
+
+## Architecture at a glance
+
+Sheetwrite splits cleanly into a **data engine** (Rust → WASM) and a **renderer**
+(canvas). The TypeScript core (`@sheetwrite/core`) owns the host DOM, the
+scroll/virtualization math, interactions, and the bridge between the two.
+
+<RuntimeArchitecture />
+
+The renderer never owns document cells. Each frame requests one bulk resolved
+window per painted pane; an unfrozen sheet uses one window, while frozen panes
+use up to four clipped windows.
+
+<details>
+<summary>Internals: how the grid is split inside</summary>
+
+`GridImpl` creates the grid's parts and connects them; it does not own them.
+`DocumentController` owns document commits and undo history,
+`DatasourceController` owns page requests and their cancellation,
+`GeometryLayoutController` owns row and column positions and frozen panes, and
+`ReadWindowController` alone schedules frames and caches painted cells. When the
+store changes, the grid updates displayed rows, selection and scrolling before it
+notifies `change` listeners. These names are internal and can change; the public
+API is the `Grid` and `Store` interfaces.
+
+</details>
+
+## Canvas rendering and the WASM columnar store
+
+Cells live in the WASM module as typed columns, not as objects. Each cell has a
+kind—`EMPTY=0`, `NUMBER=1`, `STRING=2`, `BOOLEAN=3`, or `FORMULA=4`—and
+numeric/string data is held in parallel typed arrays. This keeps memory flat and
+lets the store hand the renderer a transferable, typed-array-backed window.
+
+Because the engine is columnar and WASM-resident:
+
+- A sheet of 100k+ rows costs no DOM nodes and no per-cell JS objects.
+- Bulk loads write packed blocks: one engine call per column, with all text
+  cells in one UTF-8 buffer instead of one string per cell crossing into WASM.
+- The render hot path is a single bulk read, not N cell lookups.
+- The same snapshot can be transferred to a worker for off-thread painting (see
+  [Worker rendering](/docs/features/worker-rendering/)).
+
+The same engine, `@sheetwrite/wasm`, calculates formulas. Its function families
+load the first time a formula needs them; see
+[Engine families](/docs/start/engine-families/). See
+[Calculation engine](/docs/concepts/calculation-engine/) for recalculation,
+spills, and limits.
+
+`grid.getRuntimeResourceSnapshot(operation, phase)` and the store's method of
+the same name return a promise of the memory each owner holds. The first call
+waits for the engine's `memory` family, so read the report from a timer or a
+diagnostics action, never on an input or render path:
+
+```ts prelude="core" partial="requires an initialized grid" title="Read the resource report"
+const report = await grid.getRuntimeResourceSnapshot("scroll", "settled");
+console.info(report.jsOwners);
+```
+
+## Virtualization & scaled scroll
+
+Only the rows intersecting the viewport are ever painted. `computeWindow` turns the
+current scroll offset and viewport height into a half-open row range
+`[start, end)`, padded by `overscan` rows on each side so a fast scroll reveals
+already-painted rows:
+
+```ts prelude="architecture" partial="requires surrounding host state" title="Partial example"
+declare function computeWindow(index: unknown, contentTop: number, viewportHeight: number, overscan: number): { start: number; end: number };
+```
+
+Row positions come from an `OffsetIndex`. It keeps only the rows whose height
+differs from the default, with a Fenwick (binary-indexed) tree over the runs
+between them. Mapping scrollTop ↔ row and changing the height of a resized row
+take `O(log k)` for `k` resized rows. Resizing other rows is queued, and the
+next position lookup merges the queue in one `O(k + m log m)` pass for `m`
+queued rows. A sheet with no resized rows keeps no arrays, whatever its row
+count.
+
+Browsers limit the height of an element. In Chromium the limit is near 33.5
+million CSS pixels at 100% zoom, and it **gets smaller with browser zoom and
+`devicePixelRatio`**. At the default row height of 28 px, that can be only about
+1M rows. So Sheetwrite does not use a fixed limit. It measures the real limit
+with a probe element, and measures again when the zoom changes. It sets the DOM
+sizer to that limit, and `ScaledScroll` maps the scrollbar position linearly
+onto the full row range:
+
+```ts prelude="architecture" partial="requires surrounding host state" title="Partial example"
+// DOM scrollTop -> content-space offset (identity below the cap)
+declare function toContent(scrollTop: number): number;
+// content-space offset -> DOM scrollTop
+declare function toScroll(contentOffset: number): number;
+```
+
+Below the cap the mapping is the identity; above it, scrolling stays smooth while
+the few-pixel-per-row resolution loss is invisible at that scale.
+
+## The Store contract
+
+A grid talks to its data through the `Store` interface. The two reads are
+deliberately different:
+
+| Method | Use |
+| --- | --- |
+| `getVisibleWindow(sheet, rows, cols)` | The **render hot path**. Returns one `VisibleWindowView` for a whole rectangle. The renderer paints from this and must never read cell-by-cell. |
+| `getCell(addr)` | A **single-cell** read for interactions, API reads, and tests — never per frame. Returns `{ resolved, style }`. |
+
+`VisibleWindowView` is backed by typed arrays (`values`, `styleIds: Uint32Array`,
+a shared `styles` dictionary) so it is worker-transferable, and it is valid only
+until the next store mutation or window refresh.
+
+The members a custom store must implement (optional members are left out; see
+the [`Store` reference](/docs/api/core/store/) for all of them):
+
+```ts prelude="architecture" partial="requires surrounding host state" title="Partial example"
+interface RequiredStoreMembers {
+  getWorkbook(): Workbook;
+  getCell(addr: CellAddress): ResolvedCell;
+  getFormula(addr: CellAddress): string | null;
+  getSpillAnchor(addr: CellAddress): CellAddress | null;
+  getRefTarget(addr: CellAddress): CellAddress | null;
+  recalculateVolatile(now?: Date): void;
+  getVisibleWindow(
+    sheet: SheetId,
+    rows: { start: number; end: number },
+    cols: readonly number[],
+  ): VisibleWindowView;
+  ensureColumns(sheet: SheetId, columns: readonly Column[]): void;
+  applyTransaction: Store["applyTransaction"];
+  on: Store["on"];
+  viewRowCount(sheet: SheetId): number;
+}
+```
+
+
+## Documents and operations
+
+The versioned `WorkbookSnapshot` stores authoritative inputs. `DocumentOp`
+transactions change those inputs; local grid operations enter history and
+remote operations do not echo into outgoing synchronization. Selection, scrolling,
+and renderer choice remain session state.
+
+See [Documents and operations](/docs/concepts/documents-and-operations/) for
+the document protocol, storage transactions, and cell value shapes.
+
+
+## Headers: letters vs. field names
+
+The grid chrome is a real spreadsheet: the top band shows **column letters**
+(A, B, C, … AA) centered, and the left gutter shows **row numbers** (its width is
+`theme.rowHeaderWidth`; set it to `0` to hide the gutter). These letters are the
+column headers the renderer draws. The `header` you set on a `Column` is not drawn
+on the canvas: it is metadata, and CSV export always writes it as the first line
+of the file.
+
+Named **field** titles are therefore not chrome. The convention, exactly as in a
+real sheet, is to put them in **row 0** (the first data row) and style them
+yourself. CSV export still writes the `header` line first, so titles in row 0
+appear twice in the file; set each `header` to the same title and skip the first
+data line when you read the file back, or keep the titles only in `header`. The live
+[Vanilla example](/vanilla/) reserves row 0 and writes a styled header band over
+it once the initial page loads:
+
+```ts prelude="architecture" partial="requires surrounding host state" title="Partial example"
+const FIELD_HEADERS = ["ID", "Date", "Customer", "City", "Amount"];
+
+function applyFieldHeader(): void {
+  grid.applyTransaction({
+    patches: FIELD_HEADERS.map((label, col) => ({
+      op: "set",
+      addr: { sheet: "sales", row: 0, col },
+      value: { kind: "literal", value: label },
+      style: { bold: true, align: "center", backgroundColor: "#eef1f5" },
+    })),
+  });
+}
+```
+
+Datasource pages can carry the same authoritative `CellValue` shapes as eager
+data, plus `{ value, style }` wrappers. Formula sources, references, and styles
+hydrate without entering dirty history. If row 0 is styled locally while a
+page is outstanding, the local edit wins over that stale response; reserving an
+empty row 0 in the source remains useful when the source itself should never
+provide a title row.
+
+## See also
+
+- [Configuration](/docs/features/grid/options-and-presentation/) for the option and method reference.
+- [Data operations](/docs/features/data/data-operations/) for sort/filter views built on the same window read.

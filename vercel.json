@@ -1,0 +1,9 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "git": {
+    "deploymentEnabled": false
+  },
+  "buildCommand": "echo 'Deploy the tested CI output with vercel deploy --prebuilt.' >&2; exit 1",
+  "installCommand": "",
+  "framework": null
+}

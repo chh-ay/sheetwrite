@@ -1,0 +1,12 @@
+{
+  "name": "@sheetwrite/docs-svelte-codegen",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Turns the docs' Svelte samples into TypeScript for the code hovers, with svelte2tsx in a short-lived process of its own.",
+  "dependencies": {
+    "svelte": "5.60.2",
+    "svelte2tsx": "0.7.65",
+    "typescript": "7.1.1-rc"
+  }
+}

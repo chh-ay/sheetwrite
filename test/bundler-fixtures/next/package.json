@@ -1,0 +1,19 @@
+{
+  "private": true,
+  "scripts": {
+    "bundle": "rm -rf .next out && next build",
+    "build": "npm ci --ignore-scripts --no-audit --no-fund && npm run bundle && node check.mjs"
+  },
+  "dependencies": {
+    "@sheetwrite/charts": "file:../.packed/sheetwrite-charts.tgz",
+    "@sheetwrite/core": "file:../.packed/sheetwrite-core.tgz",
+    "@sheetwrite/react": "file:../.packed/sheetwrite-react.tgz",
+    "@sheetwrite/wasm": "file:../.packed/sheetwrite-wasm.tgz",
+    "next": "16.5.0",
+    "react": "19.3.1",
+    "react-dom": "19.3.1",
+    "@types/node": "24.19.4",
+    "@types/react": "19.3.3",
+    "typescript": "6.0.3"
+  }
+}

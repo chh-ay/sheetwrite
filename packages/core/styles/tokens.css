@@ -1,0 +1,537 @@
+/* @sheetwrite/core/styles/tokens.css: every size and colour the other parts
+   read. grid.css imports it.
+
+   Three tiers. The inputs ("Theming and CSS tokens" in the docs) are never
+   declared here, only read with their defaults, so a host sets one on any
+   ancestor: the theme colours, --sheetwrite-font-size, --sheetwrite-unit,
+   --sheetwrite-radius-scale, the targets and data-density. Tier 1, the
+   scales (space, size, radius, type, elevation, motion), and tier 2, the
+   colour roles with their states, are derived on the grid, the shell,
+   .sheetwrite-scope and each primitive: a custom property resolves its
+   var()s where it is declared, so each of those re-derives from the inputs
+   above it. Tier 3, the component hooks (--sheetwrite-button-bg and the
+   like) and the radius roles (--sheetwrite-radius-control and the like),
+   are inputs too: a component reads its hook with the scale or role as the
+   fallback. Lengths stay font-relative (em, lh, cap) until the element
+   using them. */
+
+/* Registered so a primitive's 1lh is computed there and inherited as a
+   length; 16px is the icon sheet's own size. */
+@property --sheetwrite-icon-size {
+  syntax: "<length>";
+  inherits: true;
+  initial-value: 16px;
+}
+
+/* Constants that do not depend on the font or the theme: declared once on the
+   document (or the shadow host) and inherited by everything, primitives a host
+   mounts on their own included. */
+:root,
+:host {
+  --sheetwrite-weight-regular: 400;
+  --sheetwrite-weight-medium: 500;
+  --sheetwrite-weight-strong: 600;
+  /* Primitives set the tight leading, so 1lh does not depend on the font's
+     own metrics; running text takes the body leading. */
+  --sheetwrite-leading-tight: 1.25;
+  --sheetwrite-leading-body: 1.4;
+
+  /* Plain lengths: src/editor-textarea.ts reads the editor's border back. */
+  --sheetwrite-hairline: 1px;
+  --sheetwrite-focus-width: 2px;
+  --sheetwrite-focus-offset: var(--sheetwrite-hairline);
+  --sheetwrite-tone-width: 3px;
+  --sheetwrite-color-scrim: rgb(0 0 0 / 55%);
+
+  /* Layers, lowest first. */
+  --sheetwrite-z-overlay: 1;
+  --sheetwrite-z-cells: 2;
+  --sheetwrite-z-editor: 3;
+  --sheetwrite-z-assist: 4;
+  --sheetwrite-z-popup: 5;
+  --sheetwrite-z-assist-list: 6;
+  --sheetwrite-z-dashboard: 7;
+  /* A loading cover over the grid's chrome and panels, under the status. */
+  --sheetwrite-z-cover: 9;
+  --sheetwrite-z-status: 10;
+  --sheetwrite-z-menu: 1000;
+  --sheetwrite-z-float: 1001;
+
+  /* Motion: fast for state changes, base for things that open, slow for
+     larger moves. Entering decelerates, leaving accelerates. */
+  --sheetwrite-duration-fast: 100ms;
+  --sheetwrite-duration-base: 150ms;
+  --sheetwrite-duration-slow: 250ms;
+  --sheetwrite-ease-standard: cubic-bezier(0.2, 0, 0, 1);
+  --sheetwrite-ease-enter: cubic-bezier(0, 0, 0, 1);
+  --sheetwrite-ease-exit: cubic-bezier(0.3, 0, 1, 1);
+
+  /* The canvas painter's cell padding at zoom 1 (cellPadding in src); the
+     editor sets its own when the zoom changes it. */
+  --sheetwrite-cell-pad: 6px;
+  /* One cell indent level, CellStyle.indent's step on the canvas. */
+  --sheetwrite-indent-step: 9px;
+}
+
+.sheetwrite,
+.sheetwrite-shell,
+.sheetwrite-scope,
+.sheetwrite-control,
+.sheetwrite-button,
+.sheetwrite-icon-button,
+.sheetwrite-input,
+.sheetwrite-textarea,
+.sheetwrite-select,
+.sheetwrite-field,
+.sheetwrite-segmented,
+.sheetwrite-segment,
+.sheetwrite-chip,
+.sheetwrite-kbd,
+.sheetwrite-surface,
+.sheetwrite-popover,
+.sheetwrite-menu,
+.sheetwrite-tooltip,
+.sheetwrite-card,
+.sheetwrite-toast,
+.sheetwrite-modal,
+.sheetwrite-row {
+  /* Type: the body is the inherited size (or --sheetwrite-font-size); the
+     other steps are fixed fractions of it, 11, 12, 14 and 16 at a 13 px
+     body, so a caption, a label and a title are always one readable step
+     apart. 1em is the inherited size where a font-size reads them. */
+  --sheetwrite-text-body: var(--sheetwrite-font-size, 1em);
+  --sheetwrite-text-caption: calc(var(--sheetwrite-text-body) * 11 / 13);
+  --sheetwrite-text-label: calc(var(--sheetwrite-text-body) * 12 / 13);
+  --sheetwrite-text-subtitle: calc(var(--sheetwrite-text-body) * 14 / 13);
+  --sheetwrite-text-title: calc(var(--sheetwrite-text-body) * 16 / 13);
+
+  /* One unit, 4 px at a 13 px body, makes every space, size and radius. A
+     dense area (the ribbon, the toolbar, the sheet tab row) halves its
+     spacing with --sheetwrite-tier-space, keeping its sizes and corners. */
+  --sheetwrite-unit-length: var(--sheetwrite-unit, calc(var(--sheetwrite-text-body) * 4 / 13));
+  --sheetwrite-space-unit: calc(var(--sheetwrite-unit-length) * var(--sheetwrite-tier-space, 1));
+  --sheetwrite-space-2xs: calc(var(--sheetwrite-space-unit) * 0.5);
+  --sheetwrite-space-xs: var(--sheetwrite-space-unit);
+  --sheetwrite-space-sm: calc(var(--sheetwrite-space-unit) * 1.5);
+  --sheetwrite-space-md: calc(var(--sheetwrite-space-unit) * 2);
+  --sheetwrite-space-lg: calc(var(--sheetwrite-space-unit) * 3);
+  --sheetwrite-space-xl: calc(var(--sheetwrite-space-unit) * 4);
+  --sheetwrite-space-2xl: calc(var(--sheetwrite-space-unit) * 5);
+  --sheetwrite-space-3xl: calc(var(--sheetwrite-space-unit) * 6);
+  /* A control's and a row's side padding: 10 at a 13 px body, 5 in a dense
+     area, or the tier's own. */
+  --sheetwrite-pad-inline: var(--sheetwrite-tier-pad, calc(var(--sheetwrite-space-unit) * 2.5));
+  /* A list or table cell's padding (a dialog's rule list, sort levels, the
+     shortcuts table): the same for the header and every row, so text edges
+     line up down the list and the header sits as far from the first row as
+     the rows sit from each other. */
+  --sheetwrite-list-cell-block: var(--sheetwrite-space-sm);
+  --sheetwrite-list-cell-inline: var(--sheetwrite-pad-inline);
+
+  /* Size tiers. A control is the tier's height, the pointer's target (data-
+     density sets the tier): 32 px standard and 24 px compact (the ribbon,
+     toolbars, dense lists), and on a touch screen the whole target. Larger
+     text or a larger unit grows it past that: it is never shorter than a
+     line between two small spaces. */
+  --sheetwrite-size-compact: var(--sheetwrite-target-dense, 24px);
+  --sheetwrite-size-control: max(
+    var(--sheetwrite-target, var(--sheetwrite-tier-control, var(--sheetwrite-target-fine, 32px))),
+    calc(1lh + 2 * var(--sheetwrite-space-sm))
+  );
+  /* A menu or list row; a touch screen makes it the whole target. */
+  --sheetwrite-size-row: var(
+    --sheetwrite-target,
+    var(--sheetwrite-tier-row, calc(var(--sheetwrite-unit-length) * 7))
+  );
+  /* A phone's list row: a whole touch target whatever the pointer, as the
+     compact two-line rows of the lists are. */
+  --sheetwrite-size-touch: var(--sheetwrite-target-coarse, 44px);
+  /* A check, radio or switch box; --sheetwrite-checkbox-size is its hook. */
+  --sheetwrite-size-check: var(
+    --sheetwrite-checkbox-size,
+    var(--sheetwrite-tier-check, calc(var(--sheetwrite-unit-length) * 4))
+  );
+  --sheetwrite-pill: calc(var(--sheetwrite-size-control) / 2);
+
+  /* Radius scale, 2, 4, 6 and 8 at a 13 px body, times the host's scale.
+     Each use reads its role first (--sheetwrite-radius-mark, -control,
+     -frame or -overlay, inputs a host may set): marks take xs, controls
+     sm, frames md and overlays lg. */
+  --sheetwrite-radius-xs: calc(
+    var(--sheetwrite-unit-length) * 0.5 * var(--sheetwrite-radius-scale, 1)
+  );
+  --sheetwrite-radius-sm: calc(var(--sheetwrite-unit-length) * var(--sheetwrite-radius-scale, 1));
+  --sheetwrite-radius-md: calc(
+    var(--sheetwrite-unit-length) * 1.5 * var(--sheetwrite-radius-scale, 1)
+  );
+  --sheetwrite-radius-lg: calc(
+    var(--sheetwrite-unit-length) * 2 * var(--sheetwrite-radius-scale, 1)
+  );
+
+  /* Optical gap between an icon and its label: two thirds of the side
+     padding, or the padding less the empty line box above and below the
+     caps, whichever is larger. */
+  --sheetwrite-gap: max(
+    calc(var(--sheetwrite-pad-inline) * 2 / 3),
+    calc(var(--sheetwrite-pad-inline) - (1lh - 1cap) / 2)
+  );
+
+  --sheetwrite-handle: max(
+    8px,
+    calc(var(--sheetwrite-size-control) / 4),
+    calc(var(--sheetwrite-space-sm) * 1.25)
+  );
+
+  /* Tier 2: colour roles. The base colours are the inputs; every state is
+     ink or accent mixed over the surface, so it follows any host colours.
+     The mix strengths are set per theme below. */
+  --sheetwrite-color-surface: var(
+    --sheetwrite-surface,
+    var(--sheetwrite-widget-bg, var(--sheetwrite-bg, #ffffff))
+  );
+  --sheetwrite-color-text: var(
+    --sheetwrite-ink,
+    var(--sheetwrite-widget-fg, var(--sheetwrite-fg, #111111))
+  );
+  /* Theme.accent: the grid seeds the widget accent from it; without a grid
+     (or before it seeds), the CSS input. */
+  --sheetwrite-color-accent: var(--sheetwrite-widget-accent, var(--sheetwrite-accent, #00744f));
+  --sheetwrite-color-danger: var(--sheetwrite-danger, #d92d20);
+  --sheetwrite-color-warning: var(--sheetwrite-warning, #f59e0b);
+  --sheetwrite-color-success: var(--sheetwrite-success, #1a7f37);
+
+  /* Surfaces: a subtle one for previews, footers and the dashboard. */
+  --sheetwrite-color-surface-subtle: var(
+    --sheetwrite-widget-muted-bg,
+    color-mix(
+      in srgb,
+      var(--sheetwrite-color-text) var(--sheetwrite-mix-subtle, 4%),
+      var(--sheetwrite-color-surface)
+    )
+  );
+
+  /* Fills: control and row backgrounds in each state. A documented widget
+     variable a host sets wins; the grid seeds menu-hover and
+     widget-selection from its Theme, so a selected row matches the canvas
+     selection. "On" (a pressed toggle, a checked segment or chip) is the
+     accent tint, apart from the selection. */
+  --sheetwrite-color-fill-hover: var(
+    --sheetwrite-menu-hover,
+    color-mix(
+      in srgb,
+      var(--sheetwrite-color-text) var(--sheetwrite-mix-hover, 8%),
+      var(--sheetwrite-color-surface)
+    )
+  );
+  --sheetwrite-color-fill-pressed: color-mix(
+    in srgb,
+    var(--sheetwrite-color-text) var(--sheetwrite-mix-pressed, 14%),
+    var(--sheetwrite-color-surface)
+  );
+  --sheetwrite-color-fill-selected: var(
+    --sheetwrite-widget-selection,
+    color-mix(in srgb, var(--sheetwrite-color-accent) 16%, var(--sheetwrite-color-surface))
+  );
+  --sheetwrite-color-fill-selected-hover: color-mix(
+    in srgb,
+    var(--sheetwrite-color-accent) 24%,
+    var(--sheetwrite-color-surface)
+  );
+  --sheetwrite-color-fill-on: color-mix(
+    in srgb,
+    var(--sheetwrite-color-accent) 16%,
+    var(--sheetwrite-color-surface)
+  );
+  --sheetwrite-color-fill-disabled: color-mix(
+    in srgb,
+    var(--sheetwrite-color-text) var(--sheetwrite-mix-subtle, 4%),
+    var(--sheetwrite-color-surface)
+  );
+
+  /* Borders. Subtle divides and frames surfaces; default frames a quiet
+     control; strong is 50% ink, 3:1 against the surface (WCAG 1.4.11), the
+     edge that identifies a field or a check; disabled about 2:1, so a
+     disabled check's box stays visible. */
+  --sheetwrite-color-border-subtle: var(
+    --sheetwrite-line,
+    var(--sheetwrite-widget-border, var(--sheetwrite-grid-line, #eeeeee))
+  );
+  /* The divider role: the hairline between a list's rows, under a header or
+     a tab strip. */
+  --sheetwrite-color-divider: var(--sheetwrite-color-border-subtle);
+  --sheetwrite-color-border: color-mix(
+    in srgb,
+    var(--sheetwrite-color-text) 20%,
+    var(--sheetwrite-color-surface)
+  );
+  --sheetwrite-color-border-hover: color-mix(
+    in srgb,
+    var(--sheetwrite-color-text) 30%,
+    var(--sheetwrite-color-surface)
+  );
+  --sheetwrite-color-border-strong: color-mix(
+    in srgb,
+    var(--sheetwrite-color-text) 50%,
+    var(--sheetwrite-color-surface)
+  );
+  --sheetwrite-color-border-strong-hover: color-mix(
+    in srgb,
+    var(--sheetwrite-color-text) 70%,
+    var(--sheetwrite-color-surface)
+  );
+  --sheetwrite-color-border-disabled: color-mix(
+    in srgb,
+    var(--sheetwrite-color-text) 40%,
+    var(--sheetwrite-color-surface)
+  );
+
+  /* Text. Secondary for labels; tertiary, 62% ink, keeps 4.5:1 for small
+     text (hints, captions, placeholders); disabled is about 2:1. */
+  --sheetwrite-color-text-secondary: color-mix(
+    in srgb,
+    var(--sheetwrite-color-text) 72%,
+    var(--sheetwrite-color-surface)
+  );
+  --sheetwrite-color-text-tertiary: var(
+    --sheetwrite-widget-muted,
+    color-mix(in srgb, var(--sheetwrite-color-text) 62%, var(--sheetwrite-color-surface))
+  );
+  --sheetwrite-color-text-disabled: color-mix(
+    in srgb,
+    var(--sheetwrite-color-text) 38%,
+    var(--sheetwrite-color-surface)
+  );
+  /* The grid seeds the theme colour that contrasts most with its accent. */
+  --sheetwrite-color-text-on-accent: var(
+    --sheetwrite-widget-on-accent,
+    var(--sheetwrite-color-surface)
+  );
+  /* The danger red is mid-dark in both themes: white keeps 4.5:1 on it. */
+  --sheetwrite-color-text-on-danger: #ffffff;
+  --sheetwrite-color-text-accent: color-mix(
+    in srgb,
+    var(--sheetwrite-color-accent) var(--sheetwrite-mix-accent-text, 82%),
+    var(--sheetwrite-color-text)
+  );
+  /* Danger text: the red toward the ink, enough to keep 4.5:1 on the dark
+     surface too. */
+  --sheetwrite-color-text-danger: var(
+    --sheetwrite-widget-error,
+    color-mix(in srgb, var(--sheetwrite-color-danger) 75%, var(--sheetwrite-color-text))
+  );
+
+  /* The accent and danger fills, darkened toward the ink when pressed. */
+  --sheetwrite-color-accent-hover: color-mix(
+    in srgb,
+    var(--sheetwrite-color-accent) 86%,
+    var(--sheetwrite-color-text)
+  );
+  --sheetwrite-color-accent-pressed: color-mix(
+    in srgb,
+    var(--sheetwrite-color-accent) 74%,
+    var(--sheetwrite-color-text)
+  );
+  --sheetwrite-color-danger-hover: color-mix(
+    in srgb,
+    var(--sheetwrite-color-danger) 86%,
+    var(--sheetwrite-color-text)
+  );
+  --sheetwrite-color-danger-pressed: color-mix(
+    in srgb,
+    var(--sheetwrite-color-danger) 74%,
+    var(--sheetwrite-color-text)
+  );
+  --sheetwrite-focus-color: var(--sheetwrite-color-accent);
+
+  /* Elevation: a contact shadow, an ambient one and a faint ring, so a raised
+     surface separates on any page. The dark theme strengthens them below. */
+  --sheetwrite-elevation-1: 0 var(--sheetwrite-hairline) calc(2 * var(--sheetwrite-hairline))
+    rgb(0 0 0 / var(--sheetwrite-shadow-contact, 6%));
+  --sheetwrite-elevation-2:
+    0 0 0 var(--sheetwrite-hairline) var(--sheetwrite-shadow-ring, rgb(0 0 0 / 6%)),
+    0 var(--sheetwrite-space-xs) var(--sheetwrite-space-lg)
+      rgb(0 0 0 / var(--sheetwrite-shadow-ambient, 12%)),
+    0 var(--sheetwrite-hairline) calc(3 * var(--sheetwrite-hairline))
+      rgb(0 0 0 / var(--sheetwrite-shadow-contact, 8%));
+  --sheetwrite-elevation-3:
+    0 0 0 var(--sheetwrite-hairline) var(--sheetwrite-shadow-ring, rgb(0 0 0 / 6%)),
+    0 var(--sheetwrite-space-xl) calc(var(--sheetwrite-space-3xl) * 2)
+      rgb(0 0 0 / var(--sheetwrite-shadow-ambient-strong, 20%)),
+    0 calc(2 * var(--sheetwrite-hairline)) var(--sheetwrite-space-md)
+      rgb(0 0 0 / var(--sheetwrite-shadow-contact, 10%));
+
+  --sheetwrite-width-sm: 18em;
+  --sheetwrite-width-md: 32em;
+  --sheetwrite-width-lg: 44em;
+}
+
+/* The dark theme needs stronger mixes for a state to show on a near-black
+   surface, and stronger shadows with a light ring, since a dark shadow
+   alone disappears on a dark page. They are set once on the dark ancestor
+   and inherited: the derived tokens on each primitive read them. */
+[data-theme="dark"],
+.dark {
+  --sheetwrite-mix-subtle: 6%;
+  --sheetwrite-mix-hover: 10%;
+  --sheetwrite-mix-pressed: 16%;
+  --sheetwrite-mix-accent-text: 100%;
+  --sheetwrite-shadow-ring: rgb(255 255 255 / 8%);
+  --sheetwrite-shadow-contact: 30%;
+  --sheetwrite-shadow-ambient: 45%;
+  --sheetwrite-shadow-ambient-strong: 55%;
+}
+
+/* The Theme's CSS inputs (resolveThemeFromCss in src/grid.ts). */
+.sheetwrite {
+  --sheetwrite-font: 13px / 1.4 system-ui, sans-serif;
+  --sheetwrite-bg: #ffffff;
+  --sheetwrite-fg: #111111;
+  --sheetwrite-grid-line: #eeeeee;
+  --sheetwrite-automatic-border: #000000;
+  --sheetwrite-header-bg: #f4ede1;
+  --sheetwrite-header-fg: #6b4a1f;
+  --sheetwrite-accent: #00744f;
+  --sheetwrite-selection: #2563eb33;
+  --sheetwrite-selection-border: #2563eb;
+  --sheetwrite-search-match: #fff47580;
+  --sheetwrite-search-active: #fbbc04;
+  --sheetwrite-highlight: #e8f0fe99;
+  --sheetwrite-row-height: 28;
+  /* Loading placeholders: the canvas paints its loading bar in this mix of
+     the text colour, and host skeletons can use it before the grid mounts. */
+  --sheetwrite-skeleton: color-mix(in srgb, var(--sheetwrite-fg) 12%, var(--sheetwrite-bg));
+  /* Office Accent 1, the colour of Excel's default PivotTable style; tinted
+     toward the surface, it reads in both themes. */
+  --sheetwrite-pivot-accent: #4472c4;
+}
+
+[data-theme="dark"] .sheetwrite,
+.dark .sheetwrite {
+  --sheetwrite-bg: #0b0b0c;
+  --sheetwrite-fg: #e7e7e7;
+  --sheetwrite-grid-line: #26262a;
+  --sheetwrite-automatic-border: #e7e7e7;
+  --sheetwrite-header-bg: #1a160f;
+  --sheetwrite-header-fg: #e8c98a;
+  --sheetwrite-accent: #3edc9b;
+}
+
+/* The accents of Excel's default Office theme, which chart series and theme
+   colours take in a workbook without its own theme; a chart over a workbook
+   theme sets these on its own element. Hosts recolour charts with
+   --sheetwrite-chart-1 to -6, which are never declared here. In the dark
+   theme they are Excel's Lighter 40% tints of the same accents, so each keeps
+   3:1 against the surface (WCAG 1.4.11). The shell holds them too: its
+   ribbon galleries (Change Colors, Chart Styles, Slicer Styles) draw them
+   outside the grid. */
+.sheetwrite,
+.sheetwrite-shell {
+  --sheetwrite-chart-default-1: #156082;
+  --sheetwrite-chart-default-2: #e97132;
+  --sheetwrite-chart-default-3: #196b24;
+  --sheetwrite-chart-default-4: #0f9ed5;
+  --sheetwrite-chart-default-5: #a02b93;
+  --sheetwrite-chart-default-6: #4ea72e;
+}
+
+[data-theme="dark"] .sheetwrite,
+[data-theme="dark"] .sheetwrite-shell,
+.dark .sheetwrite,
+.dark .sheetwrite-shell {
+  --sheetwrite-chart-default-1: #46b1e1;
+  --sheetwrite-chart-default-2: #f2aa84;
+  --sheetwrite-chart-default-3: #47d45a;
+  --sheetwrite-chart-default-4: #61cbf4;
+  --sheetwrite-chart-default-5: #d86ecc;
+  --sheetwrite-chart-default-6: #8ed973;
+}
+
+/* Density: data-density="compact" on any of these (or an ancestor scope)
+   drops controls and rows to the compact tier, and every primitive inside
+   follows, since it sets the tier inputs they re-derive from;
+   data-density="touch" asks for the touch tier on a fine pointer too. A
+   coarse pointer gets the touch tier wherever it is (below). */
+.sheetwrite-scope[data-density="compact"],
+.sheetwrite-control[data-density="compact"],
+.sheetwrite-button[data-density="compact"],
+.sheetwrite-icon-button[data-density="compact"],
+.sheetwrite-input[data-density="compact"],
+.sheetwrite-select[data-density="compact"],
+.sheetwrite-field[data-density="compact"],
+.sheetwrite-segmented[data-density="compact"],
+.sheetwrite-row[data-density="compact"],
+.sheetwrite-menu[data-density="compact"] {
+  --sheetwrite-tier-control: var(--sheetwrite-size-compact);
+  --sheetwrite-tier-row: var(--sheetwrite-size-compact);
+  --sheetwrite-tier-check: calc(var(--sheetwrite-unit-length) * 3.5);
+}
+
+/* On a touch screen this one token outranks the tiers. A dialog's buttons
+   paint a box the slack smaller on each side, and reach the rest of the
+   target with a transparent hit area (primitives.css). It is set wherever
+   the derived tokens are, so a primitive a host mounts outside the grid and
+   the shell (a name box or formula bar in its own row) is a touch target
+   too. */
+@media (pointer: coarse) {
+  .sheetwrite,
+  .sheetwrite-shell,
+  .sheetwrite-scope,
+  .sheetwrite-control,
+  .sheetwrite-button,
+  .sheetwrite-icon-button,
+  .sheetwrite-input,
+  .sheetwrite-textarea,
+  .sheetwrite-select,
+  .sheetwrite-field,
+  .sheetwrite-segmented,
+  .sheetwrite-segment,
+  .sheetwrite-chip,
+  .sheetwrite-kbd,
+  .sheetwrite-surface,
+  .sheetwrite-popover,
+  .sheetwrite-menu,
+  .sheetwrite-tooltip,
+  .sheetwrite-card,
+  .sheetwrite-toast,
+  .sheetwrite-modal,
+  .sheetwrite-row {
+    --sheetwrite-target: var(--sheetwrite-target-coarse, 44px);
+    --sheetwrite-touch-slack: 4px;
+    --sheetwrite-tier-check: calc(var(--sheetwrite-unit-length) * 5);
+  }
+}
+
+.sheetwrite-scope[data-density="touch"],
+.sheetwrite-control[data-density="touch"],
+.sheetwrite-button[data-density="touch"],
+.sheetwrite-icon-button[data-density="touch"],
+.sheetwrite-input[data-density="touch"],
+.sheetwrite-select[data-density="touch"],
+.sheetwrite-field[data-density="touch"],
+.sheetwrite-segmented[data-density="touch"],
+.sheetwrite-row[data-density="touch"],
+.sheetwrite-menu[data-density="touch"] {
+  --sheetwrite-target: var(--sheetwrite-target-coarse, 44px);
+  --sheetwrite-touch-slack: 4px;
+  --sheetwrite-tier-check: calc(var(--sheetwrite-unit-length) * 5);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root,
+  :host {
+    --sheetwrite-duration-fast: 0s;
+    --sheetwrite-duration-base: 0s;
+    --sheetwrite-duration-slow: 0s;
+  }
+}
+
+/* ::backdrop inherits custom properties only from Chrome 122 and Safari 17.4. */
+.sheetwrite-modal::backdrop {
+  --sheetwrite-color-scrim: rgb(0 0 0 / 55%);
+}
+
+.sheetwrite-check,
+.sheetwrite-dropdown {
+  --sheetwrite-check-mark: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M3.5 8.5 6.5 11.5 12.5 4.5' fill='none' stroke='%23000' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+  --sheetwrite-check-mixed: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M4 8h8' stroke='%23000' stroke-width='2.4' stroke-linecap='round'/%3E%3C/svg%3E");
+}

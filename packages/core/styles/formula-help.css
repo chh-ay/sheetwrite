@@ -1,0 +1,136 @@
+/* @sheetwrite/core/styles/formula-help.css: the function list, argument guide
+   and coloured references shown while a formula is edited. */
+
+/* Development builds read this to warn once when this part is missing. */
+.sheetwrite-formula-help {
+  --sheetwrite-formula-help-ready: 1;
+}
+
+/* ── Formula help (function list, argument guide, coloured references) ───── */
+/* Owned by FormulaHelp (packages/core/src/formula-help.ts). The layer can sit
+   outside the grid, so it is a token scope and the script seeds the widget
+   colours on it from the active theme; the guide and the preview are
+   popovers and the function list is a menu of rows (primitives.css). */
+
+.sheetwrite-formula-help {
+  position: absolute;
+  z-index: var(--sheetwrite-z-assist-list);
+  display: flex;
+  flex-direction: column;
+  gap: var(--sheetwrite-space-xs);
+  max-width: var(--sheetwrite-width-md);
+  pointer-events: none;
+  font: var(--sheetwrite-font);
+}
+
+.sheetwrite-formula-guide,
+.sheetwrite-formula-preview,
+.sheetwrite-assist {
+  margin: 0;
+  pointer-events: auto;
+}
+
+/* Both stay in the layer, empty, while they have nothing to say. */
+.sheetwrite-formula-guide:empty,
+.sheetwrite-formula-preview:empty {
+  display: none;
+}
+
+.sheetwrite-formula-preview {
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+
+.sheetwrite-formula-description {
+  color: var(--sheetwrite-color-text-tertiary);
+}
+
+.sheetwrite-formula-error {
+  color: var(--sheetwrite-color-text-danger);
+}
+
+.sheetwrite-formula-fix {
+  margin-top: var(--sheetwrite-space-xs);
+}
+
+/* Seven and a half rows, so the cut row shows the list scrolls. */
+.sheetwrite-assist {
+  min-width: calc(var(--sheetwrite-width-sm) * 2 / 3);
+  max-height: calc(7.5 * var(--sheetwrite-size-control));
+}
+
+.sheetwrite-assist > .sheetwrite-row {
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+  cursor: pointer;
+}
+
+.sheetwrite-assist > .sheetwrite-row[aria-selected="true"] {
+  font-weight: var(--sheetwrite-weight-strong);
+}
+
+/* On a phone a function's row is the compact two-line row: its name over
+   its description in small secondary text. */
+@media (max-width: 37.5em) {
+  .sheetwrite-assist {
+    max-height: calc(4.5 * var(--sheetwrite-size-touch));
+  }
+
+  .sheetwrite-assist > .sheetwrite-row:not([data-kind="choice"], [title=""])[title] {
+    flex-direction: column;
+    align-items: stretch;
+    justify-content: center;
+    gap: 0;
+    padding-block: var(--sheetwrite-space-sm);
+  }
+
+  .sheetwrite-assist > .sheetwrite-row:not([data-kind="choice"], [title=""])[title]::after {
+    content: attr(title);
+    overflow: hidden;
+    color: var(--sheetwrite-color-text-secondary);
+    font-size: var(--sheetwrite-text-label);
+    font-weight: var(--sheetwrite-weight-regular);
+    text-overflow: ellipsis;
+  }
+}
+
+/* The field's glyphs give way to the coloured copy drawn over them. */
+.sheetwrite-editor.sheetwrite-formula-text,
+.sheetwrite-shell-formula.sheetwrite-formula-text {
+  color: transparent;
+}
+
+.sheetwrite-formula-mirror {
+  position: absolute;
+  z-index: var(--sheetwrite-z-assist);
+  margin: 0;
+  overflow: hidden;
+  white-space: pre;
+  border-style: solid;
+  border-color: transparent;
+  background: transparent;
+  pointer-events: none;
+}
+
+.sheetwrite-formula-mirror-error {
+  text-decoration: underline wavy var(--sheetwrite-color-danger);
+  text-decoration-skip-ink: none;
+}
+
+/* A suggestion the field doesn't hold yet: the text colour, dimmed. At 45%
+   it keeps at least 3:1 contrast on the light and dark grid backgrounds. */
+.sheetwrite-formula-ghost {
+  opacity: var(--sheetwrite-formula-ghost-opacity, 0.45);
+  font-style: normal;
+}
+
+/* Read by screen readers only: the suggestion, once it holds for a moment. */
+.sheetwrite-formula-ghost-status {
+  position: absolute;
+  width: var(--sheetwrite-hairline);
+  height: var(--sheetwrite-hairline);
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+  pointer-events: none;
+}

@@ -1,0 +1,48 @@
+{
+  "protocol": "sheetwrite-capture-scope-v1",
+  "label": "xlsx",
+  "metadata": {
+    "commit": "fa59c91c211e7c31e3a47ea662b2c9656ff15d00",
+    "dirty": false,
+    "engineCommit": "194077dc797f2fc03bb47beca409c84dcaed81f0",
+    "harnessCommit": "fa59c91c211e7c31e3a47ea662b2c9656ff15d00",
+    "purpose": "capture",
+    "timestamp": "2026-11-28T05:31:54.717Z",
+    "machine": "linux-i9-12900h",
+    "cpu": "12th Gen Intel(R) Core(TM) i9-12900H",
+    "bun": "1.4.4",
+    "node": "v26.12.1",
+    "npm": "11.19.1",
+    "bunNodeCompat": "v26.3.0",
+    "kernel": "7.3.0-4-cachyos",
+    "cpuSlot": 4,
+    "effectiveCpuAffinity": "4",
+    "affinityProof": "Cpus_allowed_list:\t4",
+    "cpuSlotMeaning": "Reserved entry slot; effectiveCpuAffinity records the actual mask.",
+    "memoryMax": "8G",
+    "effectiveMemoryMaxBytes": 8589934592,
+    "memoryMaxProof": "MemoryMax=8589934592",
+    "scope": "bench-run-1800455-1795843914628053080.scope",
+    "slice": "/user.slice/user-1000.slice/user@1000.service/sheetwrite.slice/sheetwrite-heavy.slice",
+    "sliceHighBefore": 44415055,
+    "command": [
+      "bun",
+      "run",
+      "bench:xlsx",
+      "--baseline-root",
+      "<external>/release-xlsx-base"
+    ]
+  },
+  "status": "passed",
+  "endedAt": "2026-11-28T05:36:27.231Z",
+  "exitCode": 0,
+  "sliceHighAfter": 44415055,
+  "memoryPeakBytes": 5746774016,
+  "artifacts": [
+    {
+      "file": "xlsx-results.json",
+      "sha256": "76afd1f1cb65d91d7802b17cc0ad6e9abe16dafd11c63b08c2386030da5e5f86",
+      "modifiedAtMs": 1795844187218
+    }
+  ]
+}

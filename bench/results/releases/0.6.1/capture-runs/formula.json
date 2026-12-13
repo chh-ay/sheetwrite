@@ -1,0 +1,48 @@
+{
+  "protocol": "sheetwrite-capture-scope-v1",
+  "label": "formula",
+  "metadata": {
+    "commit": "69359099e40313bd9aadcfd2d03229b802138c21",
+    "dirty": false,
+    "engineCommit": "194077dc797f2fc03bb47beca409c84dcaed81f0",
+    "harnessCommit": "69359099e40313bd9aadcfd2d03229b802138c21",
+    "purpose": "capture",
+    "timestamp": "2026-11-28T13:14:23.850Z",
+    "machine": "linux-i9-12900h",
+    "cpu": "12th Gen Intel(R) Core(TM) i9-12900H",
+    "bun": "1.4.4",
+    "node": "v26.12.1",
+    "npm": "11.19.1",
+    "bunNodeCompat": "v26.3.0",
+    "kernel": "7.3.0-4-cachyos",
+    "cpuSlot": 4,
+    "effectiveCpuAffinity": "0-19",
+    "affinityProof": "Cpus_allowed_list:\t0-19",
+    "cpuSlotMeaning": "Reserved entry slot; effectiveCpuAffinity records the actual mask.",
+    "memoryMax": "8G",
+    "effectiveMemoryMaxBytes": 8589934592,
+    "memoryMaxProof": "MemoryMax=8589934592",
+    "scope": "bench-run-2065650-1795871663360481983.scope",
+    "slice": "/user.slice/user-1000.slice/user@1000.service/sheetwrite.slice/sheetwrite-heavy.slice",
+    "sliceHighBefore": 44415055,
+    "command": [
+      "bun",
+      "run",
+      "src/formula-bench.ts",
+      "--output",
+      "results/releases/0.6.1/formula-results.json"
+    ]
+  },
+  "status": "passed",
+  "endedAt": "2026-11-28T13:20:35.367Z",
+  "exitCode": 0,
+  "sliceHighAfter": 44415055,
+  "memoryPeakBytes": 609980416,
+  "artifacts": [
+    {
+      "file": "formula-results.json",
+      "sha256": "c2770c9f120ef287076d03af50e43e5d8f36b4827711bffd33cdad85ff3ca894",
+      "modifiedAtMs": 1795872035253
+    }
+  ]
+}

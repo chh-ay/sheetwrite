@@ -1,0 +1,180 @@
+//! Borrowed read runs: one column segment of cell storage, read by index
+//! without touching the directories again.
+
+use super::paged::{all_bits, bit, DirtyView};
+use super::{dense_resolved, dense_source, RawCells, StyledCell};
+use crate::derived::{decode_cell, ABSENT_TAG};
+use crate::types::KIND_EMPTY;
+
+/// A borrowed column segment bounded by its source page or column, and for
+/// paged storage also by its dirty and calculated blocks. Indices are absolute
+/// and valid only inside `start..end`. Creating a run allocates nothing and
+/// indexes each directory once; paged cells then read by row offset.
+#[derive(Clone, Copy)]
+pub(crate) struct CellRun<'a> {
+    pub(crate) start: usize,
+    pub(crate) end: usize,
+    /// First cell index of the clean page, dirty block and calculated block.
+    pub(super) source_base: usize,
+    pub(super) dirty_base: usize,
+    pub(super) calculated_base: usize,
+    pub(super) kinds: &'a [u8],
+    pub(super) payloads: &'a [u64],
+    pub(super) styles: &'a [u32],
+    /// Paged load bits; `None` with empty slices is a page without clean values.
+    pub(super) loaded: Option<&'a [u64]>,
+    pub(super) is_dense: bool,
+    /// A local sheet's run: every cell is loaded, absent pages read empty.
+    pub(super) is_local: bool,
+    pub(super) dirty: Option<DirtyView<'a>>,
+    /// The page's calculated values; empty when it has none.
+    pub(super) calculated: &'a [u64],
+}
+
+impl CellRun<'_> {
+    #[inline]
+    fn dirty_cell(&self, index: usize) -> Option<StyledCell> {
+        let cell = self.dirty?.get(index - self.dirty_base)?;
+        Some(StyledCell {
+            kind: cell.kind,
+            payload: cell.payload,
+            style: cell.style,
+        })
+    }
+
+    #[inline]
+    fn calculated_cell(&self, index: usize) -> Option<(u8, u64)> {
+        let value = *self.calculated.get(index - self.calculated_base)?;
+        (value != ABSENT_TAG).then(|| decode_cell(value))
+    }
+
+    #[inline]
+    pub(crate) const fn contains(&self, index: usize) -> bool {
+        index >= self.start && index < self.end
+    }
+
+    /// Clean resident state, after the dirty overlay has been ruled out.
+    #[inline]
+    fn clean_loaded(&self, index: usize) -> bool {
+        self.is_dense
+            || self.is_local
+            || self
+                .loaded
+                .is_some_and(|bits| bit(bits, index - self.source_base))
+    }
+
+    #[inline]
+    pub(crate) fn is_loaded(&self, index: usize) -> bool {
+        debug_assert!(self.contains(index), "index outside the run");
+        self.clean_loaded(index) || self.dirty_cell(index).is_some()
+    }
+
+    /// A paged cell's source scalar and style, or `None` when unloaded.
+    #[inline]
+    fn paged_source(&self, index: usize) -> Option<StyledCell> {
+        debug_assert!(
+            !self.is_dense && self.contains(index),
+            "index outside the paged run"
+        );
+        if let Some(cell) = self.dirty_cell(index) {
+            return Some(cell);
+        }
+
+        if !self.clean_loaded(index) {
+            return None;
+        }
+
+        if self.kinds.is_empty() {
+            return Some(StyledCell::EMPTY);
+        }
+
+        let offset = index - self.source_base;
+        Some(StyledCell {
+            kind: self.kinds[offset],
+            payload: self.payloads[offset],
+            style: self.styles[offset],
+        })
+    }
+
+    /// Reads a paged resolved scalar, style and residency.
+    #[inline]
+    pub(super) fn paged_cell(&self, index: usize) -> Option<StyledCell> {
+        let source = self.paged_source(index)?;
+        let (kind, payload) = self
+            .calculated_cell(index)
+            .unwrap_or((source.kind, source.payload));
+        Some(StyledCell {
+            kind,
+            payload,
+            style: source.style,
+        })
+    }
+
+    /// A paged run's clean kinds and payloads, when every cell is loaded and
+    /// none holds an edit or a calculated value. A local sheet's run without
+    /// a page is all empty cells: `Some` with empty slices.
+    pub(crate) fn clean_sources(&self) -> Option<RawCells<'_>> {
+        if self.is_dense {
+            return None;
+        }
+        // A dirty or calculated block can cover rows outside this run, so
+        // test each cell of the run, not only whether a block exists.
+        let mut cells = self.start..self.end;
+        if self.dirty.is_some() && cells.any(|index| self.dirty_cell(index).is_some()) {
+            return None;
+        }
+        let mut cells = self.start..self.end;
+        if !self.calculated.is_empty() && cells.any(|index| self.calculated_cell(index).is_some()) {
+            return None;
+        }
+        if self.kinds.is_empty() {
+            return self.is_local.then_some(RawCells {
+                kinds: &[],
+                payloads: &[],
+            });
+        }
+        let offset = self.start - self.source_base;
+        let span = self.end - self.start;
+        if !self.is_local && !self.loaded.is_some_and(|bits| all_bits(bits, offset, span)) {
+            return None;
+        }
+        Some(RawCells {
+            kinds: &self.kinds[offset..offset + span],
+            payloads: &self.payloads[offset..offset + span],
+        })
+    }
+
+    /// Visits every cell of a paged run; `None` marks an unloaded cell. Dense
+    /// render loops use [`super::CellStorage::dense_column`] instead.
+    pub(crate) fn visit_paged(&self, mut visit: impl FnMut(usize, Option<StyledCell>)) {
+        debug_assert!(!self.is_dense, "a dense run has no pages to visit");
+        for index in self.start..self.end {
+            visit(index, self.paged_cell(index));
+        }
+    }
+
+    #[inline]
+    pub(crate) fn source(&self, index: usize) -> (u8, u64) {
+        debug_assert!(self.contains(index), "index outside the run");
+        if self.is_dense {
+            return dense_source(self.kinds[index], self.payloads[index]);
+        }
+
+        self.paged_source(index)
+            .map_or((KIND_EMPTY, 0), |cell| (cell.kind, cell.payload))
+    }
+
+    /// Literal sources win; a calculated slot exists only over empty or formula
+    /// sources, so it needs no source discriminator check. Unloaded cells
+    /// resolve as empty and callers must report loading before reading them.
+    #[inline]
+    pub(crate) fn resolved(&self, index: usize) -> (u8, u64) {
+        debug_assert!(self.contains(index), "index outside the run");
+        if self.is_dense {
+            return dense_resolved(self.kinds[index], self.payloads[index]);
+        }
+
+        self.paged_cell(index)
+            .map_or((KIND_EMPTY, 0), |cell| (cell.kind, cell.payload))
+    }
+}

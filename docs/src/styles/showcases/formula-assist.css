@@ -1,0 +1,13 @@
+/* The formula assist showcase is about the ghost text, so it shows it
+   stronger than the grid's default (45%): 65% of the field's text colour
+   measures 5.0:1 on the light formula bar and 6.3:1 on the dark one, and a
+   dotted underline tells it from typed text without relying on colour. */
+:root {
+  --sheetwrite-formula-ghost-opacity: 0.65;
+}
+
+.sheetwrite-formula-ghost {
+  text-decoration: underline dotted;
+  text-decoration-thickness: 1px;
+  text-underline-offset: 3px;
+}

@@ -1,0 +1,323 @@
+import { describe, expect, it } from "bun:test";
+import { readFile } from "node:fs/promises";
+import { resolve } from "node:path";
+
+import type { ReleasePackageArtifact } from "./release-artifacts.js";
+import { assertPackagesOnRegistry, type CiRun, selectCiRun } from "./release-preflight.js";
+import {
+  assertCanonicalReleaseIdentity,
+  assertRegistryPackage,
+  publishArtifactsIdempotently,
+  publishedPackageFrom,
+  verifyPublishedArtifacts,
+} from "./release-publish.js";
+import { parseWorkflowContract } from "./workflow-contract.js";
+
+const SHA = "a".repeat(40);
+const workflow_path = resolve(import.meta.dir, "../.github/workflows/release.yml");
+
+async function workflow() {
+  return parseWorkflowContract(await readFile(workflow_path, "utf8"), "release workflow");
+}
+
+function artifact(name: string, version: string): ReleasePackageArtifact {
+  return {
+    name,
+    version,
+    path: `${name.slice("@sheetwrite/".length)}-${version}.tgz`,
+    bytes: 1,
+    unpackedBytes: 1,
+    fileCount: 1,
+    files: ["package.json"],
+    shasum: "0".repeat(40),
+    integrity: `sha512-${name}-${version}`,
+    sha512: "0".repeat(128),
+    internalDependencies: {},
+  };
+}
+
+const WASM = artifact("@sheetwrite/wasm", "0.7.0");
+const CORE = artifact("@sheetwrite/core", "1.4.0");
+const REACT = artifact("@sheetwrite/react", "2.1.3");
+
+const id_of = (item: { name: string; version: string }) => `${item.name}@${item.version}`;
+const registry_entry = (
+  item: { name: string; version: string },
+  integrity = `sha512-${item.name}-${item.version}`,
+) => ({
+  name: item.name,
+  version: item.version,
+  dist: { integrity },
+});
+const published = (item: ReleasePackageArtifact) => ({
+  name: item.name,
+  version: item.version,
+  integrity: item.integrity,
+});
+
+function ci_run(overrides: Partial<CiRun> = {}): CiRun {
+  return {
+    id: 10,
+    head_sha: SHA,
+    head_branch: "develop",
+    event: "push",
+    status: "completed",
+    conclusion: "success",
+    head_repository: { full_name: "chh-ay/sheetwrite" },
+    ...overrides,
+  };
+}
+
+describe("manual package release workflow", () => {
+  it("isolates OIDC and repository write access to the publishing job", async () => {
+    const parsed = await workflow();
+    expect(parsed.permissions).toEqual({ actions: "read", contents: "read" });
+    const privileged = Object.entries(parsed.jobs).filter(
+      ([, job]) => job.permissions?.["id-token"] === "write",
+    );
+    expect(privileged.map(([name]) => name)).toEqual(["publish"]);
+    expect(parsed.jobs.publish?.environment).toBe("npm-release");
+    expect(parsed.jobs.publish?.permissions).toEqual({
+      actions: "read",
+      contents: "write",
+      "id-token": "write",
+      "pull-requests": "write",
+    });
+    // No other job may get OIDC or any write scope, whether or not it gates publication.
+    for (const [name, job] of Object.entries(parsed.jobs)) {
+      if (name === "publish") continue;
+      for (const [scope, access] of Object.entries(job.permissions ?? {})) {
+        expect(access, `${name} ${scope}`).not.toBe("write");
+      }
+    }
+  });
+
+  it("publishes with npm trusted publishing, never a stored token", async () => {
+    const source = await readFile(workflow_path, "utf8");
+    expect(source).not.toMatch(
+      /secrets\.(?:NODE_AUTH_TOKEN|NPM_TOKEN)|changeset publish|release-stage/,
+    );
+  });
+
+  it("stops before any publication when npm lacks a package", async () => {
+    const missing = assertPackagesOnRegistry(
+      ["@sheetwrite/core", "@sheetwrite/queries", "@sheetwrite/formula-assist"],
+      async (name) => name === "@sheetwrite/core",
+    );
+    await expect(missing).rejects.toThrow(
+      "Not on npm yet: @sheetwrite/queries, @sheetwrite/formula-assist.",
+    );
+    await expect(missing).rejects.toThrow("CONTRIBUTING.md");
+    await expect(
+      assertPackagesOnRegistry(["@sheetwrite/core"], async () => true),
+    ).resolves.toBeUndefined();
+  });
+
+  it("takes artifacts only from the newest passed develop push CI run of the commit", () => {
+    const repository = "chh-ay/sheetwrite";
+    const rejected = [
+      ci_run({ id: 90, head_sha: "b".repeat(40) }),
+      ci_run({ id: 91, head_branch: "feature" }),
+      ci_run({ id: 92, event: "pull_request" }),
+      ci_run({ id: 93, status: "in_progress", conclusion: null }),
+      ci_run({ id: 94, conclusion: "failure" }),
+      ci_run({ id: 95, head_repository: { full_name: "fork/sheetwrite" } }),
+    ];
+
+    expect(
+      selectCiRun([ci_run({ id: 11 }), ci_run({ id: 12 }), ...rejected], SHA, repository),
+    ).toBe(12);
+    expect(() => selectCiRun(rejected, SHA, repository)).toThrow(
+      "No successful develop push CI run",
+    );
+  });
+
+  it("binds canonical artifact bytes only to the exact source commit", () => {
+    const packages = [WASM, CORE];
+    expect(() =>
+      assertCanonicalReleaseIdentity({ sourceCommit: SHA, packages }, SHA),
+    ).not.toThrow();
+    expect(() =>
+      assertCanonicalReleaseIdentity({ sourceCommit: "b".repeat(40), packages }, SHA),
+    ).toThrow("Canonical artifacts came from");
+  });
+
+  it("rejects core-only before publishing when its omitted wasm version is unavailable", async () => {
+    const core = { ...CORE, internalDependencies: { "@sheetwrite/wasm": "0.7.0" } };
+    const queried: string[] = [];
+    let publish_calls = 0;
+    await expect(
+      publishArtifactsIdempotently(
+        "/artifacts",
+        [core],
+        async (identity) => {
+          queried.push(id_of(identity));
+          return undefined;
+        },
+        async (_root, item) => {
+          publish_calls += 1;
+          return published(item);
+        },
+      ),
+    ).rejects.toThrow(
+      "@sheetwrite/core@1.4.0 requires unpublished internal dependency @sheetwrite/wasm@0.7.0",
+    );
+    expect(queried).toEqual(["@sheetwrite/wasm@0.7.0"]);
+    expect(publish_calls).toBe(0);
+  });
+
+  it("resumes a partial publication one package at a time in dependency order, and rejects mismatched registry bytes", async () => {
+    const artifacts = [WASM, CORE, REACT];
+    const steps: string[] = [];
+    const result = await publishArtifactsIdempotently(
+      "/artifacts",
+      artifacts,
+      async (item) => {
+        steps.push(`query:${id_of(item)}`);
+        return item.name === WASM.name ? registry_entry(WASM) : undefined;
+      },
+      async (_root, item) => {
+        steps.push(`publish:${id_of(item)}`);
+        await Promise.resolve();
+        steps.push(`done:${id_of(item)}`);
+        return published(item);
+      },
+    );
+    expect(steps).toEqual([
+      `query:${id_of(WASM)}`,
+      ...[CORE, REACT].flatMap((item) => [
+        `query:${id_of(item)}`,
+        `publish:${id_of(item)}`,
+        `done:${id_of(item)}`,
+      ]),
+    ]);
+    expect(result.verifiedPackages.map(id_of)).toEqual(artifacts.map(id_of));
+    expect(result.newlyPublishedPackages.map(id_of)).toEqual([CORE, REACT].map(id_of));
+
+    await expect(
+      publishArtifactsIdempotently(
+        "/artifacts",
+        [WASM],
+        async () => registry_entry(WASM, "sha512-different"),
+        async () => {
+          throw new Error("must not republish mismatched bytes");
+        },
+      ),
+    ).rejects.toThrow("integrity does not match");
+  });
+
+  it("does not publish again when a rerun finds a version that npm still validates", async () => {
+    const published_names: string[] = [];
+    const result = await publishArtifactsIdempotently(
+      "/artifacts",
+      [WASM, CORE],
+      async (item) => (item.name === WASM.name ? "pending" : undefined),
+      async (_root, item) => {
+        published_names.push(item.name);
+        throw new Error(
+          "npm publish failed (1): npm error code E403 You cannot publish over the previously published versions: 1.4.0.",
+        );
+      },
+    );
+    expect(published_names).toEqual([CORE.name]);
+    expect(result.verifiedPackages.map((entry) => entry.name)).toEqual([WASM.name, CORE.name]);
+    expect(result.newlyPublishedPackages).toEqual([]);
+
+    await expect(
+      publishArtifactsIdempotently(
+        "/artifacts",
+        [CORE],
+        async () => undefined,
+        async () => {
+          throw new Error("npm publish failed (1): npm error code E401 Unauthorized");
+        },
+      ),
+    ).rejects.toThrow("E401");
+  });
+
+  it("requires explicit npm publication identity", () => {
+    const identity = { name: "@sheetwrite/core", version: "0.2.0" };
+    expect(publishedPackageFrom(identity)).toEqual(identity);
+    // `npm publish --json` keys its report by package name.
+    expect(
+      publishedPackageFrom({ [identity.name]: { id: "@sheetwrite/core@0.2.0", ...identity } }),
+    ).toEqual(identity);
+    expect(() => publishedPackageFrom({ id: "@sheetwrite/core@0.2.0" })).toThrow(
+      "explicit package name and version",
+    );
+  });
+
+  it("verifies mixed registry versions, integrity, latest tags, and propagation retries", async () => {
+    const registry_queries: string[] = [];
+    const latest_queries: string[] = [];
+    let pauses = 0;
+    await verifyPublishedArtifacts(
+      [WASM, CORE],
+      async (item) => {
+        registry_queries.push(id_of(item));
+        if (registry_queries.length === 1) throw new Error("registry has not propagated");
+        return registry_entry(item);
+      },
+      async (name) => {
+        latest_queries.push(name);
+        return name === WASM.name ? WASM.version : CORE.version;
+      },
+      2,
+      async () => {
+        pauses += 1;
+      },
+    );
+    expect(pauses).toBe(1);
+    expect(registry_queries).toEqual([id_of(WASM), id_of(CORE), id_of(WASM)]);
+    expect(latest_queries).toEqual([CORE.name, WASM.name]);
+
+    expect(() =>
+      assertRegistryPackage(CORE, registry_entry(CORE, "sha512-wrong"), CORE.version),
+    ).toThrow("integrity does not match");
+    const flat_npm_view_response = {
+      name: CORE.name,
+      version: CORE.version,
+      "dist.integrity": CORE.integrity,
+    };
+    expect(() => assertRegistryPackage(CORE, flat_npm_view_response, CORE.version)).toThrow(
+      "integrity does not match",
+    );
+    expect(() => assertRegistryPackage(CORE, registry_entry(CORE), "1.3.0")).toThrow(
+      "latest is 1.3.0",
+    );
+  });
+
+  it("reports accepted versions as pending, and fails versions without publication evidence", async () => {
+    const not_found = async (): Promise<never> => {
+      throw new Error("npm view failed (1): npm error code E404");
+    };
+    const latest = async () => CORE.version;
+    const no_pause = async () => undefined;
+    const warnings: string[] = [];
+    const warn = console.warn;
+    console.warn = (message: string) => warnings.push(message);
+    try {
+      expect(await verifyPublishedArtifacts([CORE], not_found, latest, 3, no_pause, [CORE])).toBe(
+        "pending",
+      );
+    } finally {
+      console.warn = warn;
+    }
+    expect(warnings).toEqual([
+      expect.stringContaining("@sheetwrite/core@1.4.0 still validating on npm"),
+    ]);
+
+    await expect(verifyPublishedArtifacts([CORE], not_found, latest, 3, no_pause)).rejects.toThrow(
+      "verification failed after 3 checks",
+    );
+
+    let reads = 0;
+    const eventually_found = async () => {
+      reads += 1;
+      return reads < 3 ? not_found() : registry_entry(CORE);
+    };
+    expect(
+      await verifyPublishedArtifacts([CORE], eventually_found, latest, 5, no_pause, [CORE]),
+    ).toBe("verified");
+  });
+});

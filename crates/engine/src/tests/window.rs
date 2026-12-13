@@ -1,0 +1,272 @@
+//! What the window view returns: cell styles and conditional format matches.
+
+use super::*;
+use crate::convert::usize_from_u32;
+
+#[test]
+fn skipped_and_unloaded_window_cells_have_no_style() {
+    let styled_id = 7;
+    let mut store = CellStore::new();
+    let sheet = store.add_sheet(1, 1);
+    store.set_number(sheet, 0, 0, 1.0, styled_id);
+    let windows = [
+        store.get_window(sheet, 0, 1, &[0, 1]),
+        store.get_window_rows(sheet, &[0, 9], &[0, 1]),
+    ];
+    for window in windows {
+        let decoded = decode_window(window);
+        let styles: Vec<u32> = decoded
+            .style_index
+            .iter()
+            .map(|&slot| decoded.style_dict[usize_from_u32(slot)])
+            .collect();
+        assert_eq!(styles[0], styled_id);
+        assert!(styles[1..].iter().all(|&style| style == 0));
+    }
+
+    let paged = store.add_paged_sheet(2, 1, 4, 1_000_000, DEFAULT_MAX_PAGED_DIRTY_CELLS);
+    store.set_number(paged, 0, 0, 1.0, styled_id);
+    for window in [
+        store.get_window(paged, 0, 1, &[0, 1]),
+        store.get_window_rows(paged, &[0], &[0, 1]),
+    ] {
+        let decoded = decode_window(window);
+        assert_eq!(
+            decoded.style_dict[usize_from_u32(decoded.style_index[0])],
+            styled_id
+        );
+        assert_eq!(
+            decoded.style_dict[usize_from_u32(decoded.style_index[1])],
+            0
+        );
+        assert_eq!(
+            decoded.strings[usize::try_from(decoded.string_index[1]).unwrap()],
+            "#GETTING_DATA"
+        );
+    }
+}
+
+#[test]
+fn typed_error_constants_keep_their_kind_and_formula_errors_read_as_text() {
+    let mut store = CellStore::new();
+    let sheet = store.add_sheet(1, 2);
+    let loading = u32::try_from(FormulaError::Loading.slot()).unwrap();
+    assert!(store.set_error(sheet, 0, 0, loading, 0));
+    store.set_formula(sheet, 1, 0, "=1/0", 0);
+    store.recompute(sheet);
+    let decoded = decode_window(store.get_window(sheet, 0, 2, &[0]));
+    // A typed `#GETTING_DATA` paints its text; only a value still loading paints a bar.
+    assert_eq!(decoded.kinds, vec![KIND_ERROR, KIND_STRING]);
+    let shown: Vec<&str> = decoded
+        .string_index
+        .iter()
+        .map(|&local| decoded.strings[usize::try_from(local).unwrap()].as_str())
+        .collect();
+    assert_eq!(shown, ["#GETTING_DATA", "#DIV/0!"]);
+}
+
+#[test]
+fn conditional_format_window_masks_cover_predicates_bounds_and_row_order() {
+    let mut store = CellStore::new();
+    let sheet = store.add_sheet(2, 3);
+    store.set_number(sheet, 0, 0, 5.0, 0);
+    store.set_number(sheet, 1, 0, 10.0, 0);
+    store.set_number(sheet, 2, 0, 20.0, 0);
+    store.set_string(sheet, 0, 1, "Tokyo", 0);
+    store.set_string(sheet, 1, 1, "Kyoto", 0);
+    store.set_string(sheet, 2, 1, "TOKYO", 0);
+    store.set_conditional_rules(
+        sheet,
+        &[0, 5, 1, 2, 3, 5],
+        &[
+            0, 0, 2, 0, // greater than 7
+            0, 1, 2, 1, // case-insensitive contains "tokyo"
+            0, 0, 2, 0, // less than 10
+            0, 0, 2, 0, // numeric equality with 10
+            0, 1, 2, 1, // string equality with "Tokyo"
+            0, 1, 2, 1, // case-sensitive contains "TOK"
+        ],
+        &[7.0, 0.0, 10.0, 10.0, 0.0, 0.0],
+        vec![
+            String::new(),
+            "tokyo".to_owned(),
+            String::new(),
+            String::new(),
+            "Tokyo".to_owned(),
+            "TOK".to_owned(),
+        ],
+        &[0, 0, 0, 0, 0, 1],
+        &[],
+        Vec::new(),
+        &[],
+    );
+
+    let contiguous = decode_window(store.get_window(sheet, 0, 3, &[0, 1]));
+    assert_eq!(contiguous.cond_matches, vec![4, 18, 9, 0, 1, 34]);
+
+    let reordered = decode_window(store.get_window_rows(sheet, &[2, 0, 1], &[1, 0]));
+    assert_eq!(reordered.cond_matches, vec![34, 1, 18, 4, 0, 9]);
+}
+
+#[test]
+fn conditional_range_rules_read_their_whole_range_and_pass_32_rules() {
+    let mut store = CellStore::new();
+    let sheet = store.add_sheet(1, 6);
+    for (row, value) in [3.0, 1.0, 4.0, 1.0, 5.0, 9.0].into_iter().enumerate() {
+        store.set_number(sheet, row, 0, value, 0);
+    }
+    // Top 2, bottom 50 %, above average, duplicates, unique, a scale from
+    // the lowest number through the median to the highest, then 34 rules
+    // greater than 0, so the window has 40.
+    let mut kinds = vec![7, 7, 8, 9, 9, 10];
+    let mut nums = vec![2.0, 50.0, 0.0, 0.0, 0.0, 0.0];
+    let mut flags = vec![0, 4 | 8, 0, 0, 32, 0];
+    kinds.resize(40, 0);
+    nums.resize(40, 0.0);
+    flags.resize(40, 0);
+    let bounds: Vec<u32> = (0..40).flat_map(|_| [0, 0, 5, 0]).collect();
+    store.set_conditional_rules(
+        sheet,
+        &kinds,
+        &bounds,
+        &nums,
+        vec![String::new(); 40],
+        &flags,
+        &[3.0, 0.0, 0.0, 6.0, 50.0, 1.0, 0.0],
+        vec![String::new(); 3],
+        &[],
+    );
+
+    // The window shows only the last three rows: 1, 5 and 9.
+    let mut view = store.get_window(sheet, 3, 6, &[0]);
+    assert_eq!(view.take_conditional_values(), vec![1.0, 3.5, 9.0]);
+    let greater_than_zero = ((1u64 << 40) - 1) & !0b11_1111;
+    assert_eq!(
+        decode_window(view).cond_matches,
+        vec![
+            0b10_1010 | greater_than_zero,
+            0b11_0101 | greater_than_zero,
+            0b11_0101 | greater_than_zero,
+        ]
+    );
+
+    // Reading the window again reads the range once more only after an edit:
+    // A1 goes from 3 to 20, outside the window, and the scale follows it.
+    store.set_number(sheet, 0, 0, 20.0, 0);
+    let mut view = store.get_window(sheet, 3, 6, &[0]);
+    assert_eq!(view.take_conditional_values(), vec![1.0, 4.5, 20.0]);
+}
+
+#[test]
+fn conditional_rules_over_several_areas_read_them_together_and_anchor_at_the_first() {
+    let mut store = CellStore::new();
+    let sheet = store.add_sheet(1, 6);
+    for (row, value) in [1.0, 2.0, 50.0, 60.0, 8.0, 9.0].into_iter().enumerate() {
+        store.set_number(sheet, row, 0, value, 0);
+    }
+    // Both rules cover A5:A6 and then A1:A2, as an `sqref` of "A5:A6 A1:A2"
+    // lists them. The top 2 come from both areas, not from A3:A4 between
+    // them. The formula is written for A5, the first area's top-left, so
+    // each cell reads itself, in A1:A2 above the first area too.
+    let areas = [2, 4, 0, 5, 0, 0, 0, 1, 0];
+    store.set_conditional_rules(
+        sheet,
+        &[7, 6],
+        &[0, 0, 5, 0, 0, 0, 5, 0],
+        &[2.0, 0.0],
+        vec![String::new(), "=A5>1".to_owned()],
+        &[0, 0],
+        &[],
+        Vec::new(),
+        &[areas, areas].concat(),
+    );
+
+    let window = decode_window(store.get_window(sheet, 0, 6, &[0]));
+    assert_eq!(window.cond_matches, vec![0, 0b10, 0, 0, 0b11, 0b11]);
+}
+
+#[test]
+fn conditional_formula_rules_shift_relative_refs_stop_and_follow_dependency_edits() {
+    let mut store = CellStore::new();
+    let sheet = store.add_sheet(3, 3);
+    for (row, value) in [1.0, 4.0, 6.0].into_iter().enumerate() {
+        store.set_number(sheet, row, 0, value, 0);
+    }
+    store.set_number(sheet, 0, 1, 3.0, 0);
+    store.set_conditional_rules(
+        sheet,
+        &[6, 6],
+        &[0, 2, 2, 2, 0, 2, 2, 2],
+        &[0.0, 0.0],
+        vec!["=A1>$B$1".to_owned(), "=TRUE".to_owned()],
+        &[2, 0],
+        &[],
+        Vec::new(),
+        &[],
+    );
+
+    let initial = decode_window(store.get_window(sheet, 0, 3, &[2]));
+    assert_eq!(initial.cond_matches, vec![2, 1, 1]);
+
+    store.set_number(sheet, 1, 0, 2.0, 0);
+    store.recompute(sheet);
+    let changed_dependency = decode_window(store.get_window(sheet, 0, 3, &[2]));
+    assert_eq!(changed_dependency.cond_matches, vec![2, 2, 1]);
+}
+
+#[test]
+fn conditional_formula_rules_read_computed_references_once() {
+    let mut store = CellStore::new();
+    let sheet = store.add_sheet(2, 4);
+    for (row, value) in [0.0, 1.0, 2.0, 3.0].into_iter().enumerate() {
+        store.set_number(sheet, row, 0, value, 0);
+    }
+    // Each rule holds in every row only if OFFSET's and INDIRECT's results
+    // are read where they point, and each range end moves by its own `$`.
+    store.set_conditional_rules(
+        sheet,
+        &[6, 6, 6],
+        &[0, 1, 3, 1, 0, 1, 3, 1, 0, 1, 3, 1],
+        &[0.0, 0.0, 0.0],
+        vec![
+            "=OFFSET(A1,0,0)=ROW()-1".to_owned(),
+            "=INDIRECT(\"A\"&ROW())=ROW()-1".to_owned(),
+            "=SUM($A$1:A1)=(ROW()-1)*ROW()/2".to_owned(),
+        ],
+        &[0, 0, 0],
+        &[],
+        Vec::new(),
+        &[],
+    );
+
+    let window = decode_window(store.get_window(sheet, 0, 4, &[1]));
+    assert_eq!(window.cond_matches, vec![7, 7, 7, 7]);
+}
+
+#[test]
+fn conditional_formula_rules_give_ref_errors_past_the_last_row() {
+    let last_row = calc::SHEET_ROWS - 1;
+    let mut store = CellStore::new();
+    let sheet = store.add_sheet(1, usize_from_u32(last_row) + 1);
+    store.set_conditional_rules(
+        sheet,
+        &[6],
+        &[last_row - 1, 0, last_row, 0],
+        &[0.0],
+        vec!["=ISERROR(A1048576)".to_owned()],
+        &[0],
+        &[],
+        Vec::new(),
+        &[],
+    );
+
+    // The second row moves A1048576 past the sheet: #REF!, as when the
+    // formula is written in that row.
+    let window = decode_window(store.get_window(
+        sheet,
+        usize_from_u32(last_row) - 1,
+        usize_from_u32(last_row) + 1,
+        &[0],
+    ));
+    assert_eq!(window.cond_matches, vec![0, 1]);
+}

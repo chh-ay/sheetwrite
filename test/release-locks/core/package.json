@@ -1,0 +1,9 @@
+{
+  "name": "sheetwrite-release-core",
+  "private": true,
+  "version": "0.0.0",
+  "dependencies": {
+    "@sheetwrite/core": "file:artifacts/sheetwrite-core.tgz",
+    "@sheetwrite/wasm": "file:artifacts/sheetwrite-wasm.tgz"
+  }
+}

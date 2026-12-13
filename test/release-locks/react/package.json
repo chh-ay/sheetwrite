@@ -1,0 +1,11 @@
+{
+  "name": "sheetwrite-release-react",
+  "private": true,
+  "version": "0.0.0",
+  "dependencies": {
+    "@sheetwrite/core": "file:artifacts/sheetwrite-core.tgz",
+    "@sheetwrite/react": "file:artifacts/sheetwrite-react.tgz",
+    "@sheetwrite/wasm": "file:artifacts/sheetwrite-wasm.tgz",
+    "react": "19.3.1"
+  }
+}

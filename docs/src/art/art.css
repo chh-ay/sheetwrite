@@ -1,0 +1,301 @@
+/* Showcase and docs pictures: the blueprint figures and cards, and their
+   placements. Every colour is a site token, so light and dark both work. */
+
+.sw-art {
+  color: var(--sw-fg-muted);
+}
+
+/* Box defaults at zero specificity, so the box a page puts the art in wins. */
+:where(.sw-art) {
+  display: block;
+  width: 100%;
+  height: 100%;
+  background: var(--sw-surface-0);
+}
+
+:where(.sw-art--diagram) {
+  height: auto;
+  background: none;
+}
+
+.sw-art :where(path, rect, circle, ellipse) {
+  stroke-width: 1.5;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+/* Text defaults; blueprint names, labels and code set their own faces below. */
+.sw-art text {
+  fill: currentColor;
+  font: 600 11px/1 var(--sw-font-mono);
+  /* Lay text out at the drawing's real scale: Chromium otherwise measures it
+     at a rounded font size, so a long label reports a wider box than it has. */
+  text-rendering: geometricPrecision;
+}
+
+/* A diagram ships a wide and a narrow drawing, and neither is ever drawn
+   smaller than its own size. The figure shows the wide one when it is at
+   least as wide as that drawing (`data-wide`, which BlueprintDiagram rounds
+   up to one of these steps), else the narrow one, which fits a phone. */
+.sw-art-diagram {
+  container: sw-art-diagram / inline-size;
+}
+.sw-art-diagram[data-wide] > .sw-art-diagram__narrow {
+  display: none;
+}
+@container sw-art-diagram (width < 704px) {
+  .sw-art-diagram[data-wide="704"] > .sw-art-diagram__wide {
+    display: none;
+  }
+  .sw-art-diagram[data-wide="704"] > .sw-art-diagram__narrow {
+    display: block;
+  }
+}
+@container sw-art-diagram (width < 640px) {
+  .sw-art-diagram[data-wide="640"] > .sw-art-diagram__wide {
+    display: none;
+  }
+  .sw-art-diagram[data-wide="640"] > .sw-art-diagram__narrow {
+    display: block;
+  }
+}
+@container sw-art-diagram (width < 576px) {
+  .sw-art-diagram[data-wide="576"] > .sw-art-diagram__wide {
+    display: none;
+  }
+  .sw-art-diagram[data-wide="576"] > .sw-art-diagram__narrow {
+    display: block;
+  }
+}
+@container sw-art-diagram (width < 512px) {
+  .sw-art-diagram[data-wide="512"] > .sw-art-diagram__wide {
+    display: none;
+  }
+  .sw-art-diagram[data-wide="512"] > .sw-art-diagram__narrow {
+    display: block;
+  }
+}
+@container sw-art-diagram (width < 448px) {
+  .sw-art-diagram[data-wide="448"] > .sw-art-diagram__wide {
+    display: none;
+  }
+  .sw-art-diagram[data-wide="448"] > .sw-art-diagram__narrow {
+    display: block;
+  }
+}
+@container sw-art-diagram (width < 384px) {
+  .sw-art-diagram[data-wide="384"] > .sw-art-diagram__wide {
+    display: none;
+  }
+  .sw-art-diagram[data-wide="384"] > .sw-art-diagram__narrow {
+    display: block;
+  }
+}
+
+/* On phones the canvas spans its frame's padding (each frame sets
+   --sw-art-bleed to it), so a 360 px phone holds the narrow drawing at full
+   size; the note under it keeps the padding. */
+@media (max-width: 40rem) {
+  .sw-art-diagram {
+    margin-inline: calc(-1 * var(--sw-art-bleed, 0px));
+  }
+  .sw-art-diagram > .sw-art-note {
+    padding-inline: var(--sw-art-bleed, 0px);
+  }
+}
+
+/* ---- Docs placements (art/docs-pictures.ts) ------------------------------- */
+/* A diagram in the reading column, after the heading of the section it explains. */
+.sw-art-figure {
+  --sw-art-bleed: clamp(var(--sw-space-3), 2vw, var(--sw-space-5));
+  margin: var(--sw-space-6) 0;
+  padding: var(--sw-art-bleed);
+  border: var(--sw-hairline) solid var(--sw-border);
+  border-radius: var(--sw-radius-surface);
+  background: var(--sw-surface-1);
+}
+
+/* A section page's illustration beside its title; phones skip it. */
+.sw-section-art {
+  display: none;
+}
+
+@media (min-width: 52rem) {
+  .sw-document__header:has(> .sw-section-art) {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 17rem;
+    column-gap: var(--sw-space-8);
+    align-items: center;
+  }
+
+  .sw-document__header:has(> .sw-section-art) > :not(.sw-section-art) {
+    grid-column: 1;
+  }
+
+  .sw-section-art {
+    display: block;
+    grid-column: 2;
+    grid-row: 1 / span 4;
+    overflow: clip;
+    border: var(--sw-hairline) solid var(--sw-border);
+    border-radius: var(--sw-radius-surface);
+  }
+
+  .sw-section-art > .sw-art {
+    height: auto;
+    aspect-ratio: 2 / 1;
+  }
+}
+
+/* ---- Blueprint figures (art/blueprint.tsx) ----------------------------------- */
+/* Each drawing sits on its own dotted canvas inside the figure frame, on docs
+   pages and showcases; the note or caption sits under the canvas, on the
+   frame, in body text. Boxes on the surface colour, their text centred;
+   connectors by kind. Names and labels use the body face, which every page
+   preloads; only code lines use the mono face. Every label carries a halo in
+   the canvas colour, so it reads over the dots and the lines. */
+.sw-art-diagram__canvas {
+  border-radius: var(--sw-radius);
+  background:
+    radial-gradient(circle at 1px 1px, var(--sw-border) 1px, transparent 1.5px) 0 0 / 16px 16px,
+    var(--sw-surface-0);
+}
+.sw-blueprint {
+  --bp-canvas: var(--sw-surface-0);
+  display: block;
+  width: 100%;
+  height: auto;
+  overflow: visible;
+}
+/* A drawing narrower than its canvas (it never grows past its own size) sits in the middle. */
+.sw-art-diagram__canvas > .sw-blueprint {
+  margin-inline: auto;
+}
+/* Every box text, its caption lines included, sets in full text ink: muted
+   ink on the accent box's tint is faint in dark. Size and weight rank the
+   lines. */
+.sw-blueprint text {
+  font: 400 12px var(--sw-font-body);
+  fill: var(--sw-fg);
+}
+.sw-blueprint .bp-node__box {
+  fill: var(--sw-surface-1);
+  stroke: var(--sw-border-strong);
+  stroke-width: 1;
+}
+.sw-blueprint [data-tone="accent"] .bp-node__box {
+  fill: var(--sw-accent-soft);
+  stroke: var(--sw-accent);
+}
+.sw-blueprint [data-tone="danger"] .bp-node__box {
+  stroke: var(--sw-danger);
+}
+.sw-blueprint [data-tone="muted"] .bp-node__box {
+  fill: var(--sw-surface-2);
+  stroke-dasharray: 3 3;
+}
+.sw-blueprint .bp-node__eyebrow {
+  font: 600 12px var(--sw-font-body);
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  fill: var(--sw-accent-strong);
+}
+.sw-blueprint .bp-node__title {
+  font: 600 13px var(--sw-font-body);
+  fill: var(--sw-fg-strong);
+}
+.sw-blueprint .bp-node__code {
+  font: 500 12px var(--sw-font-mono);
+  fill: var(--sw-fg);
+}
+.sw-blueprint .bp-edge {
+  fill: none;
+  stroke-width: 1.5;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.sw-blueprint .bp-edge[data-kind="main"] {
+  stroke: var(--sw-accent);
+  stroke-width: 2;
+}
+.sw-blueprint .bp-edge[data-kind="back"] {
+  stroke: var(--sw-violet);
+  stroke-dasharray: 5 3;
+}
+.sw-blueprint .bp-edge[data-kind="fail"] {
+  stroke: var(--sw-danger);
+  stroke-dasharray: 2 3;
+}
+.sw-blueprint .bp-edge[data-kind="side"] {
+  stroke: var(--sw-fg-muted);
+}
+/* Labels: strong ink on a halo in the canvas colour, never dim text on the dots. */
+.sw-blueprint .bp-edge__label {
+  font: 600 11.5px var(--sw-font-body);
+  fill: var(--sw-fg-strong);
+  paint-order: stroke;
+  stroke: var(--bp-canvas, var(--sw-surface-0));
+  stroke-width: 5px;
+  stroke-linejoin: round;
+}
+.sw-blueprint .bp-edge__label[data-kind="main"] {
+  fill: var(--sw-accent-strong);
+}
+.sw-blueprint .bp-edge__label[data-kind="back"] {
+  fill: var(--sw-violet);
+}
+.sw-blueprint .bp-edge__label[data-kind="fail"] {
+  fill: var(--sw-danger);
+}
+.sw-art-figure > figcaption {
+  margin-top: var(--sw-space-3);
+  color: var(--sw-fg);
+  font-size: var(--sw-text-small);
+  line-height: 1.5;
+}
+/* Two classes, so the reading column's paragraph margins don't pad the frame under it. */
+.sw-art-diagram > .sw-art-note {
+  margin: var(--sw-space-3) 0 0;
+  color: var(--sw-fg);
+  font-size: var(--sw-text-small);
+  line-height: 1.5;
+}
+.sw-blueprint [data-tone="lane"] .bp-node__box {
+  fill: var(--sw-surface-2);
+  stroke: var(--sw-border-strong);
+}
+.sw-blueprint .bp-sheet__grid {
+  fill: none;
+  stroke: var(--sw-border-strong);
+  stroke-width: 1;
+}
+.sw-blueprint .bp-sheet__head {
+  font: 500 12px var(--sw-font-body);
+  fill: var(--sw-fg-muted);
+}
+.sw-blueprint .bp-sheet__cell {
+  font: 500 12px var(--sw-font-mono);
+}
+.sw-blueprint .bp-sheet__range[data-tone="accent"] {
+  fill: var(--sw-accent-soft);
+}
+.sw-blueprint .bp-sheet__range[data-tone="muted"] {
+  fill: var(--sw-surface-2);
+}
+.sw-blueprint .bp-sheet__range[data-tone="danger"] {
+  fill: var(--sw-danger-soft);
+}
+
+/* A card's blueprint picture (BlueprintCard): the card has no figure frame, so
+   the picture draws the canvas and its dots itself. */
+.sw-blueprint.sw-blueprint--card {
+  overflow: hidden;
+  background: var(--bp-canvas);
+}
+.sw-blueprint .bp-dot {
+  fill: var(--sw-border);
+}
+/* A docs section card's picture spans the card's top edge to edge, as its art box does. */
+.sw-blueprint--card.sw-card__art {
+  width: calc(100% + 2 * var(--sw-space-5));
+}

@@ -1,0 +1,474 @@
+---
+title: Collaboration and offline work
+headTitle: Collaborative spreadsheet editing
+description: Let several people edit one workbook at the same time, online or offline, without losing anyone's changes.
+---
+import CollaborationFlow from "../../../components/CollaborationFlow";
+
+Several people can edit one workbook at the same time (real-time collaboration) or offline. Sheetwrite queues each edit until your server accepts it, sends the queue in order and applies the edits of others. Your server puts the edits in order and stores the document. You also own user identity, permissions and the connection. Sheetwrite works with any transport, database and sign-in.
+
+<CollaborationFlow />
+
+`SyncCoordinator`, `CommentCoordinator`, `PresenceCoordinator` and `rebaseDocumentOperations` come from `@sheetwrite/core/sync`, so a grid that does not sync never loads them. Before 0.8.0 they came from `@sheetwrite/core`; see [Upgrade to 0.8.0](/docs/start/upgrade-to-0-8-0/).
+
+## Load, mount, queue, and acknowledge
+
+```ts prelude="collaboration" partial="requires the grid and sync from Full setup, loaded at server version 41" title="Queue two edits, then flush them"
+const edit = (col: number, value: number) =>
+  grid.applyTransaction({
+    patches: [{ op: "set", addr: { sheet: grid.getActiveSheet(), row: 0, col },
+      value: { kind: "literal", value } }],
+  });
+
+edit(0, 10);
+edit(1, 20);
+console.log(sync.pendingCommits().map((record) => [record.baseVersion, record.status]));
+
+await sync.flush(); // sends in order; each response acknowledges only its mutation ID
+console.log(sync.pendingCommits().length); // 0
+```
+
+| Moment | `sync.pendingCommits()` | `acknowledged` events |
+| --- | --- | --- |
+| After the two edits | edit 1: `baseVersion` 41, `status` `"pending"`<br />edit 2: `baseVersion` 42, `status` `"pending"` | none |
+| After `flush()` | empty | edit 1: `version` 42<br />edit 2: `version` 43 |
+
+Result with a server that applies both commits: the grid shows both edits at once, and the queue keeps them until each `applied` response acknowledges its own `clientMutationId`.
+
+[Try it live → Collaboration showcase](/showcases/collaboration/). Two live clients share one sequencing server; edit offline, reconnect, and watch the queue drain in order.
+
+<details>
+<summary>Full setup</summary>
+
+```ts prelude="collaboration" partial="requires the persistenceAdapter shown below, a remoteOperationSource from your transport, and a #grid host and #save button in the page" title="Load, mount and sync a grid"
+import {
+  createGridFromSnapshot,
+  initSheetwrite,
+  type PersistenceAdapter,
+  type RemoteOperationSource,
+} from "@sheetwrite/core";
+import { SyncCoordinator } from "@sheetwrite/core/sync";
+import "@sheetwrite/core/styles.css";
+
+declare const persistenceAdapter: PersistenceAdapter; // see the HTTP adapter below
+declare const remoteOperationSource: RemoteOperationSource; // your server's push channel
+
+const host = document.querySelector<HTMLElement>("#grid");
+const saveButton = document.querySelector<HTMLButtonElement>("#save");
+if (host === null || saveButton === null) throw new Error("Missing #grid or #save");
+host.style.height = "320px";
+
+await initSheetwrite();
+const documentId = "workbook-42";
+const snapshot = await persistenceAdapter.load(documentId);
+const grid = createGridFromSnapshot(host, snapshot);
+const sync = new SyncCoordinator(grid, persistenceAdapter, {
+  documentId,
+  serverVersion: snapshot.version ?? 0,
+});
+
+sync.on((event) => {
+  if (event.type === "acknowledged") {
+    console.log(`server version ${event.version} acknowledged ${event.clientMutationId}`);
+  } else if (event.type === "conflict") {
+    console.error("conflict retained for host recovery", event.mutation);
+  }
+});
+
+await sync.ready();
+const unsubscribeRemote = sync.subscribe(remoteOperationSource);
+
+saveButton.addEventListener("click", () => {
+  void sync.flush(); // sends in order; each response acknowledges only its mutation ID
+});
+
+// Teardown:
+// unsubscribeRemote();
+// sync.destroy();
+// grid.destroy();
+```
+
+</details>
+
+Load a validated snapshot before mounting, then let one `SyncCoordinator`
+observe local grid transactions, as the Full setup does. Do not also save
+`event.changes`: that list is cell-oriented rollback detail and omits document
+metadata operations.
+
+`SyncCoordinator` subscribes to `Grid` changes itself. Local rendering remains
+optimistic; the host controls when to call `sendNext`, `flush`, or `retry`.
+`applied` and `duplicate` responses acknowledge the matching operations and
+remove that mutation. A transport error leaves the immutable record pending.
+
+An HTTP adapter can stay transport-neutral at the core boundary:
+
+```ts prelude="collaboration" partial="requires surrounding host state" title="Partial example"
+import type {
+  PersistenceAdapter,
+  PersistenceBatchCommitRequest,
+  PersistenceCommitRequest,
+  PersistenceCommitResponse,
+  WorkbookSnapshot,
+} from "@sheetwrite/core";
+
+async function responseJson<T>(response: Response): Promise<T> {
+  if (!response.ok) throw new Error(`Persistence request failed: ${response.status}`);
+  return (await response.json()) as T;
+}
+
+const persistenceAdapter: PersistenceAdapter = {
+  async load(documentId, signal) {
+    const response = await fetch(`/api/documents/${encodeURIComponent(documentId)}`, { signal });
+    return responseJson<WorkbookSnapshot>(response);
+  },
+  async commit(request: PersistenceCommitRequest) {
+    const { signal, ...body } = request;
+    const response = await fetch(`/api/documents/${encodeURIComponent(request.documentId)}/operations`, {
+      method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body), signal,
+    });
+    return responseJson<PersistenceCommitResponse>(response);
+  },
+  // Required for undo of very large edits; see "Large undo and atomic batches".
+  async commitBatch(request: PersistenceBatchCommitRequest) {
+    const { signal, ...body } = request;
+    const response = await fetch(`/api/documents/${encodeURIComponent(request.documentId)}/operation-batches`, {
+      method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body), signal,
+    });
+    return responseJson<PersistenceCommitResponse>(response);
+  },
+};
+```
+
+The server must authenticate the request, authorize every operation, validate
+the document schema/policy, and assign the version. Client protection metadata
+is not authorization.
+
+## Database-neutral server model
+
+A snapshot plus append-only operation log is the default persistence shape:
+
+```sql partial="illustrative output or schema" title="Illustrative excerpt"
+documents(
+  document_id       primary key,
+  current_version   integer not null,
+  snapshot_version  integer not null,
+  snapshot_json     json not null
+)
+
+document_operations(
+  document_id        not null,
+  version            integer not null,
+  client_mutation_id text not null,
+  operations_json    json not null,
+  created_at         server_timestamp not null,
+  primary key(document_id, version),
+  unique(document_id, client_mutation_id)
+)
+```
+
+Handle `commit()` in one database transaction:
+
+1. Return `duplicate` with the existing version when
+   `(document_id, client_mutation_id)` already exists.
+2. Lock/read the document version. If it differs from `baseVersion`, return
+   `conflict` with ordered operations since base or a current snapshot.
+3. Validate and authorize the submitted `DocumentOp[]` on the server.
+4. Append at `current_version + 1`, update the document version, and return
+   `applied` with the same mutation ID.
+5. Periodically fold the log into `snapshot_json`; never rewrite operation
+   versions or accept client-authored server timestamps.
+
+Handle `commitBatch()` the same way, with one difference: the request has
+`versionOperationCounts`, and it fills several consecutive versions. In one
+database transaction, check the duplicate and the base version once, validate
+every version, then append all of them or none. Store each version with its
+`batch: { index, count }` position, and acknowledge with the last version.
+
+Normalized cell tables are an alternative for products that need SQL queries
+over cell values. They do not replace the protocol: the host must still
+reconstruct a complete schema-versioned `WorkbookSnapshot`, preserve formula
+source/style/metadata, and serialize structural operations under one document
+version. Mixing independent cell writes with the operation log breaks atomic
+row/column/formula semantics.
+
+## Large undo and atomic batches
+
+Undo of a large clear restores the old cells. When the ordinary `setBlock`
+operation is too large for one version, the Grid sends one `restoreBlock`
+operation instead: the same cells as compressed JSON (`deflate-json-v1`). If
+even that does not fit one version, the Grid splits the restore into an atomic
+batch of up to 16 versions and 64 MiB. Undo stays one history step and one
+`change` event.
+
+Before you accept clients that send `restoreBlock` (Sheetwrite 0.5.0 and later), make sure that your server:
+
+1. accepts `restoreBlock` wherever it switches over the `DocumentOp` union, and
+   decodes it as untrusted input. `@sheetwrite/core` does not export a server
+   decoder, so your decoder must do these checks, in this order, before it
+   changes the document:
+   - `encoding` is `"deflate-json-v1"`, and `decodedBytes` is a positive
+     integer of at most 64 MiB;
+   - `data` is canonical base64 (it decodes and re-encodes to the same text);
+   - the raw DEFLATE stream inflates into a buffer of exactly `decodedBytes`
+     bytes. Never inflate without that output limit: a small stream can expand
+     to gigabytes. Reject a stream that ends early or has bytes left over;
+   - the bytes are valid UTF-8 JSON of a `PackedCellBlock` whose row and
+     column counts match `range`, with at most 4,000,000 cells;
+   - every value, formula, reference, and style in the block passes the same
+     validation as a `setBlock` operation;
+2. implements `commitBatch` as above, or accepts that `SyncCoordinator`
+   rejects a local step that needs more than one version;
+3. publishes batch members with their `batch` field, so that peers apply the
+   whole batch at once; and
+4. folds `restoreBlock` into snapshots as ordinary cells. Snapshots never
+   store restore streams.
+
+The [document operations reference](/docs/reference/document-operations/#atomic-multi-version-batches)
+has the exact field rules, limits, and error codes. When an undo is above the
+transaction limits even after this, the Grid changes nothing and reports it;
+see [Editing and clipboard](/docs/features/grid/editing-and-clipboard/#undo-and-redo).
+
+## Durable pending commits
+
+`SyncCoordinator` can receive a `PendingCommitStorage` adapter. With one configured, it:
+
+1. persists each immutable commit before it can be sent;
+2. restores pending commits on startup and reapplies them locally as remote-source operations, so restoration does not echo into the outgoing queue;
+3. retries with the original `clientMutationId` after reconnect or reload;
+4. removes durable work only after an `applied` or `duplicate` acknowledgement; and
+5. retains conflicts and storage failures for explicit host recovery.
+
+Await `coordinator.ready()` before declaring startup synchronized. Use `initialConnection: "offline"` for offline-first startup, `setOnline(false)` on disconnect, and `setOnline(true)` to reconnect and drain pending work in order. `coordinator.state` distinguishes connection state from hydration, persistence, sending, conflict, and error activity.
+
+The browser IndexedDB implementation is intentionally isolated from Node and SSR entrypoints:
+
+```ts prelude="collaboration" partial="requires surrounding host state" title="Partial example"
+import { SyncCoordinator } from "@sheetwrite/core/sync";
+import { IndexedDbPendingCommitStorage } from "@sheetwrite/core/browser";
+
+const pendingStorage = new IndexedDbPendingCommitStorage({
+  databaseName: "my-product-sheetwrite",
+});
+
+const sync = new SyncCoordinator(grid, persistenceAdapter, {
+  documentId: "workbook-42",
+  serverVersion: snapshot.version ?? 0,
+  pendingStorage,
+  initialConnection: navigator.onLine ? "online" : "offline",
+});
+
+await sync.ready();
+window.addEventListener("online", () => sync.setOnline(true));
+window.addEventListener("offline", () => sync.setOnline(false));
+```
+
+IndexedDB record migration is versioned. Unsupported future schemas, blocked upgrades, quota exhaustion, transaction failures, and aborts surface as typed `IndexedDbPendingCommitStorageError` codes. Core continues to work without IndexedDB when no durable adapter is supplied.
+
+## Authors and version history
+
+Set `authorId` in `SyncCoordinatorOptions` to the authenticated ID of the person who edits through the grid. Each new pending commit carries it in `PendingCommit.authorId`, and `IndexedDbPendingCommitStorage` stores it, so a commit restored after a reload keeps the author it was made with. The server must confirm or replace the ID from its own authentication; it must never trust it alone.
+
+A server that records history writes each committed transaction, with its author and commit time, to the history journal in the same database transaction as the operation log, or to a durable transactional outbox in that transaction. Acknowledge the commit only after that write. A journal written from a client event can miss a committed version, so it is not a durable record.
+
+When the server publishes a version, set `VersionedOperation.authorId` and `committedAt`. `SyncCoordinator` validates both, keeps them on `remote-applied` events, and rejects an atomic batch whose members name different authors.
+
+`MemoryPersistenceAdapter.recordHistory(documentId, journal)` is the reference for this contract. It calls the journal as the last step of each commit; when the journal rejects, the commit is not applied, published or acknowledged, and the client keeps it pending. `HistoryArchive` from `@sheetwrite/core/history` implements `CommitJournal`:
+
+```ts prelude="collaboration" partial="requires a loaded snapshot" title="Record history at the reference authority"
+import { MemoryPersistenceAdapter } from "@sheetwrite/core";
+import { HistoryArchive, MemoryHistoryStorage } from "@sheetwrite/core/history";
+
+const authority = new MemoryPersistenceAdapter(snapshot);
+const archive = await HistoryArchive.open({
+  documentId: "workbook-42",
+  storage: new MemoryHistoryStorage(),
+});
+await archive.initialize(snapshot, Date.now());
+authority.recordHistory("workbook-42", archive);
+```
+
+While a journal is attached, a commit without `authorId` is rejected with `commit-rejected`.
+
+## Remote operations and version gaps
+
+`SyncCoordinator.subscribe` accepts either `RemoteOperationSource` or `AsyncIterable<VersionedOperation>`. Operations apply only at `serverVersion + 1`; own echoed mutation IDs and already acknowledged IDs are deduplicated. Remote application uses `Grid.applyRemoteOperations`, so it does not create outgoing dirty work or local undo entries. Remote row and column inserts and deletes move existing undo entries, so a later undo restores the cell the user edited.
+
+A gap emits `reload-required`. Prefer fetching missing ordered operations through
+`recoverVersionGap`; the coordinator applies them in sequence. A returned
+snapshot is a host remount signal, not an automatic store replacement.
+`resumeAfterReload(snapshot)` updates retained queue base versions only after the
+host has installed that snapshot and reapplied local work; it does not hydrate a
+grid or attach the coordinator to a newly created grid.
+
+### Conflict and snapshot reload
+
+Never acknowledge or discard a conflicted mutation implicitly. First call
+`sync.recoverConflict()`. It recovers on the live Grid, without a reload, when
+the server returns `operationsSinceBase`, the pending work and the server
+versions it did not see change different cells and sheets, and neither side
+inserts, deletes, or moves rows or columns. It applies the missed versions,
+moves the queue onto the server head, and emits `recovered`; call
+`sync.flush()` to resend:
+
+```ts prelude="collaboration" partial="requires surrounding host state" title="Partial example"
+import type { PersistenceCommitResponse } from "@sheetwrite/core";
+import type { SyncConflictReloadReason } from "@sheetwrite/core/sync";
+
+/** Host fallback: the rebase-and-remount recipe below. */
+declare function reloadSession(
+  response: Extract<PersistenceCommitResponse, { status: "conflict" }>,
+  reason: SyncConflictReloadReason,
+): Promise<void>;
+
+sync.on((event) => {
+  if (event.type !== "conflict") return;
+  void sync.recoverConflict().then(async (result) => {
+    if (result.status === "recovered") await sync.flush();
+    else if (result.status === "reload-required") await reloadSession(event.response, result.reason);
+  });
+});
+```
+
+Otherwise the result is `reload-required` with a reason and nothing changes.
+If the server returns both `operationsSinceBase` and a current snapshot, the
+host can then gate every pending transaction through the conservative rebaser,
+clear the old durable IDs, remount, and submit the safe results as new
+mutations:
+
+```ts prelude="collaboration" partial="requires surrounding host state" title="Partial example"
+import { createGridFromSnapshot, type Grid, type PersistenceCommitResponse } from "@sheetwrite/core";
+import { rebaseDocumentOperations, SyncCoordinator } from "@sheetwrite/core/sync";
+
+type ConflictResponse = Extract<PersistenceCommitResponse, { status: "conflict" }>;
+interface SyncSession {
+  grid: Grid;
+  sync: SyncCoordinator;
+  unsubscribeRemote: () => void;
+}
+
+async function reloadAfterConflict(
+  session: SyncSession,
+  response: ConflictResponse,
+): Promise<SyncSession> {
+  if (!response.operationsSinceBase) {
+    console.error("Manual conflict review required: server did not return an operation tail");
+    return session;
+  }
+
+  // Freeze local edits and let queued writes finish before reading the queue.
+  session.grid.setReadOnly(true);
+  await session.sync.ready();
+  const pending = session.sync.pendingCommits();
+  const remoteOperations = response.operationsSinceBase.flatMap((entry) => [
+    ...entry.operations,
+  ]);
+  const safeBatches: Array<ReturnType<typeof rebaseDocumentOperations> & {
+    status: "rebased";
+  }> = [];
+
+  for (const record of pending) {
+    const result = rebaseDocumentOperations(record.operations, remoteOperations);
+    if (result.status === "conflict") {
+      console.error("Manual conflict review required", result.conflict);
+      session.grid.setReadOnly(false);
+      return session; // old queue and grid remain intact
+    }
+    safeBatches.push(result);
+  }
+
+  const latest = response.snapshot ?? (await persistenceAdapter.load(documentId));
+  for (const record of pending) {
+    await pendingStorage.remove(documentId, record.clientMutationId);
+  }
+
+  session.unsubscribeRemote();
+  session.sync.destroy();
+  session.grid.destroy();
+
+  const grid = createGridFromSnapshot(document.querySelector("#grid")!, latest);
+  const sync = new SyncCoordinator(grid, persistenceAdapter, {
+    documentId,
+    serverVersion: latest.version ?? 0,
+    pendingStorage,
+  });
+  await sync.ready(); // the stale IDs were removed before hydration
+
+  for (const batch of safeBatches) {
+    const outcome = grid.applyTransaction({ patches: [...batch.operations] });
+    if (outcome.status !== "applied") {
+      throw new Error(`Rebased local transaction was not applied: ${outcome.status}`);
+    }
+  }
+
+  const unsubscribeRemote = sync.subscribe(remoteOperationSource);
+  await sync.flush();
+  return { grid, sync, unsubscribeRemote };
+}
+```
+
+When the rebaser reports `conflict`—overlap, formulas across structural changes,
+concurrent moves, or sheet lifecycle ambiguity—keep the original queue and show
+product-specific conflict UI. If the server returns only a snapshot, the host
+cannot infer a safe transform; offer explicit discard/export/manual re-entry
+instead. Reloading a snapshot over pending edits without this decision loses
+intent.
+
+Two ordering rules keep recovery from losing work:
+
+- Freeze the Grid and await `sync.ready()` before reading `pendingCommits()`.
+  An edit made while recovery awaits would be neither rebased nor removed, and
+  a queue write still in flight could land after its removal. Either comes back
+  on the remounted client with a stale base version.
+- Keep remote operations that arrive between loading `latest` and
+  `sync.subscribe(...)`, and deliver them to the new coordinator. Drop versions
+  at or below `latest.version`, which the snapshot already contains. A
+  transport that only forwards to the current subscriber loses them, and the
+  client then waits on a version gap that never closes.
+
+## Presence
+
+`PresenceCoordinator` publishes actor metadata, active sheet, and bounded selection ranges through a host `PresenceTransport`. Presence:
+
+- is never written to document operations, snapshots, dirty state, or history;
+- expires according to local heartbeat receipt time;
+- is bounded by actor and range limits;
+- clamps ranges to valid visible grid geometry and hides other-sheet or filtered selections;
+- reuses the grid overlay element pool rather than mutating canvas cells;
+- outlines each remote selection and marks it with a small flag in the collaborator's color on its top border, at its right end, clear of cell text and never over the column headers; the flag shows the collaborator's name for two seconds when they arrive or move and when the active cell enters their selection, and while the mouse points at their cells; and
+- supports privacy controls for display name, selections, inbound presence, and actor filtering.
+
+Presence is advisory UI state. Do not use it for authorization, locking, or conflict prevention.
+
+## Restoring versions
+
+`HistoryArchive.restoreVersion(grid, versionId, scope, { sync })` from `@sheetwrite/core/history` restores a whole workbook, one sheet or one range of a history version. The grid commits it as one local transaction: one undo step, one `change` event, and one pending commit that `SyncCoordinator` sends as one transaction (an atomic batch when it needs several server versions). Every other client applies it as one remote transaction; it does not enter their undo history.
+
+Restore is strict about concurrency. It needs an online coordinator with no pending or conflicted commits, and it is rejected with `conflict` if the grid changes while the version is read. The pending commit carries `PendingCommit.restore` and is never rebased: if two people restore against the same server version, the first commit wins and `recoverConflict()` returns `reload-required` with reason `restore` for the other, who reloads, previews and restores again. See [Restore a version](/docs/features/data/persistence/#restore-a-version) for what each scope covers.
+
+To move from the revisions of 0.6, see [Revisions move to version history](/docs/start/upgrade-to-0-7-0/#revisions-move-to-version-history) in the upgrade guide.
+
+## Comments
+
+The server stores comments apart from the cells; they are not fields on every cell. `CommentCoordinator` stores stable thread/message IDs and range or cell anchors, while adapters supply authenticated author references and server timestamps. Create, reply, and resolve requests contain no client-authored identity or time fields. Authorization remains entirely host/server-owned.
+
+Comment streams are versioned independently. Out-of-order events emit a gap rather than being applied speculatively.
+
+## Concurrent structural editing decision
+
+Sheetwrite uses deterministic server ordering plus conservative rebase. It is not a CRDT (conflict-free replicated data type) or a general OT (operational transformation) layer.
+
+`rebaseDocumentOperations` safely shifts non-overlapping literal edits and references across server-ordered row/column insertions and deletions. It reports explicit conflicts for:
+
+- edits or range pastes overlapping inserted/deleted boundaries;
+- targets or references deleted by a concurrent operation;
+- formula source crossing structural edits, because text-only rewriting cannot preserve sheet-aware reference intent;
+- concurrent row/column moves;
+- conflicting sheet lifecycle operations; and
+- metadata families that need domain-specific transforms.
+
+This also applies to defined-name formulas. A concurrent structural
+edit and a `setNamedRange` operation that holds a formula report a conflict.
+The client must reload the document and keep the pending edit for host recovery.
+The client does not rewrite that formula across the remote structural edit.
+
+This choice preserves stable sheet IDs and authoritative formula source without lossy adapters. Current scenarios do not need a CRDT or OT. Server ordering makes short offline and online sessions converge. Long offline sessions with concurrent structural edits need product-level conflict UI and spreadsheet rules for formulas and ranges, which generic sequence CRDTs do not give. Revisit this only if requirements demand automatic preservation of those ambiguous edits, and scenario tests define the intended result for every structural and formula case.

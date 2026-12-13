@@ -1,0 +1,1043 @@
+/* The shared showcase layout (ShowcaseLayout.tsx): header with task and facts,
+   the demo stage with its control panel, how it works, the code, then the
+   rest of the explanation. The live grid is the product: it takes the full
+   width of the page frame, and the control panel is a band under it. Every
+   section shares the frame's edges; text keeps its reading measure inside
+   it, beside a picture where it has one. */
+.sw-showcase {
+  /* The page frame, which the site header shares: up to 120rem, wide enough
+     for a working grid, not so wide that it fills thousands of pixels with
+     empty rows. */
+  --sw-frame-max: var(--sw-showcase-frame-max);
+
+  min-height: 100vh;
+  /* Clip, not hide: the demo-card rule that shares this class sets
+     overflow: hidden, which makes the page a scroll container and stops the
+     site header and the code aside from sticking. */
+  overflow: clip;
+  background: var(--sw-surface-0);
+  color: var(--sw-fg);
+}
+
+.sw-showcase__page {
+  --sw-page-inset: max(var(--sw-page-gutter), (100% - var(--sw-frame-max)) / 2);
+
+  display: grid;
+  gap: var(--sw-space-10);
+  padding: var(--sw-space-10) var(--sw-page-inset) var(--sw-space-section);
+}
+
+/* A page of several showcases: its name, then one tab per showcase. The tabs
+   are the product's dialog tab strip, which takes the site's palette through
+   the product's inputs. A tab is a link to its own fragment. */
+.sw-showcase__tabs {
+  display: grid;
+  gap: var(--sw-space-3);
+}
+
+.sw-showcase__tabs .sheetwrite-scope {
+  font-size: var(--sw-text-body);
+  --sheetwrite-surface: var(--sw-surface-0);
+  --sheetwrite-ink: var(--sw-fg);
+  --sheetwrite-line: var(--sw-border);
+  --sheetwrite-accent: var(--sw-accent);
+}
+
+.sw-showcase__tabs .sheetwrite-dialog-tab {
+  text-decoration: none;
+}
+
+/* A tab's showcase lays out as a page of its own does. */
+.sw-showcase__panel {
+  display: grid;
+  gap: var(--sw-space-10);
+  min-width: 0;
+}
+
+.sw-showcase__panel[hidden] {
+  display: none;
+}
+
+.sw-showcase__header {
+  display: grid;
+  gap: var(--sw-space-8);
+  align-items: end;
+}
+
+.sw-showcase__intro {
+  display: grid;
+  gap: var(--sw-space-3);
+  max-width: var(--sw-measure-lead);
+}
+
+.sw-showcase__title {
+  margin: 0;
+  color: var(--sw-fg-strong);
+  font: var(--sw-weight-bold) var(--sw-text-h1) / var(--sw-leading-heading) var(--sw-font-display);
+  letter-spacing: var(--sw-tracking-heading);
+  text-wrap: balance;
+}
+
+.sw-showcase__task {
+  margin: 0;
+  color: var(--sw-fg-muted);
+  font-size: var(--sw-text-lead);
+  line-height: var(--sw-leading-body);
+  text-wrap: pretty;
+}
+
+/* Facts that help follow the demo: as many in a row as fit at a readable
+   width; more wrap to a new row rather than squeeze or run off the page. */
+.sw-showcase__facts {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, var(--sw-fact-min)), 1fr));
+  gap: var(--sw-space-2);
+  margin: 0;
+}
+
+.sw-showcase__fact {
+  display: grid;
+  gap: var(--sw-space-1);
+  padding: var(--sw-space-3) var(--sw-space-4);
+  border: var(--sw-hairline) solid var(--sw-border);
+  border-radius: var(--sw-radius);
+  background: var(--sw-surface-1);
+}
+
+.sw-showcase__fact dt {
+  color: var(--sw-fg-muted);
+  font-size: var(--sw-text-caption);
+  line-height: var(--sw-leading-ui);
+}
+
+.sw-showcase__fact dd {
+  margin: 0;
+  color: var(--sw-fg-strong);
+  font: var(--sw-weight-semibold) var(--sw-text-h4) / var(--sw-leading-ui) var(--sw-font-display);
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: break-word;
+}
+
+/* A code token, such as the package path, as a line under the task. */
+.sw-showcase__code-fact {
+  margin: 0;
+  color: var(--sw-fg-muted);
+  font-size: var(--sw-text-small);
+}
+
+.sw-showcase__code-fact code {
+  color: var(--sw-fg-strong);
+  font-family: var(--sw-font-mono);
+}
+
+/* Phones: the facts are one list of label and value rows. */
+@media (max-width: 39.99rem) {
+  .sw-showcase__facts {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 0;
+    border: var(--sw-hairline) solid var(--sw-border);
+    border-radius: var(--sw-radius);
+    background: var(--sw-surface-1);
+  }
+
+  .sw-showcase__fact {
+    grid-template-columns: auto minmax(0, 1fr);
+    column-gap: var(--sw-space-4);
+    align-items: baseline;
+    padding: var(--sw-space-2) var(--sw-space-4);
+    border: 0;
+    border-radius: 0;
+    background: none;
+  }
+
+  .sw-showcase__fact + .sw-showcase__fact {
+    border-top: var(--sw-hairline) solid var(--sw-border);
+  }
+
+  .sw-showcase__fact dd {
+    font-size: var(--sw-text-body);
+    text-align: end;
+  }
+}
+
+.sw-showcase__stage {
+  display: grid;
+  gap: var(--sw-space-4);
+  align-items: start;
+}
+
+.sw-showcase__demo {
+  min-width: 0;
+  /* Clip, not hide: hidden would make the demo a scroll container, and the
+     try bar could not stick under the site header on phones. */
+  overflow: clip;
+  border: var(--sw-hairline) solid var(--sw-border);
+  border-radius: var(--sw-radius-surface);
+  background: var(--sw-surface-1);
+  box-shadow: var(--sw-shadow-md);
+}
+
+/* Every panel grid sizes its column to the card, not to its widest label,
+   so a long button or value wraps inside the card instead of overflowing. */
+.sw-showcase__controls {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--sw-space-4);
+  padding: var(--sw-space-5);
+  border: var(--sw-hairline) solid var(--sw-border);
+  border-radius: var(--sw-radius-surface);
+  background: var(--sw-surface-1);
+}
+
+.sw-showcase__control-group {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--sw-space-2);
+  /* Groups side by side share a row height; their controls keep their own. */
+  align-content: start;
+}
+
+.sw-showcase__control-group + .sw-showcase__control-group {
+  padding-top: var(--sw-space-4);
+  border-top: var(--sw-hairline) solid var(--sw-border);
+}
+
+.sw-showcase__control-title {
+  margin: 0;
+  color: var(--sw-fg-muted);
+  font: var(--sw-weight-semibold) var(--sw-text-eyebrow) / var(--sw-leading-ui) var(--sw-font-mono);
+  letter-spacing: var(--sw-tracking-eyebrow);
+  text-transform: uppercase;
+}
+
+.sw-showcase__control-description {
+  margin: 0;
+  color: var(--sw-fg-muted);
+  font-size: var(--sw-text-small);
+  line-height: var(--sw-leading-ui);
+}
+
+.sw-showcase__control-body {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--sw-space-2);
+}
+
+.sw-showcase__code,
+.sw-showcase__section {
+  display: grid;
+  gap: var(--sw-space-4);
+  min-width: 0;
+}
+
+.sw-showcase__section {
+  color: var(--sw-fg);
+  font-size: var(--sw-text-body);
+  line-height: var(--sw-leading-body);
+}
+
+/* Text and its tables keep the reading measure inside the frame. */
+.sw-showcase__section
+  > :is(p, ul, ol, .sw-showcase__section-text, .sw-table-frame):not(.sw-proof-cards) {
+  max-width: var(--sw-measure-prose);
+}
+
+/* A table's scroll covers take the page colour, not the docs column's. */
+.sw-showcase__section .sw-table-frame {
+  --sw-table-cover: var(--sw-surface-0);
+}
+
+/* ---- Text beside its picture --------------------------------------------- */
+.sw-showcase__figure {
+  min-width: 0;
+  margin: 0;
+  --sw-art-bleed: clamp(var(--sw-space-3), 2vw, var(--sw-space-6));
+  padding: var(--sw-art-bleed);
+  border: var(--sw-hairline) solid var(--sw-border);
+  border-radius: var(--sw-radius-surface);
+  background: var(--sw-surface-1);
+}
+
+.sw-showcase__section[data-figure] {
+  grid-template-columns: minmax(0, 1fr);
+  align-items: start;
+}
+
+@media (min-width: 72rem) {
+  .sw-showcase__section[data-figure] {
+    grid-template-columns: repeat(12, minmax(0, 1fr));
+    column-gap: var(--sw-space-8);
+  }
+
+  .sw-showcase__section[data-figure] > .sw-showcase__section-title {
+    grid-column: 1 / -1;
+  }
+
+  /* The text, 4 of 12 columns, beside its picture. */
+  .sw-showcase__section[data-figure="beside"] > .sw-showcase__section-text {
+    grid-column: span 4;
+  }
+
+  .sw-showcase__section[data-figure="beside"] > .sw-showcase__figure {
+    grid-column: span 8;
+  }
+
+  /* A panel of controls and its picture: half the row each. */
+  .sw-showcase__section[data-figure="half"]
+    > :is(.sw-showcase__section-text, .sw-showcase__figure) {
+    grid-column: span 6;
+    max-width: none;
+  }
+
+  /* One small control: the picture first, at full width, then the control. */
+  .sw-showcase__section[data-figure="stack"] > .sw-showcase__figure {
+    grid-row: 2;
+    grid-column: 1 / -1;
+  }
+
+  .sw-showcase__section[data-figure="stack"] > .sw-showcase__section-text {
+    grid-row: 3;
+    grid-column: 1 / -1;
+  }
+}
+
+/* Very wide: the text gets a fifth column back. */
+@media (min-width: 100rem) {
+  .sw-showcase__section[data-figure="beside"] > .sw-showcase__section-text {
+    grid-column: span 5;
+  }
+
+  .sw-showcase__section[data-figure="beside"] > .sw-showcase__figure {
+    grid-column: span 7;
+  }
+}
+
+/* ---- The code and what it uses -------------------------------------------- */
+.sw-showcase__code-row {
+  display: grid;
+  gap: var(--sw-space-6);
+  align-items: start;
+}
+
+.sw-showcase__code-aside {
+  display: grid;
+  gap: var(--sw-space-3);
+  align-content: start;
+  padding: var(--sw-space-5);
+  border: var(--sw-hairline) solid var(--sw-border);
+  border-radius: var(--sw-radius-surface);
+  background: var(--sw-surface-1);
+  font-size: var(--sw-text-small);
+}
+
+.sw-showcase__aside-title {
+  margin: 0;
+  color: var(--sw-fg-strong);
+  font: var(--sw-weight-semibold) var(--sw-text-small) / var(--sw-leading-ui) var(--sw-font-body);
+}
+
+/* Each call: its name, linked to its reference, over what it does. */
+.sw-showcase__calls {
+  display: grid;
+  margin: 0 calc(-1 * var(--sw-space-2));
+  padding: 0;
+  list-style: none;
+}
+
+.sw-showcase__call {
+  position: relative;
+  display: grid;
+  gap: var(--sw-space-0-5);
+  padding: var(--sw-space-2);
+  border-radius: var(--sw-radius);
+  transition: background-color var(--sw-motion-fast) var(--sw-motion-standard);
+}
+
+.sw-showcase__call + .sw-showcase__call {
+  border-top: var(--sw-hairline) solid var(--sw-border);
+}
+
+.sw-showcase__call:hover,
+.sw-showcase__call:focus-within {
+  background: var(--sw-surface-2);
+}
+
+.sw-showcase__call-name {
+  justify-self: start;
+  color: var(--sw-code-function);
+  font: var(--sw-weight-semibold) var(--sw-text-code) / var(--sw-leading-ui) var(--sw-font-mono);
+  text-decoration: none;
+  overflow-wrap: anywhere;
+}
+
+.sw-showcase__call-name code {
+  font: inherit;
+}
+
+a.sw-showcase__call-name:hover {
+  text-decoration: underline;
+}
+
+/* The name's link reaches over its whole row, which tints as one, so a tap
+   anywhere on the call is a whole touch target (WCAG 2.5.8). */
+a.sw-showcase__call-name::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+}
+
+.sw-showcase__call-summary {
+  margin: 0;
+  color: var(--sw-fg-muted);
+  line-height: var(--sw-leading-ui);
+}
+
+.sw-showcase__call-summary code {
+  font-family: var(--sw-font-mono);
+  font-size: var(--sw-text-code-inline);
+}
+
+/* Long code shows its first lines until the reader opens the rest. */
+.sw-showcase__code-body {
+  display: grid;
+  gap: var(--sw-space-3);
+  min-width: 0;
+}
+
+.sw-showcase__code-body[data-folded]:not(:has(> .sw-showcase__code-more[open])) pre {
+  max-height: var(--sw-code-fold-height);
+  overflow: hidden;
+  mask-image: linear-gradient(var(--sw-mask-opaque) 80%, transparent);
+}
+
+.sw-showcase__code-more > summary {
+  justify-self: start;
+  width: fit-content;
+  list-style: none;
+  cursor: pointer;
+}
+
+.sw-showcase__code-more > summary::-webkit-details-marker {
+  display: none;
+}
+
+.sw-showcase__code-more:not([open]) [data-when="open"],
+.sw-showcase__code-more[open] [data-when="closed"] {
+  display: none;
+}
+
+@media (min-width: 72rem) {
+  /* Two rows, the code's heading and its body; the code section lays its
+     own heading and body on them (subgrid), so the aside starts level with
+     the code's top edge. */
+  .sw-showcase__code-row {
+    grid-template-rows: auto 1fr;
+    grid-template-columns: repeat(12, minmax(0, 1fr));
+    gap: var(--sw-space-4) var(--sw-space-8);
+  }
+
+  .sw-showcase__code-row > .sw-showcase__code {
+    grid-template-rows: subgrid;
+    grid-row: span 2;
+    grid-column: 1 / span 8;
+  }
+
+  /* Beside long code the aside stays in view, below the sticky site header. */
+  .sw-showcase__code-row > .sw-showcase__code-aside {
+    position: sticky;
+    top: calc(var(--sw-header-height) + var(--sw-space-4));
+    grid-row: 2;
+    grid-column: 9 / -1;
+  }
+
+  /* An architecture picture beside the code gets more of the row. */
+  .sw-showcase__code-row[data-figure] > .sw-showcase__code {
+    grid-column: 1 / span 7;
+  }
+
+  .sw-showcase__code-row[data-figure] > .sw-showcase__code-aside {
+    grid-column: 8 / -1;
+  }
+}
+
+.sw-showcase__section-header {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sw-space-3) var(--sw-space-6);
+  align-items: baseline;
+  justify-content: space-between;
+}
+
+.sw-showcase__section-title {
+  display: inline-flex;
+  gap: var(--sw-space-2);
+  align-items: center;
+  margin: 0;
+  color: var(--sw-fg-strong);
+  font: var(--sw-weight-semibold) var(--sw-text-h3) / var(--sw-leading-heading)
+    var(--sw-font-display);
+}
+
+/* Desktop: the facts sit beside the intro; narrower, they run under it. */
+@media (min-width: 72rem) {
+  .sw-showcase__header {
+    grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr);
+  }
+}
+
+/* Status badges keep their own width inside a control group. */
+.sw-showcase__control-body > .sw-badge {
+  justify-self: start;
+}
+
+/* From tablets up, the panel spans the stage under the demo with its groups
+   in columns (as many as fit at a readable width), divided by rules. */
+@media (min-width: 52rem) {
+  .sw-showcase__controls {
+    grid-template-columns: repeat(auto-fit, minmax(var(--sw-control-group-min), 1fr));
+    gap: var(--sw-space-5) var(--sw-space-8);
+  }
+
+  .sw-showcase__control-group + .sw-showcase__control-group {
+    padding-top: 0;
+    border-top: 0;
+  }
+}
+
+/* Five groups share one row on wide screens rather than leave a fifth alone
+   on a second row. */
+@media (min-width: 72rem) {
+  .sw-showcase__controls:has(> :nth-child(5):last-child) {
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+    column-gap: var(--sw-space-6);
+  }
+}
+
+/* The grid host inside a demo: the hero of the page. It takes the viewport
+   under the site header, less the window bar and the try bar, so the whole
+   demo fits on screen at once; never so short that it shows a strip of rows. */
+.sw-showcase__grid {
+  height: clamp(
+    var(--sw-showcase-grid-min),
+    100svh - var(--sw-header-height) - var(--sw-showcase-chrome-height),
+    var(--sw-showcase-grid-max)
+  );
+  min-width: 0;
+}
+
+/* A name box and formula bar over a plain grid (no shell), in the site's colours. */
+.sw-showcase__formula-row {
+  --sheetwrite-widget-bg: var(--sw-surface-2);
+  --sheetwrite-widget-fg: var(--sw-fg);
+  --sheetwrite-widget-border: var(--sw-border);
+
+  display: flex;
+  /* The name box centres itself; the formula field, a line taller than it
+     only when it wraps, centres too, so both share one centre. */
+  align-items: center;
+  min-height: var(--sw-control-height);
+  border-bottom: var(--sw-hairline) solid var(--sw-border);
+}
+
+/* ---- Try it bar ----------------------------------------------------------- */
+/* Numbered actions above the grid, each with its live one-line result: the
+   title, the steps (wrapping onto more lines as needed), then the extra
+   control, which keeps the right edge rather than take a row of its own. */
+.sw-showcase__try {
+  /* The step number's side: one line of its digits, so wide screens fit as
+     many steps on a row as the tile before it did. Phones make it larger. */
+  --sw-try-number: calc(var(--sw-leading-control) * var(--sw-text-caption));
+
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  gap: var(--sw-space-2) var(--sw-space-4);
+  align-items: center;
+  padding: var(--sw-space-2) var(--sw-space-4);
+  border-bottom: var(--sw-hairline) solid var(--sw-border);
+  background: var(--sw-surface-1);
+}
+
+.sw-showcase__try:not(:has(> .sw-showcase__try-extra:not(:empty))) {
+  grid-template-columns: auto minmax(0, 1fr);
+}
+
+.sw-showcase__try-title {
+  color: var(--sw-fg-muted);
+  font: var(--sw-weight-semibold) var(--sw-text-eyebrow) / var(--sw-leading-ui) var(--sw-font-mono);
+  letter-spacing: var(--sw-tracking-eyebrow);
+  text-transform: uppercase;
+}
+
+.sw-showcase__try-steps {
+  display: flex;
+  flex: 1 1 auto;
+  flex-wrap: wrap;
+  gap: var(--sw-space-2) var(--sw-space-5);
+  align-items: center;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  counter-reset: showcase-try;
+}
+
+.sw-showcase__try-step {
+  min-width: 0;
+  font-size: var(--sw-text-small);
+  line-height: var(--sw-leading-ui);
+  counter-increment: showcase-try;
+}
+
+/* The number, then the step's parts. The number is the first item of the
+   body's first line, so it sits on that line's centre whatever the line
+   holds; it hangs in the body's start padding, so the lines the body wraps
+   onto start at the text column, not under the number. */
+.sw-showcase__try-body {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sw-space-1-5) var(--sw-space-2);
+  align-items: center;
+  min-width: 0;
+  padding-inline-start: calc(var(--sw-try-number) + var(--sw-space-2));
+}
+
+/* The step number: a circle with room around its digits, as the docs' steps
+   number theirs. Its box is exactly one line of the step's text tall, so a
+   step of text alone is as tall as its text; the circle (::before) is drawn
+   past the box, equally above and below, under the digits (::after). */
+.sw-showcase__try-number {
+  position: relative;
+  display: grid;
+  flex: none;
+  width: var(--sw-try-number);
+  height: calc(var(--sw-leading-ui) * var(--sw-text-small));
+  margin-inline-start: calc(-1 * (var(--sw-try-number) + var(--sw-space-2)));
+  place-items: center;
+  color: var(--sw-accent-strong);
+  font: var(--sw-weight-bold) var(--sw-text-caption) / 1 var(--sw-font-mono);
+  font-variant-numeric: tabular-nums;
+}
+
+.sw-showcase__try-number::before {
+  content: "";
+  position: absolute;
+  inset-inline: 0;
+  top: 50%;
+  height: var(--sw-try-number);
+  border-radius: var(--sw-radius-round);
+  background: var(--sw-accent-soft);
+  translate: 0 -50%;
+}
+
+.sw-showcase__try-number::after {
+  content: counter(showcase-try);
+  position: relative;
+}
+
+.sw-showcase__try-label {
+  color: var(--sw-fg-strong);
+  font-weight: var(--sw-weight-semibold);
+}
+
+.sw-showcase__try-hint {
+  color: var(--sw-fg-muted);
+}
+
+.sw-showcase__try-result {
+  padding: var(--sw-space-0-5) var(--sw-space-1-5);
+  border-radius: var(--sw-radius-inner);
+  color: var(--sw-fg-strong);
+  background: var(--sw-surface-2);
+  font: var(--sw-text-caption) / var(--sw-leading-ui) var(--sw-font-mono);
+  font-variant-numeric: tabular-nums;
+}
+
+.sw-showcase__try-result:empty {
+  display: none;
+}
+
+/* The Download .xlsx section: the button, then what the export wrote. */
+.sw-showcase__download {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sw-space-2);
+  align-items: center;
+}
+
+.sw-showcase__try-extra {
+  display: flex;
+  flex: none;
+  gap: var(--sw-space-2);
+  align-items: center;
+}
+
+/* An extra slot whose control is not shown right now takes no column. */
+.sw-showcase__try-extra:empty {
+  display: none;
+}
+
+/* A select in a step: the step's label names it, so its own label is for
+   screen readers only. */
+.sw-showcase__try .sw-select__label {
+  position: absolute;
+  width: var(--sw-hairline);
+  height: var(--sw-hairline);
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+/* A select's list opens down over the grid, never up: above the bar it
+   would pass the demo's clipped top edge. The grid under it is taller than
+   the list, and the page scrolls to show a list below the viewport. */
+.sw-showcase__try .sw-select__list[data-placement="above"] {
+  top: calc(100% + var(--sw-inset));
+  bottom: auto;
+}
+
+/* A step that takes typed input: a field and its submit button. They wrap
+   rather than run past a narrow bar. */
+.sw-showcase__try-form {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sw-gap);
+  align-items: center;
+  min-width: 0;
+}
+
+/* A field: the control box, mono text, the field edge. */
+.sw-showcase__try-form input {
+  flex: 1 1 var(--sw-try-field-min);
+  max-width: var(--sw-try-field-max);
+  min-width: 0;
+  border-color: var(--sw-field-edge);
+  background: var(--sw-surface-0);
+  color: var(--sw-fg-strong);
+  font-family: var(--sw-font-mono);
+  font-weight: var(--sw-weight-regular);
+}
+
+/* On a phone the field takes the row under the select, so its hint shows whole. */
+@media (max-width: 42rem) {
+  .sw-showcase__try-form input {
+    flex-basis: 100%;
+    max-width: none;
+  }
+}
+
+.sw-showcase__try-form input:hover:not(:disabled) {
+  border-color: var(--sw-accent);
+}
+
+/* Every showcase control outside the grid's own chrome takes the control
+   floor: 32 px for a mouse or trackpad, 44 px on a touch screen of any
+   width (tablets and touch laptops in the desktop layout too). */
+.sw-showcase__stage
+  :is(
+    .sw-button,
+    .sw-select__trigger,
+    select,
+    input:not([type="checkbox"], [type="radio"], [type="hidden"])
+  ):not([class*="sheetwrite"] *) {
+  min-height: var(--sw-control-min);
+}
+
+/* The pager of a phone's bar (below); wider screens show every step. */
+.sw-showcase__try-pager {
+  display: none;
+}
+
+/* Phones: a bar shows one whole step at a time. The steps are a row that
+   scrolls sideways and stops on each step, every step as wide as the bar,
+   so none shows cut off; the pager under them says which step shows, and its
+   buttons are the product's icon buttons in the site's palette, each a whole
+   touch target. A bar with a select stacks its steps
+   instead, since a scrolling row would clip the select's list. The bar
+   scrolls with the page: stuck under the site header it covered the demo's
+   name box and formula bar. */
+@media (max-width: 39.99rem) {
+  .sw-showcase__try {
+    /* A step of the spacing scale on the one step that shows; the pager's
+       arrows line up with the text beside it. */
+    --sw-try-number: var(--sw-space-6);
+
+    display: flex;
+    flex-wrap: wrap;
+    padding-inline: var(--sw-space-3);
+  }
+
+  .sw-showcase__try-title {
+    display: none;
+  }
+
+  .sw-showcase__try:has(.sw-select) .sw-showcase__try-steps {
+    flex-basis: 100%;
+  }
+
+  /* The scrolling row clips what leaves it, so it has room above and below
+     for a number circle taller than its line; equal negative margins keep
+     the bar's height. */
+  .sw-showcase__try:not(:has(.sw-select)) .sw-showcase__try-steps {
+    --sw-try-number-overhang: calc(
+      (var(--sw-try-number) - var(--sw-leading-ui) * var(--sw-text-small)) / 2
+    );
+
+    flex: 1 1 100%;
+    flex-wrap: nowrap;
+    gap: 0;
+    align-items: start;
+    margin-block: calc(-1 * var(--sw-try-number-overhang));
+    padding-block: var(--sw-try-number-overhang);
+    overflow-x: auto;
+    overscroll-behavior-x: contain;
+    scroll-snap-type: x mandatory;
+    scrollbar-width: none;
+  }
+
+  .sw-showcase__try:not(:has(.sw-select)) .sw-showcase__try-step {
+    flex: none;
+    width: 100%;
+    scroll-snap-align: start;
+    scroll-snap-stop: always;
+  }
+
+  .sw-showcase__try:not(:has(.sw-select)) .sw-showcase__try-pager {
+    --sheetwrite-button-height: var(--sw-target-coarse);
+    --sheetwrite-surface: var(--sw-surface-1);
+    --sheetwrite-ink: var(--sw-fg);
+    --sheetwrite-line: var(--sw-border);
+    --sheetwrite-accent: var(--sw-accent);
+
+    display: flex;
+    flex: 1 1 auto;
+    gap: var(--sw-space-2);
+    align-items: center;
+    padding-inline-start: calc(var(--sw-try-number) + var(--sw-space-2));
+    color: var(--sw-fg-muted);
+    font: var(--sw-text-caption) / var(--sw-leading-ui) var(--sw-font-mono);
+    font-variant-numeric: tabular-nums;
+  }
+
+  /* The first arrow's glyph starts at the text column; its hit area reaches
+     left past it, over the number's column. */
+  .sw-showcase__try-pager > :first-child {
+    margin-inline-start: calc((var(--sheetwrite-icon-size) - var(--sheetwrite-button-height)) / 2);
+  }
+
+  /* A long label wraps inside its step rather than run past a narrow screen. */
+  .sw-showcase__try-button {
+    max-width: 100%;
+    text-align: start;
+    white-space: normal;
+  }
+
+  .sw-showcase__try-hint {
+    flex-basis: 100%;
+  }
+
+  /* The extra controls take the row under the pager and wrap, never past the
+     screen's edge; full-width buttons share a row instead of taking one each. */
+  .sw-showcase__try-extra {
+    flex: 1 1 100%;
+    flex-wrap: wrap;
+  }
+
+  .sw-showcase__try-extra > .sw-feature-button {
+    flex: 1 0 auto;
+    width: auto;
+  }
+}
+
+.sw-showcase__readout {
+  display: grid;
+  gap: var(--sw-space-1);
+  margin: 0;
+  font-size: var(--sw-text-small);
+  line-height: var(--sw-leading-ui);
+}
+
+/* A long readout takes two columns in the wide band, so its group stays as
+   tall as the groups beside it. */
+@media (min-width: 72rem) {
+  .sw-showcase__readout:has(> :nth-child(7)) {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    column-gap: var(--sw-space-6);
+  }
+}
+
+.sw-showcase__readout > div {
+  display: flex;
+  gap: var(--sw-space-3);
+  justify-content: space-between;
+  padding: var(--sw-space-1-5) 0;
+  border-bottom: var(--sw-hairline) dashed var(--sw-border);
+}
+
+.sw-showcase__readout > div:last-child {
+  border-bottom: 0;
+}
+
+.sw-showcase__readout dt {
+  color: var(--sw-fg-muted);
+}
+
+.sw-showcase__readout dd {
+  min-width: 0;
+  margin: 0;
+  color: var(--sw-fg-strong);
+  font-family: var(--sw-font-mono);
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+  overflow-wrap: break-word;
+}
+
+/* ---- Demo window bar ---------------------------------------------------- */
+.sw-showcase__demo-bar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sw-space-2) var(--sw-space-4);
+  align-items: center;
+  justify-content: space-between;
+  min-height: var(--sw-target-coarse);
+  padding: var(--sw-space-2) var(--sw-space-4);
+  border-bottom: var(--sw-hairline) solid var(--sw-border);
+  background: var(--sw-surface-2);
+}
+
+.sw-showcase__demo-title {
+  display: inline-flex;
+  gap: var(--sw-space-2);
+  align-items: center;
+  color: var(--sw-fg-strong);
+  font: var(--sw-weight-semibold) var(--sw-text-small) / var(--sw-leading-ui) var(--sw-font-body);
+}
+
+/* ---- Walkthrough steps --------------------------------------------------- */
+/* Steps and the keyboard each take a full row of the band; the steps are
+   cards, 3 across from 88rem, 2 from 52rem, 1 below. */
+.sw-showcase__control-group:has(
+  > .sw-showcase__control-body > :is(.sw-showcase__steps, .sw-showcase__keys)
+) {
+  grid-column: 1 / -1;
+}
+
+.sw-showcase__steps {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--sw-space-3);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  counter-reset: showcase-step;
+}
+
+@media (min-width: 52rem) {
+  .sw-showcase__steps {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (min-width: 88rem) {
+  .sw-showcase__steps {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+
+.sw-showcase__steps li {
+  position: relative;
+  display: grid;
+  gap: var(--sw-space-1);
+  align-content: start;
+  justify-items: start;
+  padding: var(--sw-space-4) var(--sw-space-4) var(--sw-space-4) var(--sw-space-12);
+  border: var(--sw-hairline) solid var(--sw-border);
+  border-radius: var(--sw-radius);
+  color: var(--sw-fg);
+  background: var(--sw-surface-0);
+  font-size: var(--sw-text-small);
+  line-height: var(--sw-leading-ui);
+  counter-increment: showcase-step;
+}
+
+.sw-showcase__steps li::before {
+  position: absolute;
+  top: var(--sw-space-4);
+  left: var(--sw-space-4);
+  display: grid;
+  width: var(--sw-icon-lg);
+  height: var(--sw-icon-lg);
+  place-items: center;
+  border-radius: var(--sw-radius);
+  color: var(--sw-accent-strong);
+  background: var(--sw-accent-soft);
+  font: var(--sw-weight-bold) var(--sw-text-caption) / 1 var(--sw-font-mono);
+  content: counter(showcase-step);
+}
+
+.sw-showcase__steps strong {
+  color: var(--sw-fg-strong);
+  font-weight: var(--sw-weight-semibold);
+}
+
+.sw-showcase__step-result {
+  display: flex;
+  gap: var(--sw-space-1-5);
+  align-items: flex-start;
+  color: var(--sw-fg-muted);
+}
+
+.sw-showcase__step-result .sw-icon {
+  margin-top: var(--sw-space-0-5);
+  color: var(--sw-icon-accent);
+}
+
+/* ---- Keyboard ------------------------------------------------------------ */
+/* The keyboard model: one strip along the bottom of the band. */
+.sw-showcase__control-group:has(> .sw-showcase__control-body > .sw-showcase__keys) {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sw-space-2) var(--sw-space-5);
+  align-items: center;
+  padding-top: var(--sw-space-4);
+  border-top: var(--sw-hairline) solid var(--sw-border);
+}
+
+.sw-showcase__control-group:has(> .sw-showcase__control-body > .sw-showcase__keys)
+  > .sw-showcase__control-body {
+  display: contents;
+}
+
+.sw-showcase__keys {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sw-space-2) var(--sw-space-5);
+  margin: 0;
+  font-size: var(--sw-text-small);
+}
+
+.sw-showcase__keys > div {
+  display: flex;
+  gap: var(--sw-space-3);
+  align-items: center;
+}
+
+.sw-showcase__keys dt {
+  display: flex;
+  flex: none;
+  gap: var(--sw-space-1);
+}
+
+.sw-showcase__keys dd {
+  margin: 0;
+  color: var(--sw-fg-muted);
+}
+
+.sw-showcase kbd {
+  padding: var(--sw-space-0-5) var(--sw-space-1-5);
+  border: var(--sw-hairline) solid var(--sw-border-strong);
+  border-bottom-width: var(--sw-space-0-5);
+  border-radius: var(--sw-radius-inner);
+  color: var(--sw-fg-strong);
+  background: var(--sw-surface-1);
+  font: var(--sw-weight-semibold) var(--sw-text-eyebrow) / 1.4 var(--sw-font-mono);
+}

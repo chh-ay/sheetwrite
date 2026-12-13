@@ -1,0 +1,2154 @@
+/* @sheetwrite/core/styles/grid.css: the grid host, cell editor, data validation
+   lists, notes, action status and dialogs. Every grid needs it; it brings the
+   design tokens and the shared control primitives with it. */
+@import "./tokens.css";
+@import "./primitives.css";
+
+/* Development builds read this to warn once when this part is missing. */
+.sheetwrite {
+  --sheetwrite-grid-ready: 1;
+}
+
+.sheetwrite {
+  position: relative;
+  overflow: hidden;
+  font: var(--sheetwrite-font);
+  color: var(--sheetwrite-fg);
+  background: var(--sheetwrite-bg);
+  outline: none;
+}
+
+/* Loading covers (src/skeleton.ts, src/cover.ts): over the host until the
+   grid's first frame, then faded out. Positioned, so nothing shifts. */
+.sheetwrite-fallback,
+.sheetwrite-skeleton {
+  position: absolute;
+  inset: 0;
+  z-index: var(--sheetwrite-z-cover);
+  transition: opacity var(--sheetwrite-duration-base) var(--sheetwrite-ease-standard);
+}
+
+.sheetwrite-fallback {
+  background: var(--sheetwrite-bg);
+}
+
+.sheetwrite-cover-out {
+  opacity: 0;
+  pointer-events: none;
+}
+
+/* Tabs that show with the grid's first frame load their code first
+   (src/grid.ts): until then the grid stays hidden, under its covers if it
+   has them, so the cells never show without their tabs. */
+.sheetwrite-tabs-loading > :not(.sheetwrite-fallback, .sheetwrite-skeleton) {
+  visibility: hidden;
+}
+
+/* Toolbar and tab bands, header bar, row strip, then row and column lines,
+   from gridSkeletonStyle(); each band hides the lines under it. */
+.sheetwrite-skeleton {
+  background:
+    linear-gradient(var(--sheetwrite-color-surface-subtle) 0 0) top / 100%
+      var(--sheetwrite-skeleton-top) no-repeat,
+    linear-gradient(var(--sheetwrite-color-surface-subtle) 0 0) bottom / 100%
+      var(--sheetwrite-skeleton-bottom) no-repeat,
+    linear-gradient(var(--sheetwrite-header-bg) 0 0) 0 var(--sheetwrite-skeleton-top) / 100%
+      var(--sheetwrite-skeleton-header) no-repeat,
+    linear-gradient(var(--sheetwrite-header-bg) 0 0) 0 var(--sheetwrite-skeleton-top) /
+      var(--sheetwrite-skeleton-gutter) 100% no-repeat,
+    repeating-linear-gradient(
+        transparent 0 calc(var(--sheetwrite-skeleton-row) - var(--sheetwrite-hairline)),
+        var(--sheetwrite-grid-line) 0 var(--sheetwrite-skeleton-row)
+      )
+      0 calc(var(--sheetwrite-skeleton-top) + var(--sheetwrite-skeleton-header)),
+    var(--sheetwrite-skeleton-columns) var(--sheetwrite-skeleton-gutter)
+      var(--sheetwrite-skeleton-top) / 100% 100% no-repeat,
+    var(--sheetwrite-bg);
+}
+
+/* Opt-in shimmer: --sheetwrite-skeleton-shimmer: sheetwrite-shimmer. Reduced
+   motion makes the duration 0s, which stops it. */
+.sheetwrite-skeleton::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(
+      to right,
+      transparent,
+      color-mix(in srgb, var(--sheetwrite-bg) 60%, transparent),
+      transparent
+    )
+    -70% 0 / 40% 100% no-repeat;
+  animation: var(--sheetwrite-skeleton-shimmer, none) calc(var(--sheetwrite-duration-base) * 8)
+    linear infinite;
+}
+
+@keyframes sheetwrite-shimmer {
+  to {
+    background-position-x: 170%;
+  }
+}
+
+/* Notices (`grid.notify`): outcome cards stacked at the bottom end of the
+   cells, newest nearest the edge; at the top, under the headers, while the
+   active cell is behind them; across the grid when it is narrow. */
+.sheetwrite-notices {
+  position: absolute;
+  inset-inline-end: var(--sheetwrite-space-lg);
+  bottom: calc(var(--sheetwrite-notices-bottom, 0px) + var(--sheetwrite-space-lg));
+  z-index: var(--sheetwrite-z-status);
+  display: flex;
+  flex-direction: column;
+  gap: var(--sheetwrite-space-md);
+  width: min(var(--sheetwrite-width-md), calc(100% - 2 * var(--sheetwrite-space-lg)));
+  pointer-events: none;
+  font: var(--sheetwrite-font);
+}
+
+.sheetwrite-notices[hidden] {
+  display: none;
+}
+
+.sheetwrite-notices[data-placement="top"] {
+  top: calc(var(--sheetwrite-notices-top) + var(--sheetwrite-space-sm));
+  bottom: auto;
+  flex-direction: column-reverse;
+}
+
+.sheetwrite-notices[data-narrow] {
+  inset-inline-end: var(--sheetwrite-space-sm);
+  width: calc(100% - 2 * var(--sheetwrite-space-sm));
+}
+
+.sheetwrite-notice {
+  --sheetwrite-notice-tone: var(--sheetwrite-color-accent);
+  position: relative;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto auto;
+  align-items: center;
+  column-gap: var(--sheetwrite-space-xs);
+  min-height: var(--sheetwrite-size-control);
+  padding-block: 0;
+  padding-inline: var(--sheetwrite-space-md) 0;
+  overflow: hidden;
+  pointer-events: auto;
+}
+
+/* Each tone reaches 3:1 for its icon in both themes: the amber alone is 2:1 on white. */
+.sheetwrite-notice[data-kind="success"] {
+  --sheetwrite-notice-tone: color-mix(
+    in srgb,
+    var(--sheetwrite-color-success) 78%,
+    var(--sheetwrite-color-text)
+  );
+}
+
+.sheetwrite-notice[data-kind="warning"] {
+  --sheetwrite-notice-tone: color-mix(
+    in srgb,
+    var(--sheetwrite-color-warning) 72%,
+    var(--sheetwrite-color-text)
+  );
+}
+
+.sheetwrite-notice[data-kind="error"] {
+  --sheetwrite-notice-tone: color-mix(
+    in srgb,
+    var(--sheetwrite-color-danger) 85%,
+    var(--sheetwrite-color-text)
+  );
+}
+
+.sheetwrite-notice-icon {
+  display: inline-flex;
+  color: var(--sheetwrite-notice-tone);
+}
+
+.sheetwrite-notice-icon > * {
+  width: calc(var(--sheetwrite-unit-length) * 5);
+  height: calc(var(--sheetwrite-unit-length) * 5);
+}
+
+.sheetwrite-notice-message {
+  margin: 0;
+  padding-block: var(--sheetwrite-space-sm);
+  overflow-wrap: anywhere;
+}
+
+.sheetwrite-notice-action,
+.sheetwrite-notice-close {
+  min-width: var(--sheetwrite-size-control);
+  min-height: var(--sheetwrite-size-control);
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+
+.sheetwrite-notice-action {
+  padding-inline: var(--sheetwrite-space-sm);
+  color: var(--sheetwrite-color-text-accent);
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.sheetwrite-notice-close {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--sheetwrite-color-text-secondary);
+}
+
+.sheetwrite-notice-action:focus-visible,
+.sheetwrite-notice-close:focus-visible {
+  outline: var(--sheetwrite-focus-width) solid var(--sheetwrite-focus-color);
+  outline-offset: calc(-1 * var(--sheetwrite-focus-width));
+}
+
+@media (hover: hover) {
+  .sheetwrite-notice-action:hover,
+  .sheetwrite-notice-close:hover {
+    background: var(--sheetwrite-color-surface-subtle);
+  }
+
+  .sheetwrite-notices:hover .sheetwrite-notice-timer {
+    animation-play-state: paused;
+  }
+}
+
+/* Time left: the bar shrinks over the notice's duration along the card's
+   whole bottom edge, so the card's rounded corners clip its ends; its end
+   dismisses the notice. It stops while the focus is in the notices, and on
+   hover where the pointer hovers. */
+.sheetwrite-notice-timer {
+  position: absolute;
+  inset-inline: 0;
+  bottom: 0;
+  height: calc(2 * var(--sheetwrite-hairline));
+  background: var(--sheetwrite-notice-tone);
+  opacity: 0.5;
+  transform-origin: left;
+  animation-name: sheetwrite-notice-time;
+  animation-timing-function: linear;
+  animation-fill-mode: forwards;
+}
+
+.sheetwrite-notices:focus-within .sheetwrite-notice-timer {
+  animation-play-state: paused;
+}
+
+[dir="rtl"] .sheetwrite-notice-timer {
+  transform-origin: right;
+}
+
+@keyframes sheetwrite-notice-time {
+  to {
+    transform: scaleX(0);
+  }
+}
+
+.sheetwrite-notices-live {
+  position: absolute;
+  width: var(--sheetwrite-hairline);
+  height: var(--sheetwrite-hairline);
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+/* Progress in the shell's status bar, as Excel shows Calculating there. In a
+   narrow status bar the message gives way first, then the bar down to a short
+   one, so it never runs into the status text or past the bar's end. */
+.sheetwrite-progress {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--sheetwrite-space-sm);
+  min-width: 0;
+  margin-inline-end: var(--sheetwrite-space-lg);
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.sheetwrite-progress-label {
+  flex: 0 1000 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.sheetwrite-progress-track {
+  position: relative;
+  flex: 0 1 auto;
+  width: calc(var(--sheetwrite-unit-length) * 30);
+  min-width: calc(var(--sheetwrite-unit-length) * 8);
+  height: calc(var(--sheetwrite-unit-length) * 1.5);
+  overflow: hidden;
+  border-radius: var(--sheetwrite-radius-sm);
+  background: color-mix(
+    in srgb,
+    var(--sheetwrite-color-accent) 18%,
+    var(--sheetwrite-color-surface)
+  );
+}
+
+.sheetwrite-progress-fill {
+  position: absolute;
+  inset-block: 0;
+  inset-inline-start: 0;
+  width: var(--sheetwrite-progress-value, 0%);
+  border-radius: inherit;
+  background: var(--sheetwrite-color-accent);
+}
+
+/* Unknown share: a segment slides along the track; still where motion is reduced. */
+.sheetwrite-progress[data-indeterminate] .sheetwrite-progress-fill {
+  width: 35%;
+  animation: sheetwrite-progress-slide calc(var(--sheetwrite-duration-slow) * 6) linear infinite;
+}
+
+@keyframes sheetwrite-progress-slide {
+  from {
+    inset-inline-start: -35%;
+  }
+
+  to {
+    inset-inline-start: 100%;
+  }
+}
+
+/* The prominent form: an inverse pill centred under the column headers, or
+   at the bottom while the active cell is behind it. Its bar runs along the
+   whole bottom edge, so the pill's own rounding clips both ends of the track
+   and of the fill. */
+.sheetwrite-progress-pill {
+  position: absolute;
+  top: calc(var(--sheetwrite-notices-top, 0px) + var(--sheetwrite-space-sm));
+  left: 50%;
+  z-index: var(--sheetwrite-z-status);
+  display: inline-flex;
+  align-items: center;
+  gap: var(--sheetwrite-space-sm);
+  max-width: calc(100% - 2 * var(--sheetwrite-space-sm));
+  /* Cancel is a whole target, inset by the same small space all round. */
+  min-height: calc(var(--sheetwrite-size-control) + 2 * var(--sheetwrite-space-2xs));
+  padding-block: var(--sheetwrite-space-2xs);
+  padding-inline: var(--sheetwrite-space-lg) var(--sheetwrite-space-2xs);
+  overflow: hidden;
+  border-radius: calc(var(--sheetwrite-pill) + var(--sheetwrite-space-2xs));
+  background: var(--sheetwrite-color-text);
+  color: var(--sheetwrite-color-surface);
+  box-shadow: var(--sheetwrite-elevation-3);
+  font: var(--sheetwrite-font);
+  font-weight: 600;
+  white-space: nowrap;
+  translate: -50% 0;
+}
+
+.sheetwrite-progress-pill[data-placement="bottom"] {
+  top: auto;
+  bottom: calc(var(--sheetwrite-notices-bottom, 0px) + var(--sheetwrite-space-lg));
+}
+
+.sheetwrite-progress-pill:not(:has(.sheetwrite-progress-cancel:not([hidden]))) {
+  padding-inline-end: var(--sheetwrite-space-lg);
+}
+
+.sheetwrite-progress-pill .sheetwrite-progress-track {
+  position: absolute;
+  inset-inline: 0;
+  bottom: 0;
+  width: auto;
+  height: calc(3 * var(--sheetwrite-hairline));
+  border-radius: 0;
+  background: color-mix(in srgb, var(--sheetwrite-color-surface) 25%, transparent);
+}
+
+.sheetwrite-progress-pill .sheetwrite-progress-fill {
+  border-radius: 0;
+  background: var(--sheetwrite-color-surface);
+}
+
+.sheetwrite-progress-pill[data-indeterminate] .sheetwrite-progress-track {
+  display: none;
+}
+
+.sheetwrite-progress-spinner {
+  flex: none;
+  width: calc(var(--sheetwrite-unit-length) * 4);
+  height: calc(var(--sheetwrite-unit-length) * 4);
+  border: calc(2 * var(--sheetwrite-hairline)) solid
+    color-mix(in srgb, currentColor 30%, transparent);
+  border-top-color: currentColor;
+  border-radius: 50%;
+  animation: sheetwrite-spin calc(var(--sheetwrite-duration-slow) * 4) linear infinite;
+}
+
+.sheetwrite-progress-pill:not([data-indeterminate]) .sheetwrite-progress-spinner {
+  display: none;
+}
+
+@keyframes sheetwrite-spin {
+  to {
+    rotate: 1turn;
+  }
+}
+
+.sheetwrite-progress-cancel {
+  min-width: var(--sheetwrite-size-control);
+  min-height: var(--sheetwrite-size-control);
+  padding-inline: var(--sheetwrite-space-md);
+  border: 0;
+  border-radius: var(--sheetwrite-pill);
+  background: color-mix(in srgb, var(--sheetwrite-color-surface) 16%, transparent);
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+
+.sheetwrite-progress-cancel[hidden] {
+  display: none;
+}
+
+.sheetwrite-progress-cancel:focus-visible {
+  outline: var(--sheetwrite-focus-width) solid var(--sheetwrite-color-surface);
+  outline-offset: calc(-1 * var(--sheetwrite-focus-width));
+}
+
+@media (hover: hover) {
+  .sheetwrite-progress-cancel:hover {
+    background: color-mix(in srgb, var(--sheetwrite-color-surface) 26%, transparent);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .sheetwrite-progress[data-indeterminate] .sheetwrite-progress-fill {
+    inset-inline-start: 30%;
+    animation: none;
+  }
+
+  .sheetwrite-progress-spinner {
+    animation: none;
+  }
+}
+
+.sheetwrite-scroller {
+  scrollbar-width: thin;
+  /* Allow native panning but suppress double-tap zoom. A drag that a finger
+     starts on the fill handle or a selection's edge cancels its touchstart,
+     so the pan does not take it. */
+  touch-action: pan-x pan-y;
+}
+
+.sheetwrite-editor {
+  position: absolute;
+  margin: 0;
+  border: var(--sheetwrite-focus-width) solid var(--sheetwrite-selection-border);
+  outline: none;
+  resize: none;
+  font: var(--sheetwrite-font);
+  color: var(--sheetwrite-fg);
+  /* The cell's own alignment and font go on inline (src/editor.ts) only when
+     they differ from these. */
+  text-align: left;
+  background: var(--sheetwrite-bg);
+  /* The text sits as far from the gridlines as the cell paints it: the
+     cell padding, which scales with the zoom, less this border. */
+  padding: 0 calc(var(--sheetwrite-cell-pad) - var(--sheetwrite-focus-width));
+  box-sizing: border-box;
+  /* At least the pointer's target: a touch screen sets --sheetwrite-target,
+     so the editor reaches below a short cell there. */
+  min-height: var(--sheetwrite-target, 0px);
+  z-index: var(--sheetwrite-z-editor);
+  /* A long line scrolls with the caret, as Excel's in-cell editor does,
+     without a scrollbar: a classic one would cover the line, and making room
+     for it means reading the editor's layout on every open. Text past eight
+     lines scrolls vertically (editor.ts). */
+  overflow: hidden;
+  white-space: pre;
+}
+
+/* A list rule's dropdown (src/validation-editor.ts): a text box over the
+   cell, and below it a menu of the items the box's text keeps. Both use the
+   grid's font, as the cell does. */
+.sheetwrite-validation-combo {
+  position: absolute;
+  z-index: var(--sheetwrite-z-popup);
+  display: grid;
+  align-content: start;
+  gap: var(--sheetwrite-space-xs);
+  font: var(--sheetwrite-font);
+}
+
+/* The box's text lines up with the cell's, as the editor's does. */
+.sheetwrite-validation-input {
+  box-sizing: border-box;
+  min-width: 0;
+  margin: 0;
+  padding: 0 calc(var(--sheetwrite-cell-pad) - var(--sheetwrite-focus-width));
+  border: var(--sheetwrite-focus-width) solid var(--sheetwrite-selection-border);
+  color: var(--sheetwrite-fg);
+  background: var(--sheetwrite-bg);
+  font: var(--sheetwrite-font);
+  outline: none;
+}
+
+/* A list opened without typing keeps its focused box out of sight, so the
+   cell keeps showing its value; the first typed text shows the box. */
+.sheetwrite-validation-input-idle {
+  height: 0;
+  padding: 0;
+  border-width: 0;
+  opacity: 0;
+}
+
+.sheetwrite-validation-checkbox {
+  position: absolute;
+  z-index: var(--sheetwrite-z-popup);
+  box-sizing: border-box;
+  border: var(--sheetwrite-hairline) solid var(--sheetwrite-selection-border);
+  border-radius: var(--sheetwrite-radius-mark, var(--sheetwrite-radius-xs));
+  color: var(--sheetwrite-fg);
+  background: var(--sheetwrite-bg);
+  box-shadow: var(--sheetwrite-elevation-2);
+  font: var(--sheetwrite-font);
+  outline: none;
+}
+
+/* Twelve lines of options, then the list scrolls. */
+.sheetwrite-validation-list {
+  max-height: 12lh;
+}
+
+.sheetwrite-validation-list > .sheetwrite-row {
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+/* A checkbox rule's box covers one default row (the Theme's rowHeight, in
+   CSS px). Its glyph's line is the row less four pixels, and the glyph three
+   quarters of that line. */
+.sheetwrite-validation-checkbox {
+  --sheetwrite-validation-check-line: calc(
+    (var(--sheetwrite-row-height) - 4) * var(--sheetwrite-hairline)
+  );
+  width: calc(var(--sheetwrite-row-height) * var(--sheetwrite-hairline));
+  height: calc(var(--sheetwrite-row-height) * var(--sheetwrite-hairline));
+  padding: 0;
+  font-size: calc(var(--sheetwrite-validation-check-line) * 0.75);
+  line-height: var(--sheetwrite-validation-check-line);
+  cursor: pointer;
+}
+
+.sheetwrite-canvas {
+  display: block;
+}
+
+/* The selection, highlights and the copy marquee: under the charts, which
+   sit above the cells as in Excel (charts.css). */
+.sheetwrite-overlay {
+  z-index: var(--sheetwrite-z-overlay);
+}
+
+.sheetwrite-dom-overlay {
+  z-index: var(--sheetwrite-z-cells);
+}
+
+/* The fill tip, Auto Fill Options and the input message show above charts. */
+.sheetwrite-overlay-popups {
+  z-index: var(--sheetwrite-z-popup);
+}
+
+/* Excel's split bars between a split's panes (src/split-bars.ts): across the
+   whole window, headers included, over the cells and the charts. */
+.sheetwrite-split-bar {
+  position: absolute;
+  z-index: var(--sheetwrite-z-editor);
+  box-sizing: border-box;
+  border: 0 solid var(--sheetwrite-color-border-subtle);
+  background: color-mix(in srgb, var(--sheetwrite-color-text) 14%, var(--sheetwrite-color-surface));
+}
+
+.sheetwrite-split-bar[hidden] {
+  display: none;
+}
+
+.sheetwrite-split-bar[data-axis="rows"] {
+  border-block-width: var(--sheetwrite-hairline);
+  cursor: row-resize;
+}
+
+.sheetwrite-split-bar[data-axis="columns"] {
+  border-inline-width: var(--sheetwrite-hairline);
+  cursor: col-resize;
+}
+
+.sheetwrite-dom-cell-bounds > * {
+  box-sizing: border-box;
+  width: 100%;
+  height: 100%;
+}
+
+/* Sheet Right-to-Left (src/geometry-layout-controller.ts): the cell layers
+   lay out left to right and the screen mirrors them about the viewport, so
+   column A shows at the right edge. The canvas is as wide as the scroller's
+   client box, which the vertical scroll bar of a right-to-left scroller
+   leaves on the left, so the canvas keeps to the right. Text, icons and
+   charts on the mirrored layers are mirrored back, so they read as usual. */
+.sheetwrite-rtl
+  > :is(
+    .sheetwrite-canvas,
+    .sheetwrite-overlay,
+    .sheetwrite-overlay-popups,
+    .sheetwrite-dom-overlay,
+    .sheetwrite-object-layer
+  ) {
+  scale: -1 1;
+}
+
+.sheetwrite-rtl > .sheetwrite-canvas {
+  left: auto !important;
+  right: 0;
+}
+
+.sheetwrite-rtl > .sheetwrite-scroller {
+  direction: rtl;
+}
+
+.sheetwrite-rtl
+  > :is(.sheetwrite-overlay, .sheetwrite-overlay-popups)
+  :is(
+    .sheetwrite-icon,
+    .sheetwrite-presence-label,
+    .sheetwrite-pivot-placeholder-text,
+    .sheetwrite-fill-tip,
+    .sheetwrite-input-message
+  ),
+.sheetwrite-rtl > .sheetwrite-dom-overlay .sheetwrite-dom-cell-bounds {
+  scale: -1 1;
+}
+
+/* The fill handle's value tip and the Auto Fill Options button after a fill
+   (src/overlay-painter.ts): a tooltip and an icon button, in the overlay,
+   positioned by translate. */
+.sheetwrite-fill-tip,
+.sheetwrite-auto-fill-options {
+  position: absolute;
+  top: 0;
+  left: 0;
+}
+
+/* On a touch screen the fill handle is a round grip twice the size, as on
+   Excel's phone apps; a finger hits it from further still. */
+@media (pointer: coarse) {
+  .sheetwrite-fill-handle {
+    transform: scale(2);
+    border-radius: 50%;
+  }
+}
+
+/* The widget font, at the tooltip's smaller step. */
+.sheetwrite-fill-tip {
+  font: var(--sheetwrite-widget-font);
+  font-size: var(--sheetwrite-text-label);
+}
+
+/* A small button over the cells, lifted off them. */
+.sheetwrite-auto-fill-options {
+  box-shadow: var(--sheetwrite-elevation-1);
+  pointer-events: auto;
+}
+
+.sheetwrite-fill-tip[hidden],
+.sheetwrite-auto-fill-options[hidden] {
+  display: none;
+}
+
+/* Cell notes (src/note-popover.ts): the hover card, the editor and the shown
+   notes share one look. The card and the editor are position: fixed under the
+   grid host, so the widget variables reach them and overflow cannot clip
+   them. The amber edge matches the corner mark the canvas paints on a noted
+   cell. */
+.sheetwrite-note,
+.sheetwrite-note-editor {
+  z-index: var(--sheetwrite-z-float);
+  width: max-content;
+  max-width: var(--sheetwrite-width-sm);
+  margin: 0;
+  font: var(--sheetwrite-widget-font);
+  box-shadow: var(--sheetwrite-menu-shadow, var(--sheetwrite-elevation-2));
+}
+
+/* A host may give notes their own edge colour. */
+.sheetwrite-note[data-tone],
+.sheetwrite-note-editor[data-tone] {
+  border-inline-start-color: var(--sheetwrite-note-accent, var(--sheetwrite-color-warning));
+}
+
+.sheetwrite-note {
+  max-height: var(--sheetwrite-width-sm);
+  overflow: hidden;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.sheetwrite-note-editor {
+  width: var(--sheetwrite-width-sm);
+  height: calc(var(--sheetwrite-width-sm) / 2);
+  resize: both;
+}
+
+/* The notes Show/Hide Note and Show All Notes keep on screen are in a layer
+   over the grid host, so the host clips them to the grid and they move with
+   the page; they sit over the cells and under the cell editor. */
+.sheetwrite-notes-shown {
+  z-index: var(--sheetwrite-z-cells);
+}
+
+.sheetwrite-note-editor:focus-visible {
+  outline: var(--sheetwrite-focus-width) solid var(--sheetwrite-focus-color);
+  outline-offset: var(--sheetwrite-focus-offset);
+}
+
+@media (forced-colors: active) {
+  .sheetwrite-note,
+  .sheetwrite-note-editor {
+    border-color: CanvasText;
+  }
+
+  .sheetwrite-note-editor:focus-visible {
+    outline: var(--sheetwrite-focus-width) solid Highlight;
+  }
+}
+
+/* A validation rule's input message (src/overlay-painter.ts): a box below the
+   selected cell, as Excel shows it, in the overlay so it scrolls with the cell. */
+.sheetwrite-input-message {
+  z-index: var(--sheetwrite-z-cells);
+  display: grid;
+  gap: var(--sheetwrite-space-xs);
+  width: max-content;
+  max-width: var(--sheetwrite-width-sm);
+  background: var(--sheetwrite-input-message-bg, var(--sheetwrite-color-surface));
+  font: var(--sheetwrite-widget-font);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  box-shadow: var(--sheetwrite-menu-shadow, var(--sheetwrite-elevation-2));
+}
+
+@media (forced-colors: active) {
+  .sheetwrite-input-message {
+    border-color: CanvasText;
+  }
+}
+
+/* The dropdown arrow beside a selected list cell (src/overlay-painter.ts),
+   as Excel shows it; the glyph comes from icons.css. */
+.sheetwrite-list-button {
+  border: var(--sheetwrite-hairline) solid var(--sheetwrite-color-border-subtle);
+  border-radius: var(--sheetwrite-radius-mark, var(--sheetwrite-radius-xs));
+  background: var(--sheetwrite-color-surface);
+}
+
+.sheetwrite-list-glyph {
+  color: var(--sheetwrite-color-text);
+}
+
+/* Modal dialogs (src/dialog.ts): Format Cells, Data Validation, Paste
+   Special, Insert and Delete, the alerts and Keyboard shortcuts. Each is a
+   <dialog> in the top layer and a .sheetwrite-modal (primitives.css: its
+   surface, radius, shadow and scrim), centred in the window as Excel's are.
+   A header with the title and a close button, a body that scrolls, and a row
+   of buttons with one primary. The browser centres a modal dialog only
+   through its default `margin: auto`, which a host page's reset
+   (`* { margin: 0 }`) removes, so the dialog sets its own place and size.
+
+   No rules separate the parts: the title's weight and the body's inset do.
+   The body and footer sit 20 px from the dialog's sides (16 px on a phone),
+   the header's close button a little closer, in its corner. */
+.sheetwrite-dialog {
+  --sheetwrite-dialog-width: var(--sheetwrite-width-md);
+  --sheetwrite-dialog-margin: calc(2 * var(--sheetwrite-space-3xl));
+  --sheetwrite-dialog-inset: var(--sheetwrite-space-2xl);
+  position: fixed;
+  inset: 0;
+  /* The window's scroll bar or reserved gutter, which a fixed box's
+     containing block leaves out (src/dialog.ts measures it), so the dialog
+     centres in the window. */
+  inset-inline-end: calc(-1 * var(--sheetwrite-dialog-gutter, 0px));
+  width: fit-content;
+  min-width: min(var(--sheetwrite-width-sm), calc(100% - var(--sheetwrite-dialog-margin)));
+  height: fit-content;
+  margin: auto;
+  max-width: min(var(--sheetwrite-dialog-width), calc(100% - var(--sheetwrite-dialog-margin)));
+  max-height: calc(100% - var(--sheetwrite-dialog-margin));
+  font: var(--sheetwrite-widget-font, inherit);
+  line-height: var(--sheetwrite-leading-tight);
+  overflow: hidden;
+}
+
+.sheetwrite-dialog[data-size="medium"],
+.sheetwrite-dialog[data-size="large"] {
+  width: min(var(--sheetwrite-dialog-width), calc(100% - var(--sheetwrite-dialog-margin)));
+}
+
+.sheetwrite-dialog[data-size="medium"] {
+  --sheetwrite-dialog-width: var(--sheetwrite-width-lg);
+}
+
+/* Wide, and as tall as its content up to the cap; past it the body scrolls. */
+.sheetwrite-dialog[data-size="large"] {
+  --sheetwrite-dialog-width: calc(var(--sheetwrite-width-lg) * 4 / 3);
+  --sheetwrite-dialog-height: min(
+    var(--sheetwrite-dialog-width),
+    calc(100% - var(--sheetwrite-dialog-margin))
+  );
+  max-height: var(--sheetwrite-dialog-height);
+}
+
+/* On a phone (a window under 600 CSS px; media queries cannot read tokens)
+   a large dialog is a sheet from the bottom edge: the full width, as tall
+   as its content up to the screen, so a short dialog leaves the grid in
+   view above it. Past the screen's height the body scrolls between the
+   header and the buttons, which stay in place. */
+@media (max-width: 37.5em) {
+  .sheetwrite-dialog {
+    --sheetwrite-dialog-inset: var(--sheetwrite-space-xl);
+  }
+
+  .sheetwrite-dialog[data-size="large"] {
+    width: calc(100% + var(--sheetwrite-dialog-gutter, 0px));
+    max-width: none;
+    max-height: 100%;
+    margin-block-end: 0;
+    border-block-end: none;
+    border-end-start-radius: 0;
+    border-end-end-radius: 0;
+  }
+}
+
+.sheetwrite-dialog[open] {
+  display: flex;
+  flex-direction: column;
+}
+
+.sheetwrite-dialog [hidden] {
+  display: none;
+}
+
+.sheetwrite-dialog-header {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: var(--sheetwrite-space-md);
+  padding: var(--sheetwrite-space-xl) var(--sheetwrite-space-xl) var(--sheetwrite-space-sm)
+    var(--sheetwrite-dialog-inset);
+}
+
+.sheetwrite-dialog-title {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+  font-size: var(--sheetwrite-text-title);
+  font-weight: var(--sheetwrite-weight-strong);
+  overflow-wrap: anywhere;
+}
+
+/* The close button is compact and quiet, in the header's corner. */
+.sheetwrite-dialog-close {
+  --sheetwrite-tier-control: var(--sheetwrite-size-compact);
+  flex: none;
+  color: var(--sheetwrite-color-text-secondary);
+}
+
+.sheetwrite-dialog-body {
+  display: grid;
+  flex: 1 1 auto;
+  align-content: start;
+  gap: var(--sheetwrite-space-xl);
+  min-height: 0;
+  padding: var(--sheetwrite-space-md) var(--sheetwrite-dialog-inset) var(--sheetwrite-space-xl);
+  overflow: auto;
+  overscroll-behavior: contain;
+  overflow-wrap: anywhere;
+}
+
+.sheetwrite-dialog-message,
+.sheetwrite-dialog-note {
+  margin: 0;
+  line-height: var(--sheetwrite-leading-body);
+}
+
+.sheetwrite-dialog-note {
+  color: var(--sheetwrite-color-text-secondary);
+}
+
+.sheetwrite-dialog-error {
+  margin: 0;
+  color: var(--sheetwrite-color-text-danger);
+  font-size: var(--sheetwrite-text-label);
+}
+
+/* The button row. Buttons marked `data-start` (Import, Export) sit at its
+   start, apart from the ones that answer the dialog. */
+.sheetwrite-dialog-buttons {
+  display: flex;
+  flex: none;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: var(--sheetwrite-space-md);
+  padding: var(--sheetwrite-space-lg) var(--sheetwrite-dialog-inset) var(--sheetwrite-dialog-inset);
+}
+
+.sheetwrite-dialog-buttons > [data-start] + :not([data-start]) {
+  margin-inline-start: auto;
+}
+
+/* The answers share one width, as Excel's OK and Cancel do, at least a
+   whole target. */
+.sheetwrite-dialog-buttons > .sheetwrite-button {
+  min-width: max(var(--sheetwrite-size-control), calc(var(--sheetwrite-unit-length) * 20));
+}
+
+/* Rows keep their own height and sit at the top: a tab panel given the
+   tallest tab's height, or a field beside a taller one, leaves the space
+   below its last row, never between. */
+.sheetwrite-dialog-section,
+.sheetwrite-dialog-field {
+  display: grid;
+  align-content: start;
+  gap: var(--sheetwrite-space-xs);
+  min-width: 0;
+}
+
+/* Fields in a section are apart by the field gap; a label sits close to the
+   control it names. */
+.sheetwrite-dialog-section {
+  gap: var(--sheetwrite-space-lg);
+}
+
+/* A titled group of settings (Format Cells' Text alignment, Effects, Line):
+   a fieldset without a frame, its legend a heading over the rows under it. */
+.sheetwrite-dialog-group {
+  display: grid;
+  align-content: start;
+  gap: var(--sheetwrite-space-xs);
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: none;
+}
+
+.sheetwrite-dialog-group > legend {
+  margin-bottom: var(--sheetwrite-space-xs);
+  padding: 0;
+  font-weight: var(--sheetwrite-weight-strong);
+}
+
+.sheetwrite-dialog-heading {
+  margin: 0;
+  color: var(--sheetwrite-color-text);
+  font-size: var(--sheetwrite-text-body);
+  font-weight: var(--sheetwrite-weight-strong);
+}
+
+.sheetwrite-dialog-label {
+  color: var(--sheetwrite-color-text-secondary);
+  font-size: var(--sheetwrite-text-label);
+  font-weight: var(--sheetwrite-weight-medium);
+}
+
+/* Fields side by side; they wrap on a narrow dialog. */
+.sheetwrite-dialog-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: var(--sheetwrite-space-lg);
+}
+
+.sheetwrite-dialog-row > * {
+  flex: 1 1 calc(var(--sheetwrite-width-sm) / 2);
+}
+
+/* On a touch screen a button in a row of fields keeps its own width: grown
+   to a field's share, a text-only button such as Add or Format… reads as a
+   box of padding around its label. */
+@media (pointer: coarse) {
+  .sheetwrite-dialog-row > .sheetwrite-button {
+    flex: none;
+  }
+}
+
+/* A dialog's own actions over its list (the Rules Manager's New Rule… to
+   Move Down, the Sort dialog's level buttons) are compact, so the answer
+   (OK) stays the one strong button. On a phone they fill a grid of equal
+   cells, three across from five buttons and two across below that, so they
+   never wrap into ragged rows; anything else in the row, such as a check,
+   takes a line of its own. Cells are apart by at least twice the slack a
+   touch button's target reaches past its box, so no two targets overlap. */
+.sheetwrite-dialog-actions {
+  --sheetwrite-tier-control: var(--sheetwrite-size-compact);
+  gap: var(--sheetwrite-space-sm);
+}
+
+@media (max-width: 37.5em) {
+  .sheetwrite-modal .sheetwrite-dialog-actions {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: max(var(--sheetwrite-space-sm), 2 * var(--sheetwrite-touch-slack, 0px));
+  }
+
+  .sheetwrite-modal .sheetwrite-dialog-actions:has(> .sheetwrite-button:nth-of-type(5)) {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+
+  /* Equal cells hold the labels on one line where they can: a cell's
+     padding is the small space, not a touch button's own (primitives.css). */
+  .sheetwrite-modal .sheetwrite-dialog-actions > .sheetwrite-button {
+    padding-inline: var(--sheetwrite-space-sm);
+    white-space: normal;
+    text-align: center;
+  }
+
+  .sheetwrite-dialog-actions > :not(.sheetwrite-button) {
+    grid-column: 1 / -1;
+  }
+
+  /* A text field in a list row reads as the row's text, without a box or a
+     fill of its own, until it takes focus; it keeps its whole target, and an
+     invalid one its danger edge. Pickers (a select, a combobox, a sort
+     level's lists) keep their outline, so they still read as something that
+     opens, and so does a selected rule's expanded Applies to field. */
+  .sheetwrite-modal
+    :is([role="row"], tr)
+    .sheetwrite-input:not(
+      [role="combobox"],
+      [list],
+      :focus,
+      [aria-invalid="true"],
+      .sheetwrite-rules-field > *
+    ) {
+    border-color: transparent;
+    background-color: transparent;
+  }
+}
+
+/* Excel's small conditional-format dialogs (conditional-format-dialog.ts):
+   "[value] with [format]" on one line, the format list widest so Excel's
+   longest format name shows whole. The words between the controls ("and",
+   "with") are the sentence's own, at body size on the fields' baseline.
+   "with" and the format wrap as one, so a narrow dialog reads "[value]",
+   then "with [format]". */
+.sheetwrite-rule-dialog-row,
+.sheetwrite-rule-dialog-with {
+  align-items: baseline;
+}
+
+.sheetwrite-rule-dialog-words {
+  flex: none;
+  font-size: var(--sheetwrite-text-body);
+}
+
+.sheetwrite-rule-dialog-with {
+  display: flex;
+  gap: var(--sheetwrite-gap);
+  min-width: 0;
+}
+
+.sheetwrite-rule-dialog-with > .sheetwrite-select {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.sheetwrite-rule-dialog-row > :last-child {
+  flex: 2 1 var(--sheetwrite-width-sm);
+}
+
+.sheetwrite-dialog-choices {
+  display: grid;
+  gap: 0;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: none;
+}
+
+/* A read-only sample of the value (Format Cells): a raised surface, not a
+   field. */
+.sheetwrite-dialog-preview {
+  min-height: 1lh;
+  padding: var(--sheetwrite-space-sm) var(--sheetwrite-pad-inline);
+  border-radius: var(--sheetwrite-radius-frame, var(--sheetwrite-radius-md));
+  background: var(--sheetwrite-color-surface-subtle);
+  font-size: var(--sheetwrite-text-body);
+}
+
+/* An inline list of options (Format Cells' Category and Type, Custom Lists,
+   a value field's functions): a .sheetwrite-menu of .sheetwrite-row options
+   showing --sheetwrite-rows rows, framed as the list anatomy's lists
+   (primitives.css): no inset, the rows full width at the list cell padding
+   under the selection tint. Options are one value each, so no dividers. */
+.sheetwrite-dialog-listbox {
+  max-height: calc(var(--sheetwrite-rows, 6) * var(--sheetwrite-size-row));
+  padding: 0;
+  border-color: var(--sheetwrite-color-divider);
+  border-radius: var(
+    --sheetwrite-list-radius,
+    var(--sheetwrite-radius-frame, var(--sheetwrite-radius-md))
+  );
+  box-shadow: none;
+}
+
+.sheetwrite-dialog-listbox > .sheetwrite-row {
+  padding-inline: var(--sheetwrite-list-cell-inline);
+  border-radius: 0;
+}
+
+/* A dialog's tabs: labels on one line over a divider, the shown tab in
+   strong text over a 2 px accent rule. On a narrow dialog the strip scrolls
+   sideways (src/dialog-fields.ts brings the shown tab into view) and never
+   breaks a label. */
+.sheetwrite-dialog-tabs {
+  display: flex;
+  gap: var(--sheetwrite-space-xs);
+  min-width: 0;
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+  scrollbar-width: none;
+  border-bottom: var(--sheetwrite-hairline) solid var(--sheetwrite-color-divider);
+}
+
+.sheetwrite-dialog-tab {
+  box-sizing: border-box;
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  /* A short label (Fill) is still a whole target on a touch screen. */
+  min-width: var(--sheetwrite-target, 0px);
+  min-height: var(--sheetwrite-size-control);
+  margin: 0;
+  padding: 0 var(--sheetwrite-space-md);
+  border: 0;
+  border-radius: var(--sheetwrite-radius-mark, var(--sheetwrite-radius-xs))
+    var(--sheetwrite-radius-mark, var(--sheetwrite-radius-xs)) 0 0;
+  background: none;
+  color: var(--sheetwrite-color-text-secondary);
+  font: inherit;
+  font-weight: var(--sheetwrite-weight-medium);
+  line-height: var(--sheetwrite-leading-tight);
+  white-space: nowrap;
+  cursor: pointer;
+  user-select: none;
+}
+
+@media (hover: hover) {
+  .sheetwrite-dialog-tab:hover {
+    background-color: var(--sheetwrite-color-fill-hover);
+    color: var(--sheetwrite-color-text);
+  }
+}
+
+.sheetwrite-dialog-tab[aria-selected="true"] {
+  box-shadow: inset 0 calc(-2 * var(--sheetwrite-hairline)) var(--sheetwrite-color-accent);
+  color: var(--sheetwrite-color-text);
+  font-weight: var(--sheetwrite-weight-strong);
+}
+
+.sheetwrite-dialog-tab:focus-visible {
+  outline: var(--sheetwrite-focus-width) solid var(--sheetwrite-focus-color);
+  outline-offset: calc(-1 * var(--sheetwrite-focus-width));
+}
+
+/* A conditional format's picture (conditional-format-pictures.ts): bars,
+   the bands of a scale, a set's icons, or sample text in the rule's style.
+   Their colours are the rule's own, so they are set inline. */
+.sheetwrite-rule-picture {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sheetwrite-hairline);
+  width: var(--sheetwrite-icon-size);
+  height: var(--sheetwrite-icon-size);
+}
+
+.sheetwrite-rule-picture > span {
+  flex: 1;
+  box-sizing: border-box;
+}
+
+.sheetwrite-rule-picture[data-kind="iconSet"] {
+  width: auto;
+}
+
+.sheetwrite-rule-picture[data-kind="style"] {
+  display: inline-block;
+  width: auto;
+  height: auto;
+  padding: 0 var(--sheetwrite-space-xs);
+  border: var(--sheetwrite-hairline) solid var(--sheetwrite-color-border-subtle);
+  white-space: nowrap;
+}
+
+/* The Rules Manager's buttons, each as wide as its name; they wrap together. */
+.sheetwrite-rules-toolbar > * {
+  flex: none;
+}
+
+/* Excel's colour boxes in the rule editor, as tall as the lists beside
+   them, and so a whole target on a touch screen. */
+.sheetwrite-rule-color {
+  box-sizing: border-box;
+  width: calc(2 * var(--sheetwrite-size-control));
+  min-height: var(--sheetwrite-size-control);
+  padding: 0;
+}
+
+/* The rule dialogs' sections (Select a Rule Type, Edit the Rule
+   Description, Preview; the Manager's list and buttons) are spaced as the
+   dialog body spaces its own. */
+.sheetwrite-rule-editor,
+.sheetwrite-rules-manager {
+  display: grid;
+  gap: var(--sheetwrite-space-xl);
+}
+
+/* The rule editor's Edit the Rule Description: rows that wrap. */
+.sheetwrite-rule-editor .sheetwrite-dialog-row {
+  flex-wrap: wrap;
+  align-items: end;
+}
+
+/* The Rules Manager's list: one row grid for the header and the rules. The
+   frame has no padding of its own; every row, the header included, takes
+   the list cell padding, so the text edges line up down the list, and the
+   dividers run from frame edge to frame edge, so the header sits as far
+   from the first rule as each rule from the next. On a desktop the rows
+   share Excel's four columns; Format and Stop If True are centred under
+   their headers. The selected rule takes the selection tint. */
+.sheetwrite-rules-table {
+  display: grid;
+  grid-template-columns: minmax(calc(var(--sheetwrite-width-sm) / 3), 2fr) auto minmax(0, 2fr) auto;
+  /* Each rule keeps its row's height; past the list's height the list scrolls.
+     An auto row would shrink to the row's min-height first. */
+  grid-auto-rows: max-content;
+  align-content: start;
+  max-height: calc(8 * var(--sheetwrite-size-row));
+  overflow: auto;
+  border: var(--sheetwrite-hairline) solid var(--sheetwrite-color-divider);
+  border-radius: var(--sheetwrite-radius-frame, var(--sheetwrite-radius-md));
+  background-color: var(--sheetwrite-color-surface);
+}
+
+.sheetwrite-rules-row {
+  display: grid;
+  grid-column: 1 / -1;
+  grid-template-columns: subgrid;
+  gap: var(--sheetwrite-space-2xs) var(--sheetwrite-space-md);
+  align-items: center;
+  min-height: var(--sheetwrite-size-row);
+  padding: var(--sheetwrite-list-cell-block) var(--sheetwrite-list-cell-inline);
+}
+
+.sheetwrite-rules-row + .sheetwrite-rules-row {
+  border-block-start: var(--sheetwrite-hairline) solid var(--sheetwrite-color-divider);
+}
+
+.sheetwrite-rules-row[aria-selected="true"] {
+  background-color: var(--sheetwrite-color-fill-selected);
+}
+
+/* The header: label-size words in the tertiary ink, in sentence case. */
+.sheetwrite-rules-head {
+  color: var(--sheetwrite-color-text-tertiary);
+  font-size: var(--sheetwrite-text-label);
+  font-weight: var(--sheetwrite-weight-medium);
+}
+
+/* A long rule name ends in an ellipsis; its title holds it whole. */
+.sheetwrite-rules-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.sheetwrite-rules-applies {
+  display: flex;
+  align-items: center;
+  gap: var(--sheetwrite-gap);
+  min-width: 0;
+}
+
+/* The reference field is compact in its row, the target on touch. On a
+   desktop it is always shown; the text copy is the phone's. */
+.sheetwrite-rules-field {
+  display: contents;
+}
+
+.sheetwrite-rules-field > .sheetwrite-input {
+  --sheetwrite-tier-control: var(--sheetwrite-size-compact);
+  flex: 1 1 auto;
+  width: 100%;
+  min-width: 0;
+}
+
+.sheetwrite-rules-range {
+  display: none;
+}
+
+.sheetwrite-rules-hidden {
+  position: absolute;
+  width: var(--sheetwrite-hairline);
+  height: var(--sheetwrite-hairline);
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+/* The format sample and Stop If True's check sit centred under their
+   headers. */
+.sheetwrite-rules-format,
+.sheetwrite-rules-stop,
+.sheetwrite-rules-head > :nth-child(2),
+.sheetwrite-rules-head > :nth-child(4) {
+  justify-self: center;
+}
+
+/* On a phone each rule is a compact two-line row, at least a whole target
+   tall: its format sample leads, the name and then the reference in small
+   secondary text share one text edge, and Stop If True's check ends the
+   row. The sample and the check sit centred on the two lines, and stay
+   there when the row grows. The selected row expands: its reference gives
+   way to the Applies to field, a whole target, at the motion tokens' pace.
+   The header is one caption-size line: the rules' order, and the check's
+   column; the other two name their columns to a screen reader only. */
+@media (max-width: 37.5em) {
+  .sheetwrite-rules-table {
+    --sheetwrite-rules-lines: calc(
+      var(--sheetwrite-leading-tight) * (var(--sheetwrite-text-body) + var(--sheetwrite-text-label))
+    );
+    grid-template-columns: auto minmax(0, 1fr) auto;
+  }
+
+  .sheetwrite-rules-row {
+    row-gap: 0;
+    align-items: start;
+    min-height: 0;
+    padding-block: var(--sheetwrite-space-lg);
+    line-height: var(--sheetwrite-leading-tight);
+  }
+
+  .sheetwrite-rules-format {
+    grid-area: 1 / 1 / 3;
+    display: grid;
+    place-items: center;
+    width: calc(var(--sheetwrite-unit-length) * 5);
+    height: calc(var(--sheetwrite-unit-length) * 5);
+    margin-block-start: calc(
+      (var(--sheetwrite-rules-lines) - var(--sheetwrite-unit-length) * 5) / 2
+    );
+    overflow: hidden;
+  }
+
+  .sheetwrite-rules-format > .sheetwrite-rule-picture {
+    width: 100%;
+    height: 100%;
+  }
+
+  /* A style's sample is "Aa" in its colours, weight and slant; the long
+     sample text, its accessible content, is pushed out of the box. */
+  .sheetwrite-rules-format > .sheetwrite-rule-picture[data-kind="style"] {
+    position: relative;
+    display: block;
+    box-sizing: border-box;
+    padding: 0;
+    border-radius: var(--sheetwrite-radius-mark, var(--sheetwrite-radius-xs));
+    font-size: var(--sheetwrite-text-caption);
+    line-height: calc(var(--sheetwrite-unit-length) * 5 - 2 * var(--sheetwrite-hairline));
+    text-indent: 200%;
+    overflow: hidden;
+  }
+
+  .sheetwrite-rules-format > .sheetwrite-rule-picture[data-kind="style"]::before {
+    content: "Aa";
+    position: absolute;
+    inset: 0;
+    text-align: center;
+    text-indent: 0;
+  }
+
+  .sheetwrite-rules-name,
+  .sheetwrite-rules-head > :nth-child(1) {
+    grid-area: 1 / 2;
+  }
+
+  .sheetwrite-rules-applies {
+    display: grid;
+    grid-area: 2 / 2;
+    grid-template-rows: auto 0fr;
+    /* Stretched, so a collapsed track clips its item to nothing. */
+    align-items: stretch;
+    gap: 0;
+    transition: grid-template-rows var(--sheetwrite-duration-base) var(--sheetwrite-ease-standard);
+  }
+
+  .sheetwrite-rules-stop,
+  .sheetwrite-rules-head > :nth-child(4) {
+    grid-area: 1 / 3 / 3;
+  }
+
+  .sheetwrite-rules-stop {
+    margin-block-start: calc((var(--sheetwrite-rules-lines) - var(--sheetwrite-size-check)) / 2);
+  }
+
+  .sheetwrite-rules-range {
+    display: block;
+    min-height: 0;
+    overflow: hidden;
+    color: var(--sheetwrite-color-text-secondary);
+    font-size: var(--sheetwrite-text-label);
+    font-variant-numeric: tabular-nums;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  /* Clipped while it grows, all but its focus ring. */
+  .sheetwrite-rules-field {
+    display: block;
+    min-height: 0;
+    overflow: clip;
+    overflow-clip-margin: calc(var(--sheetwrite-focus-width) + var(--sheetwrite-focus-offset));
+  }
+
+  .sheetwrite-rules-field > .sheetwrite-input {
+    display: none;
+    margin-block-start: var(--sheetwrite-space-xs);
+    transition: display var(--sheetwrite-duration-base) allow-discrete;
+  }
+
+  .sheetwrite-rules-row[aria-selected="true"] > .sheetwrite-rules-applies {
+    grid-template-rows: 0fr 1fr;
+  }
+
+  .sheetwrite-rules-row[aria-selected="true"] .sheetwrite-rules-field > .sheetwrite-input {
+    display: block;
+  }
+
+  .sheetwrite-rules-head {
+    padding-block: var(--sheetwrite-space-xs);
+    font-size: var(--sheetwrite-text-caption);
+  }
+
+  .sheetwrite-rules-head > :nth-child(1) {
+    grid-column: 1 / 3;
+  }
+
+  .sheetwrite-rules-head > :nth-child(4) {
+    margin-block-start: 0;
+  }
+
+  .sheetwrite-rules-head > :nth-child(2),
+  .sheetwrite-rules-head > :nth-child(3) {
+    position: absolute;
+    width: var(--sheetwrite-hairline);
+    height: var(--sheetwrite-hairline);
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+
+  /* Where round() exists each line and the header's padding are rounded
+     up to whole pixels, and the centred sample and check down, so every
+     row, and the field a selected row opens, starts on a whole pixel: a
+     fractional edge snaps up or down with the raster's timing. */
+  @supports (width: round(1lh, 1px)) {
+    .sheetwrite-rules-table {
+      --sheetwrite-rules-lines: calc(
+        round(
+            up,
+            var(--sheetwrite-leading-tight) * var(--sheetwrite-text-body),
+            var(--sheetwrite-hairline)
+          ) +
+          round(
+            up,
+            var(--sheetwrite-leading-tight) * var(--sheetwrite-text-label),
+            var(--sheetwrite-hairline)
+          )
+      );
+    }
+
+    .sheetwrite-rules-row,
+    .sheetwrite-rules-range {
+      line-height: round(up, var(--sheetwrite-leading-tight) * 100%, var(--sheetwrite-hairline));
+    }
+
+    .sheetwrite-rules-head {
+      padding-block: round(up, var(--sheetwrite-space-xs), var(--sheetwrite-hairline));
+    }
+
+    .sheetwrite-rules-format {
+      margin-block-start: round(
+        down,
+        (var(--sheetwrite-rules-lines) - var(--sheetwrite-unit-length) * 5) / 2,
+        var(--sheetwrite-hairline)
+      );
+    }
+
+    .sheetwrite-rules-stop {
+      margin-block-start: round(
+        down,
+        (var(--sheetwrite-rules-lines) - var(--sheetwrite-size-check)) / 2,
+        var(--sheetwrite-hairline)
+      );
+    }
+  }
+}
+
+/* Two columns side by side, the first narrower; one column on a phone (a
+   window under 600 CSS px). */
+.sheetwrite-dialog-columns {
+  display: grid;
+  grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);
+  align-items: start;
+  gap: var(--sheetwrite-space-lg);
+}
+
+.sheetwrite-dialog-columns[data-columns="even"] {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+@media (max-width: 37.5em) {
+  .sheetwrite-dialog-columns,
+  .sheetwrite-dialog-columns[data-columns="even"] {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+/* Lines a message lists, such as the cells a merge would clear. */
+.sheetwrite-dialog-list {
+  display: grid;
+  gap: var(--sheetwrite-hairline);
+  max-height: calc(8 * 1lh);
+  margin: 0;
+  padding: 0 0 0 var(--sheetwrite-space-2xl);
+  overflow: auto;
+}
+
+.sheetwrite-dialog-list ::marker {
+  color: var(--sheetwrite-color-text-tertiary);
+}
+
+/* Paste Special (src/paste-special.ts): Paste and Operation in two columns
+   each, as Excel's dialog; Paste Link sits apart from OK and Cancel. */
+.sheetwrite-paste-special {
+  display: grid;
+  gap: var(--sheetwrite-space-md);
+}
+
+/* Titled frames of choice rows on one two-column grid, filled top to bottom,
+   so Operation's choices and the checks below line up under Paste's. */
+.sheetwrite-paste-special-group,
+.sheetwrite-paste-special-checks {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-auto-flow: column;
+  gap: 0 var(--sheetwrite-space-lg);
+}
+
+.sheetwrite-paste-special-group {
+  grid-template-rows: repeat(6, auto);
+  margin: 0;
+  padding: var(--sheetwrite-space-xs) var(--sheetwrite-space-md) var(--sheetwrite-space-sm);
+  border: var(--sheetwrite-hairline) solid var(--sheetwrite-color-border-subtle);
+  border-radius: var(--sheetwrite-radius-frame, var(--sheetwrite-radius-md));
+}
+
+.sheetwrite-paste-special-group > legend {
+  padding: 0 var(--sheetwrite-space-xs);
+  font-weight: var(--sheetwrite-weight-strong);
+}
+
+.sheetwrite-paste-special-group + .sheetwrite-paste-special-group {
+  grid-template-rows: repeat(3, auto);
+}
+
+.sheetwrite-paste-special-checks {
+  padding-inline: calc(var(--sheetwrite-space-md) + var(--sheetwrite-hairline));
+}
+
+/* The Sort dialog (src/sort-dialog.ts), as Excel's: the level buttons and
+   "My data has headers" over a list of levels under one header row, Column,
+   Sort On and Order, one compact row per level. The selected level, which
+   Delete and Copy Level act on, is a highlighted row.
+
+   A level is its own row, not the menu row primitive: that primitive gives a
+   table cell a fixed control height, which a table only treats as a minimum,
+   so on a phone, where a level is a grid card, a padded cell around a
+   coarse-pointer control was shorter than the control and the control spilled
+   out of the selected level. Here every box takes its content's height. */
+.sheetwrite-sort-dialog {
+  display: grid;
+  gap: var(--sheetwrite-space-md);
+}
+
+.sheetwrite-sort-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--sheetwrite-space-sm);
+}
+
+/* The header check ends the row, as in Excel. */
+.sheetwrite-sort-toolbar > .sheetwrite-dialog-choice {
+  margin-inline-start: auto;
+}
+
+/* The levels share the list anatomy of the Rules Manager: a frame without
+   padding of its own, the list cell padding at its edges, full-bleed
+   dividers under the header and between levels, and the selection tint on
+   the selected level. The clip rounds the tint with the frame. */
+.sheetwrite-sort-levels {
+  width: 100%;
+  border: var(--sheetwrite-hairline) solid var(--sheetwrite-color-divider);
+  border-radius: var(--sheetwrite-radius-frame, var(--sheetwrite-radius-md));
+  border-collapse: separate;
+  border-spacing: 0;
+  clip-path: inset(0 round var(--sheetwrite-radius-frame, var(--sheetwrite-radius-md)));
+  table-layout: fixed;
+}
+
+.sheetwrite-sort-levels th,
+.sheetwrite-sort-levels td {
+  padding: var(--sheetwrite-list-cell-block) var(--sheetwrite-space-xs);
+  vertical-align: middle;
+}
+
+.sheetwrite-sort-levels tr > :first-child {
+  padding-inline-start: var(--sheetwrite-list-cell-inline);
+}
+
+.sheetwrite-sort-levels tr > :last-child {
+  padding-inline-end: var(--sheetwrite-list-cell-inline);
+}
+
+.sheetwrite-sort-levels th {
+  font-weight: var(--sheetwrite-weight-medium);
+  text-align: start;
+  white-space: nowrap;
+}
+
+/* The first column holds "Sort by" and "Then by"; the controls share the rest. */
+.sheetwrite-sort-levels thead td {
+  width: calc(var(--sheetwrite-width-sm) / 3);
+}
+
+.sheetwrite-sort-levels thead > tr > * {
+  border-block-end: var(--sheetwrite-hairline) solid var(--sheetwrite-color-divider);
+  color: var(--sheetwrite-color-text-tertiary);
+  font-size: var(--sheetwrite-text-label);
+}
+
+.sheetwrite-sort-level + .sheetwrite-sort-level > * {
+  border-block-start: var(--sheetwrite-hairline) solid var(--sheetwrite-color-divider);
+}
+
+.sheetwrite-sort-level[aria-current="true"] > * {
+  background-color: var(--sheetwrite-color-fill-selected);
+}
+
+.sheetwrite-sort-levels .sheetwrite-select {
+  width: 100%;
+}
+
+/* On a phone each level is a row of the list that holds its fields: its
+   label over Column, then Sort On beside a wider Order, so "Smallest to
+   Largest" fits. The column names stay the controls' accessible names. */
+@media (max-width: 37.5em) {
+  .sheetwrite-sort-levels thead {
+    display: none;
+  }
+
+  .sheetwrite-sort-levels tbody {
+    display: grid;
+  }
+
+  .sheetwrite-sort-level {
+    display: grid;
+    grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);
+    gap: var(--sheetwrite-space-sm);
+    padding: var(--sheetwrite-list-cell-block) var(--sheetwrite-list-cell-inline);
+  }
+
+  .sheetwrite-sort-level + .sheetwrite-sort-level {
+    border-block-start: var(--sheetwrite-hairline) solid var(--sheetwrite-color-divider);
+  }
+
+  .sheetwrite-sort-level[aria-current="true"] {
+    background-color: var(--sheetwrite-color-fill-selected);
+  }
+
+  .sheetwrite-sort-levels .sheetwrite-sort-level > :is(th, td) {
+    padding: 0;
+    border: none;
+    background: none;
+  }
+
+  .sheetwrite-sort-level > th,
+  .sheetwrite-sort-level > td:nth-child(2) {
+    grid-column: 1 / -1;
+  }
+}
+
+/* Custom Lists (src/custom-lists-dialog.ts), laid out as Excel's: the lists,
+   the selected list's entries as tall as them, then Add over Delete, with
+   the note under the lists. On a phone the parts stack, Add beside Delete. */
+.sheetwrite-custom-lists {
+  --sheetwrite-rows: 8;
+  display: grid;
+  grid-template-columns: minmax(0, 3fr) minmax(0, 2fr) auto;
+  align-items: start;
+  gap: var(--sheetwrite-space-md);
+}
+
+.sheetwrite-custom-lists .sheetwrite-dialog-listbox,
+.sheetwrite-custom-lists .sheetwrite-textarea {
+  box-sizing: border-box;
+  height: calc(
+    var(--sheetwrite-rows) * var(--sheetwrite-size-row) + 2 * var(--sheetwrite-hairline)
+  );
+}
+
+.sheetwrite-custom-lists .sheetwrite-textarea {
+  width: 100%;
+  resize: none;
+}
+
+/* A list shows on one line, cut short as Excel's are, so every row keeps its height. */
+.sheetwrite-custom-lists [role="option"] {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.sheetwrite-custom-lists-actions {
+  display: grid;
+  gap: var(--sheetwrite-space-sm);
+  padding-block-start: calc(1lh + var(--sheetwrite-space-xs));
+}
+
+.sheetwrite-custom-lists > .sheetwrite-dialog-note {
+  grid-column: 1 / -1;
+}
+
+@media (max-width: 37.5em) {
+  .sheetwrite-custom-lists {
+    --sheetwrite-rows: 5;
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .sheetwrite-custom-lists-actions {
+    grid-auto-flow: column;
+    justify-content: start;
+    padding-block-start: 0;
+  }
+}
+
+/* The data-validation error alert (src/validation-alert.ts): the style's
+   glyph beside the message, as Excel's Stop, Warning and Information icons.
+   Hosts can recolour each style with --sheetwrite-validation-*. */
+.sheetwrite-validation-alert {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--sheetwrite-space-md);
+}
+
+.sheetwrite-validation-alert > div {
+  display: grid;
+  gap: var(--sheetwrite-space-sm);
+}
+
+.sheetwrite-validation-alert-icon {
+  box-sizing: border-box;
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: calc(var(--sheetwrite-size-control) - var(--sheetwrite-space-xs));
+  height: calc(var(--sheetwrite-size-control) - var(--sheetwrite-space-xs));
+  border-radius: 50%;
+  background: var(--sheetwrite-validation-stop, var(--sheetwrite-color-danger));
+  color: var(--sheetwrite-color-text-on-accent);
+  font-size: var(--sheetwrite-text-title);
+  font-weight: var(--sheetwrite-weight-strong);
+  line-height: 1;
+}
+
+.sheetwrite-validation-alert-icon[data-style="warning"] {
+  padding-top: var(--sheetwrite-space-sm);
+  border-radius: 0;
+  clip-path: polygon(50% 0, 100% 100%, 0 100%);
+  background: var(
+    --sheetwrite-validation-warning,
+    color-mix(in srgb, var(--sheetwrite-color-warning) 70%, var(--sheetwrite-color-surface))
+  );
+  color: var(--sheetwrite-color-text);
+}
+
+.sheetwrite-validation-alert-icon[data-style="information"] {
+  background: var(--sheetwrite-validation-information, var(--sheetwrite-color-accent));
+  font-family: Georgia, serif;
+}
+
+/* Format Cells (src/format-cells.ts) and Data Validation
+   (src/data-validation-dialog.ts): tabs over one panel at a time. */
+.sheetwrite-format-cells,
+.sheetwrite-data-validation {
+  display: grid;
+  gap: var(--sheetwrite-space-md);
+}
+
+/* The tabs' rows sit a group apart, in Format Cells and Data Validation
+   alike. Each Format Cells tab is as tall as the tallest
+   (src/format-cells.ts measures them as the dialog opens), so switching
+   tabs does not move the buttons; on a phone the dialog fills the screen and
+   scrolls, so a short tab keeps its own height. */
+.sheetwrite-format-cells [role="tabpanel"],
+.sheetwrite-data-validation [role="tabpanel"] {
+  gap: var(--sheetwrite-space-lg);
+}
+
+.sheetwrite-format-cells [role="tabpanel"] {
+  min-height: var(--sheetwrite-format-cells-height, auto);
+}
+
+@media (max-width: 37.5em) {
+  .sheetwrite-format-cells [role="tabpanel"] {
+    min-height: auto;
+  }
+}
+
+/* Alignment's Orientation, as Excel's: the Vertical Text button with its
+   letters stacked, the dial beside it, and the Degrees box under both. */
+.sheetwrite-format-cells-orientation {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: center;
+  gap: var(--sheetwrite-space-md);
+}
+
+.sheetwrite-format-cells-orientation > .sheetwrite-dialog-field {
+  grid-column: 1 / -1;
+}
+
+/* Its letters stack, so its width is a line's height: at least a control's,
+   as square icon buttons are, and the pointer's target on a touch screen,
+   where the dialog's denser control is narrower than the stack's padding. */
+.sheetwrite-format-cells-stacked {
+  min-width: max(var(--sheetwrite-size-control), var(--sheetwrite-target, 0px));
+  height: auto;
+  min-height: calc(3 * var(--sheetwrite-size-control));
+  padding-block: var(--sheetwrite-space-sm);
+  writing-mode: vertical-lr;
+  text-orientation: upright;
+}
+
+/* As tall as the Vertical Text button, its width from the view box. */
+.sheetwrite-format-cells-dial {
+  width: auto;
+  height: calc(3 * var(--sheetwrite-size-control));
+  color: var(--sheetwrite-color-text);
+  cursor: pointer;
+  touch-action: none;
+  fill: currentColor;
+}
+
+.sheetwrite-format-cells-dial[data-off="true"] {
+  opacity: 0.4;
+}
+
+.sheetwrite-format-cells-dial-arc,
+.sheetwrite-format-cells-dial-pointer > path {
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.5;
+}
+
+.sheetwrite-format-cells-dial-arc {
+  stroke: var(--sheetwrite-color-text-tertiary);
+}
+
+.sheetwrite-format-cells-dial-pointer {
+  color: var(--sheetwrite-color-accent);
+  font-size: var(--sheetwrite-text-label);
+}
+
+/* Font: Excel's Font, Font style and Size lists side by side; on a phone,
+   Font over the other two. */
+.sheetwrite-format-cells-font {
+  display: grid;
+  grid-template-columns: minmax(0, 3fr) minmax(0, 2fr) minmax(0, 1fr);
+  gap: var(--sheetwrite-space-md);
+}
+
+@media (max-width: 37.5em) {
+  .sheetwrite-format-cells-font {
+    grid-template-columns: minmax(0, 3fr) minmax(0, 2fr);
+  }
+
+  .sheetwrite-format-cells-font > :first-child {
+    grid-column: 1 / -1;
+  }
+}
+
+/* The three lists line up, as Excel's: each as tall as its seven rows. */
+.sheetwrite-format-cells-font .sheetwrite-dialog-listbox {
+  height: calc(
+    var(--sheetwrite-rows, 6) * var(--sheetwrite-size-row) + 2 * var(--sheetwrite-space-xs)
+  );
+}
+
+.sheetwrite-format-cells-font-preview {
+  display: grid;
+  place-items: center;
+  height: calc(2 * var(--sheetwrite-size-control));
+  overflow: hidden;
+  border: var(--sheetwrite-hairline) solid var(--sheetwrite-color-border-subtle);
+  white-space: nowrap;
+}
+
+/* Border, as Excel's: the Line choices, and beside them the Presets over the
+   diagram, its buttons beside and under the preview; on a phone, one column
+   in that order. A line sample sits beside each Style name, and the presets
+   are captioned icon buttons. */
+.sheetwrite-format-cells-borders {
+  display: grid;
+  grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);
+  grid-template-rows: auto 1fr;
+  align-items: start;
+  gap: var(--sheetwrite-space-lg);
+}
+
+.sheetwrite-format-cells-borders > :first-child {
+  grid-row: 1 / span 2;
+}
+
+@media (max-width: 37.5em) {
+  .sheetwrite-format-cells-borders {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: none;
+  }
+
+  .sheetwrite-format-cells-borders > :first-child {
+    grid-row: auto;
+  }
+}
+
+.sheetwrite-format-cells-line {
+  flex: none;
+  width: calc(2 * var(--sheetwrite-size-control));
+}
+
+.sheetwrite-format-cells-presets {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sheetwrite-space-lg);
+}
+
+.sheetwrite-format-cells-preset {
+  display: grid;
+  justify-items: center;
+  gap: var(--sheetwrite-space-xs);
+  color: var(--sheetwrite-color-text-tertiary);
+  font-size: var(--sheetwrite-text-label);
+}
+
+.sheetwrite-format-cells-border {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: var(--sheetwrite-space-sm);
+  max-width: var(--sheetwrite-width-md);
+}
+
+.sheetwrite-format-cells-border-side,
+.sheetwrite-format-cells-border-foot {
+  display: flex;
+  justify-content: space-between;
+  gap: var(--sheetwrite-space-sm);
+}
+
+.sheetwrite-format-cells-border-side {
+  flex-direction: column;
+}
+
+.sheetwrite-format-cells-border-foot {
+  grid-column: 2;
+}
+
+.sheetwrite-format-cells-border-preview {
+  display: grid;
+  min-height: calc(4 * var(--sheetwrite-size-control));
+  padding: var(--sheetwrite-space-lg);
+  border-radius: var(--sheetwrite-radius-frame, var(--sheetwrite-radius-md));
+  background: var(--sheetwrite-color-surface-subtle);
+}
+
+.sheetwrite-format-cells-border-cells {
+  display: grid;
+}
+
+/* The sample text keeps 4.5:1 on the preview's fill. */
+.sheetwrite-format-cells-border-cells > span {
+  display: grid;
+  place-items: center;
+  color: var(--sheetwrite-color-text-secondary);
+}
+
+/* Fill: the palette, and beside it Pattern Color, Pattern Style and the
+   Sample; on a phone, under it. The tab is as tall as the tallest, and the
+   Sample takes the height its column leaves, so no empty band sits above the
+   buttons. */
+.sheetwrite-format-cells [role="tabpanel"]:has(> .sheetwrite-format-cells-fill) {
+  align-content: stretch;
+}
+
+.sheetwrite-format-cells-fill {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: var(--sheetwrite-space-lg);
+}
+
+.sheetwrite-format-cells-fill > .sheetwrite-dialog-field {
+  grid-template-rows: auto 1fr;
+}
+
+.sheetwrite-format-cells-fill-pattern {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sheetwrite-space-lg);
+}
+
+.sheetwrite-format-cells-fill-pattern > .sheetwrite-dialog-field:last-child {
+  flex: 1 1 auto;
+  grid-template-rows: auto 1fr;
+  align-content: stretch;
+}
+
+@media (max-width: 37.5em) {
+  .sheetwrite-format-cells-fill {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+.sheetwrite-format-cells-fill-sample {
+  min-height: calc(2 * var(--sheetwrite-size-control));
+  border: var(--sheetwrite-hairline) solid var(--sheetwrite-color-border-subtle);
+  border-radius: var(--sheetwrite-radius-frame, var(--sheetwrite-radius-md));
+}
+
+/* Colour palettes (src/color-palette.ts): Excel's ten columns of swatches,
+   as large as a control but narrowing to fit a phone. */
+.sheetwrite-color-palette {
+  display: grid;
+  justify-items: start;
+  gap: var(--sheetwrite-space-sm);
+}
+
+.sheetwrite-color-palette-grid {
+  display: grid;
+  grid-template-columns: repeat(10, minmax(0, var(--sheetwrite-size-control)));
+  gap: var(--sheetwrite-space-xs);
+  width: 100%;
+}
+
+.sheetwrite-color-palette-grid > .sheetwrite-swatch {
+  width: 100%;
+  height: auto;
+  aspect-ratio: 1;
+}
+
+/* On a phone's touch screen ten swatches across cannot each be a whole
+   target, so the palette turns: each theme colour is a row, its shades
+   across it, and the standard colours fill rows as wide. As a dialog's
+   buttons do (primitives.css), each swatch paints the target less the touch
+   slack on each side and reaches the rest with a transparent ::before; the
+   gap is twice the slack, so the targets tile without overlapping, and the
+   palette, Standard Colors and More Colors… fit a phone's dialog together. */
+@media (pointer: coarse) and (max-width: 37.5em) {
+  .sheetwrite-color-palette-grid {
+    grid-template-columns: repeat(
+      6,
+      calc(var(--sheetwrite-target) - 2 * var(--sheetwrite-touch-slack))
+    );
+    gap: calc(2 * var(--sheetwrite-touch-slack));
+  }
+
+  .sheetwrite-color-palette-grid[data-shades] {
+    grid-template-rows: repeat(
+      10,
+      calc(var(--sheetwrite-target) - 2 * var(--sheetwrite-touch-slack))
+    );
+    grid-auto-flow: column;
+  }
+
+  .sheetwrite-color-palette-grid > .sheetwrite-swatch {
+    position: relative;
+  }
+
+  .sheetwrite-color-palette-grid > .sheetwrite-swatch::before {
+    content: "";
+    position: absolute;
+    inset: calc(-1 * (var(--sheetwrite-touch-slack) + var(--sheetwrite-hairline)));
+  }
+}
+
+.sheetwrite-color-palette > .sheetwrite-button[aria-checked="true"] {
+  border-color: var(--sheetwrite-color-accent);
+  background-color: var(--sheetwrite-color-fill-on);
+  box-shadow: inset 0 0 0 var(--sheetwrite-hairline) var(--sheetwrite-color-accent);
+}
+
+/* More Colors…'s colour box is a target of its own: the pointer's. */
+.sheetwrite-color-palette input[type="color"] {
+  min-height: var(--sheetwrite-target, var(--sheetwrite-size-compact));
+}
+
+.sheetwrite-color-button {
+  justify-content: flex-start;
+  width: 100%;
+}
+
+.sheetwrite-color-button > .sheetwrite-label {
+  flex: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* A Color box's palette lies in the dialog body's scroll area, never over
+   the dialog's title or tabs: it floats under the button, inside the body
+   (src/color-palette.ts scrolls the body to show it); on a phone it sits in
+   the body's flow under the button and scrolls with the body, not on its own. */
+.sheetwrite-color-field {
+  position: relative;
+}
+
+.sheetwrite-color-popover {
+  position: absolute;
+  inset-block-start: calc(100% + var(--sheetwrite-space-xs));
+  inset-inline-start: 0;
+  z-index: var(--sheetwrite-z-popup);
+  width: max-content;
+  margin: 0;
+  padding: var(--sheetwrite-space-md);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+@media (max-width: 37.5em) {
+  .sheetwrite-color-popover {
+    position: static;
+    width: auto;
+    overflow-y: visible;
+    overscroll-behavior: auto;
+    box-shadow: none;
+  }
+}

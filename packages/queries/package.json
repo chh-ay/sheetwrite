@@ -1,0 +1,70 @@
+{
+  "name": "@sheetwrite/queries",
+  "version": "0.7.4",
+  "type": "module",
+  "description": "Refresh a workbook's saved queries, kept in XLSX as Power Query M, and shape CSV or JSON data with a columnar query engine in Rust and WebAssembly. An add-on for Sheetwrite.",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/chh-ay/sheetwrite.git",
+    "directory": "packages/queries"
+  },
+  "homepage": "https://www.sheetwrite.dev/docs/features/data/data-operations/",
+  "keywords": [
+    "power query",
+    "query engine",
+    "columnar",
+    "csv",
+    "json",
+    "data transformation",
+    "spreadsheet",
+    "excel",
+    "xlsx",
+    "data grid",
+    "datagrid",
+    "webassembly",
+    "wasm",
+    "rust",
+    "typescript"
+  ],
+  "bugs": {
+    "url": "https://github.com/chh-ay/sheetwrite/issues"
+  },
+  "sideEffects": false,
+  "main": "./dist/node.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "node": {
+        "types": "./dist/node.d.ts",
+        "default": "./dist/node.js"
+      },
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    },
+    "./wasm": "./pkg/sheetwrite_queries_bg.wasm"
+  },
+  "files": [
+    "dist/**/*.js",
+    "dist/**/*.d.ts",
+    "pkg/sheetwrite_queries.js",
+    "pkg/sheetwrite_queries.d.ts",
+    "pkg/sheetwrite_queries_bg.wasm"
+  ],
+  "publishConfig": {
+    "access": "public",
+    "provenance": true
+  },
+  "scripts": {
+    "build": "rm -rf dist && bun ../../scripts/wasm-pack.ts build ../../crates/queries --target web --out-dir ../../packages/queries/pkg && bun build.ts && tsc -p tsconfig.build.json && rm -f dist/types.js && bun ../../scripts/package-dist.ts .",
+    "prepublishOnly": "bun run build",
+    "typecheck": "tsc --noEmit -p tsconfig.json"
+  },
+  "dependencies": {
+    "@sheetwrite/core": "workspace:*"
+  },
+  "devDependencies": {
+    "@sheetwrite/xlsx": "workspace:*",
+    "fflate": "0.8.3"
+  }
+}

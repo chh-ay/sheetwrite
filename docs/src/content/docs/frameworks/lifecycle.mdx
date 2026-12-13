@@ -1,0 +1,306 @@
+---
+title: Adapter lifecycle
+description: Initialization, readiness, resets, and transaction ownership across every Sheetwrite framework adapter.
+---
+
+Every adapter follows one lifecycle:
+
+1. mount the framework component;
+2. initialize the shared WASM runtime;
+3. create one `Grid`, called a *generation* (each replacement `Grid` is the next generation);
+4. publish readiness;
+5. reset only when structural ownership changes;
+6. destroy the generation on unmount.
+
+Pick a framework in any tab group below; the selection is remembered and reused across documentation pages.
+
+## Pick the ownership model
+
+Use **`Sheetwrite`** for a data-first, uncontrolled grid: pass columns plus initial rows and let the component own the live document.
+
+Use **`SheetwriteGrid`** for an advanced `Workbook` plus eager data or a datasource. It exposes the imperative `Grid` after readiness and keeps structural configuration under the host's control.
+
+<Tabs sync="framework" label="Framework">
+  <Tab title="Vanilla">
+
+The imperative core has one ownership mode: the host supplies the workbook and data, awaits runtime initialization, and destroys the returned grid.
+
+```ts prelude="framework" partial="requires host, workbook and data declarations" title="Vanilla lifecycle"
+import { createGrid, initSheetwrite } from "@sheetwrite/core";
+
+await initSheetwrite();
+const grid = createGrid(host, { workbook, data });
+
+// Later, when the host DOM lifetime ends:
+grid.destroy();
+```
+
+A grid whose lifetime is one block, as in a test, a print or export job, or a script, can be declared with `using`: it is destroyed when the block ends, also when a line in it throws. `SheetwriteStore`, `SpreadsheetShell`, `SyncCoordinator`, `PresenceCoordinator`, `CommentCoordinator`, `IndexedDbPendingCommitStorage` and `HistoryArchive` work the same way: `using` calls their `dispose()`, `destroy()`, `close()` or `releaseMemory()`. In TypeScript, `using` needs `"ESNext.Disposable"` (or `"ESNext"`) in `lib`, or `@types/node`.
+
+```ts prelude="framework" partial="requires host, workbook and data declarations" title="A grid for one block"
+import { createGrid, initSheetwrite } from "@sheetwrite/core";
+
+await initSheetwrite();
+{
+  using grid = createGrid(host, { workbook, data });
+  grid.setSelection({ kind: "range", range: { sheet: "sales", start: { row: 0, col: 0 }, end: { row: 9, col: 1 } } });
+  console.log(grid.aggregate(1, "sum"));
+} // grid.destroy() runs here
+```
+
+  </Tab>
+  <Tab title="React">
+
+```tsx prelude="react" partial="requires component-owned columns and rows" title="React ownership"
+<Sheetwrite
+  columns={columns}
+  defaultRows={rows}
+  height={420}
+  onGridChange={persist}
+  onReady={({ grid, generation, reason }) => observe(grid, generation, reason)}
+/>
+```
+
+```tsx prelude="react" partial="requires workbook and datasource declarations" title="React advanced grid"
+<SheetwriteGrid
+  ref={gridRef}
+  workbook={workbook}
+  datasource={datasource}
+  onReady={({ grid }) => connect(grid)}
+/>
+```
+
+`defaultRows` is seed data. Changing it after mount does not replace committed edits; a new `columns`, `defaultRows`, or `sheetName` identity derives a new document and creates a new generation.
+
+  </Tab>
+  <Tab title="Vue">
+
+```vue prelude="vue" partial="requires component-owned columns and rows" title="Vue ownership"
+<Sheetwrite
+  :columns="columns"
+  :default-rows="rows"
+  :height="420"
+  @grid-change="persist"
+  @ready="({ grid, generation, reason }) => observe(grid, generation, reason)"
+/>
+```
+
+```vue prelude="vue" partial="requires workbook and datasource declarations" title="Vue advanced grid"
+<SheetwriteGrid
+  ref="gridComponent"
+  :workbook="workbook"
+  :datasource="datasource"
+  @ready="({ grid }) => connect(grid)"
+/>
+```
+
+The template ref exposes `{ grid }` after readiness. `defaultRows` seeds the document once; a new `columns`, `defaultRows`, or `sheetName` identity creates a new generation.
+
+  </Tab>
+  <Tab title="Svelte">
+
+```svelte prelude="svelte" partial="requires component-owned columns and rows" title="Svelte ownership"
+<script lang="ts">
+  import type { GridReadyEvent } from "@sheetwrite/svelte";
+  const handleReady = ({ grid, generation, reason }: GridReadyEvent) =>
+    observe(grid, generation, reason);
+</script>
+
+<Sheetwrite {columns} defaultRows={rows} height={420} onGridChange={persist} onReady={handleReady} />
+```
+
+```svelte prelude="svelte" partial="requires workbook and datasource declarations" title="Svelte advanced grid"
+<script lang="ts">
+  import type { Grid, GridReadyEvent } from "@sheetwrite/svelte";
+  let gridRef = $state<Grid | undefined>();
+  const handleReady = ({ grid }: GridReadyEvent) => connect(grid);
+</script>
+
+<SheetwriteGrid bind:grid={gridRef} {workbook} {datasource} onReady={handleReady} />
+```
+
+`bind:grid` publishes the live handle and clears it on reset or unmount. `defaultRows` seeds the document once; a new `columns`, `defaultRows`, or `sheetName` identity creates a new generation.
+
+  </Tab>
+</Tabs>
+
+## Readiness is generation-scoped
+
+`onReady` receives `{ grid, generation, reason }`. `generation` is one-based and increments whenever the adapter replaces its `Grid`. `reason` is exactly one of:
+
+- `"initial"` — the first generation after mount and WASM initialization;
+- `"input-reset"` — a reset-classified document input changed identity;
+- `"renderer-reset"` — `renderer`, `workerUrl`, or `renderers` changed identity.
+
+The exposed handle (React ref, Vue `expose`, Svelte `bind:grid`) is assigned before `onReady` runs and cleared when that generation is destroyed. Reattach subscriptions and collaboration coordinators inside `onReady`; never retain a stale `Grid` across a reset.
+
+## Controlled values do not reset the document
+
+`theme`, `readOnly`, `config`, `overscan`, and `minColumns` are live: changing them updates the current generation in place without recreating the grid or replaying `defaultRows`. Callbacks and host sizing (`height`, `fill`, `className`/`class`, `style`) are also safe to change live.
+
+Structural changes are different. Every reset-classified input is compared by identity:
+
+| Change | Result |
+| --- | --- |
+| `workbook`, `data`, `datasource`, `datasourceStorage`, `presentation` | New generation, `reason: "input-reset"` |
+| `editors`, `protectionResolver`, `mutationPolicy`, `transactionResourceLimits`, `hyperlinkActivation`, `addons`, `progress` | New generation, `reason: "input-reset"` |
+| `renderer`, `workerUrl`, `renderers` | New generation, `reason: "renderer-reset"` |
+| `columns`, `defaultRows`, `sheetName` (simple component) | New derived document, `reason: "input-reset"` |
+| `theme`, `readOnly`, `config`, `overscan`, `minColumns` | In-place update, no reset |
+
+Keep reset-classified inputs referentially stable (module constants, memoized values, or state) unless you intend to create a new generation.
+
+## Transactions and persistence
+
+`onGridChange` receives committed transactions. `transaction.patches` is the exhaustive document operation list; `changes` is the cell-level compatibility view.
+
+```ts prelude="framework" partial="requires an operation queue" title="Persist committed transactions"
+function persist(event: ChangeEvent): void {
+  if (event.source === "local") operationQueue.push(...event.transaction.patches);
+}
+```
+
+Use `event.commitReason` for audit context, not to reconstruct the transaction. For offline durability and replay, persist operations with `SheetwriteStore` or your own `PersistenceAdapter`.
+
+## Loading states and skeletons
+
+A grid waits twice: for the WASM runtime before it mounts, and for datasource rows after it mounts.
+
+### Before the grid mounts
+
+While the runtime loads, and until the grid paints its first frame, each adapter covers the host with a skeleton of the grid: the column header bar, the row number strip and faint grid lines at the grid's own row height and column widths, with the toolbar and sheet tab bands when they are on. It is static HTML and CSS, so a server-rendered page has it in its HTML. When the first frame is painted, including a worker renderer's first frame, the cover fades out (at once under reduced motion). The host carries `aria-busy="true"` until then, or until initialization fails.
+
+Give `SheetwriteGrid` (and `Sheetwrite`) a `height` or `fill`. Without one, the host has no height of its own: it collapses around the cover, then jumps to the grid's size when the grid mounts. With one, the cover and the grid fill the same box and nothing around them moves.
+
+To show your own loading UI instead, pass it as the fallback: React's `fallback` prop, Vue's `#fallback` slot or Svelte's `fallback` snippet. It goes inside a `.sheetwrite-fallback` element that covers the host and fades out the same way. `skeleton={false}` (Vue: `:skeleton="false"`) shows nothing instead.
+
+<Tabs sync="framework" label="Framework">
+  <Tab title="React">
+
+```tsx prelude="react" partial="requires workbook and datasource declarations" title="Own fallback"
+<SheetwriteGrid
+  workbook={workbook}
+  datasource={datasource}
+  height={420}
+  fallback={<p className="grid-loading">Loading the pipeline…</p>}
+/>
+```
+
+  </Tab>
+  <Tab title="Vue">
+
+```vue prelude="vue" partial="requires workbook and datasource declarations" title="Own fallback"
+<SheetwriteGrid :workbook="workbook" :datasource="datasource" :height="420">
+  <template #fallback>
+    <p class="grid-loading">Loading the pipeline…</p>
+  </template>
+</SheetwriteGrid>
+```
+
+  </Tab>
+  <Tab title="Svelte">
+
+```svelte prelude="svelte" partial="requires workbook and datasource declarations" title="Own fallback"
+{#snippet loading()}
+  <p class="grid-loading">Loading the pipeline…</p>
+{/snippet}
+
+<SheetwriteGrid {workbook} {datasource} height={420} fallback={loading} />
+```
+
+  </Tab>
+</Tabs>
+
+Without a framework, call `renderGridSkeleton(host, options)` before `initSheetwrite`; `createGrid` removes the skeleton after its first frame. See [Show a skeleton while it loads](/docs/frameworks/vanilla/#show-a-skeleton-while-it-loads). Your own markup can use the same sizes: `gridSkeletonStyle(options)` from `@sheetwrite/core/adapter` returns the skeleton's CSS custom properties for the options you give the grid.
+
+The skeleton does not move by default. To add a shimmer, set `--sheetwrite-skeleton-shimmer: sheetwrite-shimmer` on the host or an ancestor. It is CSS only, and reduced motion turns it off.
+
+After a failed initialization only your fallback shows, not the skeleton. Show your error UI from `onInitializationError` (Vue: `initialization-error`); see [Initialization failures](#initialization-failures).
+
+### Why the canvas does not animate
+
+An animated skeleton inside the grid would repaint every loading cell on every frame for as long as rows load. That keeps the main thread (or the render worker) busy, costs battery, competes with scrolling for the same frames, and stops a scroll from reusing the pixels it already painted. Moving placeholders also ignore users who asked for reduced motion. So the grid paints its loading placeholder once, in frames it paints anyway, and never schedules a frame for it. Animation belongs to the skeleton before mount, where CSS runs it off the canvas and `prefers-reduced-motion` can turn it off.
+
+### Cells that have not loaded
+
+Before its page arrives, a cell shows a static bar about 60% of the cell wide in `--sheetwrite-skeleton` (the text color at 12% over the cell), in both [datasource storage](/docs/features/data/datasources/#storage) modes:
+
+- **Dense** (the default): an empty cell in rows the datasource has not delivered yet. A cell edited before its page arrives shows its value.
+- **Paged** (`datasourceStorage: { mode: "paged" }`): an unloaded cell, and a formula that reads one, instead of the `#GETTING_DATA` text.
+
+Only the painting changes. `getCell`, copy and export still return what the store holds: an empty cell in dense storage, the `#GETTING_DATA` error value in paged storage.
+
+For assistive technology, the grid's `role="grid"` element carries `aria-busy="true"` while the rows it shows wait on `getRows`, and drops it when they arrive. A loading cell reads as "Loading".
+
+### React to loading
+
+The `loading-change` event fires when the rows the grid shows start or stop waiting on `getRows`, with `{ sheet, waiting }`. It fires once per change, a microtask after it, so a listener added right after `createGrid` hears the first wait.
+
+<Tabs sync="framework" label="Framework">
+  <Tab title="Vanilla">
+
+```ts prelude="core" partial="requires a mounted grid with a datasource" title="Vanilla loading status"
+const status = document.querySelector<HTMLElement>("#grid-status");
+grid.on("loading-change", ({ waiting }) => {
+  if (status) status.textContent = waiting ? "Loading rows…" : "";
+});
+```
+
+  </Tab>
+  <Tab title="React">
+
+```tsx prelude="react" partial="requires workbook and datasource declarations" title="React loading status"
+<SheetwriteGrid
+  workbook={workbook}
+  datasource={datasource}
+  height={420}
+  onLoadingChange={({ waiting }) => document.body.toggleAttribute("data-loading-rows", waiting)}
+/>
+```
+
+  </Tab>
+  <Tab title="Vue">
+
+```vue prelude="vue" partial="requires workbook and datasource declarations" title="Vue loading status"
+<SheetwriteGrid
+  :workbook="workbook"
+  :datasource="datasource"
+  :height="420"
+  @loading-change="({ waiting }) => document.body.toggleAttribute('data-loading-rows', waiting)"
+/>
+```
+
+  </Tab>
+  <Tab title="Svelte">
+
+```svelte prelude="svelte" partial="requires workbook and datasource declarations" title="Svelte loading status"
+<script lang="ts">
+  import type { GridEvents } from "@sheetwrite/core";
+  let loading = $state(false);
+  const handleLoadingChange = ({ waiting }: GridEvents["loading-change"]) => (loading = waiting);
+</script>
+
+<p>{loading ? "Loading rows…" : ""}</p>
+<SheetwriteGrid {workbook} {datasource} height={420} onLoadingChange={handleLoadingChange} />
+```
+
+  </Tab>
+</Tabs>
+
+To ask about particular cells, the store has `getCellLoadState(address)`: `"unloaded"`, `"loaded-empty"`, `"loaded-value"` or `"local-edit"`. It reports a cell as `"unloaded"` while the grid shows it loading, in both storage modes: on a dense sheet, an empty cell of the active sheet whose row no page has loaded yet. A dense store without a datasource reports every cell as loaded. A paged store also has `isRangeFullyLoaded(range)`.
+
+## Initialization failures
+
+Framework components surface initialization errors instead of rendering a dead grid. React uses `fallback` and `onInitializationError`; Vue and Svelte support fallback content or slots plus their error callback/event.
+
+A page starts the WASM runtime only once, and every adapter uses that runtime. When several adapters pass a `wasmSource` at the same time, the first one is used. Until the start succeeds, a changed `wasmSource` or a remount tries again. After the runtime is ready, its source stays the same until the page reloads.
+
+## Server rendering
+
+Importing an adapter during SSR is safe, but the grid initializes only after a browser mount. Put it behind the host framework's client boundary:
+
+- React/Next.js: a client component;
+- Nuxt: `<ClientOnly>`;
+- SvelteKit: a browser-only branch or client-mounted component.
+
+No framework owns the runtime. All adapters use the same one-time initializer.

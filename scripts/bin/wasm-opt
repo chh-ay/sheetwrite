@@ -1,0 +1,4 @@
+#!/bin/sh
+# wasm-pack runs the first wasm-opt on PATH; scripts/wasm-pack.ts puts this
+# directory first, so engine builds optimize through the output cache.
+exec bun "$(dirname "$0")/../wasm-opt-cache.ts" "$@"

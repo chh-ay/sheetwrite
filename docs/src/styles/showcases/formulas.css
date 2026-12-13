@@ -1,0 +1,51 @@
+/* The formulas showcase: the playground's formula field and the family chips. */
+
+/* A formula is longer than the shared field's typical entry. */
+.sw-showcase__try-form .sw-fx-draft {
+  flex-basis: 20rem;
+  max-width: 26rem;
+}
+
+/* Beside the formula there is room for the button: keep them on one line, at
+   a width that shows most of a formula. */
+@media (min-width: 40rem) {
+  .sw-showcase__try-form:has(.sw-fx-draft) {
+    flex-wrap: nowrap;
+  }
+
+  .sw-showcase__try-form .sw-fx-draft {
+    flex: none;
+    width: 24rem;
+  }
+}
+
+.sw-fx-families {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sw-space-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.sw-fx-families li {
+  padding: var(--sw-space-1) var(--sw-space-3);
+  border: var(--sw-hairline) solid var(--sw-border);
+  border-radius: var(--sw-radius-round);
+  color: var(--sw-fg);
+  font-size: var(--sw-text-caption);
+}
+
+/* The family chips are a row of tags, not a bulleted prose list. */
+.sw-showcase__section .sw-fx-families {
+  padding: 0;
+}
+
+.sw-fx-families > li {
+  margin: 0;
+  list-style: none;
+}
+
+.sw-fx-families > li::marker {
+  content: none;
+}

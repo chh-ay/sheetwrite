@@ -1,0 +1,309 @@
+---
+title: Data model
+headTitle: Excel Data Model and relationships
+description: "Relate workbook tables with one-to-many relationships that are saved in the workbook, undone and synchronized."
+---
+
+The data model, its relationships, DAX measures and model pivots run in Sheetwrite's engine, the same WebAssembly on every platform: on Mac, Windows, Linux and iPad, in any browser. Excel's own data model, Power Pivot, runs only in Excel for Windows.
+
+Every workbook table is a table of the data model. A relationship links two tables with one key column on each side:
+
+- `from` is the many side, the foreign key. Many `from` rows can have the same key.
+- `to` is the one side, the key. Each non-blank key is unique in its column.
+
+The names follow the `modelRelationship` element that Excel writes in its XLSX files.
+
+<Frame caption="Data › Data Tools › Relationships lists the tables and their relationships, with the status of each key.">
+  <Screenshot
+    name="data-model"
+    alt="The Data Model panel beside an Orders table: it lists the Orders and Regions tables, the relationship from Orders Region to Regions Region with every key matching, and the form to edit it."
+  />
+</Frame>
+
+```ts compile title="Relate orders to customers"
+import { initSheetwrite, SheetwriteStore, type WorkbookSnapshot } from "@sheetwrite/core";
+
+await initSheetwrite();
+
+const snapshot: WorkbookSnapshot = {
+  schemaVersion: 1,
+  workbook: { activeSheet: "data" },
+  sheets: [
+    {
+      id: "data",
+      name: "Data",
+      order: 0,
+      rowCount: 10,
+      columns: ["A", "B", "C", "D"].map((key) => ({
+        key,
+        header: key,
+        width: 100,
+        type: "text" as const,
+      })),
+      tables: [
+        {
+          id: "orders",
+          name: "Orders",
+          range: { sheet: "data", start: { row: 0, col: 0 }, end: { row: 4, col: 1 } },
+          columns: [
+            { id: "customer", name: "Customer" },
+            { id: "amount", name: "Amount" },
+          ],
+          headerRow: true,
+          totalsRow: false,
+        },
+        {
+          id: "customers",
+          name: "Customers",
+          range: { sheet: "data", start: { row: 0, col: 2 }, end: { row: 3, col: 3 } },
+          columns: [
+            { id: "id", name: "ID" },
+            { id: "region", name: "Region" },
+          ],
+          headerRow: true,
+          totalsRow: false,
+        },
+      ],
+      cells: [],
+    },
+  ],
+};
+
+using store = SheetwriteStore.fromSnapshot(snapshot); // freed at the end of the scope, also on the throw below
+store.setRelationship({
+  id: "orders-customers",
+  from: { table: "orders", column: "customer" },
+  to: { table: "customers", column: "id" },
+});
+// The snapshot now holds `workbook.dataModel.relationships`.
+const saved = store.exportSnapshot().workbook.dataModel?.relationships ?? [];
+if (saved.length !== 1) throw new Error("The relationship was not saved");
+```
+
+## Data model panel
+
+In the ribbon, **Data › Data Tools › Manage Data Model** (its button is labeled **Data Model**) and **Relationships** open the data model panel. Data Model appears when the workbook has a table, a stored table (see [XLSX files](#xlsx-files)) included, and Relationships when it has two. The panels come with the [pivots add-on](/docs/features/analysis/pivot-tables/#install-the-add-on) and load on first use.
+
+- **Tables** lists each table with its column and data-row counts, and **Date table by Date** after a table marked as a date table. A stored table comes after the worksheet tables, marked **Read-only**, with its row count and, until its rows have loaded, why they are not there yet. Select a table to pick its **Date column**, as Excel's Mark as Date Table does, or **Not a date table** to remove the mark; each change is one undo step. As in Excel, the panel keeps only a column of dates, each once and without blank rows, and shows the reason otherwise; the API keeps any column, because cells can change later. A stored table's date column is one Excel's model types as dates.
+- **Relationships** lists each relationship as `Data[Key] → Lookup[Key]` with its key status, **Inactive** before it when it is inactive, and **Edit** and **Delete** buttons.
+- The form picks the data table and its key column (the many side), and the lookup table and its key column (the one side). Its **Active** box is ticked for a new relationship; untick it to save an inactive one, as in Excel's Edit Relationship dialog.
+
+Each save and delete is one undo step. As Excel's Create Relationship dialog does, the panel does not keep a relationship whose lookup keys repeat or whose key types differ; it shows the reason instead. The API keeps such a relationship, because cells can change later. Keys of a stored table are checked once its rows have loaded.
+
+The table pickers of this panel and of the Measures, Calculated Columns and Hierarchies panels name a stored table with its read-only mark and row count, and PivotTable Fields shows a stored base or related table's row, marked the same way, above its fields.
+
+## Rules
+
+A relationship refers to tables and columns by their stable IDs, so renames, column moves and row or column edits keep it. A new relationship is refused when:
+
+- a table or a column does not exist,
+- both sides are the same table,
+- another relationship already joins the same two columns,
+- it is active and another active relationship already joins the same two tables,
+- it is active and the active relationships would form a cycle when direction is ignored. So two related tables always have exactly one active path between them, as in Excel.
+
+An inactive relationship (`active: false`) carries no filter and groups no pivot. It is there for a measure's `USERELATIONSHIP`, so two tables can relate through two key pairs, such as orders to days by order day and by ship day. Leaving `active` out means active.
+
+Removing a table or a column keeps the relationships that refer to it, and undo restores a working model.
+
+A [query](/docs/api/queries/) refresh keeps the ID and column IDs of its output table, so relationships to that table stay. Pivots over related tables update in the same undo step as the refresh.
+
+## Undo and collaboration
+
+`setRelationship` and `removeRelationship` are document operations. Each change is one undo step, and it is saved and synchronized like other workbook metadata. Two concurrent relationship changes conflict, because the rules apply to the whole model. A pending relationship also conflicts with a concurrent change to one of its tables, or with the removal of a sheet.
+
+| Store method | Result |
+| --- | --- |
+| `getRelationships()` | Copies of the saved relationships |
+| `setRelationship(relationship)` | Inserts it, or replaces the one with its ID |
+| `removeRelationship(id)` | Removes it |
+| `getRelationshipStatus(id)` | Whether the keys resolve, checked from the current cells |
+
+## Key checks
+
+The engine checks the key values each time `getRelationshipStatus` is called. The check is in the engine's [pivot family](/docs/start/engine-families/), which loads as soon as the workbook has a data model. Keys match as pivot group keys do: numbers by value, and text without case. A blank key matches nothing.
+
+| Status | Meaning |
+| --- | --- |
+| `ok` | Every non-blank one-side key is unique. `unmatched` counts the non-blank many-side keys that no one-side row holds. |
+| `missingTable`, `missingColumn` | A table or a column was removed. |
+| `typeMismatch` | The key at `row` on side `from` or `to` is a boolean, an error on the one side, or a number among text keys (or text among numbers). |
+| `duplicateKey` | Two one-side rows hold equal keys. `rows` are their data-row offsets. |
+| `unavailable` | The pivot family has not loaded yet, or no relationship has this ID. |
+
+## Pivots across related tables
+
+A model source names a base table (the many side) and the fields to read. Each field is a table and column ID. A field's table must be the base table or a table the base reaches through active many-to-one relationships. Field `i` in `rows`, `columns`, `values` and `filters` is `model.fields[i]`.
+
+```ts prelude="core" partial="requires a grid with the tables and relationship above" title="Amount by customer region"
+grid.setPivot({
+  id: "by-region",
+  name: "By region",
+  source: {
+    model: {
+      table: "orders",
+      fields: [
+        { table: "customers", column: "region" },
+        { table: "orders", column: "amount" },
+      ],
+    },
+  },
+  anchor: { row: 0, col: 0 },
+  rows: [0],
+  columns: [],
+  values: [{ field: 1, aggregation: "SUM" }],
+});
+```
+
+The result equals a pivot over the table you get by looking up each related column for every base row:
+
+| Case | Related value |
+| --- | --- |
+| The key matches one row | That row's cell |
+| The key matches no row, or is blank | Blank |
+| The many-side key is an error | That error |
+
+A duplicate one-side key or a key type mismatch shows `#VALUE!` at the anchor. A missing table, column or relationship shows `#REF!`. Model pivots wait in the workbook until the pivot family arrives, then compute. XLSX export writes them as PivotTables over Excel's data model; see [XLSX files](#xlsx-files).
+
+In the PivotTable Fields panel, a pivot over a table shows a **Related** section for each table that its table reaches through relationships. Ticking a related column adds it where Excel adds a field of its kind, and its ▾ menu adds it to a chosen area. A table source then becomes a model source whose first fields are the table's columns, so the fields in use keep their indices. This is one undo step. The panel names a related field with its table, for example `Customers › Region`.
+
+## Measures
+
+A measure is a named [DAX](https://learn.microsoft.com/en-us/dax/dax-overview) formula, the formula language of Excel's Power Pivot, saved in `workbook.dataModel.measures`. A pivot with a model source shows it as a value field, `{ measure: id }`. As in Excel, each value cell, subtotal and grand total calculates the formula again in its own filter context: the row items, column items and report filters that select it. So a total of `=SUM(Orders[Amount])/COUNT(Orders[Amount])` is the mean of all its rows, not the sum of the means above it ([Measures in Power Pivot](https://support.microsoft.com/en-us/office/measures-in-power-pivot-86484821-a324-4da3-803b-82fd2e5033f4), [filter context](https://learn.microsoft.com/en-us/dax/dax-overview#filter-context)).
+
+```ts prelude="core" partial="requires a grid with the tables and relationship above" title="Mean amount by customer region"
+grid.applyTransaction({
+  patches: [
+    {
+      op: "setMeasure",
+      measure: {
+        id: "mean-amount",
+        name: "Mean Amount",
+        table: "orders",
+        formula: "=SUM(Orders[Amount])/COUNT(Orders[Amount])",
+      },
+    },
+  ],
+});
+grid.setPivot({
+  id: "mean-by-region",
+  name: "Mean by region",
+  source: {
+    model: {
+      table: "orders",
+      fields: [{ table: "customers", column: "region" }],
+    },
+  },
+  anchor: { row: 0, col: 0 },
+  rows: [0],
+  columns: [],
+  values: [{ measure: "mean-amount" }],
+});
+```
+
+- **Names.** Every measure belongs to a home table. Measure names are unique ignoring case and differ from the column names of the home table, following the DAX [naming requirements](https://learn.microsoft.com/en-us/dax/dax-syntax-reference#naming-requirements). The default header of a measure value is the measure name.
+- **Formulas.** A measure is DAX. It names model columns as `Table[Column]` or `'Table'[Column]`, tables by name, other measures as `[Measure]` ([column and measure references](https://learn.microsoft.com/en-us/dax/best-practices/dax-column-measure-references)), and its own variables with `VAR name = … RETURN …`. It uses the operators `+ - * / ^ & = <> < <= > >= && || NOT IN`, `{ … }` lists, and `--`, `//` and `/* */` comments. The leading `=` is optional when you type a measure; the saved formula keeps it. Cell and range references and worksheet-only functions are not DAX.
+- **Functions.** The aggregates `SUM`, `AVERAGE`, `MIN`, `MAX`, `COUNT`, `COUNTA`, `COUNTBLANK` and `DISTINCTCOUNT` of one column, and `COUNTROWS` of a table. The iterators `SUMX`, `AVERAGEX`, `MINX`, `MAXX` and `COUNTX`, which evaluate an expression for each row of a table or table expression. The table functions `FILTER`, `ALL`, `ALLEXCEPT`, `VALUES` and `DISTINCT`. `CALCULATE`, `RELATED`, `DIVIDE`, `IF`, `IFERROR`, `ISBLANK`, `ISERROR`, `AND`, `OR`, `NOT`, `BLANK`, `TRUE`, `FALSE`, and `MIN` and `MAX` of two values. And the DAX functions that mean what the worksheet function of the same name means: `ABS`, `ACOS`, `ASIN`, `ATAN`, `CONCATENATE`, `COS`, `DATE`, `DATEVALUE`, `DAY`, `EDATE`, `EOMONTH`, `EXACT`, `EXP`, `FIND`, `HOUR`, `INT`, `ISLOGICAL`, `ISNONTEXT`, `ISNUMBER`, `ISTEXT`, `LEFT`, `LEN`, `LN`, `LOG`, `LOG10`, `LOWER`, `MID`, `MINUTE`, `MOD`, `MONTH`, `POWER`, `REPT`, `RIGHT`, `ROUND`, `ROUNDDOWN`, `ROUNDUP`, `SEARCH`, `SECOND`, `SIGN`, `SIN`, `SQRT`, `SUBSTITUTE`, `TAN`, `TRIM`, `TRUNC`, `UPPER` and `YEAR`. Each follows Microsoft's [DAX function reference](https://learn.microsoft.com/en-us/dax/dax-function-reference); the results were checked against Excel's own data model.
+- **Related tables.** A table's visible rows pass the cell's row items, column items and report filters on the columns it reaches through many-to-one relationships, including its own columns. Fields it cannot reach put no condition on it, so filters flow from the one side to the many side only, as with a single [cross-filter direction](https://learn.microsoft.com/en-us/power-bi/transform-model/desktop-create-and-manage-relationships#cross-filter-direction). With orders related to customers, `=SUM(Customers[Credit])` changes with a customer region on rows but shows the same value in every order month column. A key that matches no row relates to the one side's blank row, which `VALUES` and `ALL` list, as in Excel.
+- **Items.** A pivot whose every value is a measure lists the items Excel's PivotTable over its model lists: every item of a row or column field's table, a "(blank)" item when a key of a relationship into that table matches no row, and every combination of the items of different tables. An item stays when one of its cells, totals included, is not BLANK. So `=COUNTROWS(Customers)` by region lists a region whose customers have no orders, and a region where every measure is BLANK is left out. Past 32,768 combinations a pivot lists only the items its base rows reach.
+- **CALCULATE.** `=CALCULATE(expression, filter, …)` evaluates its expression in a changed filter context, following [CALCULATE](https://learn.microsoft.com/en-us/dax/calculate-function-dax). The filters are evaluated in the current context. `ALL(Table[Column])` removes the filters on its columns, `ALL(Table)` removes those on the table and on every table it reaches, and `ALLEXCEPT(Table, Table[Column], …)` keeps the listed columns' filters. A comparison of one column, such as `Customers[Region]="West"`, and any other condition on one column, such as `Customers[Region] IN {"North", "West"}`, replaces the filters on that column. A table expression, such as `FILTER(Orders, Orders[Qty] > 2)` or `VALUES(Customers[Region])`, filters its table and the tables it reaches. A condition over two columns shows `#VALUE!`, because Excel's data model refuses it. For example, `=SUM(Orders[Amount])/CALCULATE(SUM(Orders[Amount]), ALL(Customers[Region]))` is each region's share of its month.
+- **Inactive relationships.** `USERELATIONSHIP(Orders[ShipDay], Days[Day])`, as a filter argument of `CALCULATE`, makes filters follow that inactive relationship instead of the active one between the same tables, following [USERELATIONSHIP](https://learn.microsoft.com/en-us/dax/userelationship-function-dax). It applies before `ALL`, so `=CALCULATE(SUM(Orders[Qty]), USERELATIONSHIP(Orders[ShipDay], Days[Day]))` by day on rows is the quantity shipped each day. Its two columns must be the keys of a relationship, in either order; otherwise, and outside `CALCULATE`, it shows `#VALUE!`, as in Excel. A pivot groups only through active relationships. As in Excel, a table has a blank row when a key of any relationship into it, active or not, matches no row.
+- **Row context.** The iterators and `FILTER` evaluate their expression for each row; there, `Table[Column]` reads the current row, and `RELATED(Customers[Region])` reads the row the current row reaches through many-to-one relationships. `CALCULATE`, and every `[Measure]` reference, turn the current rows into filters ([context transition](https://learn.microsoft.com/en-us/dax/dax-overview#row-context)), so `=SUMX(VALUES(Customers[Region]), [Revenue])` adds each region's revenue. A column outside any row context shows `#VALUE!`.
+- **Time intelligence.** Over a table of dates related to the facts by date, `=TOTALYTD([Sales], Dates[Date])` is the year to date, and `TOTALQTD` and `TOTALMTD` are the quarter and month to date. Each takes an optional filter, and `TOTALYTD` takes an optional year end such as `"6/30"` for a fiscal year ([TOTALYTD](https://learn.microsoft.com/en-us/dax/totalytd-function-dax)). The table functions `DATESYTD`, `DATESQTD`, `DATESMTD`, `SAMEPERIODLASTYEAR`, `DATEADD(Dates[Date], -1, MONTH)` (with `DAY`, `MONTH`, `QUARTER` or `YEAR`), `PREVIOUSMONTH`, `PREVIOUSQUARTER`, `PREVIOUSYEAR`, `NEXTMONTH`, `NEXTQUARTER` and `NEXTYEAR` return dates of the same column, so `=CALCULATE([Sales], SAMEPERIODLASTYEAR(Dates[Date]))` is last year's sales. They read the dates the cell shows and every date of the column, whose whole-day values make its calendar. `SAMEPERIODLASTYEAR` and `DATEADD` show `#VALUE!` in a cell whose dates are not one unbroken run, such as January of two years. The dates column should hold every day of the years it covers, as Excel's [date tables](https://support.microsoft.com/en-us/office/understand-and-create-date-tables-in-power-pivot-in-excel-a83e9ec6-e6c6-4d96-84f8-1ee42ac1f9c9) do.
+- **Date tables.** As in Excel, a filter on the date column of a date table, such as the dates `TOTALYTD` computes or `Dates[Date] = DATE(2025, 1, 5)`, replaces every other filter on that table, so a month on the rows doesn't cut a year to date down to that month. A table related to the facts by a column of dates is a date table without a mark. A table related by another key, such as a whole-number `DateKey`, needs the mark: mark it in the data model panel or with `store.setDateTable({ table, column })`. Without it, the month and the dates both apply, as Excel computes them.
+- **Values.** Values follow DAX. An aggregate of no values is BLANK, `BLANK()+1` is 1 while `BLANK()*1` is BLANK, text compares without case, and comparing text with a number is `#VALUE!`. `DIVIDE(x, 0)` is BLANK; `x/0` is an infinity in DAX, which a cell shows as `#DIV/0!`.
+- **Errors.** A formula that is not DAX, or calls a function DAX does not have, shows `#NAME?` in its value cells. A missing table, column or measure shows `#REF!`. An argument of the wrong kind, such as `SUM(Orders[Qty]*2)`, measures that refer to each other in a cycle, and a table where one value must be show `#VALUE!`. A pivot whose measure was removed shows `#REF!` at its anchor until undo restores the measure.
+- **Measures from 0.7.** Sheetwrite 0.7 wrote measures in the cell formula language. The measures it documented are DAX with the same meaning and keep working. Array arithmetic over columns is not DAX: write `=SUMPRODUCT(T[a],T[b])` or `=SUM(T[a]*T[b])` as `=SUMX(T, T[a]*T[b])`.
+- **Renames.** Renaming a table or one of its columns with `updateTable` rewrites the measure formulas that name it, as Excel updates formulas when a [table is renamed](https://support.microsoft.com/en-us/office/rename-an-excel-table-fbf49a4f-82a3-43eb-8ba2-44d21233b114). Renaming a measure with `setMeasure` rewrites the `[Name]` references to it. The rewrite is part of that change, so one undo step reverses both. A measure change made while another collaborator renames a table or column conflicts, and the client reloads the shared document, so both end with the new names.
+- **GETPIVOTDATA** reads a measure value by the measure name, like any value field.
+- **Results.** The engine keeps no measure results between recomputes. Measures compute in the engine's [`dax` family](/docs/start/engine-families/), which loads as soon as the workbook has a measure; until it arrives, the document keeps and synchronizes them, and pivots and KPI cards that show them wait.
+
+| Store method | Result |
+| --- | --- |
+| `getMeasures()` | Copies of the saved measures |
+| `setMeasure(measure)` | Inserts it, or replaces the one with its ID |
+| `removeMeasure(id)` | Removes it |
+| `getMeasureStatus(id)` | `missingTable` when the home table is gone, `syntax` when the formula is not DAX or calls a function DAX does not have, otherwise `ok`; `unavailable` for an unknown ID. The syntax is checked once the `dax` family has loaded; reference errors show in the pivot cells. |
+
+`setMeasure` and `removeMeasure` are document operations: each change is one undo step, and it is saved, synchronized and restored from version history. Two concurrent data model changes conflict. XLSX export writes measures into Excel's data model, as [XLSX files](#xlsx-files) describes.
+
+**Data › Data Tools › Measures** opens the Measures panel once the workbook has a table. It lists the measures under their home tables, with a note when a formula does not parse or its table is gone. The form below names a measure, picks its home table and takes its formula; selecting a measure's row loads it into the form, and its **Remove** button deletes it, as the Name Manager edits and deletes names. Each save and removal is one undo step. In the PivotTable field list, a pivot over a table or the data model lists its measures under **Measures: Table**, marked fx, each with a checkbox that is ticked while the pivot shows it, as Excel's Field List lists measures under their home table. Ticking a measure, or **Add to Values** in its menu, adds it to Values; unticking removes it. Adding a measure to a pivot over one table makes its source a model source with the same fields.
+
+## Calculated columns
+
+A calculated column adds a column to a model table whose value is a DAX formula, computed once for each row, as Power Pivot's calculated columns are ([Calculated columns](https://learn.microsoft.com/en-us/analysis-services/tabular-models/ssas-calculated-columns)). The row is the formula's context, with no filter: `=Orders[Qty] * [Price]` multiplies the row's own cells, a bare `[Column]` names a column of the same table, and `=RELATED(Customers[Region])` reads the related row. `CALCULATE` turns the row into filters, so on Customers `=CALCULATE(SUM(Orders[Qty]))` is each customer's quantity, while `=SUM(Orders[Qty])` is the total of every order in each row. A formula that names a measure, such as `=[Units]`, also turns the row into filters.
+
+- **Where they show.** A calculated column is a column of its table in measures and in model pivots: `=SUM(Orders[Revenue])` sums it, and a model pivot groups by it as by a worksheet column. The PivotTable Fields pane lists the base table's calculated columns under **Calculated columns: Orders**, and a related table's with its other columns. The worksheet table doesn't change; the column lives in the model, as in Excel.
+- **Names.** A calculated column's name is unique ignoring case among its table's columns and the model's measures.
+- **Recalculation.** The values follow every edit, of any table, since a formula may read any of them. A model pivot grouped by a calculated column builds anew on each edit.
+- **Errors.** Columns that read each other in a cycle show `#VALUE!` in every row, as Excel's model refuses a circular dependency, and a formula that names a missing column shows `#REF!`; neither stops the pivot.
+- **Renames.** Renaming a table or a column rewrites the calculated column formulas that name it, including a bare `[Column]` of the column's own table.
+
+| Store method | Result |
+| --- | --- |
+| `getCalculatedColumns()` | Copies of the saved calculated columns |
+| `setCalculatedColumn(column)` | Inserts `{ id, table, name, formula }`, or replaces the one with its ID |
+| `removeCalculatedColumn(id)` | Removes it |
+
+Both are document operations: each change is one undo step, and it is saved, synchronized and restored from version history. **Calculated Columns** in the menu of **Data › Data Tools › Measures** opens a panel like the Measures panel: it lists the calculated columns under their tables, and its form names a column, picks its table and takes its formula.
+
+## Hierarchies
+
+A hierarchy orders some columns of a model table into levels, outermost first, as Power Pivot's Create Hierarchy does in Diagram View ([Hierarchies](https://learn.microsoft.com/en-us/analysis-services/tabular-models/hierarchies-ssas-tabular)): `Period` on Sales is Year, Quarter, Month. A level is a worksheet or calculated column of the table, each once.
+
+- **In PivotTable Fields.** The **Hierarchies** section lists the hierarchies of the pivot's base table and the tables it reaches. Ticking one puts its levels on Rows, outermost first, as ticking each field would; its menu also offers Columns. It shows ticked while its levels sit side by side on an axis in order, and unticking takes them out of every area.
+- **Names.** A hierarchy's name is unique ignoring case among its table's hierarchies and columns.
+- **Removed columns.** A level whose column is gone is skipped; a hierarchy left without levels doesn't show.
+
+| Store method | Result |
+| --- | --- |
+| `getHierarchies()` | Copies of the saved hierarchies |
+| `setHierarchy(hierarchy)` | Inserts `{ id, table, name, levels }`, or replaces the one with its ID |
+| `removeHierarchy(id)` | Removes it |
+
+Both are document operations: each change is one undo step, and it is saved, synchronized and restored from version history. **Hierarchies**, in the menu of **Data › Data Tools › Measures**, lists the hierarchies under their tables; its form names one, picks its table, and adds levels; each level's **Move Up**, **Move Down** and **Remove** buttons reorder and remove it before Save.
+
+## XLSX files
+
+Relationships, measures and pivots over related tables are saved in Sheetwrite metadata, so a Sheetwrite file opens with them again.
+
+Export also writes the model as Excel's own data model: the `xl/model/item.data` part ([MS-XLDM](https://learn.microsoft.com/en-us/openspecs/office_file_formats/ms-xldm/)), a connection for each model table and the `x15:dataModel` declaration ([MS-XLSX](https://learn.microsoft.com/en-us/openspecs/office_standards/ms-xlsx/) sections 2.6.128–2.6.132). The model tables are the tables that relationships, measures, date table marks and model pivots use. Each column takes the type Excel gives it: Text, Whole Number, Decimal Number, Date (a number column whose cells have a date format) or TRUE/FALSE. A measure is written as its DAX text, so Excel lists it in its measures and calculates it. An inactive relationship is written as Excel writes one: in the model part only, outside the `x15:modelRelationships` list of active ones, so Excel shows it as inactive and a measure's `USERELATIONSHIP` turns it on there too. A date table is written as Excel marks one, so Excel opens it marked by the same column. The writer is TypeScript, so it runs the same in every browser and under Node or Bun.
+
+Export also writes hierarchies into the model as Excel writes them: each is a hierarchy of its table's dimension and cube dimension, with its members stored level by level in the table's `U$` store, so Excel's PivotTable Fields lists it and drills from Year to Quarter to Month. Saving the file in Excel keeps it, and import reads it back, its levels by column name. A hierarchy whose name, or a level's, holds a `$` keeps the model in Sheetwrite metadata, since the store lists its levels between `$` signs.
+
+Export also writes calculated columns into the model as Excel writes them: each is a column of its table whose key binds to its DAX formula, with the values Sheetwrite computed, so Excel shows them, groups pivots by them, and calculates the same values when it refreshes the model. Saving the file in Excel keeps them, and import reads them back.
+
+Export keeps the model in Sheetwrite metadata only, and reports why, when Excel could not load it:
+
+- a measure or calculated column calls a function DAX lacks, names something other than a model table, column or measure, or a measure has the name of a model column;
+- the key column of a relationship has blanks or repeated values, or its type differs from the other key column's;
+- a table has no header row or no data rows, or a cell of a model table holds an error;
+- a table or column name has a character a file name cannot hold, or a `.`;
+- the workbook has other data connections, such as an external database's. The connections of the data model and of the saved queries of an Excel file the workbook was opened from are written again, with the model.
+
+A model table whose worksheet table a [saved query](/docs/features/data/data-operations/#power-query-in-xlsx) fills is written as Excel writes a query loaded "to a table and to the Data Model", when export has a Power Query codec: the model loads the table through the query. The model holds a data source for each such query ([MS-XLDM] 2.6), whose connection string names the query (`Location=` its name) and is encrypted with the model's own key, as Excel encrypts it ([MS-XLDM] 2.1.2.4); a data source view lists the query's columns, and the table's partition reads `SELECT * FROM [<query>]`. The workbook gets the query's connection, which names the data source, and the worksheet table is filled from the model table. The model also stores the table's values, so Excel shows them, and pivots and measures over them, before it refreshes anything; Refresh in Excel runs the query again. Relationships, measures, calculated columns and hierarchies work on such a table as on any model table. A file Sheetwrite wrote this way opens again with its queries and model, and is written the same way again.
+
+A model pivot is written as a PivotTable over Excel's data model ([MS-XLSX] 2.6.124), with its current output as cells until Excel lays it out from the model when it opens the file. Its values are the model's measures and, for a summary of a column, the implicit measure Excel makes for it, such as `Sum of Amount`; Sum, Count (of cells that are not blank), Average, Min and Max are written. A report filter is written as Excel's page field: one item, several items (Excel's Select Multiple Items), or all of them. A filter on a row or column field that keeps text or number items is written as Excel's manual filter of the field. A model pivot with other settings (a value number format, Show Values As, a filter that keeps dates, logical values or blanks, sorting, grouping, a calculated field, a layout other than compact, or field settings) is written as the cells of its current output with its number formats, so Excel shows its values without a pivot. Either way Sheetwrite reopens it as a live pivot.
+
+A PivotTable that Excel made over its data model is imported as a model pivot too. Its fields name model columns as `[Table].[Column]`, of worksheet tables or of tables only Excel's model holds; its values are the model's measures or, for an implicit measure such as `Sum of Amount`, the summary of its column; its report filters and the manual filters of its row and column fields name Excel's members, which become the items the filters keep. The pivot then calculates, refreshes and is written back as above. A PivotTable that uses what that writing cannot carry (calculated members, named sets, a user hierarchy, a slicer or timeline, subtotals, a layout other than compact, or formats) stays as Excel wrote it, with a warning, until an edit changes the cells it shows.
+
+In Excel, `GETPIVOTDATA` over a PivotTable on the data model names measures and items by their model names, such as `"[Measures].[Total]"` and `"[Products].[Category].&[Fruit]"`, and shows `#REF!` for captions. Export spells a `GETPIVOTDATA` that points into a model pivot written as a PivotTable in these names, and import spells it back in captions, so the formula reads the same value in both. A pivot with one row field and its values across is written with the items its output shows, so Excel's `GETPIVOTDATA` reads it as soon as the file opens; with another layout it reads the pivot once Excel has refreshed it.
+
+A model table that Excel's Power Query loads to a table and to the Data Model is read as the worksheet table it fills: Excel names the table `Table_ExternalData_1` and the model table `Query`, and a measure or relationship of `Query` belongs to that worksheet table. A table loaded only into the model ("Only Create Connection" and "Add to Data Model"), or by another source, has no worksheet table: import reads it as a read-only stored table (`DataModel.storedTables`, its columns typed as Excel's model types them), with the measures and relationships Excel keeps on it. Each time a store opens the workbook, the XLSX add-on reads the table's rows from the kept model part, in a worker where it can, so model pivots, measures, relationships, calculated columns, hierarchies and date tables use it as they use a worksheet table; `store.getStoredTableStatus(id)` says whether its rows are loading, ready, or unavailable and why. Such a model is kept as Excel wrote it: while the workbook's data model, its saved queries and the sheets of the model's worksheet tables are as opened, export writes Excel's model part back unchanged, and Excel opens the file with the table, its data, measures, relationships and PivotTables, and refreshes it. After a change there, export writes Sheetwrite's model instead, and writes each table that Power Query loads only into the model back into it, as Excel loads such a query: bound to the query's connection, with the rows Excel stored, in Excel's order, and its calculated columns. Excel opens it without a repair, and Refresh runs the query again. A table it cannot write back that way (one loaded by another source, one whose rows cannot be read, or one whose query is no longer in the workbook) is reported as a `model-loss` warning; `grid.confirmXlsxExport(warnings)` lists them for the user before the file is written ([Export to XLSX](/docs/import-export/xlsx-export/)).
+
+Import reads the active relationships of an Excel data model between worksheet tables, by table and column name, including the tables Excel added to the model, and the inactive ones from the table definitions in `xl/model/item.data`, and reports the relationships it cannot use. When Excel saved a Sheetwrite file, the relationships made in Excel join the ones Sheetwrite saved, a saved relationship takes the active or inactive state Excel saved, and a saved relationship that Excel deleted between two of its model tables is gone. Import also reads the measures of the model from `xl/model/item.data` (the `CREATE MEASURE` commands of its MDX script). A measure over worksheet tables whose DAX calls only functions Sheetwrite's measures evaluate becomes a Sheetwrite measure, with each model table named by its worksheet table; a measure Sheetwrite saved takes the formula Excel saved under its name. Other measures are reported, and the measures Excel makes for a pivot's summaries (`Sum of Amount`) are left to that pivot. See [Kept parts and round trips](/docs/import-export/kept-parts-and-round-trips/#excel-data-model).
+
+## Data model on Mac
+
+Excel's Power Pivot and data model run only in Excel for Windows. Sheetwrite's data model runs wherever Sheetwrite does: in any browser on a Mac, an iPad or Linux, and in Node or Bun. Relationships, measures, `CALCULATE` and pivots over related tables work there as this page describes. Model pivots compute once the engine's `pivot` family has loaded, and measures once `dax` has; see [Engine families](/docs/start/engine-families/).
+
+What each Excel sees in a file that Sheetwrite exported with a data model:
+
+| | Excel for Windows | Excel for Mac | Excel for the web |
+| --- | --- | --- | --- |
+| Cell values and tables | Yes | Yes | Yes |
+| Relationships | In Manage Relationships | Kept in the file, not shown | Kept in the file, not shown |
+| Measures | In the data model's measures, calculated by Excel | Kept in the file, not shown | Kept in the file, not shown |
+| Model pivots | PivotTables, laid out from the model when the file opens | Their last values, in a PivotTable (not tested) | Their last values, in a PivotTable (not tested) |
+
+Excel for Windows 16.0.20625 opens such files without a repair, with the relationships and measures in its data model and the model pivots as PivotTables that refresh; Data › Refresh All reloads the model tables from the worksheet. Excel for Mac and Excel for the web keep a data model they cannot edit; the Sheetwrite checks have not opened these files in them yet.

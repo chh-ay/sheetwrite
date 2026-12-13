@@ -1,0 +1,99 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Sheetwrite vs Handsontable — render benchmark</title>
+    <style>
+      html,
+      body {
+        margin: 0;
+        height: 100%;
+        font-family: system-ui, sans-serif;
+        color: #111;
+      }
+      body {
+        display: flex;
+        flex-direction: column;
+      }
+      header {
+        padding: 8px 12px;
+        border-bottom: 1px solid #e5e5e5;
+        font: 13px/1.5 system-ui, sans-serif;
+      }
+      header strong {
+        font-weight: 700;
+      }
+      .controls {
+        display: flex;
+        gap: 8px;
+        align-items: center;
+        padding: 8px 12px;
+        border-bottom: 1px solid #e5e5e5;
+        flex-wrap: wrap;
+        font: 13px system-ui, sans-serif;
+      }
+      .controls select,
+      .controls button {
+        padding: 5px 10px;
+        border: 1px solid #cfcfcf;
+        border-radius: 4px;
+        background: #fff;
+        font: inherit;
+        cursor: pointer;
+      }
+      .controls button.primary {
+        background: #0f766e;
+        color: #fff;
+        border-color: #0f766e;
+      }
+      #status {
+        color: #555;
+        font-variant-numeric: tabular-nums;
+      }
+      main {
+        flex: 1;
+        display: flex;
+        min-height: 0;
+      }
+      /* Both grids mount into an identically sized stage for parity. */
+      #stage {
+        width: 640px;
+        height: 480px;
+        box-sizing: border-box;
+        border-right: 1px solid #e5e5e5;
+        position: relative;
+        overflow: hidden;
+        flex: 0 0 auto;
+      }
+      #results {
+        flex: 1;
+        min-width: 0;
+        overflow: auto;
+        margin: 0;
+        padding: 12px;
+        font: 12px/1.4 ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+        white-space: pre-wrap;
+        background: #0b0f14;
+        color: #d6e2ee;
+      }
+    </style>
+  </head>
+  <body>
+    <header>
+      <strong>Sheetwrite vs Handsontable — browser render benchmark.</strong>
+      Executes the versioned, correctness-checked render protocol. Automated runs expose
+      a typed <code>window.__benchResults</code> envelope keyed by an explicit run ID.
+    </header>
+    <div class="controls">
+      <span>Configuration is supplied by <code>render-driver.ts</code>.</span>
+      <button id="run" class="primary" type="button">Rerun current query</button>
+      <span id="status">idle</span>
+    </div>
+    <main>
+      <div id="stage"></div>
+      <pre id="results">Use the typed benchmark driver; direct automated URLs require runId and auto=1.</pre>
+    </main>
+    <script type="module" src="./render-bench.ts"></script>
+  </body>
+</html>

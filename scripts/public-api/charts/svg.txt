@@ -1,0 +1,18 @@
+interface ChartSize
+  export interface ChartSize {
+    width: number;
+    height: number;
+  }
+
+interface ChartSvgOptions
+  export interface ChartSvgOptions {
+    document?: Document;
+    themeColors?: WorkbookThemeColors;
+    reserve?: ChartEdgeReserve;
+  }
+
+function createChartRenderer
+  (store: Store): ChartRenderer
+
+function renderChartSvg
+  (view: ChartView, size: ChartSize, options?: ChartSvgOptions): SVGSVGElement

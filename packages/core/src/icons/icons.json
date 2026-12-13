@@ -1,0 +1,953 @@
+{
+  "version": 1,
+  "cell": 24,
+  "pitch": 36,
+  "columns": 16,
+  "rows": 16,
+  "icons": {
+    "undo": {
+      "column": 0,
+      "row": 0
+    },
+    "redo": {
+      "column": 1,
+      "row": 0
+    },
+    "paste": {
+      "column": 2,
+      "row": 0
+    },
+    "cut": {
+      "column": 3,
+      "row": 0
+    },
+    "copy": {
+      "column": 4,
+      "row": 0
+    },
+    "find": {
+      "column": 5,
+      "row": 0
+    },
+    "zoomIn": {
+      "column": 6,
+      "row": 0
+    },
+    "zoomOut": {
+      "column": 7,
+      "row": 0
+    },
+    "autoSum": {
+      "column": 8,
+      "row": 0
+    },
+    "clear": {
+      "column": 9,
+      "row": 0
+    },
+    "pasteValues": {
+      "column": 10,
+      "row": 0
+    },
+    "pasteFormulas": {
+      "column": 11,
+      "row": 0
+    },
+    "pasteFormatting": {
+      "column": 12,
+      "row": 0
+    },
+    "pasteTranspose": {
+      "column": 13,
+      "row": 0
+    },
+    "pasteLink": {
+      "column": 14,
+      "row": 0
+    },
+    "pasteSpecial": {
+      "column": 15,
+      "row": 0
+    },
+    "bold": {
+      "column": 0,
+      "row": 1
+    },
+    "italic": {
+      "column": 1,
+      "row": 1
+    },
+    "underline": {
+      "column": 2,
+      "row": 1
+    },
+    "strikethrough": {
+      "column": 3,
+      "row": 1
+    },
+    "textColor": {
+      "column": 4,
+      "row": 1
+    },
+    "fillColor": {
+      "column": 5,
+      "row": 1
+    },
+    "fontGrow": {
+      "column": 6,
+      "row": 1
+    },
+    "fontShrink": {
+      "column": 7,
+      "row": 1
+    },
+    "clearFormat": {
+      "column": 8,
+      "row": 1
+    },
+    "separator": {
+      "column": 9,
+      "row": 1
+    },
+    "angleCounterclockwise": {
+      "column": 10,
+      "row": 1
+    },
+    "angleClockwise": {
+      "column": 11,
+      "row": 1
+    },
+    "verticalText": {
+      "column": 12,
+      "row": 1
+    },
+    "rotateTextUp": {
+      "column": 13,
+      "row": 1
+    },
+    "rotateTextDown": {
+      "column": 14,
+      "row": 1
+    },
+    "alignLeft": {
+      "column": 0,
+      "row": 2
+    },
+    "alignCenter": {
+      "column": 1,
+      "row": 2
+    },
+    "alignRight": {
+      "column": 2,
+      "row": 2
+    },
+    "alignTop": {
+      "column": 3,
+      "row": 2
+    },
+    "alignMiddle": {
+      "column": 4,
+      "row": 2
+    },
+    "alignBottom": {
+      "column": 5,
+      "row": 2
+    },
+    "wrap": {
+      "column": 6,
+      "row": 2
+    },
+    "merge": {
+      "column": 7,
+      "row": 2
+    },
+    "unmerge": {
+      "column": 8,
+      "row": 2
+    },
+    "mergeAndCenter": {
+      "column": 9,
+      "row": 2
+    },
+    "decreaseIndent": {
+      "column": 10,
+      "row": 2
+    },
+    "increaseIndent": {
+      "column": 11,
+      "row": 2
+    },
+    "border": {
+      "column": 0,
+      "row": 3
+    },
+    "borderAll": {
+      "column": 1,
+      "row": 3
+    },
+    "borderOutside": {
+      "column": 2,
+      "row": 3
+    },
+    "borderThickOutside": {
+      "column": 3,
+      "row": 3
+    },
+    "borderTop": {
+      "column": 4,
+      "row": 3
+    },
+    "borderBottom": {
+      "column": 5,
+      "row": 3
+    },
+    "borderLeft": {
+      "column": 6,
+      "row": 3
+    },
+    "borderRight": {
+      "column": 7,
+      "row": 3
+    },
+    "borderNone": {
+      "column": 8,
+      "row": 3
+    },
+    "borderInside": {
+      "column": 9,
+      "row": 3
+    },
+    "borderInsideHorizontal": {
+      "column": 10,
+      "row": 3
+    },
+    "borderInsideVertical": {
+      "column": 11,
+      "row": 3
+    },
+    "borderDiagonalUp": {
+      "column": 12,
+      "row": 3
+    },
+    "borderDiagonalDown": {
+      "column": 13,
+      "row": 3
+    },
+    "currency": {
+      "column": 0,
+      "row": 4
+    },
+    "percent": {
+      "column": 1,
+      "row": 4
+    },
+    "comma": {
+      "column": 2,
+      "row": 4
+    },
+    "decimalIncrease": {
+      "column": 3,
+      "row": 4
+    },
+    "decimalDecrease": {
+      "column": 4,
+      "row": 4
+    },
+    "hyperlink": {
+      "column": 5,
+      "row": 4
+    },
+    "note": {
+      "column": 6,
+      "row": 4
+    },
+    "exportCsv": {
+      "column": 7,
+      "row": 4
+    },
+    "exportXlsx": {
+      "column": 8,
+      "row": 4
+    },
+    "deleteNote": {
+      "column": 9,
+      "row": 4
+    },
+    "previousNote": {
+      "column": 10,
+      "row": 4
+    },
+    "nextNote": {
+      "column": 11,
+      "row": 4
+    },
+    "showHideNote": {
+      "column": 12,
+      "row": 4
+    },
+    "showAllNotes": {
+      "column": 13,
+      "row": 4
+    },
+    "openHyperlink": {
+      "column": 14,
+      "row": 4
+    },
+    "pivotNumberFormat": {
+      "column": 15,
+      "row": 4
+    },
+    "insert": {
+      "column": 0,
+      "row": 5
+    },
+    "delete": {
+      "column": 1,
+      "row": 5
+    },
+    "format": {
+      "column": 2,
+      "row": 5
+    },
+    "hideRows": {
+      "column": 3,
+      "row": 5
+    },
+    "unhideRows": {
+      "column": 4,
+      "row": 5
+    },
+    "hideColumns": {
+      "column": 5,
+      "row": 5
+    },
+    "unhideColumns": {
+      "column": 6,
+      "row": 5
+    },
+    "freeze": {
+      "column": 7,
+      "row": 5
+    },
+    "groupRows": {
+      "column": 8,
+      "row": 5
+    },
+    "ungroupRows": {
+      "column": 9,
+      "row": 5
+    },
+    "insertCells": {
+      "column": 10,
+      "row": 5
+    },
+    "deleteCells": {
+      "column": 11,
+      "row": 5
+    },
+    "formatCells": {
+      "column": 12,
+      "row": 5
+    },
+    "autoFillOptions": {
+      "column": 13,
+      "row": 5
+    },
+    "insertColumns": {
+      "column": 14,
+      "row": 5
+    },
+    "deleteColumns": {
+      "column": 15,
+      "row": 5
+    },
+    "sortAsc": {
+      "column": 0,
+      "row": 6
+    },
+    "sortDesc": {
+      "column": 1,
+      "row": 6
+    },
+    "sortFilter": {
+      "column": 2,
+      "row": 6
+    },
+    "clearFilter": {
+      "column": 3,
+      "row": 6
+    },
+    "sortCustom": {
+      "column": 4,
+      "row": 6
+    },
+    "sortView": {
+      "column": 5,
+      "row": 6
+    },
+    "filter": {
+      "column": 6,
+      "row": 6
+    },
+    "reapplyFilter": {
+      "column": 7,
+      "row": 6
+    },
+    "filterArrow": {
+      "column": 8,
+      "row": 6
+    },
+    "filterActive": {
+      "column": 9,
+      "row": 6
+    },
+    "pivotHideItems": {
+      "column": 10,
+      "row": 6
+    },
+    "pivotExpand": {
+      "column": 11,
+      "row": 6
+    },
+    "pivotCollapse": {
+      "column": 12,
+      "row": 6
+    },
+    "pivotExpandField": {
+      "column": 13,
+      "row": 6
+    },
+    "pivotCollapseField": {
+      "column": 14,
+      "row": 6
+    },
+    "hierarchy": {
+      "column": 15,
+      "row": 6
+    },
+    "chart": {
+      "column": 0,
+      "row": 7
+    },
+    "chartColumn": {
+      "column": 1,
+      "row": 7
+    },
+    "chartBar": {
+      "column": 2,
+      "row": 7
+    },
+    "chartLine": {
+      "column": 3,
+      "row": 7
+    },
+    "chartArea": {
+      "column": 4,
+      "row": 7
+    },
+    "chartPie": {
+      "column": 5,
+      "row": 7
+    },
+    "chartDoughnut": {
+      "column": 6,
+      "row": 7
+    },
+    "chartScatter": {
+      "column": 7,
+      "row": 7
+    },
+    "pivotTable": {
+      "column": 8,
+      "row": 7
+    },
+    "pivotChart": {
+      "column": 9,
+      "row": 7
+    },
+    "table": {
+      "column": 10,
+      "row": 7
+    },
+    "formatAsTable": {
+      "column": 11,
+      "row": 7
+    },
+    "resizeTable": {
+      "column": 12,
+      "row": 7
+    },
+    "pivotShowDetails": {
+      "column": 13,
+      "row": 7
+    },
+    "pivotFieldSettings": {
+      "column": 14,
+      "row": 7
+    },
+    "pivotRemoveField": {
+      "column": 15,
+      "row": 7
+    },
+    "insertFunction": {
+      "column": 0,
+      "row": 8
+    },
+    "defineName": {
+      "column": 1,
+      "row": 8
+    },
+    "nameManager": {
+      "column": 2,
+      "row": 8
+    },
+    "explainFormula": {
+      "column": 3,
+      "row": 8
+    },
+    "conditionalFormatting": {
+      "column": 4,
+      "row": 8
+    },
+    "highlightCellsRules": {
+      "column": 5,
+      "row": 8
+    },
+    "topBottomRules": {
+      "column": 6,
+      "row": 8
+    },
+    "dataBars": {
+      "column": 7,
+      "row": 8
+    },
+    "colorScales": {
+      "column": 8,
+      "row": 8
+    },
+    "iconSets": {
+      "column": 9,
+      "row": 8
+    },
+    "clearRules": {
+      "column": 10,
+      "row": 8
+    },
+    "newRule": {
+      "column": 11,
+      "row": 8
+    },
+    "manageRules": {
+      "column": 12,
+      "row": 8
+    },
+    "pivotCalculatedField": {
+      "column": 13,
+      "row": 8
+    },
+    "pivotGroupField": {
+      "column": 14,
+      "row": 8
+    },
+    "calculatedColumn": {
+      "column": 15,
+      "row": 8
+    },
+    "getData": {
+      "column": 0,
+      "row": 9
+    },
+    "refreshAll": {
+      "column": 1,
+      "row": 9
+    },
+    "queries": {
+      "column": 2,
+      "row": 9
+    },
+    "editLinks": {
+      "column": 3,
+      "row": 9
+    },
+    "relationships": {
+      "column": 4,
+      "row": 9
+    },
+    "dataModel": {
+      "column": 5,
+      "row": 9
+    },
+    "measure": {
+      "column": 6,
+      "row": 9
+    },
+    "dataValidation": {
+      "column": 7,
+      "row": 9
+    },
+    "refreshPivot": {
+      "column": 8,
+      "row": 9
+    },
+    "changeDataSource": {
+      "column": 9,
+      "row": 9
+    },
+    "pivotOutlineForm": {
+      "column": 10,
+      "row": 9
+    },
+    "pivotRepeatLabels": {
+      "column": 11,
+      "row": 9
+    },
+    "pivotNoRepeatLabels": {
+      "column": 12,
+      "row": 9
+    },
+    "pivotBlankRows": {
+      "column": 13,
+      "row": 9
+    },
+    "pivotNoBlankRows": {
+      "column": 14,
+      "row": 9
+    },
+    "pivotFieldHeaders": {
+      "column": 15,
+      "row": 9
+    },
+    "dashboard": {
+      "column": 0,
+      "row": 10
+    },
+    "slicer": {
+      "column": 1,
+      "row": 10
+    },
+    "kpiCard": {
+      "column": 2,
+      "row": 10
+    },
+    "versionHistory": {
+      "column": 3,
+      "row": 10
+    },
+    "saveVersion": {
+      "column": 4,
+      "row": 10
+    },
+    "chartAddElement": {
+      "column": 5,
+      "row": 10
+    },
+    "chartQuickLayout": {
+      "column": 6,
+      "row": 10
+    },
+    "chartChangeColors": {
+      "column": 7,
+      "row": 10
+    },
+    "chartStyles": {
+      "column": 8,
+      "row": 10
+    },
+    "chartElements": {
+      "column": 9,
+      "row": 10
+    },
+    "formatChartArea": {
+      "column": 10,
+      "row": 10
+    },
+    "timeline": {
+      "column": 11,
+      "row": 10
+    },
+    "multiSelect": {
+      "column": 12,
+      "row": 10
+    },
+    "reportConnections": {
+      "column": 13,
+      "row": 10
+    },
+    "slicerSettings": {
+      "column": 14,
+      "row": 10
+    },
+    "filterConnections": {
+      "column": 15,
+      "row": 10
+    },
+    "importXlsx": {
+      "column": 0,
+      "row": 11
+    },
+    "settings": {
+      "column": 1,
+      "row": 11
+    },
+    "keyboardShortcuts": {
+      "column": 2,
+      "row": 11
+    },
+    "chartColumnStacked": {
+      "column": 3,
+      "row": 11
+    },
+    "chartColumnPercent": {
+      "column": 4,
+      "row": 11
+    },
+    "chartBarStacked": {
+      "column": 5,
+      "row": 11
+    },
+    "chartBarPercent": {
+      "column": 6,
+      "row": 11
+    },
+    "chartLineStacked": {
+      "column": 7,
+      "row": 11
+    },
+    "chartLinePercent": {
+      "column": 8,
+      "row": 11
+    },
+    "chartAreaStacked": {
+      "column": 9,
+      "row": 11
+    },
+    "chartAreaPercent": {
+      "column": 10,
+      "row": 11
+    },
+    "chartComboColumnLine": {
+      "column": 11,
+      "row": 11
+    },
+    "chartComboColumnLineSecondary": {
+      "column": 12,
+      "row": 11
+    },
+    "chartComboAreaColumn": {
+      "column": 13,
+      "row": 11
+    },
+    "chartComboCustom": {
+      "column": 14,
+      "row": 11
+    },
+    "insertSheet": {
+      "column": 0,
+      "row": 12
+    },
+    "moveCopySheet": {
+      "column": 1,
+      "row": 12
+    },
+    "tabColor": {
+      "column": 2,
+      "row": 12
+    },
+    "renameSheet": {
+      "column": 3,
+      "row": 12
+    },
+    "hideSheet": {
+      "column": 4,
+      "row": 12
+    },
+    "unhideSheet": {
+      "column": 5,
+      "row": 12
+    },
+    "deleteSheet": {
+      "column": 6,
+      "row": 12
+    },
+    "moveUp": {
+      "column": 7,
+      "row": 12
+    },
+    "moveDown": {
+      "column": 8,
+      "row": 12
+    },
+    "pasteVisibleRows": {
+      "column": 0,
+      "row": 13
+    },
+    "pivotTableOptions": {
+      "column": 1,
+      "row": 13
+    },
+    "clearPivot": {
+      "column": 2,
+      "row": 13
+    },
+    "movePivot": {
+      "column": 3,
+      "row": 13
+    },
+    "pivotFieldList": {
+      "column": 4,
+      "row": 13
+    },
+    "pivotSubtotalsOff": {
+      "column": 5,
+      "row": 13
+    },
+    "pivotSubtotalsTop": {
+      "column": 6,
+      "row": 13
+    },
+    "pivotSubtotalsBottom": {
+      "column": 7,
+      "row": 13
+    },
+    "pivotGrandTotalsOff": {
+      "column": 8,
+      "row": 13
+    },
+    "pivotGrandTotalsOn": {
+      "column": 9,
+      "row": 13
+    },
+    "pivotGrandTotalsRows": {
+      "column": 10,
+      "row": 13
+    },
+    "pivotGrandTotalsColumns": {
+      "column": 11,
+      "row": 13
+    },
+    "pivotCompactForm": {
+      "column": 12,
+      "row": 13
+    },
+    "pivotTabularForm": {
+      "column": 13,
+      "row": 13
+    },
+    "pivotStyles": {
+      "column": 14,
+      "row": 13
+    },
+    "recommendedPivots": {
+      "column": 15,
+      "row": 13
+    },
+    "findPrevious": {
+      "column": 0,
+      "row": 14
+    },
+    "findNext": {
+      "column": 1,
+      "row": 14
+    },
+    "findAll": {
+      "column": 2,
+      "row": 14
+    },
+    "replace": {
+      "column": 3,
+      "row": 14
+    },
+    "close": {
+      "column": 4,
+      "row": 14
+    },
+    "chartRadar": {
+      "column": 5,
+      "row": 14
+    },
+    "chartRadarMarkers": {
+      "column": 6,
+      "row": 14
+    },
+    "chartRadarFilled": {
+      "column": 7,
+      "row": 14
+    },
+    "noticeInfo": {
+      "column": 8,
+      "row": 14
+    },
+    "noticeSuccess": {
+      "column": 9,
+      "row": 14
+    },
+    "noticeWarning": {
+      "column": 10,
+      "row": 14
+    },
+    "noticeError": {
+      "column": 11,
+      "row": 14
+    },
+    "autoFitRowHeight": {
+      "column": 0,
+      "row": 15
+    },
+    "autoFitColumnWidth": {
+      "column": 1,
+      "row": 15
+    },
+    "freezeTopRow": {
+      "column": 2,
+      "row": 15
+    },
+    "freezeFirstColumn": {
+      "column": 3,
+      "row": 15
+    },
+    "unfreezePanes": {
+      "column": 4,
+      "row": 15
+    },
+    "clearContents": {
+      "column": 5,
+      "row": 15
+    },
+    "fillDown": {
+      "column": 6,
+      "row": 15
+    },
+    "fillRight": {
+      "column": 7,
+      "row": 15
+    },
+    "pivotMoveField": {
+      "column": 8,
+      "row": 15
+    },
+    "selectPivotLabelsValues": {
+      "column": 9,
+      "row": 15
+    },
+    "selectPivotValues": {
+      "column": 10,
+      "row": 15
+    },
+    "selectPivotLabels": {
+      "column": 11,
+      "row": 15
+    },
+    "selectPivotEntire": {
+      "column": 12,
+      "row": 15
+    },
+    "sheetRightToLeft": {
+      "column": 13,
+      "row": 15
+    },
+    "split": {
+      "column": 14,
+      "row": 15
+    }
+  }
+}

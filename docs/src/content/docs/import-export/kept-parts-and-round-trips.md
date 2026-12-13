@@ -1,0 +1,125 @@
+---
+title: Kept parts and round trips
+description: Keep eligible unmodelled XLSX parts as original compressed bytes and surface losses after edits.
+---
+
+```ts prelude="core" partial="bytes contains an imported XLSX or XLSM file" title="Open and save without edits"
+import { fromXlsxWorkbook, toXlsxWorkbook, initSheetwrite } from "@sheetwrite/core";
+import { xlsxAddon } from "@sheetwrite/xlsx";
+
+await initSheetwrite({ addons: [xlsxAddon()] });
+
+declare const bytes: Uint8Array;
+const options = {
+  onWarning: (warning: import("@sheetwrite/core").XlsxWorkbookWarning) =>
+    console.warn(warning.code, warning.message),
+};
+const snapshot = await fromXlsxWorkbook(bytes, options);
+const saved = await toXlsxWorkbook(snapshot, options);
+console.log(snapshot.workbook.xlsxSource?.graphs.length ?? 0);
+```
+
+The saved workbook retains its modeled cells. Eligible charts, pivot tables, images and macros that Sheetwrite cannot represent travel alongside them as opaque package parts, not as flattened cell values. Charts that the chart model can hold are not kept parts: import reads them into `Sheet.charts`, edits keep them, and export writes them again. Pivot tables that Sheetwrite represents import as pivot definitions; see [XLSX saves](/docs/features/analysis/pivot-tables/#xlsx-saves). See [Charts in XLSX files](/docs/features/analysis/charts/#charts-in-xlsx-files).
+
+| Operation | Result for a kept chart graph (a chart that the chart model cannot hold) |
+| --- | --- |
+| Open → save, no edits | Original compressed payload retained. |
+| Change a cell → save | Graph dropped; structured warning reports loss. |
+| Undo that cell edit → save | Dropped graph is not restored. |
+
+[Try it live: workbook round-trip and warnings](/showcases/interoperability/#xlsx).
+
+<details>
+<summary>Full setup</summary>
+
+Use the [complete import setup](/docs/import-export/xlsx-import/) to obtain a snapshot, or read bytes from a host file input. Keep the imported snapshot's `workbook.xlsxSource` when persisting it. The source is JSON-safe; no separate original file is required for eligible parts.
+
+```ts compile title="Round-trip a host-selected file"
+import { fromXlsxWorkbookFile, toXlsxWorkbook, initSheetwrite } from "@sheetwrite/core";
+import { xlsxAddon } from "@sheetwrite/xlsx";
+
+await initSheetwrite({ addons: [xlsxAddon()] });
+
+const input = document.querySelector<HTMLInputElement>('input[type="file"]');
+const file = input?.files?.[0];
+if (!file) throw new Error("Choose an XLSX or XLSM file first");
+const snapshot = await fromXlsxWorkbookFile(file, {
+  onWarning: (warning) => console.warn(warning.code, warning.message),
+});
+const saved = await toXlsxWorkbook(snapshot, {
+  onWarning: (warning) => console.warn(warning.code, warning.message),
+});
+console.log(saved.byteLength);
+```
+
+</details>
+
+## Parts Sheetwrite does not model
+
+Import stores eligible parts in `snapshot.workbook.xlsxSource`. Each part keeps its original compressed ZIP payload and is written back byte for byte without recompression. Only opaque parts are kept, never worksheet XML. Verification inflates bounded chunks and discards them; only relationships are parsed.
+
+The payload is base64-encoded for JSON-safe persistence: about four thirds of its compressed size, plus bounded graph metadata.
+
+| Kept part graph | Kept on save when |
+| --- | --- |
+| VBA project (`.xlsm`), customXml items, XML maps, data connections, theme, core and custom document properties | Always: they do not read cells. Macro workbooks retain the macro content type. |
+| Images and other drawings without charts, single-cell XML tables | Their sheet still exists and no row or column on it was inserted, removed, moved, resized, hidden or merged. |
+| Charts that the chart model cannot hold, and pivot tables that Sheetwrite cannot represent, with their caches | No cell on any sheet changed, no sheet was renamed or removed, and no defined name changed. |
+| Excel slicers and timelines, with their caches | What they filter is still kept, and so is their sheet's drawing. See [Excel slicers and timelines](#excel-slicers-and-timelines). |
+| Query tables | Their table still has the columns the query fills, and the data connections are kept. See [Query tables](#query-tables). |
+
+Shared parts such as a pivot and its cache form one graph: they are kept or dropped together. A kept PivotTable that the export drops, such as Excel's own PivotTable over its data model, is lost from the file, and its last values stay as cells; its warning carries `lost`, so `grid.confirmXlsxExport(warnings)` lists it before the file is written ([Export to XLSX](/docs/import-export/xlsx-export/)).
+
+A drawing that holds both charts that Sheetwrite reads and other objects is split. The charts go to `Sheet.charts`, and the kept drawing keeps only the other anchors. On export, Sheetwrite charts go into the sheet's kept drawing, because a worksheet has only one drawing.
+
+Power Query parts (the `DataMashup` customXml item and `xl/connections.xml`)
+hold saved query definitions. They are kept only while `workbook.queries` is
+unchanged since import. If a query was added, edited or removed, the kept M
+would be stale. Export then drops these parts, writes output tables as values,
+and reports a `query-loss` warning. With a Power Query codec, export writes new
+parts for the current queries instead. See
+[Power Query in XLSX](/docs/features/data/data-operations/#power-query-in-xlsx).
+
+### Excel slicers and timelines
+
+A PivotTable slicer or timeline whose PivotTables all import as [pivot definitions](/docs/features/analysis/pivot-tables/#xlsx-saves) imports as a live Sheetwrite slicer or timeline, and export writes it again as Excel's; see [Slicers and timelines](/docs/features/analysis/pivot-tables/#slicers-and-timelines). Other Excel slicers and timelines ([MS-XLSX](https://learn.microsoft.com/en-us/openspecs/office_standards/ms-xlsx/) sections 2.1.4, 2.1.5 and 2.3.2) are kept parts: slicers over a workbook table, and slicers or timelines over a PivotTable that stays an opaque part. A slicer or timeline cache names the table column or the PivotTables it filters, a slicers or timelines part holds the slicers of one sheet, and the sheet's drawing holds one shape for each slicer. Export lists the caches and the slicers parts again in the `extLst` of `workbook.xml` and of the sheet, and writes the table, column and sheet numbers of the saved file into the caches. Sheetwrite does not show these kept slicers or apply their filters; they work again when Excel opens the file.
+
+A kept slicer or timeline is dropped with an `unsupported-feature` warning that names it, and its shape is removed from the drawing, when:
+
+- The table column it lists was removed, or a kept pivot table it filters was dropped. A kept pivot table is dropped when any cell changes.
+- Its sheet's drawing was dropped, for example because a row was inserted on that sheet.
+
+The `Slicer_*` and `NativeTimeline_*` defined names that Excel writes for kept slicers import as names that hold `#N/A`, so formulas that refer to them still resolve; see [Defined names](/docs/import-export/xlsx-import/#defined-names). A dashboard sheet has its own [dashboard slicers](/docs/features/analysis/dashboards/#slicers).
+
+### Query tables
+
+A query table is a table that a data connection fills ([ECMA-376](https://ecma-international.org/publications-and-standards/standards/ecma-376/) Part 1, section 18.12). Import keeps its `queryTable` part, and export writes the table as a query table again, with the part's fields renumbered to the table's columns, so Excel can [refresh it](https://support.microsoft.com/en-us/office/refresh-an-external-data-connection-in-excel-1524175f-777a-48fc-8fc7-c8514b984440) from the kept `xl/connections.xml`. Sheetwrite does not refresh it. The part is dropped with a warning when the data connections were dropped, or when the table was removed or gained or lost a column that the query fills.
+
+## Drops and warnings
+
+Parts reached through a relationship into worksheet, table, styles or workbook parts are dropped because Sheetwrite rewrites those parts. External links that are not workbooks (DDE and OLE links), chart sheets, digital signatures and graphs whose relationships point outside the kept parts are also dropped with warnings.
+
+`resourceLimits.maxPreservedBytes` defaults to 64 MiB of compressed data. A graph over this kept-part budget is dropped with a warning rather than making preservation unbounded. This is distinct from hard input/decompression resource failures.
+
+Kept parts retain their names and their own `.rels` bytes. New workbook, sheet and package relationship IDs point at them. Pivot caches are re-listed in `workbook.xml`, and slicer and timeline parts in the `extLst` of the workbook and their sheet; each kept part receives its content-type override. Relationship and content-type validity does not mean the graph is editable in Sheetwrite.
+
+### Excel data model
+
+Excel keeps its data model in a binary part (`powerPivotData`, [MS-XLDM](https://learn.microsoft.com/en-us/openspecs/office_file_formats/ms-xldm/)). Import reads the model's active relationships from `x15:dataModel` in `workbook.xml` ([MS-XLSX](https://learn.microsoft.com/en-us/openspecs/office_standards/ms-xlsx/) sections 2.6.128–2.6.132); a relationship whose two model tables load worksheet tables becomes a [data model](/docs/features/analysis/data-model/) relationship, and each other relationship is reported. Import also reads the measures of the binary part's MDX script, as the data model page describes. The binary part itself is not kept when every model table loads a worksheet table: export writes the part again from the workbook's model, with its relationships and DAX measures, so Excel for Windows opens the file with them. A model with a table that a query or another source loads is kept as Excel wrote it, while the workbook's data model, its saved queries and the sheets of the model's worksheet tables are as opened; after a change there, export writes Sheetwrite's model, writes each table that Power Query loads only into the model back with the rows Excel stored, and reports each other table only Excel's model held as `model-loss`. Its connections part is written again too, when all its connections belong to the model, and a PivotTable over the model that Sheetwrite wrote reopens as the Sheetwrite pivot it came from. See [XLSX files](/docs/features/analysis/data-model/#xlsx-files) for what export writes and when it keeps the model in Sheetwrite metadata only.
+
+## Edits, undo and snapshots
+
+A `SheetwriteStore`, or a `Grid` over one, drops a graph when an invalidating edit commits. It adds no per-cell cost. Undo cannot restore the graph because the original package is not retained.
+
+A directly passed `WorkbookSnapshot` has no edit history. The backend compares each sheet's source values against its import-time 64-bit fingerprint. This reads all cells once, O(cells), and a difference drops the dependent graph.
+
+Import and store hydration verify payload CRCs and sizes by inflating and discarding bounded chunks. Hydration also checks source values against fingerprints before enabling edit-time pruning. Verification is cached per immutable part object in process memory, never serialized. Direct external snapshots are checked on save. Corrupt payloads drop their graphs with warnings.
+
+`xlsxSource` objects are frozen and shared between snapshots from one store. Clone them before changing them.
+
+## See also
+
+- [XLSX import](/docs/import-export/xlsx-import/)
+- [XLSX export](/docs/import-export/xlsx-export/)
+- [LibreOffice comparison limits](/docs/import-export/libreoffice-compatibility/#what-the-comparison-proves)
+- [Resource limits](/docs/import-export/large-files-and-streaming/#resource-limits)

@@ -1,0 +1,247 @@
+/* @sheetwrite/core/styles/dashboard.css: the dashboard view. Its charts need
+   charts.css. */
+
+/* Development builds read this to warn once when this part is missing. */
+.sheetwrite-dashboard {
+  --sheetwrite-dashboard-ready: 1;
+}
+
+/* Dashboard view (#231): items on a grid of 12 columns, over the cells. It
+   is a size container, so the items stack when the view is narrow. */
+.sheetwrite-dashboard {
+  position: absolute;
+  inset: 0;
+  z-index: var(--sheetwrite-z-dashboard);
+  overflow: auto;
+  padding: var(--sheetwrite-space-lg);
+  box-sizing: border-box;
+  background: var(--sheetwrite-color-surface-subtle);
+  color: var(--sheetwrite-color-text);
+  font: var(--sheetwrite-widget-font);
+  container: sheetwrite-dashboard / inline-size;
+}
+
+.sheetwrite-dashboard[hidden] {
+  display: none;
+}
+
+.sheetwrite-dashboard-grid {
+  position: relative;
+  display: grid;
+  grid-template-columns: repeat(12, minmax(0, 1fr));
+  gap: var(--sheetwrite-space-sm);
+}
+
+/* Each item (and the drag preview) sits on its box, which dashboard-view.ts
+   writes as these properties. */
+.sheetwrite-dashboard-grid > * {
+  grid-column: var(--sheetwrite-dashboard-column) / span var(--sheetwrite-dashboard-columns);
+  grid-row: var(--sheetwrite-dashboard-row) / span var(--sheetwrite-dashboard-rows);
+}
+
+/* Twelve columns on a phone leave a card too narrow for its value, so the
+   items stack at the view's width, each as tall as its box, in reading
+   order. A box is laid out in twelve columns, so it does not resize here. */
+@container sheetwrite-dashboard (max-width: 40rem) {
+  .sheetwrite-dashboard-grid > * {
+    grid-column: 1 / -1;
+    grid-row: auto / span var(--sheetwrite-dashboard-rows);
+  }
+
+  .sheetwrite-dashboard-resize {
+    display: none;
+  }
+}
+
+.sheetwrite-dashboard-item {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  padding: 0;
+  overflow: hidden;
+}
+
+.sheetwrite-dashboard-item:focus-visible,
+.sheetwrite-dashboard-item[data-mode] {
+  outline: var(--sheetwrite-focus-width) solid var(--sheetwrite-focus-color);
+  outline-offset: var(--sheetwrite-focus-offset);
+}
+
+/* The header holds the title and the item menu's button, inset from the
+   card's corner by the surface inset, so the button is concentric with it. */
+.sheetwrite-dashboard-item-header {
+  display: flex;
+  align-items: center;
+  gap: var(--sheetwrite-gap);
+  min-height: calc(var(--sheetwrite-size-control) + 2 * var(--sheetwrite-space-xs));
+  padding-inline: var(--sheetwrite-space-md) var(--sheetwrite-space-xs);
+  border-bottom: var(--sheetwrite-hairline) solid var(--sheetwrite-color-border-subtle);
+  font-weight: var(--sheetwrite-weight-strong);
+  cursor: grab;
+  user-select: none;
+}
+
+.sheetwrite-dashboard-item-title {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* Rows are at least DASHBOARD_ROW_HEIGHT and grow to fit a slicer's values.
+   Other bodies scroll or draw inside their box, so their content adds no
+   height to the rows they span. */
+.sheetwrite-dashboard-item-body {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  contain: size;
+  padding: var(--sheetwrite-space-sm) var(--sheetwrite-space-md);
+}
+
+/* A KPI card shows one value, large, in the middle of its box. */
+.sheetwrite-dashboard-kpi {
+  display: grid;
+  place-items: center;
+  height: 100%;
+  margin: 0;
+  font-size: calc(2 * var(--sheetwrite-text-title));
+  font-weight: var(--sheetwrite-weight-strong);
+  font-variant-numeric: tabular-nums;
+}
+
+/* The chart renderer sizes its drawing to the whole body. */
+.sheetwrite-dashboard-item-body.sheetwrite-dashboard-chart {
+  overflow: hidden;
+  padding: 0;
+}
+
+.sheetwrite-dashboard-resize {
+  position: absolute;
+  inset-block-end: 0;
+  inset-inline-end: 0;
+  width: calc(1.5 * var(--sheetwrite-handle));
+  height: calc(1.5 * var(--sheetwrite-handle));
+  cursor: nwse-resize;
+  background: linear-gradient(135deg, transparent 50%, var(--sheetwrite-color-border-strong) 50%);
+}
+
+.sheetwrite-dashboard-preview[data-empty] {
+  z-index: var(--sheetwrite-z-overlay);
+  border-width: var(--sheetwrite-focus-width);
+  border-color: var(--sheetwrite-color-accent);
+  pointer-events: none;
+}
+
+.sheetwrite-dashboard-preview[data-taken="true"] {
+  border-color: var(--sheetwrite-color-text-danger);
+}
+
+/* Excel's default PivotStyleLight16 draws in Office Accent 1: Lighter 80 %
+   fills and Lighter 40 % lines, tinted toward the surface as the grid's
+   pivots are, so they read in a light and a dark theme alike. */
+.sheetwrite-dashboard-pivot {
+  --sheetwrite-pivot-fill: color-mix(
+    in srgb,
+    var(--sheetwrite-pivot-accent) 20%,
+    var(--sheetwrite-color-surface)
+  );
+  --sheetwrite-pivot-line: color-mix(
+    in srgb,
+    var(--sheetwrite-pivot-accent) 60%,
+    var(--sheetwrite-color-surface)
+  );
+  border-collapse: collapse;
+  font-variant-numeric: tabular-nums;
+}
+
+/* Labels are bold only where the style makes them so, as in Excel. A
+   compact row label moves one indent step in per level. */
+.sheetwrite-dashboard-pivot th,
+.sheetwrite-dashboard-pivot td {
+  padding: var(--sheetwrite-space-xs) var(--sheetwrite-space-md);
+  padding-inline-start: calc(
+    var(--sheetwrite-space-md) + var(--sheetwrite-pivot-indent, 0) * var(--sheetwrite-indent-step)
+  );
+  border-bottom: var(--sheetwrite-hairline) solid var(--sheetwrite-color-border-subtle);
+  font-weight: normal;
+  text-align: start;
+  white-space: nowrap;
+}
+
+.sheetwrite-dashboard-pivot td {
+  text-align: end;
+}
+
+.sheetwrite-dashboard-pivot .sheetwrite-pivot-band {
+  background: var(--sheetwrite-pivot-fill);
+}
+
+.sheetwrite-dashboard-pivot .sheetwrite-pivot-header,
+.sheetwrite-dashboard-pivot .sheetwrite-pivot-grand-total {
+  background: var(--sheetwrite-pivot-fill);
+  font-weight: bold;
+}
+
+.sheetwrite-dashboard-pivot .sheetwrite-pivot-total {
+  font-weight: bold;
+}
+
+.sheetwrite-dashboard-pivot .sheetwrite-pivot-header-edge {
+  border-bottom-color: var(--sheetwrite-pivot-line);
+}
+
+.sheetwrite-dashboard-pivot .sheetwrite-pivot-grand-total {
+  border-top: var(--sheetwrite-hairline) solid var(--sheetwrite-pivot-line);
+}
+
+/* A slicer's body: Clear, then its values, on one wrapping line, so a short
+   slicer card holds both without scrolling. The value group lays out no box
+   of its own, so its chips continue beside Clear and wrap beneath it. */
+.sheetwrite-dashboard-item-body:has(> .sheetwrite-dashboard-slicer) {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  align-content: flex-start;
+  gap: var(--sheetwrite-space-xs);
+  contain: none;
+}
+
+.sheetwrite-dashboard-slicer {
+  display: contents;
+}
+
+/* On a touch screen each value paints the target less the touch slack on
+   each side and reaches the rest with a transparent ::before, as a dialog's
+   buttons do (primitives.css); the gap is twice the slack, so the targets
+   tile without overlapping. */
+@media (pointer: coarse) {
+  .sheetwrite-dashboard-item-body:has(> .sheetwrite-dashboard-slicer) {
+    gap: calc(2 * var(--sheetwrite-touch-slack));
+  }
+
+  .sheetwrite-dashboard-slicer-value {
+    --sheetwrite-pill: calc(var(--sheetwrite-target) / 2 - var(--sheetwrite-touch-slack));
+    position: relative;
+  }
+
+  .sheetwrite-dashboard-slicer-value::before {
+    content: "";
+    position: absolute;
+    inset: calc(-1 * (var(--sheetwrite-touch-slack) + var(--sheetwrite-hairline)));
+  }
+}
+
+.sheetwrite-dashboard-status:empty {
+  display: none;
+}
+
+.sheetwrite-dashboard-status,
+.sheetwrite-dashboard-empty,
+.sheetwrite-dashboard-note {
+  margin: 0 0 var(--sheetwrite-space-sm);
+  color: var(--sheetwrite-color-text-tertiary);
+}

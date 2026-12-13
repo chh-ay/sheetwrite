@@ -1,0 +1,11 @@
+.git
+node_modules
+**/node_modules
+**/dist
+**/.tanstack
+**/target
+crates/engine/target-analysis
+packages/wasm/pkg
+test-results/
+bench/results/candidates
+playwright-report

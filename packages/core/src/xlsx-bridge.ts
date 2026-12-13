@@ -1,0 +1,655 @@
+import { resolveChartView } from "./charts-live.js";
+import { isDashboard } from "./dashboard.js";
+import { loadEngineFamilies } from "./engine.js";
+import { errorMessage } from "./error-text.js";
+import { normalizeSheetwriteError, SheetwriteError } from "./errors.js";
+import { readableBytes } from "./export-stream.js";
+import { withSheetViews } from "./saved-sheet-views.js";
+import { admitOpenedSnapshot, markStoreBuiltSnapshot } from "./snapshot-check.js";
+import { SheetwriteStore } from "./store.js";
+import { autoFilterBody, filterScopes } from "./store/autofilter.js";
+import type { StoreDataEngine } from "./store/data-engine.js";
+import { storeEngine } from "./store/engine-registry.js";
+import type { CellScalar } from "./types/cell.js";
+import type { ChartView } from "./types/chart.js";
+import type { SheetId } from "./types/coordinates.js";
+import type { ColumnarData } from "./types/data.js";
+import type { SheetSnapshot, Workbook, WorkbookSnapshot } from "./types/document.js";
+import type { Grid } from "./types/grid.js";
+import type { Store } from "./types/store.js";
+import type {
+  XlsxFormulaValueExport,
+  XlsxSpillExport,
+  XlsxWorkbookExportContext,
+  XlsxWorkbookOptions,
+} from "./types/xlsx.js";
+import {
+  xlsxTableExportBackend,
+  xlsxTableImportBackend,
+  xlsxWorkbookBackend,
+} from "./xlsx-slots.js";
+import { hasAdmittedXlsxSource } from "./xlsx-source.js";
+
+function missing_xlsx_backend(
+  function_name: string,
+  operation: "xlsx-import" | "xlsx-export",
+): SheetwriteError {
+  return new SheetwriteError(
+    "optional-backend-unavailable",
+    operation,
+    errorMessage(
+      "xlsx-addon-not-installed",
+      `Sheetwrite: XLSX add-on not installed. Install @sheetwrite/xlsx and call initSheetwrite({ addons: [xlsxAddon()] }) before calling ${function_name}.`,
+    ),
+    { context: { backend: "xlsx", functionName: function_name }, retryable: false },
+  );
+}
+
+/**
+ * Characters of a registered backend name copied into a failure context. A name
+ * is an identifier, but it comes from the host, so a long one is cut.
+ */
+const MAX_BACKEND_NAME_LENGTH = 256;
+
+/** Which public XLSX call failed, through which registered backend. */
+interface XlsxCallSite {
+  readonly operation: "xlsx-import" | "xlsx-export";
+  readonly backend: string;
+  readonly functionName: string;
+}
+
+/**
+ * The rejection of a failed XLSX call. An abort is not a failure: once the
+ * caller's signal fired, the result is `signal.reason`, unwrapped.
+ */
+function xlsx_call_failure(
+  error: unknown,
+  signal: AbortSignal | undefined,
+  site: XlsxCallSite,
+): unknown {
+  if (signal?.aborted) return signal.reason;
+  return normalizeSheetwriteError(
+    error,
+    site.operation === "xlsx-export" ? "export-failed" : "xlsx-import-failed",
+    site.operation,
+    {
+      backend: site.backend.slice(0, MAX_BACKEND_NAME_LENGTH),
+      functionName: site.functionName,
+    },
+  );
+}
+
+/**
+ * Exports a table model through the registered optional XLSX backend.
+ *
+ * @example
+ * ```ts
+ * import { xlsxAddon } from "@sheetwrite/xlsx";
+ * import { initSheetwrite, toXlsxTable, downloadBytes, type Workbook, type Store } from "@sheetwrite/core";
+ *
+ * await initSheetwrite({ addons: [xlsxAddon()] });
+ * async function download(workbook: Workbook, store: Store) {
+ *   const bytes = await toXlsxTable(workbook, store);
+ *   downloadBytes(bytes, "table.xlsx", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
+ * }
+ * ```
+ * @returns The bytes of the `.xlsx` file.
+ * @see fromXlsxTable
+ */
+export async function toXlsxTable(
+  workbook: Workbook,
+  store: Store,
+  options?: XlsxWorkbookOptions,
+): Promise<Uint8Array> {
+  const backend = xlsxTableExportBackend();
+  if (!backend) throw missing_xlsx_backend("toXlsxTable", "xlsx-export");
+  try {
+    options?.signal?.throwIfAborted();
+    return await backend.toXlsxTable(workbook, store, options);
+  } catch (error) {
+    throw xlsx_call_failure(error, options?.signal, {
+      operation: "xlsx-export",
+      backend: backend.name,
+      functionName: "toXlsxTable",
+    });
+  }
+}
+
+/**
+ * Stream table XLSX bytes without materializing the finished archive.
+ *
+ * @returns The `.xlsx` file's bytes, produced as the stream is read; cancelling
+ *   the stream stops the export.
+ */
+export function toXlsxTableStream(
+  workbook: Workbook,
+  store: Store,
+  options?: XlsxWorkbookOptions,
+): ReadableStream<Uint8Array> {
+  const backend = xlsxTableExportBackend();
+  if (!backend?.toXlsxTableStream) throw missing_xlsx_backend("toXlsxTableStream", "xlsx-export");
+  return readableBytes(backend.toXlsxTableStream(workbook, store, options), (error) =>
+    xlsx_call_failure(error, options?.signal, {
+      operation: "xlsx-export",
+      backend: backend.name,
+      functionName: "toXlsxTableStream",
+    }),
+  );
+}
+
+/**
+ * Parse the first sheet of `.xlsx` bytes into `ColumnarData`. The first parsed
+ * row is treated as the header and its cell text becomes each column's key.
+ * Numbers stay numbers, date cells use the date-serial convention, strings are
+ * verbatim, and empty cells become `null`.
+ *
+ * @example
+ * ```ts
+ * import { xlsxAddon } from "@sheetwrite/xlsx";
+ * import { fromXlsxTable, initSheetwrite } from "@sheetwrite/core";
+ *
+ * await initSheetwrite({ addons: [xlsxAddon()] });
+ * async function openTable(file: File) {
+ *   return fromXlsxTable(await file.arrayBuffer());
+ * }
+ * ```
+ * @param data - The bytes of an `.xlsx` file.
+ * @param options - A signal that stops the import, resource limits, and a warning callback.
+ * @returns The first sheet's columns, keyed by header text.
+ * @see toXlsxTable
+ */
+export async function fromXlsxTable(
+  data: ArrayBuffer | Uint8Array,
+  options?: XlsxWorkbookOptions,
+): Promise<ColumnarData> {
+  const backend = xlsxTableImportBackend();
+  if (!backend) throw missing_xlsx_backend("fromXlsxTable", "xlsx-import");
+  try {
+    options?.signal?.throwIfAborted();
+    return await backend.fromXlsxTable(data, options);
+  } catch (error) {
+    throw xlsx_call_failure(error, options?.signal, {
+      operation: "xlsx-import",
+      backend: backend.name,
+      functionName: "fromXlsxTable",
+    });
+  }
+}
+
+/** Whether workbook import can be offered without loading an optional backend. */
+export function hasXlsxWorkbookBackend(): boolean {
+  return xlsxWorkbookBackend() !== null;
+}
+
+/**
+ * Only a SheetwriteStore drops stale XLSX graphs as edits commit, so the
+ * export is tracked only when core itself builds the snapshot from one, through
+ * the class method that a caller cannot replace per instance. Custom stores,
+ * look-alike objects and plain snapshots take the backend's fingerprint check.
+ *
+ * That snapshot is also marked as built here (`markStoreBuiltSnapshot`): the
+ * store encodes every part as a fresh copy and the sheet views are copied
+ * values, so the backend checks it with direct reads. Any other snapshot gets
+ * the full check of data from outside.
+ */
+function workbook_snapshot_of(input: WorkbookSnapshot | Pick<Grid, "exportSnapshot">): {
+  snapshot: WorkbookSnapshot;
+  context: XlsxWorkbookExportContext;
+  /** The store with an engine that built the snapshot, if any. */
+  store?: SheetwriteStore;
+} {
+  if ("schemaVersion" in input) return { snapshot: input, context: {} };
+  const store = "store" in input ? input.store : input;
+  if (!(store instanceof SheetwriteStore) || storeEngine(store) === null) {
+    return { snapshot: input.exportSnapshot(), context: {} };
+  }
+
+  const snapshot = SheetwriteStore.prototype.exportSnapshot.call(store);
+  // A Grid may show a different tab than the store's stored active sheet.
+  const active_sheet: unknown =
+    "getActiveSheet" in input && typeof input.getActiveSheet === "function"
+      ? input.getActiveSheet()
+      : undefined;
+  const switched =
+    typeof active_sheet === "string" &&
+    active_sheet !== snapshot.workbook.activeSheet &&
+    snapshot.sheets.some((sheet) => sheet.id === active_sheet);
+  // And each sheet's active cell, zoom and split, which a grid keeps as view state.
+  const viewed: WorkbookSnapshot = {
+    ...snapshot,
+    workbook: switched ? { ...snapshot.workbook, activeSheet: active_sheet } : snapshot.workbook,
+    sheets: withSheetViews(input, snapshot.sheets),
+  };
+  markStoreBuiltSnapshot(viewed);
+  return { snapshot: viewed, context: { sourceTracked: hasAdmittedXlsxSource(store) }, store };
+}
+
+/**
+ * The export context with what only the store's engine can compute: the
+ * rows AutoFilters hide, the spills, the formula values, the values of the
+ * data model's calculated columns, the current output of worksheet pivots,
+ * the static content of dashboards and the values of charts over pivots.
+ * The pivot module loads only for a workbook with a pivot or a dashboard.
+ */
+async function with_engine_content(
+  source: ReturnType<typeof workbook_snapshot_of>,
+): Promise<XlsxWorkbookExportContext> {
+  const store = source.store;
+  if (store === undefined) {
+    const filtered_rows = snapshot_filtered_rows(source.snapshot);
+    return filtered_rows.size > 0
+      ? { ...source.context, filteredRows: filtered_rows }
+      : source.context;
+  }
+  const sheets = source.snapshot.sheets;
+  const filtered_rows = auto_filtered_rows(store, sheets);
+  const engine = storeEngine(store);
+  const spills = engine ? sheet_spills(engine, sheets) : new Map<SheetId, XlsxSpillExport[]>();
+  const formula_values = engine
+    ? sheet_formula_values(engine, sheets)
+    : new Map<SheetId, XlsxFormulaValueExport[]>();
+  const chart_views = cell_chart_views(store, sheets);
+  const calculated_columns = await calculated_column_values(store, source.snapshot);
+  const context = {
+    ...source.context,
+    ...(chart_views.size > 0 ? { chartViews: chart_views } : {}),
+    ...(filtered_rows.size > 0 ? { filteredRows: filtered_rows } : {}),
+    ...(spills.size > 0 ? { spills } : {}),
+    ...(formula_values.size > 0 ? { formulaValues: formula_values } : {}),
+    ...(calculated_columns.size > 0 ? { calculatedColumns: calculated_columns } : {}),
+  };
+  const pivots = sheets.some((sheet) => !isDashboard(sheet) && (sheet.pivots?.length ?? 0) > 0);
+  const dashboards = sheets.some(isDashboard);
+  if (!pivots && !dashboards) return context;
+  const charts = sheets.some((sheet) => sheet.charts?.some((chart) => chart.pivot !== undefined));
+  const { pivotViewExports: pivot_view_exports, worksheetPivotExports: worksheet_pivot_exports } =
+    await import("./dashboard/dashboard-export.js");
+  // The store can be disposed, with its grid, while the module loads.
+  throw_if_disposed(store);
+  return {
+    ...context,
+    ...(pivots ? { pivotOutputs: worksheet_pivot_exports(store) } : {}),
+    ...(dashboards || charts ? pivot_view_exports(store) : {}),
+  };
+}
+
+/** Stops an export whose store was disposed, with its grid, while a module loaded. */
+function throw_if_disposed(store: SheetwriteStore): void {
+  if (storeEngine(store)?.isDisposed) {
+    throw new SheetwriteError(
+      "aborted",
+      "xlsx-export",
+      errorMessage("xlsx-export-store-disposed", "The store was disposed during the export"),
+    );
+  }
+}
+
+/**
+ * The values of each calculated column of the data model, by ID, which the
+ * export writes into Excel's model. They need the pivot and DAX families.
+ */
+async function calculated_column_values(
+  store: SheetwriteStore,
+  snapshot: WorkbookSnapshot,
+): Promise<Map<string, CellScalar[]>> {
+  const values = new Map<string, CellScalar[]>();
+  const columns = snapshot.workbook.dataModel?.calculatedColumns ?? [];
+  if (columns.length === 0) return values;
+  await loadEngineFamilies(["pivot", "dax"]);
+  throw_if_disposed(store);
+  const engine = storeEngine(store);
+  for (const column of columns) {
+    const column_values = engine?.calculatedColumnValues(column.id);
+    if (column_values !== undefined) values.set(column.id, column_values);
+  }
+  return values;
+}
+
+/** The view of each worksheet chart over cells, whose points the chart part caches. */
+function cell_chart_views(
+  store: SheetwriteStore,
+  sheets: readonly SheetSnapshot[],
+): Map<SheetId, Map<string, ChartView>> {
+  const views = new Map<SheetId, Map<string, ChartView>>();
+  for (const sheet of sheets) {
+    if (isDashboard(sheet)) continue;
+    for (const chart of sheet.charts ?? []) {
+      if (chart.pivot !== undefined) continue;
+      const view = resolveChartView(store, sheet.id, chart.id);
+      if (view === null) continue;
+      const sheet_views = views.get(sheet.id) ?? new Map<string, ChartView>();
+      sheet_views.set(chart.id, view);
+      views.set(sheet.id, sheet_views);
+    }
+  }
+  return views;
+}
+
+/**
+ * The rows the AutoFilters and table filters of a plain snapshot hide. Only
+ * an engine can tell, so a store is built for this alone and disposed.
+ * Excel stores those rows hidden, and shows every row of a file without
+ * them (verified in Excel 16.0.20625 with a table filtered by its slicer).
+ */
+function snapshot_filtered_rows(snapshot: WorkbookSnapshot): Map<SheetId, number[]> {
+  const filtered = snapshot.sheets.some((sheet) =>
+    filterScopes(sheet).some((scope) => scope.filters.size > 0),
+  );
+  if (!filtered) return new Map();
+  const store = SheetwriteStore.fromSnapshot(snapshot);
+  try {
+    return storeEngine(store) === null ? new Map() : auto_filtered_rows(store, snapshot.sheets);
+  } finally {
+    store.dispose();
+  }
+}
+
+/**
+ * The rows each sheet's AutoFilter and its tables' AutoFilters hide now,
+ * which Excel stores as hidden rows.
+ */
+function auto_filtered_rows(
+  store: SheetwriteStore,
+  sheets: readonly SheetSnapshot[],
+): Map<SheetId, number[]> {
+  const hidden = new Map<SheetId, number[]>();
+  for (const sheet of sheets) {
+    const rows = new Set<number>();
+    for (const { autoFilter: auto_filter, filters } of filterScopes(sheet)) {
+      if (!auto_filter || filters.size === 0) continue;
+      const { start, end } = autoFilterBody(auto_filter);
+      for (let row = start; row <= end; row++) {
+        if (store.viewRowOf(sheet.id, row) === null) rows.add(row);
+      }
+    }
+    if (rows.size > 0)
+      hidden.set(
+        sheet.id,
+        [...rows].sort((left, right) => left - right),
+      );
+  }
+  return hidden;
+}
+
+/** Each worksheet's installed spills and their values, which Excel files keep in the covered cells. */
+function sheet_spills(
+  engine: StoreDataEngine,
+  sheets: readonly SheetSnapshot[],
+): Map<SheetId, XlsxSpillExport[]> {
+  const spills = new Map<SheetId, XlsxSpillExport[]>();
+  for (const sheet of sheets) {
+    if (isDashboard(sheet)) continue;
+    const ranges = engine.spillRanges(sheet.id);
+    if (ranges.length === 0) continue;
+    const entries: XlsxSpillExport[] = [];
+    for (let index = 0; index < ranges.length; index += 4) {
+      const [row = 0, col = 0, row_end = 0, col_end = 0] = ranges.subarray(index, index + 4);
+      const cells: { row: number; col: number }[] = [];
+      for (let r = row; r <= row_end; r++)
+        for (let c = col; c <= col_end; c++) cells.push({ row: r, col: c });
+      const values: CellScalar[] = engine
+        .captureResolvedCells(sheet.id, cells)
+        .map((cell) => cell.resolved);
+      entries.push({ row, col, rows: row_end - row + 1, cols: col_end - col + 1, values });
+    }
+    spills.set(sheet.id, entries);
+  }
+  return spills;
+}
+
+/** Columns per row in a formula cell's key; above any sheet's column count. */
+const CELL_KEY_COLUMNS = 2 ** 24;
+
+/** The rows and columns each blocked spill of `sheet` would cover, by its anchor's key. */
+function blocked_spills(
+  engine: StoreDataEngine,
+  sheet: SheetId,
+): Map<number, { rows: number; cols: number }> {
+  const blocked = new Map<number, { rows: number; cols: number }>();
+  const ranges = engine.blockedSpillRanges(sheet);
+  for (let index = 0; index < ranges.length; index += 4) {
+    const [row = 0, col = 0, row_end = 0, col_end = 0] = ranges.subarray(index, index + 4);
+    blocked.set(row * CELL_KEY_COLUMNS + col, {
+      rows: row_end - row + 1,
+      cols: col_end - col + 1,
+    });
+  }
+  return blocked;
+}
+
+/**
+ * Each worksheet's formula and reference values, which Excel files cache in
+ * the formula cells, with why a formula shows `#SPILL!` or `#CALC!`, which
+ * they keep beside the error, and which formulas Excel calculates always.
+ */
+function sheet_formula_values(
+  engine: StoreDataEngine,
+  sheets: readonly SheetSnapshot[],
+): Map<SheetId, XlsxFormulaValueExport[]> {
+  const values = new Map<SheetId, XlsxFormulaValueExport[]>();
+  const worksheets = sheets.filter((sheet) => !isDashboard(sheet));
+  const always = engine.alwaysCalculatedCells(worksheets.map((sheet) => sheet.id));
+  for (const sheet of worksheets) {
+    const cells: { row: number; col: number; formula: string | undefined }[] = [];
+    for (const block of sheet.cells) {
+      for (const cell of block.cells) {
+        if (cell.value.kind !== "formula" && cell.value.kind !== "ref") continue;
+        cells.push({
+          row: block.startRow + cell.rowOffset,
+          col: block.startCol + cell.colOffset,
+          formula: cell.value.kind === "formula" ? cell.value.src : undefined,
+        });
+      }
+    }
+    if (cells.length === 0) continue;
+    const pairs = always.get(sheet.id) ?? [];
+    const calculated = new Set<number>();
+    for (let index = 0; index + 1 < pairs.length; index += 2) {
+      calculated.add((pairs[index] ?? 0) * CELL_KEY_COLUMNS + (pairs[index + 1] ?? 0));
+    }
+    const resolved = engine.captureResolvedCells(sheet.id, cells);
+    let blocked: Map<number, { rows: number; cols: number }> | undefined;
+    values.set(
+      sheet.id,
+      cells.map(({ row, col, formula }, index): XlsxFormulaValueExport => {
+        const value = resolved[index]?.resolved ?? null;
+        const key = row * CELL_KEY_COLUMNS + col;
+        const entry = calculated.has(key)
+          ? { row, col, value, calculateAlways: true as const }
+          : { row, col, value };
+        if (formula === undefined) return entry;
+        if (value === "#SPILL!") {
+          blocked ??= blocked_spills(engine, sheet.id);
+          const spill = blocked.get(key);
+          return spill ? { ...entry, blockedSpill: spill } : entry;
+        }
+        if (value === "#CALC!") {
+          const source = formula.startsWith("=") ? formula : `=${formula}`;
+          const sub_type = engine.calcErrorSubType({ sheet: sheet.id, row, col }, source);
+          return sub_type > 0 ? { ...entry, calcSubType: sub_type } : entry;
+        }
+        return entry;
+      }),
+    );
+  }
+  return values;
+}
+
+/**
+ * Export the workbook as an XLSX file. All sheets are written and formulas are
+ * kept, through the optional XLSX backend.
+ *
+ * @example
+ * ```ts
+ * import { xlsxAddon } from "@sheetwrite/xlsx";
+ * import { initSheetwrite, toXlsxWorkbook, downloadBytes, type Grid } from "@sheetwrite/core";
+ *
+ * await initSheetwrite({ addons: [xlsxAddon()] });
+ * async function download(grid: Grid) {
+ *   const bytes = await toXlsxWorkbook(grid);
+ *   downloadBytes(bytes, "workbook.xlsx", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
+ * }
+ * ```
+ * @param input - The workbook to write: a `WorkbookSnapshot`, or a grid, whose
+ *   `exportSnapshot()` is called first. A plain snapshot with an active filter
+ *   loads a temporary engine to find the rows the filter hides; a host with a
+ *   live grid or store should export from it, which skips that step.
+ * @param options - A signal that stops the export, resource limits, and a warning callback.
+ * @returns The bytes of the `.xlsx` file.
+ * @see fromXlsxWorkbook
+ */
+export async function toXlsxWorkbook(
+  input: WorkbookSnapshot | Pick<Grid, "exportSnapshot">,
+  options?: XlsxWorkbookOptions,
+): Promise<Uint8Array> {
+  const backend = xlsxWorkbookBackend();
+  if (!backend) throw missing_xlsx_backend("toXlsxWorkbook", "xlsx-export");
+  try {
+    // Checked before the snapshot is built, which is the largest step on this side.
+    options?.signal?.throwIfAborted();
+    const source = workbook_snapshot_of(input);
+    return await backend.toXlsxWorkbook(
+      source.snapshot,
+      options,
+      await with_engine_content(source),
+    );
+  } catch (error) {
+    throw xlsx_call_failure(error, options?.signal, {
+      operation: "xlsx-export",
+      backend: backend.name,
+      functionName: "toXlsxWorkbook",
+    });
+  }
+}
+
+/**
+ * Stream formula-preserving workbook XLSX with backpressure and cancellation.
+ *
+ * @param input - The workbook to write: a `WorkbookSnapshot`, or a grid, whose
+ *   `exportSnapshot()` is called first. A plain snapshot with an active filter
+ *   loads a temporary engine to find the rows the filter hides; a host with a
+ *   live grid or store should export from it, which skips that step.
+ * @param options - A signal that stops the export, resource limits, and a warning callback.
+ * @returns The `.xlsx` file's bytes, produced as the stream is read; cancelling
+ *   the stream stops the export.
+ */
+export function toXlsxWorkbookStream(
+  input: WorkbookSnapshot | Pick<Grid, "exportSnapshot">,
+  options?: XlsxWorkbookOptions,
+): ReadableStream<Uint8Array> {
+  const backend = xlsxWorkbookBackend();
+  if (!backend?.toXlsxWorkbookStream)
+    throw missing_xlsx_backend("toXlsxWorkbookStream", "xlsx-export");
+  const source = workbook_snapshot_of(input);
+  const stream = backend.toXlsxWorkbookStream.bind(backend);
+  async function* chunks(): AsyncGenerator<Uint8Array> {
+    yield* stream(source.snapshot, options, await with_engine_content(source));
+  }
+  return readableBytes(chunks(), (error) =>
+    xlsx_call_failure(error, options?.signal, {
+      operation: "xlsx-export",
+      backend: backend.name,
+      functionName: "toXlsxWorkbookStream",
+    }),
+  );
+}
+
+/**
+ * Import a File/Blob. The built-in backend reads it without buffering the compressed workbook.
+ *
+ * @param file - The `.xlsx` file, such as one picked through `<input type="file">`.
+ * @param options - A signal that stops the import, resource limits, and a warning callback.
+ * @returns A workbook snapshot of every sheet, with formulas kept, ready for
+ *   `createGridFromSnapshot`.
+ */
+export async function fromXlsxWorkbookFile(
+  file: Blob,
+  options?: XlsxWorkbookOptions,
+): Promise<WorkbookSnapshot> {
+  const backend = xlsxWorkbookBackend();
+  if (!backend) throw missing_xlsx_backend("fromXlsxWorkbookFile", "xlsx-import");
+  try {
+    options?.signal?.throwIfAborted();
+    if (backend.fromXlsxWorkbookFile) return await backend.fromXlsxWorkbookFile(file, options);
+
+    // Custom workbook backends may only implement the required byte-array reader.
+    const bytes = await file.arrayBuffer();
+    options?.signal?.throwIfAborted();
+    return await backend.fromXlsxWorkbook(bytes, options);
+  } catch (error) {
+    throw xlsx_call_failure(error, options?.signal, {
+      operation: "xlsx-import",
+      backend: backend.name,
+      functionName: "fromXlsxWorkbookFile",
+    });
+  }
+}
+
+/**
+ * `fromXlsxWorkbookFile` for the grid's own File > Open, and for nothing
+ * else: the snapshot goes from the backend to the store with no other code
+ * between them. A backend with `readCheckedFile` reads the file and returns
+ * its last step. That step validates the snapshot and wraps it as a check,
+ * and the check is admitted for the one store that loads the snapshot next,
+ * all in one synchronous run, so nothing else runs between the validation
+ * and the admission. Whatever else comes back is validated by that store as
+ * a snapshot from outside.
+ */
+export async function openXlsxWorkbookFile(
+  file: Blob,
+  options?: XlsxWorkbookOptions,
+): Promise<WorkbookSnapshot> {
+  const backend = xlsxWorkbookBackend();
+  if (!backend?.readCheckedFile) return fromXlsxWorkbookFile(file, options);
+  try {
+    options?.signal?.throwIfAborted();
+    const check = await backend.readCheckedFile(file, options);
+    options?.signal?.throwIfAborted();
+    return admitOpenedSnapshot(check());
+  } catch (error) {
+    throw xlsx_call_failure(error, options?.signal, {
+      operation: "xlsx-import",
+      backend: backend.name,
+      functionName: "fromXlsxWorkbookFile",
+    });
+  }
+}
+
+/**
+ * Import a workbook from an XLSX file. All sheets are read and formulas are
+ * kept, through the optional XLSX backend.
+ *
+ * @example
+ * ```ts
+ * import { xlsxAddon } from "@sheetwrite/xlsx";
+ * import { fromXlsxWorkbook, createGridFromSnapshot, initSheetwrite } from "@sheetwrite/core";
+ *
+ * async function openWorkbook(host: HTMLElement, file: File) {
+ *   await initSheetwrite({ addons: [xlsxAddon()] });
+ *   const snapshot = await fromXlsxWorkbook(await file.arrayBuffer());
+ *   return createGridFromSnapshot(host, snapshot);
+ * }
+ * ```
+ * @param data - The bytes of an `.xlsx` file.
+ * @param options - A signal that stops the import, resource limits, and a warning callback.
+ * @returns A workbook snapshot of every sheet, with formulas kept, ready for
+ *   `createGridFromSnapshot`.
+ * @see toXlsxWorkbook
+ */
+export async function fromXlsxWorkbook(
+  data: ArrayBuffer | Uint8Array,
+  options?: XlsxWorkbookOptions,
+): Promise<WorkbookSnapshot> {
+  const backend = xlsxWorkbookBackend();
+  if (!backend) throw missing_xlsx_backend("fromXlsxWorkbook", "xlsx-import");
+  try {
+    options?.signal?.throwIfAborted();
+    return await backend.fromXlsxWorkbook(data, options);
+  } catch (error) {
+    throw xlsx_call_failure(error, options?.signal, {
+      operation: "xlsx-import",
+      backend: backend.name,
+      functionName: "fromXlsxWorkbook",
+    });
+  }
+}

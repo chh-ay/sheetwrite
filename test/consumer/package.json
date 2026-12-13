@@ -1,0 +1,37 @@
+{
+  "name": "sheetwrite-packed-consumer",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "bundle": "bun build ./src/browser.ts --outdir dist",
+    "runtime": "bun run ./src/runtime.mjs",
+    "typecheck": "svelte-check --tsconfig ./tsconfig.json",
+    "bundle:frameworks": "vite build",
+    "runtime:families": "bun run ./src/runtime-families.mjs",
+    "runtime:queries": "node ./src/runtime-queries.mjs && bun run ./src/runtime-queries.mjs",
+    "runtime:entries": "node ./src/runtime-entries.mjs && bun run ./src/runtime-entries.mjs"
+  },
+  "dependencies": {
+    "@sheetwrite/charts": "file:artifacts/sheetwrite-charts.tgz",
+    "@sheetwrite/core": "file:artifacts/sheetwrite-core.tgz",
+    "@sheetwrite/formula-assist": "file:artifacts/sheetwrite-formula-assist.tgz",
+    "@sheetwrite/queries": "file:artifacts/sheetwrite-queries.tgz",
+    "@sheetwrite/react": "file:artifacts/sheetwrite-react.tgz",
+    "@sheetwrite/svelte": "file:artifacts/sheetwrite-svelte.tgz",
+    "@sheetwrite/vue": "file:artifacts/sheetwrite-vue.tgz",
+    "@sheetwrite/wasm": "file:artifacts/sheetwrite-wasm.tgz",
+    "@sheetwrite/xlsx": "file:artifacts/sheetwrite-xlsx.tgz",
+    "react": "19.3.1",
+    "react-dom": "19.3.1",
+    "svelte": "5.60.2",
+    "vue": "3.5.47"
+  },
+  "devDependencies": {
+    "@sveltejs/vite-plugin-svelte": "7.3.3",
+    "@types/react": "19.3.3",
+    "@types/react-dom": "19.3.0",
+    "svelte-check": "4.7.9",
+    "typescript": "6.0.3",
+    "vite": "8.4.1"
+  }
+}

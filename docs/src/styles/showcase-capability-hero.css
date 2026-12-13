@@ -1,0 +1,95 @@
+@layer components {
+  .sw-capability-hero {
+    display: grid;
+    grid-template-columns: minmax(0, 1.65fr) minmax(16rem, 1fr);
+    gap: clamp(var(--sw-space-6), 4vw, var(--sw-space-16));
+    align-items: start;
+    width: 100%;
+    margin-inline: auto;
+    padding-block: clamp(var(--sw-space-4), 2vw, var(--sw-space-6))
+      clamp(var(--sw-space-4), 2vw, var(--sw-space-5));
+  }
+
+  .sw-capability-hero__eyebrow {
+    margin: 0 0 var(--sw-space-3);
+    color: var(--sw-accent-strong);
+    font-family: var(--sw-font-body);
+    font-size: var(--sw-text-caption);
+    font-weight: var(--sw-weight-semibold);
+    letter-spacing: var(--sw-tracking-eyebrow);
+  }
+
+  .sw-capability-hero h1 {
+    margin: 0;
+    color: var(--sw-fg-strong);
+    font-family: var(--sw-font-display);
+    font-size: var(--sw-text-h1);
+    font-weight: var(--sw-weight-bold);
+    line-height: 1.08;
+    letter-spacing: var(--sw-tracking-display);
+    text-wrap: balance;
+  }
+
+  .sw-capability-hero__lede {
+    max-width: 44rem;
+    margin: var(--sw-space-3) 0 0;
+    color: var(--sw-fg-muted);
+    font-size: var(--sw-text-body);
+    line-height: 1.55;
+  }
+
+  .sw-capability-hero__facts {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 0;
+    margin: 0;
+    padding-left: var(--sw-space-6);
+    border-left: 1px solid var(--sw-border);
+  }
+
+  .sw-capability-hero__facts > div {
+    min-width: 0;
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: var(--sw-space-4);
+    padding: var(--sw-space-3) 0;
+    border-bottom: 1px solid var(--sw-border);
+  }
+
+  .sw-capability-hero__facts dt {
+    margin: 0;
+    color: var(--sw-fg-muted);
+    font-size: var(--sw-text-small);
+  }
+
+  .sw-capability-hero__facts dd {
+    margin: 0;
+    color: var(--sw-fg-strong);
+    font-size: var(--sw-text-small);
+    font-weight: var(--sw-weight-semibold);
+    text-align: right;
+    overflow-wrap: anywhere;
+  }
+
+  @media (max-width: 60rem) {
+    .sw-capability-hero {
+      grid-template-columns: minmax(0, 1fr);
+    }
+    .sw-capability-hero__facts {
+      padding-left: 0;
+      border-left: 0;
+      border-top: 1px solid var(--sw-border);
+    }
+  }
+  .sw-capability-hero__lede a {
+    color: var(--sw-accent-strong);
+    font-weight: var(--sw-weight-semibold);
+    text-decoration: none;
+    white-space: nowrap;
+  }
+
+  .sw-capability-hero__lede a:is(:hover, :focus-visible) {
+    text-decoration: underline;
+  }
+}

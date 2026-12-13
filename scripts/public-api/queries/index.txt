@@ -1,0 +1,321 @@
+interface QueriesAddonOptions
+  export interface QueriesAddonOptions {
+    readonly fetchSource?: QueryFetchSource;
+    readonly limits?: Partial<QueryLimits>;
+    readonly wasm?: SyncInitInput;
+  }
+
+interface QueryAggregate
+  export interface QueryAggregate {
+    readonly id: string;
+    readonly name: string;
+    readonly op: "countRows"
+      | "count"
+      | "sum"
+      | "average"
+      | "min"
+      | "max";
+    readonly column?: string;
+  }
+
+interface QueryBatch
+  export interface QueryBatch {
+    readonly rowCount: number;
+    readonly columns: readonly QueryColumn[];
+  }
+
+type QueryColumn
+  export type QueryColumn = ColumnState & ( | {
+    readonly type: "number";
+    readonly values: Float64Array
+  } | {
+    readonly type: "logical";
+    readonly values: Uint8Array
+  } | {
+    readonly type: "text";
+    readonly bytes: Uint8Array;
+    readonly offsets: Uint32Array
+  } | {
+    readonly type: "date";
+    readonly values: Int32Array
+  } | {
+    readonly type: "dateTime";
+    readonly values: BigInt64Array
+  } | ({
+    readonly type: "mixed"
+  } & QueryMixedLanes) );
+
+interface QueryColumnSpec
+  export interface QueryColumnSpec {
+    readonly id: string;
+    readonly name: string;
+    readonly type: QueryColumnType;
+  }
+
+type QueryColumnType
+  export type QueryColumnType = "number"
+    | "logical"
+    | "text"
+    | "date"
+    | "dateTime"
+    | "mixed";
+
+type QueryDefinitionResult
+  export type QueryDefinitionResult =
+    | {
+    readonly status: "invalid";
+    readonly diagnostic: QueryDiagnostic
+  }
+    | ApplyTransactionResult;
+
+interface QueryDiagnostic
+  export interface QueryDiagnostic {
+    readonly code: string;
+    readonly step: number | null;
+    readonly column: string | null;
+    readonly row: number | null;
+  }
+
+interface QueryEngine
+  export interface QueryEngine {
+    parse(bytes: Uint8Array, source: QuerySource, limits?: Partial<QueryLimits>): QueryBatch;
+    execute( source: QueryBatch, steps: readonly QueryStep[], inputs?: readonly QueryInput[], limits?: Partial<QueryLimits>, ): QueryBatch;
+  }
+
+interface QueryEngineOptions
+  export interface QueryEngineOptions {
+    readonly wasm?: SyncInitInput;
+  }
+
+class QueryError
+  class QueryError extends SheetwriteError {
+    constructor(diagnostic: QueryDiagnostic);
+    code: "invalid-argument"
+      | "resource-limit";
+    diagnostic: QueryDiagnostic;
+    name: "QueryError"
+  }
+
+interface QueryFetchContext
+  export interface QueryFetchContext {
+    readonly signal: AbortSignal;
+  }
+
+interface QueryFetchRequest
+  export interface QueryFetchRequest {
+    readonly queryId: string;
+    readonly sourceId: string;
+    readonly kind: SavedQuerySource["kind"];
+    readonly locator?: string;
+  }
+
+type QueryFetchResult
+  export type QueryFetchResult =
+    | {
+    readonly kind: "bytes";
+    readonly bytes: Uint8Array
+  }
+    | {
+    readonly kind: "batch";
+    readonly batch: QueryBatch
+  };
+
+type QueryFetchSource
+  export type QueryFetchSource = ( request: QueryFetchRequest, context: QueryFetchContext, ) => Promise<QueryFetchResult>;
+
+interface QueryInput
+  export interface QueryInput {
+    readonly id: string;
+    readonly batch: QueryBatch;
+  }
+
+type QueryJoinKind
+  export type QueryJoinKind = "inner"
+    | "left"
+    | "right"
+    | "full"
+    | "leftSemi"
+    | "rightSemi"
+    | "leftAnti"
+    | "rightAnti";
+
+interface QueryLimits
+  export interface QueryLimits {
+    readonly maxRows: number;
+    readonly maxCells: number;
+    readonly maxSourceBytes: number;
+    readonly maxOutputBytes: number;
+    readonly maxSteps: number;
+  }
+
+interface QueryMixedLanes
+  export interface QueryMixedLanes {
+    readonly tags: Uint8Array;
+    readonly indexes: Uint32Array;
+    readonly numbers: Float64Array;
+    readonly logical: Uint8Array;
+    readonly text: Uint8Array;
+    readonly offsets: Uint32Array;
+    readonly dates: Int32Array;
+    readonly dateTimes: BigInt64Array;
+  }
+
+type QueryOutputBlock
+  export type QueryOutputBlock = "missing-sheet"
+    | "too-wide"
+    | "occupied";
+
+type QueryPredicate
+  export type QueryPredicate = {
+    readonly kind: "compare";
+    readonly column: string;
+    readonly op: "eq"
+      | "neq"
+      | "lt"
+      | "lte"
+      | "gt"
+      | "gte";
+    readonly value: string | number | boolean | null;
+  }
+    | {
+    readonly kind: "isNull";
+    readonly column: string;
+  }
+    | {
+    readonly kind: "contains";
+    readonly column: string;
+    readonly text: string;
+  }
+    | {
+    readonly kind: "and"
+      | "or";
+    readonly predicates: readonly QueryPredicate[];
+  }
+    | {
+    readonly kind: "not";
+    readonly predicate: QueryPredicate;
+  };
+
+interface QueryRefreshOptions
+  export interface QueryRefreshOptions {
+    readonly signal?: AbortSignal;
+  }
+
+type QueryRefreshResult
+  export type QueryRefreshResult =
+    | {
+    readonly status: "applied";
+    readonly transaction: ApplyTransactionResult
+  }
+    | {
+    readonly status: "failed";
+    readonly queryId: string;
+    readonly diagnostic: QueryDiagnostic
+  }
+    | {
+    readonly status: "blocked";
+    readonly queryId: string;
+    readonly reason: QueryOutputBlock
+  }
+    | {
+    readonly status: "missing";
+    readonly queryId: string
+  }
+    | {
+    readonly status: "stale"
+  }
+    | {
+    readonly status: "aborted"
+  }
+    | {
+    readonly status: "rejected";
+    readonly transaction: ApplyTransactionResult
+  };
+
+interface QuerySession
+  export interface QuerySession {
+    define(query: SavedQuery): QueryDefinitionResult;
+    remove(id: string): ApplyTransactionResult;
+    refresh(id: string, options?: QueryRefreshOptions): Promise<QueryRefreshResult>;
+    refreshAll(options?: QueryRefreshOptions): Promise<QueryRefreshResult>;
+    dispose(): void;
+  }
+
+interface QuerySessionOptions
+  export interface QuerySessionOptions {
+    readonly fetchSource: QueryFetchSource;
+    readonly limits?: Partial<QueryLimits>;
+  }
+
+type QuerySource
+  export type QuerySource =
+    | {
+    readonly format: "json";
+    readonly columns: readonly QueryColumnSpec[];
+    readonly path?: readonly string[];
+  }
+    | {
+    readonly format: "csv";
+    readonly columns: readonly QueryColumnSpec[];
+    readonly delimiter?: number;
+    readonly headers?: boolean;
+    readonly emptyIsNull?: boolean;
+  };
+
+type QueryStep
+  export type QueryStep = {
+    readonly kind: "filter";
+    readonly predicate: QueryPredicate;
+  }
+    | {
+    readonly kind: "select";
+    readonly columns: readonly string[];
+  }
+    | {
+    readonly kind: "rename";
+    readonly columns: readonly (readonly [id: string,
+      name: string])[];
+  }
+    | {
+    readonly kind: "changeType";
+    readonly column: string;
+    readonly type: QueryColumnType;
+    readonly onError: "error"
+      | "null";
+  }
+    | {
+    readonly kind: "join";
+    readonly input: string;
+    readonly keys: readonly (readonly [left: string,
+      right: string])[];
+    readonly join: QueryJoinKind;
+  }
+    | {
+    readonly kind: "group";
+    readonly keys: readonly string[];
+    readonly aggregates: readonly QueryAggregate[];
+  }
+    | {
+    readonly kind: "unpivot";
+    readonly columns: readonly string[];
+    readonly attribute: {
+      readonly id: string;
+      readonly name: string;
+    };
+    readonly value: {
+      readonly id: string;
+      readonly name: string;
+    };
+  };
+
+function loadPowerQueryCodec
+  (options?: QueryEngineOptions): Promise<PowerQueryCodec>
+
+function loadQueryEngine
+  (options?: QueryEngineOptions): Promise<QueryEngine>
+
+function queriesAddon
+  (options?: QueriesAddonOptions): SheetwriteAddon<QueriesAddonOptions>
+
+function querySessionOf
+  (grid: Grid): Promise<QuerySession>

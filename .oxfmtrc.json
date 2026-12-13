@@ -1,0 +1,48 @@
+{
+  "useTabs": false,
+  "tabWidth": 2,
+  "printWidth": 100,
+  "singleQuote": false,
+  "jsxSingleQuote": false,
+  "quoteProps": "as-needed",
+  "trailingComma": "all",
+  "semi": true,
+  "arrowParens": "always",
+  "bracketSameLine": false,
+  "bracketSpacing": true,
+  "ignorePatterns": [
+    ".agents",
+    "**/dist",
+    "**/pkg",
+    "**/node_modules",
+    "**/*.d.ts",
+    "**/*.svelte",
+    "bench/results",
+    "packages/formula-assist/bench/enron/*.json",
+    "docs/src/generated",
+    "scripts/conformance/captures",
+    "packages/core/src/generated",
+    "docs/src/routeTree.gen.ts",
+    "**/*.md",
+    "**/*.mdx",
+    "**/*.html",
+    "**/*.yml",
+    "**/*.yaml",
+    "**/*.toml",
+    "**/*.vue",
+    "bun.lock",
+    "bench/src/matched-formula-harness.ts"
+  ],
+  "sortImports": {
+    "newlinesBetween": true
+  },
+  "sortPackageJson": false,
+  "overrides": [
+    {
+      "files": ["test/consumer/**", "test/consumer-nodenext/**"],
+      "options": {
+        "sortImports": false
+      }
+    }
+  ]
+}

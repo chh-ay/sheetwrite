@@ -1,0 +1,18 @@
+/* DemoSelect's label and popup layer; the trigger and list are core's select and menu. */
+@layer components {
+  .sw-demo-select {
+    min-width: 0;
+  }
+
+  .sw-demo-select__label {
+    color: var(--sw-fg-muted);
+    cursor: default;
+    font-size: var(--sw-text-caption);
+    font-weight: var(--sw-weight-semibold);
+  }
+
+  .sw-demo-select__positioner {
+    z-index: var(--sw-z-popover);
+    outline: 0;
+  }
+}

@@ -1,0 +1,11 @@
+{
+  "name": "sheetwrite-release-svelte",
+  "private": true,
+  "version": "0.0.0",
+  "dependencies": {
+    "@sheetwrite/core": "file:artifacts/sheetwrite-core.tgz",
+    "@sheetwrite/svelte": "file:artifacts/sheetwrite-svelte.tgz",
+    "@sheetwrite/wasm": "file:artifacts/sheetwrite-wasm.tgz",
+    "svelte": "5.60.2"
+  }
+}

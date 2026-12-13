@@ -1,0 +1,15 @@
+type WorkerAcknowledgement
+  export type WorkerAcknowledgement =
+    | {
+    type: "ready"
+  }
+    | {
+    type: "fatal";
+    reason: string
+  }
+    | {
+    type: "painted"
+  };
+
+function createWorkerMessageHandler
+  (postAcknowledgement: (message: WorkerAcknowledgement) => void): (message: unknown) => void
