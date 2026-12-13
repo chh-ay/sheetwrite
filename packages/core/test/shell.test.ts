@@ -390,13 +390,13 @@ describe("createNameBox", () => {
     const start = { kind: "range" as const, range: range(6, 0, 7, 1) };
 
     // What each entry does, from A7:B8: the selection it goes to and what the
-    // name box then shows (a name that refers to exactly that range, one scoped
-    // to the sheet first, as in Excel), the name it defines for A7:B8, or the alert.
+    // name box then shows (of the names that refer to exactly that range, the
+    // first from A to Z, as in Excel), the name it defines for A7:B8, or the alert.
     const cases: [typed: string, outcome: "defines" | "refuses" | [Selection, shows: string]][] = [
       ["Region", [{ kind: "range", range: range(1, 1, 3, 2) }, "Region"]],
-      ["totals", [{ kind: "range", range: range(4, 0, 5, 1) }, "Totals"]],
+      ["totals", [{ kind: "range", range: range(4, 0, 5, 1) }, "Subtotal"]],
       // A sheet-qualified name, as Excel writes one scoped to a sheet.
-      ["'Sheet 1'!Totals", [{ kind: "range", range: range(4, 0, 5, 1) }, "Totals"]],
+      ["'Sheet 1'!Totals", [{ kind: "range", range: range(4, 0, 5, 1) }, "Subtotal"]],
       ["Orders", [{ kind: "range", range: range(10, 0, 12, 1) }, "A11"]],
       ["Budget", "defines"],
       // Not cell references: SALES and XFE are past column XFD.
@@ -448,6 +448,29 @@ describe("createNameBox", () => {
     enter("");
     expect(input.getAttribute("aria-invalid")).toBe("true");
     expect(host.querySelector(".sheetwrite-dialog")).toBeNull();
+  });
+
+  // Recorded in Excel: when several names refer to exactly the selection, the
+  // name box shows the first from A to Z, whichever was defined first, however
+  // long each is and whatever its scope, and a sheet's name without the sheet.
+  it.each<{ defined: [name: string, scope?: string][]; shows: string }>([
+    { defined: [["Zeta"], ["Alpha"]], shows: "Alpha" },
+    { defined: [["Bb"], ["Aaaa"]], shows: "Aaaa" },
+    { defined: [["Zlocal", "s1"], ["Aglobal"]], shows: "Aglobal" },
+    { defined: [["Alocal", "s1"], ["Zglobal"]], shows: "Alocal" },
+  ])("shows $shows, the first from A to Z of a range's names", ({ defined, shows }) => {
+    const { grid, input } = mount_name_box();
+    const range = { sheet: "s1", start: { row: 1, col: 0 }, end: { row: 2, col: 1 } };
+    const named = grid.applyTransaction({
+      patches: defined.map(([name, scope]) => ({
+        op: "setNamedRange",
+        namedRange: { name, range, ...(scope === undefined ? {} : { scope }) },
+      })),
+    });
+    expect(named.status).toBe("applied");
+
+    grid.setSelection({ kind: "range", range });
+    expect(input.value).toBe(shows);
   });
 });
 
