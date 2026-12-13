@@ -706,6 +706,16 @@ fn bound_family(
     shape(store, invocation, arguments, sheet, pass).map(|shape| shape.cells)
 }
 
+/// How a call binds its arguments: as values ([`Context::bind`]), or keeping
+/// the range an argument names ([`Context::bind_reference`]) when the call's
+/// reference is read. Not a function pointer: a function in the table stays
+/// in the primary module.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Binding {
+    Values,
+    References,
+}
+
 /// The LAMBDA a call runs and the call record it was created in.
 struct Callee {
     definition: Rc<LambdaDefinition>,
@@ -888,10 +898,26 @@ impl<'a, 'p> Context<'a, 'p> {
         self.pass.results.call_frame_mut().pop();
     }
 
+    /// An argument as a parameter that keeps the range it names, a single
+    /// cell too, so a call can give the argument's reference back
+    /// (`LAMBDA(r,r)(A3)` is A3).
+    fn bind_reference(&mut self, argument: &Ast) -> Result<Slot, FormulaError> {
+        match range_from_ast(argument, self.names()) {
+            Some(range) => self
+                .matrix(argument)
+                .map(|matrix| Slot::array(matrix, Some(range))),
+            None => self.bind(argument),
+        }
+    }
+
     /// Starts `LAMBDA(…)(…)`, a named LAMBDA's call or a call of a
     /// parameter, with the function first: binds its arguments in the
-    /// caller's call and enters the call.
-    fn enter_arguments(&mut self, arguments: &[Ast]) -> Result<Callee, FormulaError> {
+    /// caller's call with `bind` and enters the call.
+    fn enter_arguments(
+        &mut self,
+        arguments: &[Ast],
+        binding: Binding,
+    ) -> Result<Callee, FormulaError> {
         let (function, supplied) = arguments.split_first().ok_or(FormulaError::Value)?;
         let callee = self.callee(function)?;
         if callee.definition.parameters.len() != supplied.len() {
@@ -899,21 +925,24 @@ impl<'a, 'p> Context<'a, 'p> {
         }
         let mut slots = supplied
             .iter()
-            .map(|argument| self.bind(argument))
+            .map(|argument| match binding {
+                Binding::Values => self.bind(argument),
+                Binding::References => self.bind_reference(argument),
+            })
             .collect::<Result<Vec<_>, _>>()?;
         self.enter_call(&callee, &mut slots)?;
         Ok(callee)
     }
 
     fn call_value(&mut self, arguments: &[Ast]) -> Result<Value, FormulaError> {
-        let callee = self.enter_arguments(arguments)?;
+        let callee = self.enter_arguments(arguments, Binding::Values)?;
         let value = self.scalar(&callee.definition.body);
         self.leave_call();
         Ok(value)
     }
 
     fn call_matrix(&mut self, arguments: &[Ast]) -> Result<EvalMatrix, FormulaError> {
-        let callee = self.enter_arguments(arguments)?;
+        let callee = self.enter_arguments(arguments, Binding::Values)?;
         let matrix = self.matrix(&callee.definition.body);
         self.leave_call();
         matrix
@@ -948,6 +977,54 @@ impl<'a, 'p> Context<'a, 'p> {
             }
         }
     }
+}
+
+/// Reads the reference of a LAMBDA call's body (`A1:LAMBDA(r,r)(A3)`).
+pub(in crate::eval) type ReadReference<'a> =
+    dyn FnMut(&Ast, EvalAt, &mut EvalPass<'_>) -> Result<CellRange, FormulaError> + 'a;
+
+/// The reference a LAMBDA call gives, as Excel's range operator takes it:
+/// its body read by `reference` with the arguments bound, an argument that
+/// names a range bound with it (`LAMBDA(r,OFFSET(r,1,0))(A2)` is A3);
+/// `#GETTING_DATA` while the lambda family is not resident.
+pub(in crate::eval) fn call_reference(
+    store: &CellStore,
+    arguments: &[Ast],
+    at: EvalAt,
+    pass: &mut EvalPass<'_>,
+    reference: &mut ReadReference<'_>,
+) -> Result<CellRange, FormulaError> {
+    if !crate::families::is_resident(Module::Lambda) {
+        return Err(FormulaError::Loading);
+    }
+    reference_family(store, arguments, at, pass, reference)
+}
+
+/// [`call_reference`] once the family is resident; the suffix keeps it out of line.
+#[inline(never)]
+fn reference_family(
+    store: &CellStore,
+    arguments: &[Ast],
+    at: EvalAt,
+    pass: &mut EvalPass<'_>,
+    reference: &mut ReadReference<'_>,
+) -> Result<CellRange, FormulaError> {
+    pass.results.call_frame_mut().enter()?;
+    let mut context = Context {
+        store,
+        sheet: at.sheet,
+        pass,
+        depth: at.depth,
+    };
+    let range = context
+        .enter_arguments(arguments, Binding::References)
+        .and_then(|callee| {
+            let range = reference(&callee.definition.body, at.deeper(), context.pass);
+            context.leave_call();
+            range
+        });
+    context.pass.results.call_frame_mut().exit();
+    range
 }
 
 /// Evaluates a LAMBDA call or helper; `#GETTING_DATA` while the lambda family is

@@ -29,14 +29,22 @@
       "node": "./loader-node.mjs",
       "default": "./loader-browser.mjs"
     },
-    "./wasm": "./pkg/sheetwrite_wasm_bg.wasm",
+    "./engine.wasm": "./pkg/sheetwrite_wasm_bg.wasm",
+    "./families/*.wasm": "./pkg/families/*.wasm",
+    "./modules": {
+      "types": "./modules.d.ts",
+      "workerd": "./pkg/sheetwrite_modules_workerd.js",
+      "bun": "./pkg/sheetwrite_modules_bun.js",
+      "deno": "./pkg/sheetwrite_modules.js",
+      "node": "./pkg/sheetwrite_modules.js"
+    },
     "./history": {
       "types": "./history.d.ts",
       "browser": "./history.mjs",
       "node": "./history-node.mjs",
       "default": "./history.mjs"
     },
-    "./history/wasm": "./pkg-history/sheetwrite_history_bg.wasm"
+    "./history.wasm": "./pkg-history/sheetwrite_history_bg.wasm"
   },
   "files": [
     "loader.mjs",
@@ -52,6 +60,10 @@
     "pkg/sheetwrite_wasm.d.ts",
     "pkg/sheetwrite_wasm_bg.wasm",
     "pkg/sheetwrite_families.js",
+    "pkg/sheetwrite_modules.js",
+    "pkg/sheetwrite_modules_workerd.js",
+    "pkg/sheetwrite_modules_bun.js",
+    "modules.d.ts",
     "pkg/families/*.wasm",
     "history.mjs",
     "history-node.mjs",

@@ -1,3 +1,17 @@
+import { existsSync } from "node:fs";
+import { resolve } from "node:path";
+
+/**
+ * Whether `target` (package-relative, from {@link packageTargets}) names a file
+ * under `packageRoot`. A subpath pattern target (`./families/*.wasm`) must match
+ * at least one file.
+ */
+export function packageTargetExists(packageRoot: string, target: string): boolean {
+  if (!target.includes("*")) return existsSync(resolve(packageRoot, target));
+  for (const _ of new Bun.Glob(target).scanSync({ cwd: packageRoot })) return true;
+  return false;
+}
+
 /** The manifest fields that can name a file a consumer loads. */
 export interface PackageTargetFields {
   readonly exports?: unknown;

@@ -505,7 +505,15 @@ impl CellStore {
             return Err(FormulaError::Value);
         }
 
-        let source = match range_from_ast(&arguments[0], self.name_scope(sheet)) {
+        let written = range_from_ast(&arguments[0], self.name_scope(sheet));
+        // A LAMBDA parameter bound to a range is that range (`LAMBDA(r,OFFSET(r,1,0))`).
+        #[cfg(feature = "analysis")]
+        let base = written.or_else(|| {
+            super::analysis::lambda::parameter_reference(pass.results.call_frame(), &arguments[0])
+        });
+        #[cfg(not(feature = "analysis"))]
+        let base = written;
+        let source = match base {
             Some(source) => source,
             None => {
                 return Err(match self.eval_ast(&arguments[0], sheet, pass, depth + 1) {

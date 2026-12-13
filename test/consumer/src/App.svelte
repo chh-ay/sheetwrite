@@ -2,7 +2,7 @@
 import type { Grid } from "@sheetwrite/core";
 import type { GridReadyEvent } from "@sheetwrite/core/adapter";
 import { SheetwriteGrid } from "@sheetwrite/svelte";
-import wasmUrl from "@sheetwrite/wasm/wasm?url";
+import wasmUrl from "@sheetwrite/wasm/engine.wasm?url";
 import {
   assertReadyAndEdit,
   initialData,
