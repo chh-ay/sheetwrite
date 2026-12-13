@@ -11,6 +11,7 @@ import {
   readExcelWorkbook,
   resultText,
   writeExcelWorkbook,
+  writePositionWorkbooks,
 } from "./conformance/excel-workbook.js";
 import { sha256 } from "./conformance/normalize.js";
 import { runOffline } from "./conformance/offline.js";
@@ -95,7 +96,10 @@ export function compatibilityCheckSummary(
 
 const print = (line = "") => process.stdout.write(`${line}\n`);
 
-/** Write the workbook of every formula check for Excel to calculate. */
+/**
+ * Write the workbook of every formula check for Excel to calculate, and one
+ * workbook beside it for each check whose result depends on its sheet's position.
+ */
 async function write_excel_workbook(output: string): Promise<void> {
   const corpus = await loadCorpus();
   const {
@@ -103,13 +107,17 @@ async function write_excel_workbook(output: string): Promise<void> {
     positionDependent: position_dependent,
     refusedAtEntry: refused_at_entry,
   } = excelWorkbookChecks(corpus);
-  writeFileSync(output || EXCEL_WORKBOOK_NAME, await writeExcelWorkbook(corpus));
-  print(`Wrote ${output || EXCEL_WORKBOOK_NAME}: ${cases.length} formula checks, one sheet each.`);
-  if (position_dependent.length > 0) {
+  const path = output || EXCEL_WORKBOOK_NAME;
+  writeFileSync(path, await writeExcelWorkbook(corpus));
+  print(`Wrote ${path}: ${cases.length} formula checks, one sheet each.`);
+  const position_workbooks = await writePositionWorkbooks(corpus);
+  position_workbooks.forEach((bytes, index) => {
+    const position_path = path.replace(/(\.xlsx)?$/u, `-position-${index + 1}.xlsx`);
+    writeFileSync(position_path, bytes);
     print(
-      `Left out ${position_dependent.length} checks whose result depends on their sheet's position: ${position_dependent.map((entry) => entry.id).join(", ")}`,
+      `Wrote ${position_path}: ${position_dependent[index]?.id}, whose result depends on its sheet being the first.`,
     );
-  }
+  });
   if (refused_at_entry.length > 0) {
     print(
       `Left out ${refused_at_entry.length} checks whose formula Excel refuses at entry: ${refused_at_entry.map((entry) => entry.id).join(", ")}`,
@@ -117,27 +125,43 @@ async function write_excel_workbook(output: string): Promise<void> {
   }
 }
 
-/** Record the results Excel saved and print where they differ from Sheetwrite's. */
-async function read_excel_workbook(saved_path: string | undefined): Promise<void> {
-  if (!saved_path) throw new Error("Usage: bun scripts/conformance.ts excel-read <saved.xlsx>");
-  const corpus = await loadCorpus();
-  const capture = readExcelWorkbook(corpus, readFileSync(saved_path));
-  const { artifact } = capture;
-  print(`${artifact.producerVersion}, saved ${artifact.capturedAt}`);
-  if (capture.saveTimeNote !== undefined) print(capture.saveTimeNote);
-  print(`Recorded ${artifact.observations.length} results from Excel.`);
-  if (capture.stale.length > 0) {
-    print(
-      `Not recorded, changed or gone from the test set since the file was written: ${capture.stale.join(", ")}`,
-    );
+/**
+ * Record the results Excel saved in each file, one capture per file, and print
+ * where they differ from Sheetwrite's.
+ */
+async function read_excel_workbooks(saved_paths: readonly string[]): Promise<void> {
+  if (saved_paths.length === 0) {
+    throw new Error("Usage: bun scripts/conformance.ts excel-read <saved.xlsx>...");
   }
-  if (capture.missing.length > 0) {
-    print(
-      `Not in the file, so not recorded: ${capture.missing.map((entry) => entry.id).join(", ")}`,
-    );
+  const corpus = await loadCorpus();
+  const captures = saved_paths.map((saved_path) => {
+    const capture = readExcelWorkbook(corpus, readFileSync(saved_path));
+    const { artifact } = capture;
+    print(`${saved_path}: ${artifact.producerVersion}, saved ${artifact.capturedAt}`);
+    if (capture.saveTimeNote !== undefined) print(capture.saveTimeNote);
+    print(`Recorded ${artifact.observations.length} results from Excel.`);
+    if (capture.stale.length > 0) {
+      print(
+        `Not recorded, changed or gone from the test set since the file was written: ${capture.stale.join(", ")}`,
+      );
+    }
+    return capture;
+  });
+  // Each file lists the applicable checks it does not hold; a check is
+  // missing only when no file holds it.
+  const missing = captures.reduce(
+    (still_missing, capture) =>
+      still_missing.filter((entry) => capture.missing.some((other) => other.id === entry.id)),
+    captures[0]?.missing ?? [],
+  );
+  if (missing.length > 0) {
+    print(`Not in the files, so not recorded: ${missing.map((entry) => entry.id).join(", ")}`);
   }
 
-  const differences = await excelDifferences(corpus, artifact);
+  const artifacts = captures.map((capture) => capture.artifact);
+  const differences = (
+    await Promise.all(artifacts.map((artifact) => excelDifferences(corpus, artifact)))
+  ).flat();
   const from_sheetwrite = differences.filter((entry) => entry.fromSheetwrite.length > 0);
   const from_expectation = differences.filter((entry) => entry.fromExpectation.length > 0);
   print();
@@ -156,9 +180,9 @@ async function read_excel_workbook(saved_path: string | undefined): Promise<void
     print(`  Excel:       ${resultText(excel)}`);
   }
   print();
-  print(`Capture: ${await recordCapture(artifact)}`);
+  for (const artifact of artifacts) print(`Capture: ${await recordCapture(artifact)}`);
   print(
-    "Committing it publishes these results with the test set: the Evidence vault counts them and lists each check where Excel differs.",
+    "Committing the captures publishes these results with the test set: the Evidence vault counts them and lists each check where Excel differs.",
   );
 }
 
@@ -169,7 +193,7 @@ async function main(): Promise<void> {
     return;
   }
   if (command === "excel-read") {
-    await read_excel_workbook(process.argv[3]);
+    await read_excel_workbooks(process.argv.slice(3));
     return;
   }
   if (command === "roundtrip-libreoffice") {
