@@ -41,6 +41,8 @@
   --sheetwrite-focus-width: 2px;
   --sheetwrite-focus-offset: var(--sheetwrite-hairline);
   --sheetwrite-tone-width: 3px;
+  /* The bar of a grip that drags a line: the freeze bars'. */
+  --sheetwrite-grip-width: 6px;
   --sheetwrite-color-scrim: rgb(0 0 0 / 55%);
 
   /* Layers, lowest first. */

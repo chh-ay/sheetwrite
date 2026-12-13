@@ -86,6 +86,7 @@ import { downloadBytesIn, toCsv } from "./export.js";
 import type { FindBar } from "./find-bar.js";
 import { GRID_EXIT_HINT } from "./focus-exit.js";
 import { stepFontSizePx, stepNumberFormatDecimals } from "./format-presets.js";
+import type { FreezeBars } from "./freeze-bars.js";
 import { GeometryLayoutController, type SplitView } from "./geometry-layout-controller.js";
 import {
   ZOOM_MIN,
@@ -107,6 +108,7 @@ import type { LazyModule } from "./lazy-module.js";
 import { onPaintModuleLoaded } from "./lazy-paint.js";
 import {
   customEditorModule,
+  freezeBarsModule,
   notePopoverModule,
   objectLayerModule,
   preloadGridUi,
@@ -917,6 +919,8 @@ export class GridImpl implements Grid {
   private readonly splits = new Map<SheetId, SheetSplit | null>();
   /** The split bars, in their own chunk, loaded the first time a sheet shows a split. */
   private split_bars: SplitBars | null = null;
+  /** The freeze bars' grips, from the lazy grid UI. */
+  private freeze_bars: FreezeBars | null = null;
   /** Removes the tint of the cells the last undo or redo changed. */
   private flash_timer: number | undefined;
   private selection: SelectionModel;
@@ -2501,6 +2505,20 @@ export class GridImpl implements Grid {
       this.pending_chart = null;
       this.schedule_render();
     }
+    const freeze = freezeBarsModule.loaded;
+    if (freeze && !this.freeze_bars) {
+      this.freeze_bars = new freeze.FreezeBars({
+        viewport: this.viewport_el,
+        scroller: this.scroller,
+        geometry: this.geometry,
+        grid: this.host,
+        theme: () => this.theme,
+        canFreeze: () => !this.read_only && !this.geometry.split() && !isDashboard(this.sheet()),
+        setFrozen: (rows, cols) => this.setFrozen(rows, cols),
+      });
+      this.lifetime.add(() => this.freeze_bars?.destroy());
+      this.schedule_render();
+    }
     const tabs = sheetTabsModule.loaded;
     if (tabs && this.tab_bar && !this.sheet_tabs) {
       this.mount_tabs(tabs.SheetTabs);
@@ -3080,6 +3098,7 @@ export class GridImpl implements Grid {
     else if (this.sheet().notes?.length) this.load_lazy_ui(notePopoverModule);
     this.object_layer?.place(content_top, scroll_left);
     this.sync_split_bars();
+    this.freeze_bars?.sync();
   }
 
   /** A view cell, resolved to its merge anchor, with the data address its note lives at. */

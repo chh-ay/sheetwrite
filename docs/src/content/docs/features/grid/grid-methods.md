@@ -293,13 +293,17 @@ interface Grid {
 
 | Method | Purpose |
 | --- | --- |
-| [`setFrozen(rows, cols?)`](/docs/api/core/grid/#grid-set-frozen) | Pin leading view rows/columns while the body scrolls. |
+| [`setFrozen(rows, cols?)`](/docs/api/core/grid/#grid-set-frozen) | Pin leading view rows/columns while the body scrolls. See [Freeze bars](#freeze-bars). |
 | [`actions.toggleSplit()`](/docs/api/core/grid-actions/#grid-actions-toggle-split) | Excel's View › Split: split the window above and left of the active cell into panes that scroll on their own, or remove the split. See [Split panes](#split-panes). |
 | [`setZoom(z)`](/docs/api/core/grid/#grid-set-zoom) / `getZoom()` | Scale the active sheet's content from `0.1` to `4` (Excel's 10 % to 400 %) without mutating workbook base sizes. Each sheet keeps its own zoom, as in Excel: a sheet opens at its saved `Sheet.zoom`, and `exportSnapshot()` and an XLSX export of the grid save the zoom each sheet was set to. It is view state, so it makes no undo step and no collaborator sees it. |
 | [`setRowHeight(row, h)`](/docs/api/core/grid/#grid-set-row-height) / `setColumnWidth(col, w)` | Set one row height or column width. `row` is a displayed row; the height is saved on its data row, so it stays with the row when the view changes. |
 | [`autoFitRows(range?)`](/docs/api/core/grid/#grid-auto-fit-rows) / `autoFitColumns(cols?)` | Explicit, undoable geometry fitting from bulk reads; auto-fit never runs during paint. |
 | [`setTheme(partial)`](/docs/api/core/grid/#grid-set-theme) | Merge a partial theme and repaint. |
 | [`defineCellRenderer(name, r)`](/docs/api/core/grid/#grid-define-cell-renderer) | Register a custom renderer after construction. See [Custom cell renderers](/docs/features/grid/options-and-presentation/#custom-cell-renderers). |
+
+### Freeze bars
+
+A grip on the row header marks where the frozen rows end, and one on the column header where the frozen columns end; with nothing frozen they sit at the headers' edges, as in Google Sheets. Drag a grip to freeze up to the row or column nearest the pointer: a dashed line shows where the freeze lands, and a tip on the headers, clear of the cells, says what it freezes. Escape during the drag cancels it. The grip sits just past the line, on the scrolling side, so the last frozen row or column still resizes from its own side of the line, with a mouse or a finger. Each grip is a separator that Tab reaches: the arrow keys freeze one row or column more or less, Home unfreezes and End freezes as many as fit and still leave the body room to scroll. A drop or a key makes one undo step, as `setFrozen` does. The grips hide over a split, on a dashboard and in a read-only grid.
 
 ### Split panes
 

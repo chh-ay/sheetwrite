@@ -103,6 +103,11 @@
       "file": "packages/core/src/types/grid.ts",
       "lines": 2077,
       "reason": "hyperlinkActivation \"open\" and the event's preventDefault"
+    },
+    {
+      "file": "packages/core/src/grid.ts",
+      "lines": 6978,
+      "reason": "the freeze bars' grips"
     }
   ]
 }
