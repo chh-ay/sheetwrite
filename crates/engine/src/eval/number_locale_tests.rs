@@ -182,8 +182,11 @@ fn formula_bar_shows_the_shared_locale_cases() {
                 text(&parts[2]),
                 text(&parts[3]),
             );
-            let actual = table.formula_bar_text(value, code, Some(tag));
-            (actual.as_deref() != Some(expected))
+            // `None`: the formula bar shows the number as stored.
+            let actual = table
+                .formula_bar_text(value, code, Some(tag))
+                .unwrap_or_else(|| value.to_string());
+            (actual != expected)
                 .then(|| format!("{tag} {value} {code:?} = {actual:?}, expected {expected:?}"))
         })
         .collect();

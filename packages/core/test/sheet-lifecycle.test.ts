@@ -294,6 +294,94 @@ describe("Grid worksheet lifecycle", () => {
     grid.destroy();
   });
 
+  // Excel rewrites a rule's reference to a renamed sheet with the new name,
+  // quoted when it needs quotes. Undo brings back the text as it was written.
+  it("writes a sheet's new name into the rule formulas that read it and restores them on undo", async () => {
+    await Promise.all([conditionalPaint.load(), conditionalFormulas.load()]);
+    const model = workbook([
+      { id: "one", name: "One" },
+      { id: "two", name: "Two" },
+      { id: "three", name: "Three" },
+    ]);
+    const at = (sheet: string, row: number) => {
+      const cell = { sheet, row, col: 0 };
+      return { sheet, start: cell, end: cell };
+    };
+    const style = { backgroundColor: "#00FF00" };
+    model.sheets[0]!.conditionalFormats = [
+      { range: at("one", 0), when: { kind: "formula", source: "= two!$A$1 > 5" }, style },
+      { range: at("one", 1), when: { kind: "formula", source: "=Three!$A$1>5" }, style },
+    ];
+    const policy = "reject" as const;
+    model.sheets[0]!.validationRules = [
+      {
+        id: "custom",
+        range: at("one", 0),
+        policy,
+        condition: { kind: "custom", formula: "='Two'!A1>5" },
+      },
+      {
+        id: "list",
+        range: at("one", 1),
+        policy,
+        condition: { kind: "list", source: "=Two!$A$1:$A$2" },
+      },
+      {
+        id: "other",
+        range: at("one", 1),
+        policy,
+        condition: { kind: "custom", formula: "=Three!A1>5" },
+      },
+    ];
+    // A rule may name its own sheet.
+    model.sheets[1]!.conditionalFormats = [
+      { range: at("two", 1), when: { kind: "formula", source: "=Two!$A$1>5" }, style },
+    ];
+    const grid = new GridImpl(mountHost(), { workbook: model });
+    grid.applyTransaction({
+      patches: [
+        { op: "set", addr: { sheet: "two", row: 0, col: 0 }, value: { kind: "literal", value: 7 } },
+      ],
+    });
+    const formulas = () =>
+      grid
+        .exportSnapshot()
+        .sheets.flatMap((sheet) => [
+          ...(sheet.conditionalFormats ?? []).map(({ when }) =>
+            when.kind === "formula" ? when.source : undefined,
+          ),
+          ...(sheet.validationRules ?? []).map(({ condition }) =>
+            condition.kind === "custom"
+              ? condition.formula
+              : condition.kind === "list" && "source" in condition
+                ? condition.source
+                : undefined,
+          ),
+        ]);
+    const background = () => {
+      const view = grid.store.getVisibleWindow("one", { start: 0, end: 1 }, [0]);
+      return view.styles[view.styleIds[0]!]?.backgroundColor;
+    };
+    const written = formulas();
+    expect(background()).toBe("#00FF00");
+
+    expect(grid.renameSheet("two", "Other Name").status).toBe("applied");
+    expect(formulas()).toEqual([
+      "= 'Other Name'!$A$1 > 5",
+      "=Three!$A$1>5",
+      "='Other Name'!A1>5",
+      "='Other Name'!$A$1:$A$2",
+      "=Three!A1>5",
+      "='Other Name'!$A$1>5",
+    ]);
+    expect(background()).toBe("#00FF00");
+
+    grid.undo();
+    expect(formulas()).toEqual(written);
+    expect(background()).toBe("#00FF00");
+    grid.destroy();
+  });
+
   it("enforces one visible sheet, deterministic fallback, history, and veryHidden preservation", () => {
     const model = workbook(
       [

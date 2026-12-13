@@ -96,6 +96,8 @@ export interface SheetwriteGridProps<Id extends RowBridgeId = RowBridgeId> {
   renderers?: Record<string, CellRenderer>;
   /** Named custom editors registered when the Grid is created. */
   editors?: GridOptions["editors"];
+  /** Date and time cells' picker: on (default), off, or a custom editor in its place. */
+  datePicker?: GridOptions["datePicker"];
   /** Extra rows painted above and below the viewport. */
   overscan?: number;
   /** Minimum rendered column count, including empty padding columns. */
@@ -230,6 +232,10 @@ const grid_props = {
   addons: { type: Object as PropType<GridOptions["addons"]>, default: undefined },
   renderers: { type: Object as PropType<Record<string, CellRenderer>>, default: undefined },
   editors: { type: Object as PropType<GridOptions["editors"]>, default: undefined },
+  datePicker: {
+    type: [Boolean, Object] as PropType<GridOptions["datePicker"]>,
+    default: undefined,
+  },
   overscan: { type: Number, default: undefined },
   minColumns: { type: Number, default: undefined },
   config: { type: Object as PropType<GridOptions["config"]>, default: undefined },

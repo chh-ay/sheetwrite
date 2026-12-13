@@ -121,13 +121,39 @@
     },
     {
       "file": "packages/core/src/grid.ts",
-      "lines": 6993,
-      "reason": "dense load state per cell for getCellLoadState; grid.notify and grid.progress, and Try again on a failed export"
+      "lines": 6974,
+      "reason": "dense load state per cell for getCellLoadState"
     },
     {
       "file": "packages/core/src/types/grid.ts",
-      "lines": 2129,
-      "reason": "Grid getViewState, restoreViewState, getScrollPosition and setScrollPosition; grid.notify, grid.progress and the progress option"
+      "lines": 2098,
+      "reason": "Grid getViewState, restoreViewState, getScrollPosition and setScrollPosition"
+    },
+    { "file": "packages/core/src/grid.ts", "lines": 6975, "reason": "GridOptions.datePicker" },
+    {
+      "file": "packages/core/src/interaction-sessions.ts",
+      "lines": 2901,
+      "reason": "a date cell's picker"
+    },
+    {
+      "file": "packages/core/src/types/grid.ts",
+      "lines": 2106,
+      "reason": "GridOptions.datePicker"
+    },
+    {
+      "file": "packages/core/src/canvas-paint.ts",
+      "lines": 2663,
+      "reason": "cells draw under the row gutter, so a sideways blit keeps what a full repaint paints"
+    },
+    {
+      "file": "packages/core/src/grid.ts",
+      "lines": 6995,
+      "reason": "grid.notify and grid.progress, and Try again on a failed export"
+    },
+    {
+      "file": "packages/core/src/types/grid.ts",
+      "lines": 2137,
+      "reason": "grid.notify, grid.progress and the progress option"
     }
   ]
 }

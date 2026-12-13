@@ -80,6 +80,9 @@ const CHOICES_PLACEMENT: PopupPlacement = { side: "above", gap: 4 };
 const LONG_PRESS_MS = 500;
 /** A touch that moves farther than this, in CSS px, is a scroll, not a long press. */
 const LONG_PRESS_SLOP = 10;
+/** What the strip's edges cut, which tabs.css draws, in update_overflow's order. */
+const TAB_EDGE_MARKS =
+  "data-tabs-cut-start data-tabs-cut-end data-tabs-cover-start data-tabs-cover-end".split(" ");
 /** The list of all sheets shows this many before it scrolls. */
 const SHEET_LIST_ROWS = 12;
 /** The list of all sheets keeps this far inside the page's visible area, in CSS px. */
@@ -286,12 +289,9 @@ export class SheetTabs {
     this.sheet_list_dismiss?.();
     this.sheet_list_dismiss = null;
     this.host.replaceChildren();
-    this.host.removeAttribute("role");
-    this.host.removeAttribute("aria-label");
-    this.host.removeAttribute("data-tabs-cut-start");
-    this.host.removeAttribute("data-tabs-cut-end");
-    this.host.removeAttribute("data-tabs-cover-start");
+    for (const name of ["role", "aria-label", ...TAB_EDGE_MARKS]) this.host.removeAttribute(name);
     this.host.style.removeProperty("--sheetwrite-tab-cover-width");
+    this.host.style.removeProperty("--sheetwrite-tab-cover-end-width");
     this.rendering = false;
     this.sheets = [];
     this.buttons = [];
@@ -1191,29 +1191,28 @@ export class SheetTabs {
     this.reveal_active = false;
     const at_start = !overflow || this.host.scrollLeft <= 1;
     const edges = this.view_edges();
-    // As in Excel, no part of an inactive tab shows beside the leading arrow:
-    // the arrow's cover (tabs.css) runs over what the arrow leaves of the tab
-    // it cuts, which stays painted beneath. The active tab is never covered:
-    // one wider than the strip shows its end, where its ⋯ button is, and its
-    // label's start fades under the arrow.
-    const cut_edge = at_start ? Number.NEGATIVE_INFINITY : edges.left;
-    let active_cut = false;
-    let cover_width = 0;
-    for (const tab of this.buttons) {
-      const box = tab.getBoundingClientRect();
-      if (box.left >= cut_edge - 1 || box.right <= cut_edge + 1) continue;
-      if (tab === active_tab) active_cut = true;
-      else cover_width = Math.max(cover_width, box.right - cut_edge);
-    }
-    this.host.toggleAttribute("data-tabs-cut-start", active_cut);
-    this.host.toggleAttribute("data-tabs-cover-start", cover_width > 0);
-    this.host.style.setProperty("--sheetwrite-tab-cover-width", `${Math.ceil(cover_width)}px`);
     // The last tab in view, not the scroll range: tabs are fractional pixels
     // wide (their height follows the text), and WebKit rounds scrollLeft.
     const last_tab = this.buttons.at(-1)?.getBoundingClientRect();
     const at_end = !overflow || last_tab === undefined || last_tab.right <= edges.right + 1;
-    // Cut tab text fades out before the trailing arrow while that edge hides tabs (tabs.css).
-    this.host.toggleAttribute("data-tabs-cut-end", !at_end);
+    // As in Excel, a cover hides what the leading arrow leaves of an inactive tab
+    // it cuts (and on a phone the trailing end too; elsewhere its text fades). The
+    // active tab is never covered: one wider than the strip shows its ⋯ end.
+    const start = at_start ? Number.NEGATIVE_INFINITY : edges.left;
+    const end = at_end ? Number.POSITIVE_INFINITY : edges.right;
+    let [active_cut, cover_start, cover_end] = [false, 0, 0];
+    for (const tab of this.buttons) {
+      const box = tab.getBoundingClientRect();
+      const cut_start = box.left < start - 1 && box.right > start + 1;
+      if (cut_start && tab === active_tab) active_cut = true;
+      else if (cut_start) cover_start = Math.max(cover_start, box.right - start);
+      if (tab !== active_tab && box.left < end - 1 && box.right > end + 1)
+        cover_end = Math.max(cover_end, end - box.left);
+    }
+    const marks = [active_cut, !at_end, cover_start > 0, cover_end > 0];
+    TAB_EDGE_MARKS.forEach((mark, index) => this.host.toggleAttribute(mark, marks[index]));
+    this.host.style.setProperty("--sheetwrite-tab-cover-width", `${Math.ceil(cover_start)}px`);
+    this.host.style.setProperty("--sheetwrite-tab-cover-end-width", `${Math.ceil(cover_end)}px`);
     if (!overflow) return;
     previous.setAttribute("aria-disabled", String(at_start));
     next.setAttribute("aria-disabled", String(at_end));

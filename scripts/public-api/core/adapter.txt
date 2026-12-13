@@ -49,6 +49,7 @@ variable GRID_OPTION_POLICY
     readonly presentation: "reset";
     readonly renderers: "reset";
     readonly editors: "reset";
+    readonly datePicker: "reset";
     readonly protectionResolver: "reset";
     readonly mutationPolicy: "reset";
     readonly transactionResourceLimits: "reset";

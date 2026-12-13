@@ -272,6 +272,7 @@ interface SheetwriteGridProps
     data?: ColumnarData;
     datasource?: DataSource;
     datasourceStorage?: DataSourceStorageOptions;
+    datePicker?: boolean | CellEditor;
     editors?: Record<string, CellEditor>;
     hyperlinkActivation?: "open"
       | "event-only"

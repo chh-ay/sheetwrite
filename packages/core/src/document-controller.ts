@@ -51,6 +51,7 @@ import { packedCellValue, packedSources } from "./packed-cell.js";
 import { clonePivot, planPivotEdit, pivotRewrites } from "./pivot.js";
 import { cloneJsonValue } from "./plain-data.js";
 import { removedSheetRestores } from "./removed-sheet.js";
+import { renamedSheetRestores } from "./renamed-sheet.js";
 import {
   encodeRestoreBlock,
   encodeMeasuredRestoreBlock,
@@ -860,7 +861,12 @@ export class DocumentController {
 
       case "renameSheet": {
         const sheet = this.sheet_by_id(patch.sheet);
-        return sheet ? [{ op: "renameSheet", sheet: patch.sheet, name: sheet.name }] : [];
+        if (!sheet) return [];
+        const { sheets } = this.options.store.getWorkbook();
+        return [
+          { op: "renameSheet", sheet: patch.sheet, name: sheet.name },
+          ...renamedSheetRestores(sheets, sheet.name, patch.name),
+        ];
       }
 
       case "moveSheet": {

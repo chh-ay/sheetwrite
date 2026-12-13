@@ -299,6 +299,7 @@ interface SheetwriteGridProps
     addons?: GridOptions["addons"];
     renderers?: Record<string, CellRenderer>;
     editors?: GridOptions["editors"];
+    datePicker?: GridOptions["datePicker"];
     overscan?: number;
     minColumns?: number;
     config?: GridOptions["config"];

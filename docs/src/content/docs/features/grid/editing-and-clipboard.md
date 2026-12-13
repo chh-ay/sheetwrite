@@ -74,7 +74,7 @@ The editor keeps the cell's look, as Excel's in-cell editor does: its font (fami
 
 As in Excel, typing opens the editor in **Enter mode** and F2 or double-click opens it in **Edit mode**. F2 switches between the two.
 
-The editor and the formula bar open a date, a time or a percentage as Excel's formula bar shows it, in any column but a `text` one: a `date` column, and a cell of a `general`, `number` or `currency` column in a date, time or percent format. A percentage shows as `15%`. A time uses the clock of the column's `numberLocale`, whatever the cell's format: `9:30:00 PM` in `en-US` (the default) and `21:30:00` in `de-DE` or `en-GB`. A date uses the short date of the same locale, with a four-digit year: `1/15/2026` in `en-US`, `15.01.2026` in `de-DE` and `15/01/2026` in `en-GB`, and a date with a time shows both (`1/15/2026 9:30:00 AM`). Typing that text back reads the same value.
+The editor and the formula bar open a date, a time or a percentage as Excel's formula bar shows it, in any column but a `text` one: a `date` column, and a cell of a `general`, `number` or `currency` column in a date, time or percent format. A percentage shows as `15%`. A time uses the clock of the column's `numberLocale`, whatever the cell's format: `9:30:00 PM` in `en-US` (the default) and `21:30:00` in `de-DE` or `en-GB`. A date uses the short date of the same locale, with a four-digit year: `1/15/2026` in `en-US`, `15.01.2026` in `de-DE` and `15/01/2026` in `en-GB`, and a date with a time shows both, two spaces apart (`1/15/2026  9:30:00 AM`), as Excel's formula bar does. A date Excel cannot show (before 1900 or past 9999), which fills its cell with `#`, opens as its stored number. Typing that text back reads the same value.
 
 The [status bar](/docs/features/grid/status-bar/) names the mode, as Excel's does: **Ready** with no edit open, **Enter**, **Edit**, and **Point** while an arrow key or a click has just picked a reference for a formula. Typing ends Point mode. Hosts read the mode with `grid.getCellMode()` (`"ready"`, `"enter"`, `"edit"` or `"point"`) and hear changes with the `cell-mode` event. A [custom editor](/docs/features/grid/custom-editors/) counts as Edit mode, and a list rule's list as Ready.
 
@@ -127,6 +127,19 @@ Excel completes nothing while two or more entries begin the typed text: with `No
 ### Pick From Drop-down List
 
 As in Excel, **Alt+Down** on a cell, or **Pick From Drop-down List…** in its context menu, opens a list under the cell with AutoComplete's entries: the distinct text entries above and below it in the column, one per spelling that differs in more than letter case, sorted A to Z ([Keyboard shortcuts in Excel](https://support.microsoft.com/en-us/office/keyboard-shortcuts-in-excel-1798d9d5-842a-42b8-9c99-9b7213f0040f)). Arrow keys, Page Up, Page Down, Home and End move in the list and typing jumps to the first entry that begins with the typed letters. Enter or a click puts the entry in the cell, which stays active; Escape or a click away closes the list. A column without text entries opens nothing. On an AutoFilter header Alt+Down opens the filter dropdown, and on a cell with a list rule the rule's list. `grid.actions.pickFromList()` opens it on the focus cell. The list works whether or not AutoComplete is on, as in Excel.
+
+### Date and time picker
+
+Excel's desktop app has no date picker: you type a date, and typing still works exactly that way here. A cell whose number format shows a date or a time, or a `date` column without a format, also gets a picker under the editor. It opens on **F2**, a double-click or a tap. When you start typing in a cell it stays closed, so fast entry down a column sees no popup, until you press **Alt+Down**. The picker writes the text Excel's formula bar shows for the day you pick (`11/23/2026 9:00:00 AM`), so Enter, Tab and a click away commit it as typed text, with the same checks. Typing in the editor moves the picked day as you type.
+
+- **Keyboard.** **Alt+Down** moves into the calendar. The arrow keys move a day or a week, **Page Up** and **Page Down** move a month (with **Shift**, a year) and **Home** and **End** go to the ends of the week. **Enter** commits, **Escape** cancels the edit and **Alt+Up** returns to the text. **Tab** goes round the picker's controls. The month title switches to a grid of the year's months.
+- **Formats.** A date with a time (`yyyy-mm-dd hh:mm`) adds hour and minute fields, and a seconds field when the format shows seconds. An `AM/PM` format adds the AM/PM choice; a 24-hour format shows none. A format that shows only a time has only the time row, with **Now**. Picking a day keeps the cell's time, and setting the time keeps its day. Month and weekday names and the first day of the week follow the column's `numberLocale`.
+- **Dates.** The picker reads and writes Excel's 1900 date serials, including Excel's fictional 29 February 1900 (serial 60). A workbook saved with the 1904 date system is moved to 1900 serials when it loads, so its dates pick the same way.
+- **Touch.** On a touch screen the days, arrows and time fields are 44 px targets and the keyboard stays down; **Type** brings it up for typed entry.
+
+`datePicker: false` turns the picker off. A [custom editor](/docs/features/grid/custom-editors/) passed as `datePicker` edits date and time cells in its place. A column's own `editor`, a formula and a list or checkbox rule keep their own edit.
+
+An editor whose text is wider than its cell grows over the cells beside it, as Excel's does: to the left for right-aligned text, both ways for centred text. It stops at the grid's edge, so text near the right edge stays in view.
 
 ### Event order
 
@@ -267,6 +280,7 @@ grid.on("mutation-rejected", ({ issues }) => {
 | `readOnly: true` | Turns off every mutating interaction: editing, clearing, fill, paste, and restyling. Navigation and selection still work. |
 | `config.keyboard.bindings` | Rebinds `copy`, `cut`, `paste`, `pasteValues`, `pasteSpecial`, `undo` and `redo`. See [Rebind an action](/docs/features/grid/selection-and-keyboard/#rebind-an-action). |
 | `grid.beginEdit(row, col, initial?, selectAll?)` | Opens the editor at a view cell, optionally with seed text or with all text selected. |
+| `datePicker` | The [date and time picker](#date-and-time-picker): `true` (default), `false`, or a `CellEditor` that edits date and time cells instead. |
 | `grid.actions.paste()` / `pasteValues()` | Paste with formulas and styles, or values only. |
 | `grid.actions.pasteSpecial(options?)` | Excel's Paste Special: `paste`, `operation`, `skipBlanks`, `transpose`, `link`, or `ask` for the dialog. |
 | `grid.undo()` / `grid.redo()` | Step back or forward one transaction. |

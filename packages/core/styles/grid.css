@@ -468,6 +468,222 @@
   white-space: pre;
 }
 
+/* A date or time cell's picker (src/date-picker.ts), under the cell editor.
+   It has one content box, 20 px inside its border on every side at a 13 px
+   body: the title's, Today's and Type's text, the Time label, the day
+   columns, the arrows, the time fields and the divider all start and end
+   on it. The text buttons keep their padding for their hover fill, and
+   their rows reach out by that padding and border, so the text lands on
+   the content box and each button stays inside its row.
+
+   The days, steps and time fields are the control size, 32 px for a mouse
+   and the whole 44 px target on a touch screen. A grid too narrow for that
+   popover gets a bottom sheet instead (below). */
+.sheetwrite-date-picker {
+  --sheetwrite-date-inset: var(--sheetwrite-space-2xl);
+  --sheetwrite-date-reach: calc(var(--sheetwrite-pad-inline) + var(--sheetwrite-hairline));
+  --sheetwrite-date-cell: var(--sheetwrite-size-control);
+  /* What a text button's box adds above and below its line, which the
+     first and last rows give back, so its text sits the inset from the
+     border as at the sides. */
+  --sheetwrite-date-slack: calc(
+    (var(--sheetwrite-date-cell) - var(--sheetwrite-text-body) * var(--sheetwrite-leading-tight)) /
+      2
+  );
+  position: absolute;
+  z-index: var(--sheetwrite-z-popup);
+  display: flex;
+  flex-direction: column;
+  gap: var(--sheetwrite-space-md);
+  box-sizing: border-box;
+  /* A time picker is as wide as a calendar, so every picker is one width. */
+  min-width: calc(
+    7 * var(--sheetwrite-date-cell) + 2 * var(--sheetwrite-date-inset) + 2 *
+      var(--sheetwrite-hairline)
+  );
+  padding: var(--sheetwrite-date-inset);
+  font: var(--sheetwrite-font);
+  font-variant-numeric: tabular-nums;
+}
+
+.sheetwrite-date-picker-head,
+.sheetwrite-date-picker-foot,
+.sheetwrite-date-picker-time,
+.sheetwrite-date-picker-time-fields {
+  display: flex;
+  align-items: center;
+  gap: var(--sheetwrite-space-xs);
+}
+
+.sheetwrite-date-picker-time {
+  gap: var(--sheetwrite-space-md);
+}
+
+.sheetwrite-date-picker-foot,
+.sheetwrite-date-picker-time {
+  justify-content: space-between;
+}
+
+.sheetwrite-date-picker-head,
+.sheetwrite-date-picker-foot {
+  margin-inline: calc(-1 * var(--sheetwrite-date-reach));
+}
+
+/* The arrows are no text button: they end on the content box. */
+.sheetwrite-date-picker-head {
+  margin-block-start: calc(-1 * var(--sheetwrite-date-slack));
+  padding-inline-end: var(--sheetwrite-date-reach);
+}
+
+.sheetwrite-date-picker-foot {
+  margin-block-end: calc(-1 * var(--sheetwrite-date-slack));
+}
+
+/* The phone's bottom sheet (src/date-picker.ts sets data-sheet where the
+   popover does not fit): in the top layer, across the screen and above the
+   on-screen keyboard (--sheetwrite-date-keyboard), with no side border. The
+   days are whole 44 px targets from edge to edge, with what the seven
+   columns leave as the side padding; the other rows line up with them, the
+   text buttons reaching out only by their border. */
+.sheetwrite-date-picker[data-sheet] {
+  --sheetwrite-date-reach: var(--sheetwrite-hairline);
+  position: fixed;
+  inset: auto 0 var(--sheetwrite-date-keyboard, 0px);
+  width: auto;
+  min-width: 0;
+  height: auto;
+  margin: 0;
+  overflow: visible;
+  padding-block: var(--sheetwrite-date-inset);
+  padding-inline: max(0px, (100% - 7 * var(--sheetwrite-date-cell)) / 2);
+  border-width: var(--sheetwrite-hairline) 0 0;
+  border-radius: var(--sheetwrite-radius-overlay, var(--sheetwrite-radius-lg))
+    var(--sheetwrite-radius-overlay, var(--sheetwrite-radius-lg)) 0 0;
+}
+
+.sheetwrite-date-picker[data-sheet]
+  :is(.sheetwrite-date-picker-title, .sheetwrite-date-picker-action) {
+  padding-inline: 0;
+}
+
+.sheetwrite-date-picker-title {
+  flex: 1 1 auto;
+  justify-content: flex-start;
+  min-height: var(--sheetwrite-date-cell);
+  font-weight: var(--sheetwrite-weight-strong);
+}
+
+.sheetwrite-date-picker-step {
+  min-width: var(--sheetwrite-date-cell);
+  min-height: var(--sheetwrite-date-cell);
+}
+
+.sheetwrite-date-picker-days,
+.sheetwrite-date-picker-months {
+  display: grid;
+}
+
+.sheetwrite-date-picker-days {
+  grid-template-columns: repeat(7, var(--sheetwrite-date-cell));
+  grid-auto-rows: var(--sheetwrite-date-cell);
+}
+
+.sheetwrite-date-picker-months {
+  grid-template-columns: repeat(3, calc(7 * var(--sheetwrite-date-cell) / 3));
+  grid-auto-rows: var(--sheetwrite-date-cell);
+}
+
+/* The rows are ARIA rows only: their cells sit in the parent's grid. */
+.sheetwrite-date-picker-week,
+.sheetwrite-date-picker-week > [role="gridcell"] {
+  display: contents;
+}
+
+.sheetwrite-date-picker-weekday {
+  display: grid;
+  place-items: center;
+  color: var(--sheetwrite-color-text-secondary);
+}
+
+.sheetwrite-date-picker-day,
+.sheetwrite-date-picker-month {
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: var(--sheetwrite-radius-control, var(--sheetwrite-radius-sm));
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+
+.sheetwrite-date-picker-day[data-outside] {
+  color: var(--sheetwrite-color-text-secondary);
+}
+
+.sheetwrite-date-picker-day[aria-current="date"] {
+  box-shadow: inset 0 0 0 var(--sheetwrite-hairline) var(--sheetwrite-color-accent);
+  color: var(--sheetwrite-color-text-accent);
+  font-weight: var(--sheetwrite-weight-strong);
+}
+
+.sheetwrite-date-picker
+  :is(.sheetwrite-date-picker-day, .sheetwrite-date-picker-month)[aria-selected="true"] {
+  background: var(--sheetwrite-color-accent);
+  color: var(--sheetwrite-color-text-on-accent);
+  font-weight: var(--sheetwrite-weight-strong);
+}
+
+.sheetwrite-date-picker
+  :is(.sheetwrite-date-picker-day, .sheetwrite-date-picker-month):focus-visible {
+  outline: var(--sheetwrite-focus-width) solid var(--sheetwrite-selection-border);
+  outline-offset: var(--sheetwrite-focus-offset);
+}
+
+@media (hover: hover) {
+  .sheetwrite-date-picker
+    :is(.sheetwrite-date-picker-day, .sheetwrite-date-picker-month):hover:not(
+      [aria-selected="true"]
+    ) {
+    background: var(--sheetwrite-color-fill-hover);
+  }
+}
+
+.sheetwrite-date-picker-time {
+  padding-top: var(--sheetwrite-space-md);
+  border-top: var(--sheetwrite-hairline) solid var(--sheetwrite-color-divider);
+}
+
+.sheetwrite-date-picker-time:first-child {
+  padding-top: 0;
+  border-top: 0;
+}
+
+.sheetwrite-date-picker-time-field {
+  width: calc(var(--sheetwrite-date-cell) + var(--sheetwrite-space-sm));
+  min-height: var(--sheetwrite-date-cell);
+  padding: 0;
+  text-align: center;
+}
+
+.sheetwrite-date-picker .sheetwrite-segment {
+  min-width: var(--sheetwrite-date-cell);
+  min-height: var(--sheetwrite-date-cell);
+}
+
+.sheetwrite-date-picker-action {
+  min-height: var(--sheetwrite-date-cell);
+  color: var(--sheetwrite-color-text-accent);
+}
+
+.sheetwrite-date-picker-action:first-child {
+  justify-content: flex-start;
+}
+
+.sheetwrite-date-picker-action:last-child:not(:first-child) {
+  justify-content: flex-end;
+}
+
 /* A list rule's dropdown (src/validation-editor.ts): a text box over the
    cell, and below it a menu of the items the box's text keeps. Both use the
    grid's font, as the cell does. */
@@ -1045,10 +1261,16 @@
    longest format name shows whole. The words between the controls ("and",
    "with") are the sentence's own, at body size on the fields' baseline.
    "with" and the format wrap as one, so a narrow dialog reads "[value]",
-   then "with [format]". */
+   then "with [format]". The row may narrow below the format name's width,
+   which then ends in an ellipsis, so on a 320 px phone it stays inside the
+   dialog's content edges, in line with the title and the message. */
 .sheetwrite-rule-dialog-row,
 .sheetwrite-rule-dialog-with {
   align-items: baseline;
+}
+
+.sheetwrite-rule-dialog-row {
+  min-width: 0;
 }
 
 .sheetwrite-rule-dialog-words {

@@ -651,6 +651,42 @@ const FLOWS = {
     ]);
   },
 
+  async "date-picker"(info, page) {
+    await open_showcase(page, ...SPREADSHEET);
+    // A date, a 24-hour date and time, and a 12-hour time, in the last
+    // column, which the name box scrolls to the screen's right edge on a phone.
+    await spreadsheet_grid_eval(
+      page,
+      `const sheet = grid.getActiveSheet();
+      const set = (row, value, numberFormat) => ({
+        op: "set",
+        addr: { sheet, row, col: 6 },
+        value: { kind: "literal", value },
+        style: { numberFormat },
+      });
+      grid.applyTransaction({ patches: [
+        set(1, 46349, "d mmm yyyy"),
+        set(2, 46349.375, "yyyy-mm-dd hh:mm"),
+        set(3, 0.4375, "h:mm:ss AM/PM"),
+      ] });`,
+    );
+    const picker = () =>
+      page
+        .getByRole("dialog", { name: /^Choose (date|time)$/ })
+        .waitFor({ timeout: STEP_TIMEOUT_MS });
+    const edit = async (reference) => {
+      await escape(page);
+      await name_box(page, reference);
+      await page.keyboard.press("F2");
+    };
+    await flow(info, page, "date-picker", [
+      ["date", () => edit("G2"), picker],
+      ["date-calendar-focused", () => page.keyboard.press("Alt+ArrowDown"), picker],
+      ["datetime-24-hour", () => edit("G3"), picker],
+      ["time-12-hour", () => edit("G4"), picker],
+    ]);
+  },
+
   async "right-to-left"(info, page) {
     await open_showcase(page, ...SPREADSHEET);
     await flow(info, page, "right-to-left", [
