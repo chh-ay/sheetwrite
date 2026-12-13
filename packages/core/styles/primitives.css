@@ -1237,16 +1237,32 @@ tr.sheetwrite-row > th {
   gap: var(--sheetwrite-space-xs);
 }
 
-/* The pick button covers the row under its trailing controls. */
+/* The pick button fills the row's lead and text, out to the row's edges and
+   half the gap before its end controls, so a press anywhere there runs it,
+   but it lies beside the end controls and above an open editor, never under
+   them. Positioned, it paints over the row's text. */
 .sheetwrite-list-pick {
-  position: absolute;
-  inset: 0;
-  margin: 0;
+  position: relative;
+  grid-area: 1 / 1 / 3 / 3;
+  align-self: stretch;
+  margin: calc(-1 * var(--sheetwrite-list-cell-block)) calc(-0.5 * var(--sheetwrite-space-md))
+    calc(-1 * var(--sheetwrite-list-cell-block)) calc(-1 * var(--sheetwrite-list-cell-inline));
   padding: 0;
   border: 0;
   border-radius: inherit;
   background: none;
   cursor: pointer;
+}
+
+/* Without end controls it reaches the row's end. */
+.sheetwrite-list-row:not(:has(> .sheetwrite-list-end)) > .sheetwrite-list-pick {
+  grid-column-end: -1;
+  margin-inline-end: calc(-1 * var(--sheetwrite-list-cell-inline));
+}
+
+/* Over an open editor it stops at the editor's top. */
+.sheetwrite-list-row:has(> .sheetwrite-list-editor) > .sheetwrite-list-pick {
+  margin-block-end: 0;
 }
 
 /* Its focus ring is inside the row, so the list's frame and the next row
@@ -1273,6 +1289,11 @@ tr.sheetwrite-row > th {
   .sheetwrite-list-row {
     min-height: var(--sheetwrite-size-touch);
     padding-block: var(--sheetwrite-space-md);
+  }
+
+  /* The pick still spans the row's whole height, a whole target. */
+  .sheetwrite-list-pick {
+    margin-block: calc(-1 * var(--sheetwrite-space-md));
   }
 }
 

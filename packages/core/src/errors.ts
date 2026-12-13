@@ -10,6 +10,7 @@ export type { SheetwriteErrorMessage } from "./error-text.js";
 export const SHEETWRITE_ERROR_CODES = [
   "initialization-failed",
   "initialization-required",
+  "unsupported-runtime",
   "engine-failed",
   "datasource-request-failed",
   "renderer-fallback",

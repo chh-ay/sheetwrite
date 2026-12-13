@@ -118,10 +118,7 @@ function decode_base64(text: string): Uint8Array {
   const compact = text.replace(/\s+/gu, "");
   if ((compact.length * 3) / 4 > MAX_MASHUP_BYTES) throw new RangeError("DataMashup is too large");
 
-  const binary = atob(compact);
-  const bytes = new Uint8Array(binary.length);
-  for (let index = 0; index < binary.length; index++) bytes[index] = binary.charCodeAt(index);
-  return bytes;
+  return Uint8Array.fromBase64(compact);
 }
 
 function strip_bom(text: string): string {
@@ -379,15 +376,6 @@ function concat(parts: readonly Uint8Array[]): Uint8Array {
 
 function length_prefixed(stream: Uint8Array): Uint8Array {
   return concat([uint32_bytes(stream.length), stream]);
-}
-
-function encode_base64(bytes: Uint8Array): string {
-  const chunk = 0x8000;
-  const pieces: string[] = [];
-  for (let offset = 0; offset < bytes.length; offset += chunk) {
-    pieces.push(String.fromCharCode(...bytes.subarray(offset, offset + chunk)));
-  }
-  return btoa(pieces.join(""));
 }
 
 /** The table a query fills, as its metadata describes it. */
@@ -648,7 +636,7 @@ function prepare_power_query(
 
   const item_part = `customXml/item${number}.xml`;
   const props_part = `customXml/itemProps${number}.xml`;
-  const item = `<?xml version="1.0" encoding="utf-8"?><DataMashup xmlns="${DATA_MASHUP_NS}">${encode_base64(mashup_binary(exported.section, members))}</DataMashup>`;
+  const item = `<?xml version="1.0" encoding="utf-8"?><DataMashup xmlns="${DATA_MASHUP_NS}">${mashup_binary(exported.section, members).toBase64()}</DataMashup>`;
   const props = `<?xml version="1.0" encoding="UTF-8" standalone="no"?><ds:datastoreItem ds:itemID="${guid()}" xmlns:ds="${CUSTOM_XML_PROPS_NS}"><ds:schemaRefs><ds:schemaRef ds:uri="${DATA_MASHUP_NS}"/></ds:schemaRefs></ds:datastoreItem>`;
   const item_rels = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="${PACKAGE_RELATIONSHIPS_NS}"><Relationship Id="rId1" Type="${CUSTOM_XML_PROPS_REL}" Target="itemProps${number}.xml"/></Relationships>`;
   const parts: ZipPart[] = [
@@ -854,7 +842,7 @@ function filled_mashup_item(
     ),
     length_prefixed(bindings),
   ]);
-  const patched_text = `${text.slice(0, match.index)}${match[1]}${encode_base64(patched)}${match[3]}${text.slice(match.index + match[0].length)}`;
+  const patched_text = `${text.slice(0, match.index)}${match[1]}${patched.toBase64()}${match[3]}${text.slice(match.index + match[0].length)}`;
   return utf16
     ? concat([Uint8Array.from(UTF16_LE_BOM), utf16le_bytes(patched_text)])
     : utf8.encode(patched_text);

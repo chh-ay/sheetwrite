@@ -45,6 +45,42 @@ or the iteration limit is reached. A cycle that does not converge keeps its last
 values. Iteration defaults to off, with 100 iterations and a maximum change of
 0.001. Multi-cell spilling formulas inside a cycle still show `#CYCLE!`.
 
+### Reading a range
+
+`SheetwriteStore#cellValues(range)` gives the result of every cell in a range,
+row by row, as `{ row, col, value }`. It reads 4,096 rows from the engine at a
+time as you iterate, so the iterator helpers stop reading once they have what
+they need. On a million rows, finding the first 100 values over a threshold
+takes about a quarter of the time of a `getCell` loop, and reading the first
+100 rows does not read the rest. An edit made while you iterate shows in the
+rows read after it. Like any iterator, the result can be read once; call
+`cellValues` again to read the range again. To copy a whole range into arrays,
+`getDataWindow` is faster.
+
+```ts compile title="Find the first large amounts"
+import { initSheetwrite, SheetwriteStore } from "@sheetwrite/core";
+
+await initSheetwrite();
+const store = new SheetwriteStore(
+  {
+    activeSheet: "sales",
+    sheets: [{ id: "sales", name: "Sales", rowCount: 4, columns: [
+      { key: "amount", header: "Amount", width: 100, type: "number" },
+    ] }],
+  },
+  { rowCount: 4, columns: { amount: [120, 4_800, 75, 9_100] } },
+);
+
+const large = store
+  .cellValues({ sheet: "sales", start: { row: 0, col: 0 }, end: { row: 3, col: 0 } })
+  .filter((cell) => typeof cell.value === "number" && cell.value > 1_000)
+  .take(10)
+  .map((cell) => cell.row)
+  .toArray();
+console.log(large); // [1, 3]
+store.dispose();
+```
+
 ## Spills
 
 A formula that returns an array, such as `=SORT(A2:A100)` or `={1,2;3,4}`,
