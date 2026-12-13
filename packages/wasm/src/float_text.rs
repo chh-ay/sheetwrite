@@ -415,6 +415,11 @@ pub(crate) enum NumberText {
 
 impl NumberText {
     pub(crate) fn of(number: f64) -> Self {
+        if number != 0.0 {
+            if let Some((integer, places)) = plain_decimal(number.abs()) {
+                return Self::decimal(integer, places, number.is_sign_negative());
+            }
+        }
         let mut text = Self::Short {
             bytes: [0; SHORT_TEXT_CAPACITY],
             len: 0,
@@ -431,26 +436,33 @@ impl NumberText {
             text.push(b"inf");
         } else if number == 0.0 {
             text.push(b"0");
-        } else if let Some((integer, places)) = plain_decimal(number.abs()) {
-            text.push_decimal(integer, places);
         } else {
             text.push_plain(shortest_digits(number.abs()));
         }
         text
     }
 
-    /// `integer` with a point `places` digits from the right, and a zero
-    /// before the point when the integer has no more digits than that.
-    fn push_decimal(&mut self, integer: u64, places: u32) {
+    /// `integer` (below 10^16) with a point `places` digits from the right
+    /// and a zero before the point when the integer has no more digits than
+    /// that, after a `-` when `negative`. At most 18 bytes, written byte by
+    /// byte into the stack buffer.
+    fn decimal(integer: u64, places: u32, negative: bool) -> Self {
         let places = usize_from_u32(places);
-        let mut buffer = [0; 16];
-        let digits = write_short_integer(integer, places + 1, &mut buffer);
-        let whole = digits.len() - places;
-        self.push(&digits[..whole]);
-        if places > 0 {
-            self.push(b".");
-            self.push(&digits[whole..]);
+        let mut digits = [0; 16];
+        let written = write_short_integer(integer, places + 1, &mut digits);
+        let point = written.len() - places;
+        let mut bytes = [0; SHORT_TEXT_CAPACITY];
+        let mut len = usize::from(negative);
+        bytes[0] = b'-';
+        for (index, &digit) in written.iter().enumerate() {
+            if index == point {
+                bytes[len] = b'.';
+                len += 1;
+            }
+            bytes[len] = digit;
+            len += 1;
         }
+        Self::Short { bytes, len }
     }
 
     pub(crate) fn as_str(&self) -> &str {

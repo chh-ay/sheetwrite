@@ -299,6 +299,13 @@ impl TextNeedle<'_> {
         if value.is_finite() && !self.text.bytes().all(is_number_text_byte) {
             return false;
         }
+        self.number_text_matches(value)
+    }
+
+    /// [`Self::matches_number`] for a needle of only number-text bytes, or
+    /// a number that is not finite.
+    #[inline]
+    fn number_text_matches(self, value: f64) -> bool {
         let text = NumberText::of(value);
         if !value.is_finite() {
             return self.matches(text.as_str());
@@ -442,6 +449,9 @@ struct FindSettings {
 struct FindQuery {
     text: FindText,
     settings: FindSettings,
+    /// Whether the plain text holds only the bytes a finite number's text
+    /// can (digits, `-` and `.`): no finite number matches any other.
+    number_needle: bool,
 }
 
 impl FindQuery {
@@ -462,7 +472,13 @@ impl FindQuery {
         } else {
             FindText::Pattern(pattern.within_text()?)
         };
-        Some(Self { text, settings })
+        let number_needle =
+            matches!(&text, FindText::Plain(needle) if needle.bytes().all(is_number_text_byte));
+        Some(Self {
+            text,
+            settings,
+            number_needle,
+        })
     }
 
     /// The plain text `needle` with this query's case and extent.
@@ -478,7 +494,8 @@ impl FindQuery {
     #[inline]
     fn number_matches(&self, number: f64) -> bool {
         match &self.text {
-            FindText::Plain(needle) => self.needle(needle).matches_number(number),
+            FindText::Plain(_) if number.is_finite() && !self.number_needle => false,
+            FindText::Plain(needle) => self.needle(needle).number_text_matches(number),
             FindText::Pattern(pattern) => pattern.matches_with_case(
                 NumberText::of(number).as_str(),
                 !self.settings.case_insensitive,
