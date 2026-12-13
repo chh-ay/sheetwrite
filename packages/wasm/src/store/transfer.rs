@@ -540,6 +540,49 @@ mod tests {
     }
 
     #[test]
+    fn memory_transfers_after_the_sheet_a_cell_reference_targets_is_removed() {
+        use crate::convert::u32_from_usize;
+        use crate::tests::support::shown;
+        use crate::types::KIND_EMPTY;
+
+        let mut original = CellStore::new();
+        let home = original.add_sheet(1, 1);
+        let other = original.add_sheet(1, 1);
+        original.set_number(other, 0, 0, 7.0, 0);
+        // A1 refers to the other sheet's A1, and keeps style 3.
+        let reference = [u32_from_usize(other), 0, 0];
+        assert_eq!(
+            original.set_block_packed(
+                home,
+                0,
+                0,
+                1,
+                1,
+                &[KIND_EMPTY],
+                &[0.0],
+                b"",
+                &[0],
+                &[3],
+                &[],
+                Vec::new(),
+                &[0],
+                &reference,
+            ),
+            0
+        );
+        original.recompute_changed();
+        assert_eq!(shown(&original, home, 0, 0), "7");
+
+        assert!(original.remove_sheet(other));
+        assert_eq!(shown(&original, home, 0, 0), "");
+        assert_eq!(original.get_cell(home, 0, 0).style(), 3);
+
+        let replacement =
+            CellStore::read_memory_state(&original.export_memory_state()).expect("it transfers");
+        assert_eq!(shown(&replacement, home, 0, 0), "");
+    }
+
+    #[test]
     fn memory_transfer_keeps_hidden_rows_and_the_subtotals_that_read_them() {
         let mut original = CellStore::new();
         original.add_sheet(2, 4);
