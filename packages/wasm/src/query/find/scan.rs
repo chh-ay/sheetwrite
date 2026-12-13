@@ -160,8 +160,9 @@ impl<'a> FindScan<'a> {
     /// other cell by the cell path.
     ///
     /// With `previous`, an earlier scan's match bits over the same columns,
-    /// only the rows it marks are read again; a run of plain sources where
-    /// it marks many rows is read whole, which is faster and finds the same.
+    /// only the rows it marks are read again; a run of numbers with built
+    /// texts where it marks many rows is read whole, which is faster and
+    /// finds the same.
     fn mark_column(&mut self, slot: usize, previous: Option<&[u64]>) {
         let cells = &self.data.cells;
         let column = usize_from_u32(self.columns[slot]);
@@ -179,16 +180,32 @@ impl<'a> FindScan<'a> {
                 Some(dense) => Some((dense.raw_slices(), 0)),
                 None => run.clean_sources().map(|sources| (sources, rows.start)),
             };
-            let narrowed = earlier.filter(|words| literal.is_none() || few_marked(words, &rows));
-            match (narrowed, literal) {
-                (Some(words), _) => {
-                    let marked = rows_marked(words, rows.clone());
-                    self.mark_rows(slot, literal, rows, marked);
-                }
+            match (earlier, literal) {
+                (Some(words), _) => self.mark_narrowed(slot, words, literal, rows),
                 (None, Some((sources, first))) => self.mark_run(slot, sources, first, rows),
                 (None, None) => self.mark_rows(slot, None, rows.clone(), rows),
             }
         }
+    }
+
+    /// Marks the rows of `rows`, one run of the column at `slot`, that
+    /// `words`, the last scan's match bits of the column, marks and that
+    /// still match; `literal` as [`Self::mark_rows`] reads it.
+    fn mark_narrowed(
+        &mut self,
+        slot: usize,
+        words: &[u64],
+        literal: Option<(RawCells<'_>, usize)>,
+        rows: Range<usize>,
+    ) {
+        let whole = literal
+            .filter(|_| !few_marked(words, &rows))
+            .and_then(|(sources, first)| plain_numbers(sources, first, &rows));
+        if whole.is_some_and(|numbers| self.mark_texts(slot, numbers)) {
+            return;
+        }
+        let marked = rows_marked(words, rows.clone());
+        self.mark_rows(slot, literal, rows, marked);
     }
 
     /// Marks `rows`, rows of one run of the column at `slot`, from
@@ -233,23 +250,19 @@ impl<'a> FindScan<'a> {
     /// cells are plain sources: `sources`, its kind bytes and payloads from
     /// row `first` on. Rows past its slices are empty.
     fn mark_run(&mut self, slot: usize, sources: RawCells<'_>, first: usize, rows: Range<usize>) {
+        if let Some(numbers) = plain_numbers(sources, first, &rows) {
+            if self.find.misses_finite_numbers() || self.mark_texts(slot, numbers) {
+                return;
+            }
+        }
         let column = usize_from_u32(self.columns[slot]);
         let base = column * self.data.cells.row_count();
         let held = rows.start - first..sources.kinds.len().min(rows.end - first);
         let (kinds, payloads) = (&sources.kinds[held.clone()], &sources.payloads[held]);
-        let texts = self.texts.and_then(|texts| texts.column(column));
-        if finite_numbers_only(kinds, payloads) {
-            if self.find.misses_finite_numbers() {
-                return;
-            }
-            // Every row is a finite number, and with its text built a plain
-            // query compares the texts alone.
-            if let Some((needle, built)) = self.find.number_needle().zip(texts) {
-                self.mark_texts(slot, needle, built, rows.start..rows.start + kinds.len());
-                return;
-            }
-        }
-        let mut walk = texts.map(|built| built.walk(rows.start));
+        let mut walk = self
+            .texts
+            .and_then(|texts| texts.column(column))
+            .map(|built| built.walk(rows.start));
         for (row, (&raw, &payload)) in (rows.start..).zip(kinds.iter().zip(payloads)) {
             let matched = match self.literal_matches(raw, payload, (row, walk.as_mut())) {
                 Some(matched) => matched,
@@ -260,17 +273,19 @@ impl<'a> FindScan<'a> {
     }
 
     /// Marks the rows of `numbers` of the column at `slot`, every one a
-    /// finite number with its text in `built`, that `needle` matches.
-    fn mark_texts(
-        &mut self,
-        slot: usize,
-        needle: TextNeedle<'_>,
-        built: &ColumnTexts,
-        numbers: Range<usize>,
-    ) {
+    /// finite number, that match, comparing their built texts alone when
+    /// the query is plain and the column's texts are built; whether it
+    /// could.
+    fn mark_texts(&mut self, slot: usize, numbers: Range<usize>) -> bool {
+        let column = usize_from_u32(self.columns[slot]);
+        let built = self.texts.and_then(|texts| texts.column(column));
+        let Some((needle, built)) = self.find.number_needle().zip(built) else {
+            return false;
+        };
         for (row, text) in numbers.clone().zip(built.texts(numbers)) {
             self.mark(slot, row, needle.finite_text_matches(text));
         }
+        true
     }
 
     #[inline]
@@ -395,12 +410,19 @@ fn write_row(
     next
 }
 
-/// Whether `kinds`, a run's kind bytes, are all literal numbers and
-/// `payloads`, their values, all finite.
-fn finite_numbers_only(kinds: &[u8], payloads: &[u64]) -> bool {
+/// The rows of `rows`, one run of plain sources (`sources`, its kind bytes
+/// and payloads from row `first` on), that its slices hold, when every one
+/// is a finite number; rows past its slices are empty.
+fn plain_numbers(sources: RawCells<'_>, first: usize, rows: &Range<usize>) -> Option<Range<usize>> {
     const EXPONENT: u64 = 0x7ff0_0000_0000_0000;
-    kinds.iter().all(|&kind| kind == KIND_NUMBER)
-        && payloads.iter().all(|&bits| bits & EXPONENT != EXPONENT)
+    let held = rows.start - first..sources.kinds.len().min(rows.end - first);
+    let numbers = sources.kinds[held.clone()]
+        .iter()
+        .all(|&kind| kind == KIND_NUMBER)
+        && sources.payloads[held.clone()]
+            .iter()
+            .all(|&bits| bits & EXPONENT != EXPONENT);
+    numbers.then(|| rows.start..rows.start + held.len())
 }
 
 /// Whether `words`, one bit per row of a column, marks few enough of
