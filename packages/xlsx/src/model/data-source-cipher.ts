@@ -54,12 +54,6 @@ export function cryptKeyBytes(file: Uint8Array): Uint8Array | undefined {
   return block.slice(0, KEY_BYTES).reverse();
 }
 
-function base64(bytes: Uint8Array): string {
-  let text = "";
-  for (const byte of bytes) text += String.fromCharCode(byte);
-  return btoa(text);
-}
-
 /** Excel's encrypted text of `text`, with `iv` as its initialization vector. */
 export function encryptDataSourceText(
   text: string,
@@ -82,7 +76,7 @@ export function encryptDataSourceText(
   view.setUint32(4, KIND_WORDS[kind], true);
   bytes.set(iv, HEADER_BYTES);
   bytes.set(cipher, HEADER_BYTES + IV_BYTES);
-  const encoded = base64(bytes);
+  const encoded = bytes.toBase64();
   let lines = "";
   for (let start = 0; start < encoded.length; start += LINE_CHARACTERS) {
     lines += `${encoded.slice(start, start + LINE_CHARACTERS)} \n`;
@@ -93,13 +87,14 @@ export function encryptDataSourceText(
 /** The text of an encrypted text Excel wrote, or undefined when `key` doesn't open it. */
 export function decryptDataSourceText(encrypted: string, key: Uint8Array): string | undefined {
   const body = encrypted.replace(START, "").replace(END, "").replace(/\s+/gu, "");
-  let binary: string;
+  let bytes: Uint8Array;
   try {
-    binary = atob(body);
-  } catch {
-    return undefined;
+    bytes = Uint8Array.fromBase64(body);
+  } catch (error) {
+    // The decoder's answer to text that is not base64.
+    if (error instanceof SyntaxError) return undefined;
+    throw error;
   }
-  const bytes = Uint8Array.from(binary, (character) => character.charCodeAt(0));
   const cipher = bytes.subarray(HEADER_BYTES + IV_BYTES);
   const view = new DataView(bytes.buffer);
   if (bytes.length < HEADER_BYTES + IV_BYTES || view.getUint32(0, true) !== IV_BYTES)
