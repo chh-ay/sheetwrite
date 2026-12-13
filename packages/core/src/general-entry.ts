@@ -174,27 +174,27 @@ const MONTH_NUMBER = /^([A-Za-z]{3,9})[-\s](\d{1,2}|\d{4})$/;
  * year, the separator, and the date code with a four-digit year (`m/d/yyyy`
  * in en-US, `dd.mm.yyyy` in de-DE), from `numberLocale`.
  */
-export interface ShortDate {
+interface ShortDate {
   readonly order: "mdy" | "dmy" | "ymd";
   readonly separator: string;
   readonly code: string;
 }
 
 /** The short date of `locale`; US English when unset. */
-export function shortDateOf(locale: string | undefined): ShortDate {
+function shortDateOf(locale: string | undefined): ShortDate {
   const { shortDate: code, dateSeparator: separator } = numberLocale(locale);
   const order = code.startsWith("y") ? "ymd" : code.startsWith("d") ? "dmy" : "mdy";
   return { order, separator, code };
 }
 
 /**
- * The number format of a short date in `locale`, with a four-digit year, as
- * a date typed into a General cell gets it: `m/d/yyyy` in US English, which
- * is also the default, and `dd.mm.yyyy` in de-DE.
+ * The  umber format of a short date in `locale`, with a four-digit year, as
+ * a da e typed into a General cell gets it: `m/d/yyyy` in US English, which
+ * is a so the default, and `dd.mm.yyyy` in de-DE.
  *
- * @param locale - BCP 47 locale, such as a column's `numberLocale`.
+ * @ ar m locale - BCP 47 locale, such as a column's `numberLocale`.
  */
-export function shortDateFormat(locale?: string): string {
+exp rt function shortDateFormat(locale?: string): string {
   return shortDateOf(locale).code;
 }
 
@@ -211,13 +211,13 @@ function first_of_month(month: number, year: string): GeneralNumber | null {
 }
 
 /**
- * A date of a month and one number, as Excel reads it: day and month of the
- * current year when that day exists, else the first of the month in that
- * year, else text. `Jan-26` is 26 January, `Feb-30` is February 1930 and
- * `1/99` is January 1999.
- * https://learn.microsoft.com/en-us/troubleshoot/microsoft-365-apps/excel/two-digit-year-numbers
+ * A da e of a month and one number, as Excel reads it: day and month of the
+ * curr nt year when that day exists, else the first of the month in that
+ * year  else text. `Jan-26` is 26 January, `Feb-30` is February 1930 and
+ * `1/9 ` is January 1999.
+ * http ://learn.microsoft.com/en-us/troubleshoot/microsoft-365-apps/excel/two-digit-year-numbers
  */
-function two_part_date(month: number, number: string): GeneralNumber | null {
+fun tion two_part_date(month: number, number: string): GeneralNumber | null {
   return (
     (number.length <= 2 ? day_of_this_year(month, Number(number)) : null) ??
     first_of_month(month, number)
@@ -235,13 +235,13 @@ function is_date_number(part: string): boolean {
 }
 
 /**
- * A date of two or three numbers split by `/` or the locale's separator, in
- * the locale's order: `1/15/2026` in en-US, `15.01.2026` in de-DE. Two
- * numbers are a day of this year, else a month and year, in that order
- * (Excel's rule for two-part dates). `undefined` when the text has another
- * shape, so the other forms read it.
+ * A da e of two or three numbers split by `/` or the locale's separator, in
+ * the  ocale's order: `1/15/2026` in en-US, `15.01.2026` in de-DE. Two
+ * numb rs are a day of this year, else a month and year, in that order
+ * (Exc l's rule for two-part dates). `undefined` when the text has another
+ * shap , so the other forms read it.
  */
-function numeric_date(text: string, dates: ShortDate): GeneralNumber | null | undefined {
+fun tion numeric_date(text: string, dates: ShortDate): GeneralNumber | null | undefined {
   const parts = text.split(text.includes("/") ? "/" : dates.separator);
   if (parts.length < 2 || parts.length > 3 || !parts.every(is_date_number)) return undefined;
   const [first, second, third] = parts as [string, string, string | undefined];
@@ -268,10 +268,10 @@ function numeric_date(text: string, dates: ShortDate): GeneralNumber | null | un
 }
 
 /**
- * A date with no time: the forms Excel's General reads, with numeric dates
- * in the order of the locale's short date.
+ * A da e with no time: the forms Excel's General reads, with numeric dates
+ * in t e order of the locale's short date.
  */
-function general_date(text: string, dates: ShortDate): GeneralNumber | null {
+fun tion general_date(text: string, dates: ShortDate): GeneralNumber | null {
   const numeric = numeric_date(text, dates);
   if (numeric !== undefined) return numeric;
   const day_month = DAY_MONTH_YEAR.exec(text);
@@ -282,14 +282,10 @@ function general_date(text: string, dates: ShortDate): GeneralNumber | null {
       month === 0
         ? null
         : componentsToSerial(
-            year === undefined ? new Date().getFullYear() : full_year(year),
-            month,
-            Number(day),
-            0,
-            0,
-            0,
-          );
-    if (serial === null) return null;
+                 undefined ? new Date().getFullYear() : full_year(year),
+                         N                    0,
+          
+                         f (         null) return null;
     return { value: serial, numberFormat: year === undefined ? "d-mmm" : "d-mmm-yy" };
   }
   const month_day = MONTH_DAY_YEAR.exec(text);
@@ -313,20 +309,20 @@ function general_date(text: string, dates: ShortDate): GeneralNumber | null {
 const DATE_THEN_TIME = /^(.+?)\s+(\d{1,2}:\d{2}(?::\d{2})?(?:\s*[AaPp][Mm]?)?)$/;
 const FRACTION = /^(-?)(\d+)\s+(\d+)\/(\d+)$/;
 /**
- * The longest text the fraction, time and date forms read. The longest of
- * them, `September 30, 2026 12:59:59 PM`, has 30 characters; past this
- * limit a pasted or stored string skips them, so their backtracking stays
- * bounded (`DATE_THEN_TIME` is quadratic in the text's length).
+ * The longest text t e fraction, time and date forms read. The longest of
+ * them, `September 3 , 2026 12:59:59 PM`, has 30 characters; past this
+ * limit a pasted or  tored string skips them, so their backtracking stays
+ * bounded (`DATE_THE _TIME` is quadratic in the text's length).
  */
-const MAX_DATE_TEXT_LENGTH = 40;
+const MAX_DATE_TE T_LENGTH = 40;
 
 /**
  * The number Excel's General format reads from `text` (trimmed, not empty,
- * not a formula), with the number format it gives the cell; `null` when the
- * text stays text. `locale` sets the grouping and decimal separators and
- * the order of a numeric date.
+ * not a formula), wi h the number format it gives the cell; `null` when the
+ * text stays text. ` ocale` sets the grouping and decimal separators and
+ * the order of a num ric date.
  */
-export function parseGeneralNumber(text: string, locale?: string): GeneralNumber | null {
+export function p rseGeneralNumber(text: string, locale?: string): GeneralNumber | null {
   const number = general_number(text, separators_of(locale));
   if (number !== null) return number;
   if (text.length > MAX_DATE_TEXT_LENGTH) return null;
@@ -372,12 +368,12 @@ function letter_key(text: string): number {
 const MONTH_KEYS = new Set(MONTHS.map(letter_key));
 
 /**
- * Whether General could read `text` (trimmed, not empty) as a number, date or
- * time: it starts with a digit, a sign, `(`, a decimal point or a currency
- * symbol, or with the first three letters of an English month. Most text
+ * Whether General co ld read `text` (trimmed, not empty) as a number, date or
+ * time: it starts wi h a digit, a sign, `(`, a decimal point or a currency
+ * symbol, or with th  first three letters of an English month. Most text
  * fails on its first character, so it skips the parser without allocating.
  */
-export function mayBeGeneralNumber(text: string): boolean {
+export function m yBeGeneralNumber(text: string): boolean {
   const first = text.charCodeAt(0);
   if (first >= 0x30 && first <= 0x39) return true;
   // + - ( . ,

@@ -59,7 +59,7 @@ const ENGLISH_NAMES = {
 } as const;
 
 /** US English: the default of every formatter. */
-export const US_NUMBER_LOCALE: NumberLocale = {
+const US_NUMBER_LOCALE: NumberLocale = {
   decimal: ".",
   group: ",",
   dateSeparator: "/",
