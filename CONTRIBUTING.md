@@ -129,7 +129,7 @@ Core's chrome builds its DOM with two helpers from `packages/core/src/dom.ts`:
 DOM. `bun run lint` fails on `document.createElement` or `createElementNS`
 anywhere else in `packages/core/src`. The exceptions are the paint modules the
 render worker shares (`canvas-paint.ts`, `cell-fill-paint.ts`), listed with
-their reason in `.oxlintrc.json`. The framework packages keep their framework's
+their reason in `oxlint.config.ts`. The framework packages keep their framework's
 rendering.
 
 ```ts

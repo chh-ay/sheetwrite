@@ -1,3 +1,4 @@
+import { DISPOSE } from "./dispose.js";
 import { errorMessage } from "./error-text.js";
 import { normalizeSheetwriteError, SheetwriteError } from "./errors.js";
 import { cloneJsonValue } from "./plain-data.js";
@@ -205,6 +206,12 @@ export class PresenceCoordinator {
       this.emit({ type: "expired", actorId: actor_id });
     }
     if (changed) this.paint_presence();
+  }
+
+  /** Calls `destroy()`, so a `using` declaration stops sharing when its scope ends. */
+  [Symbol.dispose](): void;
+  [DISPOSE](): void {
+    this.destroy();
   }
 
   /** Stops sharing, removes other collaborators' selections from the grid, and drops listeners. */
@@ -581,6 +588,12 @@ export class CommentCoordinator {
       if (!this.destroyed) this.emit({ type: "error", error: failure });
       throw failure;
     }
+  }
+
+  /** Calls `destroy()`, so a `using` declaration stops the comments when its scope ends. */
+  [Symbol.dispose](): void;
+  [DISPOSE](): void {
+    this.destroy();
   }
 
   /** Cancels pending calls, stops the subscription and drops threads and listeners. */

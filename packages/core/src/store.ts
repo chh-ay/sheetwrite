@@ -18,6 +18,7 @@ import {
   findMeasure,
   findModelTable,
 } from "./data-model.js";
+import { DISPOSE } from "./dispose.js";
 import { DocumentController, type RollbackCapture } from "./document-controller.js";
 import {
   assertWorkbookAllocationLimits,
@@ -140,6 +141,9 @@ import { admitStoreXlsxSource, replaceStoreXlsxSource } from "./xlsx-source.js";
 
 export type { CompactRangeHistory, RangeMutationAllocationStats };
 export { IncompleteDataError };
+
+/** Rows `cellValues` reads per engine call: few calls, and an early stop reads little. */
+const CELL_VALUES_ROWS = 4_096;
 
 /** Storage layout plus snapshot and transaction resource ceilings for one store. */
 export interface SheetwriteStoreOptions extends StoreDataEngineOptions {
@@ -917,6 +921,35 @@ export class SheetwriteStore implements Store {
     return this.engine.columnFilters(sheet);
   }
 
+  /**
+   * The resolved value of every cell in `range`, row by row. It reads 4,096
+   * rows at a time as you iterate, so `.filter()`, `.map()` and `.take()`
+   * stop reading once they have enough; an edit made while you iterate shows
+   * in the rows read after it. A full read into arrays is faster with
+   * `getDataWindow`. Like any iterator, the result can be read once.
+   */
+  *cellValues(
+    range: Range,
+  ): IteratorObject<
+    { readonly row: number; readonly col: number; readonly value: CellScalar },
+    undefined
+  > {
+    const { sheet, start: from, end: to } = range;
+    const left = Math.min(from.col, to.col);
+    const cols = Array.from({ length: Math.abs(to.col - from.col) + 1 }, (_, i) => left + i);
+    const bottom = Math.max(from.row, to.row);
+    for (let start = Math.min(from.row, to.row); start <= bottom; start += CELL_VALUES_ROWS) {
+      const end = Math.min(bottom + 1, start + CELL_VALUES_ROWS);
+      const { values } = this.getDataWindow(sheet, { start, end }, cols);
+      let index = 0;
+      for (let row = start; row < end; row++) {
+        // An index loop: `for…of` would make an array iterator per row.
+        for (let c = 0; c < cols.length; c++) yield { row, col: cols[c]!, value: values[index++]! };
+      }
+    }
+    return undefined;
+  }
+
   /** The column's distinct shown values in first-seen order, at most `limit` (0 for no limit); blanks count once as `null`. */
   distinctValues(sheet: SheetId, col: number, limit = DEFAULT_DISTINCT_VALUES_LIMIT): CellScalar[] {
     return this.engine.distinctValues(sheet, col, limit);
@@ -1334,6 +1367,12 @@ export class SheetwriteStore implements Store {
     } catch (error) {
       throw this.stop_on_trap(error);
     }
+  }
+
+  /** Calls `dispose()`, so `using store = new SheetwriteStore(…)` frees the engine memory when its scope ends, also on a throw. */
+  [Symbol.dispose](): void;
+  [DISPOSE](): void {
+    this.dispose();
   }
 
   /** Frees the engine memory this store holds; do not use the store afterwards. */

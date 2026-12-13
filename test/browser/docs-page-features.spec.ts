@@ -1,3 +1,5 @@
+import { createRequire } from "node:module";
+
 import type { Page } from "@playwright/test";
 
 import { BOX_ROUNDING_PX, expect, test, waitForHydration } from "./fixtures.js";
@@ -64,6 +66,130 @@ test("Try it runs the example, reruns an edit, reports an error at its line, and
   await expect(alert).toHaveCount(0);
   await expect(status).toHaveText(/^Ran in \d+ ms/, { timeout: RUN_TIMEOUT_MS });
   await expect(frame.locator("#grid canvas").first()).toBeAttached();
+});
+
+/** TypeScript (about 53 MB uncompressed from the local route) downloads and compiles once. */
+const TYPES_TIMEOUT_MS = 60_000;
+const COMPILER_REQUEST = /tsc[^/]*\.wasm$|type-check/;
+/** Where the playground fetches the compiler (docs/src/playground/typescript-wasm.json). */
+const UNPKG_COMPILER = "https://unpkg.com/@typescript/typescript-wasip1-wasm@*/lib/tsc.wasm";
+/**
+ * unpkg's response, served from the installed package so the test needs no
+ * network; its bytes are the ones the pinned hash describes.
+ */
+const COMPILER_RESPONSE = {
+  path: createRequire(new URL("../../docs/package.json", import.meta.url)).resolve(
+    "@typescript/typescript-wasip1-wasm/lib/tsc.wasm",
+  ),
+  contentType: "application/wasm",
+  headers: { "access-control-allow-origin": "*" },
+};
+
+test("Check types loads TypeScript only on request, after the run, lists real errors, and is remembered", async ({
+  page,
+}) => {
+  const requests: string[] = [];
+  page.on("request", (request) => requests.push(new URL(request.url()).pathname));
+  const compiler = () => requests.filter((path) => COMPILER_REQUEST.test(path));
+  // The run's status at the moment TypeScript is fetched.
+  const status_at_fetch: string[] = [];
+  await page.route(UNPKG_COMPILER, async (route) => {
+    status_at_fetch.push(
+      (await page.locator(".sw-playground__label [role=status]").textContent()) ?? "",
+    );
+    await route.fulfill(COMPILER_RESPONSE);
+  });
+
+  await page.goto("/docs/");
+  await waitForHydration(page);
+  await page.goto("/docs/start/first-grid/");
+  await waitForHydration(page);
+  await page.getByRole("button", { name: "Try it" }).first().click();
+  const playground = page.getByRole("region", { name: "Complete first grid" });
+  const run_status = playground.locator(".sw-playground__label [role=status]");
+  await expect(run_status).toHaveText(/^Ran in \d+ ms/, { timeout: RUN_TIMEOUT_MS });
+  // Other pages, the page itself and the run load nothing of the type checker.
+  expect(compiler()).toEqual([]);
+
+  const toggle = playground.getByRole("button", { name: /^Check types/ });
+  await expect(toggle).toHaveAttribute("aria-pressed", "false");
+  await toggle.click();
+  await expect(toggle).toHaveAttribute("aria-pressed", "true");
+  const types = playground.getByRole("region", { name: "Type check" });
+  await expect(types.getByRole("status")).toHaveText("No type errors", {
+    timeout: TYPES_TIMEOUT_MS,
+  });
+  expect(compiler().some((path) => /tsc[^/]*\.wasm$/.test(path))).toBe(true);
+
+  const editor = playground.getByRole("textbox", { name: "Code of Complete first grid" });
+  const original = await editor.inputValue();
+  await editor.fill(
+    original.replace(
+      "createGrid(host, { workbook, data })",
+      "createGrid(host, { workbook, data, rows: 3 })",
+    ),
+  );
+  await expect(types.getByRole("status")).toHaveText("1 type error", { timeout: TYPES_TIMEOUT_MS });
+  const error = types.getByRole("button", { name: /^Line \d+/ });
+  await expect(error).toContainText("Object literal may only specify known properties");
+  const line = Number(/Line (\d+)/.exec((await error.textContent()) ?? "")?.[1]);
+  await error.focus();
+  await page.keyboard.press("Enter");
+  await expect(editor).toBeFocused();
+  await expect(error).toHaveAttribute("aria-current", "true");
+  await expect(playground.locator(".sw-playground__line").nth(line - 1)).toHaveAttribute(
+    "data-error",
+    "",
+  );
+
+  // The choice is kept: the next visit checks types after the run, without a click.
+  requests.length = 0;
+  status_at_fetch.length = 0;
+  await page.reload();
+  await waitForHydration(page);
+  expect(compiler()).toEqual([]);
+  await page.getByRole("button", { name: "Try it" }).first().click();
+  await expect(types.getByRole("status")).toHaveText("No type errors", {
+    timeout: TYPES_TIMEOUT_MS,
+  });
+  await expect(toggle).toHaveAttribute("aria-pressed", "true");
+  expect(status_at_fetch.length).toBeGreaterThan(0);
+  for (const status of status_at_fetch) expect(status).toMatch(/^Ran in \d+ ms/);
+
+  await toggle.click();
+  await expect(types).toBeHidden();
+  expect(await page.evaluate(() => localStorage.getItem("sheetwrite-playground-types"))).toBeNull();
+});
+
+test("Check types says plainly when unpkg's TypeScript fails its hash, and the example keeps running", async ({
+  page,
+}) => {
+  // The bytes of another file: the integrity check rejects them, as it would a tampered copy.
+  await page.route(UNPKG_COMPILER, (route) =>
+    route.fulfill({ ...COMPILER_RESPONSE, path: undefined, body: "not the pinned compiler" }),
+  );
+  await page.goto("/docs/start/first-grid/");
+  await waitForHydration(page);
+  await page.getByRole("button", { name: "Try it" }).first().click();
+  const playground = page.getByRole("region", { name: "Complete first grid" });
+  const run_status = playground.locator(".sw-playground__label [role=status]");
+  await expect(run_status).toHaveText(/^Ran in \d+ ms/, { timeout: RUN_TIMEOUT_MS });
+
+  await playground.getByRole("button", { name: /^Check types/ }).click();
+  const types = playground.getByRole("region", { name: "Type check" });
+  await expect(types.getByRole("status")).toHaveText(
+    "Couldn't load TypeScript from unpkg.com. Turn it off and on to try again.",
+    { timeout: TYPES_TIMEOUT_MS },
+  );
+
+  // The runner still takes new code: this run's own error comes back.
+  const editor = playground.getByRole("textbox", { name: "Code of Complete first grid" });
+  await editor.fill("throw new RangeError(`ran after the failed load`);");
+  await playground.getByRole("button", { name: "Run" }).click();
+  await expect(playground.getByRole("alert")).toContainText(
+    "RangeError ran after the failed load",
+    { timeout: RUN_TIMEOUT_MS },
+  );
 });
 
 test("on a phone the editor wraps long lines in both layers, like the page's code block", async ({

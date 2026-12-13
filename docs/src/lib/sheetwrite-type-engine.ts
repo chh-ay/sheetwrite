@@ -73,6 +73,11 @@ export class SheetwriteTypeEngine {
       .then((hovers) => this.resolveFrameworkTypes(hovers, source));
   }
 
+  /** The names a sample binds at the top level of its script: imports and declarations. */
+  declaredNames(source: string, language: "ts" | "tsx" | "vue" | "svelte"): Promise<Set<string>> {
+    return this.native.declaredNames(source, language);
+  }
+
   /** Stops the TypeScript 7.1 processes; without it they stop once the process is idle. */
   dispose(): Promise<void> {
     return this.native.dispose();

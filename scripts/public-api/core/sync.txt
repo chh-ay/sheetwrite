@@ -30,6 +30,7 @@ interface CommentAuthorRef
 class CommentCoordinator
   class CommentCoordinator {
     constructor(adapter: CommentAdapter, options: CommentCoordinatorOptions);
+    [Symbol.dispose]: () => void;
     commentThreads: () => readonly CommentThread[];
     create: (threadId: string, messageId: string, anchor: CommentAnchor, body: string, clientMutationId: string, signal?: AbortSignal) => Promise<CommentMutationResponse>;
     destroy: () => void;
@@ -188,6 +189,7 @@ interface PresenceActor
 class PresenceCoordinator
   class PresenceCoordinator {
     constructor(grid: Grid, transport: PresenceTransport, options: PresenceCoordinatorOptions);
+    [Symbol.dispose]: () => void;
     destroy: () => void;
     on: (listener: PresenceListener) => () => void;
     pruneStale: () => void;
@@ -310,6 +312,7 @@ type SyncConnectionState
 class SyncCoordinator
   class SyncCoordinator {
     constructor(grid: Grid, adapter: PersistenceAdapter, options: SyncCoordinatorOptions);
+    [Symbol.dispose]: () => void;
     applyVersionedOperation: (operation: VersionedOperation) => Promise<void>;
     destroy: () => void;
     flush: () => Promise<readonly PersistenceCommitResponse[]>;

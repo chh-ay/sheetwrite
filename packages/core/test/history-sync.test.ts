@@ -1,4 +1,4 @@
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "bun:test";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, spyOn } from "bun:test";
 
 import { IDBFactory, IDBKeyRange } from "fake-indexeddb";
 
@@ -98,12 +98,17 @@ class ListingJournal implements CommitJournal {
   }
 }
 
+/** Active time between the archive's automatic versions. */
+const AUTOMATIC_INTERVAL_MS = 1;
+/** The clock at the first commit of a test that sets it. */
+const FIRST_COMMIT_AT = 1_700_000_000_000;
+
 async function authority() {
   const adapter = new MemoryPersistenceAdapter(snapshot());
   const archive = await HistoryArchive.open({
     documentId: DOCUMENT,
     storage: new MemoryHistoryStorage(),
-    limits: { automaticIntervalMs: 1 },
+    limits: { automaticIntervalMs: AUTOMATIC_INTERVAL_MS },
   });
   await archive.initialize(snapshot(), 0);
 
@@ -139,10 +144,19 @@ describe("authored history through sync", () => {
     const alice = client(adapter, "alice");
     const bob = client(adapter, "bob", 1);
 
-    alice.grid.applyTransaction({ patches: [set(0, 1)] });
-    await alice.sync.flush();
-    bob.grid.applyTransaction({ patches: [set(1, 2)] });
-    await bob.sync.flush();
+    // The authority stamps a commit with the clock, and the archive makes an
+    // automatic version only for a commit one interval after the last version:
+    // two commits in the same millisecond make one. So the test sets the clock.
+    const clock = spyOn(Date, "now").mockReturnValue(FIRST_COMMIT_AT);
+    try {
+      alice.grid.applyTransaction({ patches: [set(0, 1)] });
+      await alice.sync.flush();
+      clock.mockReturnValue(FIRST_COMMIT_AT + AUTOMATIC_INTERVAL_MS);
+      bob.grid.applyTransaction({ patches: [set(1, 2)] });
+      await bob.sync.flush();
+    } finally {
+      clock.mockRestore();
+    }
 
     expect(journal.commits.map((commit) => [commit.revision, commit.authorId])).toEqual([
       [1, "alice"],

@@ -1914,7 +1914,7 @@ interface FormulaSuggestionSession
   }
 
 interface Grid
-  export interface Grid {
+  export interface Grid extends Disposable {
     readonly store: Store;
     readonly actions: GridActions;
     getRuntimeResourceSnapshot( operation: RuntimeResourceOperation, phase: RuntimeResourcePhase, runtime?: RuntimeMemoryObservation, ): Promise<RuntimeResourceSnapshot>;
@@ -4464,12 +4464,18 @@ interface SheetwriteErrorOptions
 class SheetwriteStore
   class SheetwriteStore implements Store {
     constructor(workbook: Workbook, data?: ColumnarData, options?: SheetwriteStoreOptions);
+    [Symbol.dispose]: () => void;
     acknowledgeOperations: (operations: readonly DocumentOp[], storageRevision?: bigint) => void;
     aggregate: (sheet: SheetId, col: number, op: AggregateOp) => number;
     applyTransaction: (tx: Transaction, reasonOrOptions?: CommitReason | TransactionApplicationOptions) => ApplyTransactionResult;
     areColumnsFullyLoaded: (sheet: SheetId, startRow: number, endRow: number, columns: readonly number[]) => boolean;
     canApplyLocally: (patch: DocumentOp) => boolean;
     captureRangeHistory: (input: Range) => CompactRangeHistory | null;
+    cellValues: (range: Range) => IteratorObject<{
+      readonly row: number;
+      readonly col: number;
+      readonly value: CellScalar;
+    }, undefined>;
     clearView: (sheet: SheetId) => ApplyTransactionResult;
     columnFilters: (sheet: SheetId) => ReadonlyMap<number, ColumnFilter>;
     dataEdge: (sheet: SheetId, row: number, col: number, dRow: number, dCol: number) => number;
