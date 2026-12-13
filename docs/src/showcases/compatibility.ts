@@ -524,7 +524,7 @@ export const COMPATIBILITY_INVENTORY: readonly CompatibilityRecord[] = [
       "https://support.microsoft.com/en-us/office/lambda-function-bd212d27-1cd1-4321-a34a-ccbf254b8b67",
     evidence: [
       "crates/engine/src/eval/analysis/lambda.rs",
-      "crates/engine/src/named_formula_tests.rs",
+      "crates/engine/src/tests/named_formula.rs",
       "packages/xlsx/test/ooxml-fidelity.test.ts",
       "packages/core/test/side-panel.test.ts",
       "docs/src/content/docs/features/formulas/analysis-formulas.md",
