@@ -1,4 +1,5 @@
 import { errorMessage } from "./error-text.js";
+import type { AsyncCalls } from "./functions/async-calls.js";
 import { storeFunctions } from "./functions/function-list.js";
 import { HostFunctionRegistry, invalidFunction } from "./functions/registry.js";
 import type {
@@ -10,6 +11,8 @@ import type { StoreDataEngine } from "./store/data-engine.js";
 import { recalculateHostCallers, storeEngine } from "./store/engine-registry.js";
 import type { SheetwriteAddon } from "./types/addon.js";
 import type { CellAddress } from "./types/coordinates.js";
+import type { Grid } from "./types/grid.js";
+import type { ProgressTask } from "./types/notice.js";
 import type { Store } from "./types/store.js";
 
 export {
@@ -96,8 +99,11 @@ export type FormulaFunctionDefinition =
  * Register `functions` on the store of a new grid. The engine recalculates as
  * each function registers; one change event then tells the grid to repaint.
  */
-function register_functions(store: Store, functions: readonly FormulaFunctionDefinition[]): void {
-  if (functions.length === 0) return;
+function register_functions(
+  store: Store,
+  functions: readonly FormulaFunctionDefinition[],
+): HostFunctionRegistry | undefined {
+  if (functions.length === 0) return undefined;
 
   const engine = engine_of(store);
   let registry = registry_of(engine);
@@ -129,6 +135,31 @@ function register_functions(store: Store, functions: readonly FormulaFunctionDef
   // The engine already recalculated every formula. This public call sends the
   // change event that a grid repaints on; it also refreshes volatile values.
   store.recalculateVolatile();
+
+  return registry;
+}
+
+/**
+ * Shows the calls still running as the grid's progress, with their count; its
+ * Cancel aborts them. Returns the cleanup for when the grid is destroyed.
+ */
+function show_running_calls(grid: Grid, calls: AsyncCalls): () => void {
+  let task: ProgressTask | null = null;
+  const stop = calls.onPendingChange((pending) => {
+    if (pending === 0) {
+      task?.done();
+      task = null;
+      return;
+    }
+    const message = pending === 1 ? "Waiting on 1 result" : `Waiting on ${pending} results`;
+    if (task === null) task = grid.progress({ message, cancel: () => calls.cancel() });
+    else task.update({ message });
+  });
+
+  return () => {
+    stop();
+    task?.done();
+  };
 }
 
 /**
@@ -211,7 +242,8 @@ export function functionsAddon(
     name: "functions",
     engineFamilies: ["functions"],
     grid({ grid, settings }) {
-      register_functions(grid.store, [...functions, ...(settings ?? [])]);
+      const registry = register_functions(grid.store, [...functions, ...(settings ?? [])]);
+      return registry === undefined ? undefined : show_running_calls(grid, registry.calls);
     },
   };
 }

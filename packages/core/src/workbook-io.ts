@@ -92,7 +92,7 @@ export async function pickXlsxWorkbook(
  * complete before it loads this module.
  */
 export async function exportWorkbookFile(
-  grid: Pick<Grid, "store" | "getActiveSheet">,
+  grid: Pick<Grid, "store" | "getActiveSheet" | "progress">,
   filename: string,
   run: Scope,
   lifetime: Scope,
@@ -107,7 +107,13 @@ export async function exportWorkbookFile(
       ? stored_workbook
       : { ...stored_workbook, activeSheet: active_sheet };
 
-  const bytes = await toXlsxTable(workbook, store, { signal: run.signal });
+  const progress = grid.progress({ message: `Exporting ${filename}` });
+  let bytes: Uint8Array;
+  try {
+    bytes = await toXlsxTable(workbook, store, { signal: run.signal });
+  } finally {
+    progress.done();
+  }
   run.signal.throwIfAborted();
 
   downloadBytesIn(

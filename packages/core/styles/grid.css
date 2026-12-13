@@ -89,40 +89,347 @@
   }
 }
 
-/* Shown only when the work outlasts a moment (src/action-feedback.ts). */
-.sheetwrite-busy-status {
-  animation: sheetwrite-reveal var(--sheetwrite-duration-fast)
-    calc(var(--sheetwrite-duration-base) * 1.5) both;
-}
-
-@keyframes sheetwrite-reveal {
-  from {
-    opacity: 0;
-  }
-}
-
-.sheetwrite-action-status {
+/* Notices (`grid.notify`): outcome cards stacked at the bottom end of the
+   cells, newest nearest the edge; at the top, under the headers, while the
+   active cell is behind them; across the grid when it is narrow. */
+.sheetwrite-notices {
   position: absolute;
-  right: var(--sheetwrite-space-lg);
-  bottom: var(--sheetwrite-space-lg);
+  inset-inline-end: var(--sheetwrite-space-lg);
+  bottom: calc(var(--sheetwrite-notices-bottom, 0px) + var(--sheetwrite-space-lg));
   z-index: var(--sheetwrite-z-status);
-  max-width: min(var(--sheetwrite-width-md), calc(100% - 2 * var(--sheetwrite-space-lg)));
+  display: flex;
+  flex-direction: column;
+  gap: var(--sheetwrite-space-md);
+  width: min(var(--sheetwrite-width-md), calc(100% - 2 * var(--sheetwrite-space-lg)));
+  pointer-events: none;
   font: var(--sheetwrite-font);
 }
 
-.sheetwrite-action-status[hidden] {
+.sheetwrite-notices[hidden] {
   display: none;
 }
 
-/* A notice's one action, such as "Show them", reads as a link. */
-.sheetwrite-action-status-button {
-  padding: 0;
+.sheetwrite-notices[data-placement="top"] {
+  top: calc(var(--sheetwrite-notices-top) + var(--sheetwrite-space-sm));
+  bottom: auto;
+  flex-direction: column-reverse;
+}
+
+.sheetwrite-notices[data-narrow] {
+  inset-inline-end: var(--sheetwrite-space-sm);
+  width: calc(100% - 2 * var(--sheetwrite-space-sm));
+}
+
+.sheetwrite-notice {
+  --sheetwrite-notice-tone: var(--sheetwrite-color-accent);
+  position: relative;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto auto;
+  align-items: center;
+  column-gap: var(--sheetwrite-space-xs);
+  min-height: var(--sheetwrite-size-control);
+  padding-block: 0;
+  padding-inline: var(--sheetwrite-space-md) 0;
+  overflow: hidden;
+  pointer-events: auto;
+}
+
+/* Each tone reaches 3:1 for its icon in both themes: the amber alone is 2:1 on white. */
+.sheetwrite-notice[data-kind="success"] {
+  --sheetwrite-notice-tone: color-mix(
+    in srgb,
+    var(--sheetwrite-color-success) 78%,
+    var(--sheetwrite-color-text)
+  );
+}
+
+.sheetwrite-notice[data-kind="warning"] {
+  --sheetwrite-notice-tone: color-mix(
+    in srgb,
+    var(--sheetwrite-color-warning) 72%,
+    var(--sheetwrite-color-text)
+  );
+}
+
+.sheetwrite-notice[data-kind="error"] {
+  --sheetwrite-notice-tone: color-mix(
+    in srgb,
+    var(--sheetwrite-color-danger) 85%,
+    var(--sheetwrite-color-text)
+  );
+}
+
+.sheetwrite-notice-icon {
+  display: inline-flex;
+  color: var(--sheetwrite-notice-tone);
+}
+
+.sheetwrite-notice-icon > * {
+  width: calc(var(--sheetwrite-unit-length) * 5);
+  height: calc(var(--sheetwrite-unit-length) * 5);
+}
+
+.sheetwrite-notice-message {
+  margin: 0;
+  padding-block: var(--sheetwrite-space-sm);
+  overflow-wrap: anywhere;
+}
+
+.sheetwrite-notice-action,
+.sheetwrite-notice-close {
+  min-width: var(--sheetwrite-size-control);
+  min-height: var(--sheetwrite-size-control);
   border: 0;
   background: none;
-  color: var(--sheetwrite-color-accent);
+  color: inherit;
   font: inherit;
-  text-decoration: underline;
   cursor: pointer;
+}
+
+.sheetwrite-notice-action {
+  padding-inline: var(--sheetwrite-space-sm);
+  color: var(--sheetwrite-color-text-accent);
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.sheetwrite-notice-close {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--sheetwrite-color-text-secondary);
+}
+
+.sheetwrite-notice-action:focus-visible,
+.sheetwrite-notice-close:focus-visible {
+  outline: var(--sheetwrite-focus-width) solid var(--sheetwrite-focus-color);
+  outline-offset: calc(-1 * var(--sheetwrite-focus-width));
+}
+
+@media (hover: hover) {
+  .sheetwrite-notice-action:hover,
+  .sheetwrite-notice-close:hover {
+    background: var(--sheetwrite-color-surface-subtle);
+  }
+
+  .sheetwrite-notices:hover .sheetwrite-notice-timer {
+    animation-play-state: paused;
+  }
+}
+
+/* Time left: the bar shrinks over the notice's duration along the card's
+   whole bottom edge, so the card's rounded corners clip its ends; its end
+   dismisses the notice. It stops while the focus is in the notices, and on
+   hover where the pointer hovers. */
+.sheetwrite-notice-timer {
+  position: absolute;
+  inset-inline: 0;
+  bottom: 0;
+  height: calc(2 * var(--sheetwrite-hairline));
+  background: var(--sheetwrite-notice-tone);
+  opacity: 0.5;
+  transform-origin: left;
+  animation-name: sheetwrite-notice-time;
+  animation-timing-function: linear;
+  animation-fill-mode: forwards;
+}
+
+.sheetwrite-notices:focus-within .sheetwrite-notice-timer {
+  animation-play-state: paused;
+}
+
+[dir="rtl"] .sheetwrite-notice-timer {
+  transform-origin: right;
+}
+
+@keyframes sheetwrite-notice-time {
+  to {
+    transform: scaleX(0);
+  }
+}
+
+.sheetwrite-notices-live {
+  position: absolute;
+  width: var(--sheetwrite-hairline);
+  height: var(--sheetwrite-hairline);
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+/* Progress in the shell's status bar, as Excel shows Calculating there. In a
+   narrow status bar the message gives way first, then the bar down to a short
+   one, so it never runs into the status text or past the bar's end. */
+.sheetwrite-progress {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--sheetwrite-space-sm);
+  min-width: 0;
+  margin-inline-end: var(--sheetwrite-space-lg);
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.sheetwrite-progress-label {
+  flex: 0 1000 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.sheetwrite-progress-track {
+  position: relative;
+  flex: 0 1 auto;
+  width: calc(var(--sheetwrite-unit-length) * 30);
+  min-width: calc(var(--sheetwrite-unit-length) * 8);
+  height: calc(var(--sheetwrite-unit-length) * 1.5);
+  overflow: hidden;
+  border-radius: var(--sheetwrite-radius-sm);
+  background: color-mix(
+    in srgb,
+    var(--sheetwrite-color-accent) 18%,
+    var(--sheetwrite-color-surface)
+  );
+}
+
+.sheetwrite-progress-fill {
+  position: absolute;
+  inset-block: 0;
+  inset-inline-start: 0;
+  width: var(--sheetwrite-progress-value, 0%);
+  border-radius: inherit;
+  background: var(--sheetwrite-color-accent);
+}
+
+/* Unknown share: a segment slides along the track; still where motion is reduced. */
+.sheetwrite-progress[data-indeterminate] .sheetwrite-progress-fill {
+  width: 35%;
+  animation: sheetwrite-progress-slide calc(var(--sheetwrite-duration-slow) * 6) linear infinite;
+}
+
+@keyframes sheetwrite-progress-slide {
+  from {
+    inset-inline-start: -35%;
+  }
+
+  to {
+    inset-inline-start: 100%;
+  }
+}
+
+/* The prominent form: an inverse pill centred under the column headers, or
+   at the bottom while the active cell is behind it. Its bar runs along the
+   whole bottom edge, so the pill's own rounding clips both ends of the track
+   and of the fill. */
+.sheetwrite-progress-pill {
+  position: absolute;
+  top: calc(var(--sheetwrite-notices-top, 0px) + var(--sheetwrite-space-sm));
+  left: 50%;
+  z-index: var(--sheetwrite-z-status);
+  display: inline-flex;
+  align-items: center;
+  gap: var(--sheetwrite-space-sm);
+  max-width: calc(100% - 2 * var(--sheetwrite-space-sm));
+  /* Cancel is a whole target, inset by the same small space all round. */
+  min-height: calc(var(--sheetwrite-size-control) + 2 * var(--sheetwrite-space-2xs));
+  padding-block: var(--sheetwrite-space-2xs);
+  padding-inline: var(--sheetwrite-space-lg) var(--sheetwrite-space-2xs);
+  overflow: hidden;
+  border-radius: calc(var(--sheetwrite-pill) + var(--sheetwrite-space-2xs));
+  background: var(--sheetwrite-color-text);
+  color: var(--sheetwrite-color-surface);
+  box-shadow: var(--sheetwrite-elevation-3);
+  font: var(--sheetwrite-font);
+  font-weight: 600;
+  white-space: nowrap;
+  translate: -50% 0;
+}
+
+.sheetwrite-progress-pill[data-placement="bottom"] {
+  top: auto;
+  bottom: calc(var(--sheetwrite-notices-bottom, 0px) + var(--sheetwrite-space-lg));
+}
+
+.sheetwrite-progress-pill:not(:has(.sheetwrite-progress-cancel:not([hidden]))) {
+  padding-inline-end: var(--sheetwrite-space-lg);
+}
+
+.sheetwrite-progress-pill .sheetwrite-progress-track {
+  position: absolute;
+  inset-inline: 0;
+  bottom: 0;
+  width: auto;
+  height: calc(3 * var(--sheetwrite-hairline));
+  border-radius: 0;
+  background: color-mix(in srgb, var(--sheetwrite-color-surface) 25%, transparent);
+}
+
+.sheetwrite-progress-pill .sheetwrite-progress-fill {
+  border-radius: 0;
+  background: var(--sheetwrite-color-surface);
+}
+
+.sheetwrite-progress-pill[data-indeterminate] .sheetwrite-progress-track {
+  display: none;
+}
+
+.sheetwrite-progress-spinner {
+  flex: none;
+  width: calc(var(--sheetwrite-unit-length) * 4);
+  height: calc(var(--sheetwrite-unit-length) * 4);
+  border: calc(2 * var(--sheetwrite-hairline)) solid
+    color-mix(in srgb, currentColor 30%, transparent);
+  border-top-color: currentColor;
+  border-radius: 50%;
+  animation: sheetwrite-spin calc(var(--sheetwrite-duration-slow) * 4) linear infinite;
+}
+
+.sheetwrite-progress-pill:not([data-indeterminate]) .sheetwrite-progress-spinner {
+  display: none;
+}
+
+@keyframes sheetwrite-spin {
+  to {
+    rotate: 1turn;
+  }
+}
+
+.sheetwrite-progress-cancel {
+  min-width: var(--sheetwrite-size-control);
+  min-height: var(--sheetwrite-size-control);
+  padding-inline: var(--sheetwrite-space-md);
+  border: 0;
+  border-radius: var(--sheetwrite-pill);
+  background: color-mix(in srgb, var(--sheetwrite-color-surface) 16%, transparent);
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+
+.sheetwrite-progress-cancel[hidden] {
+  display: none;
+}
+
+.sheetwrite-progress-cancel:focus-visible {
+  outline: var(--sheetwrite-focus-width) solid var(--sheetwrite-color-surface);
+  outline-offset: calc(-1 * var(--sheetwrite-focus-width));
+}
+
+@media (hover: hover) {
+  .sheetwrite-progress-cancel:hover {
+    background: color-mix(in srgb, var(--sheetwrite-color-surface) 26%, transparent);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .sheetwrite-progress[data-indeterminate] .sheetwrite-progress-fill {
+    inset-inline-start: 30%;
+    animation: none;
+  }
+
+  .sheetwrite-progress-spinner {
+    animation: none;
+  }
 }
 
 .sheetwrite-scroller {

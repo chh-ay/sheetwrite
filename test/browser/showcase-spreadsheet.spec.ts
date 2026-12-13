@@ -457,7 +457,7 @@ test("the Data tab creates a list rule from another sheet and runs the query com
   const refresh_all = ribbon.getByRole("button", { name: "Refresh All", exact: true });
   await refresh_all.focus();
   await refresh_all.press("Enter");
-  const status = page.locator(".sheetwrite-action-status");
+  const status = page.locator(".sheetwrite-notice-message").last();
   await expect(status).toHaveText("Queries refreshed.");
   const queries = ribbon.getByRole("button", { name: "Queries & Connections", exact: true });
   await queries.focus();

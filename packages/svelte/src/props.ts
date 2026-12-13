@@ -29,6 +29,8 @@ export interface SheetwriteGridProps<Id extends RowBridgeId = RowBridgeId>
   datasourceStorage?: GridOptions["datasourceStorage"];
   /** Canvas or worker paint backend. */
   renderer?: GridOptions["renderer"];
+  /** Where work shows its progress: the shell's status bar or a pill under the headers. */
+  progress?: GridOptions["progress"];
   /** Browser-fetchable worker module URL. */
   workerUrl?: GridOptions["workerUrl"];
   /** Positional spreadsheet or semantic data-grid headers. */

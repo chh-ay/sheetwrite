@@ -58,6 +58,11 @@ const RADAR_WEB = "M12 3l7.8 4.5v9L12 21l-7.8-4.5v-9Z";
 const RADAR_SHAPE = "M12 5l5.2 4 1.3 6.75-6.5.75-5.63-1.25.87-6Z";
 const COLUMNS_FILL = "M7 12h2.5v8H7ZM11.5 7H14v13h-2.5ZM16 10h2.5v10H16Z";
 const PIE = "M20 12a8 8 0 1 1-16 0 8 8 0 0 1 16 0Z";
+/** The notice glyphs' shapes: a circle, a warning triangle and a stop sign's octagon. */
+const CIRCLE = "M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0Z";
+const TRIANGLE =
+  "M10.3 4.3 2.7 17.5a2 2 0 0 0 1.7 3h15.2a2 2 0 0 0 1.7-3L13.7 4.3a2 2 0 0 0-3.4 0Z";
+const OCTAGON = "M8.3 3h7.4L21 8.3v7.4L15.7 21H8.3L3 15.7V8.3Z";
 /**
  * Paste's board, narrowed and open at its bottom right, where each paste
  * option draws its mark (Values, Formulas, Formatting and the others).
@@ -1342,6 +1347,14 @@ export const ICON_ROWS: readonly (readonly Glyph[])[] = [
       ],
     ],
     ["chartRadarFilled", [guide(RADAR_WEB), tint(RADAR_SHAPE), RADAR_SHAPE]],
+    // Notices: the kind of a grid notice (`grid.notify`), each a tinted shape
+    // with its mark, in Close's row, which dismisses one. A circle for
+    // information and success, the warning triangle, and a stop sign's
+    // octagon for an error, so no two share a shape.
+    ["noticeInfo", [tint(CIRCLE), CIRCLE, "M12 11v5.5", bold("M12 7.6h.01")]],
+    ["noticeSuccess", [tint(CIRCLE), CIRCLE, "m8.5 12.5 2.6 2.6 5.4-5.6"]],
+    ["noticeWarning", [tint(TRIANGLE), TRIANGLE, "M12 9.5V14", bold("M12 17.2h.01")]],
+    ["noticeError", [tint(OCTAGON), OCTAGON, "M12 7.5V13", bold("M12 16.5h.01")]],
   ],
   // Cells and panes, continued (the rows and columns row is full). This is
   // the sheet's last row: later glyphs take free cells in their family's row.
