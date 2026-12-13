@@ -456,12 +456,17 @@ test("a label width change while More is open fits the ribbon once More closes",
   await expect(more).toBeVisible();
   const before = await group_sizes(page);
 
-  // A fit would close More, so the change waits for More to close, by Esc
-  // here or by whatever closes it first on a given machine.
-  await more.click();
+  // A fit would close More, so the ribbon keeps its layout while More is open.
+  // More opens from the keyboard: a click scrolls the button into view, and a
+  // popup closes on a scroll once its button has moved, which the wider labels
+  // do, so that scroll event, if it came after them, would close More first.
+  await more.focus();
+  await nextFrames(page);
+  await page.keyboard.press("Enter");
   await expect(more).toHaveAttribute("aria-expanded", "true");
   await page.addStyleTag({ content: WIDER_LABELS });
   await nextFrames(page);
+  await expect(more).toHaveAttribute("aria-expanded", "true");
 
   await page.keyboard.press("Escape");
   await expect(more).toHaveAttribute("aria-expanded", "false");
