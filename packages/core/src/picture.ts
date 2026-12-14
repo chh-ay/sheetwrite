@@ -30,7 +30,12 @@ export const MAX_WORKBOOK_MEDIA_BYTES = 64 * 1024 * 1024;
 export const PICTURE_TOKEN_TYPE = "web application/x-sheetwrite-picture";
 /** Longest picture ID or name; Excel's object names stop at 255 characters. */
 const MAX_PICTURE_TEXT = 255;
-/** Longest alt text. */
+/**
+ * The longest alt text a picture can carry, in characters. The Alt Text
+ * dialog takes no more than this, a picture record with longer alt text is
+ * not a valid picture, and a longer description in an XLSX file is cut to
+ * this length when the workbook opens.
+ */
 export const MAX_ALT_TEXT = 4_096;
 /** Largest distance into a cell, or picture side, in CSS pixels; the largest canvas edge. */
 const MAX_CELL_PIXELS = 32_767;
