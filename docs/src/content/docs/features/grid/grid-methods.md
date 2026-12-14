@@ -1,9 +1,9 @@
 ---
 title: Grid methods
-description: "The imperative Grid handle that createGrid returns, grouped by task: document and sheets, selection and editing, views, layout and lifecycle."
+description: "Every method of the Grid object that createGrid returns, grouped by task: document and sheets, selection and editing, views, layout and lifecycle."
 ---
 
-`createGrid` returns an imperative `Grid` handle. Use it to read and change the document, the selection, the view and the layout.
+`createGrid` returns a `Grid` object. Call its methods to read and change the document, the selection, the view and the layout.
 
 The methods most code uses, by task. The sections below cover each task, and [Signatures](#signatures) lists every member of `Grid`.
 
@@ -256,17 +256,17 @@ interface Grid {
 | Method | Purpose |
 | --- | --- |
 | [`store`](/docs/api/core/grid/#grid-store) | The underlying [`Store`](/docs/concepts/runtime-ownership/#the-store-contract): apply transactions, read cells, subscribe. |
-| [`actions`](/docs/api/core/grid/#grid-actions) | Imperative action surface (`toggleBold()`, `merge()`, `undo()`, `exportCsv()`, …) the toolbar and context menu bind to. Use it to wire custom controls. |
+| [`actions`](/docs/api/core/grid/#grid-actions) | The commands the toolbar and context menu run (`toggleBold()`, `merge()`, `undo()`, `exportCsv()`, …). Call them from your own controls. |
 | [`setActiveSheet(id)`](/docs/api/core/grid/#grid-set-active-sheet) | Switch the visible sheet. |
 | [`addSheet(input)`](/docs/api/core/grid/#grid-add-sheet) / `copySheet(id, options?)` / `moveSheet(id, toIndex)` / `setSheetTabColor(id, color)` | Add a sheet at a tab position (`input.index`), copy a sheet as Excel's **Move or Copy** does, move one, or color its tab (`#RRGGBB`, or `null` for no color). Each returns its result when the change is made; `sheet` in the result of `copySheet` is the copy's ID. A copy is named like `Sales (2)`; its references to its own sheet refer to the copy, and its tables get new names. |
 | [`undo()`](/docs/api/core/grid/#grid-undo) / [`redo()`](/docs/api/core/grid/#grid-redo) | Undo or redo the last recorded cell edit (also bound to Ctrl/Cmd+Z, and Ctrl/Cmd+Shift+Z or Ctrl/Cmd+Y). |
 | [`insertRows(at, count?)`](/docs/api/core/grid/#grid-insert-rows) / `removeRows(at, count?)` / `insertColumns(at, count?)` / `removeColumns(at, count?)` | Structural edits through undoable patches. |
 | [`styleRange(range, style)`](/docs/api/core/grid/#grid-style-range) | Merge or clear (`null`) store-backed cell styles across a range. |
 | [`setValidationRule(rule)`](/docs/api/core/grid/#grid-set-validation-rule) / `removeValidationRule(id)` | Add, replace, or remove a serializable range validation rule. List and checkbox rules get accessible editors. |
-| [`setProtectedRange(range)`](/docs/api/core/grid/#grid-set-protected-range) / `removeProtectedRange(id)` / `setProtectionResolver(resolver, mode?)` | Define protected-range metadata and host-owned local permission policy; pass `undefined` as the resolver to remove it. This is not server authorization. |
+| [`setProtectedRange(range)`](/docs/api/core/grid/#grid-set-protected-range) / `removeProtectedRange(id)` / `setProtectionResolver(resolver, mode?)` | Define protected ranges and your own rule for which local edits they allow; pass `undefined` as the resolver to remove it. This is not server authorization. |
 | [`setNote(addr, text)`](/docs/api/core/grid/#grid-set-note) / `getNote(addr)` | Set, clear (`null`), or read a serializable plain-text cell note. |
 | [`exportCsv(filename)`](/docs/api/core/grid/#grid-export-csv) / `exportXlsx(filename)` | Download the active data; `exportXlsx` returns a promise. See [XLSX export → Errors and built-in actions](/docs/import-export/xlsx-export/#errors-and-built-in-actions). |
-| `confirmXlsxExport(warnings)` | Before a host writes a workbook file, ask the user when `toXlsxWorkbook` reported a loss of what the opened file held; resolves `false` for Cancel. See [Export to XLSX](/docs/import-export/xlsx-export/). |
+| `confirmXlsxExport(warnings)` | Before your app writes a workbook file, ask the user when `toXlsxWorkbook` reported a loss of what the opened file held; resolves `false` for Cancel. See [Export to XLSX](/docs/import-export/xlsx-export/). |
 
 ## Selection, editing and search
 
@@ -327,7 +327,7 @@ interface Grid {
 
 ### View state
 
-As in Excel, each sheet keeps its own selection, scroll and zoom: switch to another sheet and back, and it shows what it showed when you left it. `getViewState()` returns all of it, with the active sheet, as plain JSON, so a host can keep it (in `localStorage`, say) and give it to `restoreViewState()` after a reload:
+As in Excel, each sheet keeps its own selection, scroll and zoom: switch to another sheet and back, and it shows what it showed when you left it. `getViewState()` returns all of it, with the active sheet, as plain JSON, so your app can keep it (in `localStorage`, say) and give it to `restoreViewState()` after a reload:
 
 ```ts prelude="core" partial="requires an initialized grid" title="Keep the view across reloads"
 const key = "view:workbook-42";
@@ -362,7 +362,7 @@ if (saved) grid.restoreViewState(JSON.parse(saved));
 | [`getCommandState(name)`](/docs/api/core/grid/#grid-get-command-state) | Undo/redo availability and formatting active/mixed/disabled state. See [Host-owned command state](/docs/features/grid/toolbar-and-ribbon/#host-owned-command-state). |
 | [`getFocusCellStyle()`](/docs/api/core/grid/#grid-get-focus-cell-style) | Effective style of the focus cell: its own style over its column's `cellStyle`, with the column's `numberFormat` when neither sets one. |
 | [`getCellAtPoint(clientX, clientY)`](/docs/api/core/grid/#grid-get-cell-at-point) | Resolve viewport coordinates to an active-sheet cell for [host-owned menus](/docs/features/grid/context-menu/#host-owned-menu). |
-| [`setConfig(config)`](/docs/api/core/grid/#grid-set-config) / [`setReadOnly(readOnly)`](/docs/api/core/grid/#grid-set-read-only) | Reconfigure built-in chrome, or change editability, without replacing the grid. |
+| [`setConfig(config)`](/docs/api/core/grid/#grid-set-config) / [`setReadOnly(readOnly)`](/docs/api/core/grid/#grid-set-read-only) | Change the built-in toolbar, ribbon and menus, or turn editing on or off, without replacing the grid. |
 
 ## Edge cases and limits
 

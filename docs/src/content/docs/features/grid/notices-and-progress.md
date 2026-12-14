@@ -27,7 +27,7 @@ grid.notify({
 - A notice never takes the focus. The time left runs only while the pointer is not over the notices and the focus is not in them; a thin bar along its bottom shows it.
 - Notices stack at the bottom end of the cells, newest nearest the edge, and at most three show, as many as fit above the sheet tabs: older ones wait and show again as shown ones go. When the active cell is behind them, they move to the top of the cells, under the column headers, so they never cover the active cell. In a grid narrower than 600 px they take its width. They never cover the formula bar, which lies outside the grid's cells.
 - Screen readers read each notice once when it shows: a warning or an error at once, an info or success notice when the reader is free. The notices are a region named Notifications.
-- In the spreadsheet shell, F6 and Shift+F6 reach the notices between the sheet and the sheet tabs, as Office's F6 reaches its message bar. Escape dismisses the focused notice and returns to the sheet.
+- In the full spreadsheet layout (`createSpreadsheetShell`), F6 and Shift+F6 reach the notices between the sheet and the sheet tabs, as Office's F6 reaches its message bar. Escape dismisses the focused notice and returns to the sheet.
 
 The grid's own outcomes use notices: a paste the grid refused, cells a validation rule refused, rows a cut or paste moved while a filter hid them, a failed export with Try again, a failed command, and a Refresh All that finished.
 
@@ -51,7 +51,7 @@ progress.done({ message: "Uploaded Sales.xlsx.", kind: "success" });
 `progress` returns `{ update(changes), done(outcome?) }`. `done` removes the progress; an `outcome` notice, when given, shows after it.
 
 - Progress shows only after 400 ms, so fast work never flashes, and once shown it stays at least 600 ms.
-- In the spreadsheet shell it shows in the status bar, before the cell mode, as Excel shows `Calculating: 45%`: the message, the share or the count, and a bar. When several tasks run, the earliest shows, with `+1` for each other one.
+- In the full spreadsheet layout it shows in the status bar, before the cell mode, as Excel shows `Calculating: 45%`: the message, the share or the count, and a bar. When several tasks run, the earliest shows, with `+1` for each other one.
 - A screen reader hears the message once when the progress shows and once when it ends. The bar is a `progressbar` with `aria-valuenow`; a new share does not announce itself.
 - The grid's own long work uses it: an XLSX import and export, Refresh All, and the calls of [async functions](/docs/features/formulas/custom-functions/#async-functions).
 
@@ -59,8 +59,8 @@ progress.done({ message: "Uploaded Sales.xlsx.", kind: "success" });
 
 | `progress` in `createGrid` options | Effect |
 | --- | --- |
-| `"statusBar"` (default) | Progress shows in the spreadsheet shell's status bar. |
-| `"prominent"` | Progress shows in a pill under the column headers. A grid without the shell always uses it, since it has no status bar. |
+| `"statusBar"` (default) | Progress shows in the status bar of the full spreadsheet layout. |
+| `"prominent"` | Progress shows in a pill under the column headers. A grid on its own always uses it, since it has no status bar. |
 
 ## Theming
 

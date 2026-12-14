@@ -96,7 +96,7 @@ On a desktop, a submenu opens beside the row that opened it. On a phone-width sc
 | `label` | Visible text. |
 | `shortcut` | Shortcut hint. |
 | `visible` / `disabled` | A boolean, or a predicate that receives the lean `ContextMenuContext`. |
-| `onClick(grid, cell)` | Host callback. It overrides `action`. |
+| `onClick(grid, cell)` | Your callback. It overrides `action`. |
 | `icon` | Glyph before the label. Built-in actions have one. |
 | `items` | Rows of a submenu. The row opens the submenu and runs nothing itself. |
 | `inline` | Shows `items` as a row of icon buttons inside this row, like Excel's Paste Options row, in place of a submenu. |
@@ -128,7 +128,7 @@ On a touch screen, a tap on the active cell opens the default menu as Excel mobi
 
 ## Host-owned menu
 
-For fully host-owned UI, set `contextMenu: false` and bind the DOM `contextmenu` event on the host. `grid.getCellAtPoint(event.clientX, event.clientY)` resolves the pointer without exposing renderer internals. The host then owns `preventDefault`, selection, positioning, dismissal, and calls to `grid.actions`. Sheetwrite does not prescribe the host's event lifecycle:
+To draw a menu entirely your own, set `contextMenu: false` and listen for the DOM `contextmenu` event on the grid's element. `grid.getCellAtPoint(event.clientX, event.clientY)` tells you which cell is under the pointer. Your code then calls `preventDefault`, changes the selection, places and closes the menu, and calls `grid.actions`. Sheetwrite does not dictate how you handle the event:
 
 ```ts prelude="core" partial="requires host menu state" title="Host-owned context menu"
 host.addEventListener("contextmenu", (event) => {
@@ -175,4 +175,4 @@ The menu needs `@sheetwrite/core/styles/context-menu.css`, and `@sheetwrite/core
 
 - [Toolbar and ribbon → Feature flags](/docs/features/grid/toolbar-and-ribbon/#feature-flags)
 - [Styles and themes → Widget and context-menu styling](/docs/features/formatting/styles/#widget-and-context-menu-styling) for the bundled menu CSS hooks
-- Generated [`ContextMenuContext`](/docs/api/core/context-menu-context/), [`ContextMenuItems`](/docs/api/core/context-menu-items/), [`ContextMenuItem`](/docs/api/core/context-menu-item/), and [`Grid.getCellAtPoint`](/docs/api/core/grid/#grid-get-cell-at-point) contracts
+- API reference: [`ContextMenuContext`](/docs/api/core/context-menu-context/), [`ContextMenuItems`](/docs/api/core/context-menu-items/), [`ContextMenuItem`](/docs/api/core/context-menu-item/), and [`Grid.getCellAtPoint`](/docs/api/core/grid/#grid-get-cell-at-point)
