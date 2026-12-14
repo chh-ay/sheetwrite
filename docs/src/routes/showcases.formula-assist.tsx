@@ -1,6 +1,8 @@
 import { pageMeta } from "@docs/lib/seo.js";
 import {
   FORMULA_COUNT,
+  HELP_CELLS,
+  helpCellName,
   OPEN_CELLS,
   openCellName,
 } from "@docs/showcases/scenarios/formula-assist.js";
@@ -25,7 +27,7 @@ export const Route = createFileRoute("/showcases/formula-assist")({
   head: () => ({
     meta: pageMeta(
       "Formula assist — Sheetwrite showcases",
-      "The formula bar predicts the rest of a formula from the sheet's own formulas and shows it as ghost text; Tab takes it. Try it on a sales sheet.",
+      "The formula bar suggests the rest of a formula from the sheet's own formulas, lists functions as you type, names each argument and offers a fix for a typo. Tab takes each one.",
       "/showcases/formula-assist/",
     ),
     links: [
@@ -103,6 +105,26 @@ function FormulaAssistShowcase() {
                 </li>
               </ul>
             </ShowcaseSection>
+            <ShowcaseSection id="formula-assist-help" title="Help in every formula">
+              <ul>
+                <li>
+                  The function list, the argument guide and the error checks come with the grid, in
+                  the formula bar and in the cell. The suggested rest of a formula needs the{" "}
+                  <code>@sheetwrite/formula-assist</code> add-on.
+                </li>
+                <li>
+                  The list shows the functions that start with what you typed. Tab takes the
+                  highlighted one and opens its bracket.
+                </li>
+                <li>
+                  The guide shows the function's arguments, with the one you are typing in bold.
+                </li>
+                <li>
+                  Errors show while you type, such as a missing bracket or an unknown function. When
+                  one fix is clear, the guide offers it and Tab takes it.
+                </li>
+              </ul>
+            </ShowcaseSection>
           </>
         }
         eyebrow="Formula assist"
@@ -129,13 +151,19 @@ function FormulaAssistShowcase() {
                 margin: openCellName("margin"),
                 running: openCellName("running"),
               },
+              help: {
+                average: { cell: helpCellName("average"), typed: HELP_CELLS.average.start },
+                check: { cell: helpCellName("check"), typed: HELP_CELLS.check.typo },
+              },
+              argumentText: HELP_CELLS.average.args,
             }}
           />
         }
         task={
           <>
-            Click the empty total and type <code>=</code> in the formula bar. It suggests the rest,
-            from the formulas already on the sheet. Press Tab to accept it.
+            Type <code>=</code> in an empty total and the formula bar suggests the rest, from the
+            formulas already on the sheet. It also lists functions, names their arguments and offers
+            a fix for a typo. Tab takes each one.
           </>
         }
         title="Start a formula, press Tab to finish it"

@@ -463,6 +463,7 @@ export const DOCS_PICTURE_PLACEMENTS: Readonly<Record<string, readonly PicturePl
     },
   ],
   "/docs/features/analysis/pivot-tables/": [
+    { after: "define-a-pivot", picture: "pivot-flow" },
     {
       after: AFTER_LEAD,
       shot: {

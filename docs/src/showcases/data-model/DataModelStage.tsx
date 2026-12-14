@@ -27,6 +27,8 @@ export interface DataModelStageProps {
   readonly pending: DataModelSnapshot;
   readonly rowFields: readonly { readonly value: RowFieldId; readonly label: string }[];
   readonly unknownProduct: string;
+  /** The DAX measure the reader adds: its name and formula. */
+  readonly shareMeasure: { readonly name: string; readonly formula: string };
 }
 
 /** What a relationship's key check means for the reader, and how loudly to say it. */
@@ -96,6 +98,30 @@ export function DataModelStage(props: DataModelStageProps) {
               value={snapshot().rowField}
             />
           </ShowcaseAction>
+          <ShowcaseAction
+            disabled={action.disabled() || snapshot().shareAdded}
+            hint={<code>{props.shareMeasure.formula}</code>}
+            icon="plus"
+            label={`Add the measure ${props.shareMeasure.name}`}
+            onClick={() =>
+              void action.run("The new measure", (current) => current.addShareMeasure())
+            }
+            result={
+              snapshot().shareAdded
+                ? `The pivot has a ${props.shareMeasure.name} column; the total is 100%`
+                : "Not added yet"
+            }
+            testId="model-add-measure"
+          />
+          <ShowcaseAction
+            disabled={action.disabled()}
+            hint="The Data Model panel lists the tables and how their keys relate."
+            icon="link"
+            label="Open Data › Relationships"
+            onClick={() =>
+              void action.run("Relationships", (current) => current.openRelationships())
+            }
+          />
           <ShowcaseAction
             disabled={action.disabled()}
             icon="key"

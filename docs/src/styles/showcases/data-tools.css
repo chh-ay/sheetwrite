@@ -46,7 +46,12 @@
   content: "";
 }
 
-.sw-data-result:is([data-outcome="saved"], [data-outcome="warned"], [data-outcome="rejected"]) {
+.sw-data-result:is(
+  [data-outcome="saved"],
+  [data-outcome="informed"],
+  [data-outcome="warned"],
+  [data-outcome="rejected"]
+) {
   color: var(--sw-fg);
 }
 
@@ -56,6 +61,10 @@
 
 .sw-data-result[data-outcome="warned"]::before {
   background: var(--sw-warning);
+}
+
+.sw-data-result[data-outcome="informed"]::before {
+  background: var(--sw-info);
 }
 
 .sw-data-result[data-outcome="rejected"]::before {
@@ -70,14 +79,14 @@
   align-items: center;
 }
 
-/* The wide band: the rules as three cards, then the hide buttons. */
+/* The wide band: the rules as two rows of two cards, then the hide buttons. */
 @media (min-width: 72rem) {
   .sw-showcase__controls:has(.sw-data-rules) {
     grid-template-columns: minmax(0, 3fr) minmax(0, 1fr);
   }
 
   .sw-data-rules {
-    grid-template-columns: repeat(3, minmax(0, 1fr));
+    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 
   .sw-data-rules li {

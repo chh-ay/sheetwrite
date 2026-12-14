@@ -7,7 +7,7 @@ import { expect, test } from "./fixtures.js";
 const PAGES = [
   "/showcases/analysis/",
   "/showcases/analysis/#dashboards",
-  "/showcases/analysis/#data-model",
+  "/showcases/data-model/",
   "/showcases/formatting/",
   "/showcases/formula-assist/",
   "/showcases/formulas/",

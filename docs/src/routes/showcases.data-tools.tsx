@@ -32,8 +32,8 @@ import layoutStylesheet from "@docs/styles/showcase-layout.css?url";
 export const Route = createFileRoute("/showcases/data-tools")({
   head: () => ({
     meta: pageMeta(
-      "Data tools: filter, guard and sort — Sheetwrite showcases",
-      "Filter 4,800 dispatch orders with validation, protected ranges and row groups, and sort them in place as Excel does or sort only the view.",
+      "Filter, sort and validate — Sheetwrite showcases",
+      "Filter 4,800 orders with Excel's AutoFilter, check entries with Stop, Warning and Information alerts, lock a column, and sort in the cells as Excel does or only on screen.",
       "/showcases/data-tools/",
     ),
     links: [
@@ -60,16 +60,16 @@ function DataToolsShowcase() {
     <NoHydration>
       <ShowcaseTabsPage
         id="data-tools"
-        label="Data tools"
+        label="Filter, sort and validate"
         tabs={[
           {
             id: "filter",
-            label: "Filter and protect",
-            title: "Filter the orders, protect the data",
+            label: "Filter and validate",
+            title: "Filter the orders, check what goes in",
             task: (
               <>
                 Filter {DATA_ROWS.toLocaleString("en")} delivery orders, then group and hide rows.
-                Then try edits that a rule blocks, warns about or locks.
+                Then try edits that a rule stops, warns about, notes or locks.
               </>
             ),
             facts: [
@@ -88,7 +88,7 @@ function DataToolsShowcase() {
               <ShowcaseSection
                 id="data-rules"
                 figure={<DataGuardsDiagram />}
-                title="What the protected columns do"
+                title="What each rule does"
               >
                 <ul>
                   <For each={RULE_PROBES}>
