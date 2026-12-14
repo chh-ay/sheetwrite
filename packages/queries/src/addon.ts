@@ -5,7 +5,7 @@ import type { SyncInitInput } from "../pkg/sheetwrite_queries.js";
 import type { QueryFetchSource, QuerySession } from "./session.js";
 import type { QueryEngine, QueryLimits } from "./types.js";
 
-/** Hosts can provide the compiled artifact instead of using browser artifact loading. */
+/** Pass the compiled WebAssembly yourself instead of letting the browser fetch it. */
 export interface QueryEngineOptions {
   /** Compiled module or artifact bytes, as accepted by the generated bindings. */
   readonly wasm?: SyncInitInput;

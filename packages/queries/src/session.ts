@@ -28,19 +28,19 @@ import type {
   QuerySource,
 } from "./types.js";
 
-/** What the host must load for one saved query. It never carries credentials. */
+/** What your app must load for one saved query. It never carries credentials. */
 export interface QueryFetchRequest {
   /** Id of the saved query being refreshed. */
   readonly queryId: string;
-  /** Host-defined source identity; the host maps it to its own credentials and policy. */
+  /** Your ID for the source; your app maps it to its own credentials and rules. */
   readonly sourceId: string;
-  /** Source kind from the saved definition: `csv` and `json` take bytes back, `host` a batch. */
+  /** Source kind from the saved definition: `csv` and `json` take bytes back, `host` (your app's data) a batch. */
   readonly kind: SavedQuerySource["kind"];
   /** Public, credential-free locator from the saved definition, if any. */
   readonly locator?: string;
 }
 
-/** CSV and JSON sources return bytes; host sources return typed batches. */
+/** CSV and JSON sources return bytes; `host` sources, your app's own data, return typed batches. */
 export type QueryFetchResult =
   | { readonly kind: "bytes"; readonly bytes: Uint8Array }
   | { readonly kind: "batch"; readonly batch: QueryBatch };
@@ -57,7 +57,7 @@ export type QueryFetchSource = (
   context: QueryFetchContext,
 ) => Promise<QueryFetchResult>;
 
-/** Host I/O for a session; the engine limits apply to every parse and execution. */
+/** How a grid's queries reach your data; the engine limits apply to every parse and execution. */
 export interface QuerySessionOptions {
   /**
    * Loads each saved query's source, once for each query a refresh loads, with
