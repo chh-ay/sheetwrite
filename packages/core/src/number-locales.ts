@@ -23,6 +23,11 @@ export interface NumberLocale {
   readonly dayNames: readonly string[];
   /** From Sunday. */
   readonly dayAbbreviations: readonly string[];
+  /**
+   * Whether the formula bar shows a whole date with its time, `00:00:00`
+   * (`15.01.2026  00:00:00` in de-DE), where other locales show the date alone.
+   */
+  readonly wholeDateShowsTime: boolean;
 }
 
 const ENGLISH_NAMES = {
@@ -66,6 +71,7 @@ const US_NUMBER_LOCALE: NumberLocale = {
   shortDate: "m/d/yyyy",
   longTime: "h:mm:ss AM/PM",
   ...ENGLISH_NAMES,
+  wholeDateShowsTime: false,
 };
 
 /** Excel's data for the locales it was read off in. */
@@ -78,6 +84,7 @@ const EXCEL_NUMBER_LOCALES: Readonly<Record<string, NumberLocale>> = {
     shortDate: "dd/mm/yyyy",
     longTime: "hh:mm:ss",
     ...ENGLISH_NAMES,
+    wholeDateShowsTime: false,
   },
   "de-DE": {
     decimal: ",",
@@ -115,6 +122,7 @@ const EXCEL_NUMBER_LOCALES: Readonly<Record<string, NumberLocale>> = {
     ],
     dayNames: ["Sonntag", "Montag", "Dienstag", "Mittwoch", "Donnerstag", "Freitag", "Samstag"],
     dayAbbreviations: ["So", "Mo", "Di", "Mi", "Do", "Fr", "Sa"],
+    wholeDateShowsTime: true,
   },
   "fr-FR": {
     decimal: ",",
@@ -152,6 +160,7 @@ const EXCEL_NUMBER_LOCALES: Readonly<Record<string, NumberLocale>> = {
     ],
     dayNames: ["dimanche", "lundi", "mardi", "mercredi", "jeudi", "vendredi", "samedi"],
     dayAbbreviations: ["dim", "lun", "mar", "mer", "jeu", "ven", "sam"],
+    wholeDateShowsTime: false,
   },
 };
 
@@ -215,6 +224,7 @@ function intl_locale(locale: string): NumberLocale {
     monthAbbreviations: intl_names(locale, "month", "short"),
     dayNames: intl_names(locale, "weekday", "long"),
     dayAbbreviations: intl_names(locale, "weekday", "short"),
+    wholeDateShowsTime: false,
   };
 }
 

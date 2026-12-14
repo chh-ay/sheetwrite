@@ -7,7 +7,7 @@ use super::*;
 /// de-DE's separators, short date and long time as the host packs them,
 /// with names a test can tell from US English's (`month1`, `mon1`, ...).
 fn packed_locale() -> Vec<String> {
-    let mut packed = strings(&["de-DE", ",", ".", ".", "dd.mm.yyyy", "hh:mm:ss"]);
+    let mut packed = strings(&["de-DE", ",", ".", ".", "dd.mm.yyyy", "hh:mm:ss", "1"]);
     for (prefix, count) in [
         ("month", MONTHS),
         ("mon", MONTHS),
@@ -104,6 +104,15 @@ fn formulas_show_the_formula_bar_text_for_dates_and_percentages_only() {
         assert_eq!(
             shown(formulas.text(MORNING, 3, 1)).as_deref(),
             Some("15.01.2026  09:30:00")
+        );
+        assert_eq!(
+            shown(formulas.text(MORNING.floor(), 3, 1)).as_deref(),
+            Some("15.01.2026  00:00:00"),
+            "de-DE's formula bar shows a whole date with its time"
+        );
+        assert_eq!(
+            shown(formulas.text(MORNING.floor(), 3, 0)).as_deref(),
+            Some("1/15/2026")
         );
         assert_eq!(
             shown(formulas.text(MORNING, 3, 0)).as_deref(),
