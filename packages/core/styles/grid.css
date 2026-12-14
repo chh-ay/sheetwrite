@@ -799,6 +799,134 @@
   cursor: col-resize;
 }
 
+/* The freeze bars' grips (src/freeze-bars.ts): a bar on the row header where
+   the frozen rows end and one on the column header where the frozen columns
+   end. The grip is drawn on the body side of its edge, which keeps the last
+   frozen row's or column's resize grip on the other side; on a touch screen
+   its target reaches 44 px into the body. A right-to-left sheet's body lies
+   left of its frozen columns, so there the grip's inline start is its right. */
+.sheetwrite-freeze-grip {
+  --sheetwrite-freeze-reach: var(--sheetwrite-grip-width);
+  position: absolute;
+  z-index: var(--sheetwrite-z-editor);
+  box-sizing: border-box;
+  touch-action: none;
+  outline: none;
+}
+
+.sheetwrite-rtl > .sheetwrite-freeze-grip {
+  direction: rtl;
+}
+
+.sheetwrite-freeze-grip[hidden] {
+  display: none;
+}
+
+.sheetwrite-freeze-grip[data-axis="rows"] {
+  cursor: row-resize;
+}
+
+.sheetwrite-freeze-grip[data-axis="columns"] {
+  cursor: col-resize;
+}
+
+/* The target. */
+.sheetwrite-freeze-grip::before {
+  content: "";
+  position: absolute;
+}
+
+.sheetwrite-freeze-grip[data-axis="rows"]::before {
+  inset-inline: 0;
+  top: 0;
+  height: var(--sheetwrite-freeze-reach);
+}
+
+.sheetwrite-freeze-grip[data-axis="columns"]::before {
+  inset-block: 0;
+  inset-inline-start: 0;
+  width: var(--sheetwrite-freeze-reach);
+}
+
+/* The bar. */
+.sheetwrite-freeze-grip::after {
+  content: "";
+  position: absolute;
+  border-radius: calc(var(--sheetwrite-grip-width) / 2);
+  background: color-mix(in srgb, var(--sheetwrite-header-fg) 55%, var(--sheetwrite-header-bg));
+}
+
+.sheetwrite-freeze-grip[data-axis="rows"]::after {
+  inset-inline: var(--sheetwrite-hairline);
+  top: 0;
+  height: var(--sheetwrite-grip-width);
+}
+
+.sheetwrite-freeze-grip[data-axis="columns"]::after {
+  inset-block: var(--sheetwrite-hairline);
+  inset-inline-start: 0;
+  width: var(--sheetwrite-grip-width);
+}
+
+.sheetwrite-freeze-grip[data-active]::after,
+.sheetwrite-freeze-grip:focus-visible::after {
+  background: var(--sheetwrite-color-accent);
+}
+
+.sheetwrite-freeze-grip:focus-visible::after {
+  outline: var(--sheetwrite-focus-width) solid var(--sheetwrite-focus-color);
+  outline-offset: var(--sheetwrite-focus-width);
+}
+
+@media (hover: hover) {
+  .sheetwrite-freeze-grip:hover::after {
+    background: var(--sheetwrite-color-accent);
+  }
+}
+
+@media (pointer: coarse) {
+  .sheetwrite-freeze-grip {
+    --sheetwrite-freeze-reach: var(--sheetwrite-size-touch);
+  }
+}
+
+/* A drag's dashed line, where the freeze lands, and its tip on the headers. */
+.sheetwrite-freeze-line {
+  position: absolute;
+  z-index: var(--sheetwrite-z-editor);
+  pointer-events: none;
+}
+
+.sheetwrite-freeze-line[hidden],
+.sheetwrite-freeze-tip[hidden] {
+  display: none;
+}
+
+.sheetwrite-freeze-line[data-axis="rows"] {
+  margin-top: calc(var(--sheetwrite-focus-width) / -2);
+  border-top: var(--sheetwrite-focus-width) dashed var(--sheetwrite-color-accent);
+}
+
+.sheetwrite-freeze-line[data-axis="columns"] {
+  margin-inline-start: calc(var(--sheetwrite-focus-width) / -2);
+  border-inline-start: var(--sheetwrite-focus-width) dashed var(--sheetwrite-color-accent);
+}
+
+.sheetwrite-freeze-tip {
+  position: absolute;
+  z-index: var(--sheetwrite-z-editor);
+  pointer-events: none;
+}
+
+/* In the narrow row header the tip takes two short lines, centred in the
+   header's width less its padding. */
+.sheetwrite-freeze-tip[data-axis="rows"] {
+  box-sizing: border-box;
+  padding-inline: 0;
+  text-align: center;
+  white-space: pre;
+}
+
 .sheetwrite-dom-cell-bounds > * {
   box-sizing: border-box;
   width: 100%;
