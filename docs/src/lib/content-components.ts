@@ -974,7 +974,7 @@ function change_table(entries: readonly ChangeEntry[]): ContentNode {
     [
       element(
         "tr",
-        ["What changed", "What to do", "Found by TypeScript"].map((label) =>
+        ["What changed", "What to do", "Caught by TypeScript"].map((label) =>
           element("th", [text(label)], { scope: "col" }),
         ),
       ),
@@ -988,7 +988,7 @@ function change_table(entries: readonly ChangeEntry[]): ContentNode {
       element(
         "tbody",
         [
-          element("tr", [element("th", [text(label)], { colSpan: 3, scope: "colgroup" })], {
+          element("tr", [element("th", [text(label)], { colSpan: 3, scope: "rowgroup" })], {
             className: ["sw-change-table__area"],
           }),
           ...rows.map((entry) =>
@@ -998,7 +998,7 @@ function change_table(entries: readonly ChangeEntry[]): ContentNode {
                 element("th", [change_link(entry)], { scope: "row" }),
                 element("td", caption_nodes(entry.todo), { dataLabel: "What to do" }),
                 element("td", [text(entry.typed ? "Yes" : "No")], {
-                  dataLabel: "Found by TypeScript",
+                  dataLabel: "Caught by TypeScript",
                 }),
               ],
               {},
@@ -1014,15 +1014,32 @@ function change_table(entries: readonly ChangeEntry[]): ContentNode {
   });
 }
 
-/** `<UntypedChanges />`: the page's changes that a type check does not find, as links. */
+/**
+ * `<UntypedChanges />`: the page's changes that a type check does not catch,
+ * as links grouped by area, so the reader skips the areas they don't use.
+ */
 function untyped_changes(entries: readonly ChangeEntry[]): ContentNode {
   const untyped = entries.filter((entry) => !entry.typed);
   if (untyped.length === 0) throw new Error("<UntypedChanges /> found no change that is not typed");
-  return element(
-    "ul",
-    untyped.map((entry) => element("li", [change_link(entry)], {})),
-    { className: ["sw-untyped-changes"] },
-  );
+  const groups = Object.entries(CHANGE_AREAS).flatMap(([area, label]) => {
+    const in_area = untyped.filter((entry) => entry.area === area);
+    if (in_area.length === 0) return [];
+    return [
+      element("dt", [text(label)], {}),
+      element(
+        "dd",
+        [
+          element(
+            "ul",
+            in_area.map((entry) => element("li", [change_link(entry)], {})),
+            {},
+          ),
+        ],
+        {},
+      ),
+    ];
+  });
+  return element("dl", groups, { className: ["sw-untyped-changes"] });
 }
 
 function badge(node: ContentNode): ContentNode {
@@ -1255,6 +1272,7 @@ const PAGE_STYLESHEETS: Partial<Record<ComponentName, string>> = {
   Highlights: RELEASE_STYLESHEET,
   Change: RELEASE_STYLESHEET,
   ChangeTable: RELEASE_STYLESHEET,
+  UntypedChanges: RELEASE_STYLESHEET,
 };
 
 /**

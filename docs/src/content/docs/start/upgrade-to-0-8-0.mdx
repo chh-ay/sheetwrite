@@ -23,14 +23,21 @@ npm install @sheetwrite/core@0.8.0
 </Step>
 <Step title="Run your type check">
 
-Most of the changes are in the types, so TypeScript shows the lines to change: the
-removed formulas package and engine type, the engine option, the imports that moved,
-and the API results that changed. The table below says which changes TypeScript finds.
+```sh
+npx tsc --noEmit
+```
+
+The changes to imports and types stop your code compiling, so TypeScript points
+at each line to change: the removed formulas package, engine option and
+`SheetwriteEngine` type, the imports that moved to `@sheetwrite/core/sync` and
+`@sheetwrite/charts/svg`, the promise from `getRuntimeResourceSnapshot`, the
+removed `"saved"` pivot status, and the new `error` kind of a cell value. The
+table below marks each one.
 
 </Step>
-<Step title="Read the changes that TypeScript does not find">
+<Step title="Read the changes TypeScript can't catch">
 
-These change how the grid behaves, not its types:
+These change what the grid does, or its CSS, and compile as before:
 
 <UntypedChanges />
 
@@ -40,33 +47,6 @@ These change how the grid behaves, not its types:
 ## Every breaking change
 
 <ChangeTable />
-
-<Accordion title="Every API change in one table">
-
-| 0.7.4 | 0.8.0 |
-| --- | --- |
-| `require("@sheetwrite/core")`, or a tool that read the `module` field | `import "@sheetwrite/core"`; `main` and `exports` name the ES module files |
-| `npm install @sheetwrite/formulas` | Nothing: `@sheetwrite/core` installs `@sheetwrite/wasm`, which computes every function |
-| `await initSheetwrite({ engine: formulas })` | `await initSheetwrite()`, or `await initSheetwrite({ engine: { preload: "all" } })` |
-| `import type { SheetwriteEngine } from "@sheetwrite/core"` | `import type { EngineFamily, EngineOptions } from "@sheetwrite/core"` |
-| `value === "#LOADING!"` | `value === "#GETTING_DATA"` |
-| A `switch` over `CellValue.kind` with `literal`, `ref` and `formula` | Add an `error` case |
-| A refused operation was dropped and the rest applied | The whole transaction returns `rejected` |
-| `grid.getRuntimeResourceSnapshot(operation, phase)` returned the report | It returns a promise of the report |
-| An add-on that needed the full engine | `engineFamilies` on the add-on |
-| `import { SyncCoordinator } from "@sheetwrite/core"` | `import { SyncCoordinator } from "@sheetwrite/core/sync"` |
-| `import { renderChartSvg } from "@sheetwrite/charts"` | `import { renderChartSvg } from "@sheetwrite/charts/svg"` |
-| Dashboards showed in every grid | `initSheetwrite({ addons: [dashboardsAddon()] })` |
-| The pivot UI showed in every grid | `initSheetwrite({ addons: [pivotsAddon()] })` |
-| Following a link only emitted `hyperlink-activate` | The grid opens or goes to the link after the event; `hyperlinkActivation: "event-only"` keeps 0.7.4's |
-| `--sheetwrite-tab-font`, `--sheetwrite-tab-hover-bg`, `--sheetwrite-tab-active-bg` | `--sheetwrite-widget-font`, `--sheetwrite-menu-hover`, `--sheetwrite-widget-selection` on `.sheetwrite-tabbar` |
-| `--sheetwrite-py`, `--sheetwrite-px`, `--sheetwrite-radius-policy`, `data-size="sm"` | `--sheetwrite-unit`, `--sheetwrite-radius-scale` and the radius roles, `data-density="compact"` |
-| `.sheetwrite-segmented` to style Format Cells' tabs | `.sheetwrite-dialog-tabs` and `.sheetwrite-dialog-tab` |
-| No stated minimum browser or Node | Chrome 140, Edge 140, Firefox 133, Safari 18.2, Node 25 |
-| `@sheetwrite/wasm/wasm`, `@sheetwrite/wasm/history/wasm` | `@sheetwrite/wasm/engine.wasm`, `@sheetwrite/wasm/history.wasm` |
-| `initSheetwrite({ source: compiledPrimaryModule })` | `initSheetwrite({ source: engineModules })`, or the primary module's URL |
-
-</Accordion>
 
 ## Installing and the engine
 
@@ -126,7 +106,7 @@ An explicit `source` location is now always the primary module,
 your public folder. The family modules load from the package's own asset URLs;
 see [Runtime initialization](/docs/start/installation/#runtime-initialization).
 
-### The engine's WASM subpaths are renamed
+#### The engine's WASM subpaths are renamed
 
 | 0.7.4 | 0.8.0 |
 | --- | --- |
@@ -148,7 +128,7 @@ import historyUrl from "@sheetwrite/wasm/history.wasm?url";
 
 </Compare>
 
-### Pass the whole compiled engine
+#### Pass the whole compiled engine
 
 `initSheetwrite({ source })` and the adapters' `wasmSource` no longer take a
 compiled `WebAssembly.Module` alone: it held only the primary module, and the
@@ -178,7 +158,7 @@ await initSheetwrite({ source: engineModules });
 
 </Compare>
 
-### What goes away with the package
+#### What goes away with the package
 
 - `@sheetwrite/formulas` and its exports, including `@sheetwrite/formulas/wasm`.
   The same API, with the same names, comes from `@sheetwrite/wasm`.
@@ -349,7 +329,7 @@ their buttons are clicked.
 
 </Change>
 
-<Change title={"Browsers and Node have a stated minimum"} who={"Apps that serve older browsers, and servers and scripts on Node 24 or older"} area="install" typed="no" todo={"Check your browser and Node targets."}>
+<Change title={"Browsers and Node have a stated minimum"} who={"Apps that serve older browsers, and servers and scripts on Node 24 or older"} area="install" typed="no" todo={"Serve Chrome or Edge 140, Firefox 133, Safari 18.2 or later; run Node 25 or later."}>
 
 0.8.0 needs Chrome 140, Edge 140, Firefox 133, Safari 18.2 (on macOS and
 iOS) or Node 25, or later versions.
@@ -478,7 +458,7 @@ await initSheetwrite({ addons: [pivotReportAddon] });
 
 </Change>
 
-<Change title={"A cell write keeps the cell's style"} who={"Code that writes cells with `set` operations"} area="api" typed="no" todo={"Pass the style in the write that should change it."} search={["op: \"set\""]}>
+<Change title={"A cell write keeps the cell's style"} who={"Code that writes cells with `set` operations"} area="api" typed="no" todo={"Pass `style: {}` where a write should clear the style."} search={["op: \"set\""]}>
 
 A `set` operation without a `style` now keeps the cell's style, as entering a
 value or formula does in Excel. In 0.7.4 it removed the style, so a formula
@@ -496,7 +476,7 @@ Paste does. Operations saved or synced by 0.7.4 replay with the 0.8.0 meaning.
 
 </Change>
 
-<Change title={"A refused operation rejects the transaction"} who={"Code that reads a transaction's result"} area="api" typed="yes" todo={"Check for `\"rejected\"`, not `\"noop\"`."} search={["applyTransaction", "\"noop\""]}>
+<Change title={"A refused operation rejects the transaction"} who={"Code that reads a transaction's result"} area="api" typed="no" todo={"Handle the `\"rejected\"` result."} search={["applyTransaction", "\"noop\""]}>
 
 A transaction now applies all of its operations or none. When the engine
 refuses an operation, such as a move that cuts through a table or a PivotTable,
@@ -516,7 +496,7 @@ still skipped, and a transaction of only such operations still returns `noop`.
 
 </Change>
 
-<Change title={"Links open by default"} who={"Hosts that handle `hyperlink-activate` themselves"} area="api" typed="no" todo={"Check your `hyperlink-activate` handler."} search={["hyperlink-activate"]}>
+<Change title={"Links open by default"} who={"Hosts that handle `hyperlink-activate` themselves"} area="api" typed="no" todo={"In a handler that opens links, call `event.preventDefault()`."} search={["hyperlink-activate"]}>
 
 Ctrl+click (Cmd+click on macOS),
 a tap on touch, the cell menu's **Open Hyperlink** and
@@ -568,15 +548,6 @@ grid.on("hyperlink-activate", (event) => {
 Following a link now does what Excel does.
 
 </Why>
-
-</Change>
-
-<Change title={"Errors carry stable message ids"} who={"No code change needed: errors gain a `messageId`; `code` and `message` are unchanged."} area="api" typed="no" todo={"Nothing."}>
-
-A `SheetwriteError` that Sheetwrite writes now carries a `messageId`, such as
-`"addon-listed-twice"`, that names the exact failure. The [errors
-reference](/docs/reference/errors/) lists every id. This is additive: `code`
-and the English `message` are unchanged.
 
 </Change>
 
@@ -690,7 +661,7 @@ export function describeValue(value: CellValue): string {
 
 </Change>
 
-<Change title={"Formula results that change"} who={"Workbooks with the formulas in the table"} area="values" typed="no" todo={"Check the formulas in the section's table."}>
+<Change title={"Formula results that change"} who={"Workbooks with the formulas in the table"} area="values" typed="no" todo={"Check workbooks that use the formulas listed."}>
 
 More formulas give Excel's results, so a value that 0.7.4 calculated can differ
 in 0.8.0. For example:
@@ -757,7 +728,7 @@ styled a native `<select>` inside `.sheetwrite-select` no longer applies.
 
 </Change>
 
-<Change title={"Format Cells' tabs and disabled menu rows"} who={"CSS that styles Format Cells' tabs, or relies on faded menu rows"} area="styling" typed="no" todo={"Restyle the tabs and the disabled menu rows."} search={[".sheetwrite-segmented", "--sheetwrite-menu-disabled-opacity"]}>
+<Change title={"Format Cells' tabs and disabled menu rows"} who={"CSS that styles Format Cells' tabs, or relies on faded menu rows"} area="styling" typed="no" todo={"Style `.sheetwrite-dialog-tab`, not `.sheetwrite-segmented`."} search={[".sheetwrite-segmented", "--sheetwrite-menu-disabled-opacity"]}>
 
 Format Cells' tabs are an underline strip, `.sheetwrite-dialog-tabs` with a
 `.sheetwrite-dialog-tab` for each tab, instead of a segmented control. A host
@@ -770,7 +741,7 @@ them as well.
 
 </Change>
 
-<Change title={"Chart colors follow the workbook theme"} who={"Hosts that set the chart color variables"} area="styling" typed="no" todo={"Set the workbook theme's colors."} search={["--sheetwrite-chart-7", "--sheetwrite-chart-8"]}>
+<Change title={"Chart colors follow the workbook theme"} who={"Hosts that set the chart color variables"} area="styling" typed="no" todo={"Drop `--sheetwrite-chart-7` and `-8`."} search={["--sheetwrite-chart-7", "--sheetwrite-chart-8"]}>
 
 Charts take Excel's colors: the six accents of the workbook theme, then
 darker and lighter variations of them. An imported workbook keeps its theme's
@@ -784,7 +755,7 @@ anything: the seventh series onward takes variations of the first six.
 
 </Change>
 
-<Change title={"The deprecated tab style tokens are removed"} who={"CSS that sets the sheet tab variables"} area="styling" typed="no" todo={"Use the tab tokens that replace them."} search={["--sheetwrite-tab-font", "--sheetwrite-tab-hover-bg", "--sheetwrite-tab-active-bg"]}>
+<Change title={"The deprecated tab style tokens are removed"} who={"CSS that sets the sheet tab variables"} area="styling" typed="no" todo={"Set the widget tokens on `.sheetwrite-tabbar`."} search={["--sheetwrite-tab-font", "--sheetwrite-tab-hover-bg", "--sheetwrite-tab-active-bg"]}>
 
 The three sheet tab variables that 0.7.2 deprecated no longer do anything.
 The tab bar reads the general widget tokens, so set those on the bar to style
@@ -808,7 +779,7 @@ In the spreadsheet shell, the bar is `.sheetwrite-shell-bottom-row`.
 
 </Change>
 
-<Change title={"The density, corner and type inputs are replaced"} who={"CSS that sets the stylesheet's density, corner or type inputs, or reads its derived tokens"} area="styling" typed="no" todo={"Use the inputs that replace them."} search={["--sheetwrite-py", "--sheetwrite-px", "--sheetwrite-radius-policy", "--sheetwrite-type-ratio", "data-size=\"sm\""]}>
+<Change title={"The density, corner and type inputs are replaced"} who={"CSS that sets the stylesheet's density, corner or type inputs, or reads its derived tokens"} area="styling" typed="no" todo={"Set `--sheetwrite-unit` and `--sheetwrite-radius-scale`; rename derived tokens."} search={["--sheetwrite-py", "--sheetwrite-px", "--sheetwrite-radius-policy", "--sheetwrite-type-ratio", "data-size=\"sm\""]}>
 
 The stylesheet now builds every length from one unit, in named steps, and
 every corner from a radius scale with a role for each kind of surface. The
@@ -889,7 +860,7 @@ A grid that does not sync never loads this code, even from a bundled build.
 
 </Change>
 
-<Change title={"Pictures are part of the workbook"} who={"Hosts that save their own snapshots, or read `workbook.xlsxSource` to find pictures"} area="sync" typed="yes" todo={"Keep pictures in the workbook; stop reading `xlsxSource`."} search={["xlsxSource"]}>
+<Change title={"Pictures are part of the workbook"} who={"Hosts that save their own snapshots, or read `workbook.xlsxSource` to find pictures"} area="sync" typed="no" todo={"Keep `media` and `pictures` in your snapshots; read `Sheet.pictures`."} search={["xlsxSource"]}>
 
 0.8.0 has [pictures](/docs/features/grid/pictures/): `Sheet.pictures`, with
 their images in `Workbook.media`. Two things change for existing hosts:
@@ -912,22 +883,10 @@ pictures reads `Sheet.pictures` instead.
   wants another starting cell calls `setSelection`, which replaces it.
 - `grid.addSheet()` without an `id` no longer reuses the ID of a sheet removed earlier in the
   session; pass an `id` if your code depends on a specific one.
-
-<Change title={"Pictures are part of the workbook"} who={"Hosts that save their own snapshots, or read `workbook.xlsxSource` to find pictures"} for="sync" search={["xlsxSource"]}>
-
-0.8.0 has [pictures](/docs/features/grid/pictures/): `Sheet.pictures`, with
-their images in `Workbook.media`. Two things change for existing hosts:
-
-| 0.7.4 | 0.8.0 |
-| --- | --- |
-| A picture in an opened XLSX file is a kept part: it shows nowhere in the grid, and an edit of its sheet's rows or columns drops it from the saved file. | The picture opens in the grid and moves with its cells as its placement says. Linked, cropped, turned and grouped pictures, and images in other formats, stay kept parts. |
-| Ctrl+V of an image, with no cells copied, pastes nothing or the image's text. | It inserts the image as a picture at the active cell. |
-
-A host that saves snapshots of its own keeps `media` and `pictures` with
-the rest of the snapshot. A host that reads `workbook.xlsxSource` to find
-pictures reads `Sheet.pictures` instead.
-
-</Change>
+- A `SheetwriteError` that Sheetwrite writes now carries a `messageId`, such as
+  `"addon-listed-twice"`, that names the exact failure. The [errors
+  reference](/docs/reference/errors/) lists every id. `code` and the English
+  `message` are unchanged, so no code needs to change.
 
 ## Upgrade from earlier versions
 
