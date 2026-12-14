@@ -3,6 +3,7 @@ import { cpus, release } from "node:os";
 import { basename, dirname, isAbsolute, relative, resolve } from "node:path";
 import { parseArgs } from "node:util";
 
+import { captureRelease } from "./gate-protocol.js";
 import { commandOutput, sha256 } from "./harness.js";
 import { machineLabel } from "./machine-label.js";
 import { RELEASE_SUITE_ARTIFACTS } from "./suites.js";
@@ -232,6 +233,8 @@ async function main(): Promise<void> {
       ? undefined
       : sha256(readFileSync(values["harness-patch"]));
 
+  const harness_top = commandOutput(["git", "-C", harness_root, "rev-parse", "--show-toplevel"]);
+  const { release: published_release, coreVersion: core_version } = captureRelease(harness_top);
   const output = resolve(values.output);
   // The benchmark child inherits this process's CPU mask, so record the mask actually in force.
   const affinity_proof = /^Cpus_allowed_list:\s*(\S+)$/mu.exec(
@@ -245,6 +248,8 @@ async function main(): Promise<void> {
     engineCommit: engine_commit,
     harnessCommit: harness_commit,
     harnessPatchSha256: harness_patch_sha256,
+    release: published_release,
+    coreVersion: core_version,
     purpose: values.rehearsal ? "rehearsal" : "capture",
     timestamp: new Date().toISOString(),
     machine: machineLabel(),
@@ -264,10 +269,7 @@ async function main(): Promise<void> {
     scope,
     slice,
     sliceHighBefore: before_high,
-    command: portableCommand(
-      positionals,
-      commandOutput(["git", "-C", harness_root, "rev-parse", "--show-toplevel"]),
-    ),
+    command: portableCommand(positionals, harness_top),
   };
   write_record(output, {
     protocol: "sheetwrite-capture-scope-v1",
