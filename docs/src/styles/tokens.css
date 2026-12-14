@@ -477,6 +477,11 @@
   --sw-header-height-compact: 3.5rem;
   --sw-sidebar-width: 17.5rem;
   --sw-content-width: 51rem;
+  /* The margin column of a guide's text, inside its own box: step numbers
+     and callout labels sit in it, and figures reach across it. It opens once the text box is 44rem wide (a container query in
+     site/content-components.css; a query cannot read a custom property). */
+  --sw-prose-margin: 7rem;
+  --sw-prose-margin-gap: 1.25rem;
   /* The docs reading area beside the sidebar, without and with the outline. */
   --sw-docs-frame: 70rem;
   --sw-docs-frame-wide: 86.5rem;

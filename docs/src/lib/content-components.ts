@@ -13,9 +13,9 @@ import {
 
 /**
  * Content components for MDX pages: Steps,
- * Card and CardGroup, Note, Tip, Warning, Info, Check and Danger, Tabs and
- * CodeGroup, Accordion, Frame, Badge, Tooltip and Update, plus the figure
- * kit's Screenshot, Diagram, Annotated and Compare.
+ * Card and CardGroup, Related, Note, Tip, Warning, Info, Check, Danger and
+ * Excel, Tabs and CodeGroup, Accordion, Frame, Badge, Tooltip and Update,
+ * plus the figure kit's Screenshot, Diagram, Annotated and Compare.
  *
  * Pages write them as JSX. This rehype plugin turns each into static HTML at
  * build time, so a page carries its markup and no component code. Tabs and
@@ -50,6 +50,7 @@ export const CONTENT_COMPONENTS = {
   Info: ["title"],
   Check: ["title"],
   Danger: ["title"],
+  Excel: ["title"],
   Tabs: ["sync"],
   Tab: ["title"],
   CodeGroup: ["sync"],
@@ -64,6 +65,7 @@ export const CONTENT_COMPONENTS = {
   Tooltip: ["tip", "headline", "href"],
   Update: ["version", "tags"],
   LiveGrid: ["name", "height", "label", "caption"],
+  Related: ["pages"],
 } as const satisfies Record<string, readonly string[]>;
 
 type ComponentName = keyof typeof CONTENT_COMPONENTS;
@@ -83,6 +85,8 @@ export const CALLOUTS = {
   Check: { tone: "tip", title: "Done", icon: "check" },
   Warning: { tone: "warning", title: "Warning", icon: "warning" },
   Danger: { tone: "danger", title: "Caution", icon: "danger" },
+  /** Where Sheetwrite does what Excel does, so a reader who knows Excel knows this too. */
+  Excel: { tone: "excel", title: "As in Excel", icon: "sheet" },
 } as const satisfies Record<string, CalloutTone>;
 
 /** Badge colours, each mapped to a design-system tone. */
@@ -194,18 +198,19 @@ export function anchorOf(value: string): string {
 }
 
 /**
- * A static callout: the tone's icon beside the body,
- * with a title line only when the page gives one. The tone's name labels it
- * for assistive technology.
+ * A static callout: the tone's icon in a gutter, like a row header, beside
+ * the tone's name and the body, with a title line only when the page gives
+ * one. The tone's name labels it for assistive technology.
  */
 export function callout(tone: CalloutTone, body: HastNode[], title?: string): HastNode {
   return element(
     "aside",
     [
-      spriteIcon(tone.icon, "md"),
+      element("span", [spriteIcon(tone.icon, "md")], { className: ["sw-callout__gutter"] }),
       element(
         "div",
         [
+          element("p", [text(tone.title)], { className: ["sw-callout__tone"], ariaHidden: "true" }),
           ...(title === undefined
             ? []
             : [element("p", [text(title)], { className: ["sw-callout__title"] })]),
@@ -626,24 +631,76 @@ function annotated(node: ContentNode): ContentNode {
   );
 }
 
-/** Two panes side by side, labelled; they stack on narrow screens. */
+/**
+ * Two panes, labelled. Two blocks are the two panes; with more, a `---` line
+ * between them splits the before blocks from the after blocks, such as an
+ * install command and the code under it. Code panes read as a diff: the
+ * before above the after, each label the title bar of its code, as "0.7 ·
+ * before" and "0.8.0 · after".
+ */
 function compare(node: ContentNode): ContentNode {
   const labels = [attribute(node, "before") ?? "Before", attribute(node, "after") ?? "After"];
-  const panes = (node.children ?? []).filter(
+  const blocks = (node.children ?? []).filter(
     (child) => child.type === "element" || child.type === "mdxJsxFlowElement",
   );
-  if (panes.length !== 2) throw new Error("<Compare> holds exactly two blocks: before, then after");
+  const split = blocks.findIndex((child) => child.tagName === "hr");
+  const groups =
+    split === -1
+      ? blocks.map((block) => [block])
+      : [blocks.slice(0, split), blocks.slice(split + 1)];
+  if (groups.length !== 2 || groups.some((group) => group.length === 0)) {
+    throw new Error(
+      "<Compare> holds two blocks, or blocks split by a --- line: before, then after",
+    );
+  }
+  const is_code = groups.flat().every((block) => block.tagName === "pre");
+  const sides = ["before", "after"] as const;
+  const panes = groups.map((group) =>
+    group.length === 1
+      ? (group[0] as ContentNode)
+      : element("div", group, { className: ["sw-compare__stack"] }),
+  );
   return element(
     "div",
     panes.map((pane, index) =>
       element(
         "div",
-        [element("p", [text(labels[index] ?? "")], { className: ["sw-compare__label"] }), pane],
-        { className: ["sw-compare__pane"], dataSide: index === 0 ? "before" : "after" },
+        [
+          element(
+            "p",
+            [
+              text(labels[index] ?? ""),
+              ...(is_code
+                ? [
+                    element("span", [text(` · ${sides[index]}`)], {
+                      className: ["sw-compare__side"],
+                    }),
+                  ]
+                : []),
+            ],
+            { className: ["sw-compare__label"] },
+          ),
+          pane,
+        ],
+        { className: ["sw-compare__pane"], dataSide: sides[index] },
       ),
     ),
-    { className: ["sw-compare"] },
+    { className: ["sw-compare"], ...(is_code ? { dataKind: "code" } : {}) },
   );
+}
+
+/** The class `renderSectionCards` (section-cards.ts) fills with the related pages' rows. */
+export const RELATED_CLASS = "sw-related";
+
+/**
+ * `<Related pages={[…]} />`: links to the pages to read next. Each row's
+ * title and text are the page's own sidebar label and description, filled in
+ * by `renderSectionCards`, so a renamed page needs no edit here.
+ */
+function related(node: ContentNode): ContentNode {
+  const pages = list_attribute(node, "pages");
+  if (pages.length === 0) throw new Error("<Related> needs a pages list");
+  return element("div", [], { className: [RELATED_CLASS], dataPages: pages.join(" ") });
 }
 
 function badge(node: ContentNode): ContentNode {
@@ -766,6 +823,7 @@ const STATIC: Partial<Record<ComponentName, (node: ContentNode) => ContentNode>>
   Badge: badge,
   Tooltip: tooltip,
   Update: update,
+  Related: related,
 };
 
 const jsx_attribute = (name: string, value: string): JsxAttribute => ({
