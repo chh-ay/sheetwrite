@@ -116,7 +116,7 @@ export async function toXlsxTable(
 }
 
 /**
- * Stream table XLSX bytes without materializing the finished archive.
+ * Stream table XLSX bytes without holding the finished file in memory.
  *
  * @returns The `.xlsx` file's bytes, produced as the stream is read; cancelling
  *   the stream stops the export.

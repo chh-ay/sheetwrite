@@ -77,7 +77,7 @@ export class HistoryError extends SheetwriteError {
 }
 
 /**
- * Default history limits. A host can lower any of them, or raise the storage
+ * Default history limits. Your app can lower any of them, or raise the storage
  * and retention limits to what its own backend allows.
  */
 export const DEFAULT_HISTORY_LIMITS: Readonly<HistoryLimits> = Object.freeze({

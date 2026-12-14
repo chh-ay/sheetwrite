@@ -679,7 +679,7 @@ export function whenFirstFramePainted(grid: Grid, callback: () => void): void {
 }
 
 /**
- * Creates and mounts an imperative Grid in the supplied host element.
+ * Creates a Grid and shows it in the element you pass.
  *
  * @example
  * ```ts

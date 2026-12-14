@@ -45,7 +45,7 @@ export function chartPaletteColor(palette: ChartColors, index: number): ChartPal
 }
 
 /**
- * The CSS color of a model color: a theme accent reads the host's
+ * The CSS color of a model color: a theme accent reads the grid element's
  * `--sheetwrite-chart-N`, and without one `--sheetwrite-chart-default-N`,
  * the accent of Excel's default Office theme or, inside a chart that
  * `setChartThemeColors` gave a workbook theme, the workbook's.

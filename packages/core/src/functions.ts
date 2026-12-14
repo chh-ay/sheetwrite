@@ -75,7 +75,7 @@ function registry_of(engine: StoreDataEngine): HostFunctionRegistry | undefined 
 }
 
 /**
- * One host function: its metadata and the JavaScript that computes it. With
+ * One custom function: its description and the JavaScript that computes it. With
  * `cancelable: true` the function receives a {@link FormulaFunctionCall} first, whose
  * signal aborts when no formula waits for its result any more.
  */
@@ -163,9 +163,9 @@ function show_running_calls(grid: Grid, calls: AsyncCalls): () => void {
 }
 
 /**
- * Resolves once no async host function of `store` is running and every
+ * Resolves once no async custom function of `store` is running and every
  * result that arrived is in the cells. Resolves at once for a store without
- * host functions.
+ * custom functions.
  *
  * @example
  * ```ts

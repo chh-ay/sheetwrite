@@ -6,7 +6,7 @@ import type { Theme } from "./types/render.js";
 import type { ChangeEvent } from "./types/transaction.js";
 
 /**
- * Event callbacks a host (a framework adapter, or any plain app) hangs off a
+ * Event callbacks that a framework component, or any plain app, attaches to a
  * grid's lifecycle.
  *
  * The controller reads these fields **live** on every event — see

@@ -39,7 +39,7 @@ export interface HistoryPanelArchive {
   releaseMemory?(): void;
 }
 
-/** Host identity and persistence of one grid's version history panel. */
+/** Who the author is and where one grid's version history panel saves. */
 export interface HistoryAddonOptions {
   /** Archive of the committed document shown by the grid. */
   archive: HistoryPanelArchive;

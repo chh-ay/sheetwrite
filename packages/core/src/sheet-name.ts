@@ -13,7 +13,7 @@ function has_forbidden_sheet_name_character(name: string): boolean {
 }
 
 /**
- * Validate and canonicalize a SpreadsheetML worksheet name.
+ * Check a worksheet name against Excel's rules and return it in its standard form.
  *
  * @param name - The proposed sheet name.
  * @param existingNames - Names already in use; a match, ignoring case, is a duplicate.

@@ -173,7 +173,7 @@ function tsv_rows(
 }
 
 /**
- * Export a canonical data-space range as clipboard-compatible TSV (CRLF, no
+ * Export a range, in data order, as clipboard-compatible TSV (CRLF, no
  * BOM). Reversed corners are normalized; active sort and filter views do not
  * remap the supplied row coordinates. Values are injection-hardened. The
  * synchronous API returns one in-memory string and fetches at most
@@ -190,7 +190,7 @@ export function toTsv(range: Range, store: Store, options: DelimitedTextOptions 
 }
 
 /**
- * Export canonical data-space TSV with pull-driven store reads and cancellation.
+ * Stream a range, in data order, as TSV, reading the store as the reader asks; it can be cancelled.
  *
  * @returns The TSV text's UTF-8 bytes, produced as the stream is read;
  *   cancelling the stream stops the export.

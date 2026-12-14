@@ -7,7 +7,7 @@ import { numberLocale } from "./number-locales.js";
 import type { CellFormat, CellScalar, CellValue } from "./types/cell.js";
 
 /**
- * Spreadsheet display text for a resolved scalar.
+ * Spreadsheet display text for a calculated value.
  *
  * @returns `""` for an empty cell, `TRUE` or `FALSE` for a boolean, and the
  *   unformatted text of anything else.
