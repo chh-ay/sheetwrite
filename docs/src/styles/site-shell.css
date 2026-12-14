@@ -109,32 +109,44 @@ html[data-nav-reveal="pending"] .sw-sidebar__nav {
 .sw-sidebar > .sw-sidebar__nav {
   padding: var(--sw-space-4) var(--sw-space-3) var(--sw-space-10);
 }
+/* Clips the current page's band (below) at the column's edges. */
 .sw-sidebar__nav {
   display: grid;
-  gap: var(--sw-space-8);
+  gap: var(--sw-space-6);
+  overflow-x: clip;
 }
 /* A section: a small label over its pages. */
 .sw-nav-section {
   display: grid;
   gap: var(--sw-space-0-5);
 }
-/* Labels sit below the page rows in weight and colour: the pages lead. A
-   label's text starts where the rows' text does: a row's side padding,
-   --sw-px (0.75em), in the rows' font. */
+/* A section's name is a caption over its pages, quieter than they are. Its
+   text starts where the rows' text does: a row's side padding, --sw-px
+   (0.75em), in the rows' font. */
 .sw-nav-section__label {
-  margin: 0 0 var(--sw-space-2);
+  display: flex;
+  gap: var(--sw-gap);
+  align-items: center;
+  margin: 0 0 var(--sw-space-1);
   padding-inline: calc(0.75 * var(--sw-text-small));
   color: var(--sw-fg-muted);
-  font: var(--sw-weight-medium) var(--sw-text-eyebrow) / var(--sw-leading-ui) var(--sw-font-body);
-  letter-spacing: var(--sw-tracking-eyebrow);
-  text-transform: uppercase;
+  font: var(--sw-weight-medium) var(--sw-text-caption) / var(--sw-leading-ui) var(--sw-font-body);
 }
-/* Page rows and group rows: icon, label, then a badge or chevron. Rows are
-   control rows: one line plus the vertical padding on each side, the
-   control radius and the optical icon gap. The icon sits in a fixed column
-   so every label starts on the same line. Rows align to the top and the
-   icons centre on the first line: a label that wraps keeps its icon beside
-   its first line, not between its lines. */
+/* A section's and a group's product glyph: muted, and in the accent where
+   the current page is. */
+.sw-sidebar__nav .sw-glyph {
+  color: var(--sw-fg-muted);
+}
+.sw-nav-subgroup > summary > .sw-glyph {
+  margin-block: calc((1lh - var(--sw-glyph-size)) / 2);
+}
+.sw-nav-section:has(a[aria-current="page"]) > .sw-nav-section__label > .sw-glyph,
+.sw-nav-subgroup:has(a[aria-current="page"]) > summary > .sw-glyph {
+  color: var(--sw-accent-strong);
+}
+/* Page rows and group rows: the label, then a badge or chevron. Rows are
+   control rows: one line plus the vertical padding on each side. Every
+   label starts on the same line. */
 .sw-sidebar__nav a,
 .sw-nav-subgroup > summary {
   display: flex;
@@ -143,7 +155,7 @@ html[data-nav-reveal="pending"] .sw-sidebar__nav {
   min-height: var(--sw-control-height);
   padding: var(--sw-py) var(--sw-px);
   border-radius: var(--sw-radius);
-  color: var(--sw-fg-muted);
+  color: var(--sw-fg);
   font-size: var(--sw-text-small);
   line-height: var(--sw-leading-ui);
   text-decoration: none;
@@ -151,44 +163,35 @@ html[data-nav-reveal="pending"] .sw-sidebar__nav {
     color var(--sw-motion-fast) var(--sw-motion-standard),
     background-color var(--sw-motion-fast) var(--sw-motion-standard);
 }
-/* At rest every glyph is one muted colour, accent marks included; the accent
-   returns on hover and on the current page. */
-.sw-sidebar__nav a > .sw-icon,
-.sw-nav-subgroup > summary > .sw-icon:first-child {
-  --sw-icon-accent: currentColor;
-  flex: none;
-  width: var(--sw-icon-sm);
-  height: var(--sw-icon-sm);
-  color: var(--sw-fg-muted);
-}
-.sw-sidebar__nav a > .sw-icon,
-.sw-nav-subgroup > summary > .sw-icon {
-  margin-block: calc((1lh - var(--sw-icon-sm)) / 2);
-}
-.sw-sidebar__nav a:is(:hover, :focus-visible) > .sw-icon,
-.sw-nav-subgroup > summary:is(:hover, :focus-visible) > .sw-icon:first-child {
-  --sw-icon-accent: var(--sw-accent);
-}
 .sw-sidebar__nav a > span:first-of-type,
-.sw-nav-subgroup > summary > span {
+.sw-nav-subgroup > summary > span:not(.sw-glyph) {
   flex: 1 1 auto;
   min-width: 0;
   overflow-wrap: anywhere;
 }
-.sw-sidebar__nav a:hover,
-.sw-nav-subgroup > summary:hover {
-  color: var(--sw-fg-strong);
-  background: var(--sw-surface-2);
+@media (hover: hover) {
+  .sw-sidebar__nav a:hover:not([aria-current]),
+  .sw-nav-subgroup > summary:hover {
+    color: var(--sw-fg-strong);
+    background: var(--sw-surface-2);
+  }
 }
-/* The current page: a rounded accent highlight, icon included. */
+/* The current page: a band from one edge of the column to the other, as a
+   selected row is in a sheet. Its edges are the column's own, and the row's
+   text stays on the edge every other row keeps. */
 .sw-sidebar__nav a[aria-current="page"] {
+  position: relative;
+  isolation: isolate;
+  border-radius: 0;
   color: var(--sw-accent-strong);
-  background: var(--sw-accent-soft);
   font-weight: var(--sw-weight-semibold);
 }
-.sw-sidebar__nav a[aria-current="page"] > .sw-icon {
-  --sw-icon-accent: var(--sw-accent-strong);
-  color: var(--sw-accent-strong);
+.sw-sidebar__nav a[aria-current="page"]::before {
+  position: absolute;
+  inset: 0 -100vw;
+  z-index: var(--sw-z-behind);
+  background: var(--sw-accent-soft);
+  content: "";
 }
 /* Disclosure rows (nested groups, the inline outline): no native marker; a
    chevron from the sprite turns down when the row is open. */
@@ -213,12 +216,12 @@ html[data-nav-reveal="pending"] .sw-sidebar__nav {
 details[open] > summary > .sw-disclosure-icon {
   transform: rotate(90deg);
 }
-/* A group's pages sit one step in, on a quiet tree line. */
+/* A group's pages hang under its name on a quiet rule. */
 .sw-nav-subgroup > div {
   display: grid;
   gap: var(--sw-space-0-5);
-  margin: var(--sw-space-0-5) 0 var(--sw-space-1) calc(var(--sw-space-2) + var(--sw-icon-sm) / 2);
-  padding-left: var(--sw-space-2);
+  margin: var(--sw-space-0-5) 0 var(--sw-space-1) calc(0.75 * var(--sw-text-small));
+  padding-left: var(--sw-space-1);
   border-left: var(--sw-hairline) solid var(--sw-border);
 }
 /* One quiet badge for pages new in the current release: tinted, never a
@@ -352,6 +355,12 @@ details[open] > summary > .sw-disclosure-icon {
 }
 .sw-document__header h1 > span {
   min-width: 0;
+}
+/* A feature's product glyph beside its page's title. */
+.sw-document__glyph {
+  --sw-glyph-size: var(--sw-glyph-title);
+
+  color: var(--sw-accent-strong);
 }
 /* The page's one-sentence summary: the lead under the title. */
 .sw-document__lead {
@@ -740,24 +749,16 @@ html:has(.sw-nav-dialog[open]) {
   font-weight: var(--sw-weight-medium);
   text-decoration: none;
 }
-/* A page's row is its name alone here, so it starts where a section's does. */
-.sw-nav-dialog .sw-sidebar__nav a > .sw-icon {
-  display: none;
-}
-/* The current section and the current page: a band from one edge of the
-   drawer to the other, as a selected row is in a sheet. Its edges are the
-   drawer's own; the row's text stays on the edge every other row keeps. */
-.sw-nav-dialog
-  :is(.sw-nav-dialog__sections a[aria-current], .sw-sidebar__nav a[aria-current="page"]) {
+/* The current section: a band from one edge of the drawer to the other, as
+   the current page's is (above). */
+.sw-nav-dialog__sections a[aria-current] {
   position: relative;
   isolation: isolate;
   border-radius: 0;
-  background: none;
   color: var(--sw-accent-strong);
   font-weight: var(--sw-weight-semibold);
 }
-.sw-nav-dialog
-  :is(.sw-nav-dialog__sections a[aria-current], .sw-sidebar__nav a[aria-current="page"])::before {
+.sw-nav-dialog__sections a[aria-current]::before {
   position: absolute;
   inset: 0 -100vw;
   z-index: var(--sw-z-behind);

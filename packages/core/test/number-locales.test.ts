@@ -9,8 +9,23 @@ import { numberLocale } from "../src/number-locales.js";
 const fixture = JSON.parse(
   readFileSync(new URL("../../../test/fixtures/number-locale-cases.json", import.meta.url), "utf8"),
 ) as {
-  /** Tag, decimal, group, date separator, short date, long time, then four `|`-joined name lists. */
-  locales: [string, string, string, string, string, string, string, string, string, string][];
+  /**
+   * Tag, decimal, group, date separator, short date, long time, four
+   * `|`-joined name lists, and whether the formula bar shows a whole date's time.
+   */
+  locales: [
+    string,
+    string,
+    string,
+    string,
+    string,
+    string,
+    string,
+    string,
+    string,
+    string,
+    boolean,
+  ][];
   formulaBar: [string, number, string, string][];
   cases: [string, number, string, string][];
 };
@@ -28,6 +43,7 @@ describe("number locales", () => {
       month_abbreviations,
       days,
       day_abbreviations,
+      whole_date_shows_time,
     ] of fixture.locales) {
       expect(numberLocale(tag), tag).toEqual({
         decimal,
@@ -39,6 +55,7 @@ describe("number locales", () => {
         monthAbbreviations: month_abbreviations.split("|"),
         dayNames: days.split("|"),
         dayAbbreviations: day_abbreviations.split("|"),
+        wholeDateShowsTime: whole_date_shows_time,
       });
     }
   });

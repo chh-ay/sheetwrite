@@ -22,6 +22,7 @@ import { For, type JSX, Show } from "solid-js";
 import { NoHydration, resolveSSRNode } from "solid-js/web";
 
 import corePackage from "../../../packages/core/package.json" with { type: "json" };
+import { Glyph } from "../components/Glyph.js";
 import { Icon } from "../components/Icon.js";
 import { ArchitectureScene } from "../components/landing/ArchitectureScene.js";
 import { CodeTabs } from "../components/landing/CodeTabs.js";
@@ -196,7 +197,10 @@ function CapabilityRows(props: { readonly group: CapabilityGroup }) {
           {(item) => (
             <li>
               <a class="sw-cell sw-lp-row" href={item.href}>
-                <span class="sw-lp-row__name">{item.name}</span>
+                <span class="sw-lp-row__name">
+                  <Glyph name={item.glyph} />
+                  {item.name}
+                </span>
                 <span class="sw-lp-row__summary">{item.summary}</span>
                 <span class="sw-lp-row__proof">
                   {item.proof}
