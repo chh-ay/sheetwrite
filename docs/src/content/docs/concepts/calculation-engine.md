@@ -1,6 +1,6 @@
 ---
 title: Calculation engine
-description: How Sheetwrite's formula engine works: what loads when, which cells recalculate after an edit, spills, data still loading, errors, volatile functions and iteration.
+description: "How Sheetwrite's formula engine works: what loads when, what recalculates after an edit, spills, data still loading, errors, volatile functions and iteration."
 updated: "0.8.0"
 ---
 
