@@ -83,7 +83,7 @@ export const MOVED_PAGES: Readonly<Record<string, MovedPage>> = {
       "gridconfig-toolbar": "/docs/features/grid/toolbar-and-ribbon/#command-flags",
       gridoptions: "/docs/features/grid/options-and-presentation/#gridoptions",
       "host-owned-command-state":
-        "/docs/features/grid/toolbar-and-ribbon/#host-owned-command-state",
+        "/docs/features/grid/toolbar-and-ribbon/#command-state-for-your-own-controls",
       "host-supplied-editors": "/docs/features/grid/custom-editors/",
       "layout-and-appearance": "/docs/features/grid/grid-methods/#layout-and-appearance",
       lifecycle: "/docs/features/grid/grid-methods/#lifecycle",
@@ -141,7 +141,7 @@ export const MOVED_PAGES: Readonly<Record<string, MovedPage>> = {
       "references-ranges-and-named-ranges":
         "/docs/features/formulas/authoring-and-references/#references-ranges-and-named-ranges",
       "scalars-coercion-and-errors":
-        "/docs/features/formulas/authoring-and-references/#scalars-coercion-and-errors",
+        "/docs/features/formulas/authoring-and-references/#values-type-conversion-and-errors",
       "spill-references": "/docs/features/formulas/dynamic-arrays-and-spills/#spill-references",
       "sumproduct-and-subtotal":
         "/docs/features/formulas/lookup-criteria-and-financial/#sumproduct-and-subtotal",
