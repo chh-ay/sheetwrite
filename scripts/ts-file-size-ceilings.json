@@ -154,6 +154,26 @@
       "file": "packages/core/src/types/grid.ts",
       "lines": 2137,
       "reason": "grid.notify, grid.progress and the progress option"
+    },
+    {
+      "file": "packages/core/src/canvas-paint.ts",
+      "lines": 2673,
+      "reason": "the row selection column's boxes in the row header"
+    },
+    {
+      "file": "packages/core/src/grid.ts",
+      "lines": 7027,
+      "reason": "GridOptions.rowSelection: its controller, gutter width and API"
+    },
+    {
+      "file": "packages/core/src/interaction-sessions.ts",
+      "lines": 2907,
+      "reason": "the row selection column's pointer, menu and keys"
+    },
+    {
+      "file": "packages/core/src/types/grid.ts",
+      "lines": 2184,
+      "reason": "GridOptions.rowSelection, its event and its Grid methods"
     }
   ]
 }

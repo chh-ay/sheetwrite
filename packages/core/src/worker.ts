@@ -20,6 +20,7 @@ import type { CellScalar } from "./types/cell.js";
 import type {
   CellRenderer,
   FilterHeaderSpan,
+  RowChecks,
   RenderLayout,
   Theme,
   Viewport,
@@ -62,6 +63,7 @@ interface WorkerPane {
   rowNumbers?: Uint32Array;
   filteredRows?: { start: number; end: number };
   filterHeaders?: readonly FilterHeaderSpan[];
+  rowChecks?: RowChecks;
 }
 
 interface PanesMessage {
@@ -278,6 +280,7 @@ function paint_panes_frame(state: WorkerRuntimeState, msg: PanesMessage): boolea
       rowNumbers: pane.rowNumbers,
       filteredRows: pane.filteredRows,
       filterHeaders: pane.filterHeaders,
+      rowChecks: pane.rowChecks,
     };
     const frame: PaneFrame = {
       viewport: pane_viewport,

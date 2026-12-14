@@ -134,6 +134,7 @@ const ADAPTER_DOC_CONTRACT = {
     "datasourceStorage",
     "presentation",
     "editors",
+    "rowSelection",
     "datePicker",
     "renderer",
     "progress",
