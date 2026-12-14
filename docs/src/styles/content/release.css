@@ -1,0 +1,470 @@
+/* A release's highlights, and an upgrade guide's checklist and change cards
+   (lib/content-components.ts). Loaded only by pages that use them.
+
+   Highlights are stops on a rail: numbered rings joined by a line, the
+   steps' own form. With the margin column open (44rem, see
+   site/content-components.css) the rail stands at the margin's inner edge,
+   as the steps' rings do; narrower, the rings indent the list. */
+
+.sw-prose .sw-highlights {
+  --sw-rail-ring: var(--sw-space-8);
+  --sw-rail-indent: calc(var(--sw-rail-ring) + var(--sw-space-4));
+  --sw-rail-x: 0%;
+  margin: var(--sw-space-6) 0 var(--sw-space-10);
+  padding: 0;
+  list-style: none;
+}
+
+@container sw-document (min-width: 44rem) {
+  .sw-prose .sw-highlights {
+    --sw-rail-indent: 0%;
+    --sw-rail-x: calc(-1 * (var(--sw-rail-ring) + var(--sw-prose-margin-gap)));
+  }
+}
+
+/* A stop: the ring, and the line from it to the next stop. */
+.sw-docs .sw-prose .sw-highlight {
+  position: relative;
+  max-width: none;
+  margin: 0;
+  padding: 0 0 var(--sw-space-6) var(--sw-rail-indent);
+}
+
+.sw-highlight::before {
+  position: absolute;
+  top: 0;
+  left: var(--sw-rail-x);
+  display: grid;
+  width: var(--sw-rail-ring);
+  height: var(--sw-rail-ring);
+  box-sizing: border-box;
+  place-items: center;
+  border: calc(1.5 * var(--sw-hairline)) solid var(--sw-accent-strong);
+  border-radius: var(--sw-radius-round);
+  background: var(--sw-surface-0);
+  color: var(--sw-accent-strong);
+  font: var(--sw-weight-semibold) var(--sw-text-small) / 1 var(--sw-font-mono);
+  font-variant-numeric: tabular-nums;
+}
+
+.sw-highlight:not(:last-child)::after {
+  position: absolute;
+  top: calc(var(--sw-rail-ring) + var(--sw-space-2));
+  bottom: var(--sw-space-2);
+  left: calc(var(--sw-rail-x) + (var(--sw-rail-ring) - var(--sw-hairline)) / 2);
+  width: var(--sw-hairline);
+  background: var(--sw-border-strong);
+  content: "";
+}
+
+/* ── Highlights: each a stop with its picture and its words ────────────── */
+.sw-prose .sw-highlights {
+  counter-reset: sw-highlight;
+}
+
+.sw-docs .sw-prose .sw-highlight {
+  display: grid;
+  grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);
+  grid-template-rows: auto 1fr;
+  column-gap: var(--sw-space-5);
+  align-items: start;
+  counter-increment: sw-highlight;
+}
+
+.sw-highlight::before {
+  content: counter(sw-highlight);
+}
+
+/* A highlight without a picture: its words across the column. */
+.sw-docs .sw-prose .sw-highlight--text {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+/* The picture: a card capture, 2:1. */
+.sw-highlight__shot {
+  display: block;
+  grid-row: 1 / span 2;
+  aspect-ratio: 2 / 1;
+  overflow: hidden;
+  border: var(--sw-hairline) solid var(--sw-border);
+  border-radius: var(--sw-radius-lg);
+  background: var(--sw-surface-2);
+}
+
+.sw-highlight__shot .sw-shot {
+  display: block;
+  width: 100%;
+  height: 100%;
+  border: 0;
+  object-fit: cover;
+  object-position: top left;
+}
+
+.sw-docs .sw-prose .sw-highlight__title {
+  margin: 0 0 var(--sw-space-1-5);
+  padding-top: var(--sw-space-1);
+  color: var(--sw-fg-strong);
+  font: var(--sw-weight-semibold) var(--sw-text-h4) / var(--sw-leading-heading)
+    var(--sw-font-display);
+  letter-spacing: normal;
+}
+
+.sw-prose .sw-highlight__body {
+  margin: 0;
+  color: var(--sw-fg-muted);
+  font-size: var(--sw-text-small);
+  line-height: var(--sw-leading-body);
+}
+
+/* The first highlight leads: its picture, a 3:2 window, across the column and
+   its words under it. */
+.sw-docs .sw-prose .sw-highlight:first-child {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.sw-highlight:first-child > .sw-highlight__shot {
+  grid-row: auto;
+  aspect-ratio: 3 / 2;
+  margin-bottom: var(--sw-space-3);
+}
+
+.sw-docs .sw-prose .sw-highlight:first-child > .sw-highlight__title {
+  font-size: var(--sw-text-h3);
+}
+
+.sw-highlight:first-child > .sw-highlight__body {
+  font-size: var(--sw-text-body);
+}
+
+@container sw-document (max-width: 40rem) {
+  .sw-docs .sw-prose .sw-highlight {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .sw-highlight__shot {
+    grid-row: auto;
+    margin-bottom: var(--sw-space-3);
+  }
+}
+
+/* ── Checklist: what you do, then each change to tick off ─────────────────
+   The filter's options are chips. Ticking one shows the changes for
+   everyone and those for what is ticked; ticking none shows every change.
+   The rows: a small box at the margin's inner edge, and the title as the link to its section, with whom it reaches under it. */
+.sw-audience {
+  margin: var(--sw-space-5) 0 var(--sw-space-6);
+  padding: 0;
+  border: 0;
+}
+
+.sw-prose .sw-audience__legend {
+  margin-bottom: var(--sw-space-3);
+  padding: 0;
+  color: var(--sw-fg-strong);
+  font: var(--sw-weight-semibold) var(--sw-text-body) / var(--sw-leading-ui) var(--sw-font-display);
+}
+
+.sw-audience__options {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sw-space-2);
+}
+
+.sw-audience__option {
+  position: relative;
+  display: inline-flex;
+  gap: var(--sw-space-2);
+  align-items: center;
+  min-height: var(--sw-control-min);
+  padding: 0 var(--sw-space-4) 0 var(--sw-space-3);
+  border: var(--sw-hairline) solid var(--sw-border-strong);
+  border-radius: var(--sw-radius-round);
+  color: var(--sw-fg);
+  font-size: var(--sw-text-small);
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.sw-audience__option:has(:checked) {
+  border-color: var(--sw-accent-strong);
+  background: var(--sw-accent-soft);
+  color: var(--sw-fg-strong);
+}
+
+.sw-audience__option:has(:focus-visible) {
+  outline: var(--sw-focus-width) solid var(--sw-focus-color);
+  outline-offset: var(--sw-focus-offset);
+}
+
+/* The chip's own mark: an empty circle, then a tick. */
+.sw-audience__box,
+.sw-checklist__box {
+  display: grid;
+  flex: none;
+  width: var(--sw-space-4);
+  height: var(--sw-space-4);
+  margin: 0;
+  place-items: center;
+  border: calc(1.5 * var(--sw-hairline)) solid var(--sw-fg-muted);
+  background: var(--sw-surface-0);
+  cursor: pointer;
+  appearance: none;
+}
+
+.sw-audience__box {
+  border-radius: var(--sw-radius-round);
+}
+
+.sw-checklist__box {
+  border-radius: var(--sw-radius-sm);
+}
+
+.sw-audience__box:checked,
+.sw-checklist__box:checked {
+  border-color: var(--sw-accent-strong);
+  background: var(--sw-accent-strong);
+}
+
+.sw-audience__box:checked::after,
+.sw-checklist__box:checked::after {
+  color: var(--sw-accent-ink);
+  font: var(--sw-weight-semibold) var(--sw-text-eyebrow) / 1 var(--sw-font-body);
+  content: "✓";
+}
+
+.sw-prose .sw-audience__count {
+  margin: var(--sw-space-3) 0 0;
+  color: var(--sw-fg-muted);
+  font-size: var(--sw-text-small);
+  font-variant-numeric: tabular-nums;
+}
+
+@media (hover: hover) {
+  .sw-audience__option:hover {
+    border-color: var(--sw-accent-strong);
+  }
+}
+
+/* The filter, by CSS: with any option ticked, a row shows only for everyone
+   or for a ticked option (AUDIENCES in lib/content-components.ts). */
+.sw-upgrade-list:has(.sw-audience :checked) .sw-checklist__row[data-for] {
+  display: none;
+}
+
+.sw-upgrade-list:has([value="setup"]:checked) .sw-checklist__row[data-for~="setup"],
+.sw-upgrade-list:has([value="api"]:checked) .sw-checklist__row[data-for~="api"],
+.sw-upgrade-list:has([value="addons"]:checked) .sw-checklist__row[data-for~="addons"],
+.sw-upgrade-list:has([value="sync"]:checked) .sw-checklist__row[data-for~="sync"],
+.sw-upgrade-list:has([value="views"]:checked) .sw-checklist__row[data-for~="views"],
+.sw-upgrade-list:has([value="styles"]:checked) .sw-checklist__row[data-for~="styles"] {
+  display: grid;
+}
+
+/* A group: its label in the margin, or over its rows when the margin is closed. */
+.sw-checklist__group {
+  --sw-tick-x: 0%;
+  position: relative;
+  margin: 0 0 var(--sw-space-6);
+}
+
+.sw-prose .sw-checklist__group-label {
+  margin: 0 0 var(--sw-space-2);
+  color: var(--sw-fg-muted);
+  font: var(--sw-weight-semibold) var(--sw-text-eyebrow) / var(--sw-leading-body)
+    var(--sw-font-mono);
+  letter-spacing: var(--sw-tracking-eyebrow);
+  text-transform: uppercase;
+}
+
+.sw-prose .sw-checklist {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+/* A row: the box's touch target, then the title and its line. */
+.sw-docs .sw-prose .sw-checklist__row {
+  position: relative;
+  display: grid;
+  grid-template-columns: var(--sw-control-min) minmax(0, 1fr);
+  max-width: none;
+  margin: 0;
+  padding: 0;
+}
+
+.sw-checklist__tick {
+  display: grid;
+  width: var(--sw-control-min);
+  height: var(--sw-control-min);
+  place-items: center;
+  margin-left: var(--sw-tick-x);
+  cursor: pointer;
+}
+
+.sw-checklist__tick:has(:focus-visible) {
+  border-radius: var(--sw-radius-sm);
+  outline: var(--sw-focus-width) solid var(--sw-focus-color);
+  outline-offset: calc(-1 * var(--sw-focus-width));
+}
+
+.sw-checklist__text {
+  padding: calc(var(--sw-space-2) + var(--sw-space-0-5)) 0 var(--sw-space-4);
+}
+
+.sw-prose .sw-checklist__title {
+  display: block;
+  color: var(--sw-fg-strong);
+  font: var(--sw-weight-semibold) var(--sw-text-body) / var(--sw-leading-ui) var(--sw-font-display);
+  text-decoration: none;
+}
+
+.sw-docs .sw-prose .sw-checklist__who {
+  margin: var(--sw-space-0-5) 0 0;
+  color: var(--sw-fg-muted);
+  font-size: var(--sw-text-small);
+  line-height: var(--sw-leading-ui);
+}
+
+/* A ticked change: its tick, and its words in the muted colour. */
+.sw-checklist__row:has(.sw-checklist__box:checked) .sw-checklist__title {
+  color: var(--sw-fg-muted);
+}
+
+@media (hover: hover) {
+  .sw-prose .sw-checklist__title:hover {
+    color: var(--sw-accent-strong);
+    text-decoration: underline;
+  }
+}
+
+/* With the margin open, the boxes stand at its inner edge and the group
+   labels in it, beside their first row. */
+@container sw-document (min-width: 44rem) {
+  .sw-checklist__group {
+    --sw-tick-x: calc(
+      -1 * (var(--sw-control-min) + var(--sw-prose-margin-gap) - var(--sw-space-3))
+    );
+  }
+
+  .sw-docs .sw-prose .sw-checklist__row {
+    grid-template-columns: 0 minmax(0, 1fr);
+  }
+
+  .sw-prose .sw-checklist__group-label {
+    position: absolute;
+    top: calc(var(--sw-space-2) + var(--sw-space-0-5));
+    left: calc(-1 * var(--sw-prose-margin));
+    width: calc(var(--sw-prose-margin) - var(--sw-control-min) - var(--sw-prose-margin-gap));
+    margin: 0;
+    text-align: right;
+  }
+}
+
+/* ── Change: one breaking change, ruled off, its parts' labels in the margin ─
+   The change's number is a ring, as the checklist's is, so a stop on the
+   list and its section read as one. */
+.sw-prose:has(.sw-change) {
+  counter-reset: sw-change;
+}
+
+.sw-prose .sw-change {
+  position: relative;
+  margin: var(--sw-space-12) 0 var(--sw-space-8);
+  padding-top: var(--sw-space-4);
+  border-top: var(--sw-hairline) solid var(--sw-border);
+  counter-increment: sw-change;
+}
+
+.sw-change__head {
+  position: relative;
+  margin-bottom: var(--sw-space-4);
+  padding-left: calc(var(--sw-space-8) + var(--sw-space-4));
+}
+
+.sw-change__head::before {
+  position: absolute;
+  top: 0;
+  left: 0;
+  display: grid;
+  width: var(--sw-space-8);
+  height: var(--sw-space-8);
+  box-sizing: border-box;
+  place-items: center;
+  border: calc(1.5 * var(--sw-hairline)) solid var(--sw-accent-strong);
+  border-radius: var(--sw-radius-round);
+  color: var(--sw-accent-strong);
+  font: var(--sw-weight-semibold) var(--sw-text-small) / 1 var(--sw-font-mono);
+  content: counter(sw-change);
+  font-variant-numeric: tabular-nums;
+}
+
+.sw-docs .sw-prose .sw-change__title {
+  margin: 0;
+  padding: 0;
+  border: 0;
+  color: var(--sw-fg-strong);
+  font: var(--sw-weight-semibold) var(--sw-text-h2) / var(--sw-leading-heading)
+    var(--sw-font-display);
+}
+
+.sw-prose .sw-change__who {
+  margin: var(--sw-space-1) 0 0;
+  color: var(--sw-fg-muted);
+  font-size: var(--sw-text-small);
+  line-height: var(--sw-leading-ui);
+}
+
+.sw-change__part {
+  position: relative;
+  margin: 0 0 var(--sw-space-4);
+}
+
+.sw-prose .sw-change__label {
+  margin: 0 0 var(--sw-space-1);
+  color: var(--sw-fg-muted);
+  font: var(--sw-weight-semibold) var(--sw-text-eyebrow) / var(--sw-leading-body)
+    var(--sw-font-mono);
+  letter-spacing: var(--sw-tracking-eyebrow);
+  text-transform: uppercase;
+}
+
+.sw-prose .sw-change__part--affected .sw-change__label {
+  color: var(--sw-warning);
+}
+
+.sw-change__content {
+  min-width: 0;
+}
+
+.sw-change__content > :first-child {
+  margin-top: 0;
+}
+
+.sw-change__content > :last-child {
+  margin-bottom: 0;
+}
+
+.sw-prose .sw-change > .sw-compare {
+  margin: var(--sw-space-2) 0 var(--sw-space-5);
+}
+
+/* With the margin open the ring and the labels stand in it, as a step's
+   ring and a callout's label do. */
+@container sw-document (min-width: 44rem) {
+  .sw-change__head {
+    padding-left: 0;
+  }
+
+  .sw-change__head::before {
+    left: calc(-1 * (var(--sw-space-8) + var(--sw-prose-margin-gap)));
+  }
+
+  .sw-prose .sw-change__label {
+    position: absolute;
+    top: 0;
+    left: calc(-1 * var(--sw-prose-margin));
+    width: calc(var(--sw-prose-margin) - var(--sw-prose-margin-gap));
+    margin: 0;
+    text-align: right;
+  }
+}
