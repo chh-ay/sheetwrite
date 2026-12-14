@@ -17,6 +17,8 @@ grids. Grids created before that draw each chart as a frame with its title.
 npm install @sheetwrite/charts
 ```
 
+<Note>
+
 Without the package, the document still keeps, saves, undoes and synchronizes
 charts, and each one shows as a plain frame with its title. The commands that
 make and edit charts come with the add-on too: **Insert › Chart**,
@@ -24,6 +26,8 @@ make and edit charts come with the add-on too: **Insert › Chart**,
 chart**, **Format Chart Area…** and **Chart Elements**. Without it a chart's
 menu holds only **Delete chart**. Grids that have no charts do not load chart
 code.
+
+</Note>
 
 ## Draw a line chart
 
@@ -50,6 +54,8 @@ grid.setChart({
 | Mar | 140 |
 
 </div>
+
+<LiveGrid name="chart-revenue" height={400} label="Three months of revenue and their line chart" caption="Change a revenue in column B: the line redraws." />
 
 [Try it live: a chart over a pivot of two years of orders](/showcases/analysis/).
 
@@ -558,6 +564,8 @@ Charts need `@sheetwrite/core/styles/charts.css`. The default series colors, `--
 
 ## Colors
 
+<Excel>
+
 As in Excel, series take the workbook theme's six accents in order, then
 darker and lighter variations of them. An imported workbook keeps its theme's
 colors in `workbook.themeColors`; a workbook without them uses Excel's default
@@ -566,6 +574,8 @@ dark theme those defaults are Excel's lighter tints of the accents (Lighter 20%
 for accents 1 and 3, Lighter 40% for the rest), so they keep their contrast
 and the first six series stay apart. Export writes `themeColors` as the file's theme when the workbook
 kept no theme part of its own.
+
+</Excel>
 
 To use your own palette whatever the workbook's theme, set
 `--sheetwrite-chart-1` to `--sheetwrite-chart-6` on the grid's element.
@@ -581,3 +591,5 @@ cells.
 A view's `chart` is the store's own definition, typed `ReadonlyChartDefinition`.
 Development builds freeze it, so writing into it throws. To change a chart,
 copy the definition, edit the copy and commit it with `setChart`.
+
+<Related pages={["/docs/features/analysis/pivot-tables/", "/docs/features/analysis/dashboards/", "/docs/features/analysis/data-model/", "/docs/import-export/xlsx-export/"]} />
