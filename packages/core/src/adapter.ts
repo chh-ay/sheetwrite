@@ -79,10 +79,13 @@ export const GRID_OPTION_POLICY = {
   datasource: "reset",
   datasourceStorage: "reset",
   renderer: "reset",
+  progress: "reset",
   workerUrl: "reset",
   presentation: "reset",
   renderers: "reset",
   editors: "reset",
+  rowSelection: "reset",
+  datePicker: "reset",
   protectionResolver: "reset",
   mutationPolicy: "reset",
   transactionResourceLimits: "reset",
@@ -144,6 +147,8 @@ export interface GridAdapterEventHandlers<Id extends RowBridgeId = RowBridgeId> 
   onKeyBindingsChange?: (event: GridEvents["key-bindings-change"]) => void;
   /** Receives the user's custom lists after each change in the Custom Lists dialog. */
   onCustomListsChange?: (event: GridEvents["custom-lists-change"]) => void;
+  /** Receives the row selection column's checked rows after each change. */
+  onRowSelectionChange?: (event: GridEvents["row-selection-change"]) => void;
   /** Fires after the adapter publishes a ready Grid generation. */
   onReady?: (event: GridReadyEvent) => void;
   /** Receives a WASM initialization failure while the adapter remains mounted. */
@@ -173,6 +178,7 @@ export const GRID_ADAPTER_EVENTS = {
   onExportError: "export-error",
   onKeyBindingsChange: "key-bindings-change",
   onCustomListsChange: "custom-lists-change",
+  onRowSelectionChange: "row-selection-change",
   onReady: "ready",
   onInitializationError: "initialization-error",
 } as const satisfies Record<keyof GridAdapterEventHandlers, string>;
@@ -237,6 +243,7 @@ export function forwardAdapterEvents<Id extends RowBridgeId = RowBridgeId>(
     onExportError: (event) => current()?.onExportError?.(event),
     onKeyBindingsChange: (event) => current()?.onKeyBindingsChange?.(event),
     onCustomListsChange: (event) => current()?.onCustomListsChange?.(event),
+    onRowSelectionChange: (event) => current()?.onRowSelectionChange?.(event),
     onReady: (event) => current()?.onReady?.(event),
     onInitializationError: (error) => current()?.onInitializationError?.(error),
   };

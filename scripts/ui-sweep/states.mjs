@@ -28,6 +28,7 @@ const OVERLAYS = [
   "[role=menu]:not([hidden])",
   "[role=listbox]:not([hidden])",
   ".sheetwrite-panel",
+  ".sheetwrite-notices:not([hidden])",
 ];
 
 const press = (locator) => (touch ? locator.tap() : locator.click());
@@ -277,7 +278,64 @@ const dialog = (page, name) => () =>
 const menu = (page) => () =>
   page.locator("[role=menu]").locator("visible=true").first().waitFor({ timeout: STEP_TIMEOUT_MS });
 
+/** Three outcome notices and a running task, as `grid.notify` and `grid.progress` show them. */
+const NOTICES_AND_PROGRESS = `
+  grid.notify({ message: "Pasted 120 cells.", kind: "success", action: { label: "Undo", run() {} }, duration: 0 });
+  grid.notify({
+    message: "3 cells were not pasted: they break the column's validation rule.",
+    kind: "warning",
+    action: { label: "Show them", run() {} },
+    duration: 0,
+  });
+  grid.notify({
+    message: "Export failed: the network connection was lost.",
+    kind: "error",
+    action: { label: "Try again", run() {} },
+    duration: 0,
+  });
+  grid.progress({ message: "Importing Sales.xlsx", value: 0.45, cancel() {} });
+`;
+
 const FLOWS = {
+  async notices(info, page) {
+    await open_showcase(page, ...SPREADSHEET);
+    await flow(info, page, "notices", [
+      [
+        "stack-and-status-bar",
+        async () => {
+          await spreadsheet_grid_eval(page, NOTICES_AND_PROGRESS);
+          // The status bar, where the task shows, is at the bottom of the spreadsheet.
+          await page.locator(".sheetwrite-progress").first().scrollIntoViewIfNeeded();
+        },
+        () => page.locator(".sheetwrite-progress").first().waitFor({ timeout: STEP_TIMEOUT_MS }),
+      ],
+    ]);
+    // A grid without the shell shows its running task as a pill over the cells.
+    await page.goto("/showcases/formatting/");
+    // The grid starts when it nears the viewport, below the fold on a phone.
+    await page.waitForFunction(
+      () => {
+        if (window.__sheetwriteFormattingGrid !== undefined) return true;
+        window.scrollBy(0, window.innerHeight / 2);
+        return false;
+      },
+      null,
+      { timeout: READY_TIMEOUT_MS, polling: 250 },
+    );
+    await page.locator(".sheetwrite canvas").first().scrollIntoViewIfNeeded();
+    await page.waitForTimeout(SETTLE_MS);
+    await flow(info, page, "notices", [
+      [
+        "stack-and-pill",
+        () =>
+          page.evaluate((source) => {
+            new Function("grid", source)(window.__sheetwriteFormattingGrid);
+          }, NOTICES_AND_PROGRESS),
+        () =>
+          page.locator(".sheetwrite-progress-pill").first().waitFor({ timeout: STEP_TIMEOUT_MS }),
+      ],
+    ]);
+  },
   async "conditional-formatting"(info, page) {
     await open_showcase(page, ...SPREADSHEET);
     await name_box(page, "E2:G40");
@@ -590,6 +648,42 @@ const FLOWS = {
             .first()
             .waitFor({ timeout: STEP_TIMEOUT_MS }),
       ],
+    ]);
+  },
+
+  async "date-picker"(info, page) {
+    await open_showcase(page, ...SPREADSHEET);
+    // A date, a 24-hour date and time, and a 12-hour time, in the last
+    // column, which the name box scrolls to the screen's right edge on a phone.
+    await spreadsheet_grid_eval(
+      page,
+      `const sheet = grid.getActiveSheet();
+      const set = (row, value, numberFormat) => ({
+        op: "set",
+        addr: { sheet, row, col: 6 },
+        value: { kind: "literal", value },
+        style: { numberFormat },
+      });
+      grid.applyTransaction({ patches: [
+        set(1, 46349, "d mmm yyyy"),
+        set(2, 46349.375, "yyyy-mm-dd hh:mm"),
+        set(3, 0.4375, "h:mm:ss AM/PM"),
+      ] });`,
+    );
+    const picker = () =>
+      page
+        .getByRole("dialog", { name: /^Choose (date|time)$/ })
+        .waitFor({ timeout: STEP_TIMEOUT_MS });
+    const edit = async (reference) => {
+      await escape(page);
+      await name_box(page, reference);
+      await page.keyboard.press("F2");
+    };
+    await flow(info, page, "date-picker", [
+      ["date", () => edit("G2"), picker],
+      ["date-calendar-focused", () => page.keyboard.press("Alt+ArrowDown"), picker],
+      ["datetime-24-hour", () => edit("G3"), picker],
+      ["time-12-hour", () => edit("G4"), picker],
     ]);
   },
 

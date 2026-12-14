@@ -21,6 +21,7 @@ import {
   type RibbonTabSpec,
 } from "./command-spec.js";
 import { createCommandContext, refreshControls } from "./command-surface.js";
+import { contentWidth } from "./content-width.js";
 import type { KeyTipRibbon, KeyTips } from "./key-tips.js";
 import {
   buttonLabel,
@@ -109,6 +110,10 @@ export class Ribbon {
   private compact = false;
   private fit_frame = 0;
   private fitted_width = -1;
+  /** The active panel's `contentWidth` after its last fit. */
+  private fitted_content = -1;
+  /** Watches the ribbon, its tabs and its groups (see content-width.ts). */
+  private readonly resize_observer: ResizeObserver | null = null;
   /** The height last passed to `onHeightChange`. */
   private reported_height = -1;
   /** Excel's KeyTips, loaded on the first chord (key-tips.ts). */
@@ -242,9 +247,11 @@ export class Ribbon {
     if (typeof ResizeObserver === "function") {
       const resize_observer = new ResizeObserver(() => {
         this.report_height();
-        this.schedule_fit();
+        this.refit();
       });
       resize_observer.observe(this.element);
+      for (const tab of this.tabs) resize_observer.observe(tab);
+      this.resize_observer = resize_observer;
       this.lifetime.add(() => resize_observer.disconnect());
     }
     this.lifetime.add(() => cancelAnimationFrame(this.fit_frame));
@@ -337,6 +344,7 @@ export class Ribbon {
       const view = this.create_group(group, controls, group_tips[group_index]);
       groups.set(group.id, view);
       element.appendChild(view.element);
+      this.resize_observer?.observe(view.element);
     });
     for (const group of groups.values()) this.show_available(group);
 
@@ -535,6 +543,21 @@ export class Ribbon {
   }
 
   /**
+   * Fit after a resize: the groups again too when their widths changed at the
+   * same panel width (see content-width.ts). The tabs fit on every fit. A fit
+   * would close an open popup, which may have groups' commands on loan, so a
+   * change seen while one is open waits for it to close.
+   */
+  private refit(): void {
+    const panel = this.panels[this.active_tab];
+    if (panel !== undefined && contentWidth(panel.element) !== this.fitted_content) {
+      if (this.popup.top() === undefined) this.fitted_width = -1;
+      else this.popup.whenAllClosed(() => this.refit());
+    }
+    this.schedule_fit();
+  }
+
+  /**
    * Move the tabs that do not fit, last first, into the More tabs menu, so no
    * tab label is cut off. The selected tab always stays in the row with its
    * whole name where it can: when it alone does not fit, as Page Layout on a
@@ -647,6 +670,7 @@ export class Ribbon {
       () => panel.element.scrollWidth <= panel.element.clientWidth,
     );
     this.fold_into_more(panel);
+    this.fitted_content = contentWidth(panel.element);
   }
 
   /**

@@ -60,6 +60,8 @@ interface Grid
     getSelection(): Selection | null;
     getCellMode(): CellMode;
     setSelection(sel: Selection | null): void;
+    notify(options: NoticeOptions): Notice;
+    progress(options: ProgressOptions): ProgressTask;
     getTheme(): Theme;
     getShortcutLabel(action: KeyboardAction): string;
     openKeyboardSettings(): void;
@@ -88,6 +90,12 @@ interface Grid
     hideRows(rows: readonly number[]): void;
     showRows(rows?: readonly number[]): void;
     hiddenRows(): readonly number[];
+    getSelectedRows(sheet?: SheetId): number[];
+    setSelectedRows(rows: readonly number[], sheet?: SheetId): void;
+    selectAllRows(options?: {
+      visibleOnly?: boolean;
+    }): void;
+    clearRowSelection(): void;
     canPasteVisibleRows(): boolean;
     sheetRowOf(viewRow: number): number | null;
     viewRowOf(sheetRow: number): number | null;
@@ -254,6 +262,7 @@ interface SheetwriteGridProps
     datasource?: GridOptions["datasource"];
     datasourceStorage?: GridOptions["datasourceStorage"];
     renderer?: GridOptions["renderer"];
+    progress?: GridOptions["progress"];
     workerUrl?: GridOptions["workerUrl"];
     presentation?: GridOptions["presentation"];
     theme?: GridOptions["theme"];
@@ -265,6 +274,8 @@ interface SheetwriteGridProps
     addons?: GridOptions["addons"];
     renderers?: GridOptions["renderers"];
     editors?: GridOptions["editors"];
+    rowSelection?: GridOptions["rowSelection"];
+    datePicker?: GridOptions["datePicker"];
     overscan?: GridOptions["overscan"];
     minColumns?: GridOptions["minColumns"];
     config?: GridOptions["config"];
@@ -288,6 +299,7 @@ interface SheetwriteGridProps
     onReady?: (event: GridReadyEvent) => void;
     onRendererFallback?: (event: GridEvents["renderer-fallback"]) => void;
     onRowDelta?: RowBridgeHandler<Id>;
+    onRowSelectionChange?: (event: GridEvents["row-selection-change"]) => void;
     onSearch?: (result: GridEvents["search"]) => void;
     onSelectionChange?: (selection: Selection | null) => void;
     onViewportChange?: (event: GridEvents["scroll"]) => void;

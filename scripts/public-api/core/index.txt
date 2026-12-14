@@ -1945,6 +1945,8 @@ interface Grid
     getSelection(): Selection | null;
     getCellMode(): CellMode;
     setSelection(sel: Selection | null): void;
+    notify(options: NoticeOptions): Notice;
+    progress(options: ProgressOptions): ProgressTask;
     getTheme(): Theme;
     getShortcutLabel(action: KeyboardAction): string;
     openKeyboardSettings(): void;
@@ -1973,6 +1975,12 @@ interface Grid
     hideRows(rows: readonly number[]): void;
     showRows(rows?: readonly number[]): void;
     hiddenRows(): readonly number[];
+    getSelectedRows(sheet?: SheetId): number[];
+    setSelectedRows(rows: readonly number[], sheet?: SheetId): void;
+    selectAllRows(options?: {
+      visibleOnly?: boolean
+    }): void;
+    clearRowSelection(): void;
     canPasteVisibleRows(): boolean;
     sheetRowOf(viewRow: number): number | null;
     viewRowOf(sheetRow: number): number | null;
@@ -2290,6 +2298,7 @@ interface GridEvents
     "custom-lists-change": {
       lists: string[][]
     };
+    "row-selection-change": RowSelectionChange;
   }
 
 interface GridOptions
@@ -2300,6 +2309,7 @@ interface GridOptions
     datasourceStorage?: DataSourceStorageOptions;
     renderer?: "canvas"
       | "worker";
+    progress?: ProgressPresentation;
     workerUrl?: string | URL;
     presentation?: GridPresentation;
     theme?: Partial<Theme>;
@@ -2313,6 +2323,8 @@ interface GridOptions
     transactionResourceLimits?: Partial<TransactionResourceLimits>;
     renderers?: Record<string, CellRenderer>;
     editors?: Record<string, CellEditor>;
+    rowSelection?: boolean | RowSelectionOptions;
+    datePicker?: boolean | CellEditor;
     overscan?: number;
     minColumns?: number;
     config?: GridConfig;
@@ -2589,6 +2601,13 @@ variable ICON_NAMES
     "chartRadar",
     "chartRadarMarkers",
     "chartRadarFilled",
+    "noticeInfo",
+    "noticeSuccess",
+    "noticeWarning",
+    "noticeError",
+    "selectAllRows",
+    "selectVisibleRows",
+    "clearRowSelection",
     "autoFitRowHeight",
     "autoFitColumnWidth",
     "freezeTopRow",
@@ -3891,6 +3910,15 @@ interface RowBridgeUnprojectableDelta
     readonly transactionId: string;
   }
 
+interface RowChecks
+  export interface RowChecks {
+    readonly width: number;
+    readonly states: Uint8Array;
+    readonly all: 0 | 1 | 2;
+    readonly focus: number;
+    readonly allFocused: boolean;
+  }
+
 type RowData
   export type RowData = Record<string, DataCell>;
 
@@ -3905,6 +3933,20 @@ interface RowMetadata
   export interface RowMetadata {
     height?: number;
     hidden?: boolean;
+  }
+
+interface RowSelectionChange
+  export interface RowSelectionChange {
+    readonly sheet: SheetId;
+    readonly rows: readonly number[];
+    readonly added: readonly number[];
+    readonly removed: readonly number[];
+  }
+
+interface RowSelectionOptions
+  export interface RowSelectionOptions {
+    selectAll?: "visible"
+      | "all";
   }
 
 interface RuntimeMemoryObservation

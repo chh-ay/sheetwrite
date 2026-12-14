@@ -54,6 +54,13 @@ import type {
   Workbook,
   WorkbookSnapshot,
 } from "./document.js";
+import type {
+  Notice,
+  NoticeOptions,
+  ProgressOptions,
+  ProgressPresentation,
+  ProgressTask,
+} from "./notice.js";
 import type { PivotDefinition, PivotResultView, PivotSourceField } from "./pivot.js";
 import type { CellRenderer, Theme } from "./render.js";
 import type { SheetSlicer } from "./slicer.js";
@@ -151,6 +158,27 @@ export interface CellEditorInstance {
   cancel(): void;
   /** Called last: remove listeners and DOM, since the host element is removed next. */
   destroy(): void;
+}
+
+/** The settings of the row selection column ({@link GridOptions.rowSelection}). */
+export interface RowSelectionOptions {
+  /**
+   * What the select-all box checks while a filter or hidden rows leave rows
+   * out of view: the rows in view (`"visible"`, the default, as Excel's
+   * commands on a filtered list act on its visible rows) or every row (`"all"`).
+   */
+  selectAll?: "visible" | "all";
+}
+
+/** The rows the row selection column has checked, after a change (`row-selection-change`). */
+export interface RowSelectionChange {
+  readonly sheet: SheetId;
+  /** Every checked row, as zero-based sheet rows, ascending. */
+  readonly rows: readonly number[];
+  /** The rows this change checked. */
+  readonly added: readonly number[];
+  /** The rows this change unchecked. */
+  readonly removed: readonly number[];
 }
 
 /** Framework-neutral named editor definition registered through GridOptions.editors. */
@@ -1098,6 +1126,13 @@ export interface GridOptions {
   /** Paint backend; defaults to main-thread `canvas` and falls back there if a worker fails. */
   renderer?: "canvas" | "worker";
   /**
+   * Where work shows its progress (see {@link Grid.progress}):
+   * `"statusBar"` (the default) in the spreadsheet shell's status bar, as
+   * Excel shows it; `"prominent"` in a pill under the column headers. A grid
+   * without a status bar always uses the pill.
+   */
+  progress?: ProgressPresentation;
+  /**
    * URL of the worker renderer module (`renderer: "worker"`), as served to the
    * BROWSER. Usually not needed: by default the grid creates its worker as
    * `new Worker(new URL("./worker.js", import.meta.url))`, which bundlers such
@@ -1146,6 +1181,22 @@ export interface GridOptions {
   renderers?: Record<string, CellRenderer>;
   /** Named custom editors resolved from each column's `editor` field. */
   editors?: Record<string, CellEditor>;
+  /**
+   * A checkbox column at the start of the row header for picking rows (off
+   * by default), with a select-all box in the corner. A right-click or long
+   * press on that box offers to select the visible rows or every row. The
+   * picked rows are sheet rows, so sorting, filtering and hiding keep them;
+   * read them with `getSelectedRows` and the `row-selection-change` event.
+   */
+  rowSelection?: boolean | RowSelectionOptions;
+  /**
+   * The date and time picker of cells formatted as a date or time (default
+   * true). It opens under the cell editor on F2, a double-click or a tap,
+   * and on Alt+Down while typing; typed entry works as without it. `false`
+   * turns it off; a {@link CellEditor} edits those cells in its place. A
+   * column's own `editor`, a formula and a list rule keep their edit.
+   */
+  datePicker?: boolean | CellEditor;
   /**
    * Extra row and visible-column positions painted on each viewport edge.
    * Defaults to 6; use 0 to disable the buffer.
@@ -1368,6 +1419,8 @@ export interface GridEvents {
    * store it and pass it back as `config.customLists`.
    */
   "custom-lists-change": { lists: string[][] };
+  /** The row selection column's rows changed, by the user or the API. */
+  "row-selection-change": RowSelectionChange;
 }
 
 /**
@@ -1479,6 +1532,23 @@ export interface Grid extends Disposable {
   getCellMode(): CellMode;
   /** Select `sel`, or clear the selection with null. */
   setSelection(sel: Selection | null): void;
+  /**
+   * Show a notice over the grid's cells: what happened, with an optional
+   * button such as Undo. It does not take the focus, stays clear of the
+   * active cell, clears itself after its duration, which stops while the
+   * pointer is over it or the focus is in it, and is read once by screen
+   * readers, a warning or an error at once. At most three show; a newer one
+   * takes the oldest one's place. F6 in the spreadsheet shell reaches them,
+   * and Escape dismisses the focused one.
+   */
+  notify(options: NoticeOptions): Notice;
+  /**
+   * Show that work is running, after a short delay so fast work never
+   * flashes: in the shell's status bar, as Excel shows Calculating, or in a
+   * pill under the column headers (see {@link GridOptions.progress}). A
+   * screen reader hears it once when it shows and once when it ends.
+   */
+  progress(options: ProgressOptions): ProgressTask;
   /** Resolved base theme, before zoom scaling. The returned object is a copy. */
   getTheme(): Theme;
   /** Platform-aware label for a bound action, or an empty string when disabled. */
@@ -1681,6 +1751,22 @@ export interface Grid extends Disposable {
   showRows(rows?: readonly number[]): void;
   /** Currently hidden data rows on the active sheet. */
   hiddenRows(): readonly number[];
+  /**
+   * The rows the row selection column has checked on `sheet` (the active
+   * sheet by default), as zero-based sheet rows, ascending. Empty while
+   * `rowSelection` is off.
+   */
+  getSelectedRows(sheet?: SheetId): number[];
+  /** Check `rows` (sheet rows) on `sheet` and uncheck the rest; nothing while `rowSelection` is off. */
+  setSelectedRows(rows: readonly number[], sheet?: SheetId): void;
+  /**
+   * Check the active sheet's rows, as the select-all box does: with
+   * `visibleOnly`, only the rows a filter or hiding leaves in view. Without
+   * options, `rowSelection.selectAll` decides.
+   */
+  selectAllRows(options?: { visibleOnly?: boolean }): void;
+  /** Uncheck every row of the active sheet. */
+  clearRowSelection(): void;
   /**
    * Whether the last paste can be redone on the shown rows only. True when the
    * last change is a paste on the active sheet that wrote into hidden rows,

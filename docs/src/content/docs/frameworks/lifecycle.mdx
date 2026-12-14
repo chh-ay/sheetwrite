@@ -143,7 +143,7 @@ Structural changes are different. Every reset-classified input is compared by id
 | Change | Result |
 | --- | --- |
 | `workbook`, `data`, `datasource`, `datasourceStorage`, `presentation` | New generation, `reason: "input-reset"` |
-| `editors`, `protectionResolver`, `mutationPolicy`, `transactionResourceLimits`, `hyperlinkActivation`, `addons` | New generation, `reason: "input-reset"` |
+| `editors`, `protectionResolver`, `mutationPolicy`, `transactionResourceLimits`, `hyperlinkActivation`, `addons`, `progress` | New generation, `reason: "input-reset"` |
 | `renderer`, `workerUrl`, `renderers` | New generation, `reason: "renderer-reset"` |
 | `columns`, `defaultRows`, `sheetName` (simple component) | New derived document, `reason: "input-reset"` |
 | `theme`, `readOnly`, `config`, `overscan`, `minColumns` | In-place update, no reset |
@@ -161,6 +161,12 @@ function persist(event: ChangeEvent): void {
 ```
 
 Use `event.commitReason` for audit context, not to reconstruct the transaction. For offline durability and replay, persist operations with `SheetwriteStore` or your own `PersistenceAdapter`.
+
+`onGridChange` reports a change; it does not confirm that the change was saved. For durable, versioned writes, use `SyncCoordinator` from `@sheetwrite/core/sync`, which sends operations in order and waits for the server to acknowledge each one. Persisting only `event.changes` leaves out every operation that is not a cell edit, such as inserting a sheet or moving rows.
+
+## Event names
+
+The adapters name their events so that they never collide with the host element's own: React and Svelte take `onGridChange`, `onViewportChange`, `onSelectionChange` and the other `onX` props, and Vue listens for the same events in kebab-case, as `@grid-change`, `@viewport-change` and `@selection-change`. `GRID_ADAPTER_EVENTS` from `@sheetwrite/core/adapter` maps each prop to its event name. The host element's own `change` and `scroll` events still fire as before.
 
 ## Loading states and skeletons
 

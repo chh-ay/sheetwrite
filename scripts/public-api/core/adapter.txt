@@ -33,6 +33,7 @@ variable GRID_ADAPTER_EVENTS
     readonly onExportError: "export-error";
     readonly onKeyBindingsChange: "key-bindings-change";
     readonly onCustomListsChange: "custom-lists-change";
+    readonly onRowSelectionChange: "row-selection-change";
     readonly onReady: "ready";
     readonly onInitializationError: "initialization-error";
   }
@@ -44,10 +45,13 @@ variable GRID_OPTION_POLICY
     readonly datasource: "reset";
     readonly datasourceStorage: "reset";
     readonly renderer: "reset";
+    readonly progress: "reset";
     readonly workerUrl: "reset";
     readonly presentation: "reset";
     readonly renderers: "reset";
     readonly editors: "reset";
+    readonly rowSelection: "reset";
+    readonly datePicker: "reset";
     readonly protectionResolver: "reset";
     readonly mutationPolicy: "reset";
     readonly transactionResourceLimits: "reset";
@@ -86,6 +90,7 @@ interface GridAdapterEventHandlers
     onExportError?: (event: GridEvents["export-error"]) => void;
     onKeyBindingsChange?: (event: GridEvents["key-bindings-change"]) => void;
     onCustomListsChange?: (event: GridEvents["custom-lists-change"]) => void;
+    onRowSelectionChange?: (event: GridEvents["row-selection-change"]) => void;
     onReady?: (event: GridReadyEvent) => void;
     onInitializationError?: (error: SheetwriteError) => void;
   }
@@ -122,6 +127,7 @@ interface GridControllerHandlers
     onExportError?(event: GridEvents["export-error"]): void;
     onKeyBindingsChange?(event: GridEvents["key-bindings-change"]): void;
     onCustomListsChange?(event: GridEvents["custom-lists-change"]): void;
+    onRowSelectionChange?(event: GridEvents["row-selection-change"]): void;
   }
 
 interface GridPublicationAdapter

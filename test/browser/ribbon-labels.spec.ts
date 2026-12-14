@@ -398,6 +398,84 @@ test("running a command from a collapsed group's dropdown closes it", async ({ p
   expect(focus).toBe("outside the ribbon");
 });
 
+/** Each ribbon group's name and size, in order, and whether it is folded into More. */
+function group_sizes(page: Page): Promise<string[]> {
+  return page.evaluate(() =>
+    [...document.querySelectorAll(".sheetwrite-ribbon-group")].map(
+      (group) =>
+        `${group.getAttribute("aria-label")}: ${group.getAttribute("data-size")}` +
+        (group.hasAttribute("data-overflow") ? " in More" : ""),
+    ),
+  );
+}
+
+/** The groups as a fit at the page's width lays them out: a resize away and back fits afresh. */
+async function fresh_fit(page: Page, width: number): Promise<string[]> {
+  await page.setViewportSize({ width: width - 1, height: 900 });
+  await nextFrames(page);
+  await page.setViewportSize({ width, height: 900 });
+  await nextFrames(page);
+  return group_sizes(page);
+}
+
+const WIDER_LABELS = ".sheetwrite-ribbon-group .sheetwrite-label { letter-spacing: 0.3em; }";
+
+test("the ribbon fits again when its labels change width at the same width, as a late stylesheet or font makes them", async ({
+  page,
+}) => {
+  // A dev server injects stylesheets after the first fit, and a web font can
+  // arrive after it; neither changes the ribbon's width.
+  const width = 1_440;
+  await page.setViewportSize({ width, height: 900 });
+  await page.goto("/showcases/spreadsheet/");
+  await expect(page.getByRole("button", { name: "Narrow" })).toBeEnabled();
+  await nextFrames(page);
+  const before = await group_sizes(page);
+
+  const wider_labels = await page.addStyleTag({ content: WIDER_LABELS });
+  await nextFrames(page);
+  const after_wider = await group_sizes(page);
+  expect(after_wider).not.toEqual(before);
+  expect(after_wider).toEqual(await fresh_fit(page, width));
+
+  await wider_labels.evaluate((style) => style.parentNode?.removeChild(style));
+  await nextFrames(page);
+  expect(await group_sizes(page)).toEqual(before);
+});
+
+test("a label width change while More is open fits the ribbon once More closes", async ({
+  page,
+}) => {
+  // At this width the Data tab folds Show/Hide into More.
+  const width = 834;
+  await page.setViewportSize({ width, height: 900 });
+  await page.goto("/showcases/spreadsheet/");
+  await expect(page.getByRole("button", { name: "Narrow" })).toBeEnabled();
+  await page.getByRole("tab", { name: "Data" }).click();
+  const more = page.getByRole("button", { name: "More groups" });
+  await expect(more).toBeVisible();
+  const before = await group_sizes(page);
+
+  // A fit would close More, so the ribbon keeps its layout while More is open.
+  // More opens from the keyboard: a click scrolls the button into view, and a
+  // popup closes on a scroll once its button has moved, which the wider labels
+  // do, so that scroll event, if it came after them, would close More first.
+  await more.focus();
+  await nextFrames(page);
+  await page.keyboard.press("Enter");
+  await expect(more).toHaveAttribute("aria-expanded", "true");
+  await page.addStyleTag({ content: WIDER_LABELS });
+  await nextFrames(page);
+  await expect(more).toHaveAttribute("aria-expanded", "true");
+
+  await page.keyboard.press("Escape");
+  await expect(more).toHaveAttribute("aria-expanded", "false");
+  await nextFrames(page);
+  const after_close = await group_sizes(page);
+  expect(after_close).not.toEqual(before);
+  expect(after_close).toEqual(await fresh_fit(page, width));
+});
+
 test.describe("on a touch screen", () => {
   test.use({ hasTouch: true });
 

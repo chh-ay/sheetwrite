@@ -18,6 +18,7 @@ let {
   datasource,
   datasourceStorage: datasource_storage,
   renderer = "canvas",
+  progress,
   workerUrl: worker_url,
   theme,
   presentation,
@@ -29,6 +30,8 @@ let {
   addons,
   renderers,
   editors,
+  rowSelection: row_selection,
+  datePicker: date_picker,
   overscan,
   minColumns: min_columns,
   config,
@@ -70,10 +73,11 @@ $effect(() => {
   // `satisfies` fails the typecheck when a GridOptions key is missing.
   const input: AdapterGridInput = {
     options: {
-      workbook, data, datasource, datasourceStorage: datasource_storage, renderer,
+      workbook, data, datasource, datasourceStorage: datasource_storage, renderer, progress,
       workerUrl: worker_url, presentation, protectionResolver: protection_resolver,
       mutationPolicy: mutation_policy, transactionResourceLimits: transaction_resource_limits,
-      hyperlinkActivation: hyperlink_activation, addons, renderers, editors, theme,
+      hyperlinkActivation: hyperlink_activation, addons, renderers, editors,
+      rowSelection: row_selection, datePicker: date_picker, theme,
       readOnly: read_only, overscan, minColumns: min_columns, config,
     } satisfies Record<keyof GridOptions, unknown>,
     rowBridge: row_bridge,

@@ -20,6 +20,7 @@ import type { ClientBox, ContextMenu } from "./context-menu.js";
 import type { CustomEditorController } from "./custom-editor.js";
 import type { CustomList } from "./custom-lists.js";
 import { isDashboard } from "./dashboard.js";
+import { datePickerChoice } from "./date-entry.js";
 import { dateToSerial } from "./date-serial.js";
 import type { DialogSurface } from "./dialog.js";
 import type { EditDraftSink } from "./edit-draft.js";
@@ -43,6 +44,7 @@ import { listButtonRect } from "./overlay-painter.js";
 import type { PickList } from "./pick-list.js";
 import type { PivotExpandButton, PivotFieldButton } from "./pivot-buttons.js";
 import { MIN_COLUMN_WIDTH, MIN_ROW_HEIGHT, resizeTargetAt } from "./resize.js";
+import type { RowSelection } from "./row-selection.js";
 import type { CellRef, SelectionModel, SelRect } from "./selection.js";
 import type { SheetKey } from "./sheet-commands.js";
 import type { SheetwriteStore } from "./store.js";
@@ -123,7 +125,7 @@ interface CellEntry {
   readonly navigate: EditNavigate;
 }
 
-interface InteractionDependencies {
+export interface InteractionDependencies {
   host: HTMLElement;
   scroller: HTMLDivElement;
   viewportEl: HTMLDivElement;
@@ -131,6 +133,10 @@ interface InteractionDependencies {
   geometry: GeometryLayoutController;
   grid: Grid;
   customEditors: ReadonlyMap<string, CellEditor>;
+  /** The row selection column, while `GridOptions.rowSelection` is on. */
+  rowSelection: () => RowSelection | null;
+  /** `GridOptions.datePicker`: the built-in picker, the host's editor for date cells, or none. */
+  datePicker: boolean | CellEditor;
   highlightCells: (ranges: HighlightRange[] | null) => void;
   columnHeader: (col: number) => string;
   toViewRow: (dataRow: number) => number | null;
@@ -411,6 +417,7 @@ export class InteractionSessions {
 
   private readonly on_context_menu = (e: MouseEvent): void => {
     if (!this.menu_settings) return;
+    if (this.deps.rowSelection()?.contextMenu(e)) return;
     e.preventDefault();
     // A long press, where the browser makes one a menu (Chrome on Android), opens the touch bar.
     const is_touch = e instanceof PointerEvent && e.pointerType === "touch";
@@ -1013,16 +1020,12 @@ export class InteractionSessions {
     const formula = this.deps.store.getFormula(data_addr);
     const cell = this.deps.store.getCell(data_addr);
     const current = cell.resolved;
+    const number_format = this.number_format_of(cell.style, column);
     const text =
       initial ??
       formula ??
       cell.error ??
-      cellEditText(
-        current,
-        column.type,
-        this.number_format_of(cell.style, column),
-        column.numberLocale,
-      );
+      cellEditText(current, column.type, number_format, column.numberLocale);
     const origin = this.deps.viewOrigin();
 
     const validation_rule = sheet.validationRules?.find(
@@ -1030,7 +1033,9 @@ export class InteractionSessions {
         rangeContains(rule.range, data_addr) &&
         (rule.condition.kind === "list" || rule.condition.kind === "checkbox"),
     );
-    const custom = column.editor ? this.deps.customEditors.get(column.editor) : undefined;
+    const plain = formula === null && validation_rule === undefined;
+    const date = datePickerChoice(this.deps.datePicker, column, number_format, plain);
+    const custom = column.editor ? this.deps.customEditors.get(column.editor) : date?.editor;
     // A list opens only on request (its arrow, Alt+Down or typing); F2 and a
     // double-click edit the text, as in Excel. A checkbox opens on any edit.
     const condition = validation_rule?.condition;
@@ -1172,6 +1177,8 @@ export class InteractionSessions {
       onMode: () => this.report_cell_mode(),
       onRefuse: (message) => this.refuse_formula(message),
       functions: this.call_functions(),
+      date: date?.entry,
+      rightToLeft: this.deps.geometry.rightToLeft,
     });
     // A formula bar showing the draft starts from the opened text, completed or not.
     this.deps.editDraft.text(this.editor.value);
@@ -1587,6 +1594,7 @@ export class InteractionSessions {
     // Column letters select columns and row numbers select rows; Shift
     // extends, Ctrl/Cmd adds, and a drag across the headers extends, as in Excel.
     const px = this.deps.geometry.viewportX(e.clientX, viewport_rect);
+    if (this.deps.rowSelection()?.pointerDown(e, px, py, is_touch)) return;
     const column_header = py < theme.headerHeight;
     const row_header = !column_header && px < theme.rowHeaderWidth;
     if (column_header || row_header) {
@@ -2078,6 +2086,7 @@ export class InteractionSessions {
       e.preventDefault();
       return;
     }
+    if (this.deps.rowSelection()?.keyDown(e)) return;
     if (this.leave_grid_key(e)) return;
 
     // Headless hosts own the keymap: a handler intercepts first and consumes

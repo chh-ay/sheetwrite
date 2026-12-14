@@ -42,9 +42,12 @@ try {
   // Unhandled rejections are reported after the microtask queue drains.
   await new Promise<void>((resolve) => setImmediate(resolve));
 
-  const status = host.querySelector<HTMLElement>(".sheetwrite-action-status");
-  assert.equal(status?.hidden, false, "the failure is shown to the user");
-  assert.equal(status?.textContent, `The ribbon could not load: ${LOAD_ERROR}`);
+  const status = host.querySelector<HTMLElement>(".sheetwrite-notice-message");
+  assert.equal(
+    status?.textContent,
+    `The ribbon could not load: ${LOAD_ERROR}`,
+    "the failure is shown to the user",
+  );
   assert.equal(reported.length, 1, "the load error still reaches the host");
 } finally {
   grid.destroy();

@@ -199,6 +199,31 @@ grid.setConfig({
 
 Pressing Mod+Shift+O logs the focused cell's row.
 
+## Pick rows with checkboxes
+
+Set `rowSelection: true` to put a checkbox before each row number, for picking records to act on (delete, export, send). The checks are view state apart from the cell selection: clicking a cell keeps them, and they make no undo step.
+
+```ts prelude="core" partial="requires the host and workbook from Full setup" title="Pick rows and read them back"
+const grid = createGrid(host, { workbook, rowSelection: true });
+grid.on("row-selection-change", (e) => console.log(e.rows, e.added, e.removed));
+grid.setSelectedRows([2, 5]);
+console.log(grid.getSelectedRows()); // [2, 5]
+```
+
+- **Rows are sheet rows.** A check stays on its record through a sort, a filter, hidden rows, and rows inserted or deleted above it, and undo puts it back. A deleted row's check goes with it.
+- **The corner box** checks every row, or clears them when some or all are checked. Right-click it (or press Shift+F10 on it) for **Select visible rows**, **Select all rows** and **Clear selection**; **Select visible rows** shows while a filter or hidden rows leave some rows out. `rowSelection: { selectAll: "all" }` makes the corner box check hidden rows too; the default, `"visible"`, checks only the rows the view shows, as Excel's Select Visible Cells does.
+- **An AutoFilter's header row** has no checkbox, and select-all skips it.
+- **On a touch screen** the whole row header is the target, so a tap anywhere on a row's number checks it.
+- **With the keyboard**, Left from the first column moves onto the active row's checkbox. Up and Down move between checkboxes and up to the corner box, Space or Enter toggles, and Right, Tab or Escape go back to the cells. A screen reader names each checkbox "Select row N" and reads its state.
+- **Paged and lazy data** need no loaded rows: select-all on a million rows stores one flag and its exceptions.
+
+| Method | Effect |
+| --- | --- |
+| `getSelectedRows(sheet?)` | The checked sheet rows, ascending. |
+| `setSelectedRows(rows, sheet?)` | Check exactly these sheet rows. |
+| `selectAllRows({ visibleOnly? })` | Check the visible rows, or every row with `visibleOnly: false`; the `selectAll` option sets the default. |
+| `clearRowSelection()` | Uncheck every row on the active sheet. |
+
 ## Options
 
 | `config.keyboard` value | Effect |

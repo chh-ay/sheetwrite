@@ -37,7 +37,7 @@ import {
 import type { PasteSourceCells, TargetCell } from "./paste-special.js";
 import { type Scope, ScopeSlot } from "./scope.js";
 import type { CellRef, SelectionModel, SelRect } from "./selection.js";
-import { referenceSheetName } from "./sheet-copy.js";
+import { referenceSheetName } from "./sheet-reference.js";
 import { rangesIntersect } from "./store/ranges.js";
 import type {
   CellAlign,

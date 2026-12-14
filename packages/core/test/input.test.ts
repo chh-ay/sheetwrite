@@ -162,7 +162,7 @@ describe("pointer input: mouse parity", () => {
 
     grid.beginEdit(0, 1);
     const timed = host.querySelector<HTMLTextAreaElement>("textarea.sheetwrite-editor");
-    expect(timed?.value).toBe("3/1/2024 12:00:00 PM");
+    expect(timed?.value).toBe("3/1/2024  12:00:00 PM");
     timed?.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
     expect(store.getCell(cell).resolved).toBe(45_352.5);
   });
@@ -499,7 +499,8 @@ describe("pointer input: touch policy", () => {
       },
     });
     grid.setSelection({ kind: "cell", addr: { sheet: "s1", row: 0, col: 0 } });
-    const status = () => host.querySelector(".sheetwrite-action-status")?.textContent;
+    const status = () =>
+      [...host.querySelectorAll(".sheetwrite-notice-message")].at(-1)?.textContent;
     const message =
       "Nothing was pasted: this paste has 16,385 columns, and a paste can have at most 16,384.";
 

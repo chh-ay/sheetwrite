@@ -100,6 +100,7 @@ import {
   removeExternalLinks,
   replaceExternalLinks,
 } from "../external-link.js";
+import { type FindLookIn, type FindScanOptions, sendFindFormats } from "../find-formatted-texts.js";
 import type { FormulaFunctionMetadata } from "../functions/types.js";
 import { DEFAULT_DISTINCT_VALUES_LIMIT } from "../grid-constants.js";
 import {
@@ -139,6 +140,7 @@ import {
   referenceTargetFromPacked,
 } from "../reference.js";
 import { forgetRemovedSheet } from "../removed-sheet.js";
+import { renameSheetInRules } from "../renamed-sheet.js";
 import {
   BoundaryResourceAccounting,
   createRuntimeResourceSnapshot,
@@ -2982,38 +2984,17 @@ export class StoreDataEngine {
   }
 
   /** Cells that Find's `query` matches, scanned in WASM and returned row-major. */
-  searchCells(
-    sheet: SheetId,
-    query: string,
-    opts: {
-      matchCase?: boolean;
-      wholeCell?: boolean;
-      columns?: number[];
-      lookIn?: "formulas" | "values";
-    } = {},
-  ): CellAddress[] {
+  searchCells(sheet: SheetId, query: string, opts: FindScanOptions = {}): CellAddress[] {
     const flat = this.searchCellsFlat(sheet, query, opts);
-
     const out: CellAddress[] = [];
-
     for (let i = 0; i + 1 < flat.length; i += 2) {
       out.push({ sheet, row: flat[i]!, col: flat[i + 1]! });
     }
-
     return out;
   }
 
   /** Flat row-major `[row, col, ...]` pairs for internal consumers that must not allocate cells. */
-  searchCellsFlat(
-    sheet: SheetId,
-    query: string,
-    opts: {
-      matchCase?: boolean;
-      wholeCell?: boolean;
-      columns?: number[];
-      lookIn?: "formulas" | "values";
-    } = {},
-  ): Uint32Array {
+  searchCellsFlat(sheet: SheetId, query: string, opts: FindScanOptions = {}): Uint32Array {
     this.requireCompleteQuery(sheet);
     const handle = this.sheets.handleOf(sheet);
     const columns = opts.columns ?? this.sheets.sheetMeta(sheet).columns.map((_, i) => i);
@@ -3039,6 +3020,17 @@ export class StoreDataEngine {
   }
   findTextsEnd(): void {
     this.wasm.findTextsEnd();
+  }
+
+  /** {@link sendFindFormats} for `sheet`; on false it asks for the engine's text family. */
+  findTextsFormats(sheet: SheetId, lookIn: FindLookIn): boolean {
+    const sheet_formats = {
+      styles: this.styles.table,
+      columns: this.sheets.sheetMeta(sheet).columns,
+    };
+    const sent = sendFindFormats(this.wasm, this.sheets.handleOf(sheet), sheet_formats, lookIn);
+    if (!sent) requestEngineFamily("text");
+    return sent;
   }
 
   viewRowCount(sheet: SheetId): number {
@@ -4502,6 +4494,7 @@ export class StoreDataEngine {
           !this.renameSheetFormulaIdentity(patch.sheet, name.name)
         )
           return false;
+        renameSheetInRules(this.workbook.sheets, sheet.name, name.name, this.window_reader);
         sheet.name = name.name;
         this.refresh_named_formulas();
         return true;
