@@ -93,6 +93,13 @@ export const CAPABILITY_INDEX: readonly CapabilityGroup[] = [
         href: "/showcases/formatting/",
       },
       {
+        owner: "charts",
+        name: "Charts",
+        summary: "Combo, stacked, area and radar charts with data labels, data tables and legends.",
+        proof: "Switch a combo chart to radar, then edit a number",
+        href: "/showcases/charts/",
+      },
+      {
         owner: "data-tools",
         name: "Filter, sort and validate",
         summary: "AutoFilter, sorting in place, data validation and protected ranges.",

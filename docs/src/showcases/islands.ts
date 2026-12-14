@@ -157,6 +157,11 @@ export const SHOWCASE_ISLANDS = {
         with_props(FirstCalculationFact),
       ),
   },
+  "showcase-charts": {
+    source: "src/showcases/charts/ChartsStage.tsx",
+    load: () =>
+      import("./charts/ChartsStage.js").then(({ ChartsStage }) => with_props(ChartsStage)),
+  },
   "showcase-data-model": {
     source: "src/showcases/data-model/DataModelStage.tsx",
     load: () =>

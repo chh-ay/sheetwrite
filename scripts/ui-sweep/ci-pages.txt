@@ -1,6 +1,7 @@
 /
 /showcases/
 /showcases/analysis/
+/showcases/charts/
 /showcases/collaboration/
 /showcases/dashboards/
 /showcases/data-model/
