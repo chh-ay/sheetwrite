@@ -85,6 +85,16 @@ export {
   pivotValueCaption,
   pivotValueNumberFormat,
 } from "./pivot-calculations.js";
+export {
+  MAX_ALT_TEXT,
+  MAX_PICTURES_PER_SHEET,
+  MAX_WORKBOOK_MEDIA,
+  MAX_WORKBOOK_MEDIA_BYTES,
+  mediaByteLength,
+  sanitizePicture,
+} from "./picture.js";
+export { readImageHeader } from "./picture-bytes.js";
+export { mediaId } from "./picture-digest.js";
 export { validateSheetName } from "./sheet-name.js";
 export {
   type BuiltSnapshotCheck,

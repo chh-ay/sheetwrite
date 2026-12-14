@@ -93,18 +93,27 @@ function date_axis(chart: ChartDefinition, view: ChartView | undefined): boolean
   );
 }
 
-/** One chart to place in a worksheet drawing. */
-export interface DrawingChart {
-  /** Absolute target of the chart part, for the drawing's relationship; slicer shapes have none. */
-  readonly target?: string;
-  /** A self-contained anchor element, with its own namespace declarations. */
-  anchorXml(objectId: number, relationshipId: string): string;
+/** A part a drawing object refers to: its relationship type and absolute target. */
+interface DrawingTarget {
+  readonly type: string;
+  readonly target: string;
+}
+
+/** One object to place in a worksheet drawing: a picture, a chart, or a slicer or timeline shape. */
+export interface DrawingObject {
+  /** The parts the anchor refers to; a slicer shape names its view, not a part, and has none. */
+  readonly targets: readonly DrawingTarget[];
+  /**
+   * A self-contained anchor element, with its own namespace declarations.
+   * `relationshipIds` name `targets`, in their order.
+   */
+  anchorXml(objectId: number, relationshipIds: readonly string[]): string;
 }
 
 export interface SheetCharts {
   readonly parts: ZipPart[];
   readonly overrides: ContentTypeOverride[];
-  readonly charts: readonly DrawingChart[];
+  readonly charts: readonly DrawingObject[];
 }
 
 function chart_text(value: string): string {
@@ -657,7 +666,7 @@ export function writeCharts(
 
   const parts: ZipPart[] = [];
   const overrides: ContentTypeOverride[] = [];
-  const charts: DrawingChart[] = [];
+  const charts: DrawingObject[] = [];
   for (const [index, chart] of sheet.charts.entries()) {
     const part = freePartName(`xl/charts/sheetwrite-chart${sheetNumber}-${index + 1}`, keptParts);
     parts.push({
@@ -693,28 +702,33 @@ export function writeCharts(
       parts.push({ name: relationshipsPart(part), data: relationshipsXml(relationships, context) });
     }
     charts.push({
-      target: `/${part}`,
-      anchorXml: (object_id, relationship_id) => anchor_xml(chart, object_id, relationship_id),
+      targets: [{ type: CHART_REL, target: `/${part}` }],
+      anchorXml: (object_id, [relationship_id = ""]) =>
+        anchor_xml(chart, object_id, relationship_id),
     });
   }
   return { parts, overrides, charts };
 }
 
-/** A new worksheet drawing that holds only Sheetwrite charts. */
-export function chartDrawingParts(
+/** A new worksheet drawing that holds only Sheetwrite's pictures, charts and slicer shapes. */
+export function drawingParts(
   part: string,
-  charts: readonly DrawingChart[],
+  objects: readonly DrawingObject[],
   context: XlsxCodecContext,
 ): { parts: ZipPart[]; override: ContentTypeOverride } {
   const xml = new XmlBuffer(context);
   xml.append(
     `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><xdr:wsDr xmlns:xdr="${SPREADSHEET_DRAWING_NS}">`,
   );
-  const relationships = charts.flatMap((chart, index) => {
-    const id = `rId${index + 1}`;
-    xml.append(chart.anchorXml(index + 1, id));
-    return chart.target === undefined ? [] : [{ id, type: CHART_REL, target: chart.target }];
-  });
+  const relationships: { id: string; type: string; target: string }[] = [];
+  for (const [index, object] of objects.entries()) {
+    const ids = object.targets.map(({ type, target }) => {
+      const id = `rId${relationships.length + 1}`;
+      relationships.push({ id, type, target });
+      return id;
+    });
+    xml.append(object.anchorXml(index + 1, ids));
+  }
   xml.append("</xdr:wsDr>");
 
   return {
