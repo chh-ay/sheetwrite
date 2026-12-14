@@ -15,6 +15,18 @@ export const MOVED_HEADINGS: Readonly<Record<string, Readonly<Record<string, str
       "/docs/concepts/documents-and-operations/#document-protocol-and-storage-transactions",
     "cell-values": "/docs/concepts/documents-and-operations/#cell-values",
   },
+  "/docs/frameworks/lifecycle/": {
+    "pick-the-ownership-model": "/docs/frameworks/lifecycle/#choose-a-component",
+    "readiness-is-generation-scoped": "/docs/frameworks/lifecycle/#when-the-grid-is-ready",
+    "controlled-values-do-not-reset-the-document":
+      "/docs/frameworks/lifecycle/#which-props-replace-the-grid",
+    "transactions-and-persistence": "/docs/frameworks/lifecycle/#saving-changes",
+    "initialization-failures": "/docs/frameworks/lifecycle/#when-sheetwrite-fails-to-start",
+  },
+  "/docs/frameworks/react/": { "mount-a-grid": "/docs/frameworks/react/#show-a-grid" },
+  "/docs/frameworks/vue/": { "mount-a-grid": "/docs/frameworks/vue/#show-a-grid" },
+  "/docs/frameworks/svelte/": { "mount-a-grid": "/docs/frameworks/svelte/#show-a-grid" },
+  "/docs/frameworks/vanilla/": { "mount-a-grid": "/docs/frameworks/vanilla/#show-a-grid" },
   "/docs/start/engine-families/": {
     "the-families": "/docs/start/engine-families/#what-each-family-holds",
     "preload-families": "/docs/start/engine-families/#load-families-up-front",

@@ -1,10 +1,11 @@
 ---
 title: Frameworks
-description: Mount Sheetwrite in plain JavaScript, React, Vue or Svelte, with the same grid and the same lifecycle rules in each.
+description: Use Sheetwrite in plain JavaScript, React, Vue or Svelte. Each gives you the same grid, created and destroyed by the same rules.
 ---
 
-Every adapter wraps the same imperative grid. Pick the page for your framework
-to see how it mounts, receives changes and cleans up; the lifecycle page
-compares them side by side.
+The React, Vue and Svelte components all wrap the same grid you can create
+directly in JavaScript. Pick the page for your framework to see how to add
+the grid, listen to its changes and clean it up. The lifecycle page compares
+them side by side.
 
 <div class="sw-section-cards"></div>

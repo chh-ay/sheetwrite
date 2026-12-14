@@ -1,11 +1,12 @@
 ---
 title: Vanilla JavaScript
 headTitle: JavaScript spreadsheet without a framework
-description: "Run the Sheetwrite spreadsheet in plain JavaScript: initialize the engine and own the Grid's lifetime without a framework adapter."
+description: "Run the Sheetwrite spreadsheet in plain JavaScript, without a framework: start the engine, create the Grid and destroy it yourself."
 ---
 
-Use `@sheetwrite/core` directly when the host owns the DOM lifetime. You
-initialize the engine, create the Grid, and destroy it yourself.
+Use `@sheetwrite/core` directly when your own code decides when the grid
+appears and goes away. You start the engine, create the `Grid` and destroy it
+yourself.
 
 <dl class="sw-fw-facts">
 <div><dt>Package</dt><dd><code>@sheetwrite/core</code></dd></div>
@@ -20,10 +21,10 @@ initialize the engine, create the Grid, and destroy it yourself.
 npm install @sheetwrite/core
 ```
 
-## Mount a grid
+## Show a grid
 
-Call `initSheetwrite()` on the client, pass an existing element to `createGrid`,
-and keep the returned `Grid` for events and commands.
+Call `initSheetwrite()` in the browser, then pass an existing element to
+`createGrid`. Keep the returned `Grid` to listen to events and call its methods.
 
 ```ts prelude="framework" partial="requires host-owned workbook data" title="Vanilla lifecycle"
 import {
@@ -53,18 +54,19 @@ export async function mountSheetwrite(
 
 ## Listen to changes
 
-`grid.on("change", …)` reports committed changes and returns a function that
-removes the listener. The cleanup function in the example removes the listener
-and then destroys the Grid.
+`grid.on("change", …)` runs after each change and returns a function that
+removes the listener. The cleanup function in the example removes the listener,
+then destroys the grid.
 
 ## Show a skeleton while it loads
 
 On a slow device, downloading and compiling the engine and reading a workbook
 can take seconds. Call `renderGridSkeleton` before `initSheetwrite`, with the
-options you will give the grid. It draws the grid's header bars, row strip,
-grid lines, toolbar and tabs in static HTML and CSS at the grid's own sizes.
-`createGrid` keeps it over the host until its first frame is painted, then
-fades it out (at once under reduced motion) and removes it.
+options you will give the grid. It draws a placeholder of the grid in plain
+HTML and CSS, at the grid's own sizes: headers, row numbers, grid lines,
+toolbar and sheet tabs. `createGrid` keeps it in place until the grid has drawn
+itself, then fades it out and removes it. With reduced motion, it is removed at
+once.
 
 ```ts prelude="framework" partial="requires host-owned workbook data" title="Skeleton first"
 import { createGrid, initSheetwrite, renderGridSkeleton, type Workbook } from "@sheetwrite/core";
@@ -77,23 +79,24 @@ export async function mountWithSkeleton(host: HTMLElement, workbook: Workbook) {
 }
 ```
 
-The shimmer, your own loading markup and the datasource placeholders are in
+The shimmer, your own loading markup and the placeholders for data still
+loading are in
 [Loading states and skeletons](/docs/frameworks/lifecycle/#loading-states-and-skeletons).
 
 ## Data and rendering
 
-A datasource-backed Grid can use dense storage or allocation-lazy paged storage.
-Full-sheet operations can throw `IncompleteDataError` until every required page
-is loaded. Worker rendering falls back to the main-thread canvas when the
-browser lacks a capability or the worker fails to start; listen to
-`renderer-fallback` if the host must report that change.
+A grid fed by a data source can keep its rows all in memory, or load them in
+pages as the user scrolls. Until every page it needs is loaded, an operation on
+the whole sheet can throw `IncompleteDataError`. When the grid draws in a Web
+Worker and the browser lacks a feature or the worker fails to start, it draws
+on the page instead. Listen to `renderer-fallback` if you need to know.
 
 <CardGroup cols={3}>
   <Card title="Run the Vanilla example" icon="framework-vanilla" href="/vanilla/">
     The plain TypeScript setup in a running app.
   </Card>
-  <Card title="Installation and WASM sources" icon="download" href="/docs/start/installation/">
-    Bundler setup and where the engine WASM loads from.
+  <Card title="Installation" icon="download" href="/docs/start/installation/">
+    Bundler setup, and where the engine's WebAssembly file loads from.
   </Card>
   <Card title="@sheetwrite/core API" icon="tab-api" href="/docs/api/core/">
     Every export of `@sheetwrite/core`.

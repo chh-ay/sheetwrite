@@ -177,7 +177,7 @@ export const DOCS_NAVIGATION: readonly NavigationSection[] = [
       { label: "React", href: "/docs/frameworks/react/", icon: "framework-react" },
       { label: "Vue", href: "/docs/frameworks/vue/", icon: "framework-vue" },
       { label: "Svelte", href: "/docs/frameworks/svelte/", icon: "framework-svelte" },
-      { label: "Adapter lifecycle", href: "/docs/frameworks/lifecycle/", icon: "lifecycle" },
+      { label: "Grid lifecycle", href: "/docs/frameworks/lifecycle/", icon: "lifecycle" },
     ],
   },
   {
