@@ -128,6 +128,19 @@
   .sw-step:not(:last-child)::after {
     left: calc(-1 * ((var(--sw-step-ring) + var(--sw-hairline)) / 2 + var(--sw-prose-margin-gap)));
   }
+
+  /* Steps inside a tab panel keep to the panel: their rings indent them. */
+  .sw-docs .sw-prose .sw-tabs .sw-step {
+    padding-left: var(--sw-step-indent);
+  }
+
+  .sw-tabs .sw-step::before {
+    left: 0;
+  }
+
+  .sw-tabs .sw-step:not(:last-child)::after {
+    left: calc((var(--sw-step-ring) - var(--sw-hairline)) / 2);
+  }
 }
 
 /* ── Callouts: Note, Info, Tip, Check, Warning, Danger, Excel ──────────────
