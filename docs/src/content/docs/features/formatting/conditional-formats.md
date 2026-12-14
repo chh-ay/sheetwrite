@@ -283,7 +283,7 @@ Vertical alignment in a differential style maps as described in [Fonts and align
 - The store rejects a rule list in which a range is on another sheet or outside the sheet, a formula does not start with `=`, `stopIfTrue` is not a boolean, or a predicate's fields are out of range (a `top` rank past 1,000, a colour scale without two or three points, an icon set with another number of thresholds than icons).
 - XLSX import drops these rules, each with a `format-loss` warning: rules whose type or fields Sheetwrite cannot represent (the warning names the type), x14 rules other than data bars and icon sets, rules with an invalid priority or differential style, formulas longer than 8,192 characters, formulas with external references, and rules past the limit. Unrepresentable differential styles do not enter the live model or the renderer.
 - A rule whose `sqref` lists several areas imports as one rule over them all, in the order `sqref` lists them, and exports the same `sqref`.
-- A rule that export cannot encode stays in Sheetwrite metadata, with a `format-loss` warning.
+- A rule that Excel's format cannot hold is saved in Sheetwrite's own part of the file, with a `format-loss` warning.
 - LibreOffice does not write `stopIfTrue`. A file saved by LibreOffice loses it; this is a recorded LibreOffice difference.
 
 ## See also
