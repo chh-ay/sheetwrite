@@ -4,6 +4,9 @@ headTitle: CSV and TSV import and export
 description: Import and export plain table values as CSV or TSV, without installing the optional XLSX package.
 ---
 
+CSV and TSV need only `@sheetwrite/core`. To read a CSV file into columns, call `fromCsv` with the
+columns you expect:
+
 ```ts compile title="Read a CSV table"
 import { fromCsv } from "@sheetwrite/core";
 
@@ -14,7 +17,7 @@ const data = fromCsv("Customer,Total\r\nAda,120\r\nLin,75\r\n", [
 console.log(data.rowCount); // 2
 ```
 
-<div class="sw-grid-result" data-caption="CSV data: the first record supplies headers, not a data row">
+<div class="sw-grid-result" data-caption="CSV data: the first line is the header row, not data">
 
 | Ada | 120 |
 | --- | --- |
@@ -59,32 +62,32 @@ console.log(JSON.stringify(tsv)); // "Ada\t120\r\nLin\t75"
 
 | Function | Result |
 | --- | --- |
-| `fromCsv(text, columns, options?)` | Materialized `ColumnarData`; first record consumed as a positional header. |
-| `toCsv(sheet, store, options?)` | CSV string for visible columns, with UTF-8 BOM and CRLF line endings. |
-| `toTsv(range, store, options?)` | TSV string for an explicit range, suitable for Excel/Sheets clipboard interchange. |
-| `grid.exportCsv(filename)` | Synchronous active-sheet download. |
-| `downloadBytes(bytes, filename, mime)` | Download a `Uint8Array` or string. |
-| `toCsvStream` / `toTsvStream` | [Bounded byte streams](/docs/import-export/large-files-and-streaming/) with backpressure and cancellation. |
+| `fromCsv(text, columns, options?)` | `ColumnarData` with every row in memory. The first line is the header row; its fields map to your columns by position. |
+| `toCsv(sheet, store, options?)` | A CSV string of the visible columns, with a UTF-8 BOM and CRLF line endings. |
+| `toTsv(range, store, options?)` | A TSV string of a range, in the form Excel and Google Sheets paste. |
+| `grid.exportCsv(filename)` | Downloads the active sheet at once. |
+| `downloadBytes(bytes, filename, mime)` | Downloads a `Uint8Array` or string. |
+| `toCsvStream` / `toTsvStream` | [Streams the file](/docs/import-export/large-files-and-streaming/) in chunks, with size limits, and stops when you cancel. |
 
-CSV and TSV are core-only. `fromCsv` projects input fields onto declared visible columns. Hidden declared columns initialize to `null`; extra fields are ignored and missing fields become `null`. It fully materializes the returned table.
+`fromCsv` fills your visible columns from the CSV fields in order. Hidden columns start as `null`. Extra fields are ignored, and missing fields become `null`. The whole table is read into memory.
 
 ## Output and injection safety
 
-`toCsv` writes the displayed rows in their displayed order, after view sorts, filters, hidden rows and collapsed groups. `toTsv` instead uses data rows: reversed corners are normalized, and active views do not remap the range. TSV uses CRLF with no BOM and also injection-hardens values. Both synchronous writers fetch at most `maxWriterWindowRows` rows per packed store read, but still return one in-memory string.
+`toCsv` writes the rows the user sees, in the order they see them: after sorting the view, filters, hidden rows and collapsed groups. `toTsv` writes the rows as stored instead, so a sorted or filtered view does not change which cells the range covers, and a range given corner to corner in either direction works. TSV uses CRLF with no BOM, and is protected against injection the same way as CSV. Both read the store at most `maxWriterWindowRows` rows at a time, but still return one string in memory.
 
-CSV output is UTF-8 with a BOM and CRLF endings. For string values, a leading `=`, `+`, `-`, `@`, tab or CR is prefixed with a single quote. The value cannot reopen as an executable formula. For example, the string `=1+1` exports as `'=1+1`, while a real formula cell exports its resolved scalar.
+CSV output is UTF-8 with a BOM and CRLF endings. A text value that starts with `=`, `+`, `-`, `@`, a tab or a CR gets a single quote in front, so a spreadsheet app cannot run it as a formula when the file is opened (CSV injection). For example, the text `=1+1` exports as `'=1+1`, while a cell with a real formula exports the formula's value.
 
 For the full setup, the CSV string is `\uFEFFCustomer,Total\r\nAda,120\r\nLin,75` (BOM and line endings shown as escapes).
 
-Clipboard formulas and references retain rich behavior only when copied/cut and pasted through the same live Sheetwrite grid controller. A paste from another controller or application, including spreadsheet HTML, brings no formulas: text that looks like a formula stays text, and other entries are read as typed. Cells in Excel's Text format stay text, as in Excel. `pasteValues` uses resolved literals.
+Copied formulas and references paste as formulas only within the same Sheetwrite grid. A paste from another grid or app, including spreadsheet HTML, brings no formulas: text that looks like a formula stays text, and everything else is read as if typed. Cells in Excel's Text format stay text, as in Excel. `pasteValues` pastes the values only.
 
 ## Options and edge cases
 
-Delimited functions accept `DelimitedTextOptions` for bounded resources and cancellation. See the [`DelimitedTextOptions` reference](/docs/api/core/delimited-text-options/) and the [hostile-input lab](/showcases/interoperability/#security). These plain-text formats do not carry workbook styles, formula source, names or multiple worksheets.
+The CSV and TSV functions take `DelimitedTextOptions` for size limits and cancelling. See the [`DelimitedTextOptions` reference](/docs/api/core/delimited-text-options/) and the [hostile-input lab](/showcases/interoperability/#security). These plain-text formats keep no styles, formulas, names or extra sheets.
 
-`signal` is checked before parsing, once per 1,024 records and once per store window, never once per field. After it fires, parsing and synchronous export throw `signal.reason`, and streams error with it, so an abort is never a `SheetwriteError`. See [Abort](/docs/import-export/large-files-and-streaming/#abort).
+`signal` is checked before reading starts, then every 1,024 records and every batch of rows read from the store, never for each field. Once it fires, reading and the non-streaming export throw `signal.reason`, and streams fail with it, so a cancel is never a `SheetwriteError`. See [Abort](/docs/import-export/large-files-and-streaming/#abort).
 
-Built-in toolbar and context-menu download failures show a message over the grid for 6 seconds (an element with `role="alert"`, not a browser `alert()` dialog) and emit `export-error` with `{ format: "csv", error }`. See [export error handling](/docs/import-export/xlsx-export/#errors-and-built-in-actions).
+When a download from the toolbar or the cell menu fails, a message shows over the grid for 6 seconds (an element with `role="alert"`, not a browser `alert()` dialog), and `export-error` fires with `{ format: "csv", error }`. See [export error handling](/docs/import-export/xlsx-export/#errors-and-built-in-actions).
 
 ## See also
 

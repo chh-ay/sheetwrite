@@ -15,6 +15,9 @@ export const MOVED_HEADINGS: Readonly<Record<string, Readonly<Record<string, str
       "/docs/concepts/documents-and-operations/#document-protocol-and-storage-transactions",
     "cell-values": "/docs/concepts/documents-and-operations/#cell-values",
   },
+  "/docs/import-export/xlsx-import/": {
+    "choose-an-import-contract": "/docs/import-export/xlsx-import/#choose-how-to-import",
+  },
   "/docs/frameworks/lifecycle/": {
     "pick-the-ownership-model": "/docs/frameworks/lifecycle/#choose-a-component",
     "readiness-is-generation-scoped": "/docs/frameworks/lifecycle/#when-the-grid-is-ready",
