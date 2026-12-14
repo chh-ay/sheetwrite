@@ -139,78 +139,6 @@
   color: var(--sw-accent-strong);
 }
 
-/* Entry-point tables: editorial rules instead of a boxed grid; the numeric
-   column right-aligns and rows light up on hover. */
-.sw-prose .api-entry-table {
-  margin: var(--sw-space-5) 0 var(--sw-space-10);
-  border: 0;
-  border-radius: 0;
-}
-
-.sw-prose .api-entry-table th,
-.sw-prose .api-entry-table td {
-  padding: var(--sw-space-2) var(--sw-space-3);
-  vertical-align: middle;
-}
-
-.sw-prose .api-entry-table th {
-  border-bottom-color: var(--sw-border-strong);
-  color: var(--sw-fg-muted);
-  background: transparent;
-  font-size: var(--sw-text-eyebrow);
-  font-weight: var(--sw-weight-semibold);
-  letter-spacing: var(--sw-tracking-eyebrow);
-  text-transform: uppercase;
-}
-
-.sw-prose .api-entry-table tr:last-child td {
-  border-bottom: 1px solid var(--sw-border);
-}
-
-.sw-prose .api-entry-table th:first-child,
-.sw-prose .api-entry-table td:first-child {
-  width: 52%;
-  padding-inline-start: var(--sw-space-1);
-}
-
-.sw-prose .api-entry-table th:last-child,
-.sw-prose .api-entry-table td:last-child {
-  padding-inline-end: var(--sw-space-1);
-  text-align: right;
-}
-
-.sw-prose .api-entry-table td:last-child {
-  color: var(--sw-fg-muted);
-  font: var(--sw-weight-medium) var(--sw-text-caption) var(--sw-font-mono);
-  font-variant-numeric: tabular-nums;
-}
-
-/* The row, not its cells, takes the hover tint: a hover rule ending in a bare
-   `td` would restyle every table cell under any element the pointer enters. */
-.sw-prose .api-entry-table tbody tr:hover {
-  background: color-mix(in srgb, var(--sw-surface-2) 70%, transparent);
-}
-
-.sw-prose .api-entry-table a {
-  text-decoration: none;
-}
-
-.sw-prose .api-entry-table a > code {
-  border: 0;
-  padding: 0;
-  background: transparent;
-  color: var(--sw-accent-strong);
-  font-size: var(--sw-text-caption);
-  font-weight: var(--sw-weight-semibold);
-}
-
-.sw-prose .api-entry-table a:hover > code {
-  background: transparent;
-  text-decoration: underline;
-  text-decoration-thickness: 1px;
-  text-underline-offset: 0.2em;
-}
-
 /* Exported-symbol cards: kind badge + strong name over a clamped summary. */
 .api-symbol-grid {
   display: grid;
@@ -770,5 +698,26 @@
     margin-top: 0;
     color: var(--sw-fg-muted);
     font: var(--sw-weight-semibold) var(--sw-text-small) / var(--sw-leading-ui) var(--sw-font-body);
+  }
+}
+
+/* A symbol page whose members are listed by task has no example column:
+   the page outline takes it, so the tasks are one click away. */
+@media (min-width: 88rem) {
+  .sw-docs--api:has(.api-member-index--tasks) {
+    --sw-docs-frame-max: calc(
+      var(--sw-content-width) + var(--sw-space-16) + var(--sw-docs-outline-width)
+    );
+  }
+
+  .sw-docs--api:has(.api-member-index--tasks) .sw-document {
+    grid-template-columns:
+      min(100% - var(--sw-docs-outline-width) - var(--sw-space-16), var(--sw-content-width))
+      var(--sw-docs-outline-width);
+    column-gap: var(--sw-space-16);
+  }
+
+  .sw-docs--api:has(.api-member-index--tasks) .sw-toc {
+    display: block;
   }
 }

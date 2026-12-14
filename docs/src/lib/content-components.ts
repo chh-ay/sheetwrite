@@ -1073,6 +1073,37 @@ function release_strip(href: string): ContentNode[] {
   ];
 }
 
+/** `data-caption` → `dataCaption`, the property name hast gives an attribute. */
+function property_name(attribute_name: string): string {
+  if (attribute_name === "class") return "className";
+  if (attribute_name === "for") return "htmlFor";
+  return attribute_name.replace(/-([a-z])/g, (_match, letter: string) => letter.toUpperCase());
+}
+
+/**
+ * An HTML element an MDX page writes, such as `<div class="sw-grid-result">`,
+ * as the hast element a Markdown page's raw HTML becomes, so the plugins that
+ * read class names (grid results, section cards) see both alike. An element
+ * with an `{expression}` attribute stays JSX.
+ */
+function static_html(node: ContentNode): ContentNode | undefined {
+  if (node.type !== "mdxJsxFlowElement" && node.type !== "mdxJsxTextElement") return undefined;
+  if (typeof node.name !== "string" || !/^[a-z][a-z0-9]*$/.test(node.name)) return undefined;
+  const properties: Record<string, string | string[] | boolean> = {};
+  for (const item of node.attributes ?? []) {
+    if (item.type !== "mdxJsxAttribute") return undefined;
+    if (item.value === null || item.value === undefined) {
+      properties[property_name(item.name)] = true;
+    } else if (typeof item.value === "string") {
+      properties[property_name(item.name)] =
+        item.name === "class" ? item.value.split(/\s+/).filter(Boolean) : item.value;
+    } else {
+      return undefined;
+    }
+  }
+  return element(node.name, node.children ?? [], properties);
+}
+
 function is_component(node: ContentNode): node is ContentNode & { name: ComponentName } {
   return (
     (node.type === "mdxJsxFlowElement" || node.type === "mdxJsxTextElement") &&
@@ -1092,7 +1123,7 @@ export function contentComponents() {
     const sheets = new Set<string>();
     const visit = (node: ContentNode): ContentNode => {
       if (node.children !== undefined) node.children = node.children.map(visit);
-      if (!is_component(node)) return node;
+      if (!is_component(node)) return static_html(node) ?? node;
       const sheet = PAGE_STYLESHEETS[node.name];
       if (sheet !== undefined) sheets.add(sheet);
       // A card's screenshot swaps with the theme, as figure screenshots do.
