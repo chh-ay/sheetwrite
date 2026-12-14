@@ -129,7 +129,8 @@ function percent_text(percent: number): string {
  * where it shows the number as stored. A date is in the short date of
  * `locale` with a four-digit year (`15.01.2026` in de-DE), a time in its long
  * time (`09:30:00` in de-DE), whatever the cell's format, a date with a time
- * has two spaces between them (`1/15/2026  9:30:00 AM`), and a percentage
+ * has two spaces between them (`1/15/2026  9:30:00 AM`), as has a whole date
+ * where the locale shows its time (`15.01.2026  00:00:00` in de-DE), and a percentage
  * has its decimal separator. A date Excel cannot show (before 1900 or past
  * 9999) is null too: the formula bar shows the number as stored. US English
  * when unset.
@@ -149,7 +150,7 @@ export function formulaBarText(
   const code =
     kind === "time" && value < 1
       ? shown.longTime
-      : Number.isInteger(value)
+      : Number.isInteger(value) && !shown.wholeDateShowsTime
         ? shown.shortDate
         : `${shown.shortDate}  ${shown.longTime}`;
   const text = formatNumber(value, code, locale);

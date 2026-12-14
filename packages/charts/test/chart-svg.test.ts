@@ -665,6 +665,30 @@ describe("legend", () => {
     expect([square?.tagName, square?.getAttribute("width")]).toEqual(["rect", "7"]);
   });
 
+  it("shows a legend label that fits whole, in a bottom, a side and a wrapped legend", () => {
+    // A line key's width plus a label's estimated width, less the key, is a
+    // hair under the label's width in floating point: the label must not be
+    // cut for that.
+    const margin = seriesView("Margin", [3, 4]);
+    expect(
+      texts(
+        render(chartView("line", [margin], { legend: "bottom" })),
+        ".sheetwrite-chart-legend-item text",
+      ),
+    ).toEqual(["Margin"]);
+    expect(
+      texts(
+        render(chartView("line", [margin], { legend: "right" })),
+        ".sheetwrite-chart-legend-item text",
+      ),
+    ).toEqual(["Margin"]);
+    const many = ["Margin", "Contribution margin", "Gross margin", "Net operating margin"].map(
+      (name) => seriesView(name, [1, 2]),
+    );
+    const wrapped = render(chartView("line", many, { legend: "bottom" }));
+    expect(texts(wrapped, ".sheetwrite-chart-legend-item text")).toContain("Net operating margin");
+  });
+
   it("lists a bar chart's series bottom up and leaves out deleted entries", () => {
     expect(
       texts(render(chartView("bar", [NORTH, SOUTH])), ".sheetwrite-chart-legend-item text"),
