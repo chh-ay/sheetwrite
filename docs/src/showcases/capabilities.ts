@@ -23,6 +23,7 @@ export type CapabilityOwnerId =
   | "host-rows"
   | "spreadsheet"
   | "analysis"
+  | "data-model"
   | "formula-assist"
   | "queries"
   | "version-history";
@@ -214,13 +215,21 @@ export const CAPABILITY_OWNERS: readonly CapabilityOwner[] = [
     href: "/showcases/analysis/",
     routeFile: "docs/src/routes/showcases.analysis.tsx",
     responsibility:
-      "Pivot tables and live charts over two years of orders: a pivot by month and region, a chart over its output, and the side panel that edits both. Relationships between workbook tables, key checks, pivots over fields of related tables, measures, GETPIVOTDATA over a model pivot, and the Relationships panel. Dashboard sheets of KPI cards, slicers, PivotCharts and pivots on a twelve-column grid: slicers filter them together; move, resize and add items, each one undo step.",
+      "Pivot tables and live charts over two years of orders: a pivot by month and region, a chart over its output, and the side panel that edits both. Dashboard sheets of KPI cards, slicers, PivotCharts and pivots on a twelve-column grid: slicers filter them together; move, resize and add items, each one undo step.",
     kind: "capability",
     tabs: [
       { id: "pivots", label: "Pivots and charts" },
-      { id: "data-model", label: "Data model" },
       { id: "dashboards", label: "Dashboards" },
     ],
+  },
+  {
+    id: "data-model",
+    label: "Data Model",
+    href: "/showcases/data-model/",
+    routeFile: "docs/src/routes/showcases.data-model.tsx",
+    responsibility:
+      "Relationships between workbook tables, key checks, pivots over fields of related tables, DAX measures added at run time, GETPIVOTDATA over a model pivot, and the Data Model panel.",
+    kind: "capability",
   },
   {
     id: "formula-assist",
@@ -639,16 +648,16 @@ export const CAPABILITY_INVENTORY: readonly Capability[] = [
     id: "modeling.data-model",
     title: "Data model and measures",
     area: "modeling",
-    primary: "analysis",
+    primary: "data-model",
     interaction:
-      "Switch the model pivot's rows between fields of two related tables, repeat a lookup key and orphan an order, and read the key status and the GETPIVOTDATA totals.",
+      "Switch the model pivot's rows between fields of two related tables, add a DAX measure with CALCULATE and ALL, open Data › Relationships, repeat a lookup key and orphan an order, and read the key status and the GETPIVOTDATA totals.",
     scope: "browser",
     accessibility:
       "Each relationship's key status is a polite status badge; the pivot totals are text in the side panel.",
     testPath: "test/browser/showcase-data-model.spec.ts",
     sharedModules: ["docs/src/showcases/scenarios/data-model.ts"],
     boundary:
-      "Excel's data model binary is not written, so Excel opens an exported file without relationships.",
+      "The exported data model is written for Excel for Windows; other Excel apps are not checked.",
   },
   {
     id: "persistence.version-history",

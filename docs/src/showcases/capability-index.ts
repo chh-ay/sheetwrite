@@ -119,11 +119,11 @@ export const CAPABILITY_INDEX: readonly CapabilityGroup[] = [
         href: "/showcases/analysis/",
       },
       {
-        owner: "analysis",
+        owner: "data-model",
         name: "The Data Model",
         summary: "Relationships between tables and measures written in DAX.",
         proof: "Add a DAX measure and read it in the model's pivot",
-        href: "/showcases/analysis/#data-model",
+        href: "/showcases/data-model/",
       },
       {
         owner: "analysis",
