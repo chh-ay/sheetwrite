@@ -106,6 +106,27 @@ export default defineConfig({
       },
     },
     {
+      // The XLSX codec takes its values from core's light subpaths. A value
+      // from the root entry loads the whole grid into every process that
+      // converts a file, which a server that only converts files pays at start.
+      files: ["packages/xlsx/src/**"],
+      rules: {
+        "no-restricted-imports": [
+          "error",
+          {
+            paths: [
+              {
+                name: "@sheetwrite/core",
+                allowTypeImports: true,
+                message:
+                  "Import values from @sheetwrite/core/codec (re-export them there); the root entry loads the whole grid.",
+              },
+            ],
+          },
+        ],
+      },
+    },
+    {
       // Core also builds its DOM with h() and s(). An override replaces the
       // rule's list, so this one holds the shared entries too. dom.ts is where
       // h() and s() create elements. canvas-paint.ts and cell-fill-paint.ts
