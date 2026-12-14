@@ -78,6 +78,8 @@ export interface SheetwriteGridProps<Id extends RowBridgeId = RowBridgeId>
   onKeyBindingsChange?: GridAdapterEventHandlers["onKeyBindingsChange"];
   /** Receives the user's custom lists after each change in the Custom Lists dialog. */
   onCustomListsChange?: GridAdapterEventHandlers["onCustomListsChange"];
+  /** Receives the row selection column's checked rows after each change. */
+  onRowSelectionChange?: GridAdapterEventHandlers["onRowSelectionChange"];
   /** Fires after the adapter publishes a ready Grid generation. */
   onReady?: GridAdapterEventHandlers["onReady"];
   /** Additional class appended to the required `sheetwrite` host class. */
@@ -124,6 +126,7 @@ const SheetwriteGridComponent = forwardRef<Grid, SheetwriteGridProps>(
       addons,
       renderers,
       editors,
+      rowSelection: row_selection,
       datePicker: date_picker,
       overscan,
       minColumns: min_columns,

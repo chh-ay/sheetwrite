@@ -366,6 +366,7 @@ export class WorkerRenderer implements Renderer {
         rowNumbers: pane.rowNumbers,
         filteredRows: pane.filteredRows,
         filterHeaders: pane.filterHeaders,
+        rowChecks: pane.rowChecks,
       };
     });
 

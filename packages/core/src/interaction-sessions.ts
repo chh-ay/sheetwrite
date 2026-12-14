@@ -44,6 +44,7 @@ import { listButtonRect } from "./overlay-painter.js";
 import type { PickList } from "./pick-list.js";
 import type { PivotExpandButton, PivotFieldButton } from "./pivot-buttons.js";
 import { MIN_COLUMN_WIDTH, MIN_ROW_HEIGHT, resizeTargetAt } from "./resize.js";
+import type { RowSelection } from "./row-selection.js";
 import type { CellRef, SelectionModel, SelRect } from "./selection.js";
 import type { SheetKey } from "./sheet-commands.js";
 import type { SheetwriteStore } from "./store.js";
@@ -124,7 +125,7 @@ interface CellEntry {
   readonly navigate: EditNavigate;
 }
 
-interface InteractionDependencies {
+export interface InteractionDependencies {
   host: HTMLElement;
   scroller: HTMLDivElement;
   viewportEl: HTMLDivElement;
@@ -132,6 +133,8 @@ interface InteractionDependencies {
   geometry: GeometryLayoutController;
   grid: Grid;
   customEditors: ReadonlyMap<string, CellEditor>;
+  /** The row selection column, while `GridOptions.rowSelection` is on. */
+  rowSelection: () => RowSelection | null;
   /** `GridOptions.datePicker`: the built-in picker, the host's editor for date cells, or none. */
   datePicker: boolean | CellEditor;
   highlightCells: (ranges: HighlightRange[] | null) => void;
@@ -414,6 +417,7 @@ export class InteractionSessions {
 
   private readonly on_context_menu = (e: MouseEvent): void => {
     if (!this.menu_settings) return;
+    if (this.deps.rowSelection()?.contextMenu(e)) return;
     e.preventDefault();
     // A long press, where the browser makes one a menu (Chrome on Android), opens the touch bar.
     const is_touch = e instanceof PointerEvent && e.pointerType === "touch";
@@ -1590,6 +1594,7 @@ export class InteractionSessions {
     // Column letters select columns and row numbers select rows; Shift
     // extends, Ctrl/Cmd adds, and a drag across the headers extends, as in Excel.
     const px = this.deps.geometry.viewportX(e.clientX, viewport_rect);
+    if (this.deps.rowSelection()?.pointerDown(e, px, py, is_touch)) return;
     const column_header = py < theme.headerHeight;
     const row_header = !column_header && px < theme.rowHeaderWidth;
     if (column_header || row_header) {
@@ -2081,6 +2086,7 @@ export class InteractionSessions {
       e.preventDefault();
       return;
     }
+    if (this.deps.rowSelection()?.keyDown(e)) return;
     if (this.leave_grid_key(e)) return;
 
     // Headless hosts own the keymap: a handler intercepts first and consumes

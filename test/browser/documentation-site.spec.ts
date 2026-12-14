@@ -114,7 +114,7 @@ async function blur_focus(page: Page): Promise<void> {
   });
 }
 
-test("every page starts with a skip link, and a phone has a route back home and to the showcases", async ({
+test("every page starts with a skip link, and a phone's one-row header reaches every section through its menu", async ({
   page,
 }) => {
   // One page per layout: landing, hub, showcase, framework page, docs shell.
@@ -142,37 +142,97 @@ test("every page starts with a skip link, and a phone has a route back home and 
   await page.setViewportSize({ width: 390, height: 900 });
   await page.getByRole("link", { name: "Sheetwrite home", exact: true }).click();
   await expect(page).toHaveURL(siteUrl("/"));
-  // Phones keep the site links in the header's menu.
-  await page.getByRole("button", { name: "Site menu", exact: true }).click();
-  await page
+  // A phone's header is the brand, search and the menu button, in one row,
+  // down to the narrowest phone; the sections are in the menu.
+  for (const width of [390, 320]) {
+    await page.setViewportSize({ width, height: 900 });
+    expect(await header_row(page, ".sw-header"), `site header at ${width}`).toEqual({
+      rows: 1,
+      cut: [],
+      items: ["Sheetwrite home", "Search docs", "Menu"],
+    });
+  }
+  await page.getByRole("button", { name: "Menu", exact: true }).click();
+  const menu = page.getByRole("dialog", { name: "Menu", exact: true });
+  await menu
     .getByRole("navigation", { name: "Site", exact: true })
-    .getByRole("link", { name: "Docs", exact: true })
+    .getByRole("link", { name: "Guides", exact: true })
     .click();
   await expect(page).toHaveURL(siteUrl("/docs/"));
   await expect(
     page
       .locator("main")
-      .getByRole("link", { name: /Getting started/ })
+      .getByRole("link", { name: /Features/ })
       .first(),
   ).toBeVisible();
-  // Showcases is a tab of the documentation bar at every width. On a phone
-  // every tab fits the bar's row, none cut at its edge, and each keeps its
-  // full name.
-  const sections = page.getByRole("navigation", { name: "Documentation sections", exact: true });
-  const cut = await sections.evaluate((bar) => {
-    const edge = bar.getBoundingClientRect();
-    return [...bar.querySelectorAll("a")]
-      .filter((tab) => {
-        const box = tab.getBoundingClientRect();
-        return box.left < edge.left - 0.5 || box.right > edge.right + 0.5;
-      })
-      .map((tab) => tab.textContent);
-  });
-  expect(cut).toEqual([]);
-  await expect(sections.getByRole("link", { name: "API Reference", exact: true })).toBeVisible();
+  // The documentation's bar is the same row, and its menu holds the same
+  // sections over the section's own pages, the version, the source and the
+  // theme, each with its name.
+  for (const width of [390, 320]) {
+    await page.setViewportSize({ width, height: 900 });
+    expect(await header_row(page, ".sw-docs-bar"), `docs bar at ${width}`).toEqual({
+      rows: 1,
+      cut: [],
+      items: ["Sheetwrite home", "Search docs", "Menu"],
+    });
+  }
+  await page.getByRole("button", { name: "Menu", exact: true }).click();
+  const sections = menu.getByRole("navigation", { name: "Site", exact: true });
+  await expect(sections.getByRole("link")).toHaveText([
+    "Get started",
+    "Guides",
+    "API",
+    "Compatibility",
+    "Showcases",
+  ]);
+  await expect(sections.getByRole("link", { name: "Guides", exact: true })).toHaveAttribute(
+    "aria-current",
+    "page",
+  );
+  await expect(menu.getByRole("link", { name: /^Version .* releases$/ })).toBeVisible();
+  await expect(menu.getByRole("link", { name: "Source GitHub", exact: true })).toBeVisible();
+  await expect(menu.getByRole("button", { name: /theme/i })).toBeVisible();
   await sections.getByRole("link", { name: "Showcases", exact: true }).click();
   await expect(page).toHaveURL(siteUrl("/showcases/"));
 });
+
+/**
+ * A header's visible items by accessible name, how many rows they take and
+ * which of them the header's edges cut.
+ */
+async function header_row(
+  page: Page,
+  selector: string,
+): Promise<{ rows: number; cut: string[]; items: string[] }> {
+  return page.locator(selector).evaluate((header) => {
+    const edge = header.getBoundingClientRect();
+    // A control's label is its first text child; the key hint follows it.
+    const name = (item: Element): string =>
+      item.getAttribute("aria-label") ?? item.querySelector("span")?.textContent?.trim() ?? "";
+    const shown = [...header.querySelectorAll(":scope > a, :scope > * a, :scope button")].filter(
+      (item) =>
+        item.closest("dialog") === null &&
+        !item.classList.contains("sw-skip-link") &&
+        item.getClientRects().length > 0,
+    );
+    const centres = new Set(
+      shown.map((item) => {
+        const box = item.getBoundingClientRect();
+        return Math.round(box.top + box.height / 2);
+      }),
+    );
+    return {
+      rows: centres.size,
+      cut: shown
+        .filter((item) => {
+          const box = item.getBoundingClientRect();
+          return box.left < edge.left - 0.5 || box.right > edge.right + 0.5;
+        })
+        .map(name),
+      items: shown.map(name),
+    };
+  });
+}
 
 test("a guide has one heading, a canonical URL and its section icon; sidebar icons centre on their first line", async ({
   page,
@@ -234,6 +294,26 @@ async function misplaced_icons(page: Page, { wraps = false } = {}): Promise<stri
   if (wraps) expect(rows.some((row) => row.lines > 1)).toBe(true);
   return rows.filter((row) => !(Math.abs(row.offset) <= BOX_ROUNDING_PX)).map((row) => row.label);
 }
+
+// An icon is a `<use>` of a symbol in the sprite file, a second document the
+// browser fetches and draws from. An engine that does not, or an address it
+// cannot read, leaves every icon an empty box and reports no error.
+test("icons draw from the sprite file @portability", async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto("/docs/start/installation/");
+  const icons = page.locator(".sw-icon:visible use");
+  expect(await icons.count()).toBeGreaterThan(0);
+  // A drawn symbol has a box; a reference that resolved to nothing has none.
+  await expect
+    .poll(() =>
+      icons.evaluateAll((uses) =>
+        uses
+          .filter((use) => (use as SVGUseElement).getBBox().width === 0)
+          .map((use) => use.getAttribute("href")),
+      ),
+    )
+    .toEqual([]);
+});
 
 test("a code-name title wraps between its words, never inside one", async ({ page }) => {
   for (const [width, route] of [

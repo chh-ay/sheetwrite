@@ -27,6 +27,10 @@ export const MOVED_HEADINGS: Readonly<Record<string, Readonly<Record<string, str
   "/docs/frameworks/vue/": { "mount-a-grid": "/docs/frameworks/vue/#show-a-grid" },
   "/docs/frameworks/svelte/": { "mount-a-grid": "/docs/frameworks/svelte/#show-a-grid" },
   "/docs/frameworks/vanilla/": { "mount-a-grid": "/docs/frameworks/vanilla/#show-a-grid" },
+  "/docs/start/engine-families/": {
+    "the-families": "/docs/start/engine-families/#what-each-family-holds",
+    "preload-families": "/docs/start/engine-families/#load-families-up-front",
+  },
   "/docs/start/installation/": {
     "server-rendered-host-boundaries": "/docs/start/installation/#server-rendered-apps",
     "engine-families": "/docs/start/installation/#formulas-that-load-on-demand",

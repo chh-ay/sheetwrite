@@ -160,6 +160,27 @@ export interface CellEditorInstance {
   destroy(): void;
 }
 
+/** The settings of the row selection column ({@link GridOptions.rowSelection}). */
+export interface RowSelectionOptions {
+  /**
+   * What the select-all box checks while a filter or hidden rows leave rows
+   * out of view: the rows in view (`"visible"`, the default, as Excel's
+   * commands on a filtered list act on its visible rows) or every row (`"all"`).
+   */
+  selectAll?: "visible" | "all";
+}
+
+/** The rows the row selection column has checked, after a change (`row-selection-change`). */
+export interface RowSelectionChange {
+  readonly sheet: SheetId;
+  /** Every checked row, as zero-based sheet rows, ascending. */
+  readonly rows: readonly number[];
+  /** The rows this change checked. */
+  readonly added: readonly number[];
+  /** The rows this change unchecked. */
+  readonly removed: readonly number[];
+}
+
 /** Framework-neutral named editor definition registered through GridOptions.editors. */
 export interface CellEditor {
   /** Builds the editor inside `host`, an element placed over the cell, and returns its lifecycle. */
@@ -1161,6 +1182,14 @@ export interface GridOptions {
   /** Named custom editors resolved from each column's `editor` field. */
   editors?: Record<string, CellEditor>;
   /**
+   * A checkbox column at the start of the row header for picking rows (off
+   * by default), with a select-all box in the corner. A right-click or long
+   * press on that box offers to select the visible rows or every row. The
+   * picked rows are sheet rows, so sorting, filtering and hiding keep them;
+   * read them with `getSelectedRows` and the `row-selection-change` event.
+   */
+  rowSelection?: boolean | RowSelectionOptions;
+  /**
    * The date and time picker of cells formatted as a date or time (default
    * true). It opens under the cell editor on F2, a double-click or a tap,
    * and on Alt+Down while typing; typed entry works as without it. `false`
@@ -1390,6 +1419,8 @@ export interface GridEvents {
    * store it and pass it back as `config.customLists`.
    */
   "custom-lists-change": { lists: string[][] };
+  /** The row selection column's rows changed, by the user or the API. */
+  "row-selection-change": RowSelectionChange;
 }
 
 /**
@@ -1720,6 +1751,22 @@ export interface Grid extends Disposable {
   showRows(rows?: readonly number[]): void;
   /** Currently hidden data rows on the active sheet. */
   hiddenRows(): readonly number[];
+  /**
+   * The rows the row selection column has checked on `sheet` (the active
+   * sheet by default), as zero-based sheet rows, ascending. Empty while
+   * `rowSelection` is off.
+   */
+  getSelectedRows(sheet?: SheetId): number[];
+  /** Check `rows` (sheet rows) on `sheet` and uncheck the rest; nothing while `rowSelection` is off. */
+  setSelectedRows(rows: readonly number[], sheet?: SheetId): void;
+  /**
+   * Check the active sheet's rows, as the select-all box does: with
+   * `visibleOnly`, only the rows a filter or hiding leaves in view. Without
+   * options, `rowSelection.selectAll` decides.
+   */
+  selectAllRows(options?: { visibleOnly?: boolean }): void;
+  /** Uncheck every row of the active sheet. */
+  clearRowSelection(): void;
   /**
    * Whether the last paste can be redone on the shown rows only. True when the
    * last change is a paste on the active sheet that wrote into hidden rows,

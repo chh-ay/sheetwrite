@@ -101,7 +101,7 @@ import {
   registerTableCommands,
 } from "./grid-dialogs.js";
 import { hyperlinkAt, resolveHyperlinkTarget, sanitizeCellHyperlink } from "./hyperlink.js";
-import { InteractionSessions } from "./interaction-sessions.js";
+import { type InteractionDependencies, InteractionSessions } from "./interaction-sessions.js";
 import { Keymap } from "./keymap.js";
 import type { LazyModule } from "./lazy-module.js";
 import { onPaintModuleLoaded } from "./lazy-paint.js";
@@ -152,6 +152,7 @@ import { registerGridDocument } from "./restore-commit.js";
 import type { CommandToolbar } from "./ribbon/command-toolbar.js";
 import { assertRibbonConfig, chromePlaceholder } from "./ribbon/ribbon-metrics.js";
 import type { Ribbon } from "./ribbon/ribbon.js";
+import { createRowSelection, type RowSelection, rowCheckWidth } from "./row-selection.js";
 import { registerSheetViews, type SavedSheetView, withSheetViews } from "./saved-sheet-views.js";
 import { FirstFailure, scheduleFrame, Scope, ScopeSlot } from "./scope.js";
 import { SearchController } from "./search-controller.js";
@@ -891,7 +892,11 @@ export class GridImpl implements Grid {
     "engine-failed": new Set(),
     "key-bindings-change": new Set(),
     "custom-lists-change": new Set(),
+    "row-selection-change": new Set(),
   };
+  /** `GridOptions.rowSelection`, which widens the gutter, and its column once made. */
+  private readonly row_selection_option: GridOptions["rowSelection"];
+  private row_selection: RowSelection | null = null;
 
   /** Which renderer actually constructed; set by `create_renderer`. */
   private active_renderer_kind: "canvas" | "worker" = "canvas";
@@ -1072,8 +1077,8 @@ export class GridImpl implements Grid {
     this.displayed_has_view = this.loadable?.hasView(this.active_sheet) ?? false;
     this.content_theme = withWorkbookFont(this.base_theme, this.store.getWorkbook().defaultFont);
     this.zoom = this.view_states.savedZoom(this.active_sheet);
+    this.row_selection_option = opts.rowSelection;
     this.theme = this.with_adaptive_gutter(
-      zoomed_theme(this.content_theme, this.zoom),
       workbook.sheets.find((sheet) => sheet.id === this.active_sheet)?.rowCount ?? 0,
     );
 
@@ -1483,13 +1488,14 @@ export class GridImpl implements Grid {
     this.renderer = this.create_renderer(opts, this.viewport_el);
     this.renderer.setRenderers(this.custom_renderers);
 
-    this.interactions = new InteractionSessions({
+    const interaction_deps: InteractionDependencies = {
       host,
       scroller: this.scroller,
       viewportEl: this.viewport_el,
       geometry: this.geometry,
       grid: this,
       customEditors: this.custom_editors,
+      rowSelection: () => this.row_selection,
       datePicker: opts.datePicker ?? true,
       highlightCells: (ranges) => this.highlightCells(ranges),
       columnHeader: (col) => this.column_header(col),
@@ -1637,7 +1643,8 @@ export class GridImpl implements Grid {
       },
       cancelCut: () => this.clipboard.cancelCut(),
       dialogs: this.dialog_host,
-    });
+    };
+    this.interactions = new InteractionSessions(interaction_deps);
 
     this.interactions.configureMenu(config);
 
@@ -1800,9 +1807,11 @@ export class GridImpl implements Grid {
       focusCell: () => this.selection.focusCell,
       descriptionAt: (row, col) => this.cell_description(row, col),
       selection: () => this.selection.toSelection(this.active_sheet),
+      rowSelection: () => this.row_selection,
     });
 
     this.read_windows = new ReadWindowController({
+      rowChecks: (rows) => this.row_selection?.checks(rows),
       // Under a filter or hidden rows the headers show sheet row numbers, as in
       // Excel; a view sort keeps view positions, as rows have no order to keep.
       rowNumbers: (rows) => {
@@ -1881,6 +1890,12 @@ export class GridImpl implements Grid {
       },
       regionStyles: () => this.region_styles_window(),
       previewWindow: () => this.format_preview,
+    });
+    this.row_selection = createRowSelection(opts.rowSelection, interaction_deps, {
+      listeners: this.listeners["row-selection-change"],
+      menu: this.interactions,
+      readWindows: this.read_windows,
+      mirror: this.aria_mirror,
     });
 
     // With their code here (a page that has preloaded it), the lazy parts are
@@ -2058,6 +2073,7 @@ export class GridImpl implements Grid {
       this.notes?.refresh();
     }
 
+    this.row_selection?.applyOps(event.transaction.patches);
     // Chart edits, undo and sheet changes all arrive here.
     this.sync_objects();
     this.schedule_render();
@@ -2786,9 +2802,12 @@ export class GridImpl implements Grid {
     this.read_windows.noteViewportMoved();
   }
 
-  /** The gutter tracks the active sheet's digit count; identity when unchanged. */
-  private with_adaptive_gutter(theme: Theme, row_count: number): Theme {
-    const row_header_width = adaptiveRowHeaderWidth(theme, row_count);
+  /** The zoomed theme, its gutter fitting the digit count and the row selection column. */
+  private with_adaptive_gutter(row_count: number): Theme {
+    const theme = zoomed_theme(this.content_theme, this.zoom);
+    const row_header_width =
+      adaptiveRowHeaderWidth(theme, row_count) +
+      rowCheckWidth(this.row_selection_option, this.zoom);
     return row_header_width === theme.rowHeaderWidth
       ? theme
       : { ...theme, rowHeaderWidth: row_header_width };
@@ -2800,8 +2819,8 @@ export class GridImpl implements Grid {
     );
     this.datasource_controller.resize(this.sheet().rowCount);
     // Row-count changes can grow the row-number gutter (e.g. crossing 1M rows).
-    const adjusted = this.with_adaptive_gutter(this.theme, this.sheet().rowCount);
-    if (adjusted !== this.theme) {
+    const adjusted = this.with_adaptive_gutter(this.sheet().rowCount);
+    if (adjusted.rowHeaderWidth !== this.theme.rowHeaderWidth) {
       this.theme = adjusted;
       this.renderer.setTheme(this.theme);
       this.dom_overlay.setTheme(this.theme);
@@ -4984,10 +5003,7 @@ export class GridImpl implements Grid {
    */
   private apply_zoomed_theme(): void {
     this.content_theme = withWorkbookFont(this.base_theme, this.store.getWorkbook().defaultFont);
-    this.theme = this.with_adaptive_gutter(
-      zoomed_theme(this.content_theme, this.zoom),
-      this.sheet().rowCount,
-    );
+    this.theme = this.with_adaptive_gutter(this.sheet().rowCount);
     this.renderer.setTheme(this.theme);
     this.dom_overlay.setTheme(this.theme);
     this.object_layer?.setTheme(this.theme);
@@ -6426,6 +6442,22 @@ export class GridImpl implements Grid {
 
   hiddenRows(): readonly number[] {
     return [...(this.sheet().hiddenRows ?? [])].sort((a, b) => a - b);
+  }
+
+  getSelectedRows(sheet?: SheetId): number[] {
+    return this.row_selection?.selectedRows(sheet) ?? [];
+  }
+
+  setSelectedRows(rows: readonly number[], sheet?: SheetId): void {
+    this.row_selection?.setSelectedRows(rows, sheet);
+  }
+
+  selectAllRows(options?: { visibleOnly?: boolean }): void {
+    this.row_selection?.selectAllRows(options);
+  }
+
+  clearRowSelection(): void {
+    this.row_selection?.clear();
   }
 
   canPasteVisibleRows(): boolean {
