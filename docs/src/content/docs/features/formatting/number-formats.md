@@ -4,7 +4,7 @@ headTitle: Excel number formats
 description: Show numbers and dates with Excel-style format codes and an explicit locale.
 ---
 
-A column or a cell can carry an Excel-style `numberFormat` code, and a column can carry a BCP 47 `numberLocale`, so numbers and dates paint the same way on every host.
+A column or a cell can carry an Excel-style `numberFormat` code, and a column can carry a BCP 47 `numberLocale`, so numbers and dates look the same on every computer.
 
 ```ts prelude="core" partial="column definitions and an initialized grid" title="Column defaults and a cell override"
 import type { Workbook } from "@sheetwrite/core";
@@ -215,7 +215,7 @@ The Text format `@` shows a number as General would. What you type into a cell f
 
 Date and time formats support numeric and named month and day fields, 12-hour and 24-hour time, minutes, seconds and their fractions (`ss.000`), and AM/PM. Serial 0 shows as January 0, 1900, as in Excel. A negative serial or one past December 31, 9999 is no date: the cell fills with `#` at any width, and `TEXT()` returns `#VALUE!`. Neighboring time tokens decide whether `m` means month or minute. Elapsed time in brackets counts past one day or one hour, as in Excel: `[h]:mm:ss` shows 1.5 days as `36:00:00`, `[mm]:ss` shows 1.5 hours as `90:00`, and `[ss]` shows 1.5 minutes as `90`. `TEXT()` in formulas reads the same codes: `=TEXT(40944,"d mmm yyyy")` is `5 Feb 2012`.
 
-UTC fields make date rendering the same in every host timezone. Locale-specific separators and names come from `numberLocale`, not from the browser's locale.
+Dates are drawn from their UTC fields, so they look the same in every time zone. Locale-specific separators and names come from `numberLocale`, not from the browser's locale.
 
 ### Locales
 

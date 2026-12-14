@@ -17,9 +17,9 @@ After a user types a value and presses Enter, the log shows `edit-enter 1`.
 
 ## Event direction
 
-`change` is the committed transaction stream. `ChangeEvent.source` is `local` for user or API output that a host may persist, and `remote` for already-persisted input that must not be enqueued again. Selection, search, renderer fallback, and other UI events remain observational.
+`change` is the committed transaction stream. `ChangeEvent.source` is `local` for edits by the user or your code, which your app may save, and `remote` for already-persisted input that must not be enqueued again. Selection, search, renderer fallback and other UI events only report; they change nothing to save.
 
-Framework `onGridChange` / `grid-change` callbacks carry the same committed event. Adapter readiness is `{ grid, generation, reason }`; `reason` distinguishes `initial`, `input-reset`, and `renderer-reset`. The imperative ref, exposed handle, or binding is assigned before readiness and cleared on replacement.
+Framework `onGridChange` / `grid-change` callbacks carry the same committed event. The framework components' ready event is `{ grid, generation, reason }`; `reason` is `initial`, `input-reset` or `renderer-reset`. The React ref, Vue exposed grid or Svelte binding is set before the ready event and cleared when the grid is replaced.
 
 ## Grid events
 
@@ -86,11 +86,11 @@ sync.destroy();
 
 - Persist only `change` events with `source: "local"`. Remote input is observable but never belongs in outgoing local persistence.
 - `changes` is empty for commits that only change metadata.
-- Hydration from a snapshot and datasource pages emit no user change event.
+- Loading a snapshot and loading data source pages emit no change event.
 
 ## See also
 
 - [Grid methods](/docs/features/grid/grid-methods/#lifecycle)
 - [Persistence](/docs/features/data/persistence/)
 - [Error handling](/docs/concepts/error-handling/)
-- Generated [`GridEvents`](/docs/api/core/grid-events/), [`ChangeEvent`](/docs/api/core/change-event/) and [`SyncCoordinatorEvent`](/docs/api/core-sync/sync-coordinator-event/) contracts
+- API reference: [`GridEvents`](/docs/api/core/grid-events/), [`ChangeEvent`](/docs/api/core/change-event/) and [`SyncCoordinatorEvent`](/docs/api/core-sync/sync-coordinator-event/)

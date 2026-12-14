@@ -73,9 +73,7 @@ export const DOCS_PICTURE_PLACEMENTS: Readonly<Record<string, readonly PicturePl
   "/docs/concepts/runtime-ownership/": [
     { after: "virtualization--scaled-scroll", picture: "virtual-scroll" },
   ],
-  "/docs/frameworks/lifecycle/": [
-    { after: "readiness-is-generation-scoped", picture: "generations" },
-  ],
+  "/docs/frameworks/lifecycle/": [{ after: "when-the-grid-is-ready", picture: "generations" }],
   "/docs/import-export/": [{ after: AFTER_LEAD, picture: "xlsx" }],
   "/docs/import-export/csv-and-tsv/": [
     { after: "output-and-injection-safety", picture: "csv-injection" },

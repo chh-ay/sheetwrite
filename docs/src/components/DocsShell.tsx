@@ -1,5 +1,5 @@
 import {
-  DOCS_TABS,
+  TAB_LANDING_PAGES,
   type DocumentNeighbours,
   documentNeighbours,
   nearestNavigationItem,
@@ -114,7 +114,7 @@ function eyebrow_for(
     const pkg = location?.ancestors.find((item) => item.label === title_package);
     return { label: title_package, icon: pkg?.icon };
   }
-  if (DOCS_TABS.some((tab) => tab.href === active_href)) return undefined;
+  if (active_href !== undefined && TAB_LANDING_PAGES.has(active_href)) return undefined;
   if (location === undefined) return { label: "Documentation" };
   const group = location.ancestors.at(-1);
   // A group's own page is the group: the section names its place.

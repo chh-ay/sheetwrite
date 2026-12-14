@@ -1,6 +1,6 @@
 ---
 title: Authoring and references
-description: Store formula sources, use references and local names, and handle scalar values and errors.
+description: How Sheetwrite stores formulas, how references and names work, how values convert between types, and which errors a formula can show.
 ---
 
 ```ts prelude="core" partial="requires an initialized grid with the inputs shown below" title="Add a range"
@@ -63,7 +63,7 @@ Sheetwrite evaluates formulas in the Rust/WASM calculation engine. Formula sourc
 
 Sheetwrite intentionally implements a coherent spreadsheet subset. It does **not** claim full Google Sheets or Excel formula parity.
 
-See the generated [formula function contract](/docs/reference/formula-functions/) for the complete inventory-derived function table and the [detailed compatibility results](/docs/reference/compatibility-results/) for checked operator, spill, preservation, and unsupported boundaries.
+See the [function reference](/docs/reference/formula-functions/) for the complete list of functions and the [detailed compatibility results](/docs/reference/compatibility-results/) for checked operator, spill, preservation, and unsupported boundaries.
 
 ## Authoring formulas
 
@@ -81,13 +81,13 @@ grid.applyTransaction({
 });
 ```
 
-`store.getFormula(address)` returns the source. `store.getCell(address).resolved` returns the evaluated scalar or error sentinel. An unsupported function evaluates to `#NAME?`, but its source remains retrievable and persists through snapshots/XLSX round-trips so a later engine can evaluate it.
+`store.getFormula(address)` returns the source. `store.getCell(address).resolved` returns the calculated value or error. A function Sheetwrite does not have shows `#NAME?`, but the formula is kept: you can still read it, and it is saved in snapshots and XLSX files, so a later version can calculate it.
 
 ## Supported formulas
 
-The checked, versioned `sheetwrite.formula-capabilities` contract is the source of truth for function registration. Its generated reference lists every function, grouped by family, with aliases, exact signature and semantic profiles, implementation and evidence paths, source links, and behavior status. Do not infer support from an Excel, Google Sheets, or OpenFormula function with a similar name.
+The [function reference](/docs/reference/formula-functions/) lists every function Sheetwrite calculates, grouped by category, with its aliases, syntax and known differences from Excel, and each function has its own page with the checks recorded in Excel. It is generated from the list the engine itself is tested against. A function that exists in Excel, Google Sheets or OpenFormula is supported only if it is listed there.
 
-[Browse the generated formula function contract →](/docs/reference/formula-functions/)
+[Browse the function reference →](/docs/reference/formula-functions/)
 
 Function names are case-insensitive. Commas are the only documented argument separator. Interior omitted optional arguments are preserved (`XLOOKUP(key, keys, results,, 0)`). Locale-specific separators are not accepted.
 
@@ -114,8 +114,8 @@ Errors are values for display and dependency propagation, not `NaN` or blank ren
 Coercion follows these documented rules:
 
 - Arithmetic converts numeric text and booleans (`TRUE = 1`, `FALSE = 0`); nonnumeric text returns `#VALUE!`. Numeric text is what `VALUE` reads: a plain number (`1e3`, `.5`), a date (`2024-01-31`, `1/31/2024`), a time alone or after a date and a space or `T` (`13:30`, `1:30:15 PM`, `2024-01-31 13:30`, `2024-01-31T06:00`), or a number with `,` group separators and a trailing `%` (`1,234.5%`). A date with a time reads as the date's serial plus the fraction of a day, so `="2024-01-31 12:00"+0` is 45322.5. The date or number must be the whole text: spaces may surround it but not split it, and nothing but a time may follow a date, so `2024-01-31 notes` and `1 234` stay text. Date arguments read the same text, and `NUMBERVALUE` takes its own separators and ignores spaces.
-- Direct scalar boolean/text arguments may be coerced by numeric functions. Text/booleans reached through a range are ignored by numeric aggregates, matching common spreadsheet behavior.
-- Empty scalar arithmetic behaves as zero. Empty range cells are skipped.
+- A boolean or text typed directly as an argument may be converted by numeric functions. Text and booleans inside a range are ignored by functions such as `SUM`, as in other spreadsheets.
+- An empty single value counts as zero in arithmetic. Empty cells in a range are skipped.
 - Comparisons are case-insensitive for text and use spreadsheet type ordering.
 - A number that becomes text, as in `=(0.1+0.2)&""`, keeps 15 significant digits, as in Excel: the result is `0.3`. Exponents from -9 to 14 give plain digits, and other numbers use scientific notation, such as `1E+15`.
 - `AND`, `OR`, `NOT`, and `IF` accept booleans, numbers, and the text `TRUE`/`FALSE`.

@@ -3,18 +3,10 @@
    classes instead of restyling their own copies. */
 
 /* ── Icons: the Sheetwrite sprite, one stroke, sizes on a 4 px grid ──────
-   Stroke and colour are inherited into each <use>d symbol; the accent marks
-   the selected part of an icon. A filled control (primary button, active
-   badge) sets --sw-icon-accent to its ink so the accent never vanishes. */
-/* The page's inline symbol sheet (IconSprite): takes no space and is never
-   painted itself. */
-.sw-icon-sprite {
-  position: absolute;
-  width: 0;
-  height: 0;
-  overflow: hidden;
-}
-
+   Each icon is a <use> of its symbol in the sprite file (icons/icon-href.ts).
+   Stroke and colour are inherited into the symbol; the accent marks the
+   selected part of an icon. A filled control (primary button, active badge)
+   sets --sw-icon-accent to its ink so the accent never vanishes. */
 .sw-icon {
   flex: none;
   width: var(--sw-icon-sm);
@@ -57,14 +49,11 @@ a:not([class]) > .sw-icon:last-child {
   --sw-icon-mask-copy: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M14.5 6V5.5a2 2 0 0 0-2-2h-7a2 2 0 0 0-2 2v7a2 2 0 0 0 2 2H6'/%3E%3Crect x='9.5' y='9.5' width='11' height='11' rx='2'/%3E%3Crect x='18' y='18' width='3.5' height='3.5' rx='.5' fill='black' stroke='none'/%3E%3C/svg%3E");
 }
 
-/* ── Body text: the body face's word space ────────────────────────────── */
+/* ── Figures: one width everywhere ──────────────────────────────────────
+   The body face's default figures are proportional. On a site about numbers
+   they are tabular, so columns, counters and values that change line up. */
 body {
-  word-spacing: var(--sw-word-spacing-body);
-}
-
-/* Code keeps one character per column, so its spaces stay the font's own. */
-:where(code, pre, kbd, samp, .expressive-code) {
-  word-spacing: normal;
+  font-variant-numeric: tabular-nums;
 }
 
 /* ── Headings: every heading is in the display face ──────────────────────
@@ -74,12 +63,6 @@ body {
 :where(h1, h2, h3, h4, h5, h6) {
   font-family: var(--sw-font-display);
   letter-spacing: var(--sw-tracking-heading);
-  word-spacing: normal;
-}
-
-/* Numbers line up: tabular figures in every table and fact list. */
-:where(table, dd) {
-  font-variant-numeric: tabular-nums;
 }
 
 /* ── Eyebrow: the label above a title ───────────────────────────────────── */
@@ -533,7 +516,7 @@ a.sw-card:hover {
   color: var(--sw-code-punctuation);
 }
 
-/* JetBrains Mono ligatures turn `===` into one glyph; code shows what is typed.
+/* A code face's ligatures turn `===` into one glyph; code shows what is typed.
    Expressive Code reverts every property inside its frames, so its code and
    token spans need a selector that outranks that reset. */
 code,
@@ -565,7 +548,14 @@ samp,
   stroke-width: 2;
 }
 
-/* ── Site header: one header on every page ──────────────────────────────── */
+/* ── Site header: one header on every page ────────────────────────────────
+   The brand, the site's sections, then search, the version, GitHub and the
+   theme. It is one row at every width and nothing in it wraps: as the row
+   narrows, items leave for the menu (components/SiteMenu.tsx) in order of
+   need. GitHub first; then the search field becomes its button; then the
+   sections, the version and the theme together, which leaves the brand,
+   search and the menu button. The documentation's bar (site-shell.css) has
+   the same items and follows the same order. */
 .sw-header {
   /* The page frame's edges (--sw-frame-max), so the header's content starts
      and ends where the page's does. */
@@ -574,23 +564,20 @@ samp,
   position: sticky;
   z-index: var(--sw-z-header);
   top: 0;
-  display: grid;
+  display: flex;
   min-height: var(--sw-header-height);
-  grid-template-columns: auto minmax(0, 1fr) auto;
-  gap: var(--sw-space-2) var(--sw-space-8);
-  align-items: center;
-  padding: var(--sw-space-2) var(--sw-header-inset);
+  gap: var(--sw-space-8);
+  align-items: stretch;
+  padding-inline: var(--sw-header-inset);
   border-bottom: var(--sw-hairline) solid var(--sw-border);
   background: color-mix(in srgb, var(--sw-surface-0) 92%, transparent);
   backdrop-filter: blur(var(--sw-blur-surface));
-}
-
-.sw-header[data-has-search="true"] {
-  grid-template-columns: auto auto minmax(0, 1fr) auto;
+  white-space: nowrap;
 }
 
 .sw-header__brand {
   display: inline-flex;
+  flex: none;
   gap: var(--sw-space-2);
   align-items: center;
   color: var(--sw-fg-strong);
@@ -599,115 +586,109 @@ samp,
   text-decoration: none;
 }
 
-/* The nav is a popover (the phone menu); on wide screens it sits in the bar,
-   so the browser's popover box styles are reset here. */
 .sw-header__nav {
-  position: static;
   display: flex;
-  width: auto;
-  height: auto;
-  min-width: 0;
-  margin: 0;
-  padding: 0;
+  flex: none;
   gap: var(--sw-space-1);
-  align-items: center;
-  overflow: visible;
-  border: 0;
-  background: none;
-  color: inherit;
-}
-
-.sw-header__nav a,
-.sw-header__link {
-  color: var(--sw-fg-muted);
-}
-
-/* Hover: a deeper tint and the strong text colour, visible on the bar in both
-   themes. */
-.sw-header__nav a:hover,
-.sw-header__link:hover {
-  background: var(--sw-surface-3);
-  color: var(--sw-fg-strong);
-}
-
-.sw-header__nav a[aria-current] {
-  background: var(--sw-accent-soft);
-  color: var(--sw-fg-strong);
-  font-weight: var(--sw-weight-semibold);
-}
-
-/* A chip on the brand: its own small padding, a pill from its own text. */
-.sw-header__version {
-  --sw-py: 0.2em;
-  --sw-px: 0.5em;
-  padding: var(--sw-py) var(--sw-px);
-  border: var(--sw-hairline) solid var(--sw-border-strong);
-  border-radius: calc(var(--sw-py) + var(--sw-lh) / 2 + var(--sw-hairline));
-  color: var(--sw-fg-muted);
-  font: var(--sw-weight-semibold) var(--sw-text-eyebrow) / var(--sw-leading-control)
-    var(--sw-font-mono);
+  align-items: stretch;
 }
 
 .sw-header__actions {
   display: flex;
-  gap: var(--sw-space-1);
+  flex: 1 0 auto;
+  gap: var(--sw-space-2);
   align-items: center;
-  justify-self: end;
+  justify-content: flex-end;
 }
 
-/* Wide screens: GitHub sits in the actions and the menu button is hidden. */
-.sw-header__nav .sw-header__nav-github,
-.sw-header__menu {
+.sw-header__link {
+  flex: none;
+  color: var(--sw-fg-muted);
+}
+
+/* The search field is as wide here as in the documentation's bar. */
+.sw-header .sw-search-button {
+  width: var(--sw-docs-search-width);
+}
+
+@media (hover: hover) {
+  .sw-header__link:hover {
+    background: var(--sw-surface-3);
+    color: var(--sw-fg-strong);
+  }
+}
+
+/* ── The header's sections ────────────────────────────────────────────────
+   The same links in the site header and the documentation's bar. A link
+   stretches to the bar's height; the current section has strong text over
+   an accent line on the bar's edge. */
+.sw-site-sections a {
+  position: relative;
+  flex: none;
+  border-radius: 0;
+  color: var(--sw-fg-muted);
+}
+
+@media (hover: hover) {
+  .sw-site-sections a:hover {
+    color: var(--sw-fg-strong);
+  }
+}
+
+.sw-site-sections a[aria-current] {
+  color: var(--sw-fg-strong);
+  font-weight: var(--sw-weight-semibold);
+}
+
+.sw-site-sections a[aria-current]::after {
+  position: absolute;
+  inset-inline: var(--sw-px);
+  bottom: calc(-2 * var(--sw-hairline));
+  height: calc(2 * var(--sw-hairline));
+  border-radius: var(--sw-radius-inner) var(--sw-radius-inner) 0 0;
+  background: var(--sw-accent);
+  content: "";
+}
+
+/* The version reads as a value: the code face, one width per digit. */
+.sw-site-version {
+  font-family: var(--sw-font-mono);
+}
+
+.sw-site-version[aria-current] {
+  color: var(--sw-fg-strong);
+  font-weight: var(--sw-weight-semibold);
+}
+
+/* The menu button shows only where the row has handed items to the menu. */
+.sw-nav-toggle {
   display: none;
 }
 
-/* Phones: one row (brand, search or menu, theme). The site links open from
-   the menu button as a popover panel under the bar; documentation pages hold
-   the same links in their own menu drawer. */
-@media (max-width: 54rem) {
-  .sw-header,
-  .sw-header[data-has-search="true"] {
-    grid-template-columns: minmax(0, 1fr) auto;
+/* GitHub leaves first: the menu has it under Source. */
+@media (max-width: 80rem) {
+  .sw-site-source {
+    display: none;
+  }
+}
+
+/* Then the sections, the version and the theme move into the menu together,
+   and the menu button shows. The documentation's bar does the same where its
+   sidebar goes (site-shell.css). */
+@media (max-width: 63.999rem) {
+  .sw-header {
     min-height: var(--sw-header-height-compact);
-    padding-block: var(--sw-space-1);
+    gap: var(--sw-space-4);
   }
 
-  .sw-header[data-has-search="true"] {
-    grid-template-columns: minmax(0, 1fr) auto auto;
-  }
-
-  .sw-header__link {
+  .sw-header__nav,
+  .sw-header .sw-site-version,
+  .sw-header__actions > [data-theme-toggle] {
     display: none;
   }
 
-  .sw-header__menu {
-    display: inline-flex;
-  }
-
-  .sw-header__nav {
-    position: fixed;
-    top: var(--sw-header-height-compact);
-    bottom: auto;
-    right: 0;
-    left: 0;
-    display: none;
-    flex-direction: column;
-    align-items: stretch;
-    padding: var(--sw-space-2) var(--sw-header-inset) var(--sw-space-4);
-    border-bottom: var(--sw-hairline) solid var(--sw-border);
-    background: var(--sw-surface-0);
-    box-shadow: var(--sw-shadow-md);
-  }
-
-  .sw-header__nav:popover-open {
-    display: flex;
-  }
-
-  .sw-header__nav a,
-  .sw-header__nav .sw-header__nav-github {
-    display: flex;
-    justify-content: flex-start;
-    min-height: var(--sw-target-coarse);
+  .sw-header .sw-nav-toggle {
+    display: inline-grid;
   }
 }
 
@@ -717,10 +698,6 @@ samp,
   .sw-header__brand,
   .sw-header__actions .sw-icon-button {
     position: relative;
-  }
-  /* Room for the buttons' areas to sit side by side without overlapping. */
-  .sw-header__actions {
-    gap: var(--sw-space-2);
   }
   .sw-header__brand::after,
   .sw-header__actions .sw-icon-button::after {

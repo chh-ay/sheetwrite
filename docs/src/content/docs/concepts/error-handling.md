@@ -46,8 +46,8 @@ The guard checks the shape only: a string `name` and `message`, a non-empty
 string `code` and `operation`, and a JSON-safe `context` when present. It
 accepts cross-realm errors and serialized envelopes, and it does not compare
 `code` with a list, so a code from a newer release passes. Give a `switch` on
-`error.code` a `default` branch. A serialized envelope is structural; code
-that requires `Error` identity should construct or receive a live
+`error.code` a `default` branch. A serialized envelope is only a plain object; code
+that needs a real `Error` (for `instanceof` or a stack) should create or receive a
 `SheetwriteError`.
 
 ```ts prelude="wasm" partial="requires surrounding host state" title="Operational recovery"
@@ -78,11 +78,11 @@ grid.on("export-error", ({ error }) => {
 });
 ```
 
-Framework initialization callbacks and Grid operational events carry the same
-class identity exported by `@sheetwrite/core` and `@sheetwrite/core/adapter`.
-Normal mutation denials remain `mutation-rejected` results/events, and
-incomplete paged queries retain their explicit capability/result contracts;
-they are not converted into generic exceptions.
+The startup callbacks of the framework components and the grid's error events carry the same
+error classes that `@sheetwrite/core` and `@sheetwrite/core/adapter` export.
+An edit refused by validation or protection is still a `mutation-rejected` result or event, and
+a query over pages that have not loaded still returns its own incomplete result;
+neither becomes a thrown error.
 
 ## Message ids
 
@@ -92,8 +92,8 @@ category; `toJSON()` includes it. The [errors
 reference](/docs/reference/errors/) lists every id with its English text.
 Branch on `code`; use `messageId` to tell failures apart in logs or to show
 your own text for one of them, since an id stays the same when its text is
-reworded. A message a host passes as text, such as an adapter's
-`PersistenceError`, has no id.
+reworded. A message your code supplies as text, such as the message of a
+`PersistenceError` your adapter throws, has no id.
 
 ## Typed error index
 
@@ -109,7 +109,7 @@ and [`SheetwriteErrorOperation`](/docs/api/core/sheetwrite-error-operation/).
 list the same values at run time; Sheetwrite does not read them, so a bundle
 that does not import them does not contain them.
 
-Bad host input that has no boundary class has the code `invalid-argument`:
+A bad argument from your code that has no error class of its own has the code `invalid-argument`:
 simple columns (`create-grid`), row bridge options and row IDs
 (`row-bridge`), a custom `CellRenderer.dom()` result (`render`), store options
 (`store`) and resource reports (`resource-diagnostics`). A sheet ID that no
@@ -136,14 +136,14 @@ Each error asks for one kind of fix:
 
 | Error | What to do |
 | --- | --- |
-| `SnapshotValidationError` | Fix the input. It rejects a malformed workbook before partial hydration: inspect its path-qualified `errors`, and fix or reject the source instead of retrying unchanged bytes. |
+| `SnapshotValidationError` | Fix the input. It rejects a malformed workbook before any of it loads: inspect its `errors`, each with the path to the bad field, and fix or reject the source instead of retrying unchanged bytes. |
 | `SyncProtocolError` | Fix the input. It rejects malformed or resource-violating remote input: fix the producer, and do not replay the same payload. |
 | `DelimitedTextOptionsError` | Fix the option. It rejects an invalid CSV/TSV ceiling before work starts, so retrying the same configuration cannot succeed. |
-| `SnapshotResourceError` | Reduce the document, or explicitly raise the named host-controlled ceiling. It reports bounded workbook construction. |
+| `SnapshotResourceError` | Reduce the document, or raise the limit it names, which you control. It reports a workbook too large to build within the limits. |
 | `DelimitedTextResourceError`, `XlsxResourceError` | Reduce the input or output, or explicitly change the applicable limit. Both keep `resource`, `limit` and `actual`. |
 | `IncompleteDataError` | Load the datasource pages it names, or use a visible-window operation. Do not treat unloaded cells as empty. |
 | `SyncPendingCapacityError` | Drain or reconcile pending work, then retry. It rejects a new local transaction before it can exceed the durable queue ceiling. |
-| `PersistenceError` | Read its `cause` and code. It keeps the host load or commit `cause`, and its code tells aborted work, invalid snapshots, resource limits, missing state and rejected commits apart. |
+| `PersistenceError` | Read its `cause` and code. It keeps the `cause` your load or commit code threw, and its code tells aborted work, invalid snapshots, resource limits, missing state and rejected commits apart. |
 | `IndexedDbPendingCommitStorageError` | Read its code: browser storage that is unavailable, blocked, aborted, corrupt or out of quota. |
 | A worker failure | Nothing to fix: the grid keeps working on the canvas renderer and emits `renderer-fallback`, as described below. |
 

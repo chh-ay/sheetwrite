@@ -1,6 +1,6 @@
 ---
 title: Accessibility
-description: Understand the ARIA grid mirror, keyboard behavior, focus, and visible-window accessibility limits.
+description: How screen readers read the canvas grid through a hidden copy of the visible cells, how the keyboard and focus work, and what the limits are.
 ---
 
 The grid paints to a `<canvas>`, which assistive technology can not read. To make
@@ -77,12 +77,12 @@ requestAnimationFrame(() => {
 
 ## The host
 
-The host holds the grid's chrome as well as its cells: the toolbar or ribbon,
-the sheet tabs, the Find & Replace bar and the side panels. ARIA lets an element
+The host is the element you pass to `createGrid`. It holds the toolbar or ribbon,
+the sheet tabs, the Find & Replace bar and the side panels as well as the cells. ARIA lets an element
 with role `grid` contain only rows (its
 [required owned elements](https://www.w3.org/TR/wai-aria-1.2/#mustContain)),
 so the host is a labelled `group` that keeps the keyboard focus, and the mirror
-inside it is the `grid`. `createGrid` annotates the host element:
+inside it is the `grid`. `createGrid` sets these attributes on the host element:
 
 | Attribute | Value |
 | --- | --- |
@@ -99,14 +99,14 @@ Inside the grid, Tab and Shift + Tab move the active cell, as in Excel. Two
 keys take the focus out of the grid, so the keyboard is never trapped:
 
 - **F6 and Shift + F6** move to the next or previous part of the window, as
-  Excel's F6 does. In the [spreadsheet shell](/docs/features/grid/toolbar-and-ribbon/)
+  Excel's F6 does. In the [full spreadsheet layout](/docs/features/grid/toolbar-and-ribbon/)
   the parts are the ribbon or toolbar, the formula bar, the sheet, the sheet
   tabs and the status bar. A grid on its own moves to the page's next or
   previous control.
 - **Escape, then Tab or Shift + Tab**, when no cell is being edited, moves to
   the page's next or previous control.
 
-The host's `aria-description` says this once, when the focus enters the grid. A host that sets its own `aria-description` keeps it.
+The host's `aria-description` says this once, when the focus enters the grid. If you set your own `aria-description` on the host, it is kept.
 
 ## The SR-only mirror
 
@@ -174,7 +174,7 @@ and scrolling columns likewise keep their absolute one-based sheet positions.
 A focused cell note is connected through `aria-describedby` to hidden plain text.
 Validation list and checkbox editors use real `listbox` / `option` and `checkbox`
 semantics, with the rule help text as their accessible label.
-Host-supplied editors receive a `context.label` composed from that same
+Your own [custom editors](/docs/features/grid/custom-editors/) receive a `context.label` built from that same
 semantic/positional header and row number. Core applies it to the retained editor
 wrapper and to the first focusable control when the editor did not provide its
 own name. Commit, cancel, reset, and unmount return focus to the grid; teardown
