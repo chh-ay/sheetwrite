@@ -38,7 +38,7 @@ export type SheetNameIssueCode =
   | "reserved"
   | "duplicate";
 
-/** Successful canonical name or an actionable validation failure. */
+/** The name in its standard form, or why it is not valid. */
 export type SheetNameValidationResult =
   | {
       readonly ok: true;
@@ -264,7 +264,7 @@ export interface Workbook {
   activeSheet: SheetId;
   /** Formula names shared by the workbook or shadowed within a sheet scope. */
   namedRanges?: NamedRangeSnapshot[];
-  /** Opaque OOXML graphs from an imported file; edits drop the graphs that depend on them. */
+  /** OOXML parts from an imported file, kept as they are; edits drop the parts that depend on them. */
   xlsxSource?: XlsxSourceSnapshot;
   /** Iterative calculation options; absent means the defaults. */
   calculation?: CalculationSettings;
@@ -459,7 +459,7 @@ export interface DataValidationRule {
   inputMessage?: string;
 }
 
-/** Serializable client UX policy. A host resolver decides whether a local mutation may proceed. */
+/** A range protected in the browser, saved with the workbook. Your resolver decides whether a local edit may proceed. */
 export interface ProtectedRange {
   /** Stable ID, unique on the sheet. */
   id: string;
@@ -515,10 +515,10 @@ export type CommitReason =
   | "redo"
   /** Restore of a history version. */
   | "restore"
-  /** `store.applyTransaction` from host code / unclassified. */
+  /** `store.applyTransaction` from your code, or anything unclassified. */
   | "api";
 
-/** Local operation and protected-range context supplied to the host policy. */
+/** The local operation and the protected range it touches, passed to your resolver. */
 export interface ProtectionRequest {
   /** The protected range the operation touches. */
   protectedRange: Readonly<ProtectedRange>;
@@ -528,7 +528,7 @@ export interface ProtectionRequest {
   commitReason: CommitReason;
 }
 
-/** Host-owned client UX permission callback for protected mutations. */
+/** Your callback that allows or denies a local edit to a protected range. It runs in the browser only. */
 export type ProtectionResolver = (request: ProtectionRequest) => "allow" | "deny";
 
 /** Stable lifecycle rejection codes suitable for inline sheet-management UI. */
@@ -765,7 +765,7 @@ export interface XlsxSourcePart {
   readonly data: string;
 }
 
-/** What an opaque graph reads; any change to it drops the graph on save. */
+/** What a kept group of parts reads; any change to it drops the group on save. */
 export interface XlsxSourceDependency {
   /** Stable ID of the sheet the graph reads. */
   readonly sheetId: SheetId;
@@ -916,7 +916,7 @@ export interface WorkbookSnapshot {
     /** Stable ID of the sheet shown when the workbook opens. */
     activeSheet: SheetId;
     namedRanges?: NamedRangeSnapshot[];
-    /** Opaque OOXML graphs kept for the next XLSX save; never interpreted by Sheetwrite. */
+    /** OOXML parts kept as they are for the next XLSX save; Sheetwrite never reads them. */
     xlsxSource?: XlsxSourceSnapshot;
     /** Iterative calculation options; omitted when every field has its default. */
     calculation?: CalculationSettings;

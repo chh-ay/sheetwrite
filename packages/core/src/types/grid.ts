@@ -100,7 +100,7 @@ export type CellEditorNavigation = "down" | "right" | "left" | "none";
  * edited, `enter` when typing opened the cell editor (arrow keys commit),
  * `edit` after F2 or a double-click (arrow keys move the caret), and `point`
  * while an arrow key or the pointer has just picked a reference for a formula.
- * A host-supplied editor is `edit`; a list rule's list is `ready`.
+ * A custom editor is `edit`; a list rule's list is `ready`.
  */
 export type CellMode = "ready" | "enter" | "edit" | "point";
 
@@ -157,7 +157,7 @@ export interface CellEditorInstance {
   commit(navigation: CellEditorNavigation): string | undefined | Promise<string | undefined>;
   /** Called on Escape or when the grid ends the edit without writing. */
   cancel(): void;
-  /** Called last: remove listeners and DOM, since the host element is removed next. */
+  /** Called last: remove listeners and DOM, since the editor's element is removed next. */
   destroy(): void;
 }
 
@@ -201,7 +201,7 @@ export interface CellEditor {
  *   grid because a newer action of the same kind (copy or cut, paste) started
  *   or the grid was destroyed first.
  * - `"rejected"` — the grid refused the paste's change, so nothing was
- *   pasted: a protected range, a host's admission, a document limit, or a
+ *   pasted: a protected range, your app's paste check, a document limit, or a
  *   clipboard with more rows, columns, cells or text than a paste may have.
  *   The grid says why, beside the `mutation-rejected` event for a change.
  */
@@ -264,7 +264,7 @@ export interface PasteSpecialOptions {
 /** Header semantics used by the retained canvas and accessibility mirror. */
 export type GridPresentation = "spreadsheet" | "data-grid";
 
-/** Imperative operations the toolbar and context menu bind to; also exposed as `Grid.actions`. */
+/** The commands the toolbar and context menu run; also exposed as `Grid.actions`. */
 export interface GridActions {
   /** Open the version history panel. Requires the history add-on for this grid. */
   versionHistory(): void;
@@ -589,7 +589,7 @@ export interface GridActions {
   /**
    * Excel's Show All Notes: show every note beside its cell, on every sheet,
    * or only the notes shown with {@link GridActions.showHideNote}. Like
-   * Excel's, it is a display setting for the session, not saved in the
+   * Excel's, it is a display setting until the page closes, not saved in the
    * workbook. Its command state is `showAllNotes`.
    */
   showAllNotes(): void;
@@ -758,7 +758,7 @@ export interface RibbonConfig {
  * The `GridConfig` switches that choose built-in commands. They apply to every
  * renderer of the command model: the toolbar, the full ribbon and the compact
  * ribbon. Each defaults to true, except `export` and `keyboardSettings`, which
- * a host turns on.
+ * your app turns on.
  */
 export type CommandFlags = Pick<
   GridConfig,
@@ -907,7 +907,7 @@ export type KeyBindings = NonNullable<KeyboardOptions["bindings"]>;
 /**
  * The Keyboard shortcuts dialog, where the user rebinds the built-in actions.
  * Shortcuts are a user preference, not part of the workbook: the grid emits
- * `key-bindings-change` after each change, and the host stores the bindings
+ * `key-bindings-change` after each change, and your app stores the bindings
  * and passes them back through `config.keyboard.bindings`.
  *
  * @example
@@ -940,7 +940,7 @@ export interface KeyboardSettingsOptions {
  * @see GridConfig.contextMenu
  */
 export interface ContextMenuItem {
-  /** Stable host identifier, exposed as `data-context-menu-item`. */
+  /** Stable identifier you choose, exposed as `data-context-menu-item`. */
   id?: string;
   /** Built-in action to bind (or "separator"). Omit when supplying `onClick`. */
   action?: ContextMenuActionName;
@@ -985,8 +985,8 @@ export type ContextMenuItems =
   | ((context: ContextMenuContext) => readonly ContextMenuItem[]);
 
 /**
- * Which built-in chrome and commands the grid shows. When `config` is set the built-in toolbar is
- * shown; control flags default to `true` except the opt-in `export` and
+ * Which built-in toolbar, ribbon and commands the grid shows. When `config` is set, the
+ * built-in toolbar is shown; control flags default to `true` except the opt-in `export` and
  * `keyboardSettings` flags.
  *
  * @example
@@ -1167,7 +1167,7 @@ export interface GridOptions {
    * unchanged in both modes.
    */
   presentation?: GridPresentation;
-  /** Overrides merged over the default theme and host CSS custom properties. */
+  /** Overrides merged over the default theme and the element's CSS custom properties. */
   theme?: Partial<Theme>;
   /** Disables mutating interactions while preserving navigation and selection. */
   readOnly?: boolean;
@@ -1183,7 +1183,7 @@ export interface GridOptions {
    */
   hyperlinkActivation?: "open" | "event-only" | "internal-navigation" | "disabled";
   /**
-   * Host-owned client UX permission check. Servers must independently authorize
+   * Your check for local edits to protected ranges. Servers must independently authorize
    * every submitted operation; this resolver is not an authentication boundary.
    */
   protectionResolver?: ProtectionResolver;
@@ -1218,7 +1218,7 @@ export interface GridOptions {
   overscan?: number;
   /**
    * Render at least this many columns, adding empty columns past the data. A
-   * spreadsheet also adds empty columns to fill the host width; a data grid
+   * spreadsheet also adds empty columns to fill the element's width; a data grid
    * adds them only through this option.
    */
   minColumns?: number;
@@ -1305,7 +1305,7 @@ export interface ReplacePreview {
 }
 
 /**
- * View-aware editable snapshot of one cell, for hosts building a detached
+ * View-aware editable snapshot of one cell, for apps building their own
  * formula bar or cell inspector. `address` is the translated *data* address —
  * the correct target for `Grid.applyTransaction` even under an active
  * sort/filter view — while the `(row, col)` inputs of
@@ -1340,14 +1340,14 @@ export interface InsertPictureOptions {
 /** The outcome of `insertPicture`, with the picture it added when it applied. */
 export type InsertPictureResult = ApplyTransactionResult & { readonly picture: PictureRef };
 
-/** Host-safe activation payload emitted only after final target validation. */
+/** A link the user followed, emitted only after its target has been checked. */
 interface HyperlinkActivationEvent {
   readonly address: CellAddress;
   readonly hyperlink: CellHyperlink;
   readonly target: ResolvedHyperlinkTarget;
   /** True once a listener called `preventDefault()`. */
   readonly defaultPrevented: boolean;
-  /** Keep the grid from opening or going to the target; the host follows it, or not. */
+  /** Keep the grid from opening or going to the target; your app follows it, or not. */
   preventDefault(): void;
 }
 
@@ -1457,7 +1457,7 @@ export interface GridEvents {
 }
 
 /**
- * Imperative grid handle for document commands, events, rendering, and teardown.
+ * The grid that `createGrid` returns: document commands, events, rendering and teardown.
  *
  * @example
  * ```ts
@@ -1478,7 +1478,7 @@ export interface GridEvents {
 export interface Grid extends Disposable {
   /** The store holding this grid's workbook data; shared with other views of it. */
   readonly store: Store;
-  /** Imperative action surface for binding custom toolbars/menus. */
+  /** The commands the built-in toolbar and menus run; call them from your own controls. */
   readonly actions: GridActions;
   /**
    * Versioned coarse runtime ownership snapshot, including datasource state.
@@ -1516,7 +1516,7 @@ export interface Grid extends Disposable {
    */
   scrollToCell(addr: CellAddress): void;
   /**
-   * Resolve browser viewport coordinates to an active-sheet cell for host-owned
+   * Resolve browser viewport coordinates to an active-sheet cell for your own
    * menus and interactions. Returns null outside the cell body.
    */
   getCellAtPoint(clientX: number, clientY: number): CellAddress | null;
@@ -1587,30 +1587,30 @@ export interface Grid extends Disposable {
   /** Platform-aware label for a bound action, or an empty string when disabled. */
   getShortcutLabel(action: KeyboardAction): string;
   /**
-   * Open the Keyboard shortcuts dialog, for a host's own menu. Does nothing
+   * Open the Keyboard shortcuts dialog, for your own menu. Does nothing
    * unless `config.keyboardSettings` is set. The dialog's code loads on first
    * use; focus returns to the element that had it when the dialog closes.
    */
   openKeyboardSettings(): void;
-  /** Imperative patch: merge `theme` into the accumulated base theme. */
+  /** Change part of the theme: merge `theme` into the current base theme. */
   setTheme(theme: Partial<Theme>): void;
   /**
    * Replace the theme option with a new partial theme. It re-runs the
    * construction-time resolution (`DEFAULT_THEME < CSS custom properties <
    * theme`) with the new partial. `undefined` restores the CSS-variable/default
    * resolution. Adapters call this for their declarative `theme` prop;
-   * imperative patching stays on {@link setTheme}.
+   * changing part of the theme stays on {@link setTheme}.
    */
   replaceTheme(theme: Partial<Theme> | undefined): void;
   /** The effective (post-zoom) theme the renderer is currently painting with. */
   getEffectiveTheme(): Theme;
   /**
-   * Update editability without replacing the Grid or clearing session state.
+   * Turn editing on or off without replacing the Grid or clearing its selection.
    * Has no effect after `engine-failed`: that grid stays read-only.
    */
   setReadOnly(readOnly: boolean): void;
   /**
-   * Reconfigure built-in chrome and keyboard handling without replacing the
+   * Change the built-in toolbar, ribbon, menus and keys without replacing the
    * Grid or clearing selection/history. Construction-bound GridOptions are not
    * accepted here.
    */
@@ -1634,10 +1634,10 @@ export interface Grid extends Disposable {
    * @see Transaction
    */
   applyTransaction(transaction: GridTransaction): ApplyTransactionResult;
-  /** Export the whole workbook document. The export is complete, authoritative, deterministic. */
+  /** Export the whole workbook document, complete, and the same for the same workbook every time. */
   exportSnapshot(): WorkbookSnapshot;
   /**
-   * Apply changes from the host, such as a collaborator's edits. They do not
+   * Apply changes from your server, such as a collaborator's edits. They do not
    * join the undo history or mark outgoing dirty state. The resulting change
    * event has `source: "remote"`.
    */
@@ -1891,7 +1891,7 @@ export interface Grid extends Disposable {
    * the opened file held, as Excel's compatibility checker asks before a
    * save: `warnings` are those {@link toXlsxWorkbook} reported, and each one
    * with `lost` is listed. Resolves `true` for Export, or at once when none
-   * loses data, and `false` for Cancel. A host that skips it writes the file
+   * loses data, and `false` for Cancel. An app that skips it writes the file
    * anyway; the loss is then reported only through `onWarning`.
    *
    * @example
@@ -1908,7 +1908,7 @@ export interface Grid extends Disposable {
    */
   confirmXlsxExport(warnings: readonly XlsxWorkbookWarning[]): Promise<boolean>;
   /**
-   * Replace the document without recreating the grid or chrome. A new import
+   * Replace the document without recreating the grid or its toolbar. A new import
    * aborts the previous loader. Failure keeps the document and history; success
    * clears undo and redo. Import is not undoable, like Excel Open.
    * Injected stores, datasource grids and attached collaboration sessions reject.
@@ -1973,7 +1973,7 @@ export interface Grid extends Disposable {
    * one undo step. The last column is never removed.
    */
   removeColumns(at: number, count?: number): void;
-  /** Add a sheet with a stable ID (see `AddSheetInput.id`). Returns the transaction's outcome, which the host can act on. */
+  /** Add a sheet with a stable ID (see `AddSheetInput.id`). Returns the transaction's outcome, which your code can act on. */
   addSheet(input: AddSheetInput): SheetLifecycleResult;
   /** Remove a sheet while preserving at least one visible worksheet. */
   removeSheet(id: SheetId): SheetLifecycleResult;
@@ -1995,7 +1995,7 @@ export interface Grid extends Disposable {
    * `null`, as Excel's Tab Color does.
    */
   setSheetTabColor(id: SheetId, color: string | null): SheetLifecycleResult;
-  /** Set host-visible worksheet state; stock UI never offers `veryHidden`. */
+  /** Show or hide a sheet; the built-in UI never offers `veryHidden`. */
   setSheetVisibility(id: SheetId, visibility: SheetVisibility): SheetLifecycleResult;
   /** Replace every conditional format rule of the active sheet with `rules`, as one undo step. */
   setConditionalFormats(rules: readonly ConditionalFormatRule[]): void;
@@ -2174,7 +2174,7 @@ export interface Grid extends Disposable {
    * Where Ctrl+Arrow would jump from (row, col). It is the data-run edge on the
    * moved axis (row for vertical moves, col for horizontal), or null when the
    * store is not columnar. Under an active sort/filter view, `row` is a view
-   * position and vertical moves return view positions. For hosts building their
+   * position and vertical moves return view positions. For apps building their
    * own keymaps (`config.keyboard`).
    */
   dataEdge(row: number, col: number, dRow: number, dCol: number): number | null;
@@ -2257,7 +2257,7 @@ export interface Grid extends Disposable {
   trimMemory(): void;
   /**
    * Free everything this grid owns: its DOM, listeners, timers, renderer,
-   * worker and caches, and the store that it created. Call it when the host
+   * worker and caches, and the store that it created. Call it when your
    * view is removed (`using` calls it at the block's end); a second call does nothing.
    */
   destroy(): void;
