@@ -1739,6 +1739,21 @@ type DocumentOp
     id: string
   }
     | {
+    op: "addMedia";
+    media: WorkbookMedia
+  }
+    | {
+    op: "setPicture";
+    sheet: SheetId;
+    picture: SheetPicture;
+    index?: number
+  }
+    | {
+    op: "removePicture";
+    sheet: SheetId;
+    id: string
+  }
+    | {
     op: "setDashboardItem";
     sheet: SheetId;
     item: DashboardItem
@@ -2041,6 +2056,14 @@ interface Grid
     removeChart(id: string, sheet?: SheetId): ApplyTransactionResult;
     selectChart(id: string | null, sheet?: SheetId): void;
     getSelectedChart(): ChartRef | null;
+    getPictures(sheet?: SheetId): readonly SheetPicture[];
+    setPicture(picture: SheetPicture, sheet?: SheetId): ApplyTransactionResult;
+    arrangePicture(id: string, to: "front" | "back", sheet?: SheetId): ApplyTransactionResult;
+    editPictureAltText(id?: string): void;
+    removePicture(id: string, sheet?: SheetId): ApplyTransactionResult;
+    insertPicture( source: Blob | ArrayBuffer | Uint8Array, options?: InsertPictureOptions, ): Promise<InsertPictureResult>;
+    selectPicture(id: string | null, sheet?: SheetId): void;
+    getSelectedPicture(): PictureRef | null;
     getSlicers(sheet?: SheetId): readonly SheetSlicer[];
     setSlicer(slicer: SheetSlicer, sheet?: SheetId): ApplyTransactionResult;
     removeSlicer(id: string): ApplyTransactionResult;
@@ -2160,6 +2183,7 @@ interface GridActions
     copy(): Promise<ClipboardOutcome>;
     cut(): Promise<ClipboardOutcome>;
     paste(): Promise<ClipboardOutcome>;
+    insertPictures(): void;
     pasteValues(): Promise<ClipboardOutcome>;
     pasteSpecial(options?: PasteSpecialOptions): Promise<ClipboardOutcome>;
     pasteVisibleRows(): void;
@@ -2289,6 +2313,7 @@ interface GridEvents
     };
     "chart-select": ChartRef | null;
     "chart-activate": ChartRef;
+    "picture-select": PictureRef | null;
     "engine-failed": {
       error: SheetwriteError
     };
@@ -2577,6 +2602,10 @@ variable ICON_NAMES
     "deleteSheet",
     "moveUp",
     "moveDown",
+    "altText",
+    "bringToFront",
+    "sendToBack",
+    "deletePicture",
     "pasteVisibleRows",
     "pivotTableOptions",
     "clearPivot",
@@ -2608,6 +2637,7 @@ variable ICON_NAMES
     "selectAllRows",
     "selectVisibleRows",
     "clearRowSelection",
+    "picture",
     "autoFitRowHeight",
     "autoFitColumnWidth",
     "freezeTopRow",
@@ -2650,6 +2680,20 @@ interface InitSheetwriteOptions
     source?: EngineSource;
     addons?: readonly SheetwriteAddon[];
   }
+
+interface InsertPictureOptions
+  export interface InsertPictureOptions {
+    at?: CellAddress;
+    offsetX?: number;
+    offsetY?: number;
+    altText?: string;
+    name?: string;
+  }
+
+type InsertPictureResult
+  export type InsertPictureResult = ApplyTransactionResult & {
+    readonly picture: PictureRef
+  };
 
 type KeyBindings
   export type KeyBindings = NonNullable<KeyboardOptions["bindings"]>;
@@ -3001,6 +3045,49 @@ type PersistenceErrorCode
     | "resource-limit"
     | "not-found"
     | "commit-rejected";
+
+type PictureAnchor
+  export type PictureAnchor =
+    | {
+    kind: "twoCell";
+    from: PictureCell;
+    to: PictureCell
+  }
+    | {
+    kind: "oneCell";
+    from: PictureCell;
+    width: number;
+    height: number
+  }
+    | {
+    kind: "absolute";
+    x: number;
+    y: number;
+    width: number;
+    height: number
+  };
+
+interface PictureCell
+  export interface PictureCell {
+    row: number;
+    col: number;
+    offsetX: number;
+    offsetY: number;
+  }
+
+type PictureMediaType
+  export type PictureMediaType =
+    | "image/png"
+    | "image/jpeg"
+    | "image/gif"
+    | "image/webp"
+    | "image/svg+xml";
+
+interface PictureRef
+  export interface PictureRef {
+    readonly sheet: SheetId;
+    readonly id: string;
+  }
 
 type PivotAggregation
   export type PivotAggregation =
@@ -3789,6 +3876,7 @@ interface RowBridgeMetadataDelta
       | "chart"
       | "pivot"
       | "slicer"
+      | "picture"
       | "dashboard";
     readonly next: unknown;
     readonly operation: DocumentOp;
@@ -4066,6 +4154,7 @@ variable SHEETWRITE_ERROR_CODES
     "incomplete-data",
     "xlsx-invalid-options",
     "unsafe-hyperlink",
+    "invalid-picture",
     "invalid-shortcut",
     "shortcut-conflict",
     "invalid-function"]
@@ -4098,6 +4187,7 @@ variable SHEETWRITE_ERROR_OPERATIONS
     "row-bridge",
     "resource-diagnostics",
     "hyperlink-activate",
+    "picture-insert",
     "keyboard-configure",
     "chart-view",
     "host-function",
@@ -4257,6 +4347,7 @@ interface Sheet
     charts?: ChartDefinition[];
     pivots?: PivotDefinition[];
     slicers?: SheetSlicer[];
+    pictures?: SheetPicture[];
   }
 
 type SheetId
@@ -4303,6 +4394,17 @@ type SheetNameValidationResult
     readonly key: string;
   };
 
+interface SheetPicture
+  export interface SheetPicture {
+    id: string;
+    media: string;
+    anchor: PictureAnchor;
+    name?: string;
+    altText?: string;
+    decorative?: boolean;
+    lockAspectRatio?: boolean;
+  }
+
 type SheetSlicer
   export type SheetSlicer = Slicer
     | Timeline;
@@ -4345,6 +4447,7 @@ interface SheetSnapshot
     charts?: ChartDefinition[];
     pivots?: PivotDefinition[];
     slicers?: SheetSlicer[];
+    pictures?: SheetPicture[];
     cells: CellBlock[];
   }
 
@@ -4433,6 +4536,7 @@ class SheetwriteError
       | "invalid-id"
       | "invalid-limits"
       | "invalid-operations"
+      | "invalid-picture"
       | "invalid-scope"
       | "invalid-shortcut"
       | "invalid-snapshot"
@@ -4485,6 +4589,7 @@ class SheetwriteError
       | "keyboard-configure"
       | "pending-storage"
       | "persistence"
+      | "picture-insert"
       | "presence"
       | "query"
       | "render"
@@ -5137,12 +5242,23 @@ interface Workbook
     dataModel?: DataModel;
     queries?: SavedQuery[];
     externalLinks?: ExternalLink[];
+    media?: WorkbookMedia[];
   }
 
 interface WorkbookFont
   export interface WorkbookFont {
     fontFamily: string;
     fontSize: number;
+  }
+
+interface WorkbookMedia
+  export interface WorkbookMedia {
+    id: string;
+    type: PictureMediaType;
+    data: string;
+    width: number;
+    height: number;
+    fallback?: string;
   }
 
 interface WorkbookSnapshot
@@ -5160,6 +5276,7 @@ interface WorkbookSnapshot
       dataModel?: DataModel;
       queries?: SavedQuery[];
       externalLinks?: ExternalLink[];
+      media?: WorkbookMedia[];
     };
     sheets: SheetSnapshot[];
   }

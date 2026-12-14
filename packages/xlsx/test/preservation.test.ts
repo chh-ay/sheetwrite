@@ -30,6 +30,8 @@ const corpus = (await Bun.file(
 };
 const PACKAGE_RELATIONSHIPS = "http://schemas.openxmlformats.org/package/2006/relationships";
 const IMAGE = "xl/media/10000000000006450000032120C875D8.jpg";
+/** The picture sample with its picture cropped, which Sheetwrite keeps as the file's own parts. */
+const OPAQUE_PICTURE_SAMPLE = "preserve-picture.xlsx (cropped)";
 const DRAWING = "xl/drawings/drawing1.xml";
 type RetainedPart = XlsxSourceSnapshot["parts"][number];
 
@@ -104,8 +106,17 @@ const QUERY_TABLE_SAMPLE = "preserve-ExcelPivotTableSample.xlsx (query table)";
 const X14 = "http://schemas.microsoft.com/office/spreadsheetml/2009/9/main";
 const SLICER_SHAPE = `<xdr:wsDr xmlns:xdr="http://schemas.openxmlformats.org/drawingml/2006/spreadsheetDrawing" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"><mc:AlternateContent><mc:Choice xmlns:a14="http://schemas.microsoft.com/office/drawing/2010/main" Requires="a14"><xdr:twoCellAnchor editAs="oneCell"><xdr:from><xdr:col>3</xdr:col><xdr:colOff>0</xdr:colOff><xdr:row>0</xdr:row><xdr:rowOff>0</xdr:rowOff></xdr:from><xdr:to><xdr:col>6</xdr:col><xdr:colOff>0</xdr:colOff><xdr:row>8</xdr:row><xdr:rowOff>0</xdr:rowOff></xdr:to><xdr:graphicFrame macro=""><xdr:nvGraphicFramePr><xdr:cNvPr id="2" name="Field1"/><xdr:cNvGraphicFramePr/></xdr:nvGraphicFramePr><xdr:xfrm><a:off x="0" y="0"/><a:ext cx="0" cy="0"/></xdr:xfrm><a:graphic><a:graphicData uri="http://schemas.microsoft.com/office/drawing/2010/slicer"><sle:slicer xmlns:sle="http://schemas.microsoft.com/office/drawing/2010/slicer" name="Field1"/></a:graphicData></a:graphic></xdr:graphicFrame><xdr:clientData/></xdr:twoCellAnchor></mc:Choice></mc:AlternateContent></xdr:wsDr>`;
 
-/** A corpus fixture, or a sample rewritten so its charts or pivots stay opaque parts. */
+/** A corpus fixture, or a sample rewritten so its charts, pictures or pivots stay opaque parts. */
 async function load(file: string): Promise<Uint8Array> {
+  if (file === OPAQUE_PICTURE_SAMPLE) {
+    return editParts(await checked_fixture("preserve-picture.xlsx"), {
+      [DRAWING]: (xml) =>
+        xml.replace(
+          "<a:stretch ",
+          '<a:srcRect l="10000" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main"/><a:stretch ',
+        ),
+    });
+  }
   if (file === OPAQUE_CHART_SAMPLE) {
     return editParts(await checked_fixture("preserve-WithChart.xlsx"), {
       "xl/charts/chart1.xml": (xml) => xml.replaceAll("c:lineChart>", "c:line3DChart>"),
@@ -204,7 +215,7 @@ describe("XLSX unmodelled-part preservation", () => {
         "xl/connections.xml",
       ],
     ],
-    ["preserve-picture.xlsx", [DRAWING, IMAGE]],
+    [OPAQUE_PICTURE_SAMPLE, [DRAWING, IMAGE]],
     ["preserve-SimpleMacro.xlsm", ["xl/vbaProject.bin"]],
     [
       "preserve-54399.xlsx",
@@ -329,7 +340,7 @@ describe("XLSX unmodelled-part preservation", () => {
   });
 
   it("keeps images across value edits and drops them when their sheet's rows move or the sheet goes", async () => {
-    const picture = await checked_fixture("preserve-picture.xlsx");
+    const picture = await load(OPAQUE_PICTURE_SAMPLE);
     const store = await edited_store(picture, "value");
     expect(partNames(await toXlsxWorkbook(store))).toContain(IMAGE);
     store.dispose();
@@ -367,7 +378,7 @@ describe("XLSX unmodelled-part preservation", () => {
   });
 
   it("keeps images when an untracked snapshot changes only cell values", async () => {
-    const imported = await fromXlsxWorkbook(await checked_fixture("preserve-picture.xlsx"));
+    const imported = await fromXlsxWorkbook(await load(OPAQUE_PICTURE_SAMPLE));
     expect(partNames(await toXlsxWorkbook(edit_first_cell(imported, "changed")))).toContain(IMAGE);
   });
 
@@ -403,7 +414,7 @@ describe("XLSX unmodelled-part preservation", () => {
   });
 
   it("drops graphs over maxPreservedBytes on import and on direct export instead of failing", async () => {
-    const picture = await checked_fixture("preserve-picture.xlsx");
+    const picture = await load(OPAQUE_PICTURE_SAMPLE);
     const over_limit = expect.objectContaining({
       part: DRAWING,
       message: expect.stringContaining("maxPreservedBytes"),
@@ -435,7 +446,7 @@ describe("XLSX unmodelled-part preservation", () => {
   });
 
   it("drops persisted graphs whose bytes or relationships were tampered with", async () => {
-    const snapshot = await fromXlsxWorkbook(await checked_fixture("preserve-picture.xlsx"));
+    const snapshot = await fromXlsxWorkbook(await load(OPAQUE_PICTURE_SAMPLE));
     const source = snapshot.workbook.xlsxSource;
     if (!source) throw new Error("picture.xlsx kept no graphs");
     const relationships_to =
@@ -472,7 +483,7 @@ describe("XLSX unmodelled-part preservation", () => {
   });
 
   it("escapes a retained part's content type in the package content types", async () => {
-    const snapshot = await fromXlsxWorkbook(await checked_fixture("preserve-picture.xlsx"));
+    const snapshot = await fromXlsxWorkbook(await load(OPAQUE_PICTURE_SAMPLE));
     const source = snapshot.workbook.xlsxSource;
     if (!source) throw new Error("picture.xlsx kept no graphs");
     const persisted: WorkbookSnapshot = JSON.parse(JSON.stringify(snapshot));
@@ -498,7 +509,7 @@ describe("XLSX unmodelled-part preservation", () => {
   it("keeps charts and images through a JSON persistence reload of a store", async () => {
     for (const [file, part] of [
       [OPAQUE_CHART_SAMPLE, "xl/charts/chart1.xml"],
-      ["preserve-picture.xlsx", IMAGE],
+      [OPAQUE_PICTURE_SAMPLE, IMAGE],
     ] as const) {
       const store = SheetwriteStore.fromSnapshot(await fromXlsxWorkbook(await load(file)));
       const persisted = JSON.parse(JSON.stringify(store.exportSnapshot())) as WorkbookSnapshot;

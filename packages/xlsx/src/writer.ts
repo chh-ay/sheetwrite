@@ -18,7 +18,7 @@ import {
   validateSheetName,
 } from "@sheetwrite/core/codec";
 
-import { type DrawingChart, type PivotChartData } from "./chart-write.js";
+import { type DrawingObject, type PivotChartData } from "./chart-write.js";
 import { staticDashboard, warnStaticDashboards } from "./dashboard.js";
 import { SHEET_METADATA_CONTENT, SHEET_METADATA_REL, sheetMetadataXml } from "./dynamic-array.js";
 import {
@@ -36,6 +36,7 @@ import {
   relationshipsXml,
   relationshipTypeMatches,
 } from "./opc.js";
+import { PictureParts } from "./picture-write.js";
 import { prepareSlicers, slicerFields } from "./pivot-slicers.js";
 import { preparePivots } from "./pivot.js";
 import type { QueryConnection } from "./query-connection.js";
@@ -89,6 +90,8 @@ export type WorkbookWriteHookResolver = (
 ) => WorkbookWriteHook | undefined;
 
 export interface WorkbookWriteHook {
+  /** The kept parts' names, lower-cased, which new parts must not take. */
+  readonly keptPartNames?: ReadonlySet<string>;
   readonly rootRelationships?: readonly ExtraRelationship[];
   readonly workbookRelationships?: readonly ExtraRelationship[];
   readonly contentTypeOverrides?: readonly ContentTypeOverride[];
@@ -134,10 +137,11 @@ export interface WorkbookWriteHook {
     | undefined;
   cellRows?(sheet: SheetSnapshot): Iterable<{ row: number; cells: readonly AbsoluteCell[] }>;
   /**
-   * Add charts to the sheet's kept drawing and return true. A worksheet has at
-   * most one `<drawing>`, so charts join a kept drawing instead of a new one.
+   * Add pictures, charts and slicer shapes to the sheet's kept drawing and
+   * return true. A worksheet has at most one `<drawing>`, so they join a kept
+   * drawing instead of a new one.
    */
-  appendCharts?(sheet: SheetSnapshot, charts: readonly DrawingChart[]): boolean;
+  appendDrawingObjects?(sheet: SheetSnapshot, objects: readonly DrawingObject[]): boolean;
   parts?(): Iterable<ZipPart>;
   /** Connection of the saved query that fills `table`, if it is written as a query table. */
   queryTable?(table: WorkbookTable): QueryTableBinding | undefined;
@@ -177,11 +181,12 @@ function metadata_snapshot(
   native_pivots: ReadonlySet<string>,
   kept_outputs: KeptOutputs,
 ): WorkbookSnapshot {
-  const { xlsxSource: _source, ...workbook } = snapshot.workbook;
+  // Pictures and their images are written as Excel's own parts, never twice.
+  const { xlsxSource: _source, media: _media, ...workbook } = snapshot.workbook;
   return {
     ...snapshot,
     workbook,
-    sheets: snapshot.sheets.map((sheet) => ({
+    sheets: snapshot.sheets.map(({ pictures: _pictures, ...sheet }) => ({
       ...sheet,
       columns: sheet.columns.map((column) => ({ ...column })),
       ...(sheet.pivots
@@ -538,6 +543,7 @@ function* write_workbook_parts(
       : {}),
   });
   const slicers = prepareSlicers(snapshot, ordered, pivots, hook?.slicerCacheNames, context);
+  const pictures = new PictureParts(snapshot, hook?.keptPartNames ?? new Set(), context);
   const metadata_name = metadata_sheet_name(snapshot);
   const overrides: ContentTypeOverride[] = [
     { part: "xl/workbook.xml", contentType: WORKBOOK_CONTENT },
@@ -583,6 +589,7 @@ function* write_workbook_parts(
         content.formulaValues?.get(sheet.id),
         slicers?.sheet(sheet.id),
         content.chartViews?.get(sheet.id),
+        pictures.sheet(export_sheet),
       );
     }
     const export_sheet = dashboard?.sheet ?? (pivots ? pivots.withSavedOutput(sheet) : sheet);
@@ -633,6 +640,9 @@ function* write_workbook_parts(
   overrides.push(...(pivots?.overrides ?? []));
   for (const part of slicers?.parts ?? []) yield part;
   overrides.push(...(slicers?.overrides ?? []));
+  // Every sheet is written, so the pictures' images are all known.
+  for (const part of pictures.parts) yield part;
+  overrides.push(...pictures.overrides);
   const metadata_number = ordered.length + 1;
   const metadata_part = `xl/worksheets/sheet${metadata_number}.xml`;
   yield {

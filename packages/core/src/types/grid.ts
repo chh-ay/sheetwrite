@@ -61,6 +61,7 @@ import type {
   ProgressPresentation,
   ProgressTask,
 } from "./notice.js";
+import type { PictureRef, SheetPicture } from "./picture.js";
 import type { PivotDefinition, PivotResultView, PivotSourceField } from "./pivot.js";
 import type { CellRenderer, Theme } from "./render.js";
 import type { SheetSlicer } from "./slicer.js";
@@ -505,16 +506,29 @@ export interface GridActions {
    * needed.
    */
   filterBySelection(): void;
-  /** Copy the focused rectangle to the system clipboard. Never rejects. */
+  /**
+   * Copy the focused rectangle to the system clipboard, or the selected
+   * picture as a PNG image. Never rejects.
+   */
   copy(): Promise<ClipboardOutcome>;
   /**
    * Copy the focused rectangle and mark it with a moving border; the next
    * paste moves its cells, as in Excel. Esc or another edit ends the cut.
-   * Never rejects.
+   * With a picture selected, copy the picture and remove it. Never rejects.
    */
   cut(): Promise<ClipboardOutcome>;
-  /** Paste at the focus cell. Never rejects. */
+  /**
+   * Paste at the focus cell. An image on the clipboard, with no cells
+   * copied beside it, becomes a picture there. Never rejects.
+   */
   paste(): Promise<ClipboardOutcome>;
+  /**
+   * Insert › Pictures: open the browser's file picker and insert each chosen
+   * image as a picture at the active cell, as `insertPicture` does. Call it
+   * from a click or key handler, which the picker needs. Does nothing on a
+   * read-only grid.
+   */
+  insertPictures(): void;
   /** Paste keeping only resolved values — no formulas, no styles (Ctrl+Shift+V). Never rejects. */
   pasteValues(): Promise<ClipboardOutcome>;
   /**
@@ -1309,6 +1323,23 @@ export interface CellInputSnapshot {
 /** Actionable transaction outcome for a stable sheet lifecycle target. */
 export type SheetLifecycleResult = ApplyTransactionResult & { readonly sheet: SheetId };
 
+/** Where `insertPicture` puts a picture, and what it calls it. */
+export interface InsertPictureOptions {
+  /** The cell of its top-left corner; default: the active cell. */
+  at?: CellAddress;
+  /** Distance of that corner from the cell's left edge, in CSS pixels; default 0. */
+  offsetX?: number;
+  /** Distance of that corner from the cell's top edge, in CSS pixels; default 0. */
+  offsetY?: number;
+  /** Its alt text, as Excel's Alt Text sets it. */
+  altText?: string;
+  /** Its name; default: the next free "Picture N" of its sheet. */
+  name?: string;
+}
+
+/** The outcome of `insertPicture`, with the picture it added when it applied. */
+export type InsertPictureResult = ApplyTransactionResult & { readonly picture: PictureRef };
+
 /** Host-safe activation payload emitted only after final target validation. */
 interface HyperlinkActivationEvent {
   readonly address: CellAddress;
@@ -1399,6 +1430,8 @@ export interface GridEvents {
   "chart-select": ChartRef | null;
   /** The user pressed Enter on a selected chart, for example to open its editor. */
   "chart-activate": ChartRef;
+  /** A picture on the active sheet was selected; `null` when no picture is selected. */
+  "picture-select": PictureRef | null;
   /**
    * Emitted once when the engine stopped after a WASM trap. `error.code` is
    * `engine-failed`. The grid keeps its last frame, is read-only and does not
@@ -2021,6 +2054,53 @@ export interface Grid extends Disposable {
   selectChart(id: string | null, sheet?: SheetId): void;
   /** The selected chart object on the active sheet, or `null` when none is selected. */
   getSelectedChart(): ChartRef | null;
+  /** Clones of the pictures on `sheet` (default: the active sheet), in drawing order. */
+  getPictures(sheet?: SheetId): readonly SheetPicture[];
+  /**
+   * Insert or replace the picture with `picture.id` on `sheet` (default: the
+   * active sheet) as one undo entry. Its image must be in `Workbook.media`;
+   * `insertPicture` adds a new image and its picture together.
+   */
+  setPicture(picture: SheetPicture, sheet?: SheetId): ApplyTransactionResult;
+  /**
+   * Bring to Front (`"front"`) or Send to Back (`"back"`): move the picture
+   * with `id` to the top or the bottom of the drawing order of the pictures
+   * on `sheet` (default: the active sheet), as one undo entry. Pictures draw
+   * under charts and slicers either way.
+   */
+  arrangePicture(id: string, to: "front" | "back", sheet?: SheetId): ApplyTransactionResult;
+  /**
+   * Open Excel's Alt Text dialog for the picture with `id` on the active
+   * sheet, or for the selected picture: its description, which screen readers
+   * read, and "Mark as decorative". OK writes both as one undo entry. Does
+   * nothing on a read-only grid or without such a picture; the dialog's code
+   * loads the first time it opens.
+   */
+  editPictureAltText(id?: string): void;
+  /** Remove the picture `id` from `sheet` (default: the active sheet) as one undo entry. */
+  removePicture(id: string, sheet?: SheetId): ApplyTransactionResult;
+  /**
+   * Insert an image as a picture, as Excel's Insert › Pictures does: its
+   * top-left corner at `at` (default: the active cell), at its own size,
+   * scaled down to fit the visible cells, moving with its cell but keeping
+   * its size (Excel's default for a picture), as one undo entry. The image
+   * is checked first: a PNG, JPEG, GIF, WebP, BMP or SVG of at most 5 MB
+   * and 16,384 pixels a side, sniffed from its bytes and decoded off the
+   * main thread; a bitmap is stored as PNG. Rejects with a `SheetwriteError`
+   * whose code is `invalid-picture` otherwise.
+   */
+  insertPicture(
+    source: Blob | ArrayBuffer | Uint8Array,
+    options?: InsertPictureOptions,
+  ): Promise<InsertPictureResult>;
+  /**
+   * Select the picture `id` on `sheet` (default: the active sheet), or
+   * deselect with `null`. Selecting a picture on another sheet activates
+   * that sheet first. Emits `picture-select`.
+   */
+  selectPicture(id: string | null, sheet?: SheetId): void;
+  /** The selected picture on the active sheet, or `null` when none is selected. */
+  getSelectedPicture(): PictureRef | null;
   /** Clones of the slicers and timelines on `sheet` (default: the active sheet). */
   getSlicers(sheet?: SheetId): readonly SheetSlicer[];
   /**

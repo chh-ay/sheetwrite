@@ -156,6 +156,14 @@ interface Grid
     removeChart(id: string, sheet?: SheetId): ApplyTransactionResult;
     selectChart(id: string | null, sheet?: SheetId): void;
     getSelectedChart(): ChartRef | null;
+    getPictures(sheet?: SheetId): readonly SheetPicture[];
+    setPicture(picture: SheetPicture, sheet?: SheetId): ApplyTransactionResult;
+    arrangePicture(id: string, to: "front" | "back", sheet?: SheetId): ApplyTransactionResult;
+    editPictureAltText(id?: string): void;
+    removePicture(id: string, sheet?: SheetId): ApplyTransactionResult;
+    insertPicture(source: Blob | ArrayBuffer | Uint8Array, options?: InsertPictureOptions): Promise<InsertPictureResult>;
+    selectPicture(id: string | null, sheet?: SheetId): void;
+    getSelectedPicture(): PictureRef | null;
     getSlicers(sheet?: SheetId): readonly SheetSlicer[];
     setSlicer(slicer: SheetSlicer, sheet?: SheetId): ApplyTransactionResult;
     removeSlicer(id: string): ApplyTransactionResult;

@@ -777,6 +777,22 @@
       "column": 8,
       "row": 12
     },
+    "altText": {
+      "column": 9,
+      "row": 12
+    },
+    "bringToFront": {
+      "column": 10,
+      "row": 12
+    },
+    "sendToBack": {
+      "column": 11,
+      "row": 12
+    },
+    "deletePicture": {
+      "column": 12,
+      "row": 12
+    },
     "pasteVisibleRows": {
       "column": 0,
       "row": 13
@@ -899,6 +915,10 @@
     },
     "clearRowSelection": {
       "column": 14,
+      "row": 14
+    },
+    "picture": {
+      "column": 15,
       "row": 14
     },
     "autoFitRowHeight": {

@@ -54,6 +54,8 @@ const STORE_EDGES: Readonly<Record<string, readonly string[]>> = {
     "../types/cell.ts",
     "../types/coordinates.ts",
     "../types/document.ts",
+    // The images a saved copy keeps: those some picture shows.
+    "../types/picture.ts",
     "window-reader.ts",
   ],
   // How sort keys reach the engine's sortRowsMulti, shared by the range sort and the view sort.
@@ -367,6 +369,18 @@ export const PUBLIC_TYPE_DOMAINS: Readonly<Record<string, PublicTypeDomain>> = {
     dependencies: ["chart"],
     exports: ["SheetSlicer", "Slicer", "SlicerItemsWithNoData", "Timeline", "TimelineLevel"],
   },
+  picture: {
+    source: "packages/core/src/types/picture.ts",
+    dependencies: ["coordinates"],
+    exports: [
+      "PictureAnchor",
+      "PictureCell",
+      "PictureMediaType",
+      "PictureRef",
+      "SheetPicture",
+      "WorkbookMedia",
+    ],
+  },
   document: {
     source: "packages/core/src/types/document.ts",
     dependencies: [
@@ -376,6 +390,7 @@ export const PUBLIC_TYPE_DOMAINS: Readonly<Record<string, PublicTypeDomain>> = {
       "dashboard",
       "data-model",
       "external-link",
+      "picture",
       "pivot",
       "query",
       "slicer",
@@ -539,6 +554,7 @@ export const PUBLIC_TYPE_DOMAINS: Readonly<Record<string, PublicTypeDomain>> = {
       "data",
       "document",
       "notice",
+      "picture",
       "pivot",
       "render",
       "slicer",
@@ -574,6 +590,8 @@ export const PUBLIC_TYPE_DOMAINS: Readonly<Record<string, PublicTypeDomain>> = {
       "GridOptions",
       "GridPanel",
       "IconOverrides",
+      "InsertPictureOptions",
+      "InsertPictureResult",
       "KeyBindings",
       "KeyboardAction",
       "KeyboardOptions",

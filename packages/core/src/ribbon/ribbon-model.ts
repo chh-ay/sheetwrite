@@ -409,6 +409,16 @@ const table: RibbonButtonSpec = {
   description: "Table: organize and analyze related data",
 };
 
+/** Insert › Illustrations › Pictures: images from this device, at the active cell. */
+const pictures: RibbonButtonSpec = {
+  ...button("Pictures", "picture", (grid) => grid.actions.insertPictures(), "edit", {
+    large: true,
+    keyTip: "P",
+  }),
+  id: "insertPictures",
+  description: "Pictures: insert a picture from this device",
+};
+
 /** Inserts a chart of `type` from the selection; the panel code loads on first use. */
 const insert_chart_of =
   (type: ChartType) =>
@@ -922,7 +932,7 @@ const RIBBON_TABS: readonly RibbonTabSpec[] = [
   {
     label: "Insert",
     keyTip: "N",
-    reduceOrder: ["notes", "links", "filters", "charts", "tables", "rowsColumns"],
+    reduceOrder: ["notes", "links", "filters", "illustrations", "charts", "tables", "rowsColumns"],
     groups: [
       {
         id: "rowsColumns",
@@ -956,6 +966,13 @@ const RIBBON_TABS: readonly RibbonTabSpec[] = [
         icon: "pivotTable",
         layout: "flow",
         controls: [pivot_table, recommended_pivots, table],
+      },
+      {
+        id: "illustrations",
+        label: "Illustrations",
+        icon: "picture",
+        layout: "flow",
+        controls: [pictures],
       },
       {
         id: "charts",

@@ -13,8 +13,8 @@ import type {
 import { XlsxResourceError } from "@sheetwrite/core/codec";
 import { inflateSync } from "fflate";
 
-import type { DrawingChart } from "./chart-write.js";
-import { CHART_REL, elementXml } from "./chart-xml.js";
+import type { DrawingObject } from "./chart-write.js";
+import { elementXml } from "./chart-xml.js";
 import { DATA_MODEL_EXTENSION } from "./data-model.js";
 import { PACKAGE_RELATIONSHIPS_NS } from "./format.js";
 import {
@@ -653,14 +653,14 @@ function max_object_id(element: XmlElement): number {
 }
 
 /**
- * Rewrite a kept drawing and its relationships so they also hold `charts`.
+ * Rewrite a kept drawing and its relationships so they also hold `objects`.
  * The kept anchors stay as parsed; new relationship ids skip the kept ones.
  */
-function append_charts_to_drawing(
+function append_objects_to_drawing(
   name: string,
   drawing: Uint8Array,
   relationships: Uint8Array | undefined,
-  charts: readonly DrawingChart[],
+  objects: readonly DrawingObject[],
   context: XlsxCodecContext,
 ): Map<string, Uint8Array> {
   const relationships_name = relationshipsPart(name);
@@ -676,14 +676,14 @@ function append_charts_to_drawing(
   let next_id = 1;
   let anchors = "";
   let added = "";
-  for (const chart of charts) {
-    while (used_ids.has(`rId${next_id}`)) next_id += 1;
-    const id = `rId${next_id++}`;
-    anchors += chart.anchorXml(++object_id, id);
-    // Slicer and timeline shapes name their view, not a part.
-    if (chart.target !== undefined) {
-      added += `<Relationship Id="${id}" Type="${CHART_REL}" Target="${escapeXml(chart.target)}"/>`;
-    }
+  for (const object of objects) {
+    const ids = object.targets.map(({ type, target }) => {
+      while (used_ids.has(`rId${next_id}`)) next_id += 1;
+      const id = `rId${next_id++}`;
+      added += `<Relationship Id="${id}" Type="${escapeXml(type)}" Target="${escapeXml(target)}"/>`;
+      return id;
+    });
+    anchors += object.anchorXml(++object_id, ids);
   }
 
   const relationships_xml = relationships_root
@@ -990,6 +990,7 @@ export function preparePreserved(
           ),
         }
       : {}),
+    keptPartNames: new Set(parts.map((part) => part.name.toLowerCase())),
     rootRelationships: graphs.filter((graph) => graph.owner === "root").map(absolute),
     workbookRelationships: workbook_graphs.map(absolute),
     externalBooks: workbook_graphs.flatMap((graph) =>
@@ -1015,7 +1016,7 @@ export function preparePreserved(
         slicerLists: slicers?.workbookLists(workbook_graphs, ids) ?? {},
       };
     },
-    appendCharts(sheet, charts) {
+    appendDrawingObjects(sheet, objects) {
       const graph = graphs.find(
         (entry) => entry.sheetId === sheet.id && relationshipTypeMatches(entry.type, "drawing"),
       );
@@ -1026,11 +1027,11 @@ export function preparePreserved(
       const relationships_bytes =
         rewritten.get(relationshipsPart(drawing.name)) ??
         (drawing_relationships && part_bytes(drawing_relationships));
-      for (const [name, bytes] of append_charts_to_drawing(
+      for (const [name, bytes] of append_objects_to_drawing(
         drawing.name,
         rewritten.get(drawing.name) ?? part_bytes(drawing),
         relationships_bytes,
-        charts,
+        objects,
         context,
       )) {
         rewritten.set(name, bytes);

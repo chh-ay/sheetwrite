@@ -35,6 +35,7 @@ import {
   type PasteArea,
 } from "./paste-rules.js";
 import type { PasteSourceCells, TargetCell } from "./paste-special.js";
+import { PICTURE_TOKEN_TYPE } from "./picture.js";
 import { type Scope, ScopeSlot } from "./scope.js";
 import type { CellRef, SelectionModel, SelRect } from "./selection.js";
 import { referenceSheetName } from "./sheet-reference.js";
@@ -162,6 +163,11 @@ export interface ClipboardControllerDeps {
    * than a paste may have. `reason` is a sentence that starts in lower case.
    */
   onPasteRefused?: (reason: string) => void;
+  /**
+   * Paste an image the clipboard holds as a picture at the active cell, as
+   * Excel pastes a copied picture or screenshot.
+   */
+  pastePicture: (image: Blob, token: string | null) => Promise<ClipboardOutcome>;
 }
 
 /** What a single paste target cell should become, or `null` to skip it. */
@@ -228,7 +234,11 @@ type ClipboardPayload =
   | { kind: "internal" | "foreign"; snapshot: ClipboardSnapshot }
   | { kind: "html"; grid: CellWrite[][] }
   | { kind: "text"; text: string }
+  | { kind: "picture"; image: Blob; token: string | null }
   | { kind: "outcome"; outcome: ClipboardOutcome };
+
+/** Image formats a paste reads, the browser's own first. */
+const PICTURE_TYPES = ["image/png", "image/jpeg", "image/gif", "image/webp", "image/svg+xml"];
 
 const EMPTY: ClipboardPayload = { kind: "outcome", outcome: "empty" };
 
@@ -370,6 +380,31 @@ async function read_clipboard_type(
 ): Promise<string | null> {
   const item = items.find((candidate) => candidate.types.includes(type));
   return item ? (await item.getType(type)).text() : null;
+}
+
+/**
+ * The image a paste places as a picture, or null. A copied picture or
+ * screenshot holds an image, and a browser's Copy Image adds an `<img>` as
+ * HTML; copied cells may add an image of themselves too, and then their
+ * table or tab-separated text wins, as Excel pastes the cells.
+ */
+async function clipboard_picture(
+  items: readonly ClipboardItem[],
+  html: string | null,
+  text: string | null,
+): Promise<{ image: Blob; token: string | null } | null> {
+  if (html !== null && /<table[\s>]/i.test(html)) return null;
+  if (text !== null && /[\t\n]/.test(text.trim())) return null;
+  for (const type of PICTURE_TYPES) {
+    const item = items.find((candidate) => candidate.types.includes(type));
+    if (!item) continue;
+    // The token of a picture this grid copied, which pastes it again with its alt text.
+    const token = item.types.includes(PICTURE_TOKEN_TYPE)
+      ? await (await item.getType(PICTURE_TOKEN_TYPE)).text()
+      : null;
+    return { image: await item.getType(type), token };
+  }
+  return null;
 }
 
 function escape_html(value: string): string {
@@ -1128,6 +1163,10 @@ export class ClipboardController {
         this.deps.loadPasteSpecial(),
       ]);
       if (payload.kind === "outcome") return payload.outcome;
+      // A picture has no cells to choose parts of; it pastes as a picture.
+      if (payload.kind === "picture") {
+        return await this.deps.pastePicture(payload.image, payload.token);
+      }
       const target = this.paste_target();
       if (payload.kind === "cut" || !target || this.deps.readOnly()) return "empty";
       return this.run_paste(() => this.apply_paste_special(special, payload, target, chosen));
@@ -1198,6 +1237,8 @@ export class ClipboardController {
         return this.run_paste(() => this.paste_external_html(payload.grid, focus));
       case "text":
         return this.run_paste(() => this.paste_external(payload.text, focus));
+      case "picture":
+        return this.deps.pastePicture(payload.image, payload.token);
     }
   }
 
@@ -1327,6 +1368,9 @@ export class ClipboardController {
 
         // The clipboard no longer holds the cut: this is a plain paste.
         this.end_cut();
+        const picture = values_only ? null : await clipboard_picture(items, html, text);
+        if (read.closed) return EMPTY;
+        if (picture) return { kind: "picture", ...picture };
         if (html !== null) {
           const grid = limited(() => parse_clipboard_html(html, values_only));
           if (grid instanceof DelimitedTextResourceError) too_large ??= grid;
@@ -1599,7 +1643,7 @@ export class ClipboardController {
    * Paste reads them.
    */
   private paste_source_cells(
-    payload: Exclude<ClipboardPayload, { kind: "cut" | "outcome" }>,
+    payload: Exclude<ClipboardPayload, { kind: "cut" | "outcome" | "picture" }>,
   ): PasteSourceCells {
     const sheet = this.deps.sheet();
     const external = (write: CellWrite, target_col: number): ClipboardCell => {
@@ -1652,7 +1696,7 @@ export class ClipboardController {
   /** Write a Paste Special of `payload` at `target`, as one undo step. */
   private apply_paste_special(
     special: PasteSpecialModule,
-    payload: Exclude<ClipboardPayload, { kind: "cut" | "outcome" }>,
+    payload: Exclude<ClipboardPayload, { kind: "cut" | "outcome" | "picture" }>,
     target: PasteTarget,
     options: PasteSpecialOptions,
   ): PasteCommit {

@@ -113,6 +113,16 @@ import { numberFormatDateKind } from "../number-format-kind.js";
 import { movedCellBounds, patchSheetId, pivotWrittenRange } from "../operation-facts.js";
 import { packedCellValue, packedSources } from "../packed-cell.js";
 import {
+  MAX_PICTURES_PER_SHEET,
+  MAX_WORKBOOK_MEDIA,
+  MAX_WORKBOOK_MEDIA_BYTES,
+  mediaByteLength,
+  pictureFitsSheet,
+  rebasePictures,
+  sanitizeMedia,
+  sanitizePicture,
+} from "../picture.js";
+import {
   type PivotExpandButton,
   type PivotFieldButton,
   pivotFieldButtons,
@@ -221,6 +231,7 @@ import type {
   Workbook,
   WorkbookSnapshot,
 } from "../types/document.js";
+import type { SheetPicture } from "../types/picture.js";
 import type {
   PivotDefinition,
   PivotFieldType,
@@ -503,6 +514,7 @@ interface MovedItems {
   readonly tables: readonly WorkbookTable[];
   readonly charts: ReadonlyMap<Sheet, readonly ChartDefinition[]> | null;
   readonly slicers: SheetSlicer[] | undefined;
+  readonly pictures: SheetPicture[] | undefined;
 }
 
 /**
@@ -4366,6 +4378,49 @@ export class StoreDataEngine {
         return true;
       }
 
+      case "addMedia": {
+        const media = this.workbook.media ?? [];
+        if (media.some((entry) => entry.id === patch.media.id)) return true;
+        const entry = sanitizeMedia(patch.media);
+        if (
+          !entry ||
+          media.length >= MAX_WORKBOOK_MEDIA ||
+          mediaByteLength(media) + mediaByteLength([entry]) > MAX_WORKBOOK_MEDIA_BYTES
+        ) {
+          return false;
+        }
+        // The list is replaced, never mutated, so a snapshot taken before stays exact.
+        this.workbook.media = [...media, entry];
+        return true;
+      }
+
+      case "setPicture": {
+        const sheet = this.sheets.find(patch.sheet);
+        const picture = sanitizePicture(patch.picture);
+        if (!sheet || !picture || !pictureFitsSheet(picture, sheet, this.workbook.media)) {
+          return false;
+        }
+        const pictures = upsertById(sheet.pictures ?? [], picture, MAX_PICTURES_PER_SHEET);
+        if (!pictures) return false;
+        if (patch.index !== undefined) {
+          // Bring to Front, Send to Back and undo place it in the drawing order.
+          const at = pictures.findIndex((entry) => entry.id === picture.id);
+          pictures.splice(at, 1);
+          pictures.splice(Math.min(patch.index, pictures.length), 0, picture);
+        }
+        sheet.pictures = pictures;
+        this.view.metadataChanged(patch.sheet);
+        return true;
+      }
+
+      case "removePicture": {
+        const sheet = this.sheets.find(patch.sheet);
+        if (!sheet?.pictures?.some((picture) => picture.id === patch.id)) return false;
+        sheet.pictures = sheet.pictures.filter((picture) => picture.id !== patch.id);
+        this.view.metadataChanged(patch.sheet);
+        return true;
+      }
+
       case "setValidationRule": {
         const sheet = this.sheets.sheetMeta(patch.sheet);
         const rule = {
@@ -5092,6 +5147,7 @@ export class StoreDataEngine {
       tables: axis === "column" ? cloneJsonValue(sheet.tables ?? []) : [],
       charts: this.capture_charts(),
       slicers: sheet.slicers,
+      pictures: sheet.pictures,
     };
   }
 
@@ -5132,6 +5188,9 @@ export class StoreDataEngine {
 
     if (axis === "column") this.restore_moved_tables(sheet, moved.tables, move_at);
     this.restore_moved_charts(moved.charts, { ...formula_edit, sheet: sheet.id, axis });
+    if (moved.pictures) {
+      sheet.pictures = rebasePictures(moved.pictures, { ...formula_edit, sheet: sheet.id, axis });
+    }
     if (moved.slicers) {
       sheet.slicers = rebaseSlicers(moved.slicers, { ...formula_edit, sheet: sheet.id, axis });
     }
@@ -5474,6 +5533,7 @@ export class StoreDataEngine {
     this.rewrite_charts((chart, owner_id) => rebaseChartAxis(chart, owner_id, edit));
     const owner = this.sheets.find(edit.sheet);
     if (owner?.slicers) owner.slicers = rebaseSlicers(owner.slicers, edit);
+    if (owner?.pictures) owner.pictures = rebasePictures(owner.pictures, edit);
   }
 
   /**
@@ -5604,6 +5664,23 @@ export class StoreDataEngine {
         slicers.push(slicer);
       }
       this.pivot_sheets_dirty.add(sheet.id);
+    }
+
+    if (snapshot.pictures?.length) {
+      if (snapshot.pictures.length > MAX_PICTURES_PER_SHEET) return false;
+      const pictures: SheetPicture[] = [];
+      for (const source of snapshot.pictures) {
+        const picture = sanitizePicture(source);
+        if (
+          !picture ||
+          pictures.some((other) => other.id === picture.id) ||
+          !pictureFitsSheet(picture, sheet, this.workbook.media)
+        ) {
+          return false;
+        }
+        pictures.push(picture);
+      }
+      sheet.pictures = pictures;
     }
 
     const handle = this.allocate_sheet(snapshot.id, snapshot.columns.length, snapshot.rowCount);

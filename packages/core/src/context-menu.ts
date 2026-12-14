@@ -309,9 +309,11 @@ export class ContextMenu {
 
   /**
    * Open at the pointer. `items` replaces the configured cell menu, for menus
-   * that belong to something other than a cell (a chart).
+   * that belong to something other than a cell (a chart). `keyboard`, for a
+   * menu the Menu key or Shift+F10 opens, puts the focus on its first row;
+   * a menu a pointer opens shows no row as focused.
    */
-  open(context: ContextMenuContext, items?: readonly ContextMenuItem[]): void {
+  open(context: ContextMenuContext, items?: readonly ContextMenuItem[], keyboard = false): void {
     const configured = this.config.contextMenu;
     const custom =
       items ??
@@ -321,7 +323,7 @@ export class ContextMenu {
           ? configured
           : null);
     if (custom !== null || context.cell === null) {
-      this.show(context, custom ?? this.built_in_items());
+      this.show(context, custom ?? this.built_in_items(), keyboard);
       return;
     }
 
@@ -337,11 +339,15 @@ export class ContextMenu {
         ? this.built_in_items()
         : pivot_fallback_items(this.grid, ui !== undefined));
     const loading = ui?.menuLoad(cell) ?? null;
-    if (loading === null) this.show(context, rows());
-    else void loading.finally(() => this.show(context, rows()));
+    if (loading === null) this.show(context, rows(), keyboard);
+    else void loading.finally(() => this.show(context, rows(), keyboard));
   }
 
-  private show(context: ContextMenuContext, rows: readonly ContextMenuItem[]): void {
+  private show(
+    context: ContextMenuContext,
+    rows: readonly ContextMenuItem[],
+    keyboard: boolean,
+  ): void {
     // A PivotTable menu whose chunk loads after the grid is destroyed opens nothing.
     if (!this.el.isConnected) return;
     this.start_opening();
@@ -352,17 +358,25 @@ export class ContextMenu {
     checkStylePart(menu, "context-menu", "The context menu");
     checkIconStyles(menu, "The context menu");
 
-    const clamped_x = Math.max(0, Math.min(context.clientX, window.innerWidth - menu.offsetWidth));
-    const clamped_y = Math.max(
-      0,
-      Math.min(context.clientY, window.innerHeight - menu.offsetHeight),
-    );
-
-    menu.style.left = `${clamped_x}px`;
-    menu.style.top = `${clamped_y}px`;
+    // As every popup, the menu keeps clear of the window's edges.
+    const margin = POPUP_VIEWPORT_MARGIN;
+    const clamp = (at: number, size: number, room: number): number =>
+      Math.max(margin, Math.min(at, room - size - margin));
+    menu.style.left = `${clamp(context.clientX, menu.offsetWidth, document.documentElement.clientWidth)}px`;
+    menu.style.top = `${clamp(context.clientY, menu.offsetHeight, document.documentElement.clientHeight)}px`;
 
     this.add_dismiss_listeners();
-    this.enabled_rows(menu)[0]?.focus({ preventScroll: true });
+    this.focus_start(menu, keyboard);
+  }
+
+  /**
+   * Where focus goes as a menu opens: its first row for the keyboard, else
+   * the menu itself, so no row looks chosen until a key or the pointer picks
+   * one; the arrow keys then start at the first row.
+   */
+  private focus_start(menu: HTMLElement, keyboard: boolean): void {
+    if (keyboard) this.enabled_rows(menu)[0]?.focus({ preventScroll: true });
+    else menu.focus({ preventScroll: true });
   }
 
   /**
@@ -371,21 +385,30 @@ export class ContextMenu {
    * `selection` (below it when there is no room above), and More for the
    * rest of the menu. Commands that do not fit the screen's width move into
    * More from the end. A host's own menu (`contextMenu` rows) opens as a menu.
+   * `items`, an object's own menu (a picture's), takes the bar in place of
+   * the cell's commands, by `selection`, the object's box.
    */
-  openBar(context: ContextMenuContext, selection: ClientBox): void {
+  openBar(
+    context: ContextMenuContext,
+    selection: ClientBox,
+    items?: readonly ContextMenuItem[],
+  ): void {
     const configured = this.config.contextMenu;
     // A host's menu, and a pivot's PivotTable menu, open as a menu.
     if (
-      typeof configured === "function" ||
-      Array.isArray(configured) ||
-      (context.cell !== null && pivotAt(this.grid, context.cell) !== undefined)
+      items === undefined &&
+      (typeof configured === "function" ||
+        Array.isArray(configured) ||
+        (context.cell !== null && pivotAt(this.grid, context.cell) !== undefined))
     ) {
       this.open(context);
       return;
     }
     this.start_opening();
     const menu = this.el;
-    const { bar, rest } = touch_bar_items(this.built_in_items(), this.options.fill ?? null);
+    const { bar, rest } = items
+      ? { bar: items.filter((item) => item.action !== "separator"), rest: [] }
+      : touch_bar_items(this.built_in_items(), this.options.fill ?? null);
     const shown = visible_items(bar, context);
     menu.classList.add(BAR_CLASS);
     menu.setAttribute("aria-orientation", "horizontal");
@@ -409,7 +432,10 @@ export class ContextMenu {
       kept--;
       menu.children[kept]?.remove();
     }
-    sizing_more.replaceWith(more_row(shown.slice(kept)));
+    const moved = shown.slice(kept);
+    // An object's own bar that fits whole has nothing for More.
+    if (moved.length === 0 && rest.length === 0) sizing_more.remove();
+    else sizing_more.replaceWith(more_row(moved));
     checkStylePart(menu, "context-menu", "The context menu");
     checkIconStyles(menu, "The context menu");
 
@@ -424,7 +450,8 @@ export class ContextMenu {
     menu.style.top = `${top}px`;
 
     this.add_dismiss_listeners();
-    this.enabled_rows(menu)[0]?.focus({ preventScroll: true });
+    // A finger opens the bar, so no command looks chosen.
+    this.focus_start(menu, false);
   }
 
   /** Shared start of `open` and `openBar`: no submenu, the plain menu's layout, and where focus goes back. */
@@ -468,6 +495,8 @@ export class ContextMenu {
       class: `${class_name} sheetwrite-menu sheetwrite-scope`,
       "data-density": "compact",
       role: "menu",
+      // A pointer's menu holds the focus itself until a key moves it to a row.
+      tabIndex: -1,
     });
     // Fixed positioning + visibility toggle are behavior; cosmetics live in styles.css.
     menu.style.position = "fixed";

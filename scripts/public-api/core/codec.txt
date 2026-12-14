@@ -84,6 +84,9 @@ variable DEFAULT_WORKBOOK_TABLE_RESOURCE_LIMITS
 variable DEFAULT_XLSX_RESOURCE_LIMITS
   Readonly<XlsxResourceLimits>
 
+variable MAX_ALT_TEXT
+  4096
+
 variable MAX_CHART_POINTS
   10000
 
@@ -108,11 +111,20 @@ variable MAX_HYPERLINK_DISPLAY_LENGTH
 variable MAX_ITERATIONS
   32767
 
+variable MAX_PICTURES_PER_SHEET
+  1000
+
 variable MAX_VALIDATION_FORMULA_LENGTH
   255
 
 variable MAX_VALIDATION_RULES
   1000
+
+variable MAX_WORKBOOK_MEDIA
+  1000
+
+variable MAX_WORKBOOK_MEDIA_BYTES
+  number
 
 variable PIVOT_CALCULATED_FIELD_BASE
   32768
@@ -150,6 +162,7 @@ class SheetwriteError
       | "invalid-id"
       | "invalid-limits"
       | "invalid-operations"
+      | "invalid-picture"
       | "invalid-scope"
       | "invalid-shortcut"
       | "invalid-snapshot"
@@ -202,6 +215,7 @@ class SheetwriteError
       | "keyboard-configure"
       | "pending-storage"
       | "persistence"
+      | "picture-insert"
       | "presence"
       | "query"
       | "render"
@@ -326,6 +340,12 @@ function labelToCol
 function mapPredicateFormulas
   (when: ConditionalFormatPredicate, map: (source: string) => string): ConditionalFormatPredicate
 
+function mediaByteLength
+  (media: readonly WorkbookMedia[]): number
+
+function mediaId
+  (bytes: Bytes): Promise<string>
+
 function numberFormatDateKind
   (format: string | undefined): "date"
     | "time"
@@ -345,11 +365,19 @@ function predicateFormula
 function rangeA1
   (a: CellRef, b: CellRef): string
 
+function readImageHeader
+  (bytes: Uint8Array): ImageHeader
+    | null
+
 function ruleAreas
   (rule: ConditionalFormatRule): Range[]
 
 function sanitizeGradientFill
   (value: unknown): CellGradientFill
+    | null
+
+function sanitizePicture
+  (value: unknown): SheetPicture
     | null
 
 function serialToDate

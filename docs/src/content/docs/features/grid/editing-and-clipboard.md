@@ -212,6 +212,12 @@ await grid.actions.pasteSpecial({ ask: true }); // the dialog chooses, as Ctrl+A
 
 Cells copied from another application or another grid paste their values and formats: the dialog shows Comments and Notes, Validation, Column widths and Paste Link disabled, as their notes, rules and widths are unknown. The code of Paste Special and its dialog loads the first time it is used, while the clipboard is read. As in Excel, Paste Special is not available while a cut waits for its paste; it resolves `"empty"`. Each paste is one undo step and reaches collaborators as one change.
 
+### Pictures on the clipboard
+
+An image on the clipboard pastes as a picture at the active cell, as in Excel: a screenshot, an image copied in a browser or another application, or a picture copied in the grid. It keeps its own size, scaled down to fit the visible cells, moves with its cell, and is selected. When copied cells bring an image of themselves, as Excel's and Google Sheets' do, their table or tab-separated text pastes instead. Paste Special pastes an image as a picture too; Paste Values ignores it. The image is checked as a picked file is: PNG, JPEG, GIF, WebP, BMP or SVG, up to 5 MB and 16,384 pixels a side, read in full before it is placed. Anything else pastes nothing and says why.
+
+With a picture selected, Copy (Ctrl + C) writes its image to the clipboard as PNG, which other applications paste, and Cut (Ctrl + X) does the same and removes the picture. A paste in the same grid places the picture again with its alt text, its anchor mode and its size; where the browser keeps custom formats (Chromium), a token tells the grid its own copy, and elsewhere the image pastes as a new picture. Copying a picture ends a cell cut. Paste (Ctrl + V) with a picture selected pastes at the active cell.
+
 ### Cut and paste moves cells
 
 Cut and paste works as in Excel ([Move or copy cells and cell contents](https://support.microsoft.com/en-us/office/move-or-copy-cells-and-cell-contents-803d65eb-6a3e-4534-8c6f-ff12d1c4139e)):

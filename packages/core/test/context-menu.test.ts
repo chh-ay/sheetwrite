@@ -214,6 +214,18 @@ describe("ContextMenu", () => {
     expect(row_ids(open_menu(host, 1))[0]).toBe("deleteCells");
   });
 
+  it("opens from a pointer with no row chosen, and the arrow keys start at the first row", () => {
+    const { host, grid, menu } = live_menu();
+    const cell = { sheet: "s1", row: 0, col: 0 };
+    grid.setSelection({ kind: "cell", addr: cell });
+    menu.open({ cell, clientX: 10, clientY: 10 });
+
+    // The menu holds the focus, so Escape and the arrows reach it, but no row is focused.
+    expectSame(document.activeElement, open_menu(host));
+    key(document.activeElement, "ArrowDown");
+    expect(focused_id()).toBe("cut");
+  });
+
   it("moves through the menu and its submenus with the keyboard", () => {
     const { host, grid, menu } = live_menu();
     const cell = { sheet: "s1", row: 0, col: 0 };
@@ -221,7 +233,7 @@ describe("ContextMenu", () => {
     const before = document.createElement("button");
     host.append(before);
     before.focus();
-    menu.open({ cell, clientX: 10, clientY: 10 });
+    menu.open({ cell, clientX: 10, clientY: 10 }, undefined, true);
 
     // Focus moves into the menu so the keys reach it.
     expect(focused_id()).toBe("cut");
