@@ -123,7 +123,7 @@ function mount_ribbon(
   );
 }
 
-/** Options for {@link createSpreadsheetShell}: its grid, chrome and event callbacks. */
+/** Options for {@link createSpreadsheetShell}: its grid, toolbar or ribbon, and event callbacks. */
 export interface SpreadsheetShellOptions {
   /** Options for the single grid the shell owns. `initSheetwrite` must already be awaited. */
   grid: GridOptions;

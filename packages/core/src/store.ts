@@ -194,7 +194,7 @@ interface LocalPolicyOutcome {
 }
 
 /**
- * Stable public facade and the sole transaction, epoch, policy, and event barrier.
+ * The workbook store: every transaction, protection check and change event goes through it.
  *
  * @example
  * ```ts

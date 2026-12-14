@@ -69,7 +69,7 @@ export type RuntimeResourceOperation =
 export type RuntimeResourcePhase = "before" | "peak" | "settled" | "after-destroy";
 /** Direction of a measured JS/WASM boundary crossing. */
 export type BoundaryDirection = "js-to-wasm" | "wasm-to-js";
-/** Whether a measured boundary crossing transfers one scalar or a packed batch. */
+/** Whether a measured call into the engine transfers one value or a packed batch. */
 export type BoundaryTransferKind = "bulk" | "scalar";
 
 /** Decoded, fail-closed retained-memory ownership report from the WASM store. */
@@ -556,7 +556,7 @@ export function diffRuntimeResourcePhases(
   };
 }
 
-/** Observe runtime memory buckets available in the current JS host without fabricating missing data. */
+/** Read the memory figures the current JavaScript runtime offers; a figure it does not offer is left out. */
 export function observeRuntimeMemory(): RuntimeMemoryObservation {
   const performance_memory = (
     globalThis.performance as Performance & {

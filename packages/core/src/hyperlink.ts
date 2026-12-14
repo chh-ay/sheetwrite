@@ -161,12 +161,12 @@ export function hyperlinkAt(workbook: Workbook, address: CellAddress): CellHyper
   return null;
 }
 
-/** Host-safe target resolved immediately before hyperlink activation. */
+/** A link target checked to be safe, just before the link is followed. */
 export type ResolvedHyperlinkTarget =
   | { readonly kind: "external"; readonly href: string }
   | { readonly kind: "internal"; readonly address: CellAddress };
 
-/** Revalidate at the final activation boundary; hosts never receive an unsafe URL. */
+/** Check a link target again just before it is followed, so your app never receives an unsafe URL. */
 export function resolveHyperlinkTarget(
   workbook: Workbook,
   target: HyperlinkTarget,

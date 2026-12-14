@@ -42,7 +42,7 @@ interface MemoryDocument {
   lastCommitAt: number;
 }
 
-/** Grid creation options accepted when hydrating a validated snapshot. */
+/** Grid options accepted when creating a grid from a checked snapshot. */
 export type SnapshotGridOptions = Omit<GridOptions, "workbook" | "data"> & {
   /** Overrides canonical validation/allocation ceilings for this snapshot load. */
   snapshotResourceLimits?: Partial<SnapshotResourceLimits>;

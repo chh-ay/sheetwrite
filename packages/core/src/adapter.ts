@@ -98,16 +98,16 @@ export const GRID_OPTION_POLICY = {
   minColumns: "live",
 } as const satisfies Record<keyof GridOptions, "reset" | "live">;
 
-/** Reset-sensitive input change that requires an adapter to replace its Grid. */
+/** A prop change that makes a framework component replace its Grid. */
 export type GridResetReason = "input-reset" | "renderer-reset";
-/** Reason an adapter published a ready Grid generation. */
+/** Why a framework component reported a new ready Grid. */
 export type GridReadyReason = "initial" | GridResetReason;
 
-/** Grid handle, generation, and reason published after adapter initialization. */
+/** The ready grid a framework component reports, with its generation number and why it was created. */
 export interface GridReadyEvent {
-  /** Live handle just published by the adapter; replaced on the next reset generation. */
+  /** The grid that is now ready; the component replaces it when a prop resets the grid. */
   grid: Grid;
-  /** One-based adapter generation, incremented whenever a Grid is replaced. */
+  /** Starts at 1 and goes up by one each time the component replaces its Grid. */
   generation: number;
   /** Whether readiness followed first initialization, an input reset, or a renderer reset. */
   reason: GridReadyReason;
@@ -117,7 +117,7 @@ export interface GridReadyEvent {
 export interface GridAdapterEventHandlers<Id extends RowBridgeId = RowBridgeId> {
   /** Receives every committed Grid change, including its applied transaction. */
   onGridChange?: (event: ChangeEvent) => void;
-  /** Receives projected host-row effects when a row bridge is attached. */
+  /** Receives the changes to your rows when a row bridge is attached. */
   onRowDelta?: RowBridgeHandler<Id>;
   /** Receives the current selection, or `null` after it is cleared. */
   onSelectionChange?: (selection: Selection | null) => void;
@@ -198,7 +198,7 @@ export type GridAdapterEventForwarders<Id extends RowBridgeId = RowBridgeId> = {
   [Name in GridAdapterEventHandlerName]: GridAdapterEventHandlers<Id>[Name];
 };
 
-/** `props` without the adapter event handlers, such as the attributes an adapter puts on its host. */
+/** `props` without the component's event handlers, such as the attributes it puts on its element. */
 export function withoutAdapterEventHandlers<Props extends object>(
   props: Props,
 ): Omit<Props, GridAdapterEventHandlerName> {
@@ -287,9 +287,9 @@ export interface OptionalGridSizeProps {
 }
 
 /**
- * Converts adapter size props into a host element style object.
+ * Converts a component's size props into a style object for its element.
  *
- * @returns CSS properties for the host, in camel case; empty when neither prop is set.
+ * @returns CSS properties for the element, in camel case; empty when neither prop is set.
  */
 export function gridSizeStyle(size: OptionalGridSizeProps): Record<string, string> {
   if (size.fill) return { width: "100%", height: "100%", minHeight: "0" };
@@ -379,9 +379,9 @@ export interface AdapterGridInput<Id extends RowBridgeId = RowBridgeId> {
   wasmSource?: SheetwriteInitializationProps["wasmSource"];
 }
 
-/** Inbound hooks implemented by framework adapters for scheduling and imperative-handle publication. */
+/** Hooks a framework component implements to schedule work and hand out the grid. */
 export interface GridPublicationAdapter {
-  /** Resolves only after the imperative handle is visible to consumers. */
+  /** Resolves only after your code can reach the grid. */
   publish(grid: Grid | null): void | Promise<void>;
   /**
    * Called when WASM initialization starts or fails, and with `"ready"` once

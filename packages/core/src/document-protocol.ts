@@ -4073,7 +4073,7 @@ export function recheckSnapshotResources(
 }
 
 /**
- * Validate and canonically order a schema-1 snapshot without hydrating runtime state.
+ * Check a schema-1 snapshot and put it in its standard order, without loading it.
  *
  * @param input - A snapshot from outside your code, such as parsed JSON.
  * @param options - The storage model to check capacity against, and resource
