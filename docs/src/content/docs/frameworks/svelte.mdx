@@ -14,7 +14,8 @@ component starts Sheetwrite in the browser.
 <div><dt>Change events</dt><dd><code>onGridChange</code> prop</dd></div>
 </dl>
 
-## Install
+<Steps>
+<Step title="Install" titleSize="h2">
 
 ```sh verify
 npm install @sheetwrite/svelte @sheetwrite/core
@@ -22,7 +23,8 @@ npm install @sheetwrite/svelte @sheetwrite/core
 
 Import `@sheetwrite/svelte/styles.css` once in your app. The examples import types such as `Transaction` from `@sheetwrite/core`, so install it too.
 
-## Show a grid
+</Step>
+<Step title="Show a grid" titleSize="h2">
 
 Bind `grid` when your code needs to call the grid's methods. Pass callbacks as
 camel-case props, such as `onGridChange`.
@@ -61,6 +63,11 @@ camel-case props, such as `onGridChange`.
 />
 ```
 
+</Step>
+</Steps>
+
+<LiveGrid name="first-grid" height={176} label="A grid like the one this code makes" caption="Edit an amount, or type `=SUM(B1:B3)` in the empty row." />
+
 ## Listen to changes
 
 `onGridChange` runs after each change to the grid. The `grid` binding is set
@@ -76,17 +83,14 @@ update the grid in place and which replace it.
 
 ## Server rendering
 
+<Warning>
+
 When the SvelteKit route renders on the server, render the component only in
 the browser.
 
-<CardGroup cols={3}>
-  <Card title="Run the Svelte example" icon="framework-svelte" href="/svelte/">
-    The Svelte setup in a running app.
-  </Card>
-  <Card title="Updates and resets" icon="lifecycle" href="/docs/frameworks/lifecycle/">
-    When the component creates, updates and destroys the grid.
-  </Card>
-  <Card title="@sheetwrite/svelte API" icon="tab-api" href="/docs/api/svelte/">
-    Every export of `@sheetwrite/svelte`.
-  </Card>
-</CardGroup>
+</Warning>
+
+[Run the Svelte example](/svelte/) to see this setup in an app. The
+[`@sheetwrite/svelte` API](/docs/api/svelte/) lists every export.
+
+<Related pages={["/docs/frameworks/lifecycle/", "/docs/start/installation/", "/docs/start/first-grid/", "/docs/features/data/persistence/"]} />

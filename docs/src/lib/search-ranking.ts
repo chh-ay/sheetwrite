@@ -53,7 +53,14 @@ const ENDING_LENGTH = 3;
 
 // Structural section headings; a sub-result named "Declaration" tells the
 // reader nothing about WHICH declaration matched.
-const GENERIC_SECTIONS = new Set(["Members", "Declaration", "Variants", "Exported symbols"]);
+const GENERIC_SECTIONS = new Set([
+  "Members",
+  "Declaration",
+  "Variants",
+  "Every export, by kind",
+  "Start here",
+  "By task",
+]);
 
 /**
  * Words of a question that name nothing. Pagefind returns only pages that hold

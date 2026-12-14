@@ -11,11 +11,15 @@ Install the XLSX add-on with `initSheetwrite({ addons: [xlsxAddon()] })`, then c
 command only appears when the add-on is installed. From the keyboard, move through the ribbon
 with the arrow keys and press Enter or Space; the command's accessible name is **Import XLSX**.
 
+<Warning>
+
 Import replaces the whole workbook, not just the selection. The grid, its ribbon and toolbar,
 your settings and your event listeners stay. The new workbook opens on the sheet it was saved
 on, with the selection and scroll position reset. Undo and redo history is cleared, and the
 import itself cannot be undone, as with Excel's Open command. Save or export the old workbook
 first if you need it.
+
+</Warning>
 
 If reading the file fails, or the user cancels, the old workbook and its history stay as they
 were. Starting a new import cancels the one in progress, and so does destroying the grid. The
@@ -177,8 +181,4 @@ A sheet supports at most 65,536 rules. One predicate formula is limited to 8,192
 
 Every import function takes `XlsxWorkbookOptions`. A missing XLSX add-on and an unreadable file fail with a `SheetwriteError`. A file past one of the resource limits fails with an `XlsxResourceError`, which `isSheetwriteError` also accepts. Check the error's `code` rather than its message. For files you do not trust, set [resource limits](/docs/import-export/large-files-and-streaming/#resource-limits) and allow cancelling.
 
-## See also
-
-- [XLSX export](/docs/import-export/xlsx-export/)
-- [Large files and streaming](/docs/import-export/large-files-and-streaming/)
-- [LibreOffice compatibility](/docs/import-export/libreoffice-compatibility/)
+<Related pages={["/docs/import-export/xlsx-export/", "/docs/import-export/large-files-and-streaming/", "/docs/import-export/kept-parts-and-round-trips/", "/docs/import-export/libreoffice-compatibility/"]} />
