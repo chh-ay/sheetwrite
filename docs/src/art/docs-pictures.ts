@@ -85,7 +85,7 @@ export const DOCS_PICTURE_PLACEMENTS: Readonly<Record<string, readonly PicturePl
     { after: "parts-sheetwrite-does-not-model", picture: "kept-parts" },
   ],
   "/docs/import-export/xlsx-import/": [
-    { after: "choose-an-import-contract", picture: "import-contracts" },
+    { after: "choose-how-to-import", picture: "import-contracts" },
   ],
   "/docs/features/worker-rendering/": [{ after: "how-it-works", picture: "worker-rendering" }],
   "/docs/features/accessibility/": [{ after: "the-sr-only-mirror", picture: "aria-mirror" }],
