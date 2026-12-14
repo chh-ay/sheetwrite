@@ -1,3 +1,4 @@
+import { existsSync, readFileSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import { join, relative, resolve } from "node:path";
 
@@ -10,6 +11,8 @@ import {
   validateXlsxBenchmarkArtifact,
 } from "../bench/src/xlsx-bench.js";
 import { inlineIcon } from "../docs/src/icons/inline-icon.js";
+import type { ComparisonStyle } from "../docs/src/lib/comparison-rows.js";
+import type { SheetMachine, SheetMetric } from "../docs/src/lib/comparison-sheet.js";
 import { formatTimes, type PerfRow, type PerfStat } from "../docs/src/lib/perf-bars.js";
 import type { ChangeMachine } from "../docs/src/lib/release-change.js";
 import {
@@ -36,6 +39,7 @@ import {
   type CaptureMachine,
   captureMachines,
   captureNote,
+  comparisonSheet,
   FASTEST_TO_P95,
   fastestToP95,
   type MachineEvidence,
@@ -46,7 +50,6 @@ import {
   perfFigure,
   releaseChange,
   type RunStat,
-  speedStory,
 } from "./perf-figures.js";
 import {
   renderChartTrackingSection,
@@ -176,6 +179,7 @@ export async function renderLandingStory(): Promise<string> {
         {
           id: "story",
           baseName: "Handsontable",
+          style: COMPARISON_STYLE,
           machines: story_machines(scale.machines),
         },
         (name) => inlineIcon(name),
@@ -390,7 +394,10 @@ export function landingBenchPayload(
       timestamp: evidence.metadata.timestamp,
       browser: `Chromium ${evidence.metadata.browserVersion}`,
       rounds: evidence.metadata.rounds,
-      engineVersions: evidence.metadata.engineVersions,
+      engineVersions: {
+        ...evidence.metadata.engineVersions,
+        sheetwrite: measured_release(evidence.metadata.engineVersions.sheetwrite),
+      },
     },
     heroStats: hero_stats,
     sizes,
@@ -607,43 +614,35 @@ interface DataEvidence {
   mode: string;
   meta: CaptureMeta & {
     bun: string;
-    engineVersions: Readonly<Record<"sheetwrite" | "handsontable", string>>;
+    engineVersions: Readonly<Record<"sheetwrite", string>>;
   };
   sheetwrite: Record<string, { rows: number; stats: Record<string, RunStat> }>;
-  handsontable: Record<string, { rows: number; stats: Record<string, RunStat> }>;
 }
 
-/** Sizes both engines complete headlessly; the data page compares the engines here. */
-const DATA_HEAD_TO_HEAD_ROWS = [1_000, 10_000] as const;
-/** Sizes the data page shows for Sheetwrite alone. */
-const DATA_SCALE_ROWS = [100_000, 500_000, 1_000_000] as const;
+/** The sizes the data page shows. */
+const DATA_ROWS = [1_000, 10_000, 100_000, 500_000, 1_000_000] as const;
 const DATA_OPERATIONS = ["ingest", "windowRead", "edit", "sort", "filter", "aggregate"] as const;
 
 /**
  * Accepts a data capture only when it holds every row and operation the data
  * page renders, so "Validated evidence" never heads an empty or partial figure.
+ * The capture also times Handsontable's data layer; the page does not use it.
  */
 function validate_data_artifact(value: Record<string, unknown>): DataEvidence | string {
   const artifact = value as unknown as Partial<DataEvidence>;
   if (artifact.protocolVersion !== DATA_GATE_PROTOCOL_VERSION || artifact.mode !== "full") {
     return "artifact is not a full-mode data protocol capture";
   }
-  validateEngineVersions(artifact.meta?.engineVersions, ["sheetwrite", "handsontable"]);
-  const required = [
-    ["sheetwrite", [...DATA_HEAD_TO_HEAD_ROWS, ...DATA_SCALE_ROWS]],
-    ["handsontable", DATA_HEAD_TO_HEAD_ROWS],
-  ] as const;
-  for (const [engine, rows_list] of required) {
-    const block = artifact[engine];
-    if (block === undefined || typeof block !== "object") return `artifact lacks ${engine} results`;
-    for (const rows of rows_list) {
-      const stats = block[String(rows)]?.stats;
-      for (const operation of DATA_OPERATIONS) {
-        const stat = stats?.[operation];
-        if (stat === undefined) return `artifact lacks ${engine} ${operation} at ${rows} rows`;
-        if (!Number.isFinite(stat.median) || !Number.isFinite(stat.p95)) {
-          return "data medians carry non-finite samples";
-        }
+  validateEngineVersions(artifact.meta?.engineVersions, ["sheetwrite"]);
+  const block = artifact.sheetwrite;
+  if (block === undefined || typeof block !== "object") return "artifact lacks sheetwrite results";
+  for (const rows of DATA_ROWS) {
+    const stats = block[String(rows)]?.stats;
+    for (const operation of DATA_OPERATIONS) {
+      const stat = stats?.[operation];
+      if (stat === undefined) return `artifact lacks sheetwrite ${operation} at ${rows} rows`;
+      if (!Number.isFinite(stat.median) || !Number.isFinite(stat.p95)) {
+        return "data medians carry non-finite samples";
       }
     }
   }
@@ -680,63 +679,6 @@ const BENCH_SIZES = [1_000, 10_000, 100_000, 1_000_000] as const;
 
 function fmt_rows(rows: number): string {
   return rows >= 1_000_000 ? `${rows / 1_000_000}M` : `${rows / 1_000}k`;
-}
-
-/** The median of per-round values, banded by the lowest and highest round. */
-function across_rounds(values: readonly number[]): PerfStat | undefined {
-  if (values.length === 0) return undefined;
-  return {
-    value: median([...values]),
-    spread: [Math.min(...values), Math.max(...values)],
-  };
-}
-
-/** Panels of bars behind size tabs (and, for the render benchmark, metric tabs). */
-interface TabbedPanels {
-  /** Radio group name, which also prefixes each size tab's ID: `bench-size` → `bench-size-1000`. */
-  readonly name: "bench-size" | "bench-data";
-  readonly sizes: readonly number[];
-  readonly panels: ReadonlyArray<{
-    size: number;
-    metric?: "speed" | "memory";
-    figure: string;
-  }>;
-  readonly metricTabs: boolean;
-}
-
-/** Size tabs over panels of bars, without client JavaScript. */
-function size_tabs({ name, sizes, panels, metricTabs: metric_tabs }: TabbedPanels): string {
-  const radio_name = name === "bench-data" ? "bench-data-size" : name;
-  return [
-    `<div class="bench-widget${name === "bench-data" ? " bench-widget--data" : ""}" data-pagefind-ignore>`,
-    // No checked attribute: hydrated React treats it as a controlled input
-    // and reverts user toggles. The default tab lives in CSS.
-    ...sizes.map((size) => `<input type="radio" name="${radio_name}" id="${name}-${size}">`),
-    ...(metric_tabs
-      ? [
-          '<input type="radio" name="bench-metric" id="bench-metric-speed">',
-          '<input type="radio" name="bench-metric" id="bench-metric-memory">',
-        ]
-      : []),
-    '<div class="bench-widget__tabs">',
-    '<div class="bench-tabs" aria-label="Workbook size">',
-    ...sizes.map((size) => `<label for="${name}-${size}">${fmt_rows(size)} rows</label>`),
-    "</div>",
-    ...(metric_tabs
-      ? [
-          '<div class="bench-tabs bench-tabs--metric" aria-label="Metric">',
-          '<label for="bench-metric-speed">Speed</label>',
-          '<label for="bench-metric-memory">Memory</label>',
-          "</div>",
-        ]
-      : []),
-    "</div>",
-    ...panels.map(
-      (panel) =>
-        `<section class="bench-panel" data-size="${panel.size}"${panel.metric ? ` data-metric="${panel.metric}"` : ""}>\n${panel.figure}\n</section>`,
-    ),
-    "</div>",
-  ].join("\n");
 }
 
 function bench_method(
@@ -810,7 +752,7 @@ const HANDSONTABLE_VERSION_NOTE =
 const DATA_METHOD = bench_method(
   "Methodology: what each operation does",
   [
-    "Identical columnar datasets, per-operation warmup and iteration plans. Fresh instance per ingest; window reads rotate offsets to defeat caches; sort and filter reset between runs; Handsontable edits run with rendering suspended so only its data path is timed.",
+    "Every operation runs on the same column-based dataset, with its own warm-up and number of runs. Each ingest starts from a new instance; each window read starts at a new offset, so no cache answers it; sort and filter start again from the original rows on every run.",
     "Memory = JS-heap delta around one ingest in an isolated subprocess, plus Sheetwrite's WASM linear-memory delta.",
   ],
   [
@@ -857,52 +799,13 @@ const FORMULA_METHOD = bench_method(
   ],
 );
 
-/** Each scenario at one size: Handsontable is the base, Sheetwrite the measured bar. */
-function render_rows(
-  evidence: ValidatedRenderEvidence,
-  size: number,
-  metric: "speed" | "memory",
-): PerfRow[] {
-  const round_value = (result: RenderEvidenceResult): number =>
-    metric === "speed" ? result.medianMs : result.memory.afterBytes;
-  const stat_of = (engine: string, scenario: string): PerfStat | undefined =>
-    across_rounds(
-      evidence.results
-        .filter(
-          (result) =>
-            result.rows === size &&
-            result.engine === engine &&
-            result.scenarioId === scenario &&
-            result.status === "success",
-        )
-        .map(round_value),
-    );
-  return evidence.config.scenarios.map((scenario) => {
-    const handsontable = stat_of("handsontable", scenario);
-    const sheetwrite = stat_of("sheetwrite", scenario);
-    return {
-      label: readableId(scenario),
-      id: scenario,
-      bars: [
-        {
-          label: "Handsontable",
-          role: "base",
-          ...(handsontable ? { stat: handsontable } : {}),
-        },
-        {
-          label: "Sheetwrite",
-          role: "measured",
-          ...(sheetwrite ? { stat: sheetwrite } : {}),
-        },
-      ],
-    };
-  });
-}
-
-/** The workbook size the speed story leads with. */
+/** The workbook size the speed story and the comparison sheet open on. */
 const STORY_ROWS = 100_000;
 
-/** Each render scenario's kind in the speed story, named after the scenario family. */
+/** How the speed story and the render comparison draw the two grids. */
+const COMPARISON_STYLE: ComparisonStyle = "pair";
+
+/** Each render scenario's kind, named after the scenario family. */
 const STORY_CATEGORY_OF: ReadonlyArray<readonly [RegExp, (typeof STORY_CATEGORIES)[number]]> = [
   [/^scroll-/u, "Scroll"],
   [/^edit-/u, "Edit"],
@@ -911,7 +814,12 @@ const STORY_CATEGORY_OF: ReadonlyArray<readonly [RegExp, (typeof STORY_CATEGORIE
   [/^arrow-/u, "Keyboard"],
 ];
 
-/** Each render scenario named within its kind, for the speed story's numbers table. */
+/** The kind a render scenario belongs to, for the speed story and the comparison sheet. */
+function story_category(scenario: string): (typeof STORY_CATEGORIES)[number] {
+  return STORY_CATEGORY_OF.find(([pattern]) => pattern.test(scenario))?.[1] ?? "Paint";
+}
+
+/** Each render scenario named within its kind, for the speed story and the comparison sheet. */
 const STORY_SHORT_LABELS: Readonly<Record<string, string>> = {
   "scroll-down.top-left": "Down 50 px from the top",
   "scroll-down.middle": "Down 50 px from the middle",
@@ -959,12 +867,17 @@ function story_machines(
             id: scenario,
             label: readableId(scenario),
             shortLabel: STORY_SHORT_LABELS[scenario] ?? readableId(scenario),
-            category: STORY_CATEGORY_OF.find(([pattern]) => pattern.test(scenario))?.[1] ?? "Paint",
+            category: story_category(scenario),
             measured: {
               value: median(ours),
               spread: [Math.min(...ours), Math.max(...ours)] as const,
             },
-            ...(theirs.length === 0 ? {} : { base: median(theirs) }),
+            ...(theirs.length === 0
+              ? {}
+              : {
+                  base: median(theirs),
+                  baseSpread: [Math.min(...theirs), Math.max(...theirs)] as const,
+                }),
           },
         ];
       }),
@@ -972,101 +885,82 @@ function story_machines(
   });
 }
 
-/** Headline cards, the speedup overview and every number, per machine at `STORY_ROWS`. */
-function render_speed_story(machines: readonly MachineEvidence<ValidatedRenderEvidence>[]): string {
-  return speedStory({
-    id: "render-story",
-    baseName: "Handsontable",
-    machines: story_machines(machines),
-  });
+/** One machine's capture as the comparison sheet reads it: every round, at every size and both metrics. */
+function sheet_machine({
+  machine,
+  evidence,
+}: MachineEvidence<ValidatedRenderEvidence>): SheetMachine {
+  const { name, detail } = machineName(machine);
+  const { metadata } = evidence;
+  const completed_rounds = (
+    size: number,
+    engine: string,
+    scenario: string,
+    metric: SheetMetric,
+  ): number[] =>
+    evidence.results
+      .filter(
+        (result) =>
+          result.rows === size &&
+          result.engine === engine &&
+          result.scenarioId === scenario &&
+          result.status === "success",
+      )
+      .map((result) => (metric === "speed" ? result.medianMs : result.memory.afterBytes));
+  return {
+    machine: machine.machine,
+    name,
+    detail,
+    note: `Chromium ${metadata.browserVersion} · ${metadata.rounds} rounds · ${captureNote(metadata)}`,
+    rounds: metadata.rounds,
+    panels: BENCH_SIZES.filter((size) => evidence.config.rows.includes(size)).flatMap((size) =>
+      (["speed", "memory"] as const).map((metric) => ({
+        size,
+        metric,
+        rows: evidence.config.scenarios.map((scenario) => ({
+          id: scenario,
+          label: STORY_SHORT_LABELS[scenario] ?? readableId(scenario),
+          kind: story_category(scenario),
+          rounds: {
+            sheetwrite: completed_rounds(size, "sheetwrite", scenario, metric),
+            handsontable: completed_rounds(size, "handsontable", scenario, metric),
+          },
+        })),
+      })),
+    ),
+  };
 }
 
-function render_bench_widget(
+/**
+ * Both grids' times for every interaction, size and metric, each with every
+ * round.
+ */
+function render_comparison_sheet(
   evidence: ValidatedRenderEvidence,
   machines: readonly MachineEvidence<ValidatedRenderEvidence>[],
 ): string {
-  const sizes = BENCH_SIZES.filter((size) => evidence.config.rows.includes(size));
-  const note = (capture: ValidatedRenderEvidence): string =>
-    `${captureNote(capture.metadata)} · ${capture.metadata.rounds} rounds · Chromium ${capture.metadata.browserVersion}`;
-  const panels = sizes.flatMap((size) =>
-    (["speed", "memory"] as const).map((metric) => ({
-      size,
-      metric,
-      figure: perfFigure({
-        id: `render-${metric}-${size}`,
-        title:
-          metric === "speed"
-            ? `Median interaction time at ${fmt_rows(size)} rows`
-            : `Renderer heap after the interaction at ${fmt_rows(size)} rows`,
-        unit: metric === "speed" ? "ms" : "bytes",
-        scale: metric === "speed" ? "log" : "linear",
-        rowHeader: "Interaction",
-        verdictWords: metric === "speed" ? ["faster", "slower"] : ["smaller heap", "larger heap"],
-        series: { base: "Handsontable", measured: "Sheetwrite" },
-        spreadLabel: "Lowest to highest round",
-        groups: machineGroups(machines, (capture) => render_rows(capture, size, metric), note),
-      }),
-    })),
-  );
-  return [
-    size_tabs({ name: "bench-size", sizes, panels, metricTabs: true }),
-    "",
-    "Each bar is the median of the per-round medians; the band runs from the lowest to the highest round. The verdict compares Sheetwrite with Handsontable on the same machine and reads within noise when the two bands overlap. Each machine has its own axis: results from different machines are never compared. A run that did not finish shows as not completed, never as a timing; the failure table below names its recorded error.",
-  ].join("\n");
-}
-
-/** Head-to-head store operations at the sizes both engines complete. */
-function data_widget(machines: readonly MachineEvidence<DataEvidence>[]): string {
-  const panels = DATA_HEAD_TO_HEAD_ROWS.map((rows) => ({
-    size: rows,
-    figure: perfFigure({
-      id: `data-${rows}`,
-      title: `Median operation time at ${fmt_rows(rows)} rows`,
-      unit: "ms",
-      scale: "log",
-      rowHeader: "Operation",
-      series: { base: "Handsontable", measured: "Sheetwrite" },
-      spreadLabel: FASTEST_TO_P95,
-      groups: machineGroups(
-        machines,
-        (capture) =>
-          DATA_OPERATIONS.map((operation) => {
-            const handsontable = capture.handsontable[String(rows)]?.stats[operation];
-            const sheetwrite = capture.sheetwrite[String(rows)]?.stats[operation];
-            return {
-              label: readableId(operation),
-              id: operation,
-              bars: [
-                {
-                  label: "Handsontable",
-                  role: "base",
-                  ...(handsontable ? { stat: fastestToP95(handsontable) } : {}),
-                },
-                {
-                  label: "Sheetwrite",
-                  role: "measured",
-                  ...(sheetwrite ? { stat: fastestToP95(sheetwrite) } : {}),
-                },
-              ],
-            };
-          }),
-        (capture) => captureNote(capture.meta),
-      ),
-    }),
-  }));
-  return size_tabs({
-    name: "bench-data",
-    sizes: DATA_HEAD_TO_HEAD_ROWS,
-    panels,
-    metricTabs: false,
+  const versions = evidence.metadata.engineVersions;
+  return comparisonSheet({
+    id: "render-sheet",
+    style: COMPARISON_STYLE,
+    libraries: [
+      { key: "sheetwrite", name: `Sheetwrite ${measured_release(versions.sheetwrite)}` },
+      { key: "handsontable", name: `Handsontable ${versions.handsontable}` },
+    ],
+    kinds: STORY_CATEGORIES,
+    sizes: BENCH_SIZES.filter((size) =>
+      machines.some(({ evidence: capture }) => capture.config.rows.includes(size)),
+    ),
+    defaultSize: STORY_ROWS,
+    machines: machines.map(sheet_machine),
   });
 }
 
-/** Sheetwrite alone at the sizes Handsontable does not complete headlessly. */
-function data_scale_figure(machines: readonly MachineEvidence<DataEvidence>[]): string {
+/** Sheetwrite's data layer on its own, at every size the capture holds. */
+function data_figure(machines: readonly MachineEvidence<DataEvidence>[]): string {
   return perfFigure({
     id: "data-scale",
-    title: "Median operation time, Sheetwrite at scale",
+    title: "Median operation time by row count",
     unit: "ms",
     scale: "log",
     rowHeader: "Operation",
@@ -1077,7 +971,7 @@ function data_scale_figure(machines: readonly MachineEvidence<DataEvidence>[]): 
         DATA_OPERATIONS.map((operation) => ({
           label: readableId(operation),
           id: operation,
-          bars: DATA_SCALE_ROWS.flatMap((rows) => {
+          bars: DATA_ROWS.flatMap((rows) => {
             const stat = capture.sheetwrite[String(rows)]?.stats[operation];
             return stat === undefined
               ? []
@@ -1339,11 +1233,36 @@ const RELEASE_CANDIDATE_CAPTURES: Readonly<Record<string, string>> = {
   "49e05e298c3f39a8cede038fe8d0062343abc21f": "0.5.0",
 };
 
+/**
+ * The release a Linux capture measured. A release captured before its version
+ * bump records the previous package version; the capture metadata's
+ * `releaseOverride` names the release it measured. The override applies only
+ * to captures that recorded its `coreVersion`, so a stale override cannot
+ * relabel another capture.
+ */
+function measured_release(recorded_version: string): string {
+  const path = join(repositoryRoot, "bench/results/release-capture-metadata.json");
+  if (!existsSync(path)) return recorded_version;
+  const metadata: unknown = JSON.parse(readFileSync(path, "utf8"));
+  const override =
+    typeof metadata === "object" && metadata !== null && "releaseOverride" in metadata
+      ? metadata.releaseOverride
+      : undefined;
+  return typeof override === "object" &&
+    override !== null &&
+    "release" in override &&
+    "coreVersion" in override &&
+    typeof override.release === "string" &&
+    override.coreVersion === recorded_version
+    ? override.release
+    : recorded_version;
+}
+
 function sheetwrite_label(recorded_version: string, commit: string): string {
   const release = RELEASE_CANDIDATE_CAPTURES[commit];
   return html(
     release === undefined
-      ? `Sheetwrite ${recorded_version}`
+      ? `Sheetwrite ${measured_release(recorded_version)}`
       : `Sheetwrite ${release} release candidate`,
   );
 }
@@ -1695,7 +1614,7 @@ function render_xlsx_section(
       unit: metric === "time" ? "ms" : "bytes",
       scale: metric === "time" ? "log" : "linear",
       rowHeader: "Operation",
-      verdictWords: metric === "time" ? ["faster", "slower"] : ["less memory", "more memory"],
+      ...(metric === "memory" ? { verdictWords: ["less memory", "more memory"] as const } : {}),
       series: { base: "Baseline codec", measured: "Current codec" },
       spreadLabel: "Median ± median absolute deviation",
       groups: machineGroups(
@@ -1750,14 +1669,14 @@ export const PERFORMANCE_PAGES: readonly PerformancePage[] = [
     slug: "render",
     title: "Render performance",
     description:
-      "Scroll, edit, and interaction timings of the live grid, measured against Handsontable.",
+      "How long the grid takes to scroll, edit and repaint in a browser, beside Handsontable on the same machine.",
     sections: ["Render benchmark", "Chart source tracking"],
   },
   {
     slug: "data-engine",
     title: "Data engine performance",
     description:
-      "Ingest, window read, edit, sort, filter, and aggregate timings of the data store.",
+      "How long Sheetwrite's data layer takes to load, read, edit, sort, filter and total rows, from 1,000 to 1,000,000 rows.",
     sections: ["Data engine benchmark", "Incremental pivot engine"],
   },
   {
@@ -1876,7 +1795,7 @@ export async function performanceReleases(): Promise<PerformanceReleases> {
   const current = size_history.releases.at(-1)?.version;
   if (current === undefined) throw new Error("scripts/size-history.json lists no release");
   return {
-    measured: render.evidence.metadata.engineVersions.sheetwrite,
+    measured: measured_release(render.evidence.metadata.engineVersions.sheetwrite),
     current,
     ...("evidence" in comparison
       ? {
@@ -2111,19 +2030,13 @@ export async function renderEvidenceText(sizeHistoryOverride?: SizeHistory): Pro
     lines.push(
       `<div class="evidence-available"><strong>Validated evidence.</strong> ${successes}/${total} engine/scenario/round runs completed across ${evidence.config.rows.length} workbook sizes; every completed run passed its correctness checkpoints${failures > 0 ? `; ${failures} runs did not finish and are shown as such` : ""}.</div>`,
       "",
-      "Both engines drive identical scripted interactions in a live grid in a controlled browser. The headline numbers and the overview use 100,000-row workbooks; switch the machine to see its own capture.",
+      "Both grids run the same scripted steps on the same data, in the same browser window, and every timed step repaints. Each number is the median of the rounds, with the lowest and highest round under it and every round on the strip beside it. Each machine shows its own capture; numbers from different machines are not compared.",
       "",
-      "Both grids run in the same viewport with the same data and the engine versions listed below, and every timed step repaints on both sides.",
+      render_comparison_sheet(evidence, scale_captures.machines),
+      "",
+      "A run that did not finish shows as not completed, never as a time; the failure table below names its recorded error.",
       "",
       HANDSONTABLE_VERSION_NOTE,
-      "",
-      render_speed_story(scale_captures.machines),
-      "",
-      "### Every size, speed and memory",
-      "",
-      "Pick a workbook size and a metric:",
-      "",
-      render_bench_widget(evidence, scale_captures.machines),
       "",
       ...provenanceList([
         ["Captured", `${formatCaptureTime(metadata.timestamp)} UTC`],
@@ -2198,25 +2111,18 @@ export async function renderEvidenceText(sizeHistoryOverride?: SizeHistory): Pro
   if ("evidence" in data) {
     const { evidence, source } = data;
     lines.push(
-      `<div class="evidence-available"><strong>Validated evidence.</strong> Store operations at 1,000 and 10,000 rows for both engines, and Sheetwrite alone up to 1,000,000 rows.</div>`,
+      `<div class="evidence-available"><strong>Validated evidence.</strong> Every store operation at ${DATA_ROWS.map((rows) => formatCount(rows)).join(", ")} rows.</div>`,
       "",
-      "This benchmark times the data layer alone, headless in Bun, with no grid on screen. It is not a grid comparison. Handsontable keeps its data with its view, and without a browser it builds the DOM of every row, which no page does, so its times below come from a setup nobody runs and the ratios between the two say nothing about how the grids compare in a page. For that, see the [render benchmark](/docs/performance/render/), which runs both grids in a live browser.",
+      "This benchmark times Sheetwrite's data layer on its own: loading, reading, editing, sorting, filtering and totalling rows, headless in Bun, with no grid on screen. To see how the grid compares with another grid in a browser, see the [render benchmark](/docs/performance/render/).",
       "",
       ...provenanceList([
         ["Captured", `${formatCaptureTime(evidence.meta.timestamp)} UTC`],
         ["Commit", `${shortHash(evidence.meta.commit)} clean worktree`],
-        [
-          "Engines",
-          `${sheetwrite_label(evidence.meta.engineVersions.sheetwrite, evidence.meta.commit)} · Handsontable ${html(evidence.meta.engineVersions.handsontable)}`,
-        ],
+        ["Engine", sheetwrite_label(evidence.meta.engineVersions.sheetwrite, evidence.meta.commit)],
         ["Environment", `Bun ${html(evidence.meta.bun)}`],
         ["Raw artifact", `<code>${html(source)}</code>`],
       ]),
-      data_widget(data_captures.machines),
-      "",
-      "Sheetwrite alone at scale — Handsontable cannot complete these sizes headlessly:",
-      "",
-      data_scale_figure(data_captures.machines),
+      data_figure(data_captures.machines),
     );
     lines.push(
       "",
@@ -2315,6 +2221,24 @@ export async function renderEvidenceText(sizeHistoryOverride?: SizeHistory): Pro
     );
     pending.push(release_comparison);
   }
+  // A release with its own version-comparison reports draws them; until then, the committed ones.
+  const version_release =
+    "evidence" in release_comparison ? release_comparison.evidence.releases.candidate : undefined;
+  const has_release_reports =
+    version_release !== undefined &&
+    existsSync(
+      join(repositoryRoot, `bench/results/version-comparison/${version_release}/linux.json`),
+    );
+  lines.push(
+    "### Release by release",
+    "",
+    "The same workbook measured on each release, on each machine, from the reports in `bench/results/version-comparison/`.",
+    "",
+    has_release_reports
+      ? `<version-compare release="${version_release}"></version-compare>`
+      : "<version-compare></version-compare>",
+    "",
+  );
   lines.push("## Delivery size", "");
   const latest_release = size_history.releases.at(-1);
   if (latest_release !== undefined) {

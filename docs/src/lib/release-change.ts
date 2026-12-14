@@ -17,7 +17,6 @@ import {
 import {
   escapeHtml,
   formatTime,
-  formatTimes,
   type PerfIconMarkup,
   type PerfMachine,
   type PerfStat,
@@ -82,7 +81,15 @@ function judge(change: ReleaseChange, workloads: readonly ChangeWorkload[]): Jud
             { label: change.measuredName, role: "measured", stat: workload.measured },
           ],
         },
-        { id: change.id, title: "", unit: "ms", scale: "log", rowHeader: "", groups: [] },
+        {
+          id: change.id,
+          title: "",
+          unit: "ms",
+          scale: "log",
+          rowHeader: "",
+          groups: [],
+          verdicts: "change",
+        },
       );
       return {
         workload,
@@ -181,16 +188,25 @@ function middle(sorted: readonly number[]): number {
   return sorted.length % 2 === 1 ? upper : ((sorted[half - 1] ?? upper) + upper) / 2;
 }
 
-/** "Median 2.5× faster (1.5× to 16.7×)": how much the changed workloads changed. */
+const PERCENT = 100;
+/** Shares of a workload's earlier time below this read with one decimal. */
+const SHARE_DECIMALS_BELOW = 10;
+
+/** "60%", "4.2%": a change as a share of the workload's earlier time. */
+function share_text(percent: number): string {
+  return `${percent < SHARE_DECIMALS_BELOW ? percent.toFixed(1) : Math.round(percent).toLocaleString("en-US")}%`;
+}
+
+/** "Median 60% less time (33% to 94%)": how much the changed workloads changed. */
 function size_of_change(entries: readonly Judged[], word: "faster" | "slower"): string {
   if (entries.length === 0) return "";
-  const factors = entries
-    .map((entry) => (word === "faster" ? entry.speedup : 1 / entry.speedup))
+  const shares = entries
+    .map((entry) => Math.abs(1 / entry.speedup - 1) * PERCENT)
     .sort((left, right) => left - right);
-  const low = factors[0] ?? Number.NaN;
-  const high = factors.at(-1) ?? Number.NaN;
-  const range = entries.length > 1 ? ` (${formatTimes(low)} to ${formatTimes(high)})` : "";
-  return `Median <b>${formatTimes(middle(factors))} ${word}</b>${range} across the ${entries.length} ${word} ${entries.length === 1 ? "workload" : "workloads"}`;
+  const low = shares[0] ?? Number.NaN;
+  const high = shares.at(-1) ?? Number.NaN;
+  const range = entries.length > 1 ? ` (${share_text(low)} to ${share_text(high)})` : "";
+  return `Median <b>${share_text(middle(shares))} ${word === "faster" ? "less time" : "more time"}</b>${range} across the ${entries.length} ${word} ${entries.length === 1 ? "workload" : "workloads"}`;
 }
 
 interface MachineVerdicts {

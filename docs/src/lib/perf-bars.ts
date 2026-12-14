@@ -78,6 +78,13 @@ export interface PerfFigure {
   readonly series?: { readonly base?: string; readonly measured: string };
   /** The word after a ratio value, so "7.8×" reads "7.8× faster". */
   readonly ratioWord?: string;
+  /**
+   * How a compared row reads: `ratio` (the default) says "16.6× faster";
+   * `change` says how much less or more the measured value is, in plain
+   * words, "94% less time", and the figure has no view that ranks machines
+   * by ratio.
+   */
+  readonly verdicts?: "ratio" | "change";
   readonly groups: readonly PerfGroup[];
   readonly caption?: string;
 }
@@ -102,6 +109,13 @@ const DEFAULT_VERDICT_WORDS: Readonly<Record<PerfUnit, readonly [string, string]
   bytes: ["smaller", "larger"],
   ratio: ["lower", "higher"],
 };
+
+/** The words of a `change` verdict: a time is less or more, whatever the figure calls a ratio. */
+function change_words(figure: PerfFigure): readonly [lower: string, higher: string] {
+  return figure.unit === "ms"
+    ? ["less time", "more time"]
+    : (figure.verdictWords ?? DEFAULT_VERDICT_WORDS[figure.unit]);
+}
 
 /** Below this share of the track a bar end and its label would overlap the axis start. */
 const MIN_FILL_PERCENT = 0.8;
@@ -230,6 +244,17 @@ export function perfVerdict(row: PerfRow, figure: PerfFigure): PerfVerdict | und
     return { kind: "noise", text: "Within noise", ...(change ? { change } : {}) };
   }
   const is_lower = measured_value < base_value;
+  if (figure.verdicts === "change") {
+    const [less_word, more_word] = change_words(figure);
+    // `change` is signed ("−94%"); the word carries the direction.
+    const amount = change === undefined || change === "0%" ? change : change.slice(1);
+    const word = is_lower ? less_word : more_word;
+    return {
+      kind: is_lower ? "better" : "worse",
+      text: amount === undefined ? word : `${amount} ${word}`,
+      ...(change ? { change } : {}),
+    };
+  }
   const ratio = is_lower ? base_value / measured_value : measured_value / base_value;
   return {
     kind: is_lower ? "better" : "worse",
@@ -481,13 +506,14 @@ function table_markup(figure: PerfFigure): string {
     group.rows.some((row) => measured_pair(row) !== undefined),
   );
   const has_series = has_series_labels(figure.groups);
+  const is_change = figure.verdicts === "change";
   // The figure title already names the statistic; the column names the quantity.
   const columns = [
     figure.rowHeader,
     ...(has_series ? ["Series"] : []),
     VALUE_HEADERS[figure.unit],
     ...(has_spread ? [figure.spreadLabel ?? "Spread"] : []),
-    ...(has_comparison ? ["Change", "Verdict"] : []),
+    ...(has_comparison ? (is_change ? ["Change"] : ["Change", "Verdict"]) : []),
   ];
   const head = `<thead><tr>${columns.map((column) => `<th scope="col">${escapeHtml(column)}</th>`).join("")}</tr></thead>`;
   const bodies = figure.groups.map((group) => {
@@ -505,7 +531,9 @@ function table_markup(figure: PerfFigure): string {
             : "",
           has_comparison
             ? index === 0
-              ? `<td rowspan="${row.bars.length}">${verdict?.change ?? ""}</td><td rowspan="${row.bars.length}">${verdict ? escapeHtml(verdict.text) : ""}</td>`
+              ? is_change
+                ? `<td rowspan="${row.bars.length}">${verdict ? escapeHtml(verdict.text) : ""}</td>`
+                : `<td rowspan="${row.bars.length}">${verdict?.change ?? ""}</td><td rowspan="${row.bars.length}">${verdict ? escapeHtml(verdict.text) : ""}</td>`
               : ""
             : "",
         ];
@@ -602,6 +630,8 @@ export function renderPerfBars(figure: PerfFigure, icon: PerfIconMarkup): string
     group.rows.some((row) => measured_pair(row) !== undefined),
   );
   const switched = groups.filter((group) => group.machine !== undefined).length > 1;
+  // "All" ranks machines by ratio, which a `change` figure does not state.
+  const has_all_view = switched && has_comparison && figure.verdicts !== "change";
   const series = has_series_labels(groups) ? "" : ' data-series="none"';
   const parts = [
     `<figure class="perf-bars" data-unit="${UNIT_NAMES[figure.unit]}" data-scale="${figure.scale}"${series}${switched ? " data-switched" : ""} aria-labelledby="${figure.id}-title" data-pagefind-ignore>`,
@@ -617,6 +647,7 @@ export function renderPerfBars(figure: PerfFigure, icon: PerfIconMarkup): string
                 ? []
                 : [{ machine: group.machine, name: group.label.split(" · ")[0] ?? group.label }],
             ),
+            all: has_all_view || !has_comparison,
           },
           icon,
         )
@@ -637,7 +668,7 @@ export function renderPerfBars(figure: PerfFigure, icon: PerfIconMarkup): string
     );
   }
   // "All" shows every machine's ratios on one axis; without a base to compare with, it shows every machine's own axis in turn.
-  if (switched && has_comparison) {
+  if (has_all_view) {
     parts.push(
       `<section class="perf-bars__all" data-machine="${ALL_MACHINES}">${all_machines(figure, groups, icon)}</section>`,
     );

@@ -14,7 +14,7 @@
  * are hidden from screen readers; the table under them carries the same
  * numbers.
  */
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 
 import { machineSwitch } from "./machine-compare.js";
 import {
@@ -138,8 +138,6 @@ const MEASURES: readonly Measure[] = [
   },
 ];
 
-/** From this ratio a time change reads "2.1× faster"; below it, as a percentage. */
-const RATIO_WORDING = 1.5;
 /** Below this share of its row's scale a bar would vanish; it stays visible at this width. */
 const MIN_FILL_PERCENT = 1;
 
@@ -158,7 +156,7 @@ export interface VersionChange {
 }
 
 /**
- * The change of `value` against `previous`: "2.1× faster", "−30% memory",
+ * The change of `value` against `previous`: "−52% time", "−30% memory",
  * "+20% larger", or "Within noise" when the change is inside the measure's
  * run-to-run variation.
  */
@@ -175,12 +173,7 @@ export function versionChange(
   }
   const is_lower = fraction < 0;
   const kind = is_lower ? "better" : "worse";
-  if (quantity === "time") {
-    const ratio = is_lower ? previous / value : value / previous;
-    return ratio >= RATIO_WORDING
-      ? { kind, text: `${ratio.toFixed(1)}× ${is_lower ? "faster" : "slower"}` }
-      : { kind, text: `${whole_percent(fraction)} time` };
-  }
+  if (quantity === "time") return { kind, text: `${whole_percent(fraction)} time` };
   if (quantity === "memory") return { kind, text: `${whole_percent(fraction)} memory` };
   return { kind, text: `${whole_percent(fraction)} ${is_lower ? "smaller" : "larger"}` };
 }
@@ -352,11 +345,22 @@ export function isVersionCompare(html: string): boolean {
   return html.trimStart().startsWith("<version-compare");
 }
 
-/** The release comparison from the committed reports. */
-export function renderVersionCompare(id: string, icon: PerfIconMarkup): string {
-  const machines = REPORTS.map(({ machine, file }) => ({
-    machine,
-    report: JSON.parse(readFileSync(new URL(file, REPORT_DIRECTORY), "utf8")) as VersionReport,
-  }));
+/**
+ * The release comparison from the committed reports. `<version-compare>` draws
+ * the reports in `bench/results/version-comparison/`; `<version-compare
+ * release="0.8.0">` draws a release's own, in its folder, from every machine
+ * that has one.
+ */
+export function renderVersionCompare(html: string, id: string, icon: PerfIconMarkup): string {
+  const release = /\brelease="([^"]+)"/u.exec(html)?.[1];
+  const directory =
+    release === undefined ? REPORT_DIRECTORY : new URL(`${release}/`, REPORT_DIRECTORY);
+  const machines = REPORTS.flatMap(({ machine, file }) => {
+    const url = new URL(file, directory);
+    // A release's folder holds a machine's report once that machine has run it.
+    if (release !== undefined && !existsSync(url)) return [];
+    return [{ machine, report: JSON.parse(readFileSync(url, "utf8")) as VersionReport }];
+  });
+  if (machines.length === 0) throw new Error(`version-compare: no report for release ${release}`);
   return renderVersionBars(id, machines, icon);
 }

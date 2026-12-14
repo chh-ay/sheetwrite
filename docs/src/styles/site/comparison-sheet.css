@@ -1,0 +1,361 @@
+/* The comparison sheet (docs/src/lib/comparison-sheet.ts): two libraries'
+   numbers for the same interactions, each with a strip of every round. The
+   size, measure and machine choices are radios; CSS shows the one table that
+   matches all three, so the sheet needs no script. */
+
+.cmp-sheet {
+  container: cmp-sheet / inline-size;
+  margin: var(--sw-space-6) 0 var(--sw-space-8);
+  border: var(--sw-hairline) solid var(--sw-border);
+  border-radius: var(--sw-radius-lg);
+  background: var(--sw-surface-1);
+  color: var(--sw-fg);
+  font-variant-numeric: tabular-nums;
+}
+
+.sw-prose .cmp-sheet :is(p, table) {
+  margin: 0;
+}
+
+/* ---- Choices ---- */
+
+.cmp-sheet__controls {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sw-space-3) var(--sw-space-6);
+  padding: var(--sw-space-4) var(--sw-space-5);
+  border-bottom: var(--sw-hairline) solid var(--sw-border);
+}
+
+.cmp-sheet__choice {
+  display: flex;
+  align-items: center;
+  gap: var(--sw-space-2);
+}
+
+.cmp-sheet__choice-label {
+  color: var(--sw-fg-muted);
+  font-size: var(--sw-text-caption);
+  font-weight: var(--sw-weight-semibold);
+}
+
+.cmp-sheet__choice .machine-switch {
+  flex: none;
+}
+
+.cmp-sheet__choice .machine-switch label {
+  justify-content: center;
+  min-width: var(--sw-control-height);
+  min-height: var(--sw-control-height);
+  padding-block: 0;
+  padding-inline: var(--sw-space-3);
+  white-space: nowrap;
+}
+
+/* ---- The chart: its title, the capture it shows, then the rows ---- */
+
+.cmp-sheet__chart {
+  padding: var(--sw-space-5) var(--sw-space-5) var(--sw-space-4);
+}
+
+.cmp-sheet__title {
+  color: var(--sw-fg-strong);
+  font-family: var(--sw-font-display);
+  font-weight: var(--sw-weight-semibold);
+}
+
+.cmp-sheet__machine {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 var(--sw-space-2);
+  margin: var(--sw-space-1) 0 var(--sw-space-4);
+  color: var(--sw-fg-muted);
+  font-size: var(--sw-text-caption);
+}
+
+.cmp-sheet__machine b {
+  color: var(--sw-fg-strong);
+  font-weight: var(--sw-weight-semibold);
+}
+
+/* ---- Every round, and how to read a strip ---- */
+
+.cmp-sheet__rounds {
+  border-top: var(--sw-hairline) solid var(--sw-border);
+}
+
+.cmp-sheet__rounds > summary {
+  display: flex;
+  align-items: center;
+  min-height: var(--sw-control-height);
+  padding: 0 var(--sw-space-5);
+  color: var(--sw-fg-strong);
+  font-size: var(--sw-text-small);
+  font-weight: var(--sw-weight-semibold);
+  cursor: pointer;
+}
+
+@media (hover: hover) {
+  .cmp-sheet__rounds > summary:hover {
+    color: var(--sw-accent-strong);
+  }
+}
+
+.cmp-sheet__rounds > summary:focus-visible {
+  outline: var(--sw-focus-width) solid var(--sw-focus-color);
+  outline-offset: calc(-1 * var(--sw-focus-width));
+}
+
+.cmp-sheet__legend {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--sw-space-1) var(--sw-space-3);
+  padding: 0 var(--sw-space-5) var(--sw-space-3);
+  color: var(--sw-fg-muted);
+  font-size: var(--sw-text-caption);
+}
+
+.cmp-sheet__legend > span:last-child {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+/* ---- One table per size, measure and machine ---- */
+
+.cmp-sheet__frame {
+  overflow-x: auto;
+  padding: 0 var(--sw-space-5) var(--sw-space-4);
+}
+
+.cmp-sheet__frame:focus-visible {
+  outline: var(--sw-focus-width) solid var(--sw-focus-color);
+  outline-offset: calc(-1 * var(--sw-focus-width));
+}
+
+.cmp-sheet .cmp-sheet__table {
+  width: 100%;
+  margin: 0;
+  border: 0;
+  border-radius: 0;
+  border-collapse: collapse;
+  font-size: var(--sw-text-small);
+}
+
+.cmp-sheet .cmp-sheet__table tr :is(th, td) {
+  padding: var(--sw-space-2) var(--sw-space-3);
+  border: 0;
+  border-bottom: var(--sw-hairline) solid var(--sw-border);
+  background: none;
+  text-align: left;
+  vertical-align: top;
+}
+
+.cmp-sheet .cmp-sheet__table tr :is(th, td):first-child {
+  padding-left: 0;
+}
+
+.cmp-sheet .cmp-sheet__table thead th {
+  padding-top: var(--sw-space-3);
+  border-bottom-color: var(--sw-border-strong);
+  vertical-align: bottom;
+}
+
+.cmp-sheet__library-head {
+  display: block;
+  color: var(--sw-fg-strong);
+  font-family: var(--sw-font-display);
+  font-weight: var(--sw-weight-semibold);
+}
+
+.cmp-sheet__column-note {
+  display: block;
+  color: var(--sw-fg-muted);
+  font-size: var(--sw-text-caption);
+  font-weight: var(--sw-weight-regular);
+}
+
+.cmp-sheet .cmp-sheet__table .cmp-sheet__kind th {
+  padding-top: var(--sw-space-4);
+  color: var(--sw-fg-muted);
+  font-size: var(--sw-text-caption);
+  font-weight: var(--sw-weight-semibold);
+}
+
+.cmp-sheet .cmp-sheet__table tbody th[scope="row"] {
+  color: var(--sw-fg);
+  font-weight: var(--sw-weight-regular);
+}
+
+/* A cell: the median and its strip on one line, the lowest to highest round under them. */
+.cmp-sheet__cell {
+  white-space: nowrap;
+}
+
+.cmp-sheet__library {
+  display: none;
+}
+
+.cmp-sheet__median {
+  display: inline-block;
+  min-width: var(--sw-space-16);
+  color: var(--sw-fg-strong);
+  font-family: var(--sw-font-mono);
+  font-weight: var(--sw-weight-semibold);
+}
+
+.cmp-sheet__range,
+.cmp-sheet__completed {
+  display: block;
+  color: var(--sw-fg-muted);
+  font-family: var(--sw-font-mono);
+  font-size: var(--sw-text-caption);
+}
+
+.cmp-sheet__missing {
+  color: var(--sw-fg-muted);
+}
+
+/* The strip: from a fifth under the median to a fifth over it, the median as its middle line. */
+.cmp-sheet__strip {
+  position: relative;
+  display: inline-block;
+  flex: none;
+  width: var(--sw-space-20);
+  height: 1cap;
+  margin-left: var(--sw-space-2);
+  border-inline: var(--sw-hairline) solid var(--sw-border);
+  vertical-align: baseline;
+}
+
+.cmp-sheet__strip::before {
+  position: absolute;
+  inset-block: 0;
+  left: 50%;
+  width: var(--sw-hairline);
+  background: var(--sw-border-strong);
+  content: "";
+}
+
+.cmp-sheet__strip i {
+  position: absolute;
+  inset-block: 0;
+  width: calc(2 * var(--sw-hairline));
+  margin-left: calc(-1 * var(--sw-hairline));
+  background: var(--sw-fg);
+  opacity: 0.7;
+}
+
+/* A round beyond the strip's reach sits on its end, drawn hollow. */
+.cmp-sheet__strip i[data-outside] {
+  width: calc(4 * var(--sw-hairline));
+  margin-left: calc(-2 * var(--sw-hairline));
+  border: var(--sw-hairline) solid var(--sw-fg);
+  background: none;
+  opacity: 1;
+}
+
+.cmp-sheet__strip--key {
+  margin: 0.35lh 0 0;
+}
+
+/* ---- Showing the chosen table ---- */
+
+.cmp-sheet:has([data-choice="size"][value="1000"]:checked)
+  .cmp-sheet__panel:not([data-size="1000"]),
+.cmp-sheet:has([data-choice="size"][value="10000"]:checked)
+  .cmp-sheet__panel:not([data-size="10000"]),
+.cmp-sheet:has([data-choice="size"][value="100000"]:checked)
+  .cmp-sheet__panel:not([data-size="100000"]),
+.cmp-sheet:has([data-choice="size"][value="1000000"]:checked)
+  .cmp-sheet__panel:not([data-size="1000000"]),
+.cmp-sheet:has([data-choice="metric"][value="speed"]:checked)
+  .cmp-sheet__panel:not([data-metric="speed"]),
+.cmp-sheet:has([data-choice="metric"][value="memory"]:checked)
+  .cmp-sheet__panel:not([data-metric="memory"]),
+.cmp-sheet:has([data-choice="machine"][value="linux"]:checked)
+  .cmp-sheet__panel:not([data-machine="linux"]),
+.cmp-sheet:has([data-choice="machine"][value="mac"]:checked)
+  .cmp-sheet__panel:not([data-machine="mac"]) {
+  display: none;
+}
+
+/* ---- Narrow: each interaction is a block, each library a line in it ---- */
+
+@container cmp-sheet (max-width: 34rem) {
+  .cmp-sheet__chart {
+    padding-inline: var(--sw-space-4);
+  }
+
+  .cmp-sheet__choice-label {
+    min-width: var(--sw-space-16);
+  }
+
+  .cmp-sheet__controls,
+  .cmp-sheet__rounds > summary,
+  .cmp-sheet__legend,
+  .cmp-sheet__frame {
+    padding-inline: var(--sw-space-4);
+  }
+
+  .cmp-sheet .cmp-sheet__table,
+  .cmp-sheet .cmp-sheet__table :is(tbody, tr, th, td) {
+    display: block;
+  }
+
+  .cmp-sheet .cmp-sheet__table thead {
+    display: none;
+  }
+
+  .cmp-sheet .cmp-sheet__table tr :is(th, td) {
+    padding: 0;
+    border: 0;
+  }
+
+  .cmp-sheet .cmp-sheet__table tbody tr:not(.cmp-sheet__kind) {
+    padding: var(--sw-space-2) 0 var(--sw-space-3);
+    border-bottom: var(--sw-hairline) solid var(--sw-border);
+  }
+
+  .cmp-sheet .cmp-sheet__table .cmp-sheet__kind th {
+    padding-top: var(--sw-space-4);
+    padding-bottom: var(--sw-space-1);
+    border-bottom: var(--sw-hairline) solid var(--sw-border-strong);
+  }
+
+  .cmp-sheet .cmp-sheet__table tbody th[scope="row"] {
+    margin-bottom: var(--sw-space-1);
+    color: var(--sw-fg-strong);
+    font-weight: var(--sw-weight-semibold);
+  }
+
+  .cmp-sheet .cmp-sheet__table .cmp-sheet__cell {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto auto;
+    align-items: baseline;
+    column-gap: var(--sw-space-2);
+    padding-block: var(--sw-space-1);
+  }
+
+  .cmp-sheet__library {
+    display: block;
+    overflow: hidden;
+    color: var(--sw-fg-muted);
+    text-overflow: ellipsis;
+  }
+
+  .cmp-sheet__median {
+    min-width: 0;
+    text-align: right;
+  }
+
+  .cmp-sheet__range,
+  .cmp-sheet__completed {
+    grid-column: 2 / -1;
+    text-align: right;
+  }
+
+  .cmp-sheet__missing {
+    grid-column: 2 / -1;
+    text-align: right;
+  }
+}
