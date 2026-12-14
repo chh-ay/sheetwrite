@@ -224,7 +224,7 @@ export interface RowBridgeHostActionDelta<
     | "set-sheet-visibility";
 }
 
-/** An explicit projection record for an operation with no row-space meaning. */
+/** A record for an operation that has no meaning for your rows; `reason` says why. */
 export interface RowBridgeUnprojectableDelta<
   Id extends RowBridgeId = RowBridgeId,
 > extends RowBridgeDeltaBase<Id> {
@@ -234,7 +234,7 @@ export interface RowBridgeUnprojectableDelta<
   readonly reason: string;
 }
 
-/** Every possible projection produced by a row bridge. */
+/** Every kind of change a row bridge can report. */
 export type RowBridgeDelta<Id extends RowBridgeId = RowBridgeId> =
   | RowBridgeCellDelta<Id>
   | RowBridgeRangeDelta<Id>
@@ -277,7 +277,7 @@ export interface RowBridgeReconciliationInput<Id extends RowBridgeId = RowBridge
   readonly _type?: Id;
 }
 
-/** Result of projection or reconciliation. */
+/** What the row bridge reports for a transaction, or for your server's answer to one. */
 export interface RowBridgeProjection<Id extends RowBridgeId = RowBridgeId> {
   /** How the transaction was settled, such as `"accepted"` or `"remote"`. */
   readonly status: RowBridgeReconciliationStatus;
