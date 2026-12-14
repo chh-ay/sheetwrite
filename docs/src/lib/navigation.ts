@@ -240,6 +240,12 @@ export const DOCS_NAVIGATION: readonly NavigationSection[] = [
             icon: "copy",
             updated: RELEASE,
           },
+          {
+            label: "Pictures",
+            href: "/docs/features/grid/pictures/",
+            icon: "layers",
+            added: RELEASE,
+          },
           { label: "Custom editors", href: "/docs/features/grid/custom-editors/", icon: "edit" },
           {
             label: "Resize, merge and fill",

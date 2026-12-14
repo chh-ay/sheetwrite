@@ -561,6 +561,20 @@ catch that code and show its own message, or stay on 0.7. Move servers and
 scripts that load `@sheetwrite/*` packages to Node 26, the long-term support
 release.
 
+## Pictures are part of the workbook
+
+0.8.0 has [pictures](/docs/features/grid/pictures/): `Sheet.pictures`, with
+their images in `Workbook.media`. Two things change for existing hosts:
+
+| 0.7 | 0.8.0 |
+| --- | --- |
+| A picture in an opened XLSX file is a kept part: it shows nowhere in the grid, and an edit of its sheet's rows or columns drops it from the saved file. | The picture opens in the grid and moves with its cells as its placement says. Linked, cropped, turned and grouped pictures, and images in other formats, stay kept parts. |
+| Ctrl+V of an image, with no cells copied, pastes nothing or the image's text. | It inserts the image as a picture at the active cell. |
+
+A host that saves snapshots of its own keeps `media` and `pictures` with
+the rest of the snapshot. A host that reads `workbook.xlsxSource` to find
+pictures reads `Sheet.pictures` instead.
+
 ## Upgrade from earlier versions
 
 Upgrading from 0.6 or earlier, follow
