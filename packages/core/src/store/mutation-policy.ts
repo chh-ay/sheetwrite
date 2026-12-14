@@ -461,6 +461,10 @@ export class StoreMutationPolicy {
       // A slicer writes no cell; its selection is the setPivot of its PivotTables.
       case "setSlicer":
       case "removeSlicer":
+      // A picture writes no cell.
+      case "addMedia":
+      case "setPicture":
+      case "removePicture":
         return [];
 
       default: {

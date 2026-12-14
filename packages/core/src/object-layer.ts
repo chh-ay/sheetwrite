@@ -3,6 +3,7 @@ import { CHART_KIND_LABELS } from "./chart-definition.js";
 import { h } from "./dom.js";
 import type { GeometryLayoutController } from "./geometry-layout-controller.js";
 import { iconNode } from "./icons/resolve.js";
+import { PictureImages } from "./picture-view.js";
 import { type MountedSlicer, mountSlicer, type SlicerSelection } from "./slicer-view.js";
 import { checkStylePart } from "./style-parts.js";
 import { TapMenu } from "./tap-menu.js";
@@ -16,6 +17,13 @@ import type {
 } from "./types/chart.js";
 import type { SheetId } from "./types/coordinates.js";
 import type { ContextMenuItem, IconOverrides } from "./types/grid.js";
+import type {
+  PictureAnchor,
+  PictureCell,
+  PictureRef,
+  SheetPicture,
+  WorkbookMedia,
+} from "./types/picture.js";
 import type { Theme } from "./types/render.js";
 import type { SheetSlicer } from "./types/slicer.js";
 import type { Store } from "./types/store.js";
@@ -115,6 +123,16 @@ export interface ObjectLayerOptions {
   openPivotChartField: (chart: ChartDefinition, button: PivotChartFieldButton, at: DOMRect) => void;
   /** Whether a key press is the grid's undo or redo shortcut, which works with an object focused. */
   isHistoryShortcut: (event: KeyboardEvent) => boolean;
+  /** Pictures on the active sheet, in drawing order, drawn under its charts and slicers. */
+  pictures: () => readonly SheetPicture[];
+  /** The workbook's image with ID `id`. */
+  media: (id: string) => WorkbookMedia | undefined;
+  /** Commit one `setPicture` on the active sheet; one undo step. */
+  setPicture: (picture: SheetPicture) => void;
+  /** Commit one `removePicture` on the active sheet; one undo step. */
+  removePicture: (id: string) => void;
+  /** The selected picture; null when none is. */
+  onSelectPicture: (picture: PictureRef | null) => void;
 }
 
 /** Live preview of a drag, in screen pixels, applied on top of the committed anchor. */
@@ -133,16 +151,32 @@ interface PlacedBox {
   height: number;
 }
 
-/** What a frame holds: a chart, or a slicer or timeline. */
-type LayerObject = ChartDefinition | SheetSlicer;
+/** A picture as the layer holds it, tagged so it tells apart from charts and slicers. */
+interface PictureObject {
+  readonly kind: "picture";
+  readonly id: string;
+  readonly picture: SheetPicture;
+}
+
+/** What a frame holds: a chart, a slicer or timeline, or a picture. */
+type LayerObject = ChartDefinition | SheetSlicer | PictureObject;
 
 function is_slicer(object: LayerObject): object is SheetSlicer {
   return object.kind === "slicer" || object.kind === "timeline";
 }
 
-/** The entry key of an object: charts and slicers each have IDs of their own. */
+function is_picture(object: LayerObject): object is PictureObject {
+  return object.kind === "picture";
+}
+
+function is_chart(object: LayerObject): object is ChartDefinition {
+  return !is_slicer(object) && !is_picture(object);
+}
+
+/** The entry key of an object: charts, slicers and pictures each have IDs of their own. */
 function object_key(object: LayerObject): string {
-  return `${is_slicer(object) ? "slicer" : "chart"}:${object.id}`;
+  const kind = is_slicer(object) ? "slicer" : is_picture(object) ? "picture" : "chart";
+  return `${kind}:${object.id}`;
 }
 
 interface ObjectEntry {
@@ -209,9 +243,19 @@ interface ResolvedAnchor {
   isColCollapsed: boolean;
 }
 
-/** Accessible name of an object: a chart's title and kind, or a slicer's caption. */
+/**
+ * Accessible name of an object: a chart's title and kind, a slicer's
+ * caption, or a picture's alt text, else its name. A decorative picture
+ * says so, as screen readers skip it while reading the sheet.
+ */
 function object_label(object: LayerObject): string {
   if (is_slicer(object)) return `${object.caption ?? object.name}, ${object.kind}`;
+  if (is_picture(object)) {
+    const { picture } = object;
+    const name = picture.name ?? "Picture";
+    if (picture.decorative) return `${name}, decorative`;
+    return picture.altText?.trim() || name;
+  }
   const title = object.title?.trim();
   return title ? `${title}, ${chart_name(object.kind).toLowerCase()}` : chart_name(object.kind);
 }
@@ -243,8 +287,10 @@ export class ObjectLayer {
   private destroyed = false;
   /** On touch, a tap on the selected chart opens its menu. */
   private readonly tap_menu = new TapMenu();
+  private readonly pictures: PictureImages;
 
   constructor(private readonly options: ObjectLayerOptions) {
+    this.pictures = new PictureImages(options.media);
     const root = h("div", "sheetwrite-object-layer");
     root.style.cssText = "position:absolute;inset:0;pointer-events:none;";
     this.panes = {
@@ -265,12 +311,19 @@ export class ObjectLayer {
 
   get selected(): ChartRef | null {
     const entry = this.selected_key === null ? undefined : this.entries.get(this.selected_key);
-    return entry === undefined || is_slicer(entry.object) || this.sheet === null
+    return entry === undefined || !is_chart(entry.object) || this.sheet === null
       ? null
       : { sheet: this.sheet, id: entry.object.id };
   }
 
-  /** Mount and unmount hosts to match the charts and slicers on the active sheet. */
+  get selectedPicture(): PictureRef | null {
+    const entry = this.selected_key === null ? undefined : this.entries.get(this.selected_key);
+    return entry === undefined || !is_picture(entry.object) || this.sheet === null
+      ? null
+      : { sheet: this.sheet, id: entry.object.id };
+  }
+
+  /** Mount and unmount hosts to match the pictures, charts and slicers on the active sheet. */
   sync(): void {
     if (this.destroyed) return;
     const sheet = this.options.activeSheet();
@@ -279,17 +332,61 @@ export class ObjectLayer {
       this.sheet = sheet;
     }
 
+    // Drawing order: pictures in their list's order, then charts, then slicers.
+    const objects: LayerObject[] = [
+      ...this.options.pictures().map((picture) => picture_object(picture)),
+      ...this.options.charts(),
+      ...this.options.slicers(),
+    ];
     const present = new Set<string>();
-    for (const object of [...this.options.charts(), ...this.options.slicers()]) {
+    let is_reordered = false;
+    let previous_frame: Element | null = null;
+    for (const object of objects) {
       const key = object_key(object);
       present.add(key);
-      const entry = this.entries.get(key);
+      let entry = this.entries.get(key);
+      // A picture that shows another image is drawn again.
+      if (
+        entry &&
+        is_picture(object) &&
+        is_picture(entry.object) &&
+        entry.object.picture.media !== object.picture.media
+      ) {
+        this.unmount(entry);
+        entry = undefined;
+      }
       if (entry) this.update(entry, object);
-      else this.entries.set(key, this.mount(object, sheet));
+      else {
+        entry = this.mount(object, sheet);
+        this.entries.set(key, entry);
+      }
+      // A frame that sits before the one drawn under it was moved in the drawing order.
+      if (
+        previous_frame !== null &&
+        previous_frame.parentNode === entry.frame.parentNode &&
+        entry.frame.compareDocumentPosition(previous_frame) & Node.DOCUMENT_POSITION_FOLLOWING
+      ) {
+        is_reordered = true;
+      }
+      previous_frame = entry.frame;
     }
 
     for (const [key, entry] of this.entries) {
       if (!present.has(key)) this.unmount(entry);
+    }
+    if (is_reordered) this.restack(objects);
+  }
+
+  /** Put every frame back in drawing order, a later one over an earlier one. */
+  private restack(objects: readonly LayerObject[]): void {
+    for (const object of objects) {
+      const entry = this.entries.get(object_key(object));
+      if (!entry) continue;
+      const had_focus = entry.frame.contains(document.activeElement);
+      entry.frame.parentNode?.appendChild(entry.frame);
+      if (had_focus) entry.frame.focus({ preventScroll: true });
+      for (const copy of entry.copies?.values() ?? [])
+        copy.frame.parentNode?.appendChild(copy.frame);
     }
   }
 
@@ -314,6 +411,11 @@ export class ObjectLayer {
     this.select_key(id === null ? null : `chart:${id}`, focus);
   }
 
+  /** Select the picture `id` on the active sheet, or deselect with `null`. */
+  selectPicture(id: string | null, focus = false): void {
+    this.select_key(id === null ? null : `picture:${id}`, focus);
+  }
+
   /** Select the object of `key`, or deselect with `null`. */
   private select_key(key: string | null, focus = false): void {
     const entry = key === null ? undefined : this.entries.get(key);
@@ -327,6 +429,7 @@ export class ObjectLayer {
       this.options.onSelectSlicer(
         entry !== undefined && is_slicer(entry.object) ? entry.object : null,
       );
+      this.options.onSelectPicture(this.selectedPicture);
     }
     // Placement follows the grid's scroll, so focus must not scroll the pane.
     if (focus && entry) entry.frame.focus({ preventScroll: true });
@@ -370,10 +473,14 @@ export class ObjectLayer {
   private mount(object: LayerObject, sheet: SheetId): ObjectEntry {
     const { frame, host } = create_frame(object);
     frame.tabIndex = -1;
-    // A group, not an image: the renderer's SVG is the image and carries the
-    // series description. Children of an image are hidden from screen readers.
-    frame.setAttribute("role", "group");
-    frame.setAttribute("aria-roledescription", is_slicer(object) ? object.kind : "chart");
+    // A chart is a group, not an image: the renderer's SVG is the image and
+    // carries the series description, and children of an image are hidden
+    // from screen readers. A picture is the image, named by its alt text.
+    frame.setAttribute("role", is_picture(object) ? "img" : "group");
+    frame.setAttribute(
+      "aria-roledescription",
+      is_slicer(object) ? object.kind : is_picture(object) ? "picture" : "chart",
+    );
     frame.setAttribute("aria-current", "false");
 
     // Objects paint in document order, so a later one covers an earlier one.
@@ -385,7 +492,9 @@ export class ObjectLayer {
       fallbackTitle: null,
     };
     let slicer: MountedSlicer | null = null;
-    if (is_slicer(object)) {
+    if (is_picture(object)) {
+      drawn = { mounted: this.pictures.draw(host, frame, object.picture), fallbackTitle: null };
+    } else if (is_slicer(object)) {
       slicer = mountSlicer(
         host,
         {
@@ -405,7 +514,7 @@ export class ObjectLayer {
     }
     // Excel's PivotChart field buttons: axis fields at the bottom left, legend fields at the top right.
     let fields: HTMLDivElement | null = null;
-    if (!is_slicer(object) && object.pivot !== undefined) {
+    if (is_chart(object) && object.pivot !== undefined) {
       fields = h("div", "sheetwrite-chart-fields");
       frame.append(fields);
     }
@@ -424,7 +533,7 @@ export class ObjectLayer {
     this.update(entry, object);
     // Without the charts add-on a chart is a frame with its title, and its
     // editing tools come with the add-on.
-    if (!is_slicer(object) && chartsInstalled()) this.add_chart_tools(frame, entry);
+    if (is_chart(object) && chartsInstalled()) this.add_chart_tools(frame, entry);
     this.listen(frame, entry);
     frame.addEventListener("keydown", (event) => this.on_object_key_down(event, entry));
     return entry;
@@ -507,6 +616,7 @@ export class ObjectLayer {
       entry.slicer?.update(object);
       return;
     }
+    if (is_picture(object)) return;
     if (entry.fields !== null) {
       this.draw_field_buttons(entry.fields, object);
       reserve_field_buttons(entry);
@@ -597,7 +707,7 @@ export class ObjectLayer {
   private place_entry(entry: ObjectEntry, content_top: number, scroll_left: number): void {
     const { geometry } = this.options;
     const zoom = this.options.zoom();
-    const anchor = entry.object.anchor;
+    const anchor = this.box_anchor(entry.object);
     const resolved = this.resolve_anchor(anchor);
     const rows = geometry.rowPanes();
     const columns = geometry.columnPanes();
@@ -680,7 +790,10 @@ export class ObjectLayer {
       frame.style.height = `${height}px`;
       this.panes[pane].appendChild(frame);
       const sheet = this.sheet ?? this.options.activeSheet();
-      const drawn = this.draw(host, { sheet, id: entry.object.id }, { width, height });
+      const object = entry.object;
+      const drawn = is_picture(object)
+        ? { mounted: this.pictures.draw(host, frame, object.picture), fallbackTitle: null }
+        : this.draw(host, { sheet, id: object.id }, { width, height });
       copy = { frame, ...drawn, x: Number.NaN, y: Number.NaN, width, height };
       entry.copies.set(pane, copy);
       this.update(entry, entry.object);
@@ -791,8 +904,67 @@ export class ObjectLayer {
     };
   }
 
+  /**
+   * The box an object sits in, as a chart's anchor: its top-left cell, the
+   * offsets into it and its size, in document pixels. A picture's box comes
+   * from its own anchor and, for `twoCell` and `absolute`, from where the
+   * view puts its cells now, so it follows resized and hidden rows.
+   */
+  private box_anchor(object: LayerObject): ChartAnchor {
+    if (!is_picture(object)) return object.anchor;
+    const anchor = object.picture.anchor;
+    if (anchor.kind === "oneCell") {
+      const { from } = anchor;
+      return { ...from, width: anchor.width, height: anchor.height };
+    }
+    const zoom = this.options.zoom();
+    if (anchor.kind === "absolute") {
+      const size = { width: anchor.width, height: anchor.height };
+      return this.anchor_at({ x: anchor.x * zoom, y: anchor.y * zoom }, size);
+    }
+    const from = this.content_origin({ ...anchor.from, width: 0, height: 0 });
+    const to = this.content_origin({ ...anchor.to, width: 0, height: 0 });
+    return {
+      ...anchor.from,
+      width: Math.max(0, (to.x - from.x) / zoom),
+      height: Math.max(0, (to.y - from.y) / zoom),
+    };
+  }
+
+  /** `picture`'s anchor for the box `box`, of the same kind as its current one. */
+  private picture_anchor(picture: SheetPicture, box: ChartAnchor): PictureAnchor {
+    const kind = picture.anchor.kind;
+    const from: PictureCell = {
+      row: box.row,
+      col: box.col,
+      offsetX: box.offsetX,
+      offsetY: box.offsetY,
+    };
+    if (kind === "oneCell") return { kind, from, width: box.width, height: box.height };
+    const zoom = this.options.zoom();
+    const origin = this.content_origin(box);
+    if (kind === "absolute") {
+      return {
+        kind,
+        x: Math.round(origin.x / zoom),
+        y: Math.round(origin.y / zoom),
+        width: box.width,
+        height: box.height,
+      };
+    }
+    const end = this.anchor_at(
+      { x: origin.x + box.width * zoom, y: origin.y + box.height * zoom },
+      { width: 0, height: 0 },
+    );
+    return {
+      kind,
+      from,
+      to: { row: end.row, col: end.col, offsetX: end.offsetX, offsetY: end.offsetY },
+    };
+  }
+
   private commit_anchor(entry: ObjectEntry, anchor: ChartAnchor): void {
-    const current = entry.object.anchor;
+    const current = this.box_anchor(entry.object);
     const is_same =
       anchor.row === current.row &&
       anchor.col === current.col &&
@@ -802,8 +974,14 @@ export class ObjectLayer {
       anchor.height === current.height;
     if (is_same) return;
     const object = entry.object;
-    if (is_slicer(object)) this.options.setSlicer({ ...structuredClone(object), anchor });
-    else this.options.setChart({ ...structuredClone(object), anchor });
+    if (is_picture(object)) {
+      const picture = structuredClone(object.picture);
+      this.options.setPicture({ ...picture, anchor: this.picture_anchor(picture, anchor) });
+    } else if (is_slicer(object)) {
+      this.options.setSlicer({ ...structuredClone(object), anchor });
+    } else {
+      this.options.setChart({ ...structuredClone(object), anchor });
+    }
   }
 
   private readonly on_grid_pointer_down = (): void => {
@@ -877,17 +1055,18 @@ export class ObjectLayer {
     if (!drag.isActive && Math.hypot(dx, dy) < DRAG_THRESHOLD) return;
     drag.isActive = true;
     event.preventDefault();
-    drag.entry.preview = preview_for(drag.handle, dx, dy);
+    drag.entry.preview = this.preview_of(drag, dx, dy, event.shiftKey);
     this.place_again(drag.entry);
   };
 
   private readonly on_drag_end = (event: PointerEvent): void => {
     const drag = this.drag;
     if (!drag || event.pointerId !== drag.pointerId) return;
-    const preview = preview_for(
-      drag.handle,
+    const preview = this.preview_of(
+      drag,
       this.options.geometry.layoutDx(event.clientX - drag.startX),
       event.clientY - drag.startY,
+      event.shiftKey,
     );
     const is_active = drag.isActive;
     this.end_drag();
@@ -923,10 +1102,25 @@ export class ObjectLayer {
     this.place_entry(entry, this.last_content_top, this.last_scroll_left);
   }
 
+  /**
+   * The preview of a drag. A corner handle keeps a picture's proportions, as
+   * Excel's Lock aspect ratio does; Shift keeps them for an unlocked one.
+   */
+  private preview_of(drag: DragSession, dx: number, dy: number, shift: boolean): DragPreview {
+    const preview = preview_for(drag.handle, dx, dy);
+    const object = drag.entry.object;
+    const handle = drag.handle;
+    if (!is_picture(object) || handle === null || handle.x === 0 || handle.y === 0) return preview;
+    if ((object.picture.lockAspectRatio ?? true) === shift) return preview;
+    const zoom = this.options.zoom();
+    const box = this.box_anchor(object);
+    return keep_ratio(preview, handle, box.width * zoom, box.height * zoom);
+  }
+
   /** Turn a screen-pixel preview into one anchor change. */
   private commit_preview(entry: ObjectEntry, preview: DragPreview): void {
     const zoom = this.options.zoom();
-    const anchor = entry.object.anchor;
+    const anchor = this.box_anchor(entry.object);
     const origin = this.content_origin(anchor);
     const width = Math.max(MIN_OBJECT_SIZE, anchor.width + preview.dw / zoom);
     const height = Math.max(MIN_OBJECT_SIZE, anchor.height + preview.dh / zoom);
@@ -970,7 +1164,8 @@ export class ObjectLayer {
         event.preventDefault();
         if (is_read_only) return;
         const object = entry.object;
-        if (is_slicer(object)) this.options.removeSlicer(object.id);
+        if (is_picture(object)) this.options.removePicture(object.id);
+        else if (is_slicer(object)) this.options.removeSlicer(object.id);
         else this.options.removeChart(object.id);
         return;
       }
@@ -988,7 +1183,7 @@ export class ObjectLayer {
 
   /** Open the chart's panel: Enter, and Edit chart on its menu or its frame. */
   private activate(entry: ObjectEntry): void {
-    if (is_slicer(entry.object)) return;
+    if (!is_chart(entry.object)) return;
     this.select(entry.object.id);
     const ref = this.ref_of(entry);
     this.options.onActivate(ref);
@@ -1009,7 +1204,7 @@ export class ObjectLayer {
   private open_menu(entry: ObjectEntry, client_x: number, client_y: number): void {
     const object = entry.object;
     this.select_key(object_key(object), true);
-    if (is_slicer(object)) return;
+    if (!is_chart(object)) return;
     const ref = this.ref_of(entry);
     const editable = (): boolean => !this.options.readOnly();
     const items: ContextMenuItem[] = [
@@ -1051,7 +1246,7 @@ export class ObjectLayer {
       key === "ArrowLeft" ? -1 : key === "ArrowRight" ? 1 : 0,
     );
     const dy = key === "ArrowUp" ? -1 : key === "ArrowDown" ? 1 : 0;
-    const anchor = entry.object.anchor;
+    const anchor = this.box_anchor(entry.object);
     if (!by_cell) {
       const zoom = this.options.zoom();
       const origin = this.content_origin(anchor);
@@ -1141,7 +1336,8 @@ function create_frame(object: LayerObject): { frame: HTMLDivElement; host: HTMLD
   const frame = h("div", {
     class: "sheetwrite-ring sheetwrite-object",
     "data-slicer-id": is_slicer(object) ? object.id : null,
-    "data-chart-id": is_slicer(object) ? null : object.id,
+    "data-chart-id": is_chart(object) ? object.id : null,
+    "data-picture-id": is_picture(object) ? object.id : null,
   });
   frame.style.cssText = "position:absolute;left:0;top:0;pointer-events:auto;";
 
@@ -1189,6 +1385,30 @@ function preview_for(handle: HandleDirection | null, dx: number, dy: number): Dr
     dw: handle.x * dx,
     dh: handle.y * dy,
   };
+}
+
+/**
+ * `preview` of a corner handle, scaled on both axes by the axis that moved
+ * the box more, so the box keeps its proportions.
+ */
+function keep_ratio(
+  preview: DragPreview,
+  handle: HandleDirection,
+  width: number,
+  height: number,
+): DragPreview {
+  if (width <= 0 || height <= 0) return preview;
+  const scale_x = (width + preview.dw) / width;
+  const scale_y = (height + preview.dh) / height;
+  const scale = Math.abs(scale_x - 1) >= Math.abs(scale_y - 1) ? scale_x : scale_y;
+  const dw = width * scale - width;
+  const dh = height * scale - height;
+  return { dx: handle.x === -1 ? -dw : 0, dy: handle.y === -1 ? -dh : 0, dw, dh };
+}
+
+/** A picture as the layer holds it. */
+function picture_object(picture: SheetPicture): PictureObject {
+  return { kind: "picture", id: picture.id, picture };
 }
 
 /** First index in ascending `values` whose value is at least `target`. */

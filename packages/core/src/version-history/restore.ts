@@ -68,6 +68,8 @@ export interface HistoryRestoreOptions {
  */
 interface RestorePlan {
   removals: DocumentOp[];
+  /** The images the version's pictures show, before any sheet or picture names them. */
+  media: DocumentOp[];
   sheets: DocumentOp[];
   structure: DocumentOp[];
   names: DocumentOp[];
@@ -89,6 +91,7 @@ export interface Rect {
 function empty_plan(): RestorePlan {
   return {
     removals: [],
+    media: [],
     sheets: [],
     structure: [],
     names: [],
@@ -170,6 +173,7 @@ function reference_guards(
 function flatten(plan: RestorePlan): DocumentOp[] {
   return [
     ...plan.removals,
+    ...plan.media,
     ...plan.sheets,
     ...plan.structure,
     ...plan.names,
@@ -583,6 +587,21 @@ function plan_sheet_in_place(
     plan,
   );
 
+  // The drawing order is the list's order, so each picture goes back to its place.
+  const historical_pictures = historical.pictures ?? [];
+  keyed_objects(
+    current.pictures ?? [],
+    historical_pictures,
+    (picture_id) => ({ op: "removePicture", sheet: id, id: picture_id }),
+    (picture) => ({
+      op: "setPicture",
+      sheet: id,
+      picture,
+      index: historical_pictures.indexOf(picture),
+    }),
+    plan,
+  );
+
   keyed_objects(
     current.tables ?? [],
     historical.tables ?? [],
@@ -947,6 +966,12 @@ function plan_workbook(
   const links = historical.workbook.externalLinks ?? [];
   if (!same(current.externalLinks ?? [], links)) {
     plan.additions.push({ op: "setExternalLinks", links: structuredClone(links) });
+  }
+
+  // Media is never removed, so only the version's missing images come back.
+  const current_media = new Set((current.media ?? []).map((entry) => entry.id));
+  for (const media of historical.workbook.media ?? []) {
+    if (!current_media.has(media.id)) plan.media.push({ op: "addMedia", media: { ...media } });
   }
 
   // A list that differs is replaced whole, so no query is ever left joining

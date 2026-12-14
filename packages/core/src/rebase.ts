@@ -299,6 +299,7 @@ function remote_footprint(operation: DocumentOp): DocumentOp {
     case "setSheetMeta":
     case "setChart":
     case "setSlicer":
+    case "setPicture":
     case "setPivot":
     case "setDashboardItem":
       return cloneJsonValue(operation);
@@ -340,6 +341,7 @@ function owned_local_copy(operation: DocumentOp): DocumentOp {
     case "setSheetMeta":
     case "setChart":
     case "setSlicer":
+    case "setPicture":
     case "setPivot":
       return cloneJsonValue(operation);
     default:
@@ -646,6 +648,19 @@ function transform_direct_target(
       return null;
     }
 
+    case "setPicture": {
+      const anchor = operation.picture.anchor;
+      if (operation.sheet !== change.sheet || anchor.kind === "absolute") return null;
+      // A corner whose cell the server deleted has nowhere to go, as a slicer's anchor.
+      for (const cell of anchor.kind === "twoCell" ? [anchor.from, anchor.to] : [anchor.from]) {
+        const index = transform_index(change.axis === "row" ? cell.row : cell.col, change);
+        if (index === null) return deleted_target(operation.op);
+        if (change.axis === "row") cell.row = index;
+        else cell.col = index;
+      }
+      return null;
+    }
+
     case "setSheetMeta": {
       if (operation.sheet !== change.sheet) return null;
       const keys = Object.keys(operation.patch).filter(
@@ -728,6 +743,8 @@ function transform_direct_target(
     case "removeChart":
     case "removeSlicer":
     case "removePivot":
+    case "addMedia":
+    case "removePicture":
     // A dashboard has no rows or columns, so axis edits never move its items.
     case "setDashboardItem":
     case "removeDashboardItem":
@@ -1323,6 +1340,10 @@ function operation_identity(operation: DocumentOp): string {
     case "setSlicer":
     case "removeSlicer":
       return `slicer:${operation.op === "setSlicer" ? operation.slicer.id : operation.id}`;
+
+    case "setPicture":
+    case "removePicture":
+      return `picture:${operation.sheet}:${operation.op === "setPicture" ? operation.picture.id : operation.id}`;
 
     // Workbook-wide: concurrent calculation changes always conflict, nothing else does.
     case "setCalculation":

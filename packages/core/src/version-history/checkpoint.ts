@@ -55,6 +55,7 @@ const WORKBOOK_FIELDS = {
   dataModel: true,
   queries: true,
   externalLinks: true,
+  media: true,
 } as const satisfies Record<keyof WorkbookSnapshot["workbook"], true>;
 
 function is_workbook_field(field: string): field is keyof typeof WORKBOOK_FIELDS {
