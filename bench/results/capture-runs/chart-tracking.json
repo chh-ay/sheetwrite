@@ -2,17 +2,19 @@
   "protocol": "sheetwrite-capture-scope-v1",
   "label": "chart-tracking",
   "metadata": {
-    "commit": "69359099e40313bd9aadcfd2d03229b802138c21",
+    "commit": "10fc274d2d1f519ebfb2d4799e64218b3a26d2a5",
     "dirty": false,
-    "engineCommit": "69359099e40313bd9aadcfd2d03229b802138c21",
-    "harnessCommit": "69359099e40313bd9aadcfd2d03229b802138c21",
+    "engineCommit": "10fc274d2d1f519ebfb2d4799e64218b3a26d2a5",
+    "harnessCommit": "10fc274d2d1f519ebfb2d4799e64218b3a26d2a5",
+    "release": "0.8.0",
+    "coreVersion": "0.7.4",
     "purpose": "capture",
-    "timestamp": "2026-11-28T12:42:30.646Z",
+    "timestamp": "2026-12-14T11:28:07.697Z",
     "machine": "linux-i9-12900h",
     "cpu": "12th Gen Intel(R) Core(TM) i9-12900H",
-    "bun": "1.4.4",
-    "node": "v26.12.1",
-    "npm": "11.19.1",
+    "bun": "1.4.5",
+    "node": "v26.14.0",
+    "npm": "12.2.3",
     "bunNodeCompat": "v26.3.0",
     "kernel": "7.3.0-4-cachyos",
     "cpuSlot": 4,
@@ -22,9 +24,9 @@
     "memoryMax": "8G",
     "effectiveMemoryMaxBytes": 8589934592,
     "memoryMaxProof": "MemoryMax=8589934592",
-    "scope": "bench-run-2036978-1795869750552804767.scope",
+    "scope": "bench-run-1553186-1797247687632257179.scope",
     "slice": "/user.slice/user-1000.slice/user@1000.service/sheetwrite.slice/sheetwrite-heavy.slice",
-    "sliceHighBefore": 44415055,
+    "sliceHighBefore": 6587867,
     "command": [
       "bun",
       "run",
@@ -32,15 +34,15 @@
     ]
   },
   "status": "passed",
-  "endedAt": "2026-11-28T12:48:14.865Z",
+  "endedAt": "2026-12-14T11:32:40.028Z",
   "exitCode": 0,
-  "sliceHighAfter": 44415055,
-  "memoryPeakBytes": 337543168,
+  "sliceHighAfter": 6587867,
+  "memoryPeakBytes": 334868480,
   "artifacts": [
     {
       "file": "chart-tracking-results.json",
-      "sha256": "acfcb92bb807f93087f0a7ab3f4b793e0829c2c36ef92c5a47e2c3401862456c",
-      "modifiedAtMs": 1795870094834
+      "sha256": "e3d1761795be3bb4e61e13f76103770b1974e84fc2bc84fe5dd82cf4a8b7f4c9",
+      "modifiedAtMs": 1797247960016
     }
   ]
 }

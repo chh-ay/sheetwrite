@@ -1,0 +1,26 @@
+diff --git a/bench/src/core-paths-bench.ts b/bench/src/core-paths-bench.ts
+index 4c596571c..132457713 100644
+--- a/bench/src/core-paths-bench.ts
++++ b/bench/src/core-paths-bench.ts
+@@ -45,6 +45,9 @@ import {
+   type DataSourceRequest,
+   type DataSourceStorageOptions,
+   type DataValidationRule,
++  type DocumentRebaseResult,
++  rebaseDocumentOperations,
++  SyncCoordinator,
+   DEFAULT_THEME,
+   type DocumentOp,
+   type ExternalLink,
+@@ -65,11 +68,6 @@ import {
+   type WorkbookSnapshot,
+ } from "../../packages/core/src/index.js";
+ import { encodeRestoreBlock } from "../../packages/core/src/restore-block.js";
+-import {
+-  type DocumentRebaseResult,
+-  rebaseDocumentOperations,
+-  SyncCoordinator,
+-} from "../../packages/core/src/sync-entry.js";
+ import { installCanvasTestStubs } from "../../packages/core/src/testing.js";
+ import { optionValue } from "./cli-options.js";
+ import {

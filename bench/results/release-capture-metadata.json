@@ -1,36 +1,48 @@
 {
   "schemaVersion": 1,
-  "protocol": "sheetwrite-0.7.0-capture-metadata-v1",
-  "captureCommit": "69359099e40313bd9aadcfd2d03229b802138c21",
-  "baselineEngineCommit": "194077dc797f2fc03bb47beca409c84dcaed81f0",
-  "baselineNativeHarnessCommit": "194077dc797f2fc03bb47beca409c84dcaed81f0",
-  "baselineRenderHarnessCommit": "ef887bc0e625e18fe98cc6acd8a763aacb08350b",
-  "baselineXlsxHarnessCommit": "fa59c91c211e7c31e3a47ea662b2c9656ff15d00",
-  "baselineFormulaHarnessCommit": "69359099e40313bd9aadcfd2d03229b802138c21",
+  "protocol": "sheetwrite-0.8.0-capture-metadata-v1",
+  "captureCommit": "10fc274d2d1f519ebfb2d4799e64218b3a26d2a5",
+  "releaseOverride": {
+    "release": "0.8.0",
+    "coreVersion": "0.7.4"
+  },
+  "baselineEngineCommit": "7c2b2613d8bd303275d16b25e14739ca0f2b89a1",
+  "baselineNativeHarnessCommit": "ecbba4bfb209ab098f3ed2a355f9aebb90d7af5e",
+  "baselineRenderHarnessCommit": "ecbba4bfb209ab098f3ed2a355f9aebb90d7af5e",
+  "baselineRegressionHarnessCommit": "963663769e5b3e6d6f56257369ce1f328e67742a",
+  "baselineInteractionHarnessCommit": "baabec56dd02edd4b74f3ed0c28fbd1b1a24066e",
+  "baselineXlsxHarnessCommit": "ecbba4bfb209ab098f3ed2a355f9aebb90d7af5e",
+  "baselineFormulaHarnessCommit": "10fc274d2d1f519ebfb2d4799e64218b3a26d2a5",
   "memoryMax": "8G",
   "memoryMaxProof": "MemoryMax=8589934592",
   "formulaMethod": {
-    "effectiveCpuAffinity": "0-19",
+    "effectiveCpuAffinity": "0-6,8-19",
     "reservedEntrySlot": 4
   },
   "captureWindow": {
-    "startedAt": "2026-11-22T09:44:59.355Z",
-    "endedAt": "2026-11-28T13:36:05.771Z"
+    "startedAt": "2026-12-14T08:10:15.893Z",
+    "endedAt": "2026-12-14T12:13:52.069Z"
   },
   "relocatedArtifacts": {
-    "formula-results.json": "releases/0.7.0/formula-results.json"
+    "formula-results.json": "releases/0.8.0/formula-results.json"
   },
   "publicationNotes": [
     {
-      "title": "Formula capture location",
+      "title": "Captured before the version commit",
       "paragraphs": [
-        "The 0.7.0 formula suite ran in output mode, because its regression gate against the 0.6.0 baseline fails on one fixed-byte row (+99 B). Output mode writes over the gate baseline. So the capture is kept at `bench/results/releases/0.7.0/formula-results.json`, and the gate baseline is unchanged. The comparison reads the capture from there and checks it against its scope receipt."
+        "0.8.0 was measured on the develop commit `10fc274d2d1f519ebfb2d4799e64218b3a26d2a5`, before the version commit that sets the package versions to 0.8.0. Its packages still read 0.7.4. With the engine and core frozen for the release, the version commit changes only version numbers and changelogs. Every capture ran with `SHEETWRITE_BENCH_RELEASE=0.8.0`, and `releaseOverride` records the release and the core version at the measured commit."
       ]
     },
     {
-      "title": "0.6.1 baseline",
+      "title": "Formula capture location",
       "paragraphs": [
-        "The 0.6.1 render and XLSX suites ran under the benchmark code of the 0.7.0 capture commit, so both versions run the same benchmark code. `bench/results/releases/0.6.1/README.md` gives the harness commits, the reproduction steps and the reason for each row that is slower than 0.6.1."
+        "The 0.8.0 formula suite ran in output mode, because its regression gate against the committed baseline fails on one fixed-byte row: `independent-parse-load` at 1,000 formulas retains 216,481 bytes against 216,465 (+16 B). Output mode writes over the gate baseline. So the capture is kept at `bench/results/releases/0.8.0/formula-results.json`, and the gate baseline is unchanged. The comparison reads the capture from there and checks it against its scope receipt."
+      ]
+    },
+    {
+      "title": "0.7.4 baseline",
+      "paragraphs": [
+        "The 0.7.4 suites ran this release's benchmark code on the v0.7.4 packages, with small benchmark-only patches where 0.7.4's API differs. `bench/results/releases/0.7.4/README.md` lists each patch, what it changes and whether it can move a number. The formula suites on both sides ran on CPUs 0-6 and 8-19; CPU 7 is reserved on the release machine."
       ]
     }
   ]

@@ -2,17 +2,19 @@
   "protocol": "sheetwrite-capture-scope-v1",
   "label": "xlsx",
   "metadata": {
-    "commit": "69359099e40313bd9aadcfd2d03229b802138c21",
+    "commit": "10fc274d2d1f519ebfb2d4799e64218b3a26d2a5",
     "dirty": false,
-    "engineCommit": "69359099e40313bd9aadcfd2d03229b802138c21",
-    "harnessCommit": "69359099e40313bd9aadcfd2d03229b802138c21",
+    "engineCommit": "10fc274d2d1f519ebfb2d4799e64218b3a26d2a5",
+    "harnessCommit": "10fc274d2d1f519ebfb2d4799e64218b3a26d2a5",
+    "release": "0.8.0",
+    "coreVersion": "0.7.4",
     "purpose": "capture",
-    "timestamp": "2026-11-28T12:53:24.990Z",
+    "timestamp": "2026-12-14T11:36:11.700Z",
     "machine": "linux-i9-12900h",
     "cpu": "12th Gen Intel(R) Core(TM) i9-12900H",
-    "bun": "1.4.4",
-    "node": "v26.12.1",
-    "npm": "11.19.1",
+    "bun": "1.4.5",
+    "node": "v26.14.0",
+    "npm": "12.2.3",
     "bunNodeCompat": "v26.3.0",
     "kernel": "7.3.0-4-cachyos",
     "cpuSlot": 4,
@@ -22,27 +24,27 @@
     "memoryMax": "8G",
     "effectiveMemoryMaxBytes": 8589934592,
     "memoryMaxProof": "MemoryMax=8589934592",
-    "scope": "bench-run-2061451-1795870404878472709.scope",
+    "scope": "bench-run-1556375-1797248171633973918.scope",
     "slice": "/user.slice/user-1000.slice/user@1000.service/sheetwrite.slice/sheetwrite-heavy.slice",
-    "sliceHighBefore": 44415055,
+    "sliceHighBefore": 6587867,
     "command": [
       "bun",
       "run",
       "bench:xlsx",
       "--baseline-root",
-      "<external>/release-xlsx-base"
+      "<external>/rbxlsx"
     ]
   },
   "status": "passed",
-  "endedAt": "2026-11-28T12:58:02.164Z",
+  "endedAt": "2026-12-14T11:39:57.765Z",
   "exitCode": 0,
-  "sliceHighAfter": 44415055,
-  "memoryPeakBytes": 5755080704,
+  "sliceHighAfter": 6587867,
+  "memoryPeakBytes": 5760286720,
   "artifacts": [
     {
       "file": "xlsx-results.json",
-      "sha256": "dd52c4ad6da1af395d9a51f0be9cc9224ef94d5679bd353b2a7677d78246c8c0",
-      "modifiedAtMs": 1795870682151
+      "sha256": "2eb3b16b87a63879f63fe68cc35f3a3ecff1a2ce7e16fa4a0f0e37b58aed68a9",
+      "modifiedAtMs": 1797248397761
     }
   ]
 }

@@ -1,0 +1,46 @@
+{
+  "protocol": "sheetwrite-capture-scope-v1",
+  "label": "interaction",
+  "metadata": {
+    "commit": "baabec56dd02edd4b74f3ed0c28fbd1b1a24066e",
+    "dirty": false,
+    "engineCommit": "7c2b2613d8bd303275d16b25e14739ca0f2b89a1",
+    "harnessCommit": "baabec56dd02edd4b74f3ed0c28fbd1b1a24066e",
+    "purpose": "capture",
+    "timestamp": "2026-12-14T09:50:22.506Z",
+    "machine": "linux-i9-12900h",
+    "cpu": "12th Gen Intel(R) Core(TM) i9-12900H",
+    "bun": "1.4.5",
+    "node": "v26.14.0",
+    "npm": "12.2.3",
+    "bunNodeCompat": "v26.3.0",
+    "kernel": "7.3.0-4-cachyos",
+    "cpuSlot": 4,
+    "effectiveCpuAffinity": "4",
+    "affinityProof": "Cpus_allowed_list:\t4",
+    "cpuSlotMeaning": "Reserved entry slot; effectiveCpuAffinity records the actual mask.",
+    "memoryMax": "8G",
+    "effectiveMemoryMaxBytes": 8589934592,
+    "memoryMaxProof": "MemoryMax=8589934592",
+    "scope": "bench-run-1517345-1797241822434965544.scope",
+    "slice": "/user.slice/user-1000.slice/user@1000.service/sheetwrite.slice/sheetwrite-heavy.slice",
+    "sliceHighBefore": 6587867,
+    "command": [
+      "bun",
+      "run",
+      "bench:interaction"
+    ]
+  },
+  "status": "passed",
+  "endedAt": "2026-12-14T09:50:58.633Z",
+  "exitCode": 0,
+  "sliceHighAfter": 6587867,
+  "memoryPeakBytes": 2267484160,
+  "artifacts": [
+    {
+      "file": "interaction-results.json",
+      "sha256": "30299754d22ce7b54a89b7f0e8cd6dda46519ebd15cfc31755d1679c304cf995",
+      "modifiedAtMs": 1797241858624
+    }
+  ]
+}

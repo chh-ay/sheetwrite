@@ -2,17 +2,19 @@
   "protocol": "sheetwrite-capture-scope-v1",
   "label": "paged",
   "metadata": {
-    "commit": "69359099e40313bd9aadcfd2d03229b802138c21",
+    "commit": "10fc274d2d1f519ebfb2d4799e64218b3a26d2a5",
     "dirty": false,
-    "engineCommit": "69359099e40313bd9aadcfd2d03229b802138c21",
-    "harnessCommit": "69359099e40313bd9aadcfd2d03229b802138c21",
+    "engineCommit": "10fc274d2d1f519ebfb2d4799e64218b3a26d2a5",
+    "harnessCommit": "10fc274d2d1f519ebfb2d4799e64218b3a26d2a5",
+    "release": "0.8.0",
+    "coreVersion": "0.7.4",
     "purpose": "capture",
-    "timestamp": "2026-11-28T12:22:40.371Z",
+    "timestamp": "2026-12-14T11:15:34.369Z",
     "machine": "linux-i9-12900h",
     "cpu": "12th Gen Intel(R) Core(TM) i9-12900H",
-    "bun": "1.4.4",
-    "node": "v26.12.1",
-    "npm": "11.19.1",
+    "bun": "1.4.5",
+    "node": "v26.14.0",
+    "npm": "12.2.3",
     "bunNodeCompat": "v26.3.0",
     "kernel": "7.3.0-4-cachyos",
     "cpuSlot": 4,
@@ -22,9 +24,9 @@
     "memoryMax": "8G",
     "effectiveMemoryMaxBytes": 8589934592,
     "memoryMaxProof": "MemoryMax=8589934592",
-    "scope": "bench-run-2035025-1795868560256643236.scope",
+    "scope": "bench-run-1552525-1797246934290770562.scope",
     "slice": "/user.slice/user-1000.slice/user@1000.service/sheetwrite.slice/sheetwrite-heavy.slice",
-    "sliceHighBefore": 44415055,
+    "sliceHighBefore": 6587867,
     "command": [
       "bun",
       "run",
@@ -32,15 +34,15 @@
     ]
   },
   "status": "passed",
-  "endedAt": "2026-11-28T12:22:44.381Z",
+  "endedAt": "2026-12-14T11:15:36.782Z",
   "exitCode": 0,
-  "sliceHighAfter": 44415055,
-  "memoryPeakBytes": 253534208,
+  "sliceHighAfter": 6587867,
+  "memoryPeakBytes": 283099136,
   "artifacts": [
     {
       "file": "paged-results.json",
-      "sha256": "6fa8a913a6be70715a2dd606b4c75a4c31c4ed841d12518db0904914e03921dd",
-      "modifiedAtMs": 1795868564371
+      "sha256": "058181f486129ecc3bf1e685b10525c9409d131a355f31043a892f6d428cd758",
+      "modifiedAtMs": 1797246936775
     }
   ]
 }

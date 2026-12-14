@@ -1,0 +1,52 @@
+{
+  "protocol": "sheetwrite-capture-scope-v1",
+  "label": "regression-baseline",
+  "metadata": {
+    "commit": "963663769e5b3e6d6f56257369ce1f328e67742a",
+    "dirty": false,
+    "engineCommit": "7c2b2613d8bd303275d16b25e14739ca0f2b89a1",
+    "harnessCommit": "963663769e5b3e6d6f56257369ce1f328e67742a",
+    "harnessPatchSha256": "9a382264e8a1c5bfbe9254238e477963b2e7f70be44a7d559463f2d7d04da21d",
+    "purpose": "capture",
+    "timestamp": "2026-12-14T09:36:00.135Z",
+    "machine": "linux-i9-12900h",
+    "cpu": "12th Gen Intel(R) Core(TM) i9-12900H",
+    "bun": "1.4.5",
+    "node": "v26.14.0",
+    "npm": "12.2.3",
+    "bunNodeCompat": "v26.3.0",
+    "kernel": "7.3.0-4-cachyos",
+    "cpuSlot": 4,
+    "effectiveCpuAffinity": "4",
+    "affinityProof": "Cpus_allowed_list:\t4",
+    "cpuSlotMeaning": "Reserved entry slot; effectiveCpuAffinity records the actual mask.",
+    "memoryMax": "8G",
+    "effectiveMemoryMaxBytes": 8589934592,
+    "memoryMaxProof": "MemoryMax=8589934592",
+    "scope": "bench-run-1514590-1797240960071746481.scope",
+    "slice": "/user.slice/user-1000.slice/user@1000.service/sheetwrite.slice/sheetwrite-heavy.slice",
+    "sliceHighBefore": 6587867,
+    "command": [
+      "bash",
+      "-c",
+      "bun run src/render-driver.ts --rounds 10 --output results/render-baseline-raw.json --markdown-output results/render-baseline-raw.md && bun run src/generate-baseline.ts --input results/render-baseline-raw.json --power-mode balanced --concurrency 1 --write-baseline"
+    ]
+  },
+  "status": "passed",
+  "endedAt": "2026-12-14T09:49:32.334Z",
+  "exitCode": 0,
+  "sliceHighAfter": 6587867,
+  "memoryPeakBytes": 290037760,
+  "artifacts": [
+    {
+      "file": "render-baseline-raw.json",
+      "sha256": "2dbbfc44c0ecd83d5596703a34d99dbec62247e23e18e33d0b69588d24d2b529",
+      "modifiedAtMs": 1797241772205
+    },
+    {
+      "file": "render-baseline.json",
+      "sha256": "9e759f4e30408cec920384a5747da646f36b684c5fda009862ef13ebdaed53c8",
+      "modifiedAtMs": 1797241772327
+    }
+  ]
+}

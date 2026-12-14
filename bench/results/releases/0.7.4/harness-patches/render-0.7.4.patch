@@ -1,0 +1,17 @@
+diff --git a/bench/src/render-scenarios.ts b/bench/src/render-scenarios.ts
+index aee6d2177..c81c53eec 100644
+--- a/bench/src/render-scenarios.ts
++++ b/bench/src/render-scenarios.ts
+@@ -1098,12 +1098,6 @@ function scenario_actions(
+               2,
+               resources.compiledFormats,
+             );
+-            checkpoint(
+-              observations,
+-              "formatted-paint fills digit placeholders without an Intl number formatter",
+-              0,
+-              resources.numberFormatters,
+-            );
+           }
+         } finally {
+           cleanup();

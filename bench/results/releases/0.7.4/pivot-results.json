@@ -1,0 +1,79 @@
+{
+  "schemaVersion": 1,
+  "protocol": "sheetwrite-pivot-v1",
+  "mode": "full",
+  "meta": {
+    "commit": "ecbba4bfb209ab098f3ed2a355f9aebb90d7af5e",
+    "dirty": false,
+    "timestamp": "2026-12-14T09:17:13.015Z",
+    "machine": "linux-i9-12900h",
+    "cpu": "12th Gen Intel(R) Core(TM) i9-12900H",
+    "memoryMax": "8G"
+  },
+  "sourceRows": 100000,
+  "rowFields": 3,
+  "columnFields": 1,
+  "valueFields": 2,
+  "buildMs": {
+    "median": 19.082582999999886,
+    "p95": 26.556852399999915,
+    "mean": 20.605783933333306,
+    "stddev": 4.932072643144505,
+    "min": 18.855602999999974,
+    "max": 38.92218300000002,
+    "iters": 15
+  },
+  "editMs": {
+    "median": 0.0014997299999981806,
+    "p95": 0.0021604259999999146,
+    "mean": 0.0015807773333332683,
+    "stddev": 0.00040761475682268573,
+    "min": 0.0012951699999985066,
+    "max": 0.0029975699999999963,
+    "iters": 15
+  },
+  "speedup": 12724.012322233359,
+  "donorKeyEditMs": {
+    "median": 0.0027302000000008777,
+    "p95": 0.008092541000000194,
+    "mean": 0.003828317999999929,
+    "stddev": 0.004036873745016738,
+    "min": 0.0024821500000007293,
+    "max": 0.018908920000001217,
+    "iters": 15
+  },
+  "donorKeyEditSpeedup": 6989.445095595103,
+  "maxBuildMs": {
+    "median": 61.05324399999995,
+    "p95": 79.40442739999995,
+    "mean": 64.14485686666669,
+    "stddev": 10.450288789358252,
+    "min": 59.54370800000015,
+    "max": 102.29208100000005,
+    "iters": 15
+  },
+  "maxExtremeEditMs": {
+    "median": 0.00246447999999873,
+    "p95": 0.007780021000000926,
+    "mean": 0.0036013893333331454,
+    "stddev": 0.004141280248738643,
+    "min": 0.0022952600000007805,
+    "max": 0.01908331999999973,
+    "iters": 15
+  },
+  "maxExtremeEditSpeedup": 24773.276309822522,
+  "targetSpeedup": 100,
+  "meetsTarget": true,
+  "retainedBytesBeforePivot": 9465385,
+  "retainedBytesWithPivot": 13747421,
+  "retainedBytesPerPivot": 4282036,
+  "status": [
+    0,
+    0,
+    0,
+    1113,
+    23,
+    2,
+    1
+  ]
+}
