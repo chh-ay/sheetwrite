@@ -64,7 +64,7 @@ A list's `source` is what Excel's Source box takes: a range such as `"=$H$2:$H$5
 
 Bounds can be formulas too (`"=B1"`, `"=TODAY()"`). A custom rule passes a value when its formula is TRUE with the value in the cell: `"=COUNTIF($A:$A,A1)=1"` refuses duplicates. Formulas are relative to the rule's top-left cell, and text matches list items without case, as in Excel.
 
-When a sheet is removed, the references to it in the rules of other sheets become `#REF!`, as in Excel: a list source `"=Lists!$A$1:$A$9"` becomes `"=#REF!"`. Undoing the removal restores them.
+When a sheet is renamed, the rule formulas that name it take the new name, as in Excel: after `Lists` becomes `Pick Lists`, the source `"=Lists!$A$1:$A$9"` reads `"='Pick Lists'!$A$1:$A$9"`. When a sheet is removed, the references to it in the rules of other sheets become `#REF!`: that source becomes `"=#REF!"`. Undo restores the formulas in both cases.
 
 ### The dropdown list
 

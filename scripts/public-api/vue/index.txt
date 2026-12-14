@@ -60,6 +60,8 @@ interface Grid
     getSelection(): Selection | null;
     getCellMode(): CellMode;
     setSelection(sel: Selection | null): void;
+    notify(options: NoticeOptions): Notice;
+    progress(options: ProgressOptions): ProgressTask;
     getTheme(): Theme;
     getShortcutLabel(action: KeyboardAction): string;
     openKeyboardSettings(): void;
@@ -292,6 +294,7 @@ interface SheetwriteGridProps
     datasourceStorage?: DataSourceStorageOptions;
     rowBridge?: RowBridge<Id>;
     renderer?: GridOptions["renderer"];
+    progress?: GridOptions["progress"];
     workerUrl?: GridOptions["workerUrl"];
     presentation?: GridOptions["presentation"];
     theme?: Partial<Theme>;
@@ -304,6 +307,7 @@ interface SheetwriteGridProps
     renderers?: Record<string, CellRenderer>;
     editors?: GridOptions["editors"];
     rowSelection?: GridOptions["rowSelection"];
+    datePicker?: GridOptions["datePicker"];
     overscan?: number;
     minColumns?: number;
     config?: GridOptions["config"];

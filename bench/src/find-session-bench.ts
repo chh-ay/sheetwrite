@@ -2,6 +2,7 @@ import { heapStats } from "bun:jsc";
 import { writeFileSync } from "node:fs";
 import { parseArgs } from "node:util";
 
+import { loadEngineFamilies } from "../../packages/core/src/engine.js";
 import { initSheetwrite, SheetwriteStore } from "../../packages/core/src/index.js";
 import { SearchController, searchMatchCount } from "../../packages/core/src/search-controller.js";
 import type { Workbook } from "../../packages/core/src/types.js";
@@ -131,8 +132,8 @@ interface Prefill {
   readonly steps: number;
   readonly stepMaxMs: number;
   /**
-   * JavaScript heap the session frees as it closes: the formatted texts.
-   * `bench:find` reports the engine's number texts.
+   * JavaScript heap the session frees as it closes. `bench:find` reports
+   * the engine's number texts.
    */
   readonly jsRetainedBytes: number;
 }
@@ -197,6 +198,9 @@ function measure_typing(formatted: boolean, stage: Stage, steps_total: number) {
 }
 
 await initSheetwrite();
+// Find formats numbers with the engine's text family, which a session loads
+// on its first search: keystrokes are measured with it resident.
+await loadEngineFamilies(["text"]);
 const report = [];
 for (const formatted of [false, true]) {
   const prefilled = measure_prefill(formatted);

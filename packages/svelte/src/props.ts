@@ -29,6 +29,8 @@ export interface SheetwriteGridProps<Id extends RowBridgeId = RowBridgeId>
   datasourceStorage?: GridOptions["datasourceStorage"];
   /** Canvas or worker paint backend. */
   renderer?: GridOptions["renderer"];
+  /** Where work shows its progress: the shell's status bar or a pill under the headers. */
+  progress?: GridOptions["progress"];
   /** Browser-fetchable worker module URL. */
   workerUrl?: GridOptions["workerUrl"];
   /** Positional spreadsheet or semantic data-grid headers. */
@@ -53,6 +55,8 @@ export interface SheetwriteGridProps<Id extends RowBridgeId = RowBridgeId>
   editors?: GridOptions["editors"];
   /** A checkbox column in the row header for picking rows; off by default. */
   rowSelection?: GridOptions["rowSelection"];
+  /** Date and time cells' picker: on (default), off, or a custom editor in its place. */
+  datePicker?: GridOptions["datePicker"];
   /** Extra rows painted around the viewport. */
   overscan?: GridOptions["overscan"];
   /** Minimum column count with padding. */

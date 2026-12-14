@@ -118,6 +118,7 @@ import {
 import { type MergeWarning, mergeSelection } from "./merge-command.js";
 import { MutationRevisionIndex, type MutationRevisionStats } from "./mutation-revision-index.js";
 import type { NoteCell, NotedCell, NotePopover, NotePopoverDependencies } from "./note-popover.js";
+import { attachNoticeCenter } from "./notices.js";
 import { trimNumberFormatCaches } from "./number-format.js";
 import type { ObjectLayer, ObjectLayerOptions } from "./object-layer.js";
 import { editedCells, isAxisEdit, movedBlock } from "./operation-facts.js";
@@ -259,6 +260,7 @@ import type {
   SelectionSummary,
   SheetLifecycleResult,
 } from "./types/grid.js";
+import type { Notice, NoticeOptions, ProgressOptions, ProgressTask } from "./types/notice.js";
 import type { PivotDefinition, PivotResultView, PivotSourceField } from "./types/pivot.js";
 import type { CellRenderer, FilterHeaderSpan, Renderer, Theme } from "./types/render.js";
 import type { SheetSlicer } from "./types/slicer.js";
@@ -1293,7 +1295,7 @@ export class GridImpl implements Grid {
         this.validation_refused_notice(refused, warned);
       },
       onPasteRefused: (reason) => {
-        this.action_feedback.show(`Nothing was pasted: ${reason}`);
+        this.action_feedback.show(`Nothing was pasted: ${reason}`, "warning");
       },
       validationReads: () => storeEngine(this.store)?.validationReads,
       // Excel's cut moves, and its paste writes into, the rows a filter or
@@ -1310,6 +1312,7 @@ export class GridImpl implements Grid {
             : step === "paste"
               ? `This paste moved ${rows}.`
               : `This paste wrote into ${rows}. Paste Options › Paste into visible rows only skips them.`,
+          "info",
           {
             label: "Show them",
             run: () => {
@@ -1418,7 +1421,16 @@ export class GridImpl implements Grid {
       host.setAttribute("aria-description", GRID_EXIT_HINT);
       this.lifetime.add(() => host.removeAttribute("aria-description"));
     }
-    this.action_feedback = attachActionFeedback(this, host, this.lifetime);
+    const notices = attachNoticeCenter(this, {
+      host,
+      lifetime: this.lifetime,
+      icons: () => this.config?.icons,
+      activeCell: () => this.selection.focusCell,
+      cellRect: (row, col) => this.cell_client_rect(row, col),
+      headerHeight: () => this.theme.headerHeight,
+      bottomInset: () => this.tab_bar_height,
+    });
+    this.action_feedback = attachActionFeedback(this, notices);
     first_frame_waiters.set(this, []);
     this.skeleton = host.querySelector<HTMLElement>(":scope > .sheetwrite-skeleton");
     this.lifetime.add(() => this.remove_skeleton());
@@ -1484,6 +1496,7 @@ export class GridImpl implements Grid {
       grid: this,
       customEditors: this.custom_editors,
       rowSelection: () => this.row_selection,
+      datePicker: opts.datePicker ?? true,
       highlightCells: (ranges) => this.highlightCells(ranges),
       columnHeader: (col) => this.column_header(col),
       toViewRow: (row) => this.to_view_row(row),
@@ -3068,7 +3081,7 @@ export class GridImpl implements Grid {
       start: { row, col },
       end: { row, col },
     }));
-    this.action_feedback.show(parts.join(" "), {
+    this.action_feedback.show(parts.join(" "), "warning", {
       label: "Select them",
       run: () => this.setSelection({ kind: "multi", ranges }),
     });
@@ -4213,6 +4226,14 @@ export class GridImpl implements Grid {
     return this.interactions.cellMode;
   }
 
+  notify(options: NoticeOptions): Notice {
+    return this.action_feedback.notices.notify(options);
+  }
+
+  progress(options: ProgressOptions): ProgressTask {
+    return this.action_feedback.notices.progress(options);
+  }
+
   setSelection(sel: Selection | null): void {
     // The host's selection replaces a hidden active cell, an empty one too.
     this.hidden_active = null;
@@ -4406,7 +4427,7 @@ export class GridImpl implements Grid {
       commit: (op) => this.document.commit([op], "structure"),
       setColumnFilter: (table_id, col, filter) =>
         setColumnFilterIn(this.auto_filter(), table_id, col, filter),
-      feedback: (message) => this.action_feedback.show(message),
+      feedback: (message) => this.action_feedback.show(message, "warning"),
       anchor: (row, col) => {
         const view_row = this.to_view_row(row);
         return view_row === null ? null : this.cell_client_rect(view_row, col);
@@ -5893,19 +5914,8 @@ export class GridImpl implements Grid {
       pasteSpecial: (options) => this.clipboard.pasteSpecial(options),
       pasteVisibleRows: () => this.clipboard.pasteShownRows(),
       clearContents: () => this.clear_selection(),
-      exportCsv: (filename) => {
-        try {
-          this.exportCsv(filename ?? "sheetwrite.csv");
-        } catch (error) {
-          this.emit_export_error(error, "csv");
-        }
-      },
-      // Resolves when the download is handed to the browser; never rejects,
-      // because a failure is reported once through `export-error`.
-      exportXlsx: (filename) =>
-        this.exportXlsx(filename ?? "sheetwrite.xlsx").catch((error: unknown) => {
-          this.emit_export_error(error, "xlsx");
-        }),
+      exportCsv: (filename) => void this.export_file("csv", filename ?? "sheetwrite.csv"),
+      exportXlsx: (filename) => this.export_file("xlsx", filename ?? "sheetwrite.xlsx"),
       importXlsx: async () => {
         // File selection is optional chrome, not part of initial grid delivery.
         const { pickXlsxWorkbook: pick_xlsx_workbook } = await import("./workbook-io.js");
@@ -6657,13 +6667,24 @@ export class GridImpl implements Grid {
     this.queue_command_state_change();
   }
 
-  private emit_export_error(error: unknown, format: "csv" | "xlsx"): void {
-    if (this.lifetime.closed) return;
-    const operation = format === "csv" ? "delimited-export" : "xlsx-export";
-    const failure = normalizeSheetwriteError(error, "export-failed", operation, { format });
-    this.action_feedback.show(`Export failed: ${failure.message} Try again.`);
-    for (const listener of this.listeners["export-error"]) {
-      listener({ format, error: failure });
+  /**
+   * The export commands. Resolves when the download is handed to the browser;
+   * never rejects: a failure is reported once, through `export-error` and a
+   * notice with Try again.
+   */
+  private async export_file(format: "csv" | "xlsx", filename: string): Promise<void> {
+    try {
+      if (format === "csv") this.exportCsv(filename);
+      else await this.exportXlsx(filename);
+    } catch (error) {
+      if (this.lifetime.closed) return;
+      const operation = format === "csv" ? "delimited-export" : "xlsx-export";
+      const failure = normalizeSheetwriteError(error, "export-failed", operation, { format });
+      this.action_feedback.show(`Export failed: ${failure.message}`, "error", {
+        label: "Try again",
+        run: () => void this.export_file(format, filename),
+      });
+      for (const listener of this.listeners["export-error"]) listener({ format, error: failure });
     }
   }
 

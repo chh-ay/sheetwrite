@@ -873,16 +873,32 @@
       "column": 7,
       "row": 14
     },
-    "selectAllRows": {
+    "noticeInfo": {
       "column": 8,
       "row": 14
     },
-    "selectVisibleRows": {
+    "noticeSuccess": {
       "column": 9,
       "row": 14
     },
-    "clearRowSelection": {
+    "noticeWarning": {
       "column": 10,
+      "row": 14
+    },
+    "noticeError": {
+      "column": 11,
+      "row": 14
+    },
+    "selectAllRows": {
+      "column": 12,
+      "row": 14
+    },
+    "selectVisibleRows": {
+      "column": 13,
+      "row": 14
+    },
+    "clearRowSelection": {
+      "column": 14,
       "row": 14
     },
     "autoFitRowHeight": {

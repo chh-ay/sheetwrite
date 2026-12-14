@@ -54,6 +54,13 @@ import type {
   Workbook,
   WorkbookSnapshot,
 } from "./document.js";
+import type {
+  Notice,
+  NoticeOptions,
+  ProgressOptions,
+  ProgressPresentation,
+  ProgressTask,
+} from "./notice.js";
 import type { PivotDefinition, PivotResultView, PivotSourceField } from "./pivot.js";
 import type { CellRenderer, Theme } from "./render.js";
 import type { SheetSlicer } from "./slicer.js";
@@ -1119,6 +1126,13 @@ export interface GridOptions {
   /** Paint backend; defaults to main-thread `canvas` and falls back there if a worker fails. */
   renderer?: "canvas" | "worker";
   /**
+   * Where work shows its progress (see {@link Grid.progress}):
+   * `"statusBar"` (the default) in the spreadsheet shell's status bar, as
+   * Excel shows it; `"prominent"` in a pill under the column headers. A grid
+   * without a status bar always uses the pill.
+   */
+  progress?: ProgressPresentation;
+  /**
    * URL of the worker renderer module (`renderer: "worker"`), as served to the
    * BROWSER. Usually not needed: by default the grid creates its worker as
    * `new Worker(new URL("./worker.js", import.meta.url))`, which bundlers such
@@ -1175,6 +1189,14 @@ export interface GridOptions {
    * read them with `getSelectedRows` and the `row-selection-change` event.
    */
   rowSelection?: boolean | RowSelectionOptions;
+  /**
+   * The date and time picker of cells formatted as a date or time (default
+   * true). It opens under the cell editor on F2, a double-click or a tap,
+   * and on Alt+Down while typing; typed entry works as without it. `false`
+   * turns it off; a {@link CellEditor} edits those cells in its place. A
+   * column's own `editor`, a formula and a list rule keep their edit.
+   */
+  datePicker?: boolean | CellEditor;
   /**
    * Extra row and visible-column positions painted on each viewport edge.
    * Defaults to 6; use 0 to disable the buffer.
@@ -1510,6 +1532,23 @@ export interface Grid extends Disposable {
   getCellMode(): CellMode;
   /** Select `sel`, or clear the selection with null. */
   setSelection(sel: Selection | null): void;
+  /**
+   * Show a notice over the grid's cells: what happened, with an optional
+   * button such as Undo. It does not take the focus, stays clear of the
+   * active cell, clears itself after its duration, which stops while the
+   * pointer is over it or the focus is in it, and is read once by screen
+   * readers, a warning or an error at once. At most three show; a newer one
+   * takes the oldest one's place. F6 in the spreadsheet shell reaches them,
+   * and Escape dismisses the focused one.
+   */
+  notify(options: NoticeOptions): Notice;
+  /**
+   * Show that work is running, after a short delay so fast work never
+   * flashes: in the shell's status bar, as Excel shows Calculating, or in a
+   * pill under the column headers (see {@link GridOptions.progress}). A
+   * screen reader hears it once when it shows and once when it ends.
+   */
+  progress(options: ProgressOptions): ProgressTask;
   /** Resolved base theme, before zoom scaling. The returned object is a copy. */
   getTheme(): Theme;
   /** Platform-aware label for a bound action, or an empty string when disabled. */

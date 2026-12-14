@@ -213,6 +213,36 @@ async function spreadsheet_problems(page: Page): Promise<string[]> {
   for (const problem of await overlapping_controls(page, OPEN_PANEL)) {
     problems.push(`Name Manager, Name_2 selected: ${problem}`);
   }
+  await page.keyboard.press("Escape");
+
+  // A 12-hour date and time: the date picker with its calendar, time fields
+  // and AM/PM, under the cell editor.
+  const picker = ".sheetwrite-date-picker";
+  await page.evaluate(() => {
+    const grid = window.__sheetwriteSpreadsheetGrid;
+    if (!grid) throw new Error("the spreadsheet grid is unavailable");
+    // The last column holds numbers; a text column's entry stays text, so it has no picker.
+    const addr = { sheet: grid.getActiveSheet(), row: 1, col: 6 };
+    grid.applyTransaction({
+      patches: [
+        {
+          op: "set",
+          addr,
+          value: { kind: "literal", value: 46_349.6 },
+          style: { numberFormat: "m/d/yyyy h:mm:ss AM/PM" },
+        },
+      ],
+    });
+    grid.setSelection({ kind: "cell", addr });
+    grid.beginEdit(1, 6);
+  });
+  await expect(page.locator(picker)).toBeVisible();
+  for (const problem of [
+    ...(await overflowing_controls(page, picker)),
+    ...(await overlapping_controls(page, picker)),
+  ]) {
+    problems.push(`Date picker: ${problem}`);
+  }
   return problems;
 }
 

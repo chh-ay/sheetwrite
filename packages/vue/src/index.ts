@@ -72,6 +72,8 @@ export interface SheetwriteGridProps<Id extends RowBridgeId = RowBridgeId> {
   rowBridge?: RowBridge<Id>;
   /** Paint backend; defaults to main-thread canvas. */
   renderer?: GridOptions["renderer"];
+  /** Where work shows its progress: the shell's status bar or a pill under the headers. */
+  progress?: GridOptions["progress"];
   /** Browser-fetchable worker module URL. */
   workerUrl?: GridOptions["workerUrl"];
   /** Positional spreadsheet or semantic data-grid headers. */
@@ -96,6 +98,8 @@ export interface SheetwriteGridProps<Id extends RowBridgeId = RowBridgeId> {
   editors?: GridOptions["editors"];
   /** A checkbox column in the row header for picking rows; off by default. */
   rowSelection?: GridOptions["rowSelection"];
+  /** Date and time cells' picker: on (default), off, or a custom editor in its place. */
+  datePicker?: GridOptions["datePicker"];
   /** Extra rows painted above and below the viewport. */
   overscan?: number;
   /** Minimum rendered column count, including empty padding columns. */
@@ -205,6 +209,7 @@ const grid_props = {
   },
   rowBridge: { type: Object as PropType<RowBridge>, default: undefined },
   renderer: { type: String as PropType<GridOptions["renderer"]>, default: undefined },
+  progress: { type: String as PropType<GridOptions["progress"]>, default: undefined },
   workerUrl: {
     type: [String, URL] as unknown as PropType<GridOptions["workerUrl"]>,
     default: undefined,
@@ -233,6 +238,10 @@ const grid_props = {
   editors: { type: Object as PropType<GridOptions["editors"]>, default: undefined },
   rowSelection: {
     type: [Boolean, Object] as PropType<GridOptions["rowSelection"]>,
+    default: undefined,
+  },
+  datePicker: {
+    type: [Boolean, Object] as PropType<GridOptions["datePicker"]>,
     default: undefined,
   },
   overscan: { type: Number, default: undefined },

@@ -158,6 +158,24 @@
   margin-inline-end: var(--sheetwrite-pad-inline);
 }
 
+/* On a phone's row (selection-status.ts marks it narrow) the status keeps
+   only the small space at its sides, and an idle line, one that only says
+   Ready, takes no room, so the tabs beside it have the width. Screen readers
+   still have the line, and the F6 focus shows it. */
+.sheetwrite-shell-status[data-narrow] {
+  padding-inline: var(--sheetwrite-space-xs);
+}
+
+.sheetwrite-shell-status[data-narrow] > .sheetwrite-shell-mode {
+  margin-inline-end: var(--sheetwrite-space-xs);
+}
+
+.sheetwrite-shell-status[data-narrow][data-idle]:not(:focus-visible) {
+  flex: none;
+  width: 0;
+  padding-inline: 0;
+}
+
 /* A block, so the last part left after selection-status.ts drops the others
    ends in an ellipsis instead of being cut; the status's title holds the
    whole line. */

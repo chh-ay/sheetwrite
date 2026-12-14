@@ -1,6 +1,6 @@
 // `initSheetwrite` gives every grid of this process a host function, which the
 // other suites must not see, so `own-process.test.ts` runs this file alone.
-import { afterEach, beforeAll, beforeEach, describe, expect, it } from "bun:test";
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "bun:test";
 
 import {
   analyzeFormula,
@@ -29,6 +29,11 @@ import { installCanvasTestStubs } from "../src/testing.js";
 import { makeWorkbook } from "./fixtures.js";
 
 const address = (row: number, col: number) => ({ sheet: "s1", row, col });
+
+/** Longer than the delay before progress shows. */
+const PAST_PROGRESS_DELAY_MS = 450;
+/** Longer than the time progress stays once shown. */
+const PAST_PROGRESS_MIN_MS = 650;
 
 const TAX_RATE: FormulaFunctionMetadata = {
   name: "TaxRate",
@@ -457,6 +462,49 @@ describe("host formula functions", () => {
     grid.destroy();
     expect(kept?.signal.aborted).toBe(true);
     expect(calls.at(-1)?.signal.aborted).toBe(true);
+  });
+
+  it("show their running calls as the grid's progress, whose Cancel aborts them until they calculate again", async () => {
+    const calls: { ticker: FormulaArgument; signal: AbortSignal }[] = [];
+    const quote: FormulaFunctionDefinition = {
+      metadata: metadata("QUOTE"),
+      cancelable: true,
+      implementation: ({ signal }, ticker) => {
+        calls.push({ ticker, signal });
+        return Promise.withResolvers<FormulaResult>().promise;
+      },
+    };
+    vi.useFakeTimers();
+    try {
+      const grid = grid_with([quote], 4);
+      const store = grid.store;
+      store.applyTransaction({
+        patches: [
+          { op: "set", addr: address(0, 1), value: { kind: "formula", src: '=QUOTE("AAA")' } },
+          { op: "set", addr: address(1, 1), value: { kind: "formula", src: '=QUOTE("BBB")' } },
+          { op: "set", addr: address(2, 1), value: { kind: "formula", src: "=B1+1" } },
+        ],
+      });
+      await Promise.resolve();
+      vi.advanceTimersByTime(PAST_PROGRESS_DELAY_MS);
+      const pill = () => document.querySelector<HTMLElement>(".sheetwrite-progress-pill");
+      expect(pill()?.hasAttribute("data-indeterminate")).toBe(true);
+
+      pill()?.querySelector<HTMLElement>(".sheetwrite-progress-cancel")?.click();
+      await whenFormulasCalculated(store);
+      expect(calls.map((call) => call.signal.aborted)).toEqual([true, true]);
+      expect(store.getCell(address(0, 1)).resolved).toBe("#VALUE!");
+      expect(store.getCell(address(2, 1)).resolved).toBe("#VALUE!");
+      vi.advanceTimersByTime(PAST_PROGRESS_MIN_MS);
+      expect(pill()).toBeNull();
+
+      // A cancelled call is not kept: the formula entered again calls the host again.
+      set_formula(store, 0, 1, '=QUOTE("AAA")');
+      expect(calls.map((call) => call.ticker)).toEqual(["AAA", "BBB", "AAA"]);
+      expect(store.getCell(address(0, 1)).resolved).toBe("#BUSY!");
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("stay on the live engine store when a memory release aborts", async () => {
