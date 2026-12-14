@@ -3,7 +3,7 @@ title: Custom functions
 description: Give formulas JavaScript functions, synchronous or async, through the functions add-on, with metadata that formula help reads.
 ---
 
-```ts prelude="core" partial="requires a grid created after this call with the inputs shown below" title="Give every grid a host function"
+```ts prelude="core" partial="requires a grid created after this call with the inputs shown below" title="Give every grid a custom function"
 import { functionsAddon } from "@sheetwrite/core/functions";
 
 await initSheetwrite({
@@ -31,7 +31,7 @@ grid.applyTransaction({
 });
 ```
 
-<div class="sw-grid-result" data-caption="Result: B1 calls the host function">
+<div class="sw-grid-result" data-caption="Result: B1 calls the custom function">
 
 | EU | **20** |
 | --- | --- |
@@ -41,7 +41,7 @@ grid.applyTransaction({
 <details>
 <summary>Full setup</summary>
 
-```ts compile title="Give a grid a host function"
+```ts compile title="Give a grid a custom function"
 import { createGrid, initSheetwrite } from "@sheetwrite/core";
 import { functionsAddon } from "@sheetwrite/core/functions";
 import "@sheetwrite/core/styles.css";
@@ -93,7 +93,7 @@ grid.applyTransaction({
 
 ## Registration
 
-`functionsAddon` declares the engine's `functions` [family](/docs/start/engine-families/), so `initSheetwrite` loads it before the add-on's setup runs and every host function is ready when the first grid is created.
+`functionsAddon` declares the engine's `functions` [family](/docs/start/engine-families/), so `initSheetwrite` loads it before the add-on's setup runs and every custom function is ready when the first grid is created.
 
 Import `functionsAddon` from `@sheetwrite/core/functions`. An application that does not import this entry carries none of its JavaScript.
 
@@ -175,15 +175,15 @@ Set `volatile: true` in the metadata for a function whose result can change with
 
 ## Snapshots and collaboration
 
-Snapshots, history and collaboration keep only the formula text. A store loaded from a snapshot outside a grid shows `#NAME?` for a host function. Each client calculates host functions locally, so each client must give its grids the same functions to show the same values.
+Snapshots, history and collaboration keep only the formula text. A store loaded from a snapshot outside a grid shows `#NAME?` for a custom function. Each client calculates custom functions locally, so each client must give its grids the same functions to show the same values.
 
 ## In the ribbon and toolbar
 
-In a grid with host functions, the ribbon's **Formulas** tab shows **Insert Function**, and the toolbar shows the same command. It lists the host functions with their signature and description; a pick starts `=NAME(` in the focus cell. Formula autocomplete and the argument guide list host functions with the built-in functions; see [Formula help](/docs/features/formulas/formula-help/). See [Toolbar and ribbon](/docs/features/grid/toolbar-and-ribbon/#ribbon).
+In a grid with custom functions, the ribbon's **Formulas** tab shows **Insert Function**, and the toolbar shows the same command. It lists the custom functions with their signature and description; a pick starts `=NAME(` in the focus cell. Formula autocomplete and the argument guide list custom functions with the built-in functions; see [Formula help](/docs/features/formulas/formula-help/). See [Toolbar and ribbon](/docs/features/grid/toolbar-and-ribbon/#ribbon).
 
 ## Function metadata
 
-`await listFunctions(store)`, imported with `import { listFunctions } from "@sheetwrite/core/functions"`, returns one list of `FormulaFunctionMetadata`: the built-in functions of the engine, then the host functions of the store in the order the grid registered them. Pass `grid.store` for a grid. The table of built-in functions loads on the first call, so an application that never asks for it does not download it. Built-in and host functions use the same fields:
+`await listFunctions(store)`, imported with `import { listFunctions } from "@sheetwrite/core/functions"`, returns one list of `FormulaFunctionMetadata`: the built-in functions of the engine, then the custom functions of the store in the order the grid registered them. Pass `grid.store` for a grid. The table of built-in functions loads on the first call, so an application that never asks for it does not download it. Built-in and custom functions use the same fields:
 
 | Field | Meaning |
 | --- | --- |

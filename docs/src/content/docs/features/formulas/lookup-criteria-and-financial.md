@@ -1,6 +1,6 @@
 ---
 title: Lookup, criteria, and financial formulas
-description: Find values, aggregate matching cells, and calculate cash flows with explicit shape and error rules.
+description: Find values with the lookup functions, add up or count the cells that match, and calculate cash flows, with the rules for range sizes and errors.
 ---
 
 Lookup functions find a value in a range, criteria functions such as `SUMIF` add up or count the cells that match a condition, and financial functions calculate loan payments, interest and cash flows. This example sums the amounts whose key is greater than 1:
