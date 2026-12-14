@@ -106,8 +106,7 @@ export const MOVED_PAGES: Readonly<Record<string, MovedPage>> = {
       export: "/docs/import-export/xlsx-export/#errors-and-built-in-actions",
       "frozen-panes-and-zoom": "/docs/features/data/data-operations/#frozen-panes-and-zoom",
       "see-also": "/docs/features/data/data-operations/#see-also",
-      "standalone-importexport-functions":
-        "/docs/import-export/xlsx-import/#choose-an-import-contract",
+      "standalone-importexport-functions": "/docs/import-export/xlsx-import/#choose-how-to-import",
       "xlsx-backends": "/docs/import-export/xlsx-export/#xlsx-backends",
       "xlsx-compatibility": "/docs/import-export/xlsx-export/#workbook-interchange",
     },

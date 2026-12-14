@@ -6,22 +6,21 @@ description: Open Excel XLSX files as whole workbooks or as plain tables, with a
 
 ## Open a file from the ribbon
 
-Install the XLSX add-on with `initSheetwrite({ addons: [xlsxAddon()] })` before you create a grid with `config: { ribbon: true }`.
-Choose **File › Import XLSX**, then choose an `.xlsx` file in the browser's file
-picker. Import XLSX is hidden when the XLSX add-on is not installed. Use the
-ribbon's arrow-key navigation and Enter or Space to open the picker; the command
-has the accessible name **Import XLSX**.
+Install the XLSX add-on with `initSheetwrite({ addons: [xlsxAddon()] })`, then create a grid with
+`config: { ribbon: true }`. Your users choose **File › Import XLSX** and pick an `.xlsx` file. The
+command only appears when the add-on is installed. From the keyboard, move through the ribbon
+with the arrow keys and press Enter or Space; the command's accessible name is **Import XLSX**.
 
-Import replaces the whole workbook, not the current selection. It keeps the grid,
-its chrome, host configuration and event subscriptions. The imported workbook
-opens on its saved active sheet with a fresh selection and scroll position.
-Successful import clears undo and redo. Import itself cannot be undone, like
-Excel's Open command. Save or export the old document first if you need it later.
+Import replaces the whole workbook, not just the selection. The grid, its ribbon and toolbar,
+your settings and your event listeners stay. The new workbook opens on the sheet it was saved
+on, with the selection and scroll position reset. Undo and redo history is cleared, and the
+import itself cannot be undone, as with Excel's Open command. Save or export the old workbook
+first if you need it.
 
-If parsing, validation or cancellation fails, the old document and history stay
-intact. A new import aborts the previous import. Destroying the grid also aborts
-import. The command and its file picker load the first time they are used, and
-so does document replacement; core does not load the XLSX codec unless the host installs the add-on.
+If reading the file fails, or the user cancels, the old workbook and its history stay as they
+were. Starting a new import cancels the one in progress, and so does destroying the grid. The
+command, its file picker and the import code load the first time they are used. Without the
+add-on, Sheetwrite never loads the XLSX code at all.
 
 ## Replace a document through the API
 
@@ -36,22 +35,21 @@ declare const file: File;
 await grid.importWorkbook((signal) => fromXlsxWorkbookFile(file, { signal }));
 ```
 
-Pass a snapshot directly with `await grid.importWorkbook(snapshot)`. For async
-readers, pass a loader that receives an `AbortSignal`. Forward that signal to the
-reader so a newer import can stop parsing. You can also pass a host signal as the
-second argument: `{ signal: controller.signal }`. Late results from cancelled
-loaders never replace the current document.
+Pass a snapshot directly with `await grid.importWorkbook(snapshot)`. To read the file
+asynchronously, pass a function that receives an `AbortSignal`, and pass that signal on to the
+reader so a newer import can stop it. You can also pass your own signal as the second argument:
+`{ signal: controller.signal }`. A cancelled import never replaces the current workbook, even if
+its result arrives late.
 
-The grid validates and hydrates a separate store before it replaces the live
-document. On success it releases the previous document's engine storage, undo
-resources, read caches, search results and rich clipboard state.
+The grid checks and loads the new workbook into a separate store before it swaps it in. Once the
+swap succeeds, it frees everything the old workbook used: its memory in the engine, undo history,
+caches, search results and copied cells.
 
-Import needs an editable grid-owned store with no datasource. Grids with injected
-stores or datasources reject import because the host owns those lifetimes.
-Import is also blocked while a collaboration session is attached, even while
-offline or reconnecting. Disconnect that session first. Use a new collaboration
-session and document identity for the imported workbook; import is not broadcast
-as a transaction to the old session.
+Import works only when the grid created its own store, has no data source and can be edited. A
+grid you gave a store or a data source refuses import, because your code manages those. Import is
+also refused while the grid is connected for collaboration, even offline or reconnecting.
+Disconnect first. Then share the imported workbook as a new collaborative document: the import is
+not sent to the old one.
 
 ```ts prelude="core" partial="bytes is an ArrayBuffer or Uint8Array from an XLSX file" title="Open a workbook"
 import { fromXlsxWorkbook, SheetwriteStore, initSheetwrite } from "@sheetwrite/core";
@@ -79,7 +77,7 @@ For a workbook containing `10`, `20` and `=SUM(A1:A2)` in A1:A3, the imported gr
 
 </div>
 
-The snapshot retains `=SUM(A1:A2)`, not a cached result or a raw formula handle.
+The snapshot keeps the formula `=SUM(A1:A2)`, not just its last result.
 
 [Try it live: import a source workbook](/showcases/interoperability/#fixtures).
 
@@ -119,17 +117,17 @@ console.log(importedStore.exportSnapshot().sheets[0]?.name); // Sales
 
 </details>
 
-## Choose an import contract
+## Choose how to import
 
 | Function | Input | Result |
 | --- | --- | --- |
-| `fromXlsxWorkbook(data, options?)` | `ArrayBuffer` or `Uint8Array` | `Promise<WorkbookSnapshot>`; preserves supported workbook state with no header synthesis. |
-| `fromXlsxWorkbookFile(file, options?)` | `File` or `Blob` | Same snapshot contract, without first buffering the compressed file. |
-| `fromXlsxTable(data, options?)` | `ArrayBuffer` or `Uint8Array` | `Promise<ColumnarData>`; one rectangular table with first-row headers and resolved scalars. |
+| `fromXlsxWorkbook(data, options?)` | `ArrayBuffer` or `Uint8Array` | `Promise<WorkbookSnapshot>`: the whole workbook, as far as Sheetwrite supports it, with no header row added. |
+| `fromXlsxWorkbookFile(file, options?)` | `File` or `Blob` | The same snapshot, without reading the whole compressed file into memory first. |
+| `fromXlsxTable(data, options?)` | `ArrayBuffer` or `Uint8Array` | `Promise<ColumnarData>`: one table, with headers from the first row and each cell's value. |
 
-Table import reads boolean literals. It is not a workbook round-trip API. See the [fidelity table](/docs/import-export/xlsx-export/#workbook-interchange) for supported workbook state.
+Table import reads `TRUE` and `FALSE` as booleans. It is for reading a table, not for opening and saving a workbook. See the [fidelity table](/docs/import-export/xlsx-export/#workbook-interchange) for what a workbook keeps.
 
-Workbook formulas import as source. `SheetwriteStore.fromSnapshot` recompiles them into the selected formula engine; no raw handles enter the serialized snapshot. Import also keeps eligible [opaque parts](/docs/import-export/kept-parts-and-round-trips/).
+Formulas import as formulas, and `SheetwriteStore.fromSnapshot` calculates them again. Import also keeps [the parts of the file Sheetwrite does not model](/docs/import-export/kept-parts-and-round-trips/), so they are written back on save.
 
 ## Default font
 
@@ -141,9 +139,9 @@ A file Sheetwrite wrote for a workbook without a default font imports without on
 
 ## Warnings
 
-`onWarning` receives `XlsxWorkbookWarning` with `code`, `message`, and optional `sheet`, `cell`, `name` and `part`. Rich-text flattening uses `rich-text`; unsupported conditional rules use `format-loss`; dropped unmodelled features use structured warnings such as `unsupported-feature`. A cell formula Excel refuses at entry, such as `=COUNTIF(1,1)` or `=SUM()`, or one that does not parse, is dropped with a `formula-loss` warning and the cell keeps the value the file saved, as Excel does when it opens such a file. Do not assume that a successful import was lossless.
+`onWarning` receives an `XlsxWorkbookWarning` with a `code`, a `message`, and, where they apply, the `sheet`, `cell`, `name` and `part`. Rich text that becomes plain text warns with `rich-text`. A conditional formatting rule Sheetwrite cannot show warns with `format-loss`. Other features that are dropped warn with codes such as `unsupported-feature`. A formula that Excel refuses when typed, such as `=COUNTIF(1,1)` or `=SUM()`, or that does not parse, is dropped with a `formula-loss` warning. The cell keeps the value the file saved, as in Excel when it opens such a file. An import that succeeds can still have lost something, so read the warnings.
 
-Supported native hyperlinks, conditional formats, tables, validation and notes are not all dropped merely because a file lacks Sheetwrite metadata. Unsupported content still produces warnings. The [checked compatibility results](/docs/reference/compatibility-results/) distinguish evaluated, preserved, flattened, warning and unsupported behavior by file and producer.
+Supported hyperlinks, conditional formats, tables, data validation and notes import from files made by Excel and other apps too, not only from files Sheetwrite wrote. Anything unsupported still warns. The [checked compatibility results](/docs/reference/compatibility-results/) show, for each file and each app that made it, what is calculated, kept, flattened, warned about or unsupported.
 
 ## Error values
 
@@ -177,7 +175,7 @@ A sheet supports at most 65,536 rules. One predicate formula is limited to 8,192
 
 ## Options and limits
 
-Every import path uses `XlsxWorkbookOptions`. A missing XLSX add-on and codec errors reject with `SheetwriteError`; resource errors remain `XlsxResourceError` and satisfy `isSheetwriteError`. Read error `code` rather than matching installation text. Use [bounded resource options](/docs/import-export/large-files-and-streaming/#resource-limits), including cancellation, for untrusted files.
+Every import function takes `XlsxWorkbookOptions`. A missing XLSX add-on and an unreadable file fail with a `SheetwriteError`. A file past one of the resource limits fails with an `XlsxResourceError`, which `isSheetwriteError` also accepts. Check the error's `code` rather than its message. For files you do not trust, set [resource limits](/docs/import-export/large-files-and-streaming/#resource-limits) and allow cancelling.
 
 ## See also
 
