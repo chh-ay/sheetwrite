@@ -149,7 +149,7 @@ export const DOCS_NAVIGATION: readonly NavigationSection[] = [
       { label: "Installation", href: "/docs/start/installation/", icon: "package" },
       { label: "First grid", href: "/docs/start/first-grid/", icon: "table" },
       {
-        label: "Engine families",
+        label: "Formulas on demand",
         href: "/docs/start/engine-families/",
         icon: "bolt",
         added: ENGINE_FAMILIES_RELEASE,
