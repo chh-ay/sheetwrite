@@ -29,12 +29,24 @@
   background: var(--sw-surface-1);
 }
 
+/* The caption reads under the picture, left-aligned. With the margin open
+   the picture reaches across the margin and the caption stays on the text's
+   edge, so the text column reads on unbroken. */
 .sw-frame > figcaption {
   margin-top: var(--sw-space-2);
   color: var(--sw-fg-muted);
   font-size: var(--sw-text-small);
   line-height: var(--sw-leading-ui);
-  text-align: center;
+}
+
+@container sw-document (min-width: 44rem) {
+  .sw-prose > .sw-frame {
+    margin-inline-start: calc(-1 * var(--sw-prose-margin));
+  }
+
+  .sw-prose > .sw-frame > figcaption {
+    margin-inline-start: var(--sw-prose-margin);
+  }
 }
 
 .sw-frame__hint {
@@ -109,7 +121,10 @@
   content: counter(sw-marker);
 }
 
-/* Compare: two labelled panes side by side, stacked on narrow screens. */
+/* Compare: two labelled panes side by side, stacked on narrow screens.
+   A code compare (data-kind="code") is a diff: the before above the after,
+   each with its − or + and version, a red or green bar down its code, and,
+   with the margin open, its label in the margin. */
 .sw-compare {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -141,6 +156,94 @@
 @media (max-width: 48rem) {
   .sw-compare {
     grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+.sw-compare__sign {
+  display: none;
+}
+
+.sw-compare[data-kind="code"] {
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--sw-space-3);
+}
+
+.sw-prose .sw-compare[data-kind="code"] .sw-compare__label {
+  display: flex;
+  gap: var(--sw-space-1-5);
+  align-items: baseline;
+  letter-spacing: normal;
+  text-transform: none;
+}
+
+.sw-compare[data-kind="code"] .sw-compare__sign {
+  display: inline;
+  font-weight: var(--sw-weight-bold);
+}
+
+.sw-compare__pane[data-side="before"] .sw-compare__sign {
+  color: var(--sw-danger);
+}
+
+/* The pane's code: one rounded block, its blocks parted by a hairline, with
+   the side's bar down its left edge. */
+.sw-compare[data-kind="code"] .sw-compare__pane > :not(.sw-compare__label) {
+  overflow: hidden;
+  border: var(--sw-hairline) solid var(--sw-border);
+  border-left: calc(3 * var(--sw-hairline)) solid var(--sw-accent-strong);
+  border-radius: var(--sw-radius);
+  background: var(--sw-code-bg);
+}
+
+.sw-compare[data-kind="code"] .sw-compare__pane[data-side="before"] > :not(.sw-compare__label) {
+  border-left-color: var(--sw-danger);
+}
+
+.sw-compare__stack > * + * {
+  border-top: var(--sw-hairline) solid var(--sw-border);
+}
+
+.sw-prose .sw-compare[data-kind="code"] .expressive-code {
+  margin: 0;
+}
+
+.sw-prose
+  .sw-compare[data-kind="code"]
+  :is(.expressive-code pre, .expressive-code .frame, .sw-terminal) {
+  margin: 0;
+  border: 0;
+  border-radius: 0;
+  box-shadow: none;
+}
+
+@container sw-document (min-width: 44rem) {
+  .sw-prose > .sw-compare[data-kind="code"] {
+    margin-inline-start: calc(-1 * var(--sw-prose-margin));
+  }
+
+  .sw-compare[data-kind="code"] > .sw-compare__pane {
+    display: grid;
+    grid-template-columns: calc(var(--sw-prose-margin) - var(--sw-prose-margin-gap)) minmax(0, 1fr);
+    column-gap: var(--sw-prose-margin-gap);
+  }
+
+  .sw-prose .sw-compare[data-kind="code"] .sw-compare__label {
+    flex-direction: column;
+    gap: 0;
+    align-items: flex-start;
+    margin: 0;
+    padding-top: var(--sw-space-2);
+    border-top: calc(2 * var(--sw-hairline)) solid var(--sw-accent-strong);
+  }
+
+  /* A rule of the side's colour over each version, as over a step's title. */
+  .sw-prose .sw-compare[data-kind="code"] .sw-compare__pane[data-side="before"] .sw-compare__label {
+    border-top-color: var(--sw-danger);
+  }
+
+  .sw-compare[data-kind="code"] .sw-compare__sign {
+    font-size: var(--sw-text-h3);
+    line-height: 1;
   }
 }
 

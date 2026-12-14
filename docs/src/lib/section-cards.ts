@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import { join, relative, sep } from "node:path";
 
 import { element, type HastNode } from "./build-hast.js";
-import { docCard } from "./content-components.js";
+import { docCard, RELATED_CLASS, spriteIcon } from "./content-components.js";
 import {
   CURRENT_RELEASE,
   DOCS_NAVIGATION,
@@ -99,6 +99,63 @@ function route_of(content_root: string, path: string): string {
   return `/docs/${relative_path.replace(/(^|\/)index$/, "")}/`.replace(/\/+/g, "/");
 }
 
+/** A page's sidebar label and the label of the sidebar section it is in. */
+function navigation_entry(href: string): { label: string; section: string } {
+  const find = (items: readonly NavigationItem[]): NavigationItem | undefined => {
+    for (const item of items) {
+      if (item.href === href) return item;
+      const nested = find(item.items ?? []);
+      if (nested !== undefined) return nested;
+    }
+    return undefined;
+  };
+  for (const section of DOCS_NAVIGATION) {
+    const item = section.href === href ? section : find(section.items);
+    if (item !== undefined) return { label: item.label, section: section.label };
+  }
+  throw new Error(`<Related> lists ${href}, which is not in the sidebar`);
+}
+
+/**
+ * `<Related>`'s rows: one link per page, with its section, sidebar label and
+ * description, so the list is never out of step with the pages it names.
+ */
+function related_rows(content_root: string, pages: readonly string[]): HastNode {
+  const text = (value: string): HastNode => ({ type: "text", value });
+  return element(
+    "nav",
+    [
+      element("p", [text("Read next")], { className: ["sw-related__label"] }),
+      element(
+        "ul",
+        pages.map((href) => {
+          const { label, section } = navigation_entry(href);
+          return element(
+            "li",
+            [
+              element(
+                "a",
+                [
+                  element("span", [text(section)], { className: ["sw-related__section"] }),
+                  element("span", [text(label)], { className: ["sw-related__title"] }),
+                  element("span", [text(description(content_root, href))], {
+                    className: ["sw-related__text"],
+                  }),
+                  spriteIcon("arrow-right"),
+                ],
+                { className: ["sw-related__link"], href },
+              ),
+            ],
+            {},
+          );
+        }),
+        { className: ["sw-related__list"] },
+      ),
+    ],
+    { className: [RELATED_CLASS], ariaLabel: "Read next" },
+  );
+}
+
 /** Rehype plugin; `contentRoot` is docs/src/content/docs. */
 export function renderSectionCards(options: { contentRoot: string }) {
   return (tree: HastNode, file: { path?: string }): void => {
@@ -106,6 +163,16 @@ export function renderSectionCards(options: { contentRoot: string }) {
       const children = node.children ?? [];
       for (const [index, child] of children.entries()) {
         const classes = child.properties?.className;
+        const related_pages = child.properties?.dataPages;
+        if (
+          child.tagName === "div" &&
+          Array.isArray(classes) &&
+          classes.includes(RELATED_CLASS) &&
+          typeof related_pages === "string"
+        ) {
+          children[index] = related_rows(options.contentRoot, related_pages.split(" "));
+          continue;
+        }
         if (child.tagName !== "div" || !Array.isArray(classes) || !classes.includes(CARDS_TAG)) {
           visit(child);
           continue;

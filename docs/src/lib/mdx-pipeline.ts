@@ -128,13 +128,15 @@ const ALERT_CALLOUTS = {
   TIP: CALLOUTS.Tip,
   WARNING: CALLOUTS.Warning,
   CAUTION: CALLOUTS.Danger,
+  EXCEL: CALLOUTS.Excel,
 } as const;
-const ALERT_MARKER = /^\s*\[!(NOTE|IMPORTANT|TIP|WARNING|CAUTION)\]\s*/;
+const ALERT_MARKER = /^\s*\[!(NOTE|IMPORTANT|TIP|WARNING|CAUTION|EXCEL)\]\s*/;
 
 /**
- * A Markdown alert (`> [!NOTE]`, `> [!TIP]`, `> [!WARNING]`, `> [!CAUTION]`)
- * becomes the same static callout as `<Note>`, `<Tip>`, `<Warning>` and
- * `<Danger>`, so `.md` pages have callouts too and add no JavaScript.
+ * A Markdown alert (`> [!NOTE]`, `> [!TIP]`, `> [!WARNING]`, `> [!CAUTION]`,
+ * and the site's own `> [!EXCEL]`) becomes the same static callout as
+ * `<Note>`, `<Tip>`, `<Warning>`, `<Danger>` and `<Excel>`, so `.md` pages
+ * have callouts too and add no JavaScript.
  */
 function markdown_alerts_as_callouts() {
   return (tree: HastNode): void => {
