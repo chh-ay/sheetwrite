@@ -7,12 +7,45 @@ Pick your framework in the tabs below. The docs remember your choice and show th
 
 Load the packages with `import`, in a bundler or in Node. They are ES modules only, so `require` cannot load them.
 
+<Steps>
+<Step title="Install the package">
+
 <Tabs sync="framework" label="Framework">
   <Tab title="Vanilla">
 
 ```sh verify
 npm install @sheetwrite/core
 ```
+
+  </Tab>
+  <Tab title="React">
+
+```sh verify
+npm install @sheetwrite/react
+```
+
+  </Tab>
+  <Tab title="Vue">
+
+```sh verify
+npm install @sheetwrite/vue
+```
+
+  </Tab>
+  <Tab title="Svelte">
+
+```sh verify
+npm install @sheetwrite/svelte
+```
+
+  </Tab>
+</Tabs>
+
+</Step>
+<Step title="Show a sheet">
+
+<Tabs sync="framework" label="Framework">
+  <Tab title="Vanilla">
 
 ```ts prelude="framework" partial="requires workbook and data declarations"
 import { createGrid, initSheetwrite } from "@sheetwrite/core";
@@ -31,10 +64,6 @@ Your code starts Sheetwrite with `initSheetwrite()`. When you remove the element
   </Tab>
   <Tab title="React">
 
-```sh verify
-npm install @sheetwrite/react
-```
-
 ```tsx prelude="react" partial="requires component-owned columns and rows"
 import { Sheetwrite } from "@sheetwrite/react";
 import "@sheetwrite/react/styles.css";
@@ -48,10 +77,6 @@ The component starts Sheetwrite in the browser once it mounts. In a server-rende
 
   </Tab>
   <Tab title="Vue">
-
-```sh verify
-npm install @sheetwrite/vue
-```
 
 ```vue prelude="vue" partial="requires component-owned columns and rows"
 <script setup lang="ts">
@@ -69,10 +94,6 @@ The component starts Sheetwrite in the browser once it mounts. In Nuxt or anothe
   </Tab>
   <Tab title="Svelte">
 
-```sh verify
-npm install @sheetwrite/svelte
-```
-
 ```svelte prelude="svelte" partial="requires component-owned columns and rows"
 <script lang="ts">
   import { Sheetwrite } from "@sheetwrite/svelte";
@@ -87,7 +108,16 @@ The component starts Sheetwrite in the browser once it mounts. When a SvelteKit 
   </Tab>
 </Tabs>
 
+<LiveGrid name="first-grid" height={176} label="A grid like the one this code makes" caption="Edit an amount, or type `=SUM(B1:B3)` in the empty row." />
+
+</Step>
+</Steps>
+
+<Tip>
+
 `styles.css` is the whole stylesheet in one file. To ship less CSS, import only the parts your grid uses from `styles/`; see [Stylesheet parts](/docs/features/formatting/styles/#stylesheet-parts).
+
+</Tip>
 
 ## Supported browsers
 
@@ -99,7 +129,11 @@ The component starts Sheetwrite in the browser once it mounts. When a SvelteKit 
 | Safari, on macOS and iOS | 18.2 | December 2024 |
 | Node | 25 | October 2025 |
 
+<Note>
+
 Chrome and Firefox on iOS use Safari's engine, so they need iOS 18.2 too. Node 24 is not supported; Node 26 is the current long-term support release. Bun is supported from 1.4.4.
+
+</Note>
 
 These are the first versions with the newest JavaScript feature Sheetwrite uses, the `Uint8Array` base64 and hex methods. In an older browser or Node, `initSheetwrite()` fails with the error code `"unsupported-runtime"`; see [When the browser is too old](#when-the-browser-is-too-old).
 
@@ -115,7 +149,11 @@ npm checks each package's registry signature and, where there is one, its proven
 
 ## Server-rendered apps
 
+<Warning>
+
 Sheetwrite runs only in the browser. A page rendered on the server can include the layout around the sheet and fallback content. It must not render a Sheetwrite component or call `createGrid`.
+
+</Warning>
 
 **Next.js App Router:** put the import and the component in a file that starts with `"use client"`. Import `@sheetwrite/react/styles.css` once, from the root layout.
 
@@ -288,7 +326,4 @@ A wrong MIME type alone does not stop the load. When the server sends the file a
 
 Two features are added only when you ask for them. To draw the grid in a Web Worker, import `@sheetwrite/core/worker`. To open and save Excel files, install `@sheetwrite/xlsx` and start with `initSheetwrite({ addons: [xlsxAddon()] })`; the toolbar's Excel export and the export functions need it.
 
-- [Build your first grid](/docs/start/first-grid/)
-- [Decide who creates and destroys the grid](/docs/frameworks/lifecycle/)
-- [Draw the grid in a Web Worker](/docs/features/worker-rendering/)
-- [Open and save Excel files](/docs/import-export/xlsx-export/)
+<Related pages={["/docs/start/first-grid/", "/docs/frameworks/lifecycle/", "/docs/features/worker-rendering/", "/docs/import-export/xlsx-export/"]} />
