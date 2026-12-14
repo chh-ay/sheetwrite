@@ -15,6 +15,12 @@ export const MOVED_HEADINGS: Readonly<Record<string, Readonly<Record<string, str
       "/docs/concepts/documents-and-operations/#document-protocol-and-storage-transactions",
     "cell-values": "/docs/concepts/documents-and-operations/#cell-values",
   },
+  "/docs/start/installation/": {
+    "server-rendered-host-boundaries": "/docs/start/installation/#server-rendered-apps",
+    "engine-families": "/docs/start/installation/#formula-groups-that-load-when-used",
+    "failure-ui-and-retries": "/docs/start/installation/#when-sheetwrite-fails-to-start",
+    "optional-feature-assets": "/docs/start/installation/#optional-features",
+  },
   "/docs/performance/benchmark-protocol/": {
     "release-comparison": "/docs/performance/release-comparison/",
   },
