@@ -90,12 +90,14 @@ test("the landing paints its workbook before the engine, runs it after the page 
   );
   await expect(page.locator('meta[property="og:image:width"]')).toHaveAttribute("content", "1200");
   await expect(page.locator('meta[property="og:image:height"]')).toHaveAttribute("content", "630");
-  const social_image_dimensions = await page.evaluate(async () => {
+  const social_image = await page.locator('meta[property="og:image"]').getAttribute("content");
+  if (social_image === null) throw new Error("The landing page has no og:image");
+  const social_image_dimensions = await page.evaluate(async (path) => {
     const image = new Image();
-    image.src = "/og-sheetwrite.webp";
+    image.src = path;
     await image.decode();
     return { width: image.naturalWidth, height: image.naturalHeight };
-  });
+  }, new URL(social_image).pathname);
   expect(social_image_dimensions).toEqual({ width: 1200, height: 630 });
   const graph: Array<Record<string, unknown>> = (
     await page
