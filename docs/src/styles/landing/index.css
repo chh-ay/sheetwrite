@@ -55,9 +55,18 @@
 }
 
 .sw-lp-row__name {
+  display: flex;
   grid-column: span 3;
+  gap: var(--sw-space-2);
+  align-items: baseline;
   color: var(--sw-fg-strong);
   font: var(--sw-weight-semibold) var(--sw-text-h3) / var(--row-line) var(--sw-font-display);
+}
+
+/* The example's product glyph, on the name's first line, in the accent. */
+.sw-lp-row__name > .sw-glyph {
+  align-self: center;
+  color: var(--sw-accent-strong);
 }
 
 .sw-lp-row__summary {
