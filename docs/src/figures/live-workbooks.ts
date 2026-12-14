@@ -1,5 +1,8 @@
 import type { ColumnarData, Workbook } from "@sheetwrite/core";
 
+/** The empty rows under the five orders, where their pivot is written. */
+const EMPTY_ROWS: readonly null[] = Array.from({ length: 6 }, () => null);
+
 /** The document a `<LiveGrid name>` mounts: a workbook and its first sheet's values. */
 export interface LiveWorkbook {
   workbook: Workbook;
@@ -35,7 +38,10 @@ export const LIVE_WORKBOOKS: Readonly<Record<string, () => LiveWorkbook>> = {
       },
     },
   }),
-  /** Pivot tables: five orders and, beside them, their pivot of revenue by region. */
+  /**
+   * Pivot tables: five orders and, under them, their pivot of revenue by
+   * region, so a phone shows both without scrolling sideways.
+   */
   "pivot-orders": () => ({
     workbook: {
       activeSheet: "orders",
@@ -43,14 +49,11 @@ export const LIVE_WORKBOOKS: Readonly<Record<string, () => LiveWorkbook>> = {
         {
           id: "orders",
           name: "Orders",
-          rowCount: 7,
+          rowCount: 12,
           columns: [
-            { key: "month", header: "Month", width: 88, type: "text" },
+            { key: "month", header: "Month", width: 80, type: "text" },
             { key: "region", header: "Region", width: 96, type: "text" },
-            { key: "revenue", header: "Revenue", width: 88, type: "number" },
-            { key: "gap", header: "", width: 24, type: "text" },
-            { key: "labels", header: "", width: 112, type: "text" },
-            { key: "sum", header: "", width: 128, type: "number" },
+            { key: "revenue", header: "Revenue", width: 120, type: "number" },
           ],
           pivots: [
             {
@@ -59,7 +62,7 @@ export const LIVE_WORKBOOKS: Readonly<Record<string, () => LiveWorkbook>> = {
               source: {
                 range: { sheet: "orders", start: { row: 0, col: 0 }, end: { row: 5, col: 2 } },
               },
-              anchor: { row: 0, col: 4 },
+              anchor: { row: 7, col: 1 },
               rows: [1],
               columns: [],
               values: [{ field: 2, aggregation: "SUM" }],
@@ -69,11 +72,11 @@ export const LIVE_WORKBOOKS: Readonly<Record<string, () => LiveWorkbook>> = {
       ],
     },
     data: {
-      rowCount: 7,
+      rowCount: 12,
       columns: {
-        month: ["Month", "2026-01", "2026-01", "2026-02", "2026-02", "2026-03", null],
-        region: ["Region", "Americas", "EMEA", "Americas", "EMEA", "APAC", null],
-        revenue: ["Revenue", 120, 80, 140, 60, 95, null],
+        month: ["Month", "2026-01", "2026-01", "2026-02", "2026-02", "2026-03", ...EMPTY_ROWS],
+        region: ["Region", "Americas", "EMEA", "Americas", "EMEA", "APAC", ...EMPTY_ROWS],
+        revenue: ["Revenue", 120, 80, 140, 60, 95, ...EMPTY_ROWS],
       },
     },
   }),
