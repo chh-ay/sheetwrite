@@ -141,8 +141,8 @@ export const LIVE_WORKBOOKS: Readonly<Record<string, () => LiveWorkbook>> = {
     },
     addons: async () => {
       // Lazy, as the grid is: the chart code loads only when this grid scrolls near.
-      const { chartsAddon } = await import("@sheetwrite/charts");
-      return [chartsAddon()];
+      const { chartsAddon: charts_addon } = await import("@sheetwrite/charts");
+      return [charts_addon()];
     },
   }),
   /**
