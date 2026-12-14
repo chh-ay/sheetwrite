@@ -1,7 +1,3 @@
-import {
-  type CapabilityGroup,
-  CAPABILITY_INDEX,
-} from "@docs/components/landing/capability-index.js";
 import ReactSnippet from "@docs/components/landing/snippets/react.mdx";
 import SvelteSnippet from "@docs/components/landing/snippets/svelte.mdx";
 import VanillaSnippet from "@docs/components/landing/snippets/vanilla.mdx";
@@ -20,11 +16,13 @@ import landingBench from "@docs/generated/landing-bench.json";
 import speedStory from "@docs/generated/landing-story.html?raw";
 import releaseFacts from "@docs/generated/release-facts.json" with { type: "json" };
 import { landingStructuredData, pageMeta, SITE_TITLE, siteDescription } from "@docs/lib/seo.js";
+import { type CapabilityGroup, CAPABILITY_INDEX } from "@docs/showcases/capability-index.js";
 import { createFileRoute } from "@tanstack/solid-router";
 import { For, type JSX, Show } from "solid-js";
 import { NoHydration, resolveSSRNode } from "solid-js/web";
 
 import corePackage from "../../../packages/core/package.json" with { type: "json" };
+import { Glyph } from "../components/Glyph.js";
 import { Icon } from "../components/Icon.js";
 import { ArchitectureScene } from "../components/landing/ArchitectureScene.js";
 import { CodeTabs } from "../components/landing/CodeTabs.js";
@@ -199,7 +197,10 @@ function CapabilityRows(props: { readonly group: CapabilityGroup }) {
           {(item) => (
             <li>
               <a class="sw-cell sw-lp-row" href={item.href}>
-                <span class="sw-lp-row__name">{item.name}</span>
+                <span class="sw-lp-row__name">
+                  <Glyph name={item.glyph} />
+                  {item.name}
+                </span>
                 <span class="sw-lp-row__summary">{item.summary}</span>
                 <span class="sw-lp-row__proof">
                   {item.proof}
@@ -340,7 +341,7 @@ function Landing() {
   const { downloads } = bench;
   const release = releaseFacts.highlighted;
   return (
-    <div class="sw-landing">
+    <div class="sw-landing sw-sheet-page">
       <canvas aria-hidden="true" class="sw-landing__glow" />
       <SiteTopbar pathname="/" />
       <div aria-hidden="true" class="sw-sheet-ruler">
@@ -349,7 +350,7 @@ function Landing() {
         </div>
       </div>
 
-      <main id="main-content">
+      <main class="sw-sheet" id="main-content">
         <section aria-labelledby="landing-title" class="sw-lp-hero">
           <div class="sw-cell sw-lp-hero__copy">
             <p class="sw-lp-eyebrow">Open-source spreadsheet library</p>

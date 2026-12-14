@@ -61,11 +61,11 @@ function HostRowsShowcase() {
           Snippet: HostRowsSnippet,
           source: HostRowsSnippetSource,
         }}
-        eyebrow="Data"
+        eyebrow="Your data"
         facts={[
           { label: "Accounts", value: ACCOUNT_ROWS.toLocaleString("en") },
           { label: "Leads to import", value: LEAD_IMPORT_ROWS.toLocaleString("en") },
-          { label: "Identity", value: "Stable account IDs" },
+          { label: "IDs", value: "Your own, kept" },
         ]}
         guide={{
           href: "/docs/features/data/host-owned-rows/",
@@ -73,8 +73,8 @@ function HostRowsShowcase() {
         }}
         id="host-rows"
         stage={<Island component={HostRowsStage} name="showcase-host-rows" props={{}} />}
-        task="Your app owns the account store. Sort the view, filter and edit the grid, then import thousands of leads: every delta still names the same account ID."
-        title="Move the view. Keep the account."
+        task="The accounts stay in your app's store. Sort, filter and edit them in the grid, then import thousands of leads. Every change names the account by its own ID."
+        title="Sort and filter. Every row keeps its ID."
       ></ShowcasePage>
     </NoHydration>
   );

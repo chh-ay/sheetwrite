@@ -6,6 +6,7 @@ import {
   fitsViewport,
   focusAt,
   nextFrames,
+  resizeViewport,
   screenshotPixels,
   tabKey,
   test,
@@ -1150,7 +1151,8 @@ test("Excel's keys reach the grid and its dialogs: cut and paste, formats, hide,
     await dialog.getByRole("button", { name: "OK", exact: true }).click();
     await expect(dialog).toHaveCount(0);
   }
-  await page.setViewportSize({ width: 1_600, height: 900 });
+  // Its resize event must arrive before Find's Within list opens, or it closes the list.
+  await resizeViewport(page, { width: 1_600, height: 900 });
 
   // Find's Options and Find All search the workbook from Excel's Alt access
   // keys (Option on a Mac), and a result goes to its sheet.

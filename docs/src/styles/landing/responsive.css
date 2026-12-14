@@ -1,13 +1,5 @@
 /* ---- Responsive ---------------------------------------------------------------- */
 
-/* Ten columns: the header's brand and controls stand on the edges the cells'
-   text stands on. */
-@media (min-width: 64rem) {
-  .sw-landing .sw-header {
-    padding-inline: calc(var(--sw-header-inset) + var(--sheet-pad));
-  }
-}
-
 @media (max-width: 72rem) {
   .sw-lp-split {
     grid-template-areas:
@@ -46,44 +38,11 @@
   }
 }
 
-/* ---- The sheet on a narrow screen: four columns --------------------------------
-   The frame is the screen, a cell's text stands on the page's gutter, and
-   every block spans the four columns. Blocks here are as tall as their text,
-   so the rows are drawn where they show: in the gaps between blocks, each gap
-   a whole number of rows. */
+/* ---- The landing's sheet on a narrow screen: four columns -------------------
+   Every block spans the four columns and is as tall as its text, so the rows
+   are drawn where they show: in the gaps between blocks, each gap a whole
+   number of rows. */
 @media (max-width: 63.999rem) {
-  .sw-landing {
-    --sheet-columns: 4;
-    --sheet-pad: var(--sw-page-gutter);
-  }
-
-  .sw-sheet-ruler > div,
-  .sw-landing main {
-    width: 100%;
-  }
-
-  .sw-sheet-ruler > div {
-    border-right: 0;
-  }
-
-  .sw-sheet-ruler span:nth-child(n + 5) {
-    display: none;
-  }
-
-  .sw-sheet-ruler span:first-child {
-    border-left: 0;
-  }
-
-  .sw-landing main {
-    padding-bottom: 0;
-    background: linear-gradient(90deg, var(--sheet-line) 1px, transparent 1px) 0 0 /
-      calc(100% / var(--sheet-columns)) 100%;
-  }
-
-  .sw-landing main::before {
-    display: none;
-  }
-
   :is(.sw-lp-hero, .sw-lp-facts, .sw-lp-index)::before,
   .sw-lp-index::after {
     display: block;

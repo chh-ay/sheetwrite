@@ -431,13 +431,13 @@ async function merge_conflict(): Promise<void> {
 
         <details class="sw-svw-tools" data-testid="rare-actions">
           <summary>Recovery scenarios</summary>
-          <p>Prove concurrent HQ work or remount the Svelte island while its outbox is offline.</p>
+          <p>Make HQ edit at the same time, or remount the Svelte component while edits wait offline.</p>
           <div class="sw-svw-actions" role="group" aria-label="Recovery scenario actions">
             <button type="button" class="sheetwrite-button" data-testid="colleague-button" disabled={!session} onclick={() => void session?.colleagueCommit()}>
-              <SheetwriteIcon name="users" /> HQ commits work
+              <SheetwriteIcon name="users" /> HQ edits too
             </button>
             <button type="button" class="sheetwrite-button" data-variant="ghost" data-testid="remount-button" disabled={!ready} onclick={() => session?.remountIsland()}>
-              <SheetwriteIcon name="refresh" /> Remount island
+              <SheetwriteIcon name="refresh" /> Remount component
             </button>
           </div>
         </details>

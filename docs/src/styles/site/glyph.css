@@ -1,0 +1,43 @@
+/* The product's glyphs (lib/glyphs.ts): the core's command glyphs, cropped
+   from its own icon sheet as a mask, and the site-only glyphs drawn on that
+   sheet's grammar in the site's sprite. Both take currentColor. */
+
+.sw-glyph {
+  --sw-glyph-size: var(--sw-icon-sm);
+
+  display: inline-block;
+  flex: none;
+  width: var(--sw-glyph-size);
+  height: var(--sw-glyph-size);
+  vertical-align: middle;
+}
+
+/* A core glyph: the core's sheet (the file the ribbon draws from), scaled so
+   one cell is the glyph's size and placed on the glyph's cell. The sheet is
+   --sw-glyph-sheet-cells glyphs wide and tall: its columns times its pitch
+   over its cell (@sheetwrite/core/icons.json). */
+span.sw-glyph {
+  background-color: currentColor;
+  mask: url("../../../../packages/core/styles/icons.svg") no-repeat;
+  mask-size: calc(var(--sw-glyph-size) * var(--sw-glyph-sheet-cells))
+    calc(var(--sw-glyph-size) * var(--sw-glyph-sheet-cells));
+  mask-position: calc(var(--sw-glyph-size) * var(--sw-glyph-x))
+    calc(var(--sw-glyph-size) * var(--sw-glyph-y));
+}
+
+/* A site glyph: the sheet's stroke. */
+svg.sw-glyph {
+  fill: none;
+  stroke: currentColor;
+  stroke-width: var(--sw-glyph-stroke);
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  overflow: visible;
+}
+
+@media (forced-colors: active) {
+  span.sw-glyph {
+    forced-color-adjust: none;
+    background-color: CanvasText;
+  }
+}

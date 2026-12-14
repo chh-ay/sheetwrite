@@ -30,6 +30,9 @@ pub(crate) struct NumberLocale {
     pub(crate) day_names: [String; DAYS],
     /// From Sunday.
     pub(crate) day_abbreviations: [String; DAYS],
+    /// Whether the formula bar shows a whole date with its time, `00:00:00`
+    /// (`15.01.2026  00:00:00` in de-DE), where other locales show the date alone.
+    pub(crate) whole_date_shows_time: bool,
 }
 
 /// The locales a `[$-LCID]` tag names, by their Windows locale ID: a date
@@ -171,11 +174,16 @@ impl NumberLocales {
         tag: Option<&str>,
     ) -> Option<String> {
         let shown = self.shown(tag);
-        let (short_date, long_time) = shown
-            .locale
-            .map_or(("m/d/yyyy", "h:mm:ss AM/PM"), |locale| {
-                (locale.short_date.as_str(), locale.long_time.as_str())
-            });
+        let (short_date, long_time, whole_date_shows_time) =
+            shown
+                .locale
+                .map_or(("m/d/yyyy", "h:mm:ss AM/PM", false), |locale| {
+                    (
+                        locale.short_date.as_str(),
+                        locale.long_time.as_str(),
+                        locale.whole_date_shows_time,
+                    )
+                });
         let shown_code = match date_kind(code) {
             // Keep in step with `formula_bar_shows`.
             None => {
@@ -185,7 +193,7 @@ impl NumberLocales {
                 });
             }
             Some(DateKind::Time) if number < 1.0 => long_time.to_owned(),
-            Some(_) if number.fract() == 0.0 => short_date.to_owned(),
+            Some(_) if number.fract() == 0.0 && !whole_date_shows_time => short_date.to_owned(),
             Some(_) => format!("{short_date}  {long_time}"),
         };
         Some(self.cell_text(number, Some(&shown_code), tag)).filter(|text| text != "#")

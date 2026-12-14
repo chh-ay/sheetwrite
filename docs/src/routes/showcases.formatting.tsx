@@ -95,7 +95,7 @@ function FormattingShowcase() {
         facts={[
           { label: "Number formats", value: FORMAT_OPTIONS.length.toLocaleString("en") },
           { label: "Fonts", value: FONT_FAMILIES.length.toLocaleString("en") },
-          { label: "XLSX codec", value: "@sheetwrite/xlsx", code: true },
+          { label: "Excel files", value: "@sheetwrite/xlsx", code: true },
         ]}
         guide={{ href: "/docs/features/formatting/styles/", label: "Read the styling guide" }}
         id="formatting"
@@ -124,8 +124,8 @@ function FormattingShowcase() {
             />
           </>
         }
-        task="Shape the type of an operating budget, make its numbers legible, then prove the workbook keeps its formatting through XLSX."
-        title="Formatting and number formats"
+        task="Style an operating budget with fonts, fills, borders and number formats. Then save it as .xlsx and open it again: every style comes back."
+        title="Fonts, fills and number formats"
       >
         <Island component={FormattingImported} name="showcase-formatting-imported" props={{}} />
       </ShowcasePage>

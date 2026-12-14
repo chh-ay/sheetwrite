@@ -90,12 +90,14 @@ test("the landing paints its workbook before the engine, runs it after the page 
   );
   await expect(page.locator('meta[property="og:image:width"]')).toHaveAttribute("content", "1200");
   await expect(page.locator('meta[property="og:image:height"]')).toHaveAttribute("content", "630");
-  const social_image_dimensions = await page.evaluate(async () => {
+  const social_image = await page.locator('meta[property="og:image"]').getAttribute("content");
+  if (social_image === null) throw new Error("The landing page has no og:image");
+  const social_image_dimensions = await page.evaluate(async (path) => {
     const image = new Image();
-    image.src = "/og-sheetwrite.webp";
+    image.src = path;
     await image.decode();
     return { width: image.naturalWidth, height: image.naturalHeight };
-  });
+  }, new URL(social_image).pathname);
   expect(social_image_dimensions).toEqual({ width: 1200, height: 630 });
   const graph: Array<Record<string, unknown>> = (
     await page
@@ -262,7 +264,7 @@ async function header_row(
   });
 }
 
-test("a guide has one heading, a canonical URL and its section icon; sidebar icons centre on their first line", async ({
+test("a guide has one heading, a canonical URL and its section icon; a feature's page has its glyph by the title; sidebar glyphs centre on their first line", async ({
   page,
 }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
@@ -274,16 +276,39 @@ test("a guide has one heading, a canonical URL and its section icon; sidebar ico
   );
   const eyebrow = page.locator(".sw-document__eyebrow");
   await expect(eyebrow).toHaveText("Getting started");
-  // The same glyph as the section's row in the sidebar (the phone menu holds a copy).
-  const sidebar_glyph = await page
-    .locator('.sw-sidebar__nav a[href="/docs/start/"] > .sw-icon use')
-    .first()
-    .getAttribute("href");
-  await expect(eyebrow.locator(".sw-icon use")).toHaveAttribute("href", sidebar_glyph ?? "");
+  await expect(eyebrow.locator(".sw-icon")).toHaveCount(1);
+  // Every section name in the sidebar carries its glyph (the phone menu holds a copy).
+  const sections = page.locator(".sw-sidebar .sw-nav-section__label");
+  expect(await sections.count()).toBeGreaterThan(1);
+  expect(
+    await sections.evaluateAll((labels) =>
+      labels.every((label) => label.querySelector(".sw-glyph")),
+    ),
+  ).toBe(true);
   expect(await misplaced_icons(page)).toEqual([]);
-  // This section's sidebar holds a label that wraps; its icon stays on the first line.
-  await page.goto("/docs/concepts/");
-  expect(await misplaced_icons(page, { wraps: true })).toEqual([]);
+
+  // A feature's page: its glyph, drawn, beside the title, and no second mark in the eyebrow.
+  await page.goto("/docs/features/analysis/pivot-tables/");
+  const title_glyph = page.locator("main h1 > .sw-glyph");
+  await expect(title_glyph).toBeVisible();
+  expect((await title_glyph.boundingBox())?.width ?? 0).toBeGreaterThan(0);
+  await expect(page.locator(".sw-document__eyebrow .sw-icon")).toHaveCount(0);
+  // Each section name and group row draws one glyph, one square cell of the
+  // sheet (a stretched mask shows its neighbours as extra icons), centred on
+  // its first line.
+  const glyph_faults = await page
+    .locator(".sw-sidebar .sw-nav-section__label, .sw-sidebar .sw-nav-subgroup > summary")
+    .evaluateAll((rows) =>
+      rows.flatMap((row) => {
+        const marks = [...row.querySelectorAll(".sw-glyph")].map((mark) =>
+          mark.getBoundingClientRect(),
+        );
+        const square = marks.every((box) => Math.abs(box.width - box.height) <= 0.5);
+        return marks.length === 1 && square ? [] : [row.textContent?.trim() ?? ""];
+      }),
+    );
+  expect(glyph_faults).toEqual([]);
+  expect(await misplaced_icons(page)).toEqual([]);
 
   // A tab's landing page has no eyebrow, so no icon stands alone above its title.
   await page.goto("/docs/");
@@ -291,16 +316,21 @@ test("a guide has one heading, a canonical URL and its section icon; sidebar ico
   await expect(page.locator(".sw-document__header > svg")).toHaveCount(0);
 });
 
-/** Eyebrow and visible sidebar labels whose icon is off their first line's centre. */
-async function misplaced_icons(page: Page, { wraps = false } = {}): Promise<string[]> {
+/** The eyebrow, and the sidebar's section names and group rows, whose icon or glyph is off their first line's centre. */
+async function misplaced_icons(page: Page): Promise<string[]> {
   const rows = await page
-    .locator(".sw-document__eyebrow, .sw-sidebar__nav a:has(> .sw-icon)")
+    .locator(
+      ".sw-document__eyebrow, .sw-sidebar .sw-nav-section__label, .sw-sidebar .sw-nav-subgroup > summary",
+    )
     .evaluateAll((labels) =>
-      // Rows inside a closed group have no box.
+      // Rows inside a closed group have no box; an eyebrow beside a title glyph has no mark.
       labels
-        .filter((label) => label.getClientRects().length > 0)
+        .filter(
+          (label) =>
+            label.getClientRects().length > 0 && label.querySelector(".sw-icon, .sw-glyph"),
+        )
         .map((label) => {
-          const icon = label.querySelector(".sw-icon")?.getBoundingClientRect();
+          const icon = label.querySelector(".sw-icon, .sw-glyph")?.getBoundingClientRect();
           const text = [...label.childNodes].filter(
             (node) => !(node instanceof SVGElement) && node.textContent?.trim(),
           );
@@ -319,7 +349,6 @@ async function misplaced_icons(page: Page, { wraps = false } = {}): Promise<stri
           };
         }),
     );
-  if (wraps) expect(rows.some((row) => row.lines > 1)).toBe(true);
   return rows.filter((row) => !(Math.abs(row.offset) <= BOX_ROUNDING_PX)).map((row) => row.label);
 }
 

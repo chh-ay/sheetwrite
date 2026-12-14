@@ -14,6 +14,8 @@ declare global {
 const TOUCH_TARGET = 44;
 /** How far apart, in CSS pixels, two edges or centres may be and still line up. */
 const ALIGNMENT_TOLERANCE = 1;
+/** The most a showcase's step block is taller than its step and its extra controls: its padding. */
+const MAX_BLOCK_PADDING = 24;
 
 interface Target {
   readonly name: string;
@@ -818,71 +820,69 @@ test.describe("on a touch screen", () => {
     expect(covered).toBeLessThanOrEqual(0);
   });
 
-  test("a showcase's try bar shows one whole step at a time, with a pager of 44 px buttons", async ({
+  test("a showcase's steps are one compact block under the app: the step that shows, under a row with its pager of 44 px buttons", async ({
     page,
   }) => {
     await page.goto("/showcases/collaboration/");
     const bar = page.locator(".sw-showcase__try").first();
-    const steps = bar.getByRole("listitem");
+    // Every step, shown or not: the block shows one of them.
+    const steps = bar.locator("li");
     const previous = bar.getByRole("button", { name: "Previous step" });
     const next = bar.getByRole("button", { name: "Next step" });
     await expect(next).toBeEnabled({ timeout: 30_000 });
     await bar.scrollIntoViewIfNeeded();
 
-    // The steps the screen shows any part of: one, and all of it.
-    const shown_steps = () =>
+    // The block's geometry on a phone: which steps show, how far the pager's
+    // centre is from the centre of the row it heads (with "Try it"), whether
+    // it covers any of the step, and the height the block has beyond its row
+    // and the step it shows (its padding, and no more).
+    const block = () =>
       bar.evaluate((element) => {
-        const list = element.querySelector("ol")?.getBoundingClientRect();
-        if (list === undefined) throw new Error("The try bar has no step list");
-        return [...element.querySelectorAll("li")].flatMap((step, index) => {
-          const box = step.getBoundingClientRect();
-          if (box.right <= list.left + 1 || box.left >= list.right - 1) return [];
-          return [
-            { step: index + 1, whole: box.left >= list.left - 1 && box.right <= list.right + 1 },
-          ];
-        });
-      });
-    // In the shown step, how far the number's centre is from its button's
-    // (or label's), and the pager's first arrow from the step's text column.
-    const misalignment = (step: number) =>
-      bar.evaluate((element, index) => {
-        const shown = element.querySelectorAll("li")[index];
-        const number = shown?.querySelector(".sw-showcase__try-number");
-        const action = shown?.querySelector(".sw-showcase__try-button, .sw-showcase__try-label");
-        const arrow = element.querySelector(".sw-showcase__try-pager svg");
-        if (!number || !action || !arrow) throw new Error("A step without its number or action");
-        const number_box = number.getBoundingClientRect();
-        const action_box = action.getBoundingClientRect();
+        const shown = [...element.querySelectorAll("li")].flatMap((step, index) =>
+          step.getClientRects().length > 0 ? [{ index, step }] : [],
+        );
+        const [only] = shown;
+        const pager = element.querySelector(".sw-showcase__try-pager")?.getBoundingClientRect();
+        const row = element.querySelector(".sw-showcase__try-title")?.getBoundingClientRect();
+        const app = element.parentElement?.querySelector("canvas")?.getBoundingClientRect();
+        if (!only || !pager || !row || !app) throw new Error("A block without its parts");
+        const box = element.getBoundingClientRect();
+        const step = only.step.getBoundingClientRect();
+        const extra = element.querySelector(".sw-showcase__try-extra")?.getBoundingClientRect();
         return {
-          number: Math.abs(
-            number_box.top + number_box.height / 2 - (action_box.top + action_box.height / 2),
-          ),
-          arrow: Math.abs(arrow.getBoundingClientRect().left - action_box.left),
+          steps: shown.map((entry) => entry.index + 1),
+          pagerOffRow: Math.abs(pager.top + pager.height / 2 - (row.top + row.height / 2)),
+          pagerOverStep: pager.bottom > step.top + 1,
+          pagerPastEdge: Math.max(0, pager.right - box.right),
+          spare: box.height - row.height - step.height - (extra?.height ?? 0),
+          underApp: box.top >= app.bottom - 1,
         };
-      }, step - 1);
+      });
     const count = await steps.count();
     expect(count).toBeGreaterThan(1);
-    expect(await shown_steps()).toEqual([{ step: 1, whole: true }]);
     await expect(bar.getByText(`1 of ${count}`)).toBeVisible();
     await expect(previous).toBeDisabled();
-    for (const offset of Object.values(await misalignment(1))) {
-      expect(offset).toBeLessThanOrEqual(ALIGNMENT_TOLERANCE);
+    for (const step of [1, 2]) {
+      if (step > 1) {
+        await next.tap();
+        await expect(bar.getByText(`${step} of ${count}`)).toBeVisible();
+      }
+      const measured = await block();
+      expect(measured.steps).toEqual([step]);
+      expect(measured.pagerOffRow).toBeLessThanOrEqual(ALIGNMENT_TOLERANCE);
+      expect(measured.pagerOverStep).toBe(false);
+      expect(measured.pagerPastEdge).toBe(0);
+      expect(measured.spare).toBeLessThanOrEqual(MAX_BLOCK_PADDING);
+      expect(measured.underApp).toBe(true);
     }
-
-    await next.tap();
-    await expect(bar.getByText(`2 of ${count}`)).toBeVisible();
-    await expect.poll(shown_steps).toEqual([{ step: 2, whole: true }]);
     await expect(previous).toBeEnabled();
-    for (const offset of Object.values(await misalignment(2))) {
-      expect(offset).toBeLessThanOrEqual(ALIGNMENT_TOLERANCE);
-    }
     for (const button of [previous, next]) {
       const box = await button.boundingBox();
       expect(Math.min(box?.width ?? 0, box?.height ?? 0)).toBeGreaterThanOrEqual(TOUCH_TARGET);
     }
 
-    // A swipe moves the same way, and the pager follows it.
-    await bar.locator("ol").evaluate((list) => list.scrollTo({ left: list.scrollWidth }));
+    // The pager reaches the last step and stops there.
+    for (let step = 3; step <= count; step++) await next.tap();
     await expect(bar.getByText(`${count} of ${count}`)).toBeVisible();
     await expect(next).toBeDisabled();
   });
@@ -1129,9 +1129,10 @@ test.describe("on a touch screen", () => {
     page,
   }) => {
     await page.goto("/showcases/analysis/");
-    await expect(page.getByRole("button", { name: "Go to the order" })).toBeEnabled({
-      timeout: 30_000,
-    });
+    // A phone shows one step at a time; this one waits behind the pager.
+    await expect(
+      page.getByRole("button", { name: "Go to the order", includeHidden: true }),
+    ).toBeEnabled({ timeout: 30_000 });
     await page.getByRole("tab", { name: "Summary sheet", exact: true }).click();
     // The name box scrolls the grid to a cell beside or under an object, so
     // the object lies whole in the grid's view.
