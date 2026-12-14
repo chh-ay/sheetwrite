@@ -545,31 +545,29 @@ a {
   margin-bottom: 0;
 }
 
-/* The copy control: an icon button, square at the control height. It
-   appears with the pointer or keyboard focus, so a page of examples does not
-   carry a column of icons. Touch screens always show it. */
+/* The copy control: an icon button, square at the control height. It shows
+   at rest, a little muted, so touch and keyboard readers find it, and in
+   full with keyboard focus or, where there is a pointer, on hover. */
 .sw-prose .expressive-code .copy button {
   width: var(--sw-control-height);
   height: var(--sw-control-height);
-  opacity: 0;
+  opacity: 0.8;
   transition:
     opacity var(--sw-motion-fast) var(--sw-motion-standard),
     background-color var(--sw-motion-fast) var(--sw-motion-standard);
 }
 
-.sw-prose .expressive-code .frame:hover .copy button,
 .sw-prose .expressive-code .copy button:focus-visible {
-  opacity: 0.8;
-}
-
-.sw-prose .expressive-code .copy button:hover {
   opacity: 1;
-  background-color: var(--sw-surface-2);
 }
 
-@media (hover: none) {
-  .sw-prose .expressive-code .copy button {
-    opacity: 0.7;
+@media (hover: hover) {
+  .sw-prose .expressive-code .frame:hover .copy button {
+    opacity: 1;
+  }
+
+  .sw-prose .expressive-code .copy button:hover {
+    background-color: var(--sw-surface-2);
   }
 }
 

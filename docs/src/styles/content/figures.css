@@ -123,8 +123,8 @@
 
 /* Compare: two labelled panes side by side, stacked on narrow screens.
    A code compare (data-kind="code") is a diff: the before above the after,
-   each with its − or + and version, a red or green bar down its code, and,
-   with the margin open, its label in the margin. */
+   each a code block titled with its version, a red or green bar down its
+   left edge. */
 .sw-compare {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -159,44 +159,88 @@
   }
 }
 
-.sw-compare__sign {
-  display: none;
-}
-
 .sw-compare[data-kind="code"] {
   grid-template-columns: minmax(0, 1fr);
   gap: var(--sw-space-3);
 }
 
-.sw-prose .sw-compare[data-kind="code"] .sw-compare__label {
-  display: flex;
-  gap: var(--sw-space-1-5);
-  align-items: baseline;
-  letter-spacing: normal;
-  text-transform: none;
-}
-
-.sw-compare[data-kind="code"] .sw-compare__sign {
-  display: inline;
-  font-weight: var(--sw-weight-bold);
-}
-
-.sw-compare__pane[data-side="before"] .sw-compare__sign {
-  color: var(--sw-danger);
-}
-
-/* The pane's code: one rounded block, its blocks parted by a hairline, with
-   the side's bar down its left edge. */
-.sw-compare[data-kind="code"] .sw-compare__pane > :not(.sw-compare__label) {
+/* A code pane is one block whose title bar names its version, after a −
+   or a + in the side's colour. The old block's bar is faintly tinted and
+   its text muted; nothing else marks the sides. */
+.sw-compare[data-kind="code"] > .sw-compare__pane {
+  --sw-compare-side: var(--sw-accent-strong);
+  min-width: 0;
   overflow: hidden;
   border: var(--sw-hairline) solid var(--sw-border);
-  border-left: calc(3 * var(--sw-hairline)) solid var(--sw-accent-strong);
   border-radius: var(--sw-radius);
   background: var(--sw-code-bg);
 }
 
-.sw-compare[data-kind="code"] .sw-compare__pane[data-side="before"] > :not(.sw-compare__label) {
-  border-left-color: var(--sw-danger);
+.sw-compare[data-kind="code"] > .sw-compare__pane[data-side="before"] {
+  --sw-compare-side: var(--sw-danger);
+}
+
+/* The pane's first code block hands its Copy button to the title bar's end,
+   as a titled code block does: the block steps out of the way (static), so
+   the button is placed against the pane. Later blocks of a stack keep theirs
+   at their own top end, over the code, so no block gets an empty row. */
+.sw-compare[data-kind="code"] > .sw-compare__pane {
+  position: relative;
+}
+
+.sw-prose
+  .sw-compare[data-kind="code"]
+  .sw-compare__pane
+  > :is(.expressive-code, .sw-compare__stack > .expressive-code:first-child)
+  .frame {
+  position: static;
+}
+
+.sw-prose .sw-compare[data-kind="code"] .expressive-code .frame:not(.has-title) {
+  display: block;
+}
+
+.sw-prose .sw-compare[data-kind="code"] .expressive-code .frame:not(.has-title) .copy {
+  position: absolute;
+  inset-block-start: 0;
+  inset-inline-end: 0;
+  background: none;
+}
+
+.sw-prose .sw-compare[data-kind="code"] .sw-compare__label {
+  display: flex;
+  min-height: var(--sw-control-height);
+  box-sizing: border-box;
+  gap: var(--sw-space-2);
+  align-items: center;
+  margin: 0;
+  padding: 0 calc(var(--sw-control-height) + var(--sw-space-2)) 0 var(--sw-space-4);
+  border-bottom: var(--sw-hairline) solid var(--sw-border);
+  background: var(--sw-surface-2);
+  color: var(--sw-fg-strong);
+  font: var(--sw-weight-semibold) var(--sw-text-caption) / var(--sw-leading-ui) var(--sw-font-mono);
+  letter-spacing: normal;
+  text-transform: none;
+}
+
+.sw-prose .sw-compare[data-kind="code"] .sw-compare__label::before {
+  color: var(--sw-compare-side);
+  font-weight: var(--sw-weight-bold);
+  content: "+";
+}
+
+.sw-prose .sw-compare[data-kind="code"] [data-side="before"] .sw-compare__label {
+  background: color-mix(in srgb, var(--sw-danger) 6%, var(--sw-surface-2));
+  color: var(--sw-fg-muted);
+}
+
+.sw-prose .sw-compare[data-kind="code"] [data-side="before"] .sw-compare__label::before {
+  content: "−";
+}
+
+.sw-compare__side {
+  color: var(--sw-fg-muted);
+  font-weight: var(--sw-weight-regular);
 }
 
 .sw-compare__stack > * + * {
@@ -207,6 +251,7 @@
   margin: 0;
 }
 
+/* The blocks inside are cells of the pane: no frame, corner or gap of their own. */
 .sw-prose
   .sw-compare[data-kind="code"]
   :is(.expressive-code pre, .expressive-code .frame, .sw-terminal) {
@@ -214,37 +259,6 @@
   border: 0;
   border-radius: 0;
   box-shadow: none;
-}
-
-@container sw-document (min-width: 44rem) {
-  .sw-prose > .sw-compare[data-kind="code"] {
-    margin-inline-start: calc(-1 * var(--sw-prose-margin));
-  }
-
-  .sw-compare[data-kind="code"] > .sw-compare__pane {
-    display: grid;
-    grid-template-columns: calc(var(--sw-prose-margin) - var(--sw-prose-margin-gap)) minmax(0, 1fr);
-    column-gap: var(--sw-prose-margin-gap);
-  }
-
-  .sw-prose .sw-compare[data-kind="code"] .sw-compare__label {
-    flex-direction: column;
-    gap: 0;
-    align-items: flex-start;
-    margin: 0;
-    padding-top: var(--sw-space-2);
-    border-top: calc(2 * var(--sw-hairline)) solid var(--sw-accent-strong);
-  }
-
-  /* A rule of the side's colour over each version, as over a step's title. */
-  .sw-prose .sw-compare[data-kind="code"] .sw-compare__pane[data-side="before"] .sw-compare__label {
-    border-top-color: var(--sw-danger);
-  }
-
-  .sw-compare[data-kind="code"] .sw-compare__sign {
-    font-size: var(--sw-text-h3);
-    line-height: 1;
-  }
 }
 
 /* On phones a static diagram keeps a readable size and scrolls sideways

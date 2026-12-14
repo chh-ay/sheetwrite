@@ -632,11 +632,11 @@ function annotated(node: ContentNode): ContentNode {
 }
 
 /**
- * Two panes, labelled, the before above the after, each label in a gutter
- * like a row header. Two blocks are the two panes; with more, a `---` line
+ * Two panes, labelled. Two blocks are the two panes; with more, a `---` line
  * between them splits the before blocks from the after blocks, such as an
- * install command and the code under it. Code panes are one change shown
- * twice, so they join into one frame.
+ * install command and the code under it. Code panes read as a diff: the
+ * before above the after, each label the title bar of its code, as "0.7 ·
+ * before" and "0.8.0 · after".
  */
 function compare(node: ContentNode): ContentNode {
   const labels = [attribute(node, "before") ?? "Before", attribute(node, "after") ?? "After"];
@@ -654,6 +654,7 @@ function compare(node: ContentNode): ContentNode {
     );
   }
   const is_code = groups.flat().every((block) => block.tagName === "pre");
+  const sides = ["before", "after"] as const;
   const panes = groups.map((group) =>
     group.length === 1
       ? (group[0] as ContentNode)
@@ -668,17 +669,20 @@ function compare(node: ContentNode): ContentNode {
           element(
             "p",
             [
-              element("span", [text(index === 0 ? "−" : "+")], {
-                className: ["sw-compare__sign"],
-                ariaHidden: "true",
-              }),
               text(labels[index] ?? ""),
+              ...(is_code
+                ? [
+                    element("span", [text(` · ${sides[index]}`)], {
+                      className: ["sw-compare__side"],
+                    }),
+                  ]
+                : []),
             ],
             { className: ["sw-compare__label"] },
           ),
           pane,
         ],
-        { className: ["sw-compare__pane"], dataSide: index === 0 ? "before" : "after" },
+        { className: ["sw-compare__pane"], dataSide: sides[index] },
       ),
     ),
     { className: ["sw-compare"], ...(is_code ? { dataKind: "code" } : {}) },
