@@ -9,6 +9,7 @@
  */
 
 export { cellA1, colToA1, labelToCol, rangeA1 } from "./a1.js";
+export { CELL_ERROR_CODES } from "./cell-error.js";
 export {
   isCellFontFamily,
   isCellIndent,

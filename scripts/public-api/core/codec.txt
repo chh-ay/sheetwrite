@@ -9,6 +9,9 @@ type BuiltSnapshotCheck
     errors: DocumentValidationError[]
   };
 
+variable CELL_ERROR_CODES
+  readonly CellErrorCode[]
+
 variable CHART_AUTOMATIC_AXIS_TITLE_POINTS
   10
 

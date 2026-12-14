@@ -1,4 +1,5 @@
-import { CELL_ERROR_CODES, type CellValue, type MergeRange } from "@sheetwrite/core";
+import type { CellValue, MergeRange } from "@sheetwrite/core";
+import { CELL_ERROR_CODES } from "@sheetwrite/core/codec";
 
 import { parseCellRect } from "./cell-reference.js";
 import { isoDateSerial, MAIN_NAMESPACES } from "./format.js";
