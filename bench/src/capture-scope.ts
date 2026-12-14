@@ -123,6 +123,42 @@ function high_events(cgroup: string): number {
   return Number(match[1]);
 }
 
+/** How often the scope's main threads are sampled for the CPU they run on. */
+const CPU_RESIDENCY_INTERVAL_MS = 50;
+
+/**
+ * Count, by CPU, the scope's processes that are running on it: one count per
+ * process whose main thread is in state `R`, read from `/proc/<pid>/stat`
+ * (field 39 is the CPU it last ran on). The recorder itself is left out.
+ * E-cores and the second thread of a busy core time the same code 1.5–2×
+ * slower, so the receipt shows where the measured work ran.
+ */
+function sample_cpu_residency(cgroup: string, counts: Map<number, number>): void {
+  let pids: string[];
+  try {
+    pids = readFileSync(`${CGROUP_ROOT}${cgroup}/cgroup.procs`, "utf8").split("\n");
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") return;
+    throw error;
+  }
+  for (const pid of pids) {
+    if (pid === "" || Number(pid) === process.pid) continue;
+    let stat: string;
+    try {
+      stat = readFileSync(`/proc/${pid}/stat`, "utf8");
+    } catch (error) {
+      // A process that exits between the two reads has nothing left to count.
+      if ((error as NodeJS.ErrnoException).code === "ENOENT") continue;
+      throw error;
+    }
+    // The command name in field 2 may hold spaces; the fields after it do not.
+    const fields = stat.slice(stat.lastIndexOf(")") + 2).split(" ");
+    const state = fields[0];
+    const cpu = Number(fields[36]);
+    if (state === "R" && Number.isInteger(cpu)) counts.set(cpu, (counts.get(cpu) ?? 0) + 1);
+  }
+}
+
 function write_record(path: string, record: unknown): void {
   mkdirSync(dirname(path), { recursive: true });
   const temporary = `${path}.tmp`;
@@ -158,7 +194,7 @@ async function main(): Promise<void> {
   const expected_memory_max_bytes = Number(requested_gi_b) * GIB_BYTES;
   const process_group = readFileSync("/proc/self/cgroup", "utf8").trim().split("::").at(-1);
   const scope = process_group?.split("/").at(-1);
-  if (scope === undefined || !scope.endsWith(".scope")) {
+  if (process_group === undefined || scope === undefined || !scope.endsWith(".scope")) {
     throw new Error("Capture must run inside bench-run's systemd scope");
   }
   const memory_max_proof = commandOutput(["systemctl", "--user", "show", scope, "-p", "MemoryMax"]);
@@ -279,8 +315,14 @@ async function main(): Promise<void> {
   });
   process.stderr.write(`${values.label}: ${metadata.memoryMaxProof}; slice high=${before_high}\n`);
 
+  const residency = new Map<number, number>();
+  const residency_timer = setInterval(
+    () => sample_cpu_residency(process_group, residency),
+    CPU_RESIDENCY_INTERVAL_MS,
+  );
   const child = Bun.spawn(positionals, { stdin: "inherit", stdout: "inherit", stderr: "inherit" });
   const exit_code = await child.exited;
+  clearInterval(residency_timer);
   const after_high = high_events(slice);
   const peak_bytes = Number(
     readFileSync(`${CGROUP_ROOT}${process_group}/memory.peak`, "utf8").trim(),
@@ -306,6 +348,12 @@ async function main(): Promise<void> {
     exitCode: exit_code,
     sliceHighAfter: after_high,
     memoryPeakBytes: peak_bytes,
+    cpuResidency: {
+      intervalMs: CPU_RESIDENCY_INTERVAL_MS,
+      runningSamplesByCpu: Object.fromEntries(
+        [...residency].sort(([a], [b]) => a - b).map(([cpu, count]) => [String(cpu), count]),
+      ),
+    },
     artifacts,
   });
   if (was_throttled) {
