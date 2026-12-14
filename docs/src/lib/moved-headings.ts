@@ -50,6 +50,11 @@ export const MOVED_HEADINGS: Readonly<Record<string, Readonly<Record<string, str
   "/docs/concepts/calculation-engine/": {
     "one-engine-loaded-by-family": "/docs/concepts/calculation-engine/#one-engine-loaded-in-parts",
   },
+  "/docs/features/data/persistence/": {
+    "what-your-host-implements": "/docs/features/data/persistence/#what-your-app-implements",
+    "document-state-and-session-state":
+      "/docs/features/data/persistence/#what-a-snapshot-saves-and-what-it-does-not",
+  },
   "/docs/features/formulas/authoring-and-references/": {
     "scalars-coercion-and-errors":
       "/docs/features/formulas/authoring-and-references/#values-type-conversion-and-errors",
