@@ -1,6 +1,6 @@
 ---
 title: Calculation engine
-description: Understand the engine and its function families, incremental recalculation, spills, paged data, formula errors, volatility, and iteration.
+description: How Sheetwrite's formula engine works: what loads when, which cells recalculate after an edit, spills, data still loading, errors, volatile functions and iteration.
 updated: "0.8.0"
 ---
 
@@ -18,12 +18,12 @@ text, logic, date and dynamic array functions. Statistics, finance, `LAMBDA`,
 families that load the first time a formula needs them; until a family
 arrives, the formula shows `#GETTING_DATA` (see [below](#paged-data-and-values-still-loading)).
 Node loads every family with the engine. See
-[Engine families](/docs/start/engine-families/) and the
+[Formulas that load on demand](/docs/start/engine-families/) and the
 [analysis formulas guide](/docs/features/formulas/analysis-formulas/).
 
 ## What happens on an edit
 
-1. The Grid or the host submits a transaction, for example a `set` operation.
+1. The grid or your code applies a transaction, for example a `set` operation.
 2. The engine stores the new values and marks the changed cells dirty.
 3. A dependency index records which formulas read which cells and ranges. The
    engine uses it to find every formula that the dirty cells affect, also
@@ -141,7 +141,7 @@ list every limit, its unit, and its behavior.
 Formula calculation reads no data over the network and runs no JavaScript from
 the document; the only file a formula can make the page fetch is one of the
 engine's own [families](/docs/start/engine-families/). It runs only the
-JavaScript functions that the host installs with
+JavaScript functions that you install with
 `functionsAddon`; see [Custom functions](/docs/features/formulas/custom-functions/).
 Functions that need external data, such as `WEBSERVICE` or
 `GOOGLEFINANCE`, are not supported. `TODAY` and `NOW` read the clock once per
