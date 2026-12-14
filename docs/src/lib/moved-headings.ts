@@ -17,7 +17,7 @@ export const MOVED_HEADINGS: Readonly<Record<string, Readonly<Record<string, str
   },
   "/docs/start/installation/": {
     "server-rendered-host-boundaries": "/docs/start/installation/#server-rendered-apps",
-    "engine-families": "/docs/start/installation/#formula-groups-that-load-when-used",
+    "engine-families": "/docs/start/installation/#formulas-that-load-on-demand",
     "failure-ui-and-retries": "/docs/start/installation/#when-sheetwrite-fails-to-start",
     "optional-feature-assets": "/docs/start/installation/#optional-features",
   },

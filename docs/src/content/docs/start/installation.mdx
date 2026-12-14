@@ -147,7 +147,7 @@ await initSheetwrite({ source: new URL("@sheetwrite/wasm/engine.wasm", import.me
 await initSheetwrite({ source: "/sheetwrite_wasm_bg.wasm" });
 ```
 
-A source sets only the main module. The [other formula groups](#formula-groups-that-load-when-used) load from `families/<name>.wasm`, next to the package's `pkg/sheetwrite_families.js`. That file names each one with `new URL("./families/<name>.wasm", import.meta.url)`, so Vite, webpack and other bundlers that follow this pattern copy them into your build.
+A source sets only the main module. The [other formula groups](#formulas-that-load-on-demand) load from `families/<name>.wasm`, next to the package's `pkg/sheetwrite_families.js`. That file names each one with `new URL("./families/<name>.wasm", import.meta.url)`, so Vite, webpack and other bundlers that follow this pattern copy them into your build.
 
 ### The whole engine compiled
 
@@ -207,7 +207,7 @@ bun build --compile ./report.ts --outfile report
 
 The executable holds the Bun runtime as well, about 90 MB on macOS, of which the engine's files take under 3 MB. As under `bun run`, every formula group loads with the engine.
 
-## Formula groups that load when used
+## Formulas that load on demand
 
 Sheetwrite has one formula engine, which `@sheetwrite/core` installs. It calculates every function, pivot table and data model. To keep the first download small, it starts with the standard math, lookup, text, logic and date functions. Statistics, finance, `LAMBDA`, `GROUPBY`, pivot tables and other areas are separate groups, called engine families in the API. Each one loads the first time a formula needs it, and the cell shows `#GETTING_DATA` until it arrives. In Node, every group loads with the engine. The [analysis formulas guide](/docs/features/formulas/analysis-formulas/) shows each group with examples.
 
