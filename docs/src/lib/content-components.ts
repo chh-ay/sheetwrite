@@ -926,7 +926,6 @@ const PAGE_STYLESHEETS: Partial<Record<ComponentName, string>> = {
   Annotated: FIGURES_STYLESHEET,
   Compare: FIGURES_STYLESHEET,
   Update: "/src/styles/content/update.css",
-  LiveGrid: "/src/styles/content/live-grid.css",
 };
 
 /**
