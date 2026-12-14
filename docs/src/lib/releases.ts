@@ -49,6 +49,43 @@ type Release = PublishedRelease | UnreleasedRelease;
 
 const RELEASES: readonly Release[] = [
   {
+    version: "0.8.0",
+    unreleased: true,
+    summary:
+      "Every function and pivot in one engine that loads by family, Excel's PivotTables, a DAX data model, conditional formatting and chart types.",
+    highlights: [
+      "Every function, LAMBDA, pivot table and data model in one engine that loads its function families on first use",
+      "PivotTables as in Excel: Show Values As, grouping, calculated fields, report layouts, slicers and timelines, kept in XLSX",
+      "Power Pivot's data model: DAX measures, calculated columns and hierarchies, in Excel's own data model in XLSX, with Excel's model-only tables and Data Model PivotTables",
+      "Excel's conditional formatting: every rule type, data bars, colour scales, icon sets, the Rules Manager and a live preview",
+      "Stacked, combo and radar charts, chart formatting, table styles, Excel's alignment options and the ribbon's KeyTips",
+      "Typed error values, Excel's coercion and lookups, the range operator and trim references, View › Split, zoom from 10 % to 400 % and right-to-left sheets",
+      "Faster File > Open and XLSX save, dashboards, charts and pivot UI as add-ons, and grid UI that loads on first use",
+    ],
+    figure: {
+      headline: ["One engine", ["Every function and pivot,", "loaded by family"]],
+      tiles: [
+        ["15 families", "Engine", ["Every function and pivot,", "each family on first use"]],
+        [
+          "Show Values As",
+          "PivotTables",
+          ["Grouping, calculated fields", "and layouts, kept in XLSX"],
+        ],
+        ["DAX", "Data model", ["Measures, calculated columns", "and hierarchies, as Excel's"]],
+        [
+          "Rules Manager",
+          "Conditional formatting",
+          ["Every rule type, data bars,", "scales and icon sets"],
+        ],
+        ["Combo, radar", "Charts", ["Stacked, combo and radar,", "formatted as in Excel"]],
+        ["#N/A", "Excel's values", ["Typed errors, coercion", "and lookups as in Excel"]],
+        ["−34%", "File > Open", ["A million-cell workbook", "in Bun, 1.2 s from 1.8 s"]],
+        ["35 files", "Node import", ["Instead of 157 for", "a fresh import of core"]],
+      ],
+      after: "highlights",
+    },
+  },
+  {
     version: "0.7.4",
     date: "2026-12-01",
     summary:
