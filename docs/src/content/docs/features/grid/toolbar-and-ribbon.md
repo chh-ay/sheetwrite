@@ -360,7 +360,7 @@ Every toolbar option from releases before 0.7 keeps working. These parts render 
 - `grid.actions.exportXlsx()` returns a promise that does not reject.
 - Built-in buttons show a busy state and ignore repeated starts while their command is pending.
 
-## Host-owned command state
+## Command state for your own controls
 
 Your own toolbar or buttons can call `grid.actions`, so they need no selection or undo logic of their own. Query one command with `grid.getCommandState(name)`, or subscribe to the complete snapshot through `command-state-change` (`onCommandStateChange` in React and Svelte, `@command-state-change` in Vue):
 

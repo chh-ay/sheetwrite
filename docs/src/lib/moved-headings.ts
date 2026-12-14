@@ -40,6 +40,25 @@ export const MOVED_HEADINGS: Readonly<Record<string, Readonly<Record<string, str
     "failure-ui-and-retries": "/docs/start/installation/#when-sheetwrite-fails-to-start",
     "optional-feature-assets": "/docs/start/installation/#optional-features",
   },
+  "/docs/features/grid/context-menu/": {
+    "host-owned-menu": "/docs/features/grid/context-menu/#your-own-menu",
+  },
+  "/docs/features/grid/toolbar-and-ribbon/": {
+    "host-owned-command-state":
+      "/docs/features/grid/toolbar-and-ribbon/#command-state-for-your-own-controls",
+  },
+  "/docs/concepts/calculation-engine/": {
+    "one-engine-loaded-by-family": "/docs/concepts/calculation-engine/#one-engine-loaded-in-parts",
+  },
+  "/docs/features/data/persistence/": {
+    "what-your-host-implements": "/docs/features/data/persistence/#what-your-app-implements",
+    "document-state-and-session-state":
+      "/docs/features/data/persistence/#what-a-snapshot-saves-and-what-it-does-not",
+  },
+  "/docs/features/formulas/authoring-and-references/": {
+    "scalars-coercion-and-errors":
+      "/docs/features/formulas/authoring-and-references/#values-type-conversion-and-errors",
+  },
   "/docs/performance/benchmark-protocol/": {
     "release-comparison": "/docs/performance/release-comparison/",
   },

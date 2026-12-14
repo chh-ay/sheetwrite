@@ -9,7 +9,7 @@ TypeScript core sends edits to the engine as transactions, and the engine keeps
 every formula result current. This page explains the model. The
 [formulas guide](/docs/features/formulas/authoring-and-references/) has the exact syntax and semantics.
 
-## One engine, loaded by family
+## One engine, loaded in parts
 
 `@sheetwrite/wasm` is the one engine, and `@sheetwrite/core` installs it. Its
 primary module holds storage, recalculation, and the standard math, lookup,
@@ -118,7 +118,7 @@ A formula error is a result, not an exception: `#DIV/0!`, `#N/A`, `#NAME?`,
 `#NULL!`, `#REF!`, `#VALUE!`, `#NUM!`, `#SPILL!`, `#CALC!`, `#CYCLE!`, and `#GETTING_DATA`.
 Errors flow to dependent formulas, and `IFERROR` can replace them. An unknown
 function returns `#NAME?`, and its source stays in the document, so a later
-engine version can calculate it. See [Scalars, coercion, and errors](/docs/features/formulas/authoring-and-references/#scalars-coercion-and-errors).
+engine version can calculate it. See [Values, type conversion and errors](/docs/features/formulas/authoring-and-references/#values-type-conversion-and-errors).
 
 ## Limits
 

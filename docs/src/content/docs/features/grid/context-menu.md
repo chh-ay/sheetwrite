@@ -126,11 +126,11 @@ On a touch screen, a tap on the active cell opens the default menu as Excel mobi
 
 `exportCsv` and `exportXlsx` are not in the default menu, but you can use them in a custom list. XLSX also needs `xlsxAddon()` from `@sheetwrite/xlsx` in `initSheetwrite({ addons })`.
 
-## Host-owned menu
+## Your own menu
 
 To draw a menu entirely your own, set `contextMenu: false` and listen for the DOM `contextmenu` event on the grid's element. `grid.getCellAtPoint(event.clientX, event.clientY)` tells you which cell is under the pointer. Your code then calls `preventDefault`, changes the selection, places and closes the menu, and calls `grid.actions`. Sheetwrite does not dictate how you handle the event:
 
-```ts prelude="core" partial="requires host menu state" title="Host-owned context menu"
+```ts prelude="core" partial="requires host menu state" title="Your own context menu"
 host.addEventListener("contextmenu", (event) => {
   event.preventDefault();
   const cell = grid.getCellAtPoint(event.clientX, event.clientY);

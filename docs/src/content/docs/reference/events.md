@@ -32,7 +32,7 @@ Framework `onGridChange` / `grid-change` callbacks carry the same committed even
 | `edit-commit` | `{ addr: CellAddress; sheetAddress: CellAddress; value: CellValue }` |
 | `cell-mode` | `{ mode: CellMode }`: `ready`, `enter`, `edit` or `point`, when Excel's cell mode changes. `grid.getCellMode()` reads it. See [Inline editing](/docs/features/grid/editing-and-clipboard/#inline-editing). |
 | `search` | `SearchResult`: `{ query: string; matches: CellAddress[]; active: number }` |
-| `command-state-change` | `{ states }`: every command's `GridCommandState`. See [Host-owned command state](/docs/features/grid/toolbar-and-ribbon/#host-owned-command-state). |
+| `command-state-change` | `{ states }`: every command's `GridCommandState`. See [Command state for your own controls](/docs/features/grid/toolbar-and-ribbon/#command-state-for-your-own-controls). |
 | `mutation-rejected` | `{ issues: MutationIssue[] }` |
 | `active-sheet` | `{ sheet: SheetId }`, after the visible sheet changes (direct call or cross-sheet scroll). |
 | `history-step` | `{ direction: "undo" \| "redo"; step: string; range: Range \| null }`, after an undo or redo. `step` names it, such as "Paste"; `range` is the changed cells in data rows, or `null`. |
