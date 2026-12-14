@@ -113,5 +113,21 @@
   <symbol id="weight" viewBox="0 0 24 24"><path d="M6.5 9.5h11l2.5 11h-16ZM9.5 9.5V8a2.5 2.5 0 0 1 5 0v1.5"/><path d="M10 15h4" style="stroke:var(--sw-icon-accent)"/></symbol>
   <symbol id="versions" viewBox="0 0 24 24"><path d="M12 4v16M8.5 20.5h7M4.5 7.5h15M4.5 7.5 2 13.5a2.5 2.5 0 0 0 5 0Z"/><path d="M19.5 7.5 17 13.5a2.5 2.5 0 0 0 5 0Z" style="stroke:var(--sw-icon-accent)"/></symbol>
   <symbol id="logic" viewBox="0 0 24 24"><path d="M12 19v-4c0-3.5-6-4-6-8.5M12 15c0-3.5 6-4 6-8.5"/><circle cx="12" cy="20" r="1.75"/><circle cx="6" cy="4.75" r="1.75"/><circle cx="18" cy="4.75" r="1.75" style="fill:var(--sw-icon-accent);stroke:var(--sw-icon-accent)"/></symbol>
+  <!-- Site-only glyphs. Not product commands and not in the core's icon sheet:
+       drawn here on that sheet's grammar (24-unit cell, 1.6 stroke with round
+       caps and joins, 1.5-unit frame corners, tint at 24 %) for the docs'
+       section names that no command glyph fits. lib/glyphs.ts draws them
+       beside the core's glyphs. -->
+  <symbol id="glyph-start" viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="1.5"/><path d="M10 8v8l6-4Z" style="fill:currentColor;fill-opacity:.24"/></symbol>
+  <symbol id="glyph-frameworks" viewBox="0 0 24 24"><path d="M8 6.5 2.75 12 8 17.5M16 6.5l5.25 5.5L16 17.5"/><path d="M10.5 9.5h3v5h-3Z" style="fill:currentColor;fill-opacity:.24"/></symbol>
+  <symbol id="glyph-concepts" viewBox="0 0 24 24"><path d="M12 3a6 6 0 0 0-3.5 10.9V16h7v-2.1A6 6 0 0 0 12 3Z" style="fill:currentColor;fill-opacity:.24"/><path d="M9.5 18.75h5M10.5 21h3"/></symbol>
+  <symbol id="glyph-features" viewBox="0 0 24 24"><rect x="3.5" y="3.5" width="7.5" height="7.5" rx="1.5"/><rect x="13" y="3.5" width="7.5" height="7.5" rx="1.5"/><rect x="3.5" y="13" width="7.5" height="7.5" rx="1.5"/><rect x="13" y="13" width="7.5" height="7.5" rx="1.5" style="fill:currentColor;fill-opacity:.24"/></symbol>
+  <symbol id="glyph-tutorials" viewBox="0 0 24 24"><path d="M2.75 9 12 4.5 21.25 9 12 13.5Z" style="fill:currentColor;fill-opacity:.24"/><path d="M6.5 11v4.5c0 1.5 2.5 3 5.5 3s5.5-1.5 5.5-3V11M21.25 9.5v5"/></symbol>
+  <symbol id="glyph-performance" viewBox="0 0 24 24"><path d="M3.5 17.5a8.5 8.5 0 1 1 17 0Z" style="fill:currentColor;fill-opacity:.24"/><path d="M3.5 17.5a8.5 8.5 0 1 1 17 0M12 17.5l4-5"/></symbol>
+  <symbol id="glyph-reference" viewBox="0 0 24 24"><path d="M4.5 19.5v-15A1.5 1.5 0 0 1 6 3h13.5v15H6a1.5 1.5 0 0 0-1.5 1.5A1.5 1.5 0 0 0 6 21h13.5v-3"/><path d="M8.5 6.5h7v4h-7Z" style="fill:currentColor;fill-opacity:.24"/></symbol>
+  <symbol id="glyph-packages" viewBox="0 0 24 24"><path d="M8 3.5c-2 0-2.5 1-2.5 2.5v3.5C5.5 11 4.5 12 3 12c1.5 0 2.5 1 2.5 2.5V18c0 1.5.5 2.5 2.5 2.5M16 3.5c2 0 2.5 1 2.5 2.5v3.5c0 1.5 1 2.5 2.5 2.5-1.5 0-2.5 1-2.5 2.5V18c0 1.5-.5 2.5-2.5 2.5"/><path d="M10.5 10.5h3v3h-3Z" style="fill:currentColor;fill-opacity:.24"/></symbol>
+  <symbol id="glyph-compatibility" viewBox="0 0 24 24"><path d="M3 4.5A1.5 1.5 0 0 1 4.5 3h15A1.5 1.5 0 0 1 21 4.5V8H3Z" style="fill:currentColor;fill-opacity:.24"/><rect x="3" y="3" width="18" height="18" rx="1.5"/><path d="M3 8h18M8 14.5l2.5 2.5L16 11.5"/></symbol>
+  <symbol id="glyph-releases" viewBox="0 0 24 24"><path d="M3.5 5v6l9.5 9.5 7.5-7.5L11 3.5H5A1.5 1.5 0 0 0 3.5 5Z" style="fill:currentColor;fill-opacity:.24"/><path d="M3.5 5v6l9.5 9.5 7.5-7.5L11 3.5H5A1.5 1.5 0 0 0 3.5 5Z"/><path d="M8 8h.01" style="stroke-width:2.6"/></symbol>
+  <symbol id="glyph-upgrading" viewBox="0 0 24 24"><path d="M12 16.5V4M7 9l5-5 5 5"/><path d="M4.5 20.5h15" style="stroke-width:2.6"/></symbol>
   <symbol id="release" viewBox="0 0 24 24"><path d="M3.5 11.5V5A1.5 1.5 0 0 1 5 3.5h6.5l9 9-8 8Z"/><circle cx="8" cy="8" r="1.75" style="fill:var(--sw-icon-accent);stroke:none"/></symbol>
 </svg>

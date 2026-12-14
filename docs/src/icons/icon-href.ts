@@ -7,7 +7,7 @@ import type { IconName } from "./icon-names.ts";
  * so a changed sprite has a new address; `test/icons.test.ts` fails with the
  * name to write here when the two differ.
  */
-export const ICON_SPRITE_PATH = "/assets/site-icons-84610c70.svg";
+export const ICON_SPRITE_PATH = "/assets/site-icons-eef37178.svg";
 
 /**
  * The `<use href>` of one icon: its symbol in the sprite file. A page carries

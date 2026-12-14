@@ -3,12 +3,18 @@ import apiNav from "../generated/api-nav.json" with { type: "json" };
 import formulaNav from "../generated/formula-nav.json" with { type: "json" };
 import releaseFacts from "../generated/release-facts.json" with { type: "json" };
 import type { IconName } from "../icons/icon-names.js";
+import type { GlyphName } from "./glyphs.js";
 import { minorVersion } from "./releases.js";
 
 interface NavigationEntry {
   label: string;
-  /** The entry's sidebar icon, from the Sheetwrite sprite. */
+  /** The entry's icon, from the Sheetwrite sprite. */
   icon?: IconName;
+  /**
+   * The product glyph a group row shows in the sidebar, and a feature page
+   * beside its title (lib/glyphs.ts). Page rows show none.
+   */
+  glyph?: GlyphName;
   /** Release that added the page; it shows "New" for each patch of that minor release. */
   added?: string;
   /** Release that changed the page substantially; it shows "Updated" likewise. */
@@ -78,6 +84,8 @@ export interface NavigationSection {
   href?: string;
   /** The icon of the section's overview row, when it has an overview page. */
   icon?: IconName;
+  /** The product glyph beside the section's name in the sidebar (lib/glyphs.ts). */
+  glyph?: GlyphName;
   items: readonly NavigationItem[];
 }
 
@@ -154,6 +162,7 @@ export const DOCS_NAVIGATION: readonly NavigationSection[] = [
   {
     label: "Getting started",
     tab: "start",
+    glyph: "site:start",
     href: "/docs/start/",
     icon: "play",
     items: [
@@ -170,6 +179,7 @@ export const DOCS_NAVIGATION: readonly NavigationSection[] = [
   {
     label: "Frameworks",
     tab: "start",
+    glyph: "site:frameworks",
     href: "/docs/frameworks/",
     icon: "frameworks",
     items: [
@@ -183,6 +193,7 @@ export const DOCS_NAVIGATION: readonly NavigationSection[] = [
   {
     label: "Concepts",
     tab: "guides",
+    glyph: "site:concepts",
     href: "/docs/concepts/",
     icon: "lightbulb",
     items: [
@@ -204,6 +215,7 @@ export const DOCS_NAVIGATION: readonly NavigationSection[] = [
   {
     label: "Features",
     tab: "guides",
+    glyph: "site:features",
     href: "/docs/features/",
     icon: "sparkle",
     items: [
@@ -211,6 +223,7 @@ export const DOCS_NAVIGATION: readonly NavigationSection[] = [
         label: "Grid",
         href: "/docs/features/grid/",
         icon: "sheet",
+        glyph: "table",
         items: [
           {
             label: "Options and presentation",
@@ -232,12 +245,14 @@ export const DOCS_NAVIGATION: readonly NavigationSection[] = [
             label: "Keyboard shortcuts panel",
             href: "/docs/features/grid/keyboard-shortcuts/",
             icon: "keyboard",
+            glyph: "keyboardShortcuts",
             added: RELEASE,
           },
           {
             label: "Editing and clipboard",
             href: "/docs/features/grid/editing-and-clipboard/",
             icon: "copy",
+            glyph: "paste",
             updated: RELEASE,
           },
           {
@@ -251,13 +266,14 @@ export const DOCS_NAVIGATION: readonly NavigationSection[] = [
             label: "Resize, merge and fill",
             href: "/docs/features/grid/resize-merge-and-fill/",
             icon: "merge",
+            glyph: "mergeAndCenter",
           },
           {
             label: "Context menu",
             href: "/docs/features/grid/context-menu/",
             icon: "context-menu",
           },
-          { label: "Search", href: "/docs/features/grid/search/", icon: "search" },
+          { label: "Search", href: "/docs/features/grid/search/", icon: "search", glyph: "find" },
           {
             label: "Status bar",
             href: "/docs/features/grid/status-bar/",
@@ -278,6 +294,7 @@ export const DOCS_NAVIGATION: readonly NavigationSection[] = [
         label: "Formatting",
         href: "/docs/features/formatting/",
         icon: "brush",
+        glyph: "formatCells",
         items: [
           {
             label: "Styles and themes",
@@ -294,16 +311,19 @@ export const DOCS_NAVIGATION: readonly NavigationSection[] = [
             label: "Number formats",
             href: "/docs/features/formatting/number-formats/",
             icon: "hash",
+            glyph: "currency",
           },
           {
             label: "Conditional formats",
             href: "/docs/features/formatting/conditional-formats/",
             icon: "conditional",
+            glyph: "conditionalFormatting",
           },
           {
             label: "Tables and table styles",
             href: "/docs/features/formatting/table-styles/",
             icon: "table",
+            glyph: "formatAsTable",
             added: RELEASE,
           },
         ],
@@ -312,9 +332,15 @@ export const DOCS_NAVIGATION: readonly NavigationSection[] = [
         label: "Data",
         href: "/docs/features/data/",
         icon: "database",
+        glyph: "sortFilter",
         items: [
           { label: "Data operations", href: "/docs/features/data/data-operations/", icon: "sort" },
-          { label: "AutoFilter", href: "/docs/features/data/autofilter/", icon: "filter" },
+          {
+            label: "AutoFilter",
+            href: "/docs/features/data/autofilter/",
+            icon: "filter",
+            glyph: "filter",
+          },
           { label: "Datasources", href: "/docs/features/data/datasources/", icon: "server" },
           {
             label: "Rows in your store",
@@ -325,6 +351,7 @@ export const DOCS_NAVIGATION: readonly NavigationSection[] = [
             label: "Validation, protection and notes",
             href: "/docs/features/data/validation-protection-and-notes/",
             icon: "shield",
+            glyph: "dataValidation",
           },
           { label: "Persistence", href: "/docs/features/data/persistence/", icon: "save" },
         ],
@@ -333,6 +360,7 @@ export const DOCS_NAVIGATION: readonly NavigationSection[] = [
         label: "Formulas",
         href: "/docs/features/formulas/",
         icon: "formula",
+        glyph: "insertFunction",
         items: [
           {
             label: "Authoring and references",
@@ -399,21 +427,34 @@ export const DOCS_NAVIGATION: readonly NavigationSection[] = [
         label: "Analysis",
         href: "/docs/features/analysis/",
         icon: "analysis",
+        glyph: "pivotTable",
         items: [
           {
             label: "Pivot tables",
             href: "/docs/features/analysis/pivot-tables/",
             icon: "pivot",
+            glyph: "pivotTable",
             added: RELEASE,
           },
           {
             label: "Charts",
             href: "/docs/features/analysis/charts/",
             icon: "chart",
+            glyph: "chart",
             added: RELEASE,
           },
-          { label: "Dashboards", href: "/docs/features/analysis/dashboards/", icon: "dashboard" },
-          { label: "Data model", href: "/docs/features/analysis/data-model/", icon: "layers" },
+          {
+            label: "Dashboards",
+            href: "/docs/features/analysis/dashboards/",
+            icon: "dashboard",
+            glyph: "dashboard",
+          },
+          {
+            label: "Data model",
+            href: "/docs/features/analysis/data-model/",
+            icon: "layers",
+            glyph: "dataModel",
+          },
         ],
       },
       { label: "Collaboration", href: "/docs/features/collaboration/", icon: "users" },
@@ -424,6 +465,7 @@ export const DOCS_NAVIGATION: readonly NavigationSection[] = [
   {
     label: "Import and export",
     tab: "guides",
+    glyph: "importXlsx",
     href: "/docs/import-export/",
     icon: "import-export",
     items: [
@@ -441,6 +483,7 @@ export const DOCS_NAVIGATION: readonly NavigationSection[] = [
   {
     label: "Tutorials",
     tab: "start",
+    glyph: "site:tutorials",
     href: "/docs/tutorials/",
     icon: "graduation",
     items: [
@@ -485,6 +528,7 @@ export const DOCS_NAVIGATION: readonly NavigationSection[] = [
   {
     label: "Performance",
     tab: "guides",
+    glyph: "site:performance",
     href: "/docs/performance/",
     icon: "gauge",
     items: [
@@ -514,6 +558,7 @@ export const DOCS_NAVIGATION: readonly NavigationSection[] = [
   {
     label: "Reference",
     tab: "api",
+    glyph: "site:reference",
     href: "/docs/reference/",
     icon: "book",
     items: [
@@ -533,6 +578,7 @@ export const DOCS_NAVIGATION: readonly NavigationSection[] = [
     // Generated from package exports; api-nav.json is emitted by docs:generate.
     label: API_PACKAGES_LABEL,
     tab: "api",
+    glyph: "site:packages",
     items: [
       { label: "All entry points", href: "/docs/api/", icon: "package" },
       ...apiNav.map((entry) => ({ ...entry, icon: api_package_icon(entry.label) })),
@@ -541,6 +587,7 @@ export const DOCS_NAVIGATION: readonly NavigationSection[] = [
   {
     label: "Formula functions",
     tab: "api",
+    glyph: "autoSum",
     items: [
       { label: "Overview", href: "/docs/reference/formula-functions/", icon: "formula" },
       ...formulaNav.map((entry) => ({ ...entry, icon: formula_family_icon(entry.href) })),
@@ -550,6 +597,7 @@ export const DOCS_NAVIGATION: readonly NavigationSection[] = [
     // What matches Excel, what differs and how it is checked, in one place.
     label: "Compatibility with Excel",
     tab: "compatibility",
+    glyph: "site:compatibility",
     items: [
       {
         label: "Compatibility limits",
@@ -583,6 +631,7 @@ export const DOCS_NAVIGATION: readonly NavigationSection[] = [
   {
     label: "Releases",
     tab: "releases",
+    glyph: "site:releases",
     // "All releases" leads; each release has the release glyph.
     items: releaseFacts.links.map((link, index) => ({
       ...link,
@@ -593,6 +642,7 @@ export const DOCS_NAVIGATION: readonly NavigationSection[] = [
     // The upgrade guides sit with the releases they belong to, newest first.
     label: "Upgrading",
     tab: "releases",
+    glyph: "site:upgrading",
     items: [
       {
         label: "Upgrade to 0.8.0",
@@ -727,6 +777,8 @@ export interface NavigationLocation {
   ancestors: readonly NavigationItem[];
   label: string;
   href: string;
+  /** The glyph beside the page's title: its own, or its nearest group's (a feature's). */
+  glyph?: GlyphName;
 }
 
 /**
@@ -755,6 +807,7 @@ export function nearestNavigationItem(
           ancestors: [...ancestors],
           label: item.label,
           href,
+          glyph: item.glyph ?? [...ancestors].reverse().find((group) => group.glyph)?.glyph,
         };
       }
     }

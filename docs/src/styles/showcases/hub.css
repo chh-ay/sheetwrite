@@ -70,13 +70,25 @@
   text-decoration: none;
 }
 
+/* The name, after the example's product glyph. */
 .sw-hub-row strong {
-  overflow: hidden;
+  display: flex;
+  gap: var(--sw-space-2);
+  align-items: center;
+  min-width: 0;
   color: var(--sw-fg-strong);
   font: var(--sw-weight-semibold) var(--sw-text-h4) / calc(0.75 * var(--sheet-row))
     var(--sw-font-display);
+}
+
+.sw-hub-row strong > span:not(.sw-glyph) {
+  overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.sw-hub-row strong > .sw-glyph {
+  color: var(--sw-accent-strong);
 }
 
 .sw-hub-row__summary {
@@ -231,7 +243,7 @@
     padding-block: var(--sw-space-3) var(--sw-space-1);
   }
 
-  .sw-hub-row strong,
+  .sw-hub-row strong > span:not(.sw-glyph),
   .sw-hub-row__summary {
     overflow: visible;
     white-space: normal;
