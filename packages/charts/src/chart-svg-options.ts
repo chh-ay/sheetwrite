@@ -18,7 +18,7 @@ export interface ChartSvgOptions {
    */
   themeColors?: WorkbookThemeColors;
   /**
-   * CSS pixels at the chart's top and bottom edges that the host covers with
+   * CSS pixels at the chart's top and bottom edges that your app covers with
    * its own controls, such as a PivotChart's field buttons. The title, the
    * legend and the plot are laid out clear of them, as Excel lays a
    * PivotChart out around its field buttons.

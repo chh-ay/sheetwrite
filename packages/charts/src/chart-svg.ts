@@ -2969,10 +2969,10 @@ function draw_radar(context: DrawContext, box: Box): void {
  * Series colors are Excel's: the theme accents in turn, then darker and
  * lighter variations of them, or the chart's palette and format, where
  * `accent1` to `accent6` read the six accents. An accent reads
- * `--sheetwrite-chart-1` to `-6` when the host sets them, else the
+ * `--sheetwrite-chart-1` to `-6` when the page sets them, else the
  * workbook theme's accent from `options.themeColors`, else Excel's default
  * Office theme. Text reads the grid theme variables, so the chart follows the
- * host theme. The function reads no cells and keeps no state.
+ * page's theme. The function reads no cells and keeps no state.
  *
  * @example
  * ```ts
