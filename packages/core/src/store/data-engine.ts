@@ -3665,10 +3665,7 @@ export class StoreDataEngine {
     );
   }
 
-  private write_sparse_block(
-    bounds: Range,
-    cells: readonly { offset: number; value: CellValue; style?: CellStyle }[],
-  ): boolean {
+  private write_sparse_block(bounds: Range, cells: readonly SparseBlockCell[]): boolean {
     const offsets = new Uint32Array(cells.length);
     const kinds = new Uint8Array(cells.length);
     const numbers = new Float64Array(cells.length);
@@ -3682,7 +3679,7 @@ export class StoreDataEngine {
     for (let index = 0; index < cells.length; index++) {
       const cell = cells[index]!;
       offsets[index] = cell.offset;
-      styles[index] = this.styles.intern(cell.style);
+      styles[index] = cell.styleId ?? this.styles.intern(cell.style);
 
       if (cell.value.kind === "formula") {
         formula_offsets.push(cell.offset);
@@ -3890,13 +3887,24 @@ export class StoreDataEngine {
     switch (patch.op) {
       case "set": {
         if (!this.is_cell_in_bounds(patch.addr)) return false;
-        const before = changes || patch.style === undefined ? this.getCell(patch.addr) : null;
+        const before = changes ? this.getCell(patch.addr) : null;
         // A write without a style keeps the cell's own, as entering a value or
-        // formula does in Excel; `{}` removes it.
-        const style = patch.style ?? before?.style;
+        // formula does in Excel; `{}` removes it. Kept, the style goes back by
+        // its id: reading the whole cell and interning its style again cost a
+        // plain edit about twice the instructions of the write itself.
+        const style_id =
+          patch.style === undefined
+            ? this.wasm.cellStyleId(
+                this.sheets.handleOf(patch.addr.sheet),
+                patch.addr.row,
+                patch.addr.col,
+              )
+            : this.styles.intern(patch.style);
         const bounds: Range = cellRange(patch.addr);
 
-        if (!this.write_sparse_block(bounds, [{ offset: 0, value: patch.value, style }])) {
+        if (
+          !this.write_sparse_block(bounds, [{ offset: 0, value: patch.value, styleId: style_id }])
+        ) {
           return false;
         }
 
@@ -3906,7 +3914,7 @@ export class StoreDataEngine {
             oldValue: literal_of(before.resolved),
             newValue: patch.value,
             oldStyle: before.style,
-            newStyle: style,
+            newStyle: patch.style ?? before.style,
           });
         }
 
@@ -6469,6 +6477,18 @@ function write_number_column(
   const length = Math.min(source.length, row_count);
   numbers.set(source.subarray(0, length), base);
   kinds.fill(KIND_NUMBER, base, base + length);
+}
+
+/**
+ * One cell of a sparse block write: its offset in the block, its value and its
+ * style, as an object or as the id the style dictionary already gave it.
+ */
+interface SparseBlockCell {
+  readonly offset: number;
+  readonly value: CellValue;
+  readonly style?: CellStyle;
+  /** The style's id; when set, `style` is not read. */
+  readonly styleId?: number;
 }
 
 /**
