@@ -323,6 +323,75 @@ export type BenchmarkEnginePackage = "wasm" | typeof LEGACY_FULL_ENGINE_PACKAGE;
  */
 export const BASELINE_VERSION_VARIABLE = "SHEETWRITE_BENCH_BASELINE_VERSION";
 
+/**
+ * The release a capture of this checkout is published as, when its packages do
+ * not carry that version yet: a release measured on the branch head before its
+ * version commit, which bumps only package versions. Unset, a capture is
+ * published as the version of `packages/core`.
+ */
+export const RELEASE_OVERRIDE_VARIABLE = "SHEETWRITE_BENCH_RELEASE";
+
+/** The release a capture is published as, and the core version at the measured commit. */
+export interface CaptureRelease {
+  readonly release: string;
+  readonly coreVersion: string;
+}
+
+/** Reads `packages/core`'s version under `root` and applies {@link RELEASE_OVERRIDE_VARIABLE}. */
+export function captureRelease(root: string = REPOSITORY_ROOT): CaptureRelease {
+  const manifest: unknown = JSON.parse(
+    readFileSync(resolve(root, "packages/core/package.json"), "utf8"),
+  );
+  const core_version =
+    typeof manifest === "object" && manifest !== null && "version" in manifest
+      ? String(manifest.version)
+      : "";
+  if (!RELEASE_VERSION.test(core_version)) {
+    throw new Error(`Cannot read the core version under ${root}`);
+  }
+  const override = process.env[RELEASE_OVERRIDE_VARIABLE];
+  if (override !== undefined && !RELEASE_VERSION.test(override)) {
+    throw new Error(`${RELEASE_OVERRIDE_VARIABLE} must be a release version, not ${override}`);
+  }
+  return { release: override ?? core_version, coreVersion: core_version };
+}
+
+/**
+ * Checks the release that capture receipts name against the release their
+ * capture metadata publishes. A receipt whose core version differs from that
+ * release is accepted only when the metadata's `releaseOverride` states the same
+ * release and core version. Receipts written before receipts named a release
+ * carry neither field and are not checked. Returns the problem, if any.
+ */
+export function captureReleaseProblem(
+  published: string,
+  releaseOverride: unknown,
+  receipts: readonly unknown[],
+): string | undefined {
+  const override =
+    typeof releaseOverride === "object" && releaseOverride !== null
+      ? (releaseOverride as Record<string, unknown>)
+      : undefined;
+  if (releaseOverride !== undefined && override?.release !== published) {
+    return `releaseOverride must name the published release ${published}`;
+  }
+  for (const receipt of receipts) {
+    const metadata =
+      typeof receipt === "object" && receipt !== null && "metadata" in receipt
+        ? (receipt.metadata as Record<string, unknown> | undefined)
+        : undefined;
+    const { release, coreVersion: core_version } = metadata ?? {};
+    if (release === undefined && core_version === undefined) continue;
+    if (release !== published) {
+      return `a capture receipt names release ${String(release)}, not ${published}`;
+    }
+    if (core_version !== published && override?.coreVersion !== core_version) {
+      return `a capture receipt measured core ${String(core_version)} as ${published} without a releaseOverride`;
+    }
+  }
+  return undefined;
+}
+
 /** The frozen harness remains current; only these engine files come from the baseline release. */
 export interface EngineBaselineContext {
   /** `<release> engine (WASM) under <major.minor> core and harness`. */
@@ -432,7 +501,7 @@ export function captureEngineBaselineContext(
   if (packages.some((name) => version_of(root, name) !== baseline_version)) {
     throw new Error(`Baseline engine packages are not version ${baseline_version}`);
   }
-  const harness_release = RELEASE_VERSION.exec(String(version_of(REPOSITORY_ROOT, "core")));
+  const harness_release = RELEASE_VERSION.exec(captureRelease().release);
   if (harness_release === null) throw new Error("Cannot read the harness release version");
 
   const ref = process.env.SHEETWRITE_BENCH_ENGINE_REF ?? "HEAD";

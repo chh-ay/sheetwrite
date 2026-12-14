@@ -77,7 +77,7 @@ export interface PendingCommitLoadOptions {
   maxBytes: number;
 }
 
-/** Host-owned durable queue. Browser storage lives in the optional `./browser` entrypoint. */
+/** Where your app keeps unsent edits. Browser storage lives in the optional `./browser` entrypoint. */
 export interface PendingCommitStorage {
   /** Returns the document's saved pending commits, oldest first, within the given bounds. */
   load(documentId: string, options: PendingCommitLoadOptions): Promise<readonly PendingCommit[]>;
@@ -97,7 +97,7 @@ export interface PendingCommitStorage {
   ): Promise<void>;
 }
 
-/** Host-controlled online state reported by synchronization. */
+/** Whether your app has set the connection online or offline, as sync reports it. */
 export type SyncConnectionState = "offline" | "connecting" | "online" | "error" | "destroyed";
 /** Current persistence activity reported by a sync coordinator. */
 export type SyncActivityState =
@@ -225,7 +225,7 @@ export type SyncCoordinatorEvent =
   | { type: "storage-error"; error: SheetwriteError; clientMutationId?: string }
   | { type: "error"; error: SheetwriteError; clientMutationId?: string };
 
-/** Why a conflict cannot be recovered in place; the host reloads the document instead. */
+/** Why a conflict cannot be recovered in place; your app reloads the document instead. */
 export type SyncConflictReloadReason =
   /** The conflict response carried no `operationsSinceBase` tail. */
   | "missing-operations"

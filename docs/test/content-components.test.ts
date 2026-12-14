@@ -51,6 +51,30 @@ describe("content components", () => {
     }
   });
 
+  it("splits a compare's blocks at its --- line into the before and the after", async () => {
+    const html = await render(
+      [
+        `<Compare before="0.7" after="0.8.0">`,
+        "",
+        "```sh\nnpm install old\n```",
+        "",
+        "```js\nold();\n```",
+        "",
+        "---",
+        "",
+        "```js\nnew();\n```",
+        "",
+        "</Compare>",
+      ].join("\n"),
+    );
+    const [before = "", after = ""] = html.split('data-side="after"');
+    expect(before).toContain("npm install old");
+    expect(before).toContain("old();");
+    expect(before).not.toContain("new();");
+    expect(after).toContain("new();");
+    expect(html).toContain('data-kind="code"');
+  });
+
   it("links the stylesheets of the components a page uses that most pages do not", async () => {
     const module_code = async (source: string) =>
       String(await compile(source, { rehypePlugins: [contentComponents] }));

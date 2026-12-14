@@ -36,7 +36,7 @@ export interface QueryDiagnostic {
   readonly row: number | null;
 }
 
-/** Host-owned UTF-8 bytes are parsed against an explicit schema, without type guessing. */
+/** UTF-8 bytes from your app, parsed against the schema you give, without guessing types. */
 export type QuerySource =
   | {
       readonly format: "json";
@@ -84,7 +84,7 @@ export interface QueryMixedLanes {
   readonly dateTimes: BigInt64Array;
 }
 
-/** Typed host buffers; validity and sparse error lanes preserve null/error distinctions. */
+/** One column as typed arrays; separate validity and error lanes keep nulls and errors apart. */
 export type QueryColumn = ColumnState &
   (
     | { readonly type: "number"; readonly values: Float64Array }
@@ -113,7 +113,7 @@ export interface QueryInput {
 
 /** Rust performs parsing and every step; this interface does no source fetching. */
 export interface QueryEngine {
-  /** Parse host-provided bytes; fatal failures throw QueryError. */
+  /** Parse bytes your app provides; fatal failures throw QueryError. */
   parse(bytes: Uint8Array, source: QuerySource, limits?: Partial<QueryLimits>): QueryBatch;
 
   /** Execute an ordered plan; cell errors stay in the typed output buffers. */

@@ -86,7 +86,7 @@ function AnalysisShowcase() {
             id: "pivots",
             label: "Pivots and charts",
             title: "Pivot it, chart it, then change the data",
-            task: "A pivot table and a live chart over two years of orders. Edit any order and both update in place; rearrange the pivot from its field list.",
+            task: "A pivot table and its chart over two years of orders. Edit an order and both update. Drag fields in the field list to rearrange the pivot.",
             facts: [
               { label: "Orders", value: STORY_ORDER_ROWS.toLocaleString("en") },
               { label: "Months", value: String(STORY_MONTHS) },
@@ -136,8 +136,8 @@ function AnalysisShowcase() {
             title: "One pivot across related tables",
             task: (
               <>
-                Pivot orders by a column of a related table, with a measure that recalculates in
-                every cell. Then break a key and see what the relationship and the pivot report.
+                Group orders by a column from another table, such as a product's category, with a
+                DAX measure in every cell. Then repeat a product ID and see what the pivot shows.
               </>
             ),
             facts: [
@@ -214,11 +214,11 @@ function AnalysisShowcase() {
           {
             id: "dashboards",
             label: "Dashboards",
-            title: "A dashboard that filters together",
+            title: "A dashboard that filters as one",
             task: (
               <>
-                Filter a dashboard of KPI cards, a PivotChart and a pivot with its slicers, then
-                move, resize and add items. Undo takes back each change.
+                Press a slicer and every card, chart and pivot on the dashboard follows. Move,
+                resize or add items; Undo takes back each change.
               </>
             ),
             facts: [

@@ -68,7 +68,7 @@ const CORE_ISLANDS: Readonly<Record<CoreIslandName, () => Promise<IslandRender>>
       with_props(ApiSymbolFilter),
     ),
   "landing-hero": () =>
-    import("../components/landing/HeroApp.js").then(({ HeroApp }) => with_props(HeroApp)),
+    import("../components/landing/HeroSheet.js").then(({ HeroSheet }) => with_props(HeroSheet)),
   "landing-architecture": () =>
     import("../components/landing/ArchitectureScene.js").then(({ ArchitectureScene }) =>
       with_props(ArchitectureScene),
@@ -380,6 +380,12 @@ if (forwarded === undefined || forwards_in_page) {
   if (document.querySelector(".sw-landing") !== null) {
     void import("../lib/landing.js").then(({ installLanding: install_landing }) =>
       install_landing(),
+    );
+  }
+  const hub_preview = document.querySelector<HTMLElement>(".sw-hub-preview");
+  if (hub_preview !== null) {
+    void import("../showcases/hub-preview.js").then(({ installHubPreview: install_hub_preview }) =>
+      install_hub_preview(hub_preview),
     );
   }
   revealAnchoredMember();

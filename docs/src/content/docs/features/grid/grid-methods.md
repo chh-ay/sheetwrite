@@ -374,9 +374,9 @@ if (saved) grid.restoreViewState(JSON.parse(saved));
 | --- | --- |
 | [`applyTransaction(transaction)`](/docs/api/core/grid/#grid-apply-transaction) | Apply arbitrary patches as one undoable grid commit. |
 | [`exportSnapshot()`](/docs/api/core/grid/#grid-export-snapshot) / [`applyRemoteOperations(operations)`](/docs/api/core/grid/#grid-apply-remote-operations) | Export the complete document, or apply already-persisted operations. See [Persistence](/docs/features/data/persistence/#serializable-documents). |
-| [`getCommandState(name)`](/docs/api/core/grid/#grid-get-command-state) | Undo/redo availability and formatting active/mixed/disabled state. See [Host-owned command state](/docs/features/grid/toolbar-and-ribbon/#host-owned-command-state). |
+| [`getCommandState(name)`](/docs/api/core/grid/#grid-get-command-state) | Undo/redo availability and formatting active/mixed/disabled state. See [Command state for your own controls](/docs/features/grid/toolbar-and-ribbon/#command-state-for-your-own-controls). |
 | [`getFocusCellStyle()`](/docs/api/core/grid/#grid-get-focus-cell-style) | Effective style of the focus cell: its own style over its column's `cellStyle`, with the column's `numberFormat` when neither sets one. |
-| [`getCellAtPoint(clientX, clientY)`](/docs/api/core/grid/#grid-get-cell-at-point) | Resolve viewport coordinates to an active-sheet cell for [host-owned menus](/docs/features/grid/context-menu/#host-owned-menu). |
+| [`getCellAtPoint(clientX, clientY)`](/docs/api/core/grid/#grid-get-cell-at-point) | Resolve viewport coordinates to an active-sheet cell for [your own menus](/docs/features/grid/context-menu/#your-own-menu). |
 | [`setConfig(config)`](/docs/api/core/grid/#grid-set-config) / [`setReadOnly(readOnly)`](/docs/api/core/grid/#grid-set-read-only) | Change the built-in toolbar, ribbon and menus, or turn editing on or off, without replacing the grid. |
 
 ## Edge cases and limits

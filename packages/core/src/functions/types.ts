@@ -1,9 +1,9 @@
 import type { CellAddress } from "../types/coordinates.js";
 
-/** A scalar passed to or returned from a host formula function. */
+/** A single value passed to or returned from a custom function. */
 export type FormulaScalar = number | string | boolean | null;
 
-/** The errors a host function can return, as Excel's custom functions can. */
+/** The errors a custom function can return, as Excel's custom functions can. */
 export type FormulaFunctionErrorCode =
   | "#NULL!"
   | "#DIV/0!"
@@ -19,12 +19,12 @@ export interface FormulaFunctionError {
   readonly error: FormulaFunctionErrorCode;
 }
 
-/** What a host function returns: a scalar, `null` for an empty result, or an error. */
+/** What a custom function returns: a single value, `null` for an empty result, or an error. */
 export type FormulaResult = FormulaScalar | FormulaFunctionError;
 
 /**
- * Ranges use row-major nested arrays; a one-cell range arrives as its scalar,
- * and an empty range as null. Scalar expressions use a scalar.
+ * Ranges use row-major nested arrays; a one-cell range arrives as its value,
+ * and an empty range as null. A single-value expression arrives as that value.
  */
 export type FormulaArgument = FormulaScalar | readonly (readonly FormulaScalar[])[];
 
@@ -36,7 +36,7 @@ export interface FormulaArgumentChoice {
   readonly description: string;
 }
 
-/** Argument documentation used by built-in and host functions. Types are descriptive, not coercion rules. */
+/** Argument documentation used by built-in and custom functions. Types are descriptive, not coercion rules. */
 export interface FormulaArgumentMetadata {
   /** Argument name shown in formula help, such as `region`. */
   readonly name: string;
@@ -64,7 +64,7 @@ export interface FormulaArgumentMetadata {
   readonly choices?: readonly FormulaArgumentChoice[];
 }
 
-/** One metadata format for built-in and host functions. */
+/** One description format for built-in and custom functions. */
 export interface FormulaFunctionMetadata {
   /** Function name as typed in formulas, such as `TAXRATE`. */
   readonly name: string;
@@ -81,7 +81,7 @@ export interface FormulaFunctionMetadata {
 }
 
 /**
- * A host function. It returns its result, or a promise of it for a value that
+ * A custom function. It returns its result, or a promise of it for a value that
  * arrives later, such as a server lookup: the formula shows `#BUSY!` until the
  * promise settles. Any other result, a thrown error or a rejected promise
  * shows `#VALUE!`.
@@ -90,7 +90,7 @@ export type FormulaFunction = (
   ...arguments_: readonly FormulaArgument[]
 ) => FormulaResult | PromiseLike<FormulaResult>;
 
-/** The call of a cancelable host function (`cancelable: true`). */
+/** The call of a cancelable custom function (`cancelable: true`). */
 export interface FormulaFunctionCall {
   /**
    * Aborted when no formula waits for the result any more: the cell that
@@ -102,7 +102,7 @@ export interface FormulaFunctionCall {
   readonly cell: CellAddress | null;
 }
 
-/** A cancelable host function: the call comes first, then the formula's arguments. */
+/** A cancelable custom function: the call comes first, then the formula's arguments. */
 export type CancelableFormulaFunction = (
   call: FormulaFunctionCall,
   ...arguments_: readonly FormulaArgument[]

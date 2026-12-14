@@ -748,8 +748,11 @@ function draw_legend_item(
   draw_legend_key(context, item, entry, x, center_y);
   const key_width = legend_key_width(context.view.chart, entry) + LEGEND_SWATCH_GAP;
   const style = context.text.legend;
+  // A label that fit the width the layout measured keeps its text: taking the
+  // key off that width again can leave a hair less than the label's own width.
+  const fits = legend_item_width(context, entry) <= max_width;
   context.svg.text(
-    fit_text(entry.label, max_width - key_width, style.size),
+    fits ? entry.label : fit_text(entry.label, max_width - key_width, style.size),
     {
       x: x + key_width,
       y: center_y,
@@ -835,7 +838,8 @@ function draw_row_legend(
       x += width + LEGEND_ITEM_GAP;
     });
   } else {
-    const column = Math.max(...widths) + LEGEND_ITEM_GAP;
+    const widest = Math.max(...widths);
+    const column = widest + LEGEND_ITEM_GAP;
     const columns = Math.max(1, Math.floor((available + LEGEND_ITEM_GAP) / column));
     rows = Math.min(MAX_LEGEND_ROWS, Math.ceil(entries.length / columns));
     const used = Math.min(columns, entries.length) * column - LEGEND_ITEM_GAP;
@@ -844,7 +848,7 @@ function draw_row_legend(
     entries.slice(0, rows * columns).forEach((entry, index) => {
       const x = left + (index % columns) * column;
       const center_y = top + (Math.floor(index / columns) + 0.5) * row;
-      draw_legend_item(context, legend, entry, x, center_y, column - LEGEND_ITEM_GAP);
+      draw_legend_item(context, legend, entry, x, center_y, widest);
     });
   }
 
@@ -2969,10 +2973,10 @@ function draw_radar(context: DrawContext, box: Box): void {
  * Series colors are Excel's: the theme accents in turn, then darker and
  * lighter variations of them, or the chart's palette and format, where
  * `accent1` to `accent6` read the six accents. An accent reads
- * `--sheetwrite-chart-1` to `-6` when the host sets them, else the
+ * `--sheetwrite-chart-1` to `-6` when the page sets them, else the
  * workbook theme's accent from `options.themeColors`, else Excel's default
  * Office theme. Text reads the grid theme variables, so the chart follows the
- * host theme. The function reads no cells and keeps no state.
+ * page's theme. The function reads no cells and keeps no state.
  *
  * @example
  * ```ts

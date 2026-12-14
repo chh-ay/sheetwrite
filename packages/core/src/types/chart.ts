@@ -554,7 +554,7 @@ export interface MountedChart {
   dispose(): void;
 }
 
-/** Draws charts into host elements that the grid's object layer owns. */
+/** Draws charts into elements that the grid creates and places over the cells. */
 export interface ChartRenderer {
   /** `host` is an empty element that core owns, positions and clips. */
   mount(host: HTMLElement, chart: ChartRef, size: { width: number; height: number }): MountedChart;

@@ -1,12 +1,12 @@
 import { expect, test } from "./fixtures.js";
 
-test("every family calculates, and a linked workbook's new value reaches its formulas", async ({
+test("every category calculates, and a linked workbook's new value reaches its formulas", async ({
   page,
 }) => {
   await page.goto("/showcases/formulas/#functions");
   const family_result = page.getByTestId("functions-family-result");
   const pick_family = async (family: string) => {
-    await page.getByRole("combobox", { name: "Family" }).click();
+    await page.getByRole("combobox", { name: "Category" }).click();
     await page.getByRole("option", { name: family, exact: true }).click();
   };
   await expect(page.getByTestId("function-result-DEC2HEX")).toHaveText("7EA", { timeout: 30_000 });
@@ -48,7 +48,7 @@ test("every family calculates, and a linked workbook's new value reaches its for
 test("selecting the Lookup pivot opens PivotTable Fields, as the hint says", async ({ page }) => {
   await page.goto("/showcases/formulas/#functions");
   await expect(page.getByTestId("function-result-DEC2HEX")).toHaveText("7EA", { timeout: 30_000 });
-  await page.getByRole("combobox", { name: "Family" }).click();
+  await page.getByRole("combobox", { name: "Category" }).click();
   await page.getByRole("option", { name: "Lookup", exact: true }).click();
   await expect(page.locator(".sw-showcase__try-hint:visible").first()).toContainText(
     "PivotTable Fields",

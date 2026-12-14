@@ -136,8 +136,8 @@ impl CellStore {
     }
 }
 
-/// Compact serializable projection of persisted derived-cell sources and spill
-/// identity in one range. Offsets are row-major and sorted; reference targets
+/// The saved formulas, references and spill anchors of one range, in a compact
+/// form you can serialize. Offsets are row-major and sorted; reference targets
 /// are packed `[sheet_handle, row, column]` triples.
 #[wasm_bindgen]
 pub struct SourceSnapshot {
@@ -202,12 +202,12 @@ impl SourceSnapshot {
     }
 }
 
-/// Opaque, store-local history payload for one dense rectangular cell block.
+/// A copy of one rectangle of cells for undo history, used only by the store that made it.
 ///
-/// The host may retain this object in undo history, but it is deliberately not
-/// part of the serialized document protocol. A deduplicated local dictionary
-/// owns captured text independently of the store's pool epoch. Formula text
-/// is materialized at capture, so history needs no sheet-name registry.
+/// Your app may keep this object in undo history, but it is not part of the
+/// saved document. Its text lives in its own dictionary, apart from the store's
+/// string pool. Formula text is written out when the copy is taken, so history
+/// needs no record of sheet names.
 #[wasm_bindgen]
 pub struct RangeSnapshot {
     rows: usize,

@@ -32,7 +32,7 @@ const STORE_NAMES = [MANIFESTS, RECORDS, RECORD_INDEX, VERSIONS, PINS];
 /** Upper bound for the string part of a key range; IDs and tokens are lower code points. */
 const KEY_END = "\uffff";
 
-/** Database selection for a host-owned browser history archive. */
+/** Which browser database holds your version history archive. */
 export interface IndexedDbHistoryStorageOptions {
   /** Database name; defaults to `sheetwrite-history`. */
   databaseName?: string;

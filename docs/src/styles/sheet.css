@@ -1,0 +1,158 @@
+/* ---- The sheet --------------------------------------------------------------
+   Pages laid out on the spreadsheet's own grid: the landing and the showcase
+   hub. A column is a tenth of the frame (a quarter on a narrow screen), a row
+   is one height, and every block starts and ends on both. A block of text is
+   a merged cell (`.sw-cell`): it covers the lines under it, so no line runs
+   through text and the lines show only in the empty cells. The lines belong
+   to the frame (`.sw-sheet`, the page's `main`): the columns are its
+   background, and the rows run on to the screen's edges behind it. */
+
+.sw-sheet-page {
+  /* The page's content column; the site header shares its edges. */
+  --sw-frame-max: var(--sw-sheet-frame-max);
+  --sheet-columns: 10;
+  --sheet-row: var(--sw-sheet-row);
+  /* A cell's text stands this far from the cell's left line. */
+  --sheet-pad: var(--sw-sheet-pad);
+  --sheet-line: var(--sw-grid-line);
+
+  /* Keeps what is drawn behind the content (the row lines, the landing's
+     glow) above this background. */
+  isolation: isolate;
+  display: flex;
+  flex-direction: column;
+  min-height: 100vh;
+  overflow-x: clip;
+  color: var(--sw-fg);
+  background: var(--sw-surface-0);
+}
+
+.sw-sheet-page :is(a, button):focus-visible {
+  outline: var(--sw-focus-width) solid var(--sw-focus-color);
+  outline-offset: var(--sw-focus-offset);
+}
+
+/* The column letters under the header, as a sheet's own header row. */
+.sw-sheet-ruler {
+  border-bottom: var(--sw-hairline) solid var(--sw-border);
+  background: var(--sw-surface-1);
+}
+
+.sw-sheet-ruler > div {
+  display: grid;
+  grid-template-columns: repeat(var(--sheet-columns), minmax(0, 1fr));
+  width: min(var(--sw-frame-max), calc(100% - 2 * var(--sw-page-inset)));
+  height: var(--sheet-row);
+  margin: 0 auto;
+  border-right: var(--sw-hairline) solid var(--sw-border);
+  color: var(--sw-fg-muted);
+  font: var(--sw-weight-medium) var(--sw-text-eyebrow) / var(--sheet-row) var(--sw-font-mono);
+  text-align: center;
+}
+
+.sw-sheet-ruler span {
+  border-left: var(--sw-hairline) solid var(--sw-border);
+}
+
+.sw-sheet {
+  position: relative;
+  flex: 1;
+  width: min(var(--sw-frame-max), calc(100% - 2 * var(--sw-page-inset)));
+  margin: 0 auto;
+  padding-bottom: calc(3 * var(--sheet-row));
+  /* The column lines, and the line that closes the last column. */
+  background:
+    linear-gradient(var(--sheet-line), var(--sheet-line)) right / var(--sw-hairline) 100% no-repeat,
+    linear-gradient(90deg, var(--sheet-line) var(--sw-hairline), transparent var(--sw-hairline)) 0
+      0 / calc(100% / var(--sheet-columns)) 100%;
+}
+
+/* The row lines, from one edge of the screen to the other. */
+.sw-sheet::before {
+  position: absolute;
+  z-index: var(--sw-z-behind);
+  inset: 0 -100vw;
+  background: linear-gradient(var(--sheet-line) var(--sw-hairline), transparent var(--sw-hairline))
+    0 calc(-1 * var(--sw-hairline)) / 100% var(--sheet-row);
+  content: "";
+}
+
+/* A merged cell: it covers the lines under it. */
+.sw-cell {
+  background: var(--sw-surface-0);
+}
+
+/* A small heading over a block: the sheet's kicker, one row tall. */
+.sw-sheet-kicker {
+  margin: 0;
+  color: var(--sw-accent-strong);
+  font: var(--sw-weight-semibold) var(--sw-text-eyebrow) / var(--sheet-row) var(--sw-font-mono);
+  letter-spacing: var(--sw-tracking-eyebrow);
+  text-transform: uppercase;
+}
+
+/* Rows drawn in a gap between blocks, on a narrow screen only (below). */
+.sw-sheet-gap {
+  display: none;
+}
+
+/* Ten columns: the header's brand and controls stand on the edges the cells'
+   text stands on. */
+@media (min-width: 64rem) {
+  .sw-sheet-page .sw-header {
+    padding-inline: calc(var(--sw-header-inset) + var(--sheet-pad));
+  }
+}
+
+/* A narrow screen: four columns. The frame is the screen and a cell's text
+   stands on the page's gutter. Blocks here are as tall as their text, so the
+   rows are not drawn behind the page: a page draws them in the gaps between
+   its blocks, each gap a whole number of rows (`.sw-sheet-gap`, or a block's
+   own `::before`). */
+@media (max-width: 63.999rem) {
+  .sw-sheet-page {
+    --sheet-columns: 4;
+    --sheet-pad: var(--sw-page-gutter);
+  }
+
+  .sw-sheet-ruler > div,
+  .sw-sheet {
+    width: 100%;
+  }
+
+  .sw-sheet-ruler > div {
+    border-right: 0;
+  }
+
+  .sw-sheet-ruler span:nth-child(n + 5) {
+    display: none;
+  }
+
+  .sw-sheet-ruler span:first-child {
+    border-left: 0;
+  }
+
+  .sw-sheet {
+    padding-bottom: 0;
+    background: linear-gradient(
+        90deg,
+        var(--sheet-line) var(--sw-hairline),
+        transparent var(--sw-hairline)
+      )
+      0 0 / calc(100% / var(--sheet-columns)) 100%;
+  }
+
+  .sw-sheet::before {
+    display: none;
+  }
+
+  .sw-sheet-gap {
+    display: block;
+    height: var(--sheet-row);
+    background: linear-gradient(
+        var(--sheet-line) var(--sw-hairline),
+        transparent var(--sw-hairline)
+      )
+      0 calc(-1 * var(--sw-hairline)) / 100% var(--sheet-row);
+  }
+}

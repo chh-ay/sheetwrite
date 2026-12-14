@@ -218,9 +218,8 @@ function ExchangeActions() {
     >
       <ShowcaseAction
         disabled={!gridReady() || actionPending()}
-        hint="Export as XLSX, import it again, and compare every cell."
         icon="refresh"
-        label={actionPending() ? "Comparing workbook…" : "Round-trip workbook"}
+        label={actionPending() ? "Comparing the workbook…" : "Save and reopen the workbook"}
         onClick={() => run((current) => current.handleRoundTrip())}
         result={(() => {
           const current = report();
@@ -271,7 +270,7 @@ function ExchangeActions() {
         label={actionPending() ? "Importing rows…" : "Import 200,000 generated rows"}
         onClick={() => run((current) => current.handleBulkImport())}
         result={
-          <Show fallback="Streamed through the CSV importer" when={bulkReport()}>
+          <Show fallback="Read by the CSV importer, in chunks" when={bulkReport()}>
             {(bulk) => (
               <span data-testid="interop-bulk-report">
                 {bulk().rows.toLocaleString("en")} rows × {bulk().columns} columns ·{" "}

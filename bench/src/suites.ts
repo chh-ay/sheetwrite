@@ -23,6 +23,8 @@ export interface BenchSuite {
   readonly machine?: BenchCommand | null;
   /** Script `bench:verify` runs with `--smoke`; the suite name is its gate family. */
   readonly verify?: string;
+  /** Environment of every capture, rehearsal and machine command of the suite. */
+  readonly env?: Readonly<Record<string, string>>;
 }
 
 function smoke(script: string, artifact: string, ...options: string[]): BenchCommand[] {
@@ -91,18 +93,13 @@ export const BENCH_SUITES: readonly BenchSuite[] = [
     verify: "src/formula-bench.ts",
   },
   {
-    name: "formula-engines",
-    artifacts: [
-      "formula-default-results.json",
-      "formula-full-results.json",
-      "full-engine-results.json",
-    ],
-    capture: [["bench:formula:engines"]],
-  },
-  {
-    name: "formula-matched",
-    artifacts: ["full-engine-matched-results.json"],
-    capture: [["bench:formula:matched"]],
+    // The rows of the 0.7 default engine on the primary module alone; `formula`
+    // measures every row with every family resident. Output mode, because a
+    // gated capture writes over the gate baseline, `formula-results.json`.
+    name: "formula-primary",
+    artifacts: ["formula-primary-results.json"],
+    capture: [["src/formula-bench.ts", "--output", "results/formula-primary-results.json"]],
+    env: { SHEETWRITE_BENCH_ENGINE: "primary" },
   },
   {
     name: "xlsx",
@@ -182,9 +179,11 @@ export function suiteOfArtifact(artifact: string): BenchSuite | undefined {
 
 /** How to reproduce `artifact` from the repository root, as the Performance pages show it. */
 export function reproductionCommand(artifact: string): string {
-  const [script = "", ...options] = suiteOfArtifact(artifact)?.capture?.[0] ?? [];
+  const suite = suiteOfArtifact(artifact);
+  const [script = "", ...options] = suite?.capture?.[0] ?? [];
   const shown = options.map((option) =>
     option === XLSX_BASELINE_ROOT_TOKEN ? "<checkout of the baseline commit>" : option,
   );
-  return `bun run --filter @sheetwrite/bench ${[script, ...(shown.length > 0 ? ["--", ...shown] : [])].join(" ")}`;
+  const environment = Object.entries(suite?.env ?? {}).map(([name, value]) => `${name}=${value} `);
+  return `${environment.join("")}bun run --filter @sheetwrite/bench ${[script, ...(shown.length > 0 ? ["--", ...shown] : [])].join(" ")}`;
 }

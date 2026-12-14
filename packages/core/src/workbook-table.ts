@@ -23,7 +23,7 @@ export const TABLE_STYLE_FAMILIES = [
   ["Dark", 11],
 ] as const;
 
-/** Resource ceilings for canonical workbook-table metadata and identifiers. */
+/** Size limits for workbook tables: their settings, names and IDs. */
 export interface WorkbookTableResourceLimits {
   /** The largest number of tables in one workbook; defaults to 1,024. */
   maxTables: number;
@@ -408,7 +408,7 @@ function valid_style(
 }
 
 /**
- * Validate one canonical table against sheet bounds and workbook-global identities.
+ * Check one table against the sheet's size and the names and IDs used in the workbook.
  *
  * @param table - The table to check.
  * @param sheet - The sheet the table is on; the table must fit inside it.

@@ -5,7 +5,11 @@ import { parseArgs } from "node:util";
 import { matchingCaptureAffinities, readCaptureArtifacts } from "./capture-scope.js";
 import { independentMedianDeltaLowerBound } from "./check.js";
 import { CONTROLLED_COMPARISON_POLICY } from "./controlled-baseline.js";
-import { DATA_GATE_PROTOCOL_VERSION, parseEngineBaselineLabel } from "./gate-protocol.js";
+import {
+  captureReleaseProblem,
+  DATA_GATE_PROTOCOL_VERSION,
+  parseEngineBaselineLabel,
+} from "./gate-protocol.js";
 import { commandOutput } from "./harness.js";
 import { INTERACTION_CEILINGS } from "./interaction-gate.js";
 import { sourceTreeDirty } from "./protocol-meta.js";
@@ -23,7 +27,9 @@ const CAPTURE_MEMORY_BYTES = CAPTURE_MEMORY_GIB * 1024 ** 3;
 const CAPTURE_CPU_SLOT = 4;
 const ENGINE_ONLY_ARTIFACTS: Readonly<Record<string, true>> = {
   "formula-results.json": true,
+  "formula-primary-results.json": true,
 };
+const CAPTURE_METADATA_PROTOCOL = /^sheetwrite-(\d+\.\d+\.\d+)-capture-metadata-v1$/u;
 const IDENTITY_FIELDS = [
   "key",
   "engine",
@@ -702,6 +708,16 @@ async function main(): Promise<void> {
     false,
     relocated,
   );
+  const published = CAPTURE_METADATA_PROTOCOL.exec(String(capture_metadata?.protocol))?.[1];
+  if (published === undefined) {
+    throw new Error("Capture methodology metadata does not name the captured release");
+  }
+  const release_problem = captureReleaseProblem(
+    published,
+    capture_metadata?.releaseOverride,
+    candidate_captures,
+  );
+  if (release_problem !== undefined) throw new Error(release_problem);
   const effective_cpu_affinity_by_suite = assert_matching_conditions(
     baseline_captures,
     candidate_captures,

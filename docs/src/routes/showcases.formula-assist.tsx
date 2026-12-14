@@ -105,7 +105,7 @@ function FormulaAssistShowcase() {
             </ShowcaseSection>
           </>
         }
-        eyebrow="Formulas"
+        eyebrow="Formula assist"
         facts={[
           {
             label: "Formulas to learn from",
@@ -134,11 +134,11 @@ function FormulaAssistShowcase() {
         }
         task={
           <>
-            Click the empty total and type <code>=</code> in the formula bar. The rest of the
-            formula appears as ghost text, learned from the sheet's own formulas; Tab takes it.
+            Click the empty total and type <code>=</code> in the formula bar. It suggests the rest,
+            from the formulas already on the sheet. Press Tab to accept it.
           </>
         }
-        title="Type less, check more"
+        title="Start a formula, press Tab to finish it"
       />
     </NoHydration>
   );

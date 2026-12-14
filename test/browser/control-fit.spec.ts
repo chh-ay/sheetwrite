@@ -168,9 +168,17 @@ async function spreadsheet_problems(page: Page): Promise<string[]> {
   const formatting = page
     .getByRole("button", { name: "Conditional Formatting", exact: true })
     .locator("visible=true");
-  // A narrow ribbon folds the Styles group into More groups.
+  // A narrower ribbon collapses the Styles group into one button; a narrow one
+  // folds it into More groups.
+  const styles = ribbon
+    .locator('.sheetwrite-ribbon-group[aria-label="Styles"] .sheetwrite-ribbon-group-button')
+    .locator("visible=true");
   if ((await formatting.count()) === 0) {
-    await ribbon.getByRole("button", { name: "More groups" }).click();
+    await (
+      (await styles.count()) > 0
+        ? styles.first()
+        : ribbon.getByRole("button", { name: "More groups" })
+    ).click();
   }
   await formatting.first().click();
   await page.getByRole("menuitem", { name: "Manage Rules…" }).click();

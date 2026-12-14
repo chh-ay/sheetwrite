@@ -64,12 +64,12 @@ function DataToolsShowcase() {
         tabs={[
           {
             id: "filter",
-            label: "Filter and guard",
-            title: "Filter the work, guard the data",
+            label: "Filter and protect",
+            title: "Filter the orders, protect the data",
             task: (
               <>
-                Narrow {DATA_ROWS.toLocaleString("en")} dispatch orders with filters, groups and
-                hidden rows, then try edits that the rules reject, warn about or lock.
+                Filter {DATA_ROWS.toLocaleString("en")} delivery orders, then group and hide rows.
+                Then try edits that a rule blocks, warns about or locks.
               </>
             ),
             facts: [
@@ -88,7 +88,7 @@ function DataToolsShowcase() {
               <ShowcaseSection
                 id="data-rules"
                 figure={<DataGuardsDiagram />}
-                title="What the guarded columns do"
+                title="What the protected columns do"
               >
                 <ul>
                   <For each={RULE_PROBES}>
@@ -131,8 +131,8 @@ function DataToolsShowcase() {
             title: "Sort the cells, or just the view",
             task: (
               <>
-                Sort {ORDER_COUNT} orders in place, as Excel does, or for the view only. Then check
-                what the formulas on the Watch sheet read.
+                Sort {ORDER_COUNT} orders in the cells, as Excel does, or only on screen. The
+                formulas on the Watch sheet show the difference.
               </>
             ),
             facts: [

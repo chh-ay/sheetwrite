@@ -17,7 +17,7 @@ function header_keys(header: readonly CellScalar[]): string[] {
   return keys;
 }
 
-/** Default bounded first-sheet table import backend. */
+/** The default backend that imports the first sheet as a table, within the size limits. */
 export const sheetwriteTableImportBackend: XlsxTableImportBackend = {
   name: "sheetwrite-ooxml-table",
   async fromXlsxTable(data, options): Promise<ColumnarData> {

@@ -18,10 +18,16 @@ interface ArtifactStamp {
   readonly timestamp: string | undefined;
 }
 
-function run_step(name: string, command: readonly string[]): void {
-  process.stderr.write(`\n=== ${name}: bun run ${command.join(" ")}\n`);
+function run_step(
+  name: string,
+  command: readonly string[],
+  env: Readonly<Record<string, string>> = {},
+): void {
+  const environment = Object.entries(env).map(([key, value]) => `${key}=${value} `);
+  process.stderr.write(`\n=== ${name}: ${environment.join("")}bun run ${command.join(" ")}\n`);
   const child = Bun.spawnSync(["bun", "run", ...command], {
     cwd: BENCH_ROOT,
+    env: { ...process.env, ...env },
     stdout: "inherit",
     stderr: "inherit",
   });
@@ -116,6 +122,7 @@ async function main(): Promise<void> {
       run_step(
         suite.name,
         command.map((part) => (part === XLSX_BASELINE_ROOT_TOKEN ? xlsx_baseline_root : part)),
+        suite.env,
       );
     }
     for (const artifact of suite.artifacts) {

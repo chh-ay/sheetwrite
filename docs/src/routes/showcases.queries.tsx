@@ -80,7 +80,7 @@ function QueriesShowcase() {
           Snippet: QueriesSnippet,
           source: QueriesSnippetSource,
         }}
-        eyebrow="Data"
+        eyebrow="Queries"
         facts={[
           { label: "Orders in the feed", value: FEED_START_ROWS.toLocaleString("en") },
           { label: "Saved queries", value: String(SAVED_QUERY_COUNT) },
@@ -114,11 +114,11 @@ function QueriesShowcase() {
         }
         task={
           <>
-            Open a saved query in Queries &amp; Connections, change one of its steps, and refresh:
-            the output tables on the sheet follow. New orders reach them only through a refresh.
+            Open a saved query, change one of its steps and refresh: the tables on the sheet update.
+            New orders show up only after a refresh.
           </>
         }
-        title="Saved queries that refresh into tables"
+        title="Queries that refresh your tables"
       ></ShowcasePage>
     </NoHydration>
   );

@@ -73,7 +73,7 @@ export async function loadQueryEngine(options: QueryEngineOptions = {}): Promise
  * The queries add-on. Each grid with a `fetchSource`, from `options` or from
  * `createGrid(host, { addons: { queries: { ... } } })`, gets a query session:
  * its Get Data, Refresh All and Queries & Connections commands, bound to the
- * host's `fetchSource`. The engine and its WASM load in the background when
+ * `fetchSource` you pass. The engine and its WASM load in the background when
  * such a grid is created; pages without the add-on load no query code. Get
  * the session with `querySessionOf(grid)`.
  *

@@ -24,7 +24,7 @@ export interface XlsxResourceLimits {
   maxEntryUncompressedBytes: number;
   /** Aggregate uncompressed ZIP entry bytes; defaults to 512 MiB. */
   maxTotalUncompressedBytes: number;
-  /** Retained opaque compressed payload bytes; defaults to 64 MiB. */
+  /** Compressed bytes of parts kept as they are; defaults to 64 MiB. */
   maxPreservedBytes: number;
   /** Uncompressed-to-compressed ratio for one ZIP entry; defaults to 100. */
   maxCompressionRatio: number;
@@ -71,7 +71,7 @@ export interface XlsxTableExportBackend {
 
 /**
  * Pluggable table import backend. Parses raw `.xlsx` bytes into the same
- * `ColumnarData` shape `fromCsv` returns, so host ingestion code can stay
+ * `ColumnarData` shape `fromCsv` returns, so your import code can stay
  * format-agnostic.
  */
 export interface XlsxTableImportBackend {
@@ -145,8 +145,8 @@ export interface XlsxWorkbookOptions {
   onWarning?: (warning: XlsxWorkbookWarning) => void;
   /**
    * Power Query translation for saved queries, such as `loadPowerQueryCodec()`
-   * from `@sheetwrite/queries`. Without it, import keeps query parts as opaque
-   * parts, and export writes them back only while `workbook.queries` is
+   * from `@sheetwrite/queries`. Without it, import keeps query parts as they
+   * are, and export writes them back only while `workbook.queries` is
    * unchanged since import.
    */
   powerQuery?: PowerQueryCodec;
@@ -248,7 +248,7 @@ export interface XlsxWorkbookExportContext {
   readonly calculatedColumns?: ReadonlyMap<string, readonly CellScalar[]>;
 }
 
-/** Optional backend contract for complete workbook XLSX interchange. */
+/** Optional backend for complete workbook XLSX import and export. */
 export interface XlsxWorkbookBackend {
   /** Short backend name; failures carry it in their `context.backend`. */
   name: string;

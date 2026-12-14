@@ -72,7 +72,7 @@ export interface SheetwriteAddonGridContext<Settings> {
 
 /**
  * One optional Sheetwrite package. Each add-on package exports a factory
- * named `<name>Addon` that returns this object; hosts pass it to
+ * named `<name>Addon` that returns this object; your app passes it to
  * `initSheetwrite({ addons })`.
  *
  * `setup` runs once, in list order, after the engine loads. `grid` runs after
