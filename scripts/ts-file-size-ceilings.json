@@ -115,11 +115,6 @@
       "reason": "a tap follows a link; Cmd+click on macOS"
     },
     {
-      "file": "packages/core/src/interaction-sessions.ts",
-      "lines": 2919,
-      "reason": "an object's menu opens as the touch action bar, and a pointer's menu opens with no row focused"
-    },
-    {
       "file": "packages/core/src/types/grid.ts",
       "lines": 2077,
       "reason": "hyperlinkActivation \"open\" and the event's preventDefault"
@@ -227,13 +222,18 @@
     },
     {
       "file": "packages/core/src/grid.ts",
-      "lines": 7244,
+      "lines": 7316,
       "reason": "pictures: Bring to Front, Send to Back and Edit Alt Text"
     },
     {
       "file": "packages/core/src/types/grid.ts",
-      "lines": 2178,
+      "lines": 2264,
       "reason": "pictures: arrangePicture and editPictureAltText"
+    },
+    {
+      "file": "packages/core/src/interaction-sessions.ts",
+      "lines": 2928,
+      "reason": "an object's menu opens as the touch action bar, and a pointer's menu opens with no row focused"
     }
   ]
 }
