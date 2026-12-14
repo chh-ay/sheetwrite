@@ -1,6 +1,6 @@
 ---
 title: Compatibility and limits
-description: Explicit compatibility boundaries, resource ceilings, tuning defaults, limit behavior, and override paths.
+description: What Sheetwrite supports in each area, every size and resource limit, what happens above it, and how to change it.
 ---
 
 One ceiling from each area, and what happens above it. The sections below list every ceiling.
@@ -16,18 +16,18 @@ One ceiling from each area, and what happens above it. The sections below list e
 | Area | Supported contract | Boundary |
 | --- | --- | --- |
 | Data | Eager columnar data or cancellable datasource pages; dense and allocation-lazy paged storage | Full-sheet queries and exports are incomplete until required pages load |
-| Formulas | Persisted formula source, A1/range references, spill references, named ranges, references to other workbooks (their saved values), host functions from `functionsAddon`, the inventory-derived supported function contract in two engine builds, bounded lexical `LET` and `LAMBDA`, bounded dynamic-array spills, and [volatile functions](/docs/features/formulas/volatile-functions/) that recalculate on every transaction that changes cells | No blanket Excel, Google Sheets or OpenFormula claim; external-data, network, cube, and live-data functions are unsupported |
-| Protection | Serializable client interaction policy with atomic/partial local mutation behavior | Never server authorization; remote operations bypass local UX policy |
-| Collaboration | Host sequencing, stable mutation IDs, durable optimistic edits, ordered remote operations, presence, comments and version history, conservative rebase | No bundled server, CRDT (conflict-free replicated data type), or general OT (operational transformation); ambiguous structural/formula conflicts require host UX |
+| Formulas | Persisted formula source, A1/range references, spill references, named ranges, references to other workbooks (their saved values), custom functions from `functionsAddon`, every function in the [function reference](/docs/reference/formula-functions/), `LET` and `LAMBDA` within limits, bounded dynamic-array spills, and [volatile functions](/docs/features/formulas/volatile-functions/) that recalculate on every transaction that changes cells | No blanket Excel, Google Sheets or OpenFormula claim; external-data, network, cube, and live-data functions are unsupported |
+| Protection | Protected ranges saved with the workbook and enforced in the browser, refusing a whole local transaction or only its protected operations | Never server authorization; remote operations skip the browser's check |
+| Collaboration | Your server orders the edits; stable mutation IDs, local edits kept until the server accepts them, ordered remote operations, presence, comments and version history, conservative rebase | No bundled server, CRDT (conflict-free replicated data type), or general OT (operational transformation); your app asks the user when structural or formula edits conflict in a way Sheetwrite cannot settle |
 | Worker | `OffscreenCanvas` rendering, with fallback to the main thread when the worker cannot start or stops | Custom function renderers cannot transfer to the worker |
-| XLSX | Table interchange plus workbook formulas, styles, merges, dimensions, frozen panes, names, tables, validation, conditional formats, AutoFilter, charts, pivots, linked workbooks, saved queries and Sheetwrite metadata, each as its [compatibility result](/docs/reference/compatibility-results/) states | Unsupported workbook features are warned, flattened, kept as opaque parts, or dropped; not full Excel fidelity |
+| XLSX | Table interchange plus workbook formulas, styles, merges, dimensions, frozen panes, names, tables, validation, conditional formats, AutoFilter, charts, pivots, linked workbooks, saved queries and Sheetwrite's own data in the file, each as its [compatibility result](/docs/reference/compatibility-results/) states | Workbook features Sheetwrite does not support are warned about, turned into values, kept unread, or dropped; not every Excel detail survives |
 | Accessibility | ARIA grid mirror for the visible virtualized window with keyboard-driven updates | The full document is not duplicated into hidden DOM |
 
-Compatibility statements are feature contracts, not claims of Excel or Google Sheets parity.
+Each row states what Sheetwrite promises for that feature, not that it matches Excel or Google Sheets in every detail.
 
 The [detailed compatibility results](/docs/reference/compatibility-results/) link each formula, workbook, clipboard, and XLSX status to its evidence record and exact difference.
 
-The [generated formula function contract](/docs/reference/formula-functions/) publishes names, families, signatures, behavior profiles, source links, implementation evidence, and unsupported categories directly from the checked versioned inventory.
+The [function reference](/docs/reference/formula-functions/) lists every function with its syntax, known differences from Excel and the checks recorded in Excel, and the categories Sheetwrite does not support. It is generated from the list the engine is tested against.
 
 The tables below describe the owning source definition, not generated API signatures. Ceilings are inclusive unless a row says otherwise. MiB means 1,048,576 bytes. “Compatibility” identifies an external or product boundary; “resource defense” identifies bounded allocation or retained state; “interaction tuning” identifies a non-failing operational default.
 
@@ -84,13 +84,13 @@ Two error values are Sheetwrite's own. Excel has neither, so a workbook that sho
 | `maxOperations` | 10,000 `DocumentOp` objects per transaction | Resource defense: bound object-heavy validation and dispatch | Transaction is rejected | `GridOptions.transactionResourceLimits`, `SheetwriteStoreOptions.transactionResourceLimits`, or an explicit limit passed to `validateTransactionResources` |
 | `maxEncodedBytes` | 8 MiB of UTF-8 JSON per operation array | Resource defense: bound exact payload inspection | Transaction is rejected | Same paths as `maxOperations` |
 
-Ordinary host transactions keep these limits. Undo and redo first try a lossless `restoreBlock` operation when a packed restore exceeds the byte limit. A 1,000 × 1,000 number clear and a 300,000-cell text clear can fit one version without raising either 8 MiB limit.
+Transactions from your code keep these limits. Undo and redo first try a lossless `restoreBlock` operation when a packed restore exceeds the byte limit. A 1,000 × 1,000 number clear and a 300,000-cell text clear can fit one version without raising either 8 MiB limit.
 
 `restoreBlock` carries base64 raw DEFLATE of UTF-8 JSON for a `PackedCellBlock`. Each block is limited to 64 MiB of decoded JSON and 4,000,000 cells. Validation checks the compressed stream, exact decoded size, cell dimensions, values, formulas, references, and styles before mutation. These expansion ceilings are fixed.
 
-If compact encoding cannot fit, the Grid splits packed restores into smaller operations and applies them as one atomic batch. The batch keeps one undo step and one committed change event. Sync requires an adapter with `commitBatch`; each member version still passes the normal 8 MiB and operation limits. The whole batch has at most 16 versions and 64 MiB of encoded operations. A peer applies all members once or none. These larger internal ceilings are not available to host `applyTransaction` calls.
+If compact encoding cannot fit, the Grid splits packed restores into smaller operations and applies them as one atomic batch. The batch keeps one undo step and one committed change event. Sync requires an adapter with `commitBatch`; each member version still passes the normal 8 MiB and operation limits. The whole batch has at most 16 versions and 64 MiB of encoded operations. A peer applies all members once or none. These larger internal ceilings are not available to your own `applyTransaction` calls.
 
-If the restore exceeds the batch ceilings, cannot be split, or needs an unsupported adapter method, `grid.undo()` changes nothing and emits `mutation-rejected`. A fixed-limit rejection removes that entry so older edits remain undoable. Hosts and peers must support `restoreBlock` and batch metadata before exchanging these versions. Existing operation kinds and host result/event behavior do not change. XLSX export reads restored values from the document; it does not store the compressed operation.
+If the restore exceeds the batch ceilings, cannot be split, or needs an unsupported adapter method, `grid.undo()` changes nothing and emits `mutation-rejected`. A fixed-limit rejection removes that entry so older edits remain undoable. Your server and other clients must support `restoreBlock` and batch metadata before exchanging these versions. Existing operation kinds, results and events do not change. XLSX export reads restored values from the document; it does not store the compressed operation.
 
 [`DEFAULT_SNAPSHOT_RESOURCE_LIMITS`](/docs/api/core/default-snapshot-resource-limits/) owns validation and allocation defaults. Exceeding one produces a path-qualified validation error or `SnapshotResourceError` before store allocation; an allocation failure within a configured ceiling still surfaces as a resource failure.
 
