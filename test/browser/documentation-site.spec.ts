@@ -47,22 +47,47 @@ test("an old heading link is forwarded, and a long outline keeps the entry being
   await expect(rail).toHaveAttribute("data-more", "start");
 });
 
-test("the landing loads no grid runtime, matches its files, and its story reel holds for the reader", async ({
+test("the landing paints its workbook before the engine, runs it after the page has loaded, matches its files, and its story reel holds for the reader", async ({
   page,
 }) => {
-  const wasm_requests: string[] = [];
-  page.on("request", (request) => {
-    if (/\.wasm(?:$|\?)/.test(request.url())) wasm_requests.push(request.url());
-  });
+  await page.setViewportSize({ width: 1440, height: 900 });
   await page.emulateMedia({ reducedMotion: "no-preference" });
   const response = await page.goto("/");
   expect(response?.ok()).toBe(true);
+  // The page as served already shows the workbook: its numbers, its total and its chart.
+  const served = (await response?.text()) ?? "";
+  expect(served).toContain("sw-hero-still");
+  expect(served).toContain("$21,808");
+  expect(served).toContain("Revenue by region");
   await waitForHydration(page);
-  // Exactly one H1, and no live grid runtime on the landing.
   await expect(page.locator("main h1")).toHaveCount(1);
-  await expect(page.locator("main canvas, main .sheetwrite")).toHaveCount(0);
-  await expect(page.getByTestId("landing-product-story")).toBeVisible();
-  expect(wasm_requests).toEqual([]);
+  // The engine is not part of the page's load: its first byte is asked for after it.
+  const sheet = page.locator(".sw-hero-sheet");
+  await expect(sheet).toHaveAttribute("data-state", "live", { timeout: 30_000 });
+  const engine_before_load = await page.evaluate(() => {
+    const [navigation] = performance.getEntriesByType("navigation");
+    const loaded =
+      navigation instanceof PerformanceNavigationTiming ? navigation.loadEventStart : 0;
+    return performance
+      .getEntriesByType("resource")
+      .filter((entry) => /\.wasm(?:$|\?)/.test(entry.name) && entry.startTime < loaded)
+      .map((entry) => entry.name);
+  });
+  expect(engine_before_load).toEqual([]);
+  const status = sheet.locator("figcaption");
+  await expect(status).toHaveText(
+    /^Engine ready in [\d.,]+ ms on this device\. Change a number\.$/,
+  );
+  // West's units are selected: a new number recalculates its revenue, both
+  // totals and the chart, and the status line says what the engine did.
+  const selected = await sheet.locator(".sw-hero-sheet__live").boundingBox();
+  if (selected === null) throw new Error("The hero's workbook has no box");
+  await page.mouse.click(selected.x + WEST_UNITS_CELL.x, selected.y + WEST_UNITS_CELL.y);
+  await page.keyboard.type("162");
+  await page.keyboard.press("Enter");
+  await expect(status).toHaveText(
+    /^1 edit: 3 formulas and the chart recalculated(?: in [\d.,]+ ms)?$/,
+  );
   await expect(page.locator('meta[property="og:image:width"]')).toHaveAttribute("content", "1200");
   await expect(page.locator('meta[property="og:image:height"]')).toHaveAttribute("content", "630");
   const social_image_dimensions = await page.evaluate(async () => {
@@ -107,6 +132,9 @@ test("the landing loads no grid runtime, matches its files, and its story reel h
   await expect(pause).toHaveAttribute("aria-pressed", "false");
   await expect(timer).toHaveCount(1);
 });
+
+/** The centre of cell B3 in the hero's workbook, from the workbook's corner. */
+const WEST_UNITS_CELL = { x: 148, y: 153 } as const;
 
 async function blur_focus(page: Page): Promise<void> {
   await page.evaluate(() => {

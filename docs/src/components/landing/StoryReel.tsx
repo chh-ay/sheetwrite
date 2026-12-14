@@ -43,7 +43,7 @@ const STORIES: readonly Story[] = [
     tab: "Pivots and charts",
     title: "Change an order. The pivot and the chart follow.",
     detail:
-      "A pivot table sums the orders by region, and a PivotChart plots the pivot. Edit one order and both update in place, with no refresh call.",
+      "A pivot table sums the orders by region, and a PivotChart plots the pivot. Edit one order and both update, with no refresh.",
     href: "/showcases/analysis/",
     link: "Try the analysis showcase",
   },
@@ -52,7 +52,7 @@ const STORIES: readonly Story[] = [
     tab: "Dynamic arrays",
     title: "One formula. The answer takes the space it needs.",
     detail:
-      "FILTER spills its result into the cells below. When a source value changes, the spill grows, and every formula that reads E2# follows.",
+      "FILTER spills its result into the cells below, as in Excel. When a source value changes, the result grows, and every formula that reads E2# follows.",
     href: "/showcases/formulas/",
     link: "Try the formula showcase",
   },
@@ -61,7 +61,7 @@ const STORIES: readonly Story[] = [
     tab: "Offline and sync",
     title: "Lose the network. Keep every edit.",
     detail:
-      "Edits made offline wait in a durable outbox. On reconnect they drain in order, the server gives each a version, and the other client follows.",
+      "Edits made offline are saved on the device. On reconnect they are sent in order, and the other person's sheet follows.",
     href: "/showcases/collaboration/",
     link: "Try the collaboration showcase",
   },
@@ -70,7 +70,7 @@ const STORIES: readonly Story[] = [
     tab: "Large undo",
     title: "Clear 100,000 cells. Undo it in one step.",
     detail:
-      "Undo sends one compressed restore. When it is larger than one server version, it travels as one atomic batch: every peer applies all of it or none.",
+      "Undo sends the cells back in one compressed change. However large it is, everyone else gets all of it or none of it.",
     href: "/showcases/collaboration/#database",
     link: "Try the database showcase",
   },

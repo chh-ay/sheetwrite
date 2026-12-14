@@ -1,39 +1,21 @@
 /* ---- Responsive ---------------------------------------------------------------- */
 
+/* Ten columns: the header's brand and controls stand on the edges the cells'
+   text stands on. */
+@media (min-width: 64rem) {
+  .sw-landing .sw-header {
+    padding-inline: calc(var(--sw-header-inset) + var(--sheet-pad));
+  }
+}
+
 @media (max-width: 72rem) {
-  .sw-lp-hero,
-  .sw-lp-split {
-    grid-template-columns: minmax(0, 1fr);
-  }
-
-  /* One column: the actions start under the copy. */
-  .sw-lp-hero__start {
-    justify-self: start;
-  }
-
   .sw-lp-split {
     grid-template-areas:
       "head"
       "code"
       "result";
+    grid-template-columns: minmax(0, 1fr);
     grid-template-rows: auto;
-  }
-
-  /* One column: copy, then the actions, then the app preview. */
-  .sw-lp-hero {
-    row-gap: var(--sw-space-8);
-  }
-
-  .sw-lp-hero h1 {
-    max-width: 10.4em;
-  }
-
-  .sw-lp-facts dl {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-
-  .sw-features {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 
   .sw-lp-engines__choices {
@@ -64,21 +46,152 @@
   }
 }
 
+/* ---- The sheet on a narrow screen: four columns --------------------------------
+   The frame is the screen, a cell's text stands on the page's gutter, and
+   every block spans the four columns. Blocks here are as tall as their text,
+   so the rows are drawn where they show: in the gaps between blocks, each gap
+   a whole number of rows. */
+@media (max-width: 63.999rem) {
+  .sw-landing {
+    --sheet-columns: 4;
+    --sheet-pad: var(--sw-page-gutter);
+  }
+
+  .sw-sheet-ruler > div,
+  .sw-landing main {
+    width: 100%;
+  }
+
+  .sw-sheet-ruler > div {
+    border-right: 0;
+  }
+
+  .sw-sheet-ruler span:nth-child(n + 5) {
+    display: none;
+  }
+
+  .sw-sheet-ruler span:first-child {
+    border-left: 0;
+  }
+
+  .sw-landing main {
+    padding-bottom: 0;
+    background: linear-gradient(90deg, var(--sheet-line) 1px, transparent 1px) 0 0 /
+      calc(100% / var(--sheet-columns)) 100%;
+  }
+
+  .sw-landing main::before {
+    display: none;
+  }
+
+  :is(.sw-lp-hero, .sw-lp-facts, .sw-lp-index)::before,
+  .sw-lp-index::after {
+    display: block;
+    grid-column: 1 / -1;
+    height: calc(var(--gap-rows, 1) * var(--sheet-row));
+    background: linear-gradient(var(--sheet-line) 1px, transparent 1px) 0 -1px / 100%
+      var(--sheet-row);
+    content: "";
+  }
+
+  .sw-lp-index::before,
+  .sw-lp-index::after {
+    --gap-rows: 2;
+  }
+
+  .sw-lp-hero {
+    padding-block: 0;
+  }
+
+  .sw-lp-hero__copy,
+  .sw-hero-sheet {
+    grid-column: 1 / -1;
+  }
+
+  .sw-lp-hero__copy {
+    padding-block: var(--sw-space-2) var(--sw-space-6);
+  }
+
+  .sw-lp-hero h1 {
+    line-height: 3rem;
+  }
+
+  .sw-lp-hero__lede {
+    margin-block: var(--sw-space-3) var(--sw-space-4);
+    line-height: 1.75rem;
+  }
+
+  .sw-lp-hero .sw-lp-actions {
+    height: auto;
+  }
+
+  .sw-lp-hero__meta {
+    margin-top: var(--sw-space-3);
+    line-height: 1.5rem;
+  }
+
+  .sw-lp-facts dl > div {
+    padding-block: 0 var(--sw-space-3);
+  }
+
+  .sw-lp-facts dl > div:nth-child(odd) {
+    border-left: 0;
+  }
+
+  .sw-lp-facts__more {
+    grid-column: 1 / -1;
+    align-items: center;
+    justify-content: flex-start;
+    min-height: 2.75rem;
+    border-left: 0;
+  }
+
+  .sw-lp-index,
+  .sw-lp-rest {
+    margin-top: 0;
+  }
+
+  .sw-lp-index h2 {
+    font-size: var(--sw-text-h1);
+  }
+
+  .sw-lp-head h2,
+  .sw-lp-index h2 {
+    line-height: 1.2;
+  }
+
+  .sw-lp-row {
+    grid-template-columns: minmax(0, 1fr);
+    height: auto;
+    padding-block: var(--sw-space-3) var(--sw-space-1);
+  }
+
+  .sw-lp-row > span {
+    grid-column: 1;
+  }
+
+  .sw-lp-row__proof {
+    min-height: 2.75rem;
+  }
+
+  .sw-lp-rest > section {
+    padding-block: var(--sw-space-12);
+  }
+
+  .sw-lp-ledger li {
+    grid-template-columns: 2rem minmax(0, 1fr);
+    row-gap: var(--sw-space-5);
+  }
+
+  .sw-lp-ledger__proof {
+    grid-column: 2;
+  }
+}
+
 @media (max-width: 48rem) {
   .sw-lp-head {
     grid-template-columns: minmax(0, 1fr);
     row-gap: var(--sw-space-4);
-  }
-
-  /* The full eyebrow wraps at phone width and strands its last word. */
-  .sw-lp-eyebrow__extra {
-    display: none;
-  }
-
-  /* Keep every chapter reachable on touch screens. */
-  .ha-acts button {
-    padding: var(--sw-space-3) var(--sw-space-2);
-    font-size: var(--sw-text-eyebrow);
   }
 
   /* The architecture diagram's labels are too small at phone width; the
@@ -91,7 +204,6 @@
     border-top: 0;
   }
 
-  .sw-features,
   .sw-lp-engines__choices,
   .sw-lp-new ul {
     grid-template-columns: minmax(0, 1fr);
@@ -101,20 +213,40 @@
     width: 100%;
   }
 
+  .sw-lp-close .sw-lp-actions > .sw-lp-button {
+    flex: 1 1 auto;
+  }
+
   .sw-reel__tabs button {
     padding: var(--sw-space-3) var(--sw-space-2);
     font-size: var(--sw-text-caption);
   }
 }
 
+/* A phone: the hero's button takes the row and the install command leaves
+   it (the code section has the command for every package manager); a proof's
+   figures stand one under another. */
 @media (max-width: 30rem) {
-  .sw-lp-facts dl {
-    grid-template-columns: minmax(0, 1fr);
+  .sw-lp-install {
+    display: none;
+  }
+
+  .sw-lp-hero .sw-lp-button {
+    flex: 1;
+  }
+
+  .sw-lp-ledger__proof dl {
+    grid-auto-flow: row;
+  }
+
+  .sw-lp-ledger__proof dl > div + div {
+    border-top: 1px solid var(--sw-border);
+    border-left: 0;
   }
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .sw-landing :is(.ha-window, .as, .fg, .sr) * {
+  .sw-landing :is(.as, .sr) * {
     animation: none !important;
   }
 
@@ -125,7 +257,7 @@
   }
 
   .sw-lp-button,
-  .sw-features a,
+  .sw-landing a > .sw-icon,
   .sw-reel__tabs::before,
   .sw-reel__tabs button {
     transition: none;
@@ -135,44 +267,6 @@
   .sw-reel__stage {
     animation: none;
   }
-
-  .sw-features a:hover {
-    translate: none;
-  }
-}
-
-/* Phones read the landing as one column: shorter bands between sections,
-   and shorter feature drawings (they scale down whole, so each still shows
-   its feature). Nothing is left out. */
-@media (max-width: 42rem) {
-  .sw-lp-section {
-    padding-top: var(--sw-space-12);
-  }
-
-  .sw-lp-head {
-    margin-bottom: var(--sw-space-6);
-  }
-
-  .sw-features {
-    gap: var(--sw-space-3);
-  }
-
-  .sw-features__art {
-    height: 6rem;
-    padding: var(--sw-space-2) var(--sw-space-4);
-  }
-
-  .sw-features strong {
-    padding: var(--sw-space-4) var(--sw-space-4) 0;
-  }
-
-  .sw-features__summary {
-    padding: var(--sw-space-1-5) var(--sw-space-4) 0;
-  }
-
-  .sw-features__cta {
-    padding: var(--sw-space-3) var(--sw-space-4) var(--sw-space-4);
-  }
 }
 
 /* Phone touch targets: every control takes at least 44 × 44 px. Links and
@@ -181,20 +275,20 @@
    the numbers' disclosure grow, because a neighbour sits too close. */
 @media (max-width: 42rem) {
   :is(
-    .sw-hero-app__replay,
     .sw-reel__pause,
     .sw-lp-more,
-    .sw-lp-facts > a,
+    .sw-lp-hero__meta a,
+    .sw-lp-ledger__claim a,
     .sw-lp-new a,
     .sw-lp-head a
   ) {
     position: relative;
   }
   :is(
-    .sw-hero-app__replay,
     .sw-reel__pause,
     .sw-lp-more,
-    .sw-lp-facts > a,
+    .sw-lp-hero__meta a,
+    .sw-lp-ledger__claim a,
     .sw-lp-new a,
     .sw-lp-head a
   )::after {

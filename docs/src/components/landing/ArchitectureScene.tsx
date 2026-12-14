@@ -22,11 +22,11 @@ const LOOP_SECONDS = 13;
 const STILL_SECONDS = 11.5;
 
 const STEPS = [
-  "You paste 20,000 cells. The Grid sends them to the engine in one transaction: one crossing, not 20,000.",
+  "You paste 20,000 cells. The grid sends them to the engine in one call, not 20,000.",
   "The engine stores the cells and recalculates every formula that reads them.",
-  "The engine returns one packed render window. The Grid paints only what is on screen.",
-  "The Grid reports a change event with the exact operations.",
-  "Your application saves the operations to your server. Sheetwrite never talks to it.",
+  "The engine sends back the cells on screen, and the grid draws only those.",
+  "The grid fires a change event that lists exactly what changed.",
+  "Your app saves the change to your server. Sheetwrite never talks to your server.",
 ] as const;
 
 /** When each numbered step starts; the last one runs to the end of the loop. */
@@ -58,14 +58,14 @@ const LAYERS: readonly Layer[] = [
     x: 370,
     title: "Grid · TypeScript",
     owner: "Sheetwrite",
-    lines: ["Input, selection, undo", "Virtual canvas rendering", "Transactions and events"],
+    lines: ["Input, selection, undo", "Draws what is on screen", "Changes and events"],
   },
   {
     id: "engine",
     x: 720,
     title: "Engine · Rust/WASM",
     owner: "Sheetwrite",
-    lines: ["Columnar cell store", "Formulas and recalculation", "Paging and snapshots"],
+    lines: ["Cell storage", "Formulas and recalculation", "Loads rows in pages"],
   },
 ];
 

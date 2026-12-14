@@ -53,8 +53,10 @@
   border-left: 1px solid var(--sw-border);
 }
 
-.sw-reel__tabs button:hover {
-  color: var(--sw-fg-strong);
+@media (hover: hover) {
+  .sw-reel__tabs button:hover {
+    color: var(--sw-fg-strong);
+  }
 }
 
 .sw-reel__tabs button[aria-selected="true"] {

@@ -68,7 +68,7 @@ const CORE_ISLANDS: Readonly<Record<CoreIslandName, () => Promise<IslandRender>>
       with_props(ApiSymbolFilter),
     ),
   "landing-hero": () =>
-    import("../components/landing/HeroApp.js").then(({ HeroApp }) => with_props(HeroApp)),
+    import("../components/landing/HeroSheet.js").then(({ HeroSheet }) => with_props(HeroSheet)),
   "landing-architecture": () =>
     import("../components/landing/ArchitectureScene.js").then(({ ArchitectureScene }) =>
       with_props(ArchitectureScene),

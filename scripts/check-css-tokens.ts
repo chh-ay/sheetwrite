@@ -100,7 +100,6 @@ export const DOCS_ROOT: StyleRoot = {
       "styles/landing/architecture.css",
       "styles/landing/base.css",
       "styles/landing/code.css",
-      "styles/landing/features.css",
       "styles/landing/hero.css",
       "styles/landing/responsive.css",
       "styles/landing/story-reel.css",
