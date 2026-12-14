@@ -12,8 +12,10 @@
    margin holds the steps' numbers, callout labels and the read-next label;
    figures, diagrams and live grids reach across it, their captions on the
    text's edge. Narrower, everything stacks in
-   one column. API pages keep their own layout. */
-.sw-docs:not(.sw-docs--api) .sw-document {
+   one column. API pages keep their own layout: symbol pages (.sw-docs--api),
+   and the API front page and entry pages, known by their API blocks. */
+.sw-docs:not(.sw-docs--api)
+  .sw-document:not(:has(.api-choose, .api-symbol-grid, .api-guide, .api-entry-table)) {
   container: sw-document / inline-size;
 }
 
