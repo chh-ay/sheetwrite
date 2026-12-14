@@ -1,6 +1,6 @@
 ---
 title: Datasources
-description: Load rows on demand from an async, cancellable datasource instead of eager data.
+description: Load rows from your server as the user scrolls, page by page, instead of loading the whole sheet up front.
 ---
 
 ```ts prelude="core" partial="requires a workbook and host-provided datasource" title="Mount a paged datasource"
@@ -11,7 +11,7 @@ createGrid(host, {
 });
 ```
 
-<div class="sw-grid-result" data-caption="Result: A1:D2 after the host returns the two product rows">
+<div class="sw-grid-result" data-caption="Result: A1:D2 after your server returns the two product rows">
 
 | Notebook | 3 | 8 | **$24.00** |
 | --- | --- | --- | --- |
@@ -19,14 +19,14 @@ createGrid(host, {
 
 </div>
 
-For this result, the workbook columns are `label`, `quantity`, `price`, and `total`, in that order. The host endpoint returns `[{ "label": "Notebook", "quantity": 3, "price": 8 }, { "label": "Pen", "quantity": 5, "price": 2 }]`. The adapter below supplies the formula and bold currency style for each total; D1 evaluates `=B1*C1`.
+For this result, the workbook columns are `label`, `quantity`, `price`, and `total`, in that order. Your endpoint returns `[{ "label": "Notebook", "quantity": 3, "price": 8 }, { "label": "Pen", "quantity": 5, "price": 2 }]`. The adapter below supplies the formula and bold currency style for each total; D1 evaluates `=B1*C1`.
 
-**Try it live:** [Performance showcase](/showcases/performance/) — move through a paged datasource of a million rows and watch which pages it requests and keeps. Its datasource is local to the page, not a remote server.
+**Try it live:** [Performance showcase](/showcases/performance/) — move through a million rows loaded page by page and watch which pages the grid requests and keeps. Its data source runs in the page, not on a remote server.
 
-Start with the host and initialization in [Your first grid](/docs/start/first-grid/), replacing eager `data` with `datasource`. A `DataSource` loads cancellable pages for the visible window, so the grid does not need the whole sheet in memory. The HTTP endpoint and its backing data remain your responsibility.
+Start with the element and setup in [Your first grid](/docs/start/first-grid/), and pass `datasource` instead of `data`. A `DataSource` loads the pages of rows the user can see, and a page request can be cancelled, so the grid never needs the whole sheet in memory. The HTTP endpoint and its backing data remain your responsibility.
 
 <details>
-<summary>Datasource adapter setup — requires your server endpoint</summary>
+<summary>Data source setup — requires your server endpoint</summary>
 
 ```ts prelude="core" partial="requires a server endpoint and workbook" title="Paged datasource with formulas and styles"
 import type { DataSource, RowData } from "@sheetwrite/core";
@@ -84,7 +84,7 @@ The grid requests rows only for the visible window. The endpoint must return rec
 
 ## Requests and pages
 
-The cancellable request API owns one visible-window generation. Pages can carry authoritative formula source and style, not only resolved scalars.
+Each request covers the rows in view at that moment, and a newer request cancels it. A page can carry formulas and styles, not only values.
 
 | Field | Where | Meaning |
 | --- | --- | --- |
@@ -93,7 +93,7 @@ The cancellable request API owns one visible-window generation. Pages can carry 
 | `columns` | request and page | Exact visible, frozen, or prefetched column runs. Each run has `start`, exclusive `end`, and the stable column `keys`. |
 | `signal` | request | Aborted when the request is no longer needed. Stop work when it aborts. |
 | `revision` | request and page | The request carries a number; a page may return a string or number revision. |
-| `rows` | page | Each value is a scalar, a `CellValue` object, or a `{ value: CellValue, style?: CellStyle }` wrapper. |
+| `rows` | page | Each value is a plain value, a `CellValue` object, or a `{ value: CellValue, style?: CellStyle }` wrapper. |
 
 ## Storage
 
@@ -128,7 +128,7 @@ The grid requests rows ahead of the scroll before they come into view. It measur
 
 ## Edge cases and limits
 
-- Hydrated formulas, references, and styles do not emit user change events.
+- Formulas, references and styles that arrive in a page do not emit change events.
 - A short page marks only the returned rows loaded.
 - A malformed range emits `datasource-error` and stays retryable.
 - Resetting or destroying the grid aborts outstanding requests.

@@ -225,7 +225,7 @@ export const MOVED_PAGES: Readonly<Record<string, MovedPage>> = {
     anchors: {
       "large-undo": "/docs/features/data/persistence/#large-undo",
       "see-also": "/docs/features/data/persistence/#see-also",
-      "what-your-host-implements": "/docs/features/data/persistence/#what-your-host-implements",
+      "what-your-host-implements": "/docs/features/data/persistence/#what-your-app-implements",
     },
   },
   "/docs/guides/styling/": {

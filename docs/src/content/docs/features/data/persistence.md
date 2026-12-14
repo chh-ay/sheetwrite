@@ -1,6 +1,6 @@
 ---
 title: Persistence and recovery
-description: Persist versioned snapshots and durable pending mutations without confusing session state with document state.
+description: Save workbooks as versioned snapshots, keep unsaved edits through reloads and offline, and know what is saved with the document and what is not.
 ---
 
 ```ts prelude="collaboration" partial="requires a persistence adapter" title="Load, mount, and queue"
@@ -28,18 +28,18 @@ saveButton.onclick = () => void sync.sendNext();
 | --- | --- |
 | Loaded document | `products`, version `7` (the example response's `version`) |
 | Restored cells | A1:C2 contain the product inputs shown above. D1 and D2 retain `=B1*C1` and `=B2*C2`, with bold currency formatting. |
-| Outgoing queue | Empty: hydration creates no local change event or undo entry. |
-| Next local edit | Queued until the host calls `sync.sendNext()`, here through the Save button. |
+| Outgoing queue | Empty: loading the snapshot creates no change event or undo entry. |
+| Next local edit | Queued until your code calls `sync.sendNext()`, here through the Save button. |
 
 This preview assumes `/documents/products` returns a valid snapshot at version `7` containing those cells and styles. It is not a built-in endpoint or a save acknowledgement: mounting a snapshot does not prove that a later edit has been persisted.
 
 **Try it live:** [Database showcase](/showcases/collaboration/#database) — edit cells, hold commits, and reload to inspect recovery. The showcase uses IndexedDB in your browser, not your server.
 
-**Full setup:** use the host and initialization from [Your first grid](/docs/start/first-grid/), then the [complete HTTP adapter and load/mount flow](/docs/features/collaboration/#load-mount-queue-and-acknowledge). You supply `adapter`, the document endpoint, and `saveButton`; `serverVersion` must come from the loaded snapshot.
+**Full setup:** use the element and setup from [Your first grid](/docs/start/first-grid/), then the [complete HTTP adapter and load/mount flow](/docs/features/collaboration/#load-mount-queue-and-acknowledge). You supply `adapter`, the document endpoint, and `saveButton`; `serverVersion` must come from the loaded snapshot.
 
-Sheetwrite supplies contracts, not a database or endpoint. A `PersistenceAdapter` loads a schema-versioned `WorkbookSnapshot` and commits immutable `PendingCommit` records carrying a stable `clientMutationId` and `baseVersion`.
+Sheetwrite defines how saving works; you supply the database and the endpoint. A `PersistenceAdapter` loads a `WorkbookSnapshot`, which carries its schema version, and saves `PendingCommit` records, which never change once made and carry a stable `clientMutationId` and a `baseVersion`.
 
-## What your host implements
+## What your app implements
 
 | Part | You provide | Sheetwrite provides |
 | --- | --- | --- |
@@ -51,9 +51,9 @@ Sheetwrite supplies contracts, not a database or endpoint. A `PersistenceAdapter
 
 The [collaboration guide](/docs/features/collaboration/#load-mount-queue-and-acknowledge) has a complete HTTP adapter, the server table design, and the commit steps.
 
-A commit response is `applied`, `duplicate`, or `conflict`. Applied and duplicate acknowledgements advance the server version. A conflict may provide ordered operations since the base or a current snapshot. Ambiguous structural or formula conflicts require host UX rather than silent merge.
+A commit response is `applied`, `duplicate`, or `conflict`. Applied and duplicate acknowledgements advance the server version. A conflict may provide ordered operations since the base or a current snapshot. When two edits to structure or formulas conflict in a way Sheetwrite cannot settle, your app asks the user rather than merging silently.
 
-`IndexedDbPendingCommitStorage` from `@sheetwrite/core/browser` can retain optimistic work across reloads. Its typed errors report blocked upgrades, unsupported schemas, quota, transaction, and abort failures. The core continues without durable browser storage when no pending-storage adapter is supplied.
+`IndexedDbPendingCommitStorage` from `@sheetwrite/core/browser` keeps edits that are not yet saved on the server across page reloads. Its typed errors report blocked upgrades, unsupported schemas, a full quota, and failed or aborted transactions. Without a storage for pending edits, Sheetwrite keeps them in memory only.
 
 ## Serializable documents
 
@@ -61,22 +61,22 @@ Use `WorkbookSnapshot` plus `validateWorkbookSnapshot()` at persistence boundari
 
 | Call | Behavior |
 | --- | --- |
-| `createGridFromSnapshot(host, snapshot, options)` | Validates and hydrates every sheet before mounting. Hydration emits no change event or undo entry. |
-| `grid.exportSnapshot()` | Uses bulk sheet reads and returns deterministic sparse blocks. |
+| `createGridFromSnapshot(host, snapshot, options)` | Checks and loads every sheet before the grid appears. Loading emits no change event or undo entry. |
+| `grid.exportSnapshot()` | Reads each sheet in bulk and returns its non-empty cells in blocks, the same blocks for the same workbook every time. |
 | `grid.applyRemoteOperations(operations)` | Emits a change with `source: "remote"`. It stays outside local undo history and outside `SyncCoordinator`'s outgoing queue. |
 | `new SyncCoordinator(grid, adapter, options)` | Queues each non-empty local transaction as an immutable mutation record. Its `serverVersion` option is required and should come from the loaded snapshot. |
-| `sync.sendNext()` / `sync.retry(id)` | Host-controlled sends. Retries keep the original ID. |
+| `sync.sendNext()` / `sync.retry(id)` | Sends when your code decides. A retry keeps the original ID. |
 | `sync.subscribe(source)` | Accepts a transport-neutral callback source and validates strict version order. |
 
 Loading a snapshot, pasting or writing a block of cells, and loading pages from a datasource with the default dense storage write plain values (numbers, text, `TRUE`/`FALSE` and blanks) one column at a time. A page of 100,000 × 10 such cells writes in about a third of the time a cell-by-cell write takes. Snapshot loads and pastes gain less, because most of their time goes to encoding text in JavaScript. Writes that include formulas or cell references, sheets that show spilled formula results, and datasources with `datasourceStorage.mode: "paged"` write one cell at a time. On a paged datasource, a page that arrives later never overwrites cells you edited, and an edit that would go over `dirtyCellLimit` is rejected without writing any of its cells.
 
-Use `MemoryPersistenceAdapter` as an executable, server-sequenced reference, not as durable storage. Adapter methods accept `AbortSignal`. Transport failures use `PersistenceError`, while version conflicts are typed commit responses that keep local work.
+`MemoryPersistenceAdapter` is a working example of a server that orders edits, for tests and reference; it does not store anything durably. Adapter methods accept `AbortSignal`. Transport failures use `PersistenceError`, while version conflicts are typed commit responses that keep local work.
 
-### Document state and session state
+### What a snapshot saves, and what it does not
 
-Document snapshots include workbook and sheet data, formula source, formatting, validation, protection metadata, notes, names, filters, and related document state.
+A snapshot saves the workbook: its sheets and data, formulas, formatting, validation, protected ranges, notes, names, filters and the like.
 
-Session state never belongs in a snapshot: selection, scroll position, caret state, search overlays and temporary highlights, host read-only policy, local zoom, and session-only grid options such as `renderer` and `readOnly`.
+It never saves what belongs to one user's view of the grid: the selection, scroll position, text cursor, search highlights and other temporary highlights, the read-only setting your app chose, the local zoom, and grid options such as `renderer` and `readOnly`.
 
 ## Opt-in version archives
 
@@ -311,7 +311,7 @@ Undo of a large clear can be larger than one transaction allows. Sheetwrite send
 
 - A local commit costs the same at any offline queue depth. `SyncCoordinator` does not walk every pending commit to pick a base version or report its state.
 - Remote operations never enter the outgoing queue, so they are not sent back.
-- Version conflicts keep local work; recover them with host UX.
+- A version conflict keeps the local edits; your app decides with the user how to resolve it.
 
 ## See also
 
