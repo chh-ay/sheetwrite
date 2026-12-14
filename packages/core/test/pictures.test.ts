@@ -162,9 +162,12 @@ beforeAll(async () => {
 
 beforeEach(() => {
   restore_stubs = installCanvasTestStubs();
+  // A frame runs after the code that asked for it, as in a browser, which
+  // code that keeps the frame's id (the grid's notices) relies on.
+  let frame_id = 0;
   globalThis.requestAnimationFrame = ((callback: FrameRequestCallback): number => {
-    callback(0);
-    return 0;
+    queueMicrotask(() => callback(0));
+    return ++frame_id;
   }) as typeof globalThis.requestAnimationFrame;
   // The browser decodes the image; this one accepts any bytes it is given.
   globalThis.createImageBitmap = (async () => ({
@@ -345,5 +348,197 @@ describe("pictures in the document", () => {
       ok: false,
       errors: [expect.objectContaining({ path: "sheets[0].pictures" })],
     });
+  });
+});
+
+/** A clipboard item as Chromium's: any type, the web token format included. */
+class FakeClipboardItem {
+  static supports = (): boolean => true;
+  readonly types: string[];
+
+  constructor(private readonly entries: Record<string, Blob | Promise<Blob>>) {
+    this.types = Object.keys(entries);
+  }
+
+  async getType(type: string): Promise<Blob> {
+    const value = this.entries[type];
+    if (!value) throw new Error(`Missing type ${type}`);
+    return value;
+  }
+}
+
+describe("pictures in and out", () => {
+  const original_item = Object.getOwnPropertyDescriptor(globalThis, "ClipboardItem");
+  const original_clipboard = Object.getOwnPropertyDescriptor(navigator, "clipboard");
+  let clip: FakeClipboardItem[] = [];
+
+  beforeEach(() => {
+    clip = [];
+    Object.defineProperty(globalThis, "ClipboardItem", {
+      configurable: true,
+      value: FakeClipboardItem,
+    });
+    Object.defineProperty(navigator, "clipboard", {
+      configurable: true,
+      value: {
+        read: async () => clip,
+        write: async (items: FakeClipboardItem[]) => {
+          clip = items;
+        },
+      },
+    });
+  });
+
+  afterEach(() => {
+    if (original_item) Object.defineProperty(globalThis, "ClipboardItem", original_item);
+    else Reflect.deleteProperty(globalThis, "ClipboardItem");
+    if (original_clipboard) Object.defineProperty(navigator, "clipboard", original_clipboard);
+    else Reflect.deleteProperty(navigator, "clipboard");
+  });
+
+  /** Resolves when the grid has selected `count` pictures, as each insert selects its own. */
+  function selected(grid: GridImpl, count: number): Promise<void> {
+    const { promise, resolve } = Promise.withResolvers<void>();
+    let seen = 0;
+    const stop = grid.on("picture-select", (picture) => {
+      if (picture === null || ++seen < count) return;
+      stop();
+      resolve();
+    });
+    return promise;
+  }
+
+  function message(host: HTMLElement): string {
+    return host.querySelector(".sheetwrite-notice-message")?.textContent ?? "";
+  }
+
+  it("pastes a copied image, such as a screenshot, as a picture at the active cell", async () => {
+    const { grid } = mount_grid();
+    grid.setSelection({ kind: "cell", addr: { sheet: "s1", row: 5, col: 2 } });
+    clip = [
+      new FakeClipboardItem({
+        "text/html": new Blob(['<img src="https://example.com/a.png">'], { type: "text/html" }),
+        "image/png": new Blob([png(40, 30)], { type: "image/png" }),
+      }),
+    ];
+
+    expect(await grid.actions.paste()).toBe("done");
+
+    expect(only_picture(grid).anchor).toEqual({
+      kind: "oneCell",
+      from: { row: 5, col: 2, offsetX: 0, offsetY: 0 },
+      width: 40,
+      height: 30,
+    });
+  });
+
+  it("pastes copied cells as cells when their image comes with them", async () => {
+    const { grid } = mount_grid();
+    grid.setSelection({ kind: "cell", addr: { sheet: "s1", row: 0, col: 0 } });
+    clip = [
+      new FakeClipboardItem({
+        "text/html": new Blob(["<table><tr><td>7</td><td>8</td></tr></table>"], {
+          type: "text/html",
+        }),
+        "text/plain": new Blob(["7\t8"], { type: "text/plain" }),
+        "image/png": new Blob([png(40, 30)], { type: "image/png" }),
+      }),
+    ];
+
+    await grid.actions.paste();
+
+    expect(grid.getPictures()).toEqual([]);
+    expect(grid.getCellText({ sheet: "s1", row: 0, col: 1 })).toBe("8");
+  });
+
+  it("copies a picture as PNG and pastes it again with its alt text and size", async () => {
+    const { grid } = mount_grid();
+    await grid.insertPicture(png(64, 32), { altText: "Logo" });
+    const first = only_picture(grid);
+
+    expect(await grid.actions.copy()).toBe("done");
+    expect(clip[0]?.types).toContain("image/png");
+    grid.setSelection({ kind: "cell", addr: { sheet: "s1", row: 10, col: 2 } });
+    expect(await grid.actions.paste()).toBe("done");
+
+    const [, second] = grid.getPictures();
+    expect(second).toMatchObject({
+      media: first.media,
+      altText: "Logo",
+      name: "Picture 2",
+      anchor: { kind: "oneCell", from: { row: 10, col: 2 }, width: 64, height: 32 },
+    });
+    expect(second?.id).not.toBe(first.id);
+    expect(grid.getSelectedPicture()?.id).toBe(second?.id);
+  });
+
+  it("cuts a picture: it goes, and pastes back as one undo step each", async () => {
+    const { grid } = mount_grid();
+    await grid.insertPicture(png(20, 20), { altText: "Seal" });
+
+    expect(await grid.actions.cut()).toBe("done");
+    expect(grid.getPictures()).toEqual([]);
+    await grid.actions.paste();
+    expect(only_picture(grid).altText).toBe("Seal");
+    grid.undo();
+    expect(grid.getPictures()).toEqual([]);
+  });
+
+  it("inserts the files picked with Insert › Pictures at the active cell", async () => {
+    const { grid, host } = mount_grid();
+    grid.setSelection({ kind: "cell", addr: { sheet: "s1", row: 2, col: 1 } });
+
+    const inserted = selected(grid, 2);
+    grid.actions.insertPictures();
+    const picker = host.querySelector<HTMLInputElement>('input[type="file"]');
+    if (!picker) throw new Error("expected the file picker");
+    Object.defineProperty(picker, "files", {
+      configurable: true,
+      value: [
+        new File([png(10, 10)], "one.png", { type: "image/png" }),
+        new File([new Uint8Array(jpeg(12, 8))], "two.jpg", { type: "image/jpeg" }),
+      ],
+    });
+    picker.dispatchEvent(new Event("change"));
+    await inserted;
+
+    expect(grid.getPictures().map((picture) => picture.anchor)).toMatchObject([
+      { from: { row: 2, col: 1 }, width: 10, height: 10 },
+      { from: { row: 2, col: 1 }, width: 12, height: 8 },
+    ]);
+  });
+
+  it("inserts dropped images where they drop, skips other files and explains a fake image", async () => {
+    const { grid, host } = mount_grid();
+    const scroller = host.querySelector<HTMLElement>(".sheetwrite-scroller");
+    if (!scroller) throw new Error("expected the scroller");
+    const files = [
+      new File([text("notes")], "notes.txt", { type: "text/plain" }),
+      new File([text("<html></html>")], "fake.png", { type: "image/png" }),
+      new File([png(16, 16)], "dot.png", { type: "image/png" }),
+    ];
+    const drag = (type: string): Event => {
+      const event = new Event(type, { bubbles: true, cancelable: true });
+      Object.assign(event, { clientX: 200, clientY: 100 });
+      Object.defineProperty(event, "dataTransfer", {
+        value: { types: ["Files"], files, dropEffect: "none" },
+      });
+      return event;
+    };
+    const cell = grid.getCellAtPoint(200, 100);
+    if (!cell) throw new Error("expected a cell under the drop");
+    const inserted = selected(grid, 1);
+
+    expect(scroller.dispatchEvent(drag("dragover"))).toBe(false);
+    scroller.dispatchEvent(drag("drop"));
+    await inserted;
+
+    expect(only_picture(grid).anchor).toMatchObject({
+      kind: "oneCell",
+      from: { row: cell.row, col: cell.col },
+      width: 16,
+      height: 16,
+    });
+    expect(message(host)).toContain("not a picture");
   });
 });

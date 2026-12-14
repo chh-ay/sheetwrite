@@ -2181,6 +2181,7 @@ interface GridActions
     copy(): Promise<ClipboardOutcome>;
     cut(): Promise<ClipboardOutcome>;
     paste(): Promise<ClipboardOutcome>;
+    insertPictures(): void;
     pasteValues(): Promise<ClipboardOutcome>;
     pasteSpecial(options?: PasteSpecialOptions): Promise<ClipboardOutcome>;
     pasteVisibleRows(): void;
@@ -2630,6 +2631,7 @@ variable ICON_NAMES
     "selectAllRows",
     "selectVisibleRows",
     "clearRowSelection",
+    "picture",
     "autoFitRowHeight",
     "autoFitColumnWidth",
     "freezeTopRow",
@@ -2676,6 +2678,8 @@ interface InitSheetwriteOptions
 interface InsertPictureOptions
   export interface InsertPictureOptions {
     at?: CellAddress;
+    offsetX?: number;
+    offsetY?: number;
     altText?: string;
     name?: string;
   }

@@ -929,6 +929,10 @@
   --sheetwrite-icon-x: -21;
   --sheetwrite-icon-y: -21;
 }
+.sheetwrite-icon[data-icon="picture"] {
+  --sheetwrite-icon-x: -22.5;
+  --sheetwrite-icon-y: -21;
+}
 .sheetwrite-icon[data-icon="autoFitRowHeight"] {
   --sheetwrite-icon-x: 0;
   --sheetwrite-icon-y: -22.5;

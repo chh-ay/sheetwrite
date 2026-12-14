@@ -164,6 +164,7 @@ function clipboard_harness(
       }) as Store)
     : store;
   const clipboard = new ClipboardController({
+    pastePicture: async () => "empty",
     lifetime,
     store: reads,
     selection: () => selection,

@@ -204,6 +204,21 @@
       "file": "packages/core/src/store/data-engine.ts",
       "lines": 6582,
       "reason": "pictures: picture and media operations and anchor rebase"
+    },
+    {
+      "file": "packages/core/src/grid.ts",
+      "lines": 7271,
+      "reason": "pictures: Insert › Pictures' picker, dropped files, and Copy and Cut of a picture"
+    },
+    {
+      "file": "packages/core/src/types/grid.ts",
+      "lines": 2249,
+      "reason": "pictures: insertPictures and the insert offset"
+    },
+    {
+      "file": "packages/core/src/clipboard-controller.ts",
+      "lines": 2474,
+      "reason": "pictures: a pasted image becomes a picture"
     }
   ]
 }

@@ -21,6 +21,13 @@ export const MAX_PICTURES_PER_SHEET = 1_000;
 export const MAX_WORKBOOK_MEDIA = 1_000;
 /** Most bytes of image data one workbook may hold, as kept XLSX parts are bounded. */
 export const MAX_WORKBOOK_MEDIA_BYTES = 64 * 1024 * 1024;
+
+/**
+ * The clipboard format that tells a grid's own copied picture from any other
+ * image, where the browser keeps web formats (Chromium); elsewhere a paste of
+ * it is a paste of its image.
+ */
+export const PICTURE_TOKEN_TYPE = "web application/x-sheetwrite-picture";
 /** Longest picture ID or name; Excel's object names stop at 255 characters. */
 const MAX_PICTURE_TEXT = 255;
 /** Longest alt text. */

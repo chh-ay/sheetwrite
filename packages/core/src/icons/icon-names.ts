@@ -226,6 +226,7 @@ export const ICON_NAMES = [
   "selectAllRows",
   "selectVisibleRows",
   "clearRowSelection",
+  "picture",
   "autoFitRowHeight",
   "autoFitColumnWidth",
   "freezeTopRow",

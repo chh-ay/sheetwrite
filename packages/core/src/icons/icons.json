@@ -901,6 +901,10 @@
       "column": 14,
       "row": 14
     },
+    "picture": {
+      "column": 15,
+      "row": 14
+    },
     "autoFitRowHeight": {
       "column": 0,
       "row": 15
