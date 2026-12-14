@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "protocol": "sheetwrite-release-comparison-v1",
-  "generatedAt": "2026-12-14T12:41:34.380Z",
+  "generatedAt": "2026-12-14T12:44:33.436Z",
   "captureMetadata": {
     "schemaVersion": 1,
     "protocol": "sheetwrite-0.8.0-capture-metadata-v1",
@@ -54,8 +54,8 @@
   "meta": {
     "commit": "10fc274d2d1f519ebfb2d4799e64218b3a26d2a5",
     "dirty": false,
-    "timestamp": "2026-12-14T12:41:34.380Z",
-    "generatorCommit": "307f5fdb63e81543c0e1e4e840381de4edebff96",
+    "timestamp": "2026-12-14T12:44:33.436Z",
+    "generatorCommit": "e61ff5b9d82d68ad37c8f6f83c41d1f4b71339a3",
     "machine": "linux-i9-12900h",
     "cpu": "12th Gen Intel(R) Core(TM) i9-12900H",
     "bun": "1.4.5",
@@ -83,7 +83,7 @@
     "cpuSlot": 4
   },
   "base": {
-    "ref": "release/version-0.7.4",
+    "ref": "v0.7.4",
     "commit": "7c2b2613d8bd303275d16b25e14739ca0f2b89a1",
     "captureRecords": [
       {
