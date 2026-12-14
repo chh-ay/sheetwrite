@@ -152,10 +152,10 @@ function caption_nodes(caption: string): ContentNode[] {
   return captionParts(caption).map((part) =>
     part.isCode
       ? element(
-        "code",
-        [text(part.text)],
-        part.text.length <= SHORT_CODE_LENGTH ? { className: [SHORT_CODE_CLASS] } : {},
-      )
+          "code",
+          [text(part.text)],
+          part.text.length <= SHORT_CODE_LENGTH ? { className: [SHORT_CODE_CLASS] } : {},
+        )
       : text(part.text),
   );
 }
@@ -306,10 +306,10 @@ function card(node: ContentNode): ContentNode {
       attribute(node, "screenshot") === undefined
         ? undefined
         : {
-          name: required(node, "screenshot"),
-          alt: required(node, "alt"),
-          size: (attribute(node, "size") ?? "app") as ShotSize,
-        },
+            name: required(node, "screenshot"),
+            alt: required(node, "alt"),
+            size: (attribute(node, "size") ?? "app") as ShotSize,
+          },
     cta: attribute(node, "cta"),
     body: node.children ?? [],
   });
@@ -437,14 +437,14 @@ function frame(node: ContentNode): ContentNode {
       : tablet_caption === undefined || phone_caption === undefined
         ? caption_nodes(caption)
         : [
-          element("span", caption_nodes(caption), { className: ["sw-frame__caption--wide"] }),
-          element("span", caption_nodes(tablet_caption), {
-            className: ["sw-frame__caption--tablet"],
-          }),
-          element("span", caption_nodes(phone_caption), {
-            className: ["sw-frame__caption--narrow"],
-          }),
-        ];
+            element("span", caption_nodes(caption), { className: ["sw-frame__caption--wide"] }),
+            element("span", caption_nodes(tablet_caption), {
+              className: ["sw-frame__caption--tablet"],
+            }),
+            element("span", caption_nodes(phone_caption), {
+              className: ["sw-frame__caption--narrow"],
+            }),
+          ];
   return element(
     "figure",
     [
@@ -539,38 +539,38 @@ export function framedShot(shot: FramedShot): HastNode {
     narrow === undefined
       ? themed_shots(shot.name, shot.alt, size, PAGE_SHOT_SIZES)
       : element(
-        "span",
-        [
-          themed_shots(shot.name, shot.alt, size, PAGE_SHOT_SIZES, "wide"),
-          themed_shots(
-            narrow.tablet.name,
-            narrow.tablet.alt,
-            "sectionTablet",
-            NARROW_SHOT_SIZES,
-            "tablet",
-          ),
-          themed_shots(
-            narrow.phone.name,
-            narrow.phone.alt,
-            "sectionPhone",
-            NARROW_SHOT_SIZES,
-            "narrow",
-          ),
-        ],
-        { className: ["sw-shots-set"] },
-      );
+          "span",
+          [
+            themed_shots(shot.name, shot.alt, size, PAGE_SHOT_SIZES, "wide"),
+            themed_shots(
+              narrow.tablet.name,
+              narrow.tablet.alt,
+              "sectionTablet",
+              NARROW_SHOT_SIZES,
+              "tablet",
+            ),
+            themed_shots(
+              narrow.phone.name,
+              narrow.phone.alt,
+              "sectionPhone",
+              NARROW_SHOT_SIZES,
+              "narrow",
+            ),
+          ],
+          { className: ["sw-shots-set"] },
+        );
   const caption =
     narrow === undefined
       ? caption_nodes(shot.caption)
       : [
-        element("span", caption_nodes(shot.caption), { className: ["sw-frame__caption--wide"] }),
-        element("span", caption_nodes(narrow.tablet.caption), {
-          className: ["sw-frame__caption--tablet"],
-        }),
-        element("span", caption_nodes(narrow.phone.caption), {
-          className: ["sw-frame__caption--narrow"],
-        }),
-      ];
+          element("span", caption_nodes(shot.caption), { className: ["sw-frame__caption--wide"] }),
+          element("span", caption_nodes(narrow.tablet.caption), {
+            className: ["sw-frame__caption--tablet"],
+          }),
+          element("span", caption_nodes(narrow.phone.caption), {
+            className: ["sw-frame__caption--narrow"],
+          }),
+        ];
   return element(
     "figure",
     [
@@ -717,10 +717,10 @@ function compare(node: ContentNode): ContentNode {
               text(labels[index] ?? ""),
               ...(is_code
                 ? [
-                  element("span", [text(` · ${sides[index]}`)], {
-                    className: ["sw-compare__side"],
-                  }),
-                ]
+                    element("span", [text(` · ${sides[index]}`)], {
+                      className: ["sw-compare__side"],
+                    }),
+                  ]
                 : []),
             ],
             { className: ["sw-compare__label"] },
@@ -787,16 +787,16 @@ function highlights(node: ContentNode): ContentNode {
       picture === null
         ? []
         : [
-          {
-            ...themed_shots(
-              picture.shot,
-              picture.alt,
-              picture.size ?? "highlight",
-              index === 0 ? LEAD_HIGHLIGHT_SIZES : HIGHLIGHT_SIZES,
-            ),
-            properties: { className: ["sw-shots", "sw-highlight__shot"] },
-          },
-        ];
+            {
+              ...themed_shots(
+                picture.shot,
+                picture.alt,
+                picture.size ?? "highlight",
+                index === 0 ? LEAD_HIGHLIGHT_SIZES : HIGHLIGHT_SIZES,
+              ),
+              properties: { className: ["sw-shots", "sw-highlight__shot"] },
+            },
+          ];
     return element(
       "li",
       [
@@ -919,39 +919,39 @@ function change(node: ContentNode, entries: ChangeEntry[]): ContentNode {
       ...(why.length === 0
         ? []
         : [
-          section(
-            "Why",
-            why.flatMap((child) => child.children ?? []),
-            "why",
-          ),
-        ]),
+            section(
+              "Why",
+              why.flatMap((child) => child.children ?? []),
+              "why",
+            ),
+          ]),
       ...compares,
       ...(search.length === 0
         ? []
         : [
-          section(
-            "Are you affected?",
-            [
-              element(
-                "p",
-                [
-                  text(
-                    search.length === 1
-                      ? "Yes, if your code has "
-                      : "Yes, if your code has any of ",
-                  ),
-                  ...search.flatMap((term, index) => [
-                    ...(index === 0 ? [] : [text(index === search.length - 1 ? " or " : ", ")]),
-                    element("code", [text(term)], {}),
-                  ]),
-                  text("."),
-                ],
-                {},
-              ),
-            ],
-            "affected",
-          ),
-        ]),
+            section(
+              "Are you affected?",
+              [
+                element(
+                  "p",
+                  [
+                    text(
+                      search.length === 1
+                        ? "Yes, if your code has "
+                        : "Yes, if your code has any of ",
+                    ),
+                    ...search.flatMap((term, index) => [
+                      ...(index === 0 ? [] : [text(index === search.length - 1 ? " or " : ", ")]),
+                      element("code", [text(term)], {}),
+                    ]),
+                    text("."),
+                  ],
+                  {},
+                ),
+              ],
+              "affected",
+            ),
+          ]),
     ],
     { className: ["sw-change"], ariaLabelledBy: id },
   );
@@ -1100,9 +1100,9 @@ function update(node: ContentNode): ContentNode {
     release.unreleased === true
       ? element("span", [text("Next release")], { className: ["sw-update__date"] })
       : element("time", [text(releaseDate(release))], {
-        className: ["sw-update__date"],
-        dateTime: release.date,
-      });
+          className: ["sw-update__date"],
+          dateTime: release.date,
+        });
   const meta = element(
     "div",
     [
@@ -1120,18 +1120,18 @@ function update(node: ContentNode): ContentNode {
       ...(tags.length === 0
         ? []
         : [
-          element(
-            "span",
-            tags.map((tag) =>
-              element("span", [text(tag)], {
-                className: ["sw-badge"],
-                dataTone: "neutral",
-                dataSize: "sm",
-              }),
+            element(
+              "span",
+              tags.map((tag) =>
+                element("span", [text(tag)], {
+                  className: ["sw-badge"],
+                  dataTone: "neutral",
+                  dataSize: "sm",
+                }),
+              ),
+              { className: ["sw-update__tags"] },
             ),
-            { className: ["sw-update__tags"] },
-          ),
-        ]),
+          ]),
     ],
     { className: ["sw-update__meta"] },
   );
@@ -1343,30 +1343,30 @@ function release_strip(href: string): ContentNode[] {
       release.unreleased === true
         ? element("span", [text("Next release, not published yet")])
         : element("span", [
-          text("Released "),
-          element("time", [text(releaseDate(release))], { dateTime: release.date }),
-        ]),
+            text("Released "),
+            element("time", [text(releaseDate(release))], { dateTime: release.date }),
+          ]),
       ...(release === LATEST_RELEASE
         ? [element("span", [text("Latest")], { className: ["sw-release-strip__latest"] })]
         : []),
       ...(older === undefined
         ? []
         : [
-          link(
-            releaseHref(older.version),
-            [spriteIcon("arrow-left"), text(` ${older.version}`)],
-            "prev",
-          ),
-        ]),
+            link(
+              releaseHref(older.version),
+              [spriteIcon("arrow-left"), text(` ${older.version}`)],
+              "prev",
+            ),
+          ]),
       ...(newer === undefined
         ? []
         : [
-          link(
-            releaseHref(newer.version),
-            [text(`${newer.version} `), spriteIcon("arrow-right")],
-            "next",
-          ),
-        ]),
+            link(
+              releaseHref(newer.version),
+              [text(`${newer.version} `), spriteIcon("arrow-right")],
+              "next",
+            ),
+          ]),
       link(RELEASES_HREF, [text("All releases")]),
     ],
     { ariaLabel: "Release versions", className: ["sw-release-strip"], dataPagefindIgnore: "" },
