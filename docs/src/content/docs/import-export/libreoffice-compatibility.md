@@ -1,6 +1,6 @@
 ---
 title: LibreOffice compatibility
-description: Understand the checked LibreOffice round trips, display fixes and known producer differences.
+description: Which LibreOffice round trips are tested, what the test compares, the display fixes, and the one known LibreOffice difference.
 ---
 
 ```ts prelude="core" partial="bytes contains an XLSX workbook saved by LibreOffice" title="Read producer output and retain warnings"
@@ -32,7 +32,7 @@ A passing semantic comparison does **not** mean byte-identical files or full Exc
 <details>
 <summary>Full setup</summary>
 
-Use the public importer on bytes from a host-selected LibreOffice file. No special LibreOffice backend is required:
+Use the normal importer on the bytes of a file saved by LibreOffice. No special LibreOffice backend is required:
 
 ```ts compile title="Read a LibreOffice-saved file"
 import { fromXlsxWorkbookFile, toXlsxWorkbook, initSheetwrite } from "@sheetwrite/core";
@@ -68,11 +68,11 @@ This converts the selected file. It does not invoke LibreOffice or run the repos
 
 ## What the comparison proves
 
-The evidence compares normalized workbook semantics, not ZIP/XML identity. Generated hyperlink IDs may change. Hyperlink presentation moved into cell styles compares equal only when the painted appearance remains equal.
+The test compares what the workbooks hold, not their ZIP and XML byte for byte. Generated hyperlink IDs may change. Hyperlink presentation moved into cell styles compares equal only when the painted appearance remains equal.
 
-The comparison leaves `workbook.xlsxSource` opaque bytes out of the semantic check. LibreOffice can rename parts and add its own theme or document-property graphs. Retained graphs are checked separately by **count per kind**: owner, sheet and relationship type. The result must retain at least as many graphs of each kind as the source; additions are allowed.
+The comparison leaves the kept parts in `workbook.xlsxSource` out of that check. LibreOffice can rename parts and add its own theme or document-property graphs. Retained graphs are checked separately by **count per kind**: owner, sheet and relationship type. The result must retain at least as many graphs of each kind as the source; additions are allowed.
 
-That detects a lost chart, pivot or drawing count. It cannot detect one graph dropped and replaced by another of the same kind on the same owner. It does not prove opaque payload identity across different producers. A direct Sheetwrite no-edit round trip retains [eligible original compressed payloads](/docs/import-export/kept-parts-and-round-trips/).
+That detects a lost chart, pivot or drawing count. It cannot detect one graph dropped and replaced by another of the same kind on the same owner. It does not prove that kept parts stay byte for byte the same across different apps. A direct Sheetwrite no-edit round trip retains [eligible original compressed payloads](/docs/import-export/kept-parts-and-round-trips/).
 
 ## Known producer difference
 

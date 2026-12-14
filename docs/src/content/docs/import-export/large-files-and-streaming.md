@@ -1,6 +1,6 @@
 ---
 title: Large files and streaming
-description: Read seekable files and write bounded chunks while retaining explicit XLSX resource limits.
+description: Import large XLSX files from a File or Blob without reading them into one buffer, and stream exports in small chunks, within set limits.
 ---
 
 ```ts prelude="core" partial="requires an initialized grid and a host-owned WritableStream<Uint8Array> named destination" title="Stream a workbook to a destination"
@@ -20,7 +20,7 @@ await toXlsxWorkbookStream(grid.exportSnapshot(), {
 | Output | Result |
 | --- | --- |
 | Destination receives bytes | Bounded `Uint8Array` chunks, not one complete file buffer. |
-| Destination slows down | Backpressure slows the producer. |
+| Destination slows down | Backpressure slows the export to match. |
 | Reader cancels | Export stops reading the store. |
 | `controller.abort(reason)` | The stream errors with `reason` at the next ZIP entry, worksheet or chunk of cells. |
 
@@ -56,7 +56,7 @@ await toXlsxWorkbookStream(snapshot, options).pipeTo(new WritableStream<Uint8Arr
 console.log(outputBytes); // Total depends on the selected workbook.
 ```
 
-Replace the counting consumer with the host's actual writable destination to save bytes. Collecting chunks into a `Blob` or using `new Response(stream).arrayBuffer()` buffers the output again.
+Replace the counting consumer with your real writable destination to save bytes. Collecting chunks into a `Blob` or using `new Response(stream).arrayBuffer()` buffers the output again.
 
 </details>
 
@@ -65,14 +65,14 @@ Replace the counting consumer with the host's actual writable destination to sav
 | Function | Input | Result |
 | --- | --- | --- |
 | `toCsvStream(sheet, store, options?)` | Visible table view | `ReadableStream<Uint8Array>`. |
-| `toTsvStream(range, store, options?)` | Canonical data-space range | `ReadableStream<Uint8Array>`. |
+| `toTsvStream(range, store, options?)` | A range in data order, ignoring view sorts and filters | `ReadableStream<Uint8Array>`. |
 | `toXlsxTableStream(workbook, store, options?)` | Active-sheet table | `ReadableStream<Uint8Array>`. |
 | `toXlsxWorkbookStream(snapshot, options?)` | Workbook snapshot | `ReadableStream<Uint8Array>`. |
-| `fromXlsxWorkbookFile(file, options?)` | Seekable `File` or `Blob` | `Promise<WorkbookSnapshot>`. |
+| `fromXlsxWorkbookFile(file, options?)` | A `File` or `Blob`, read in parts | `Promise<WorkbookSnapshot>`. |
 
 CSV/TSV remain core-only; XLSX needs the add-on: `initSheetwrite({ addons: [xlsxAddon()] })`. Existing string and `Uint8Array` APIs remain available.
 
-Both buffered and Blob XLSX import retain the ZIP directory and parse each worksheet incrementally from bounded inflated chunks. Neither builds a whole-worksheet string or XML tree. Snapshot cells are built as rows stream, with one cell representation rather than a second parsed record. The snapshot still holds **every imported cell**: streaming is not a lazy or constant-memory workbook store.
+Both XLSX imports, from bytes and from a Blob, keep the ZIP directory and read each worksheet a small decompressed chunk at a time. Neither builds a whole-worksheet string or XML tree. Snapshot cells are built as rows stream, with one cell representation rather than a second parsed record. The snapshot still holds **every imported cell**: streaming is not a lazy or constant-memory workbook store.
 
 ## Resource limits
 
@@ -83,8 +83,8 @@ Every XLSX table/workbook path shares `XlsxWorkbookOptions`:
 | `maxCells` | Logical accepted cells; default `4_194_304`, four whole columns at Excel's 1,048,576-row limit. |
 | `resourceLimits` | Override specific input, archive, XML, dimension, preservation and output budgets. |
 | `signal` | Checked before the work and once per ZIP entry, worksheet and chunk of XML elements or cells, never once per cell. |
-| `onWarning` | Surface structured fidelity losses; one conversion reports at most 64 warnings. |
-| `powerQuery` | Codec for saved Power Query queries, such as `loadPowerQueryCodec()` from `@sheetwrite/queries`. Without it, query parts are kept as opaque parts. |
+| `onWarning` | Report what the file loses, as structured warnings; one conversion reports at most 64 warnings. |
+| `powerQuery` | Reader and writer for saved Power Query queries, such as `loadPowerQueryCodec()` from `@sheetwrite/queries`. Without it, query parts are kept unchanged without being read. |
 | `compression` | Export only: `"deterministic"` (default) or `"native"`. See [XLSX export](/docs/import-export/xlsx-export/#options-and-limits). |
 
 Defaults are exported as `DEFAULT_XLSX_RESOURCE_LIMITS`:
@@ -96,7 +96,7 @@ Defaults are exported as `DEFAULT_XLSX_RESOURCE_LIMITS`:
 | Archive entries | 1,024 |
 | Per-entry uncompressed bytes | 256 MiB |
 | Total uncompressed bytes | 512 MiB |
-| Kept unmodelled part bytes | 64 MiB compressed |
+| Kept parts Sheetwrite does not read | 64 MiB compressed |
 | Compression ratio | ×100 |
 | Sheets | 256 |
 | Rows per sheet | 1,048,576 |

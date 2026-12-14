@@ -1,6 +1,6 @@
 ---
 title: Kept parts and round trips
-description: Keep eligible unmodelled XLSX parts as original compressed bytes and surface losses after edits.
+description: Charts, pivot tables, images and macros Sheetwrite cannot read are kept and saved back unchanged, with a warning when an edit means one must be dropped.
 ---
 
 ```ts prelude="core" partial="bytes contains an imported XLSX or XLSM file" title="Open and save without edits"
@@ -19,7 +19,7 @@ const saved = await toXlsxWorkbook(snapshot, options);
 console.log(snapshot.workbook.xlsxSource?.graphs.length ?? 0);
 ```
 
-The saved workbook retains its modeled cells. Eligible charts, pivot tables, images and macros that Sheetwrite cannot represent travel alongside them as opaque package parts, not as flattened cell values. Charts that the chart model can hold are not kept parts: import reads them into `Sheet.charts`, edits keep them, and export writes them again. Pivot tables that Sheetwrite represents import as pivot definitions; see [XLSX saves](/docs/features/analysis/pivot-tables/#xlsx-saves). See [Charts in XLSX files](/docs/features/analysis/charts/#charts-in-xlsx-files).
+The saved workbook keeps the cells Sheetwrite reads. Charts, pivot tables, images and macros that Sheetwrite cannot read are kept beside them as the file's original parts, not turned into cell values. Charts that the chart model can hold are not kept parts: import reads them into `Sheet.charts`, edits keep them, and export writes them again. Pivot tables that Sheetwrite represents import as pivot definitions; see [XLSX saves](/docs/features/analysis/pivot-tables/#xlsx-saves). See [Charts in XLSX files](/docs/features/analysis/charts/#charts-in-xlsx-files).
 
 | Operation | Result for a kept chart graph (a chart that the chart model cannot hold) |
 | --- | --- |
@@ -32,7 +32,7 @@ The saved workbook retains its modeled cells. Eligible charts, pivot tables, ima
 <details>
 <summary>Full setup</summary>
 
-Use the [complete import setup](/docs/import-export/xlsx-import/) to obtain a snapshot, or read bytes from a host file input. Keep the imported snapshot's `workbook.xlsxSource` when persisting it. The source is JSON-safe; no separate original file is required for eligible parts.
+Use the [complete import setup](/docs/import-export/xlsx-import/) to obtain a snapshot, or read bytes from a file input on your page. Keep the imported snapshot's `workbook.xlsxSource` when you save it. It is plain JSON, so you do not need to keep the original file as well.
 
 ```ts compile title="Round-trip a host-selected file"
 import { fromXlsxWorkbookFile, toXlsxWorkbook, initSheetwrite } from "@sheetwrite/core";
@@ -58,7 +58,7 @@ console.log(saved.byteLength);
 
 Import stores eligible parts in `snapshot.workbook.xlsxSource`. Each part keeps its original compressed ZIP payload and is written back byte for byte without recompression. Only opaque parts are kept, never worksheet XML. Verification inflates bounded chunks and discards them; only relationships are parsed.
 
-The payload is base64-encoded for JSON-safe persistence: about four thirds of its compressed size, plus bounded graph metadata.
+The payload is base64-encoded so it can be saved as JSON: about four thirds of its compressed size, plus a small, limited description of how the parts connect.
 
 | Kept part graph | Kept on save when |
 | --- | --- |
@@ -99,7 +99,7 @@ A query table is a table that a data connection fills ([ECMA-376](https://ecma-i
 
 Parts reached through a relationship into worksheet, table, styles or workbook parts are dropped because Sheetwrite rewrites those parts. External links that are not workbooks (DDE and OLE links), chart sheets, digital signatures and graphs whose relationships point outside the kept parts are also dropped with warnings.
 
-`resourceLimits.maxPreservedBytes` defaults to 64 MiB of compressed data. A graph over this kept-part budget is dropped with a warning rather than making preservation unbounded. This is distinct from hard input/decompression resource failures.
+`resourceLimits.maxPreservedBytes` defaults to 64 MiB of compressed data. A group of parts over this limit is dropped with a warning, so kept parts cannot grow without limit. This is distinct from hard input/decompression resource failures.
 
 Kept parts retain their names and their own `.rels` bytes. New workbook, sheet and package relationship IDs point at them. Pivot caches are re-listed in `workbook.xml`, and slicer and timeline parts in the `extLst` of the workbook and their sheet; each kept part receives its content-type override. Relationship and content-type validity does not mean the graph is editable in Sheetwrite.
 
@@ -113,7 +113,7 @@ A `SheetwriteStore`, or a `Grid` over one, drops a graph when an invalidating ed
 
 A directly passed `WorkbookSnapshot` has no edit history. The backend compares each sheet's source values against its import-time 64-bit fingerprint. This reads all cells once, O(cells), and a difference drops the dependent graph.
 
-Import and store hydration verify payload CRCs and sizes by inflating and discarding bounded chunks. Hydration also checks source values against fingerprints before enabling edit-time pruning. Verification is cached per immutable part object in process memory, never serialized. Direct external snapshots are checked on save. Corrupt payloads drop their graphs with warnings.
+Import, and loading a snapshot into a store, check each part's CRC and size by decompressing it in small chunks that are then discarded. Loading also checks the cell values against their fingerprints before edits can start dropping parts. The result of the check is remembered for each part in memory and never saved. Direct external snapshots are checked on save. Corrupt payloads drop their graphs with warnings.
 
 `xlsxSource` objects are frozen and shared between snapshots from one store. Clone them before changing them.
 
