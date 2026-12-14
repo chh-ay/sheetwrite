@@ -90,6 +90,12 @@ interface Grid
     hideRows(rows: readonly number[]): void;
     showRows(rows?: readonly number[]): void;
     hiddenRows(): readonly number[];
+    getSelectedRows(sheet?: SheetId): number[];
+    setSelectedRows(rows: readonly number[], sheet?: SheetId): void;
+    selectAllRows(options?: {
+      visibleOnly?: boolean;
+    }): void;
+    clearRowSelection(): void;
     canPasteVisibleRows(): boolean;
     sheetRowOf(viewRow: number): number | null;
     viewRowOf(sheetRow: number): number | null;
@@ -270,6 +276,7 @@ interface SheetwriteGridEmits
     "export-error": GridEvents["export-error"];
     "key-bindings-change": GridEvents["key-bindings-change"];
     "custom-lists-change": GridEvents["custom-lists-change"];
+    "row-selection-change": GridEvents["row-selection-change"];
     ready: GridReadyEvent;
     "initialization-error": SheetwriteError;
   }
@@ -299,6 +306,7 @@ interface SheetwriteGridProps
     addons?: GridOptions["addons"];
     renderers?: Record<string, CellRenderer>;
     editors?: GridOptions["editors"];
+    rowSelection?: GridOptions["rowSelection"];
     datePicker?: GridOptions["datePicker"];
     overscan?: number;
     minColumns?: number;

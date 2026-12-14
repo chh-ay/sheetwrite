@@ -90,6 +90,12 @@ interface Grid
     hideRows(rows: readonly number[]): void;
     showRows(rows?: readonly number[]): void;
     hiddenRows(): readonly number[];
+    getSelectedRows(sheet?: SheetId): number[];
+    setSelectedRows(rows: readonly number[], sheet?: SheetId): void;
+    selectAllRows(options?: {
+      visibleOnly?: boolean;
+    }): void;
+    clearRowSelection(): void;
     canPasteVisibleRows(): boolean;
     sheetRowOf(viewRow: number): number | null;
     viewRowOf(sheetRow: number): number | null;
@@ -260,6 +266,7 @@ interface SheetwriteGridProps
     onExportError?: GridAdapterEventHandlers["onExportError"];
     onKeyBindingsChange?: GridAdapterEventHandlers["onKeyBindingsChange"];
     onCustomListsChange?: GridAdapterEventHandlers["onCustomListsChange"];
+    onRowSelectionChange?: GridAdapterEventHandlers["onRowSelectionChange"];
     onReady?: GridAdapterEventHandlers["onReady"];
     className?: string;
     style?: CSSProperties;
@@ -297,6 +304,7 @@ interface SheetwriteGridProps
     renderer?: "canvas"
       | "worker";
     renderers?: Record<string, CellRenderer>;
+    rowSelection?: boolean | RowSelectionOptions;
     theme?: Partial<Theme>;
     transactionResourceLimits?: Partial<TransactionResourceLimits>;
     wasmSource?: EngineSource;
