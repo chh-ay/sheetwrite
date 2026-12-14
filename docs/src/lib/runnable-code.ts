@@ -104,6 +104,23 @@ function disclosure_around(
   return open === undefined || close === undefined ? undefined : [open, close];
 }
 
+/** Whether a node is a runnable fence. */
+function is_runnable(node: RunnableHastNode): boolean {
+  const code = node.tagName === "pre" ? node.children?.[0] : undefined;
+  return code?.tagName === "code" && isRunnableMeta(code.data?.meta);
+}
+
+/**
+ * Whether a node is an MDX page's `<details>` disclosure that holds one
+ * runnable fence and no other code block: MDX parses the disclosure as an
+ * element, where Markdown keeps its tags as raw HTML around the fence.
+ */
+function is_runnable_disclosure(node: RunnableHastNode): boolean {
+  if (node.type !== "mdxJsxFlowElement" || node.name !== "details") return false;
+  const blocks = (node.children ?? []).filter((child) => child.tagName === "pre");
+  return blocks.length === 1 && is_runnable(blocks[0] as RunnableHastNode);
+}
+
 /**
  * Wraps each runnable fence in `<RunnableCode>`. A fence alone in a
  * collapsed disclosure is wrapped with its disclosure, so the Try it button
@@ -119,8 +136,17 @@ export function runnableCodeBlocks() {
       const output: RunnableHastNode[] = [];
       for (let index = 0; index < children.length; index += 1) {
         const child = children[index] as RunnableHastNode;
-        const code = child.tagName === "pre" ? child.children?.[0] : undefined;
-        if (code?.tagName !== "code" || !isRunnableMeta(code.data?.meta)) {
+        if (is_runnable_disclosure(child)) {
+          found = true;
+          output.push({
+            type: "mdxJsxFlowElement",
+            name: COMPONENT,
+            attributes: [{ type: "mdxJsxAttribute", name: "disclosed", value: null }],
+            children: [child],
+          });
+          continue;
+        }
+        if (!is_runnable(child)) {
           visit(child);
           output.push(child);
           continue;

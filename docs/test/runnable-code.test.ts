@@ -59,3 +59,23 @@ it("wraps a fence in a disclosure together with the disclosure and its notes", (
   });
   expect(tree.children).toHaveLength(4);
 });
+
+it("wraps an MDX page's disclosure, which MDX parses as an element, the same way", () => {
+  const disclosure: Node = {
+    type: "mdxJsxFlowElement",
+    name: "details",
+    children: [
+      { type: "element", tagName: "summary", children: [{ type: "text", value: "Full setup" }] },
+      fence("compile runnable"),
+    ],
+  };
+  const tree: Node = { type: "root", children: [disclosure] };
+  runnableCodeBlocks()(tree);
+
+  expect(tree.children?.[1]).toEqual({
+    type: "mdxJsxFlowElement",
+    name: "RunnableCode",
+    attributes: [{ type: "mdxJsxAttribute", name: "disclosed", value: null }],
+    children: [disclosure],
+  });
+});
