@@ -1009,9 +1009,13 @@ function change_table(entries: readonly ChangeEntry[]): ContentNode {
       ),
     ];
   });
-  return element("div", [element("table", [head, ...groups], {})], {
-    className: ["sw-change-table"],
-  });
+  return element(
+    "div",
+    [element("table", [head, ...groups], { className: ["sw-change-table__table"] })],
+    {
+      className: ["sw-change-table"],
+    },
+  );
 }
 
 /**

@@ -149,13 +149,17 @@
 
 /* ── Change table: every breaking change, by area ──────────────────────────
    A plain table on wide screens; on phones each change stacks, its cells
-   labelled, so nothing scrolls sideways. */
+   labelled, so nothing scrolls sideways. Its own class keeps the site's
+   framed-table look (an outer box, uppercase header cells) off it. */
 .sw-prose .sw-change-table {
   margin: var(--sw-space-5) 0 var(--sw-space-8);
 }
 
 .sw-prose .sw-change-table table {
   width: 100%;
+  margin: 0;
+  border: 0;
+  border-radius: 0;
   border-collapse: collapse;
   font-size: var(--sw-text-small);
   line-height: var(--sw-leading-ui);
@@ -164,8 +168,17 @@
 .sw-prose .sw-change-table :is(th, td) {
   padding: var(--sw-space-2) var(--sw-space-3) var(--sw-space-2) 0;
   border-bottom: var(--sw-hairline) solid var(--sw-border);
+  background: transparent;
   text-align: left;
   vertical-align: top;
+}
+
+/* A change's title, a link to its section: sentence case, as its heading. */
+.sw-prose .sw-change-table tbody th {
+  color: var(--sw-fg-strong);
+  font-size: var(--sw-text-small);
+  letter-spacing: normal;
+  text-transform: none;
 }
 
 .sw-prose .sw-change-table thead th {
@@ -219,8 +232,13 @@
     margin-top: var(--sw-space-1);
   }
 
+  .sw-prose .sw-change-table tbody th[scope="row"] {
+    width: auto;
+  }
+
   .sw-prose .sw-change-table td::before {
     color: var(--sw-fg-muted);
+    font-weight: var(--sw-weight-semibold);
     content: attr(data-label) ": ";
   }
 
