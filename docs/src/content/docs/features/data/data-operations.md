@@ -83,7 +83,7 @@ ignoring case, sorts in the list's order before every other value, which then
 sorts as usual; the reverse order puts the entries last. In code, a sort key's
 `customList` does the same, and it exports to XLSX as the sort condition's
 `customList`. A change to the user's lists arrives in a `custom-lists-change`
-event, for the host to store and pass back in `config.customLists`, as Excel
+event, for your app to store and pass back in `config.customLists`, as Excel
 keeps them for every workbook.
 
 ```ts compile title="Sort a range by its third column"
@@ -221,7 +221,7 @@ and fonts; workbook widths/heights remain in base units.
 
 ## Headless columnar queries
 
-Use `@sheetwrite/queries` to parse host-provided CSV or JSON and run saved step
+Use `@sheetwrite/queries` to parse CSV or JSON that your app provides and run saved step
 lists in Rust. It is separate from worksheet display views and does not edit a
 workbook. Importing the package loads no query WASM; the explicit load call does.
 
@@ -253,7 +253,7 @@ of only null values is null, as in
 Fatal failures throw `QueryError`, a `SheetwriteError` with a structured
 `diagnostic`.
 
-The host owns source fetching and credentials. These entry points accept bytes
+Your app fetches the sources and keeps the credentials. These functions accept bytes
 or typed batches; they never fetch a URL. See the
 [query package reference](/docs/api/queries/) for the full interface.
 
@@ -261,7 +261,7 @@ or typed batches; they never fetch a URL. See the
 
 A workbook can save queries in `workbook.queries`. Each saved query has a source,
 its steps, and an optional output table. The queries add-on binds the saved
-queries of each grid to the host's `fetchSource` callback: install
+queries of each grid to your `fetchSource` callback: install
 `queriesAddon({ fetchSource })` through `initSheetwrite`, or give one grid its
 own with `createGrid(host, { addons: { queries: { fetchSource } } })`. The query
 engine loads in the background when such a grid is created; `querySessionOf(grid)`
@@ -317,7 +317,7 @@ async function refreshSales(grid: Grid) {
   sources load. Growth into non-empty cells, or into another table, is
   `blocked`. In both cases nothing is written.
 - Saved locators are public. A locator with a user name or password is
-  rejected, and credentials stay in the host's callback.
+  rejected, and credentials stay in your callback.
 
 ### Query commands in the ribbon
 
