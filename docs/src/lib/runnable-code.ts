@@ -113,10 +113,14 @@ function is_runnable(node: RunnableHastNode): boolean {
 /**
  * Whether a node is an MDX page's `<details>` disclosure that holds one
  * runnable fence and no other code block: MDX parses the disclosure as an
- * element, where Markdown keeps its tags as raw HTML around the fence.
+ * element (contentComponents turns it into a hast element), where Markdown
+ * keeps its tags as raw HTML around the fence.
  */
 function is_runnable_disclosure(node: RunnableHastNode): boolean {
-  if (node.type !== "mdxJsxFlowElement" || node.name !== "details") return false;
+  const is_details =
+    (node.type === "element" && node.tagName === "details") ||
+    (node.type === "mdxJsxFlowElement" && node.name === "details");
+  if (!is_details) return false;
   const blocks = (node.children ?? []).filter((child) => child.tagName === "pre");
   return blocks.length === 1 && is_runnable(blocks[0] as RunnableHastNode);
 }
