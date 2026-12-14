@@ -15,6 +15,10 @@ export const MOVED_HEADINGS: Readonly<Record<string, Readonly<Record<string, str
       "/docs/concepts/documents-and-operations/#document-protocol-and-storage-transactions",
     "cell-values": "/docs/concepts/documents-and-operations/#cell-values",
   },
+  "/docs/start/engine-families/": {
+    "the-families": "/docs/start/engine-families/#what-each-family-holds",
+    "preload-families": "/docs/start/engine-families/#load-families-up-front",
+  },
   "/docs/performance/benchmark-protocol/": {
     "release-comparison": "/docs/performance/release-comparison/",
   },
