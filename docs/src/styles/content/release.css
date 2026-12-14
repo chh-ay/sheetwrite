@@ -252,7 +252,7 @@
    On phones the area names stand over their links. */
 .sw-prose .sw-untyped-changes {
   display: grid;
-  grid-template-columns: minmax(0, 11rem) minmax(0, 1fr);
+  grid-template-columns: max-content minmax(0, 1fr);
   gap: var(--sw-space-2) var(--sw-space-5);
   margin: var(--sw-space-3) 0 0;
 }
