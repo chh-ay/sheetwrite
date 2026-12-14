@@ -1281,6 +1281,35 @@ test("Excel's keys reach the grid and its dialogs: cut and paste, formats, hide,
     .toBe(true);
 });
 
+test("a warning whose list scrolls keeps the list as a Tab stop, so the keyboard can scroll it @portability", async ({
+  page,
+  browserName: browser_name,
+}) => {
+  await open(page);
+  // More lines than the list's eight show.
+  const lost = 14;
+  await page.evaluate((count) => {
+    void window.__sheetwriteSpreadsheetGrid?.confirmXlsxExport(
+      Array.from({ length: count }, (_, index) => ({
+        code: "unsupported-feature" as const,
+        message: `Feature ${index}`,
+        lost: `Feature ${index}`,
+      })),
+    );
+  }, lost);
+  const warning = page.getByRole("alertdialog", { name: "Export XLSX" });
+  const lines = warning.getByRole("list");
+  await expect(lines.getByRole("listitem")).toHaveCount(lost);
+  await warning.getByRole("button", { name: "Close Export XLSX" }).focus();
+  const tab = tabKey(browser_name);
+  await page.keyboard.press(tab);
+  await expect(lines).toBeFocused();
+  await page.keyboard.press(tab);
+  await expect(warning.getByRole("button", { name: "Export", exact: true })).toBeFocused();
+  await page.keyboard.press("Escape");
+  await expect(warning).toHaveCount(0);
+});
+
 test("Format Cells keeps each tab's rows at the top: the tallest tab's height leaves its space below them @portability", async ({
   page,
 }) => {

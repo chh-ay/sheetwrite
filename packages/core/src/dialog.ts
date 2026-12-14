@@ -258,12 +258,15 @@ export function confirmDialog(
   options: ConfirmOptions,
 ): { readonly result: Promise<boolean>; close(): void } {
   let body: string | HTMLElement = options.message;
-  if (options.details?.length) {
+  const list = options.details?.length
+    ? h("ul", "sheetwrite-dialog-list", ...options.details.map((line) => h("li", null, line)))
+    : null;
+  if (list) {
     body = h(
       "div",
       { id: `sheetwrite-dialog-details-${++dialog_count}`, class: "sheetwrite-dialog-section" },
       h("p", "sheetwrite-dialog-message", options.message),
-      h("ul", "sheetwrite-dialog-list", ...options.details.map((line) => h("li", null, line))),
+      list,
     );
   }
   const dialog = openDialog(grid, {
@@ -277,6 +280,20 @@ export function confirmDialog(
     cancel: "cancel",
   });
   if (typeof body !== "string") dialog.element.setAttribute("aria-describedby", body.id);
+  if (list) {
+    // Firefox gives a scrolling box a Tab stop even when it does not scroll.
+    // The list takes one only while it scrolls, so the keyboard can still
+    // scroll a long list; a resize can rewrap its lines, so check again then.
+    const sync_tab_stop = (): void => {
+      list.tabIndex = list.scrollHeight > list.clientHeight ? 0 : -1;
+    };
+    sync_tab_stop();
+    if (typeof ResizeObserver !== "undefined") {
+      const observer = new ResizeObserver(sync_tab_stop);
+      observer.observe(list);
+      void dialog.result.finally(() => observer.disconnect());
+    }
+  }
   return { result: dialog.result.then((value) => value === "ok"), close: () => dialog.close() };
 }
 
