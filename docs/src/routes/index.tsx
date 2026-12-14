@@ -154,21 +154,21 @@ function FactsRow(props: { readonly bench: LandingBenchData }) {
   const facts: Fact[] = [
     {
       value: count(excelRecordedChecks),
-      label: `checks recorded from Excel, ${count(excelDifferences)} differences`,
+      label: `results checked against Excel, ${count(excelDifferences)} differ`,
     },
-    { value: count(functionCount), label: "Excel functions in one engine" },
+    { value: count(functionCount), label: "Excel functions" },
   ];
   const { heroStats: hero_stats, downloads } = props.bench;
   if (props.bench.available && hero_stats !== undefined) {
     facts.push({
       value: `${hero_stats.millionRowMedianMs} ms`,
-      label: "median interaction at 1,000,000 rows, Linux x86-64",
+      label: "median response with 1,000,000 rows, Linux x86-64",
     });
   }
   if (downloads !== undefined) {
     facts.push({
       value: kib(downloads.coreFirstLoadBrotliBytes),
-      label: "first load of the grid and its engine, Brotli",
+      label: "to download the grid and its engine, Brotli",
     });
   }
   return (
@@ -230,7 +230,7 @@ function claims(evidence: LandingEvidence | undefined): Claim[] {
     {
       claim: "It calculates what Excel calculates.",
       detail:
-        "Every check Excel can run is recorded from Excel itself and compared. What Sheetwrite does not do is listed, with its reason.",
+        "Each result is recorded in Excel itself, then compared. What Sheetwrite does not do is listed, with the reason.",
       href: "/docs/reference/compatibility-results/",
       link: "Read the checked results",
       figures: [
@@ -243,34 +243,36 @@ function claims(evidence: LandingEvidence | undefined): Claim[] {
     {
       claim: "It opens your Excel file.",
       detail:
-        "Formulas, styles, tables, charts and pivot tables come in and go back out. What cannot be kept is a named warning, never a silent change.",
+        "Formulas, styles, tables, charts and pivot tables come in and go back out. If something cannot be kept, a warning names it.",
       href: "/showcases/interoperability/",
-      link: "Round-trip a workbook",
+      link: "Open, edit and save a workbook",
       figures: [
         {
           value: "Open, save",
-          label:
-            "charts, pivot tables, images and macros it cannot model travel as their original parts",
+          label: "charts, pivot tables, images and macros it cannot edit are kept as they were",
         },
         {
           value: "Edit, save",
-          label: "a part an edit makes stale is dropped with a structured warning",
+          label: "a part your edit makes out of date is dropped, with a warning",
         },
       ],
-      source: "The rules are in the guide to kept parts and round trips.",
+      source: "The guide lists what is kept and what is dropped.",
     },
   ];
   if (evidence !== undefined) {
     rows.push({
       claim: "It stays fast at a million rows.",
       detail:
-        "The grid paints only what is on screen and the engine recalculates only what changed. The method and the failed runs are published with the numbers.",
+        "The grid draws only what is on screen. The engine recalculates only what changed. The method and the failed runs are published with the numbers.",
       href: "/showcases/performance/",
       link: "Scroll a billion cells",
       figures: [
-        { value: `${evidence.heroStats.millionRowMedianMs} ms`, label: "median interaction" },
+        { value: `${evidence.heroStats.millionRowMedianMs} ms`, label: "median response" },
         { value: count(evidence.heroStats.millionRowScenarios), label: "interactions timed" },
-        { value: `${evidence.heroStats.millionRowHeapMb} MB`, label: "heap with the rows loaded" },
+        {
+          value: `${evidence.heroStats.millionRowHeapMb} MB`,
+          label: "memory with the rows loaded",
+        },
       ],
       source: `1,000,000 rows, ${evidence.capture.browser}, Linux x86-64, median of ${evidence.capture.rounds} rounds.`,
     });
@@ -350,14 +352,14 @@ function Landing() {
       <main id="main-content">
         <section aria-labelledby="landing-title" class="sw-lp-hero">
           <div class="sw-cell sw-lp-hero__copy">
-            <p class="sw-lp-eyebrow">Open-source spreadsheet engine</p>
+            <p class="sw-lp-eyebrow">Open-source spreadsheet library</p>
             <h1 id="landing-title">
               A real spreadsheet, <br />
               inside your app.
             </h1>
             <p class="sw-lp-hero__lede">
-              Excel’s formulas, pivot tables, charts and files, on a canvas grid with a Rust engine.
-              Your app keeps the data, the UI and the server.
+              Excel’s formulas, pivot tables, charts and .xlsx files, in a grid you add to your app.
+              Your data stays in your app and on your server.
             </p>
             <div class="sw-lp-actions">
               <a class="sw-lp-button" href="/docs/start/">
@@ -388,7 +390,7 @@ function Landing() {
         <section aria-labelledby="landing-index" class="sw-lp-index">
           <header class="sw-cell sw-lp-index__head">
             <p class="sw-lp-eyebrow">What it does</p>
-            <h2 id="landing-index">Everything a workbook needs. Each one runs live.</h2>
+            <h2 id="landing-index">Everything a workbook needs, running live.</h2>
           </header>
           <For each={CAPABILITY_INDEX}>{(group) => <CapabilityRows group={group} />}</For>
         </section>
@@ -399,10 +401,10 @@ function Landing() {
           <section aria-labelledby="landing-how" class="sw-lp-section">
             <header class="sw-lp-head">
               <p class="sw-lp-eyebrow">How it works</p>
-              <h2 id="landing-how">Three layers. One clear line of ownership.</h2>
+              <h2 id="landing-how">Three parts, each with one job.</h2>
               <p>
-                The Grid handles input and painting. The engine stores cells and recalculates. Your
-                application decides what to save and where.
+                The grid takes input and draws the cells. The engine stores the cells and
+                recalculates. Your app decides what to save, and where.
               </p>
             </header>
             <Island
@@ -412,7 +414,7 @@ function Landing() {
               props={{}}
             />
             <MoreLink class="sw-lp-more" href="/docs/concepts/runtime-ownership/">
-              Read the runtime-ownership model
+              Read who owns what
             </MoreLink>
           </section>
 
@@ -421,8 +423,8 @@ function Landing() {
               <p class="sw-lp-eyebrow">See it happen</p>
               <h2 id="landing-stories">The hard parts of a spreadsheet, handled.</h2>
               <p>
-                Short stories about work that a table component leaves to you. Each one links to the
-                live example that runs it for real.
+                Work that a table component leaves to you, shown step by step. Each story links to a
+                live example.
               </p>
             </header>
             <Island component={StoryReel} hydrate="visible" name="landing-stories" props={{}} />
@@ -431,10 +433,10 @@ function Landing() {
           <section aria-labelledby="landing-code" class="sw-lp-section sw-lp-split">
             <header class="sw-lp-head">
               <p class="sw-lp-eyebrow">Start in minutes</p>
-              <h2 id="landing-code">Mount a Grid in the framework you already use.</h2>
+              <h2 id="landing-code">Add a grid in the framework you already use.</h2>
               <p>
-                One engine, four entry points. The adapters share one lifecycle: create on mount,
-                apply live option changes, and destroy on unmount.
+                The same grid in React, Vue, Svelte or plain TypeScript. Each one creates it on
+                mount, updates its options live and removes it on unmount.
               </p>
               <div class="sw-lp-split__install">
                 <PackageCommand packages="@sheetwrite/core" />
@@ -481,15 +483,14 @@ function Landing() {
           <section aria-labelledby="landing-engine" class="sw-lp-section sw-lp-engines">
             <header class="sw-lp-head">
               <p class="sw-lp-eyebrow">Formula engine</p>
-              <h2 id="landing-engine">Every function in one engine, loaded as formulas need it.</h2>
+              <h2 id="landing-engine">Every function, loaded when a formula needs it.</h2>
             </header>
             <div class="sw-lp-engines__choices">
               <article>
                 <span>First load</span>
                 <strong>@sheetwrite/wasm</strong>
                 <p>
-                  Included by the core package. Storage, recalculation and the standard functions in
-                  the primary module.
+                  Comes with the core package: cell storage, recalculation and the common functions.
                 </p>
                 <Show when={downloads}>
                   {(sizes) => (
@@ -507,7 +508,7 @@ function Landing() {
               </article>
               <article data-variant="full">
                 <span>On first use</span>
-                <strong>Engine families</strong>
+                <strong>Extra function groups</strong>
                 <p>
                   Grouping, pivots, LAMBDA, statistics, regression, finance, regex and matrices,
                   each loaded the first time a formula needs it.
@@ -547,11 +548,11 @@ function Landing() {
               <h2 id="landing-bench">Measured, not promised.</h2>
               <p>
                 How many times faster Sheetwrite is than Handsontable
-                {evidence ? ` ${evidence.capture.engineVersions.handsontable}` : ""} in saved
-                browser captures, on each machine. Every interaction must return the correct result;
-                failed runs stay failed. Handsontable 19.0 is not compared: it needs a licence key
-                to evaluate. Its release notes report faster text sorting and row-removal undo, and
-                new XLSX import and export, a formula bar and multiple sheets.
+                {evidence ? ` ${evidence.capture.engineVersions.handsontable}` : ""}, measured in
+                real browsers on each machine. Every interaction must give the correct result, and a
+                failed run is shown as failed. Handsontable 19.0 is not compared, because it needs a
+                licence key to try. Its release notes report faster text sorting and faster undo of
+                removed rows, and new XLSX import and export, a formula bar and multiple sheets.
               </p>
             </header>
             <Show
@@ -580,8 +581,8 @@ function Landing() {
             <div>
               <h2 id="landing-close">Put a real spreadsheet in your product.</h2>
               <p>
-                Start with the core package. Add the full formula engine or XLSX exchange when you
-                need them.
+                Start with the core package. Add every formula, or Excel file support, when you need
+                them.
               </p>
             </div>
             <div class="sw-lp-actions">
@@ -600,7 +601,9 @@ function Landing() {
         <div class="sw-landing-footer__inner">
           <div class="sw-landing-footer__brand">
             <strong>Sheetwrite</strong>
-            <p>A spreadsheet engine for the browser. Rust and WebAssembly, any framework.</p>
+            <p>
+              A spreadsheet library for web apps, built in Rust and WebAssembly, for any framework.
+            </p>
             <span class="sw-landing-footer__meta">v{corePackage.version} · MIT licensed</span>
           </div>
           <nav aria-label="Footer" class="sw-landing-footer__nav">

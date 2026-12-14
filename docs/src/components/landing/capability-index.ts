@@ -33,7 +33,7 @@ export const CAPABILITY_INDEX: readonly CapabilityGroup[] = [
       {
         name: "Excel files",
         summary: "Open and save .xlsx with formulas, styles, charts and pivot tables.",
-        proof: "Import a workbook; every lossy case is a named warning",
+        proof: "Open a workbook; anything it cannot keep is named",
         href: "/showcases/interoperability/",
       },
       {
@@ -96,14 +96,15 @@ export const CAPABILITY_INDEX: readonly CapabilityGroup[] = [
     items: [
       {
         name: "1,000,000 rows",
-        summary: "A billion addressable cells, paged from your server as they scroll into view.",
+        summary: "A billion cells, loaded from your server as they scroll into view.",
         proof: "Jump to the last of 1,000,000 rows",
         href: "/showcases/performance/",
       },
       {
         name: "Collaboration",
-        summary: "Ordered commits through your server, with every conflict recovered in the open.",
-        proof: "Take one of two clients offline, edit, reconnect",
+        summary:
+          "Several people edit one workbook through your server. Conflicts are shown, never hidden.",
+        proof: "Take one person offline, edit, reconnect",
         href: "/showcases/collaboration/",
       },
       {
@@ -119,8 +120,8 @@ export const CAPABILITY_INDEX: readonly CapabilityGroup[] = [
     items: [
       {
         name: "React, Vue, Svelte, plain TypeScript",
-        summary: "One engine, four adapters, one lifecycle.",
-        proof: "The same workbook in each framework's own workbench",
+        summary: "The same grid and the same API in each.",
+        proof: "The same workbook in each framework",
         href: "/react/",
       },
       {
