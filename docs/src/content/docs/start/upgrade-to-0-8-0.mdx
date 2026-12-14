@@ -8,14 +8,38 @@ Each section lists what changed in 0.8.0 and what replaces it. "Before" code
 is 0.7.4 code, and "after" code is 0.8.0 code. From 0.7.0 to 0.7.3, read the notes
 of the releases in between too.
 
-## Update packages together
+## Upgrade in three steps
+
+<Steps>
+<Step title="Update every package together">
 
 Install 0.8.0 for every `@sheetwrite/*` package that you use. Packages from
 different versions are not supported together.
 
-Tick each change off as you go. The list keeps your ticks only while this page is open.
+```sh
+npm install @sheetwrite/core@0.8.0
+```
 
-<Checklist />
+</Step>
+<Step title="Run your type check">
+
+Most of the changes are in the types, so TypeScript shows the lines to change: the
+removed formulas package and engine type, the engine option, the imports that moved,
+and the API results that changed. The table below says which changes TypeScript finds.
+
+</Step>
+<Step title="Read the changes that TypeScript does not find">
+
+These change how the grid behaves, not its types:
+
+<UntypedChanges />
+
+</Step>
+</Steps>
+
+## Every breaking change
+
+<ChangeTable />
 
 <Accordion title="Every API change in one table">
 
@@ -38,13 +62,15 @@ Tick each change off as you go. The list keeps your ticks only while this page i
 | `--sheetwrite-tab-font`, `--sheetwrite-tab-hover-bg`, `--sheetwrite-tab-active-bg` | `--sheetwrite-widget-font`, `--sheetwrite-menu-hover`, `--sheetwrite-widget-selection` on `.sheetwrite-tabbar` |
 | `--sheetwrite-py`, `--sheetwrite-px`, `--sheetwrite-radius-policy`, `data-size="sm"` | `--sheetwrite-unit`, `--sheetwrite-radius-scale` and the radius roles, `data-density="compact"` |
 | `.sheetwrite-segmented` to style Format Cells' tabs | `.sheetwrite-dialog-tabs` and `.sheetwrite-dialog-tab` |
-| No stated minimum browser, Node or Bun | Chrome 140, Edge 140, Firefox 133, Safari 18.2, Node 26, Bun 1.4.5 |
+| No stated minimum browser or Node | Chrome 140, Edge 140, Firefox 133, Safari 18.2, Node 25 |
 | `@sheetwrite/wasm/wasm`, `@sheetwrite/wasm/history/wasm` | `@sheetwrite/wasm/engine.wasm`, `@sheetwrite/wasm/history.wasm` |
 | `initSheetwrite({ source: compiledPrimaryModule })` | `initSheetwrite({ source: engineModules })`, or the primary module's URL |
 
 </Accordion>
 
-<Change title={"Load the packages as ES modules"} who={"Code that loads Sheetwrite with `require`, or a tool that reads the `module` field"} for="setup" search={["require(\"@sheetwrite/"]}>
+## Installing and the engine
+
+<Change title={"Load the packages as ES modules"} who={"Code that loads Sheetwrite with `require`, or a tool that reads the `module` field"} area="install" typed="no" todo={"Load the packages with `import`, not `require`."} search={["require(\"@sheetwrite/"]}>
 
 The packages are ES modules only, and their manifests no longer have a
 `module` field. `main` and `exports` already named the same ES module files,
@@ -55,7 +81,7 @@ them. In a CommonJS file, load them with a dynamic `import()`.
 
 </Change>
 
-<Change title={"Remove the formulas package"} who={"Apps that install `@sheetwrite/formulas`"} for="setup" search={["@sheetwrite/formulas", "@sheetwrite/wasm/wasm", "@sheetwrite/wasm/history/wasm"]}>
+<Change title={"Remove the formulas package"} who={"Apps that install `@sheetwrite/formulas`"} area="install" typed="yes" todo={"Uninstall `@sheetwrite/formulas` and call `initSheetwrite()`."} search={["@sheetwrite/formulas", "@sheetwrite/wasm/wasm", "@sheetwrite/wasm/history/wasm"]}>
 
 `@sheetwrite/formulas` is no longer published. The one engine computes
 every function, `LAMBDA`, `GROUPBY` and `PIVOTBY`, pivot table, data model and
@@ -171,7 +197,7 @@ Its engine is merged into `@sheetwrite/wasm`, which `@sheetwrite/core` installs.
 
 </Change>
 
-<Change title={"The engine option is `{ preload }`"} who={"Code that passes `engine` to `initSheetwrite`"} for="setup" search={["initSheetwrite({ engine"]}>
+<Change title={"The engine option is `{ preload }`"} who={"Code that passes `engine` to `initSheetwrite`"} area="install" typed="yes" todo={"Pass `engine: { preload }`, or no `engine`."} search={["initSheetwrite({ engine"]}>
 
 `engine` no longer takes an engine module. It takes `EngineOptions`:
 `preload` names the families to load with the engine, or `"all"`. Without it, a
@@ -208,7 +234,7 @@ Selecting an engine can no longer conflict, so 0.7.4's rule that a second
 
 </Change>
 
-<Change title={"The SheetwriteEngine type is removed"} who={"TypeScript code that names `SheetwriteEngine`"} for="setup" search={["SheetwriteEngine"]}>
+<Change title={"The SheetwriteEngine type is removed"} who={"TypeScript code that names `SheetwriteEngine`"} area="install" typed="yes" todo={"Use `EngineFamily` or `EngineOptions`."} search={["SheetwriteEngine"]}>
 
 `SheetwriteEngine`, the type of an engine module, is gone with the option that
 took it. Code that typed an engine module types the options or the families
@@ -234,71 +260,125 @@ await initSheetwrite({ engine });
 
 </Change>
 
-<Change title={"A function's first use can show #GETTING_DATA"} who={"Browser code that reads a formula's result right after writing it"} for="api">
+<Change title={"Chart drawing moves to `@sheetwrite/charts/svg`"} who={"Code that imports `renderChartSvg` or `createChartRenderer`"} area="install" typed="yes" todo={"Import from `@sheetwrite/charts/svg`."} search={["renderChartSvg", "createChartRenderer"]}>
 
-A formula that calls a function of a family that has not loaded yet shows
-`#GETTING_DATA`, with the faint loading bar, until the family arrives; then it
-calculates. In 0.7.4 the default engine returned `#NAME?` for such a function,
-and the full engine calculated it at once. Node loads every family with the
-engine, so tests, headless scripts and server rendering see no
-`#GETTING_DATA`.
+`renderChartSvg`, `createChartRenderer` and the types `ChartSize` and
+`ChartSvgOptions` are no longer exported from `@sheetwrite/charts`. Import them
+from `@sheetwrite/charts/svg`. Nothing else about them changes.
 
-Code that reads a result right after it writes a formula, in a browser, waits
-for the family first.
+`chartsAddon()`, `createChartViewCache` and the chart types stay in
+`@sheetwrite/charts`. An app that installs the add-on needs no change: the
+add-on loads the drawing code when a grid first draws a chart. 
+```ts compile title="Import chart drawing from its entry point"
+import type { ChartView } from "@sheetwrite/charts";
+import { renderChartSvg } from "@sheetwrite/charts/svg";
 
-<Compare before="0.7.4" after="0.8.0">
-
-```js partial="0.7.4 code"
-await initSheetwrite({ engine: formulas });
-const grid = createGrid(host, { workbook });
-grid.applyTransaction({ patches: [{ op: "set", addr, value: { kind: "formula", src: "=XIRR(A1:A4,B1:B4)" } }] });
-const irr = grid.store.getCell(addr).resolved;
+export function showChart(host: HTMLElement, view: ChartView) {
+  host.replaceChildren(renderChartSvg(view, { width: 320, height: 200 }));
+}
 ```
 
-```ts compile title="Load the family before reading its result"
-import {
-  type CellAddress,
-  createGrid,
-  initSheetwrite,
-  type Workbook,
-} from "@sheetwrite/core";
+<Why>
 
-declare const host: HTMLElement;
-declare const workbook: Workbook;
-declare const addr: CellAddress;
+Before, a build that imported the package root from two places, such as the add-on at startup and `renderChartSvg` on a lazy route, could load the drawing code at startup with some bundlers (Vite 8, for one). The root entry no longer holds it.
 
-await initSheetwrite({ engine: { preload: ["finance"] } });
-const grid = createGrid(host, { workbook });
-grid.applyTransaction({
-  patches: [{ op: "set", addr, value: { kind: "formula", src: "=XIRR(A1:A4,B1:B4)" } }],
-});
-export const irr = grid.store.getCell(addr).resolved;
-```
-
-</Compare>
-
-A grid redraws a waiting formula by itself; listen to the `change` event to
-react when it calculates.
+</Why>
 
 </Change>
 
-<Change title={"A loading value is #GETTING_DATA"} who={"Code that compares a value with `\"#LOADING!\"`"} for="api" search={["#LOADING!"]}>
+<Change title={"Dashboards come with an add-on"} who={"Apps that show dashboards"} area="install" typed="no" todo={"Add the dashboards add-on."} search={["kind: \"dashboard\"", "newDashboard"]}>
 
-A value that is still loading, from an engine family or from
-[paged data](/docs/concepts/calculation-engine/#paged-data-and-values-still-loading),
-is now `#GETTING_DATA`, Excel's name for it, in place of `#LOADING!`. `getCell`
-returns it, `ERROR.TYPE` gives 8 for it, and the grid still paints the loading
-bar where its text would be. Code that compared a value with `"#LOADING!"`
-compares it with `"#GETTING_DATA"`.
+The dashboard view and the **Insert › Dashboard** commands (New Dashboard and
+KPI Card) are the dashboards add-on, exported from `@sheetwrite/core/dashboards`,
+so a page that shows no dashboards no longer carries them. Install it to keep
+dashboards as they were:
 
-| 0.7.4 | 0.8.0 |
-| --- | --- |
-| `cell.resolved === "#LOADING!"` | `cell.resolved === "#GETTING_DATA"` |
-| Typing `#GETTING_DATA` stored text | It stores the error value, which shows its text, not the loading bar |
+```ts compile title="Install the dashboards add-on"
+import { initSheetwrite } from "@sheetwrite/core";
+import { dashboardsAddon } from "@sheetwrite/core/dashboards";
+
+await initSheetwrite({ addons: [dashboardsAddon()] });
+```
+
+Without it, dashboard sheets are still kept: snapshots, undo, sync, XLSX,
+`grid.addSheet({ kind: "dashboard" })` and `grid.actions.newDashboard()` work
+as before, but a dashboard sheet shows no items and the ribbon and toolbar
+have no Dashboard group. A custom toolbar item `{ action: "newDashboard" }`
+shows only with the add-on.
 
 </Change>
 
-<Change title={"getRuntimeResourceSnapshot returns a promise"} who={"Code that reads the runtime resource report"} for="api" search={["getRuntimeResourceSnapshot"]}>
+<Change title={"Chart commands come with the charts add-on"} who={"Apps whose users insert or edit charts"} area="install" typed="no" todo={"Add the charts add-on."}>
+
+**Insert › Chart**, **PivotChart**, the **Chart Design** tab, the chart panel,
+and a chart's **Edit chart**, **Format Chart Area…** and **Chart Elements** now
+show only once `chartsAddon()` from `@sheetwrite/charts` is installed. In 0.7.4
+they showed in every grid, and without the add-on a new chart was a frame with
+its title. Charts in a document are unchanged without the add-on: they are
+kept, saved, synchronized and exported, show as frames with their titles, and
+can be deleted. An app that installs the add-on needs no change.
+
+</Change>
+
+<Change title={"The pivot UI comes with an add-on"} who={"Apps whose users create or edit pivots"} area="install" typed="no" todo={"Add the pivots add-on."}>
+
+The pivot UI is the pivots add-on, exported from `@sheetwrite/core/pivots`,
+so a page that edits no pivots no longer carries it: the PivotTable Fields
+panel, the PivotTable menu, the field and +/- buttons, Show Details, typed
+item names, GETPIVOTDATA pointing, the pivot dialogs, the PivotTable Analyze
+and Design tabs, **Insert › PivotTable** and **Recommended PivotTables**,
+**PivotChart**, **Insert › Slicer** and **Timeline**, the Slicer and Timeline
+tabs, a PivotChart's field buttons, the data model's panels (**Data Model**,
+**Relationships**, **Measures**) and `grid.actions.showPivotFields()`.
+Install it to keep them:
+
+```ts compile title="Install the pivots add-on"
+import { initSheetwrite } from "@sheetwrite/core";
+import { pivotsAddon } from "@sheetwrite/core/pivots";
+
+await initSheetwrite({ addons: [pivotsAddon()] });
+```
+
+Pivots themselves are unchanged without it: `setPivot`, `getPivotResult`,
+`getPivotFields`, their output, styles and column fit, undo, sync and XLSX
+work as before. Without the add-on, a pivot's output opens no cell editor on
+a double-click, refuses an entry typed over it, offers Copy and Format Cells
+in its cell menu, and a formula that points at it gets a plain reference
+instead of `GETPIVOTDATA`. Slicers and timelines still show, and filter when
+their buttons are clicked.
+
+</Change>
+
+<Change title={"Browsers and Node have a stated minimum"} who={"Apps that serve older browsers, and servers and scripts on Node 24 or older"} area="install" typed="no" todo={"Check your browser and Node targets."}>
+
+0.8.0 needs Chrome 140, Edge 140, Firefox 133, Safari 18.2 (on macOS and
+iOS) or Node 25, or later versions.
+[Supported browsers](/docs/start/installation/#supported-browsers) has the
+table. 0.7.4 stated no minimum and ran on older versions, Node 24 among them.
+
+On an older runtime `initSheetwrite()` rejects with a `SheetwriteError` whose
+`code` is `"unsupported-runtime"`, before it downloads the engine; in 0.7.4 an
+old browser failed later, at the first built-in it lacked. A host that still
+serves such browsers can catch that code and show its own message, or stay on
+0.7.4. Move servers and scripts that load `@sheetwrite/*` packages to Node 26,
+the long-term support release.
+
+```ts compile title="Tell an old browser apart"
+import { initSheetwrite, isSheetwriteError } from "@sheetwrite/core";
+
+try {
+  await initSheetwrite();
+} catch (error) {
+  if (!isSheetwriteError(error) || error.code !== "unsupported-runtime") throw error;
+  document.body.textContent = "This page needs a newer browser.";
+}
+```
+
+</Change>
+
+## Grid and document API
+
+<Change title={"getRuntimeResourceSnapshot returns a promise"} who={"Code that reads the runtime resource report"} area="api" typed="yes" todo={"`await` the report."} search={["getRuntimeResourceSnapshot"]}>
 
 `grid.getRuntimeResourceSnapshot(...)` and
 `SheetwriteStore#getRuntimeResourceSnapshot(...)` return
@@ -326,7 +406,7 @@ The first call waits for the engine's `memory` family.
 
 </Change>
 
-<Change title={"Saved pivot output is not displayed"} who={"Code that checks a pivot result's `\"saved\"` status"} for="api" search={["getPivotResult", "\"saved\""]}>
+<Change title={"Saved pivot output is not displayed"} who={"Code that checks a pivot result's `\"saved\"` status"} area="api" typed="yes" todo={"Drop the check for `\"saved\"`."} search={["getPivotResult", "\"saved\""]}>
 
 In 0.7.4 the default engine showed a pivot's `savedOutput`, the values that Excel
 rendered, without calculating the pivot. No engine shows them in 0.8.0: the
@@ -360,7 +440,7 @@ const stop = grid.on("change", () => {
 
 </Change>
 
-<Change title={"Add-ons declare engine families"} who={"Add-ons whose hooks call into an engine family, and grids with host functions"} for="addons" search={["SheetwriteAddon", "functionsAddon"]}>
+<Change title={"Add-ons declare engine families"} who={"Add-ons whose hooks call into an engine family, and grids with host functions"} area="api" typed="no" todo={"List `engineFamilies` on the add-on."} search={["SheetwriteAddon", "functionsAddon"]}>
 
 An add-on whose hooks call into a family names it in `engineFamilies`, and
 `initSheetwrite` loads those families before the add-on's `setup` runs.
@@ -398,47 +478,7 @@ await initSheetwrite({ addons: [pivotReportAddon] });
 
 </Change>
 
-<Change title={"Sync and collaboration move to `@sheetwrite/core/sync`"} who={"Code that imports sync, comments, presence or rebase from `@sheetwrite/core`"} for="sync" search={["SyncCoordinator", "CommentCoordinator", "PresenceCoordinator", "rebaseDocumentOperations"]}>
-
-`SyncCoordinator`, `CommentCoordinator`, `PresenceCoordinator`,
-`rebaseDocumentOperations` and the types and errors that go with them are no
-longer exported from `@sheetwrite/core`. Import them from
-`@sheetwrite/core/sync`. Nothing else about them changes. 
-Split each import: keep the grid and persistence names on `@sheetwrite/core`
-and take the sync names from `@sheetwrite/core/sync`.
-
-```ts compile title="Import sync from its entry point"
-import type { Grid, PersistenceAdapter } from "@sheetwrite/core";
-import { rebaseDocumentOperations, SyncCoordinator } from "@sheetwrite/core/sync";
-
-export function connect(grid: Grid, adapter: PersistenceAdapter, documentId: string, serverVersion: number) {
-  return new SyncCoordinator(grid, adapter, { documentId, serverVersion });
-}
-export { rebaseDocumentOperations };
-```
-
-These names move:
-
-| Group | Names |
-| --- | --- |
-| Sync | `SyncCoordinator`, `SyncPendingCapacityError`, `SyncProtocolError`, `DEFAULT_SYNC_COORDINATOR_LIMITS`, and the types `SyncCoordinatorOptions`, `SyncCoordinatorEvent`, `SyncCoordinatorLimits`, `SyncPendingQueueLimits`, `SyncPendingCapacityState`, `SyncStateSnapshot`, `SyncActivityState`, `SyncConnectionState`, `SyncConflictRecovery`, `SyncConflictReloadReason`, `SyncVersionGapRequest`, `SyncProtocolErrorCode`, `PendingCommitStorage`, `PendingCommitLoadOptions` |
-| Comments and presence | `CommentCoordinator`, `PresenceCoordinator`, and the types `CommentAdapter`, `CommentAnchor`, `CommentAuthorRef`, `CommentCoordinatorEvent`, `CommentCoordinatorOptions`, `CommentListResult`, `CommentMessage`, `CommentMutation`, `CommentMutationRequest`, `CommentMutationResponse`, `CommentThread`, `VersionedCommentEvent`, `PresenceActor`, `PresenceCoordinatorEvent`, `PresenceCoordinatorOptions`, `PresenceMessage`, `PresencePrivacyOptions`, `PresenceTransport` |
-| Rebase | `rebaseDocumentOperations`, and the types `DocumentRebaseResult`, `RebaseConflict`, `RebaseConflictCode` |
-
-The persistence contract stays in `@sheetwrite/core`: `PersistenceAdapter`,
-`MemoryPersistenceAdapter`, `PendingCommit`, `VersionedOperation`,
-`SyncMutationRecord`, `RemoteOperationSource` and `grid.applyRemoteOperations`.
-`IndexedDbPendingCommitStorage` stays in `@sheetwrite/core/browser`.
-
-<Why>
-
-A grid that does not sync never loads this code, even from a bundled build.
-
-</Why>
-
-</Change>
-
-<Change title={"A cell write keeps the cell's style"} who={"Code that writes cells with `set` operations"} for="api" search={["op: \"set\""]}>
+<Change title={"A cell write keeps the cell's style"} who={"Code that writes cells with `set` operations"} area="api" typed="no" todo={"Pass the style in the write that should change it."} search={["op: \"set\""]}>
 
 A `set` operation without a `style` now keeps the cell's style, as entering a
 value or formula does in Excel. In 0.7.4 it removed the style, so a formula
@@ -456,51 +496,7 @@ Paste does. Operations saved or synced by 0.7.4 replay with the 0.8.0 meaning.
 
 </Change>
 
-<Change title={"Typed error values are a cell value kind"} who={"Code that branches on `CellValue.kind`, and apps whose 0.7.4 and 0.8.0 clients share documents"} for="api sync" search={["CellValue", ".kind"]}>
-
-Typing `#N/A`, or another of Excel's ten error values, `#SPILL!`, `#CALC!` and
-`#GETTING_DATA` included, in any letter case, now stores an error value, as
-Excel does: `ISNA` is `TRUE` for `#N/A`, `SUM` returns it, and the status bar
-counts it as an error. In 0.7.4 it was text. A leading apostrophe or the Text
-format keeps the entry as text.
-
-`CellValue` has a fourth kind, `{ kind: "error", error: CellErrorCode }`, so a
-`switch` or `if` chain over `CellValue.kind` needs an `error` case.
-`CELL_ERROR_CODES` lists the ten codes, and `ResolvedCell.error` names the
-error a cell holds; its `resolved` is still the error's text.
-
-```ts compile title="Handle the error kind"
-import type { CellValue } from "@sheetwrite/core";
-
-export function describeValue(value: CellValue): string {
-  switch (value.kind) {
-    case "literal":
-      return String(value.value ?? "");
-    case "error":
-      return value.error;
-    case "ref":
-      return "a reference";
-    case "formula":
-      return value.src;
-  }
-}
-```
-
-- A packed `setBlock` names its error cells in `block.errors`, as
-  `[offset, error]` pairs, and `ClipboardWindowView.errors` lists them in a
-  clipboard read.
-- Snapshots keep `schemaVersion: 1`, but Sheetwrite 0.7.4 and earlier refuse a
-  snapshot that holds a typed error and name the cell value they can't read. A
-  0.7.4 peer also rejects a `set` operation whose value is an error, so don't let
-  0.7.4 and 0.8.0 clients share a document.
-- Direct `@sheetwrite/wasm` callers that read cell kinds: an error is kind 4,
-  and a formula moves from kind 4 to kind 8. `CellStore.setError` writes a
-  typed error, and the packed block writes take the error kind with the error's
-  slot as the entry's number.
-
-</Change>
-
-<Change title={"A refused operation rejects the transaction"} who={"Code that reads a transaction's result"} for="api" search={["applyTransaction", "\"noop\""]}>
+<Change title={"A refused operation rejects the transaction"} who={"Code that reads a transaction's result"} area="api" typed="yes" todo={"Check for `\"rejected\"`, not `\"noop\"`."} search={["applyTransaction", "\"noop\""]}>
 
 A transaction now applies all of its operations or none. When the engine
 refuses an operation, such as a move that cuts through a table or a PivotTable,
@@ -520,85 +516,7 @@ still skipped, and a transaction of only such operations still returns `noop`.
 
 </Change>
 
-<Change title={"Formula results that change"} who={"Workbooks with the formulas in the table"} for="everyone">
-
-More formulas give Excel's results, so a value that 0.7.4 calculated can differ
-in 0.8.0. For example:
-
-| Formula | 0.7.4 | 0.8.0, as in Excel |
-| --- | --- | --- |
-| `=""+1`, `=SUM("",1)` | A number | `#VALUE!` |
-| `=AND()`, `=OR()` | `TRUE`, `FALSE` | `#VALUE!` |
-| `=COUNT({4,#N/A,8,#DIV/0!})`, `=COUNTA(…)` of the same | `#N/A`, `#N/A` | `2`, `4` |
-| `=MATCH(1,{1,1,1},1)` | `1` | `3` |
-| `=TRANSPOSE(A1)`, `=SORT(5)` | `#VALUE!` | The value |
-| `=SUM(N(A1:A3))` | `#VALUE!` | A1's number |
-| `=EDATE(A1:A2,1)` and the other Analysis ToolPak functions given a multi-cell reference | A date for each cell | `#VALUE!`; `=EDATE({1;2},1)` still gives one for each element |
-| `=GROUPBY(A2:A9,B2:B9,SUM)` with two row fields, no `total_depth` | Subtotals and a grand total | The grand total only |
-| `=GROUPBY(…)` with `field_headers` omitted | Headers | No headers; pass 2 or 3 to show them |
-| `=ISBLANK(INDEX(HSTACK(A1,B1),1,1))` with A1 empty | `FALSE` | `TRUE` |
-| `=+A1` with the text `"2"` in A1 | `2`, a number | `"2"`, text |
-
-XLSX import reads a formula that the file does not mark as a dynamic array
-with Excel's implicit intersection: `=A1:A10` imports as `=@A1:A10` and returns
-one value instead of spilling. Entering a formula that Excel refuses, such as
-`=PI(1)` or `=ROW(1)`, shows "There's a problem with this formula". The
-[0.8.0 notes](/docs/releases/0.8.0/#formulas) list the rest.
-
-</Change>
-
-<Change title={"Formulas that Excel refuses are refused everywhere"} who={"Workbooks and code with formulas that Excel refuses at entry"} for="everyone">
-
-The engine refuses the formulas Excel refuses at entry, from code, snapshots
-and XLSX files as well as typed entry: a built-in function with too few or too
-many arguments, an incomplete pair such as `=COUNTIFS(A1:A9)`, and a value
-where a function takes only a reference, such as `=COUNTIF(1,1)`,
-`=COUNTIF(A1:A3+0,1)`, `=ROW({1})` or `=DSUM(SEQUENCE(3,2),"Units",E1:E2)`.
-Calls that can return a reference stay accepted: IF, IFS, SWITCH, CHOOSE,
-INDEX, INDIRECT, OFFSET, XLOOKUP, TAKE, DROP, TRIMRANGE, REDUCE, LET and
-LAMBDA calls.
-
-| Where the formula comes from | 0.8.0 |
-| --- | --- |
-| An API call or a snapshot | The cell keeps the formula's text and shows `#VALUE!` |
-| XLSX import | The formula is dropped, the cell keeps the value the file saved, and a `formula-loss` warning names it |
-| XLSX export of such a cell | The cell's value is written instead, with a `formula-loss` warning |
-
-Rewrite the formula in a form Excel takes, such as `=COUNTIF(A1:A3,1)`
-in place of `=COUNTIF(A1:A3+0,1)`.
-
-<Why>
-
-Excel removes such a formula when it opens a file, so the warning tells you first.
-
-</Why>
-
-</Change>
-
-<Change title={"The dropdown class styles Sheetwrite's dropdown"} who={"CSS that styles a `<select>` inside `.sheetwrite-select`"} for="styles" search={[".sheetwrite-select"]}>
-
-Every dropdown in Sheetwrite's dialogs, panels and menus is now Sheetwrite's
-own instead of the browser's `<select>`. `.sheetwrite-select` styles that
-dropdown's button, which holds a `.sheetwrite-label` and a
-`.sheetwrite-chevron`, and its list is a `.sheetwrite-dropdown` menu. CSS that
-styled a native `<select>` inside `.sheetwrite-select` no longer applies.
-
-</Change>
-
-<Change title={"Format Cells' tabs and disabled menu rows"} who={"CSS that styles Format Cells' tabs, or relies on faded menu rows"} for="styles" search={[".sheetwrite-segmented", "--sheetwrite-menu-disabled-opacity"]}>
-
-Format Cells' tabs are an underline strip, `.sheetwrite-dialog-tabs` with a
-`.sheetwrite-dialog-tab` for each tab, instead of a segmented control. A host
-that styled them through `.sheetwrite-segmented` restyles them through the new
-classes.
-
-Disabled context menu rows take the disabled text colour and are no longer
-faded: `--sheetwrite-menu-disabled-opacity` now defaults to `1`. Set it to fade
-them as well.
-
-</Change>
-
-<Change title={"Links open by default"} who={"Hosts that handle `hyperlink-activate` themselves"} for="api" search={["hyperlink-activate"]}>
+<Change title={"Links open by default"} who={"Hosts that handle `hyperlink-activate` themselves"} area="api" typed="no" todo={"Check your `hyperlink-activate` handler."} search={["hyperlink-activate"]}>
 
 Ctrl+click (Cmd+click on macOS),
 a tap on touch, the cell menu's **Open Hyperlink** and
@@ -653,96 +571,7 @@ Following a link now does what Excel does.
 
 </Change>
 
-<Change title={"Chart drawing moves to `@sheetwrite/charts/svg`"} who={"Code that imports `renderChartSvg` or `createChartRenderer`"} for="views" search={["renderChartSvg", "createChartRenderer"]}>
-
-`renderChartSvg`, `createChartRenderer` and the types `ChartSize` and
-`ChartSvgOptions` are no longer exported from `@sheetwrite/charts`. Import them
-from `@sheetwrite/charts/svg`. Nothing else about them changes.
-
-`chartsAddon()`, `createChartViewCache` and the chart types stay in
-`@sheetwrite/charts`. An app that installs the add-on needs no change: the
-add-on loads the drawing code when a grid first draws a chart. 
-```ts compile title="Import chart drawing from its entry point"
-import type { ChartView } from "@sheetwrite/charts";
-import { renderChartSvg } from "@sheetwrite/charts/svg";
-
-export function showChart(host: HTMLElement, view: ChartView) {
-  host.replaceChildren(renderChartSvg(view, { width: 320, height: 200 }));
-}
-```
-
-<Why>
-
-Before, a build that imported the package root from two places, such as the add-on at startup and `renderChartSvg` on a lazy route, could load the drawing code at startup with some bundlers (Vite 8, for one). The root entry no longer holds it.
-
-</Why>
-
-</Change>
-
-<Change title={"Dashboards come with an add-on"} who={"Apps that show dashboards"} for="views" search={["kind: \"dashboard\"", "newDashboard"]}>
-
-The dashboard view and the **Insert › Dashboard** commands (New Dashboard and
-KPI Card) are the dashboards add-on, exported from `@sheetwrite/core/dashboards`,
-so a page that shows no dashboards no longer carries them. Install it to keep
-dashboards as they were:
-
-```ts compile title="Install the dashboards add-on"
-import { initSheetwrite } from "@sheetwrite/core";
-import { dashboardsAddon } from "@sheetwrite/core/dashboards";
-
-await initSheetwrite({ addons: [dashboardsAddon()] });
-```
-
-Without it, dashboard sheets are still kept: snapshots, undo, sync, XLSX,
-`grid.addSheet({ kind: "dashboard" })` and `grid.actions.newDashboard()` work
-as before, but a dashboard sheet shows no items and the ribbon and toolbar
-have no Dashboard group. A custom toolbar item `{ action: "newDashboard" }`
-shows only with the add-on.
-
-</Change>
-
-<Change title={"Chart commands come with the charts add-on"} who={"Apps whose users insert or edit charts"} for="views">
-
-**Insert › Chart**, **PivotChart**, the **Chart Design** tab, the chart panel,
-and a chart's **Edit chart**, **Format Chart Area…** and **Chart Elements** now
-show only once `chartsAddon()` from `@sheetwrite/charts` is installed. In 0.7.4
-they showed in every grid, and without the add-on a new chart was a frame with
-its title. Charts in a document are unchanged without the add-on: they are
-kept, saved, synchronized and exported, show as frames with their titles, and
-can be deleted. An app that installs the add-on needs no change.
-
-</Change>
-
-<Change title={"The pivot UI comes with an add-on"} who={"Apps whose users create or edit pivots"} for="views">
-
-The pivot UI is the pivots add-on, exported from `@sheetwrite/core/pivots`,
-so a page that edits no pivots no longer carries it: the PivotTable Fields
-panel, the PivotTable menu, the field and +/- buttons, Show Details, typed
-item names, GETPIVOTDATA pointing, the pivot dialogs, the PivotTable Analyze
-and Design tabs, **Insert › PivotTable** and **Recommended PivotTables**,
-**PivotChart**, **Insert › Slicer** and **Timeline**, the Slicer and Timeline
-tabs, a PivotChart's field buttons, the data model's panels (**Data Model**,
-**Relationships**, **Measures**) and `grid.actions.showPivotFields()`.
-Install it to keep them:
-
-```ts compile title="Install the pivots add-on"
-import { initSheetwrite } from "@sheetwrite/core";
-import { pivotsAddon } from "@sheetwrite/core/pivots";
-
-await initSheetwrite({ addons: [pivotsAddon()] });
-```
-
-Pivots themselves are unchanged without it: `setPivot`, `getPivotResult`,
-`getPivotFields`, their output, styles and column fit, undo, sync and XLSX
-work as before. Without the add-on, a pivot's output opens no cell editor on
-a double-click, refuses an entry typed over it, offers Copy and Format Cells
-in its cell menu, and a formula that points at it gets a plain reference
-instead of `GETPIVOTDATA`. Slicers and timelines still show, and filter when
-their buttons are clicked.
-
-</Change>
-
-<Change title={"Errors carry stable message ids"} who={"No code change needed: errors gain a `messageId`; `code` and `message` are unchanged."} for="everyone">
+<Change title={"Errors carry stable message ids"} who={"No code change needed: errors gain a `messageId`; `code` and `message` are unchanged."} area="api" typed="no" todo={"Nothing."}>
 
 A `SheetwriteError` that Sheetwrite writes now carries a `messageId`, such as
 `"addon-listed-twice"`, that names the exact failure. The [errors
@@ -751,7 +580,197 @@ and the English `message` are unchanged.
 
 </Change>
 
-<Change title={"Chart colors follow the workbook theme"} who={"Hosts that set the chart color variables"} for="styles" search={["--sheetwrite-chart-7", "--sheetwrite-chart-8"]}>
+## Formulas and values
+
+<Change title={"A function's first use can show #GETTING_DATA"} who={"Browser code that reads a formula's result right after writing it"} area="values" typed="no" todo={"Preload the family, or wait for `#GETTING_DATA` to clear."}>
+
+A formula that calls a function of a family that has not loaded yet shows
+`#GETTING_DATA`, with the faint loading bar, until the family arrives; then it
+calculates. In 0.7.4 the default engine returned `#NAME?` for such a function,
+and the full engine calculated it at once. Node loads every family with the
+engine, so tests, headless scripts and server rendering see no
+`#GETTING_DATA`.
+
+Code that reads a result right after it writes a formula, in a browser, waits
+for the family first.
+
+<Compare before="0.7.4" after="0.8.0">
+
+```js partial="0.7.4 code"
+await initSheetwrite({ engine: formulas });
+const grid = createGrid(host, { workbook });
+grid.applyTransaction({ patches: [{ op: "set", addr, value: { kind: "formula", src: "=XIRR(A1:A4,B1:B4)" } }] });
+const irr = grid.store.getCell(addr).resolved;
+```
+
+```ts compile title="Load the family before reading its result"
+import {
+  type CellAddress,
+  createGrid,
+  initSheetwrite,
+  type Workbook,
+} from "@sheetwrite/core";
+
+declare const host: HTMLElement;
+declare const workbook: Workbook;
+declare const addr: CellAddress;
+
+await initSheetwrite({ engine: { preload: ["finance"] } });
+const grid = createGrid(host, { workbook });
+grid.applyTransaction({
+  patches: [{ op: "set", addr, value: { kind: "formula", src: "=XIRR(A1:A4,B1:B4)" } }],
+});
+export const irr = grid.store.getCell(addr).resolved;
+```
+
+</Compare>
+
+A grid redraws a waiting formula by itself; listen to the `change` event to
+react when it calculates.
+
+</Change>
+
+<Change title={"A loading value is #GETTING_DATA"} who={"Code that compares a value with `\"#LOADING!\"`"} area="values" typed="no" todo={"Compare with `\"#GETTING_DATA\"`."} search={["#LOADING!"]}>
+
+A value that is still loading, from an engine family or from
+[paged data](/docs/concepts/calculation-engine/#paged-data-and-values-still-loading),
+is now `#GETTING_DATA`, Excel's name for it, in place of `#LOADING!`. `getCell`
+returns it, `ERROR.TYPE` gives 8 for it, and the grid still paints the loading
+bar where its text would be. Code that compared a value with `"#LOADING!"`
+compares it with `"#GETTING_DATA"`.
+
+| 0.7.4 | 0.8.0 |
+| --- | --- |
+| `cell.resolved === "#LOADING!"` | `cell.resolved === "#GETTING_DATA"` |
+| Typing `#GETTING_DATA` stored text | It stores the error value, which shows its text, not the loading bar |
+
+</Change>
+
+<Change title={"Typed error values are a cell value kind"} who={"Code that branches on `CellValue.kind`, and apps whose 0.7.4 and 0.8.0 clients share documents"} area="values" typed="yes" todo={"Add an `error` case."} search={["CellValue", ".kind"]}>
+
+Typing `#N/A`, or another of Excel's ten error values, `#SPILL!`, `#CALC!` and
+`#GETTING_DATA` included, in any letter case, now stores an error value, as
+Excel does: `ISNA` is `TRUE` for `#N/A`, `SUM` returns it, and the status bar
+counts it as an error. In 0.7.4 it was text. A leading apostrophe or the Text
+format keeps the entry as text.
+
+`CellValue` has a fourth kind, `{ kind: "error", error: CellErrorCode }`, so a
+`switch` or `if` chain over `CellValue.kind` needs an `error` case.
+`CELL_ERROR_CODES` lists the ten codes, and `ResolvedCell.error` names the
+error a cell holds; its `resolved` is still the error's text.
+
+```ts compile title="Handle the error kind"
+import type { CellValue } from "@sheetwrite/core";
+
+export function describeValue(value: CellValue): string {
+  switch (value.kind) {
+    case "literal":
+      return String(value.value ?? "");
+    case "error":
+      return value.error;
+    case "ref":
+      return "a reference";
+    case "formula":
+      return value.src;
+  }
+}
+```
+
+- A packed `setBlock` names its error cells in `block.errors`, as
+  `[offset, error]` pairs, and `ClipboardWindowView.errors` lists them in a
+  clipboard read.
+- Snapshots keep `schemaVersion: 1`, but Sheetwrite 0.7.4 and earlier refuse a
+  snapshot that holds a typed error and name the cell value they can't read. A
+  0.7.4 peer also rejects a `set` operation whose value is an error, so don't let
+  0.7.4 and 0.8.0 clients share a document.
+- Direct `@sheetwrite/wasm` callers that read cell kinds: an error is kind 4,
+  and a formula moves from kind 4 to kind 8. `CellStore.setError` writes a
+  typed error, and the packed block writes take the error kind with the error's
+  slot as the entry's number.
+
+</Change>
+
+<Change title={"Formula results that change"} who={"Workbooks with the formulas in the table"} area="values" typed="no" todo={"Check the formulas in the section's table."}>
+
+More formulas give Excel's results, so a value that 0.7.4 calculated can differ
+in 0.8.0. For example:
+
+| Formula | 0.7.4 | 0.8.0, as in Excel |
+| --- | --- | --- |
+| `=""+1`, `=SUM("",1)` | A number | `#VALUE!` |
+| `=AND()`, `=OR()` | `TRUE`, `FALSE` | `#VALUE!` |
+| `=COUNT({4,#N/A,8,#DIV/0!})`, `=COUNTA(…)` of the same | `#N/A`, `#N/A` | `2`, `4` |
+| `=MATCH(1,{1,1,1},1)` | `1` | `3` |
+| `=TRANSPOSE(A1)`, `=SORT(5)` | `#VALUE!` | The value |
+| `=SUM(N(A1:A3))` | `#VALUE!` | A1's number |
+| `=EDATE(A1:A2,1)` and the other Analysis ToolPak functions given a multi-cell reference | A date for each cell | `#VALUE!`; `=EDATE({1;2},1)` still gives one for each element |
+| `=GROUPBY(A2:A9,B2:B9,SUM)` with two row fields, no `total_depth` | Subtotals and a grand total | The grand total only |
+| `=GROUPBY(…)` with `field_headers` omitted | Headers | No headers; pass 2 or 3 to show them |
+| `=ISBLANK(INDEX(HSTACK(A1,B1),1,1))` with A1 empty | `FALSE` | `TRUE` |
+| `=+A1` with the text `"2"` in A1 | `2`, a number | `"2"`, text |
+
+XLSX import reads a formula that the file does not mark as a dynamic array
+with Excel's implicit intersection: `=A1:A10` imports as `=@A1:A10` and returns
+one value instead of spilling. Entering a formula that Excel refuses, such as
+`=PI(1)` or `=ROW(1)`, shows "There's a problem with this formula". The
+[0.8.0 notes](/docs/releases/0.8.0/#formulas) list the rest.
+
+</Change>
+
+<Change title={"Formulas that Excel refuses are refused everywhere"} who={"Workbooks and code with formulas that Excel refuses at entry"} area="values" typed="no" todo={"Fix the formulas that the warning lists."}>
+
+The engine refuses the formulas Excel refuses at entry, from code, snapshots
+and XLSX files as well as typed entry: a built-in function with too few or too
+many arguments, an incomplete pair such as `=COUNTIFS(A1:A9)`, and a value
+where a function takes only a reference, such as `=COUNTIF(1,1)`,
+`=COUNTIF(A1:A3+0,1)`, `=ROW({1})` or `=DSUM(SEQUENCE(3,2),"Units",E1:E2)`.
+Calls that can return a reference stay accepted: IF, IFS, SWITCH, CHOOSE,
+INDEX, INDIRECT, OFFSET, XLOOKUP, TAKE, DROP, TRIMRANGE, REDUCE, LET and
+LAMBDA calls.
+
+| Where the formula comes from | 0.8.0 |
+| --- | --- |
+| An API call or a snapshot | The cell keeps the formula's text and shows `#VALUE!` |
+| XLSX import | The formula is dropped, the cell keeps the value the file saved, and a `formula-loss` warning names it |
+| XLSX export of such a cell | The cell's value is written instead, with a `formula-loss` warning |
+
+Rewrite the formula in a form Excel takes, such as `=COUNTIF(A1:A3,1)`
+in place of `=COUNTIF(A1:A3+0,1)`.
+
+<Why>
+
+Excel removes such a formula when it opens a file, so the warning tells you first.
+
+</Why>
+
+</Change>
+
+## Styling
+
+<Change title={"The dropdown class styles Sheetwrite's dropdown"} who={"CSS that styles a `<select>` inside `.sheetwrite-select`"} area="styling" typed="no" todo={"Style Sheetwrite's dropdown, not a `<select>`."} search={[".sheetwrite-select"]}>
+
+Every dropdown in Sheetwrite's dialogs, panels and menus is now Sheetwrite's
+own instead of the browser's `<select>`. `.sheetwrite-select` styles that
+dropdown's button, which holds a `.sheetwrite-label` and a
+`.sheetwrite-chevron`, and its list is a `.sheetwrite-dropdown` menu. CSS that
+styled a native `<select>` inside `.sheetwrite-select` no longer applies.
+
+</Change>
+
+<Change title={"Format Cells' tabs and disabled menu rows"} who={"CSS that styles Format Cells' tabs, or relies on faded menu rows"} area="styling" typed="no" todo={"Restyle the tabs and the disabled menu rows."} search={[".sheetwrite-segmented", "--sheetwrite-menu-disabled-opacity"]}>
+
+Format Cells' tabs are an underline strip, `.sheetwrite-dialog-tabs` with a
+`.sheetwrite-dialog-tab` for each tab, instead of a segmented control. A host
+that styled them through `.sheetwrite-segmented` restyles them through the new
+classes.
+
+Disabled context menu rows take the disabled text colour and are no longer
+faded: `--sheetwrite-menu-disabled-opacity` now defaults to `1`. Set it to fade
+them as well.
+
+</Change>
+
+<Change title={"Chart colors follow the workbook theme"} who={"Hosts that set the chart color variables"} area="styling" typed="no" todo={"Set the workbook theme's colors."} search={["--sheetwrite-chart-7", "--sheetwrite-chart-8"]}>
 
 Charts take Excel's colors: the six accents of the workbook theme, then
 darker and lighter variations of them. An imported workbook keeps its theme's
@@ -765,7 +784,7 @@ anything: the seventh series onward takes variations of the first six.
 
 </Change>
 
-<Change title={"The deprecated tab style tokens are removed"} who={"CSS that sets the sheet tab variables"} for="styles" search={["--sheetwrite-tab-font", "--sheetwrite-tab-hover-bg", "--sheetwrite-tab-active-bg"]}>
+<Change title={"The deprecated tab style tokens are removed"} who={"CSS that sets the sheet tab variables"} area="styling" typed="no" todo={"Use the tab tokens that replace them."} search={["--sheetwrite-tab-font", "--sheetwrite-tab-hover-bg", "--sheetwrite-tab-active-bg"]}>
 
 The three sheet tab variables that 0.7.2 deprecated no longer do anything.
 The tab bar reads the general widget tokens, so set those on the bar to style
@@ -789,7 +808,7 @@ In the spreadsheet shell, the bar is `.sheetwrite-shell-bottom-row`.
 
 </Change>
 
-<Change title={"The density, corner and type inputs are replaced"} who={"CSS that sets the stylesheet's density, corner or type inputs, or reads its derived tokens"} for="styles" search={["--sheetwrite-py", "--sheetwrite-px", "--sheetwrite-radius-policy", "--sheetwrite-type-ratio", "data-size=\"sm\""]}>
+<Change title={"The density, corner and type inputs are replaced"} who={"CSS that sets the stylesheet's density, corner or type inputs, or reads its derived tokens"} area="styling" typed="no" todo={"Use the inputs that replace them."} search={["--sheetwrite-py", "--sheetwrite-px", "--sheetwrite-radius-policy", "--sheetwrite-type-ratio", "data-size=\"sm\""]}>
 
 The stylesheet now builds every length from one unit, in named steps, and
 every corner from a radius scale with a role for each kind of surface. The
@@ -828,31 +847,61 @@ Derived tokens a stylesheet of yours reads were renamed to their tier:
 
 </Change>
 
-<Change title={"Browsers and Node have a stated minimum"} who={"Apps that serve older browsers, and servers and scripts on Node 24 or older"} for="everyone">
+## Sync and storage
 
-0.8.0 needs Chrome 140, Edge 140, Firefox 133, Safari 18.2 (on macOS and
-iOS), Node 26 or Bun 1.4.5, or later versions.
-[Supported browsers](/docs/start/installation/#supported-browsers) has the
-table. 0.7.4 stated no minimum and ran on older versions, Node 24 among them.
+<Change title={"Sync and collaboration move to `@sheetwrite/core/sync`"} who={"Code that imports sync, comments, presence or rebase from `@sheetwrite/core`"} area="sync" typed="yes" todo={"Import from `@sheetwrite/core/sync`."} search={["SyncCoordinator", "CommentCoordinator", "PresenceCoordinator", "rebaseDocumentOperations"]}>
 
-On an older runtime `initSheetwrite()` rejects with a `SheetwriteError` whose
-`code` is `"unsupported-runtime"`, before it downloads the engine; in 0.7.4 an
-old browser failed later, at the first built-in it lacked. A host that still
-serves such browsers can catch that code and show its own message, or stay on
-0.7.4. Move servers and scripts that load `@sheetwrite/*` packages to Node 26,
-the long-term support line. Node 25 is past its end of life and not supported.
-Bun is supported from 1.4.5, the version Sheetwrite is tested on.
+`SyncCoordinator`, `CommentCoordinator`, `PresenceCoordinator`,
+`rebaseDocumentOperations` and the types and errors that go with them are no
+longer exported from `@sheetwrite/core`. Import them from
+`@sheetwrite/core/sync`. Nothing else about them changes. 
+Split each import: keep the grid and persistence names on `@sheetwrite/core`
+and take the sync names from `@sheetwrite/core/sync`.
 
-```ts compile title="Tell an old browser apart"
-import { initSheetwrite, isSheetwriteError } from "@sheetwrite/core";
+```ts compile title="Import sync from its entry point"
+import type { Grid, PersistenceAdapter } from "@sheetwrite/core";
+import { rebaseDocumentOperations, SyncCoordinator } from "@sheetwrite/core/sync";
 
-try {
-  await initSheetwrite();
-} catch (error) {
-  if (!isSheetwriteError(error) || error.code !== "unsupported-runtime") throw error;
-  document.body.textContent = "This page needs a newer browser.";
+export function connect(grid: Grid, adapter: PersistenceAdapter, documentId: string, serverVersion: number) {
+  return new SyncCoordinator(grid, adapter, { documentId, serverVersion });
 }
+export { rebaseDocumentOperations };
 ```
+
+These names move:
+
+| Group | Names |
+| --- | --- |
+| Sync | `SyncCoordinator`, `SyncPendingCapacityError`, `SyncProtocolError`, `DEFAULT_SYNC_COORDINATOR_LIMITS`, and the types `SyncCoordinatorOptions`, `SyncCoordinatorEvent`, `SyncCoordinatorLimits`, `SyncPendingQueueLimits`, `SyncPendingCapacityState`, `SyncStateSnapshot`, `SyncActivityState`, `SyncConnectionState`, `SyncConflictRecovery`, `SyncConflictReloadReason`, `SyncVersionGapRequest`, `SyncProtocolErrorCode`, `PendingCommitStorage`, `PendingCommitLoadOptions` |
+| Comments and presence | `CommentCoordinator`, `PresenceCoordinator`, and the types `CommentAdapter`, `CommentAnchor`, `CommentAuthorRef`, `CommentCoordinatorEvent`, `CommentCoordinatorOptions`, `CommentListResult`, `CommentMessage`, `CommentMutation`, `CommentMutationRequest`, `CommentMutationResponse`, `CommentThread`, `VersionedCommentEvent`, `PresenceActor`, `PresenceCoordinatorEvent`, `PresenceCoordinatorOptions`, `PresenceMessage`, `PresencePrivacyOptions`, `PresenceTransport` |
+| Rebase | `rebaseDocumentOperations`, and the types `DocumentRebaseResult`, `RebaseConflict`, `RebaseConflictCode` |
+
+The persistence contract stays in `@sheetwrite/core`: `PersistenceAdapter`,
+`MemoryPersistenceAdapter`, `PendingCommit`, `VersionedOperation`,
+`SyncMutationRecord`, `RemoteOperationSource` and `grid.applyRemoteOperations`.
+`IndexedDbPendingCommitStorage` stays in `@sheetwrite/core/browser`.
+
+<Why>
+
+A grid that does not sync never loads this code, even from a bundled build.
+
+</Why>
+
+</Change>
+
+<Change title={"Pictures are part of the workbook"} who={"Hosts that save their own snapshots, or read `workbook.xlsxSource` to find pictures"} area="sync" typed="yes" todo={"Keep pictures in the workbook; stop reading `xlsxSource`."} search={["xlsxSource"]}>
+
+0.8.0 has [pictures](/docs/features/grid/pictures/): `Sheet.pictures`, with
+their images in `Workbook.media`. Two things change for existing hosts:
+
+| 0.7.4 | 0.8.0 |
+| --- | --- |
+| A picture in an opened XLSX file is a kept part: it shows nowhere in the grid, and an edit of its sheet's rows or columns drops it from the saved file. | The picture opens in the grid and moves with its cells as its placement says. Linked, cropped, turned and grouped pictures, and images in other formats, stay kept parts. |
+| Ctrl+V of an image, with no cells copied, pastes nothing or the image's text. | It inserts the image as a picture at the active cell. |
+
+A host that saves snapshots of its own keeps `media` and `pictures` with
+the rest of the snapshot. A host that reads `workbook.xlsxSource` to find
+pictures reads `Sheet.pictures` instead.
 
 </Change>
 

@@ -147,128 +147,28 @@
   }
 }
 
-/* ── Checklist: what you do, then each change to tick off ─────────────────
-   The filter's options are chips. Ticking one shows the changes for
-   everyone and those for what is ticked; ticking none shows every change.
-   The rows: a small box at the margin's inner edge, and the title as the link to its section, with whom it reaches under it. */
-.sw-audience {
-  margin: var(--sw-space-5) 0 var(--sw-space-6);
-  padding: 0;
-  border: 0;
+/* ── Change table: every breaking change, by area ──────────────────────────
+   A plain table on wide screens; on phones each change stacks, its cells
+   labelled, so nothing scrolls sideways. */
+.sw-prose .sw-change-table {
+  margin: var(--sw-space-5) 0 var(--sw-space-8);
 }
 
-.sw-prose .sw-audience__legend {
-  margin-bottom: var(--sw-space-3);
-  padding: 0;
-  color: var(--sw-fg-strong);
-  font: var(--sw-weight-semibold) var(--sw-text-body) / var(--sw-leading-ui) var(--sw-font-display);
-}
-
-.sw-audience__options {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--sw-space-2);
-}
-
-.sw-audience__option {
-  position: relative;
-  display: inline-flex;
-  gap: var(--sw-space-2);
-  align-items: center;
-  min-height: var(--sw-control-min);
-  padding: 0 var(--sw-space-4) 0 var(--sw-space-3);
-  border: var(--sw-hairline) solid var(--sw-border-strong);
-  border-radius: var(--sw-radius-round);
-  color: var(--sw-fg);
+.sw-prose .sw-change-table table {
+  width: 100%;
+  border-collapse: collapse;
   font-size: var(--sw-text-small);
-  white-space: nowrap;
-  cursor: pointer;
+  line-height: var(--sw-leading-ui);
 }
 
-.sw-audience__option:has(:checked) {
-  border-color: var(--sw-accent-strong);
-  background: var(--sw-accent-soft);
-  color: var(--sw-fg-strong);
+.sw-prose .sw-change-table :is(th, td) {
+  padding: var(--sw-space-2) var(--sw-space-3) var(--sw-space-2) 0;
+  border-bottom: var(--sw-hairline) solid var(--sw-border);
+  text-align: left;
+  vertical-align: top;
 }
 
-.sw-audience__option:has(:focus-visible) {
-  outline: var(--sw-focus-width) solid var(--sw-focus-color);
-  outline-offset: var(--sw-focus-offset);
-}
-
-/* The chip's own mark: an empty circle, then a tick. */
-.sw-audience__box,
-.sw-checklist__box {
-  display: grid;
-  flex: none;
-  width: var(--sw-space-4);
-  height: var(--sw-space-4);
-  margin: 0;
-  place-items: center;
-  border: calc(1.5 * var(--sw-hairline)) solid var(--sw-fg-muted);
-  background: var(--sw-surface-0);
-  cursor: pointer;
-  appearance: none;
-}
-
-.sw-audience__box {
-  border-radius: var(--sw-radius-round);
-}
-
-.sw-checklist__box {
-  border-radius: var(--sw-radius-sm);
-}
-
-.sw-audience__box:checked,
-.sw-checklist__box:checked {
-  border-color: var(--sw-accent-strong);
-  background: var(--sw-accent-strong);
-}
-
-.sw-audience__box:checked::after,
-.sw-checklist__box:checked::after {
-  color: var(--sw-accent-ink);
-  font: var(--sw-weight-semibold) var(--sw-text-eyebrow) / 1 var(--sw-font-body);
-  content: "✓";
-}
-
-.sw-prose .sw-audience__count {
-  margin: var(--sw-space-3) 0 0;
-  color: var(--sw-fg-muted);
-  font-size: var(--sw-text-small);
-  font-variant-numeric: tabular-nums;
-}
-
-@media (hover: hover) {
-  .sw-audience__option:hover {
-    border-color: var(--sw-accent-strong);
-  }
-}
-
-/* The filter, by CSS: with any option ticked, a row shows only for everyone
-   or for a ticked option (AUDIENCES in lib/content-components.ts). */
-.sw-upgrade-list:has(.sw-audience :checked) .sw-checklist__row[data-for] {
-  display: none;
-}
-
-.sw-upgrade-list:has([value="setup"]:checked) .sw-checklist__row[data-for~="setup"],
-.sw-upgrade-list:has([value="api"]:checked) .sw-checklist__row[data-for~="api"],
-.sw-upgrade-list:has([value="addons"]:checked) .sw-checklist__row[data-for~="addons"],
-.sw-upgrade-list:has([value="sync"]:checked) .sw-checklist__row[data-for~="sync"],
-.sw-upgrade-list:has([value="views"]:checked) .sw-checklist__row[data-for~="views"],
-.sw-upgrade-list:has([value="styles"]:checked) .sw-checklist__row[data-for~="styles"] {
-  display: grid;
-}
-
-/* A group: its label in the margin, or over its rows when the margin is closed. */
-.sw-checklist__group {
-  --sw-tick-x: 0%;
-  position: relative;
-  margin: 0 0 var(--sw-space-6);
-}
-
-.sw-prose .sw-checklist__group-label {
-  margin: 0 0 var(--sw-space-2);
+.sw-prose .sw-change-table thead th {
   color: var(--sw-fg-muted);
   font: var(--sw-weight-semibold) var(--sw-text-eyebrow) / var(--sw-leading-body)
     var(--sw-font-mono);
@@ -276,87 +176,57 @@
   text-transform: uppercase;
 }
 
-.sw-prose .sw-checklist {
-  margin: 0;
-  padding: 0;
-  list-style: none;
+.sw-prose .sw-change-table tbody th[scope="row"] {
+  width: 42%;
+  font-weight: var(--sw-weight-semibold);
 }
 
-/* A row: the box's touch target, then the title and its line. */
-.sw-docs .sw-prose .sw-checklist__row {
-  position: relative;
-  display: grid;
-  grid-template-columns: var(--sw-control-min) minmax(0, 1fr);
-  max-width: none;
-  margin: 0;
-  padding: 0;
+.sw-prose .sw-change-table td:last-child {
+  width: var(--sw-space-20);
+  color: var(--sw-fg-muted);
+  white-space: nowrap;
 }
 
-.sw-checklist__tick {
-  display: grid;
-  width: var(--sw-control-min);
-  height: var(--sw-control-min);
-  place-items: center;
-  margin-left: var(--sw-tick-x);
-  cursor: pointer;
-}
-
-.sw-checklist__tick:has(:focus-visible) {
-  border-radius: var(--sw-radius-sm);
-  outline: var(--sw-focus-width) solid var(--sw-focus-color);
-  outline-offset: calc(-1 * var(--sw-focus-width));
-}
-
-.sw-checklist__text {
-  padding: calc(var(--sw-space-2) + var(--sw-space-0-5)) 0 var(--sw-space-4);
-}
-
-.sw-prose .sw-checklist__title {
-  display: block;
+.sw-prose .sw-change-table .sw-change-table__area th {
+  padding-top: var(--sw-space-5);
+  border-bottom-color: var(--sw-border-strong);
   color: var(--sw-fg-strong);
   font: var(--sw-weight-semibold) var(--sw-text-body) / var(--sw-leading-ui) var(--sw-font-display);
-  text-decoration: none;
 }
 
-.sw-docs .sw-prose .sw-checklist__who {
-  margin: var(--sw-space-0-5) 0 0;
-  color: var(--sw-fg-muted);
-  font-size: var(--sw-text-small);
-  line-height: var(--sw-leading-ui);
-}
-
-/* A ticked change: its tick, and its words in the muted colour. */
-.sw-checklist__row:has(.sw-checklist__box:checked) .sw-checklist__title {
-  color: var(--sw-fg-muted);
-}
-
-@media (hover: hover) {
-  .sw-prose .sw-checklist__title:hover {
-    color: var(--sw-accent-strong);
-    text-decoration: underline;
-  }
-}
-
-/* With the margin open, the boxes stand at its inner edge and the group
-   labels in it, beside their first row. */
-@container sw-document (min-width: 44rem) {
-  .sw-checklist__group {
-    --sw-tick-x: calc(
-      -1 * (var(--sw-control-min) + var(--sw-prose-margin-gap) - var(--sw-space-3))
-    );
+@container sw-document (max-width: 40rem) {
+  .sw-prose .sw-change-table :is(table, thead, tbody, tr, th, td) {
+    display: block;
+    width: auto;
   }
 
-  .sw-docs .sw-prose .sw-checklist__row {
-    grid-template-columns: 0 minmax(0, 1fr);
+  /* Each cell names its column instead. */
+  .sw-prose .sw-change-table thead {
+    display: none;
   }
 
-  .sw-prose .sw-checklist__group-label {
-    position: absolute;
-    top: calc(var(--sw-space-2) + var(--sw-space-0-5));
-    left: calc(-1 * var(--sw-prose-margin));
-    width: calc(var(--sw-prose-margin) - var(--sw-control-min) - var(--sw-prose-margin-gap));
-    margin: 0;
-    text-align: right;
+  .sw-prose .sw-change-table tbody tr:not(.sw-change-table__area) {
+    padding: var(--sw-space-3) 0;
+    border-bottom: var(--sw-hairline) solid var(--sw-border);
+  }
+
+  .sw-prose .sw-change-table tbody tr :is(th, td) {
+    padding: 0;
+    border: 0;
+  }
+
+  .sw-prose .sw-change-table td {
+    margin-top: var(--sw-space-1);
+  }
+
+  .sw-prose .sw-change-table td::before {
+    color: var(--sw-fg-muted);
+    content: attr(data-label) ": ";
+  }
+
+  .sw-prose .sw-change-table .sw-change-table__area th {
+    padding: var(--sw-space-5) 0 var(--sw-space-2);
+    border-bottom: var(--sw-hairline) solid var(--sw-border-strong);
   }
 }
 

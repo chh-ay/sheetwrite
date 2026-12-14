@@ -388,12 +388,6 @@ if (forwarded === undefined || forwards_in_page) {
       install_hub_preview(hub_preview),
     );
   }
-  const upgrade_list = document.querySelector<HTMLElement>(".sw-upgrade-list");
-  if (upgrade_list !== null) {
-    void import("../lib/upgrade-filter.js").then(({ installUpgradeFilter: install }) =>
-      install(upgrade_list),
-    );
-  }
   revealAnchoredMember();
   injectAnalytics({ framework: "solid" });
   injectSpeedInsights({ framework: "solid" });

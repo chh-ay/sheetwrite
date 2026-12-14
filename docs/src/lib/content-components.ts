@@ -16,7 +16,8 @@ import {
  * Content components for MDX pages: Steps,
  * Card and CardGroup, Related, Note, Tip, Warning, Info, Check, Danger and
  * Excel, Tabs and CodeGroup, Accordion, Frame, Badge, Tooltip and Update,
- * a release's Highlights, an upgrade guide's Checklist, Change and Why,
+ * a release's Highlights, an upgrade guide's Change, Why, ChangeTable and
+ * UntypedChanges,
  * plus the figure kit's Screenshot, Diagram, Annotated and Compare.
  *
  * Pages write them as JSX. This rehype plugin turns each into static HTML at
@@ -69,9 +70,10 @@ export const CONTENT_COMPONENTS = {
   LiveGrid: ["name", "height", "label", "caption"],
   Related: ["pages"],
   Highlights: ["pictures"],
-  Change: ["title", "id", "who", "for", "search"],
+  Change: ["title", "id", "who", "area", "typed", "todo", "search"],
   Why: [],
-  Checklist: [],
+  ChangeTable: [],
+  UntypedChanges: [],
 } as const satisfies Record<string, readonly string[]>;
 
 type ComponentName = keyof typeof CONTENT_COMPONENTS;
@@ -821,43 +823,44 @@ function highlights(node: ContentNode): ContentNode {
 interface ChangeEntry {
   readonly id: string;
   readonly title: string;
-  readonly who: string;
-  /** The `AUDIENCES` it reaches, or none for a change that reaches everyone. */
-  readonly audiences: readonly Audience[];
+  /** Where the change is: one of `CHANGE_AREAS`. */
+  readonly area: ChangeArea;
+  /** Whether a type check finds the code that the change reaches. */
+  readonly typed: boolean;
+  /** What to do, in one short line. */
+  readonly todo: string;
 }
 
 /**
- * What a reader may do with Sheetwrite, as the upgrade checklist's filter
- * offers it: a `<Change for>` names the ones it reaches, or `everyone`.
- * styles/content/release.css shows a row for each one ticked.
+ * The parts of Sheetwrite an upgrade guide groups its changes by, in the
+ * order its table lists them; each is also a section heading of the guide.
  */
-const AUDIENCES = {
-  setup: "I install or set up the engine",
-  api: "I call the grid or document API",
-  addons: "I write add-ons or host functions",
-  sync: "I store snapshots or sync documents",
-  views: "I show charts, pivots or dashboards",
-  styles: "I restyle the grid with CSS",
+const CHANGE_AREAS = {
+  install: "Installing and the engine",
+  api: "Grid and document API",
+  values: "Formulas and values",
+  styling: "Styling",
+  sync: "Sync and storage",
 } as const;
 
-type Audience = keyof typeof AUDIENCES;
+type ChangeArea = keyof typeof CHANGE_AREAS;
 
-function audiences_of(node: ContentNode, title: string): readonly Audience[] {
-  const names = required(node, "for").split(/\s+/);
-  if (names.length === 1 && names[0] === "everyone") return [];
-  for (const name of names) {
-    if (!Object.hasOwn(AUDIENCES, name)) {
-      throw new Error(
-        `<Change title="${title}"> for "${name}" is everyone or one of ${Object.keys(AUDIENCES).join(", ")}`,
-      );
-    }
+function area_of(node: ContentNode, title: string): ChangeArea {
+  const area = required(node, "area");
+  if (!Object.hasOwn(CHANGE_AREAS, area)) {
+    throw new Error(
+      `<Change title="${title}"> area "${area}" is one of ${Object.keys(CHANGE_AREAS).join(", ")}`,
+    );
   }
-  return names as Audience[];
+  return area as ChangeArea;
 }
 
-/** Inline code marks out of a title or line, for a plain-text list. */
-function plain(value: string): string {
-  return value.replaceAll("`", "");
+function typed_of(node: ContentNode, title: string): boolean {
+  const typed = required(node, "typed");
+  if (typed !== "yes" && typed !== "no") {
+    throw new Error(`<Change title="${title}"> typed is "yes" or "no"`);
+  }
+  return typed === "yes";
 }
 
 /**
@@ -877,7 +880,13 @@ function change(node: ContentNode, entries: ChangeEntry[]): ContentNode {
       .replace(/[^\p{Letter}\p{Mark}\p{Number}\p{Connector_Punctuation} -]/gu, "")
       .replaceAll(" ", "-");
   const search = list_attribute(node, "search");
-  entries.push({ id, title, who, audiences: audiences_of(node, title) });
+  entries.push({
+    id,
+    title,
+    area: area_of(node, title),
+    typed: typed_of(node, title),
+    todo: required(node, "todo"),
+  });
   const body = node.children ?? [];
   const why = body.filter((child) => child.name === "Why");
   // Compare renders before its Change (the tree is visited children first).
@@ -901,7 +910,7 @@ function change(node: ContentNode, entries: ChangeEntry[]): ContentNode {
       element(
         "header",
         [
-          element("h2", caption_nodes(title), { className: ["sw-change__title"], id }),
+          element("h3", caption_nodes(title), { className: ["sw-change__title"], id }),
           element("p", caption_nodes(who), { className: ["sw-change__who"] }),
         ],
         { className: ["sw-change__head"] },
@@ -948,104 +957,71 @@ function change(node: ContentNode, entries: ChangeEntry[]): ContentNode {
   );
 }
 
+/** A change's title as a link to its section. */
+function change_link(entry: ChangeEntry): ContentNode {
+  return element("a", caption_nodes(entry.title), { href: `#${entry.id}` });
+}
+
 /**
- * `<Checklist />`: the page's breaking changes, one checkbox each, each
- * title a link to its card: first the ones for everyone, then the rest in
- * page order, under a filter of what the reader does (`AUDIENCES`). The
- * filter works by CSS; lib/upgrade-filter.ts counts the rows it shows and
- * remembers the choice. The ticks are the reader's own notes: nothing is
- * sent anywhere.
+ * `<ChangeTable />`: every breaking change on the page in one table, grouped
+ * by area: what changed, as a link to its section; what to do; and whether
+ * a type check finds it. On phones each row stacks (release.css).
  */
-function checklist(entries: readonly ChangeEntry[]): ContentNode {
-  if (entries.length === 0) throw new Error("<Checklist /> needs <Change> cards on its page");
-  const row = (entry: ChangeEntry) =>
-    element(
-      "li",
-      [
-        // A touch target around the box; the box is named by the title.
-        element(
-          "label",
-          [
-            element("input", [], {
-              type: "checkbox",
-              className: ["sw-checklist__box"],
-              ariaLabelledBy: `check-${entry.id}`,
-            }),
-          ],
-          { className: ["sw-checklist__tick"] },
-        ),
-        element(
-          "div",
-          [
-            element("a", [text(plain(entry.title))], {
-              className: ["sw-checklist__title"],
-              href: `#${entry.id}`,
-              id: `check-${entry.id}`,
-            }),
-            element("p", [text(plain(entry.who))], { className: ["sw-checklist__who"] }),
-          ],
-          { className: ["sw-checklist__text"] },
-        ),
-      ],
-      {
-        className: ["sw-checklist__row"],
-        ...(entry.audiences.length === 0 ? {} : { dataFor: entry.audiences.join(" ") }),
-      },
-    );
-  const group = (label: string, rows: readonly ChangeEntry[], modifier: string) =>
-    element(
-      "div",
-      [
-        element("p", [text(label)], { className: ["sw-checklist__group-label"] }),
-        element("ol", rows.map(row), { className: ["sw-checklist"] }),
-      ],
-      { className: ["sw-checklist__group", `sw-checklist__group--${modifier}`] },
-    );
-  const everyone = entries.filter((entry) => entry.audiences.length === 0);
-  const some = entries.filter((entry) => entry.audiences.length > 0);
-  const used = Object.entries(AUDIENCES).filter(([name]) =>
-    some.some((entry) => entry.audiences.includes(name as Audience)),
-  );
-  return element(
-    "div",
+function change_table(entries: readonly ChangeEntry[]): ContentNode {
+  if (entries.length === 0) throw new Error("<ChangeTable /> needs <Change> sections on its page");
+  const head = element(
+    "thead",
     [
       element(
-        "fieldset",
-        [
-          element("legend", [text("Which of these apply to you?")], {
-            className: ["sw-audience__legend"],
-          }),
-          element(
-            "div",
-            used.map(([name, label]) =>
-              element(
-                "label",
-                [
-                  element("input", [], {
-                    type: "checkbox",
-                    name: "audience",
-                    value: name,
-                    className: ["sw-audience__box"],
-                  }),
-                  element("span", [text(label)], {}),
-                ],
-                { className: ["sw-audience__option"] },
-              ),
-            ),
-            { className: ["sw-audience__options"] },
-          ),
-          element("p", [text(`All ${entries.length} changes`)], {
-            className: ["sw-audience__count"],
-            ariaLive: "polite",
-            dataTotal: String(entries.length),
-          }),
-        ],
-        { className: ["sw-audience"] },
+        "tr",
+        ["What changed", "What to do", "Found by TypeScript"].map((label) =>
+          element("th", [text(label)], { scope: "col" }),
+        ),
       ),
-      group("For everyone", everyone, "everyone"),
-      group("If it applies", some, "some"),
     ],
-    { className: ["sw-upgrade-list"] },
+    {},
+  );
+  const groups = Object.entries(CHANGE_AREAS).flatMap(([area, label]) => {
+    const rows = entries.filter((entry) => entry.area === area);
+    if (rows.length === 0) return [];
+    return [
+      element(
+        "tbody",
+        [
+          element("tr", [element("th", [text(label)], { colSpan: 3, scope: "colgroup" })], {
+            className: ["sw-change-table__area"],
+          }),
+          ...rows.map((entry) =>
+            element(
+              "tr",
+              [
+                element("th", [change_link(entry)], { scope: "row" }),
+                element("td", caption_nodes(entry.todo), { dataLabel: "What to do" }),
+                element("td", [text(entry.typed ? "Yes" : "No")], {
+                  dataLabel: "Found by TypeScript",
+                }),
+              ],
+              {},
+            ),
+          ),
+        ],
+        {},
+      ),
+    ];
+  });
+  return element("div", [element("table", [head, ...groups], {})], {
+    className: ["sw-change-table"],
+  });
+}
+
+/** `<UntypedChanges />`: the page's changes that a type check does not find, as links. */
+function untyped_changes(entries: readonly ChangeEntry[]): ContentNode {
+  const untyped = entries.filter((entry) => !entry.typed);
+  if (untyped.length === 0) throw new Error("<UntypedChanges /> found no change that is not typed");
+  return element(
+    "ul",
+    untyped.map((entry) => element("li", [change_link(entry)], {})),
+    { className: ["sw-untyped-changes"] },
   );
 }
 
@@ -1259,7 +1235,7 @@ function runtime_import({
 /** The figure kit's stylesheet: frames, screenshots, diagrams and comparisons. */
 export const FIGURES_STYLESHEET = "/src/styles/content/figures.css";
 
-/** Release notes' highlights and an upgrade guide's checklist and change cards. */
+/** Release notes' highlights and an upgrade guide's change sections and table. */
 const RELEASE_STYLESHEET = "/src/styles/content/release.css";
 
 /**
@@ -1278,7 +1254,7 @@ const PAGE_STYLESHEETS: Partial<Record<ComponentName, string>> = {
   Update: "/src/styles/content/update.css",
   Highlights: RELEASE_STYLESHEET,
   Change: RELEASE_STYLESHEET,
-  Checklist: RELEASE_STYLESHEET,
+  ChangeTable: RELEASE_STYLESHEET,
 };
 
 /**
@@ -1440,7 +1416,8 @@ export function contentComponents() {
     const used = new Set<RuntimeComponent>();
     const sheets = new Set<string>();
     const changes: ChangeEntry[] = [];
-    let checklist_node: ContentNode | undefined;
+    // Filled once every Change on the page is known.
+    const change_lists: { node: ContentNode; render: typeof change_table }[] = [];
     const visit = (node: ContentNode): ContentNode => {
       if (node.children !== undefined) node.children = node.children.map(visit);
       if (!is_component(node)) return static_html(node) ?? node;
@@ -1470,17 +1447,20 @@ export function contentComponents() {
         });
       }
       if (node.name === "Change") return change(node, changes);
-      if (node.name === "Checklist") {
-        // Filled once every Change on the page is known.
-        checklist_node = element("div", [], {});
-        return checklist_node;
+      if (node.name === "ChangeTable" || node.name === "UntypedChanges") {
+        const placeholder = element("div", [], {});
+        change_lists.push({
+          node: placeholder,
+          render: node.name === "ChangeTable" ? change_table : untyped_changes,
+        });
+        return placeholder;
       }
       const render = STATIC[node.name];
       // Step renders inside Steps, and Why inside Change.
       return render === undefined ? node : render(node);
     };
     visit(tree);
-    if (checklist_node !== undefined) Object.assign(checklist_node, checklist(changes));
+    for (const { node, render } of change_lists) Object.assign(node, render(changes));
     const imports = [...used].map((name) => runtime_import(RUNTIME_MODULES[name]));
     const styles = sheets.size === 0 ? [] : [stylesheets_export([...sheets])];
     const version = RELEASE_POST.exec(file.path ?? "")?.[1];
