@@ -19,6 +19,12 @@ export const MOVED_HEADINGS: Readonly<Record<string, Readonly<Record<string, str
     "the-families": "/docs/start/engine-families/#what-each-family-holds",
     "preload-families": "/docs/start/engine-families/#load-families-up-front",
   },
+  "/docs/start/installation/": {
+    "server-rendered-host-boundaries": "/docs/start/installation/#server-rendered-apps",
+    "engine-families": "/docs/start/installation/#formulas-that-load-on-demand",
+    "failure-ui-and-retries": "/docs/start/installation/#when-sheetwrite-fails-to-start",
+    "optional-feature-assets": "/docs/start/installation/#optional-features",
+  },
   "/docs/performance/benchmark-protocol/": {
     "release-comparison": "/docs/performance/release-comparison/",
   },
