@@ -236,8 +236,9 @@ details[open] > summary > .sw-disclosure-icon {
     var(--sw-font-body);
 }
 
-/* The top bar over the reading column: tabs left; search, GitHub, theme and
-   (narrow screens) the menu right. */
+/* The top bar over the reading column: the site's sections left; search, the
+   version, GitHub and the theme right. One row at every width, as the site
+   header is (components.css): what the row has no room for is in the menu. */
 .sw-docs-bar {
   position: sticky;
   top: 0;
@@ -277,59 +278,34 @@ details[open] > summary > .sw-disclosure-icon {
   font: var(--sw-weight-bold) var(--sw-text-body) / 1 var(--sw-font-display);
   text-decoration: none;
 }
+/* The sections' links and their current mark are the site header's
+   (.sw-site-sections, components.css). */
 .sw-docs-tabs {
   display: flex;
+  flex: none;
   align-items: stretch;
   gap: var(--sw-space-1);
-  min-width: 0;
-}
-/* Tabs stretch to the bar's height; the box is the control's. */
-.sw-docs-tabs a {
-  position: relative;
-  flex: none;
-  border-radius: 0;
-  color: var(--sw-fg-muted);
-}
-.sw-docs-tabs a:hover {
-  color: var(--sw-fg-strong);
-}
-/* The active tab: strong text over an accent underline on the bar's edge. */
-.sw-docs-tabs a[aria-current] {
-  color: var(--sw-fg-strong);
-  font-weight: var(--sw-weight-semibold);
-}
-.sw-docs-tabs a[aria-current]::after {
-  content: "";
-  position: absolute;
-  inset-inline: var(--sw-px);
-  bottom: calc(-2 * var(--sw-hairline));
-  height: calc(2 * var(--sw-hairline));
-  border-radius: var(--sw-radius-inner) var(--sw-radius-inner) 0 0;
-  background: var(--sw-accent);
-}
-.sw-docs-tabs a[aria-current] > .sw-icon {
-  color: var(--sw-accent-strong);
 }
 .sw-docs-bar__actions {
   display: flex;
-  flex: none;
+  flex: 1 0 auto;
   align-items: center;
+  justify-content: flex-end;
   gap: var(--sw-space-2);
 }
-/* Fixed widths, so the web font swapping in moves nothing in the bar. */
+/* A fixed width, so the web font swapping in moves nothing in the bar. */
 .sw-docs-bar .sw-search-button {
   width: var(--sw-docs-search-width);
 }
 .sw-docs-bar__link {
-  min-width: var(--sw-docs-link-width);
+  flex: none;
   color: var(--sw-fg-muted);
 }
-.sw-docs-bar__link:hover {
-  color: var(--sw-fg-strong);
-  background: var(--sw-surface-2);
-}
-.sw-nav-toggle {
-  display: none;
+@media (hover: hover) {
+  .sw-docs-bar__link:hover {
+    color: var(--sw-fg-strong);
+    background: var(--sw-surface-2);
+  }
 }
 
 /* The reading column keeps the content width and centers in the space right
@@ -527,21 +503,21 @@ details[open] > summary > .sw-disclosure-icon {
 }
 /* The same for a row of tabs that scrolls sideways on a phone:
    lib/sideways-rail.ts marks the end that hides tabs. */
-:is(.sw-docs-tabs, .sw-reel__tabs)[data-more="end"] {
+.sw-reel__tabs[data-more="end"] {
   mask-image: linear-gradient(
     to right,
     var(--sw-mask-opaque) calc(100% - var(--sw-space-10)),
     transparent
   );
 }
-:is(.sw-docs-tabs, .sw-reel__tabs)[data-more="start"] {
+.sw-reel__tabs[data-more="start"] {
   mask-image: linear-gradient(
     to left,
     var(--sw-mask-opaque) calc(100% - var(--sw-space-10)),
     transparent
   );
 }
-:is(.sw-docs-tabs, .sw-reel__tabs)[data-more="start end"] {
+.sw-reel__tabs[data-more="start end"] {
   mask-image: linear-gradient(
     to right,
     transparent,
@@ -710,24 +686,114 @@ details[open] > summary > .sw-disclosure-icon {
 html:has(.sw-nav-dialog[open]) {
   overflow: hidden;
 }
+/* The menu (components/SiteMenu.tsx): its head; a body that scrolls, with the
+   site's sections and, in the documentation, the section's pages; and the
+   settings at its foot. Every line of text in it starts on one edge, the
+   drawer's inset plus a row's own, and every row is a touch target's height,
+   current or not. */
+.sw-nav-dialog {
+  --sw-drawer-inset: var(--sw-space-4);
+  --sw-drawer-row-inset: calc(0.75 * var(--sw-text-small));
+}
 .sw-nav-dialog__head {
   display: flex;
   align-items: center;
   justify-content: space-between;
   flex: none;
-  padding: var(--sw-space-4);
+  padding: var(--sw-space-3) calc(var(--sw-drawer-inset) + var(--sw-drawer-row-inset));
   border-bottom: var(--sw-hairline) solid var(--sw-border);
 }
+/* The close and theme glyphs end on the edge the settings' values end on: a
+   button's box runs past that edge by the space around its glyph. */
+.sw-nav-dialog :is(.sw-nav-dialog__head, .sw-nav-dialog__settings) .sw-icon-button {
+  margin-inline-end: calc((var(--sw-lh) - var(--sw-control-height)) / 2);
+}
 .sw-nav-dialog__title {
+  font: var(--sw-weight-bold) var(--sw-text-body) / 1 var(--sw-font-display);
+  color: var(--sw-fg-strong);
+}
+.sw-nav-dialog__body {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow: hidden auto;
+  overscroll-behavior: contain;
+}
+.sw-nav-dialog__sections {
+  display: grid;
+  padding: var(--sw-space-3) var(--sw-drawer-inset);
+}
+.sw-nav-dialog .sw-sidebar__nav {
+  padding: var(--sw-space-4) var(--sw-drawer-inset);
+  border-top: var(--sw-hairline) solid var(--sw-border);
+}
+.sw-nav-dialog :is(.sw-nav-dialog__sections a, .sw-sidebar__nav a, .sw-nav-subgroup > summary) {
+  box-sizing: border-box;
+  min-height: var(--sw-target-coarse);
+  padding-block: 0;
+  padding-inline: var(--sw-drawer-row-inset);
+  align-items: center;
+}
+.sw-nav-dialog__sections a {
+  display: flex;
+  color: var(--sw-fg);
   font-size: var(--sw-text-body);
+  font-weight: var(--sw-weight-medium);
+  text-decoration: none;
+}
+/* A page's row is its name alone here, so it starts where a section's does. */
+.sw-nav-dialog .sw-sidebar__nav a > .sw-icon {
+  display: none;
+}
+/* The current section and the current page: a band from one edge of the
+   drawer to the other, as a selected row is in a sheet. Its edges are the
+   drawer's own; the row's text stays on the edge every other row keeps. */
+.sw-nav-dialog
+  :is(.sw-nav-dialog__sections a[aria-current], .sw-sidebar__nav a[aria-current="page"]) {
+  position: relative;
+  isolation: isolate;
+  border-radius: 0;
+  background: none;
+  color: var(--sw-accent-strong);
   font-weight: var(--sw-weight-semibold);
 }
-.sw-nav-dialog > .sw-sidebar__nav {
-  overflow-y: auto;
-  scrollbar-gutter: stable;
-  overscroll-behavior: contain;
-  min-height: 0;
-  padding: var(--sw-space-4);
+.sw-nav-dialog
+  :is(.sw-nav-dialog__sections a[aria-current], .sw-sidebar__nav a[aria-current="page"])::before {
+  position: absolute;
+  inset: 0 -100vw;
+  z-index: var(--sw-z-behind);
+  background: var(--sw-accent-soft);
+  content: "";
+}
+/* The settings: the version, the source and the theme, each with its name. */
+.sw-nav-dialog__settings {
+  flex: none;
+  padding: var(--sw-space-2) var(--sw-drawer-inset) var(--sw-space-3);
+  border-top: var(--sw-hairline) solid var(--sw-border);
+}
+.sw-nav-dialog__settings > * {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--sw-space-4);
+  min-height: var(--sw-target-coarse);
+  padding-inline: var(--sw-drawer-row-inset);
+  color: var(--sw-fg-muted);
+  font-size: var(--sw-text-small);
+  text-decoration: none;
+}
+.sw-nav-dialog__settings strong {
+  color: var(--sw-fg-strong);
+  font-weight: var(--sw-weight-medium);
+}
+/* A screen too short for the three parts: the whole drawer scrolls. */
+@media (max-height: 30rem) {
+  .sw-nav-dialog[open] {
+    display: block;
+    overflow-y: auto;
+  }
+  .sw-nav-dialog__body {
+    overflow: hidden;
+  }
 }
 
 /* Symbol pages: a wider reading column that holds the reference and its
@@ -773,44 +839,34 @@ html:has(.sw-nav-dialog[open]) {
   }
 }
 @media (max-width: 63.999rem) {
-  /* Anchors land below the two-row bar: the brand row and the tab row. */
+  /* Anchors land below the bar, which is one compact row here. */
   html:has(.sw-docs) {
-    --sw-header-height: calc(var(--sw-header-height-compact) + var(--sw-docs-tab-row-height));
+    --sw-header-height: var(--sw-header-height-compact);
   }
   .sw-docs {
-    --sw-docs-tab-row-height: var(--sw-target-coarse);
     grid-template-columns: minmax(0, 1fr);
     background: var(--sw-surface-1);
   }
   .sw-sidebar {
     display: none;
   }
+  /* The bar is the brand, search and the menu button: the sections, the
+     version and the theme are in the menu, with the section's pages. */
   .sw-docs-bar {
     grid-column: 1;
-    flex-wrap: wrap;
-    gap: 0 var(--sw-space-4);
-    min-height: 0;
+    gap: var(--sw-space-4);
+    min-height: var(--sw-header-height-compact);
   }
   .sw-docs-bar__brand {
     display: flex;
-    min-height: var(--sw-header-height-compact);
+    flex: none;
   }
-  /* The tabs take their own row under the brand and scroll sideways. */
-  .sw-docs-tabs {
-    order: 3;
-    flex: 1 0 100%;
-    height: var(--sw-docs-tab-row-height);
-    margin-inline: calc(var(--sw-page-gutter) * -1);
-    /* The first tab's icon, which pulls out to sit concentric in its end,
-       starts at the gutter, under the brand's. */
-    padding-inline: calc(var(--sw-page-gutter) - var(--sw-pill) + var(--sw-lh) / 2);
-    overflow-x: auto;
-    scrollbar-width: none;
-  }
-  .sw-docs-tabs::-webkit-scrollbar {
+  .sw-docs-tabs,
+  .sw-docs-bar__link,
+  .sw-docs-bar__actions > [data-theme-toggle] {
     display: none;
   }
-  .sw-nav-toggle {
+  .sw-docs-bar .sw-nav-toggle {
     display: inline-grid;
   }
   .sw-document {
@@ -818,57 +874,21 @@ html:has(.sw-nav-dialog[open]) {
     padding: var(--sw-space-8) var(--sw-page-gutter) var(--sw-space-12);
   }
 }
-/* A tab's shorter label shows only on a phone. */
-.sw-docs-tabs__short {
-  display: none;
-}
-/* On a phone all five tabs fit the row, none cut at its edge: the icons
-   drop out, API Reference reads API (its full name stays the link's name),
-   and the tabs share the row. The row still scrolls under a large text size. */
-@media (max-width: 40rem) {
-  .sw-docs-tabs {
-    gap: 0;
-    padding-inline: calc(var(--sw-page-gutter) - var(--sw-space-3));
-  }
-  .sw-docs-tabs a {
-    --sw-px: 0.5em;
-    flex: 1 1 auto;
-  }
-  .sw-docs-tabs a > .sw-icon {
-    display: none;
-  }
-  .sw-docs-tabs a:has(> .sw-docs-tabs__short) > .sw-docs-tabs__label {
-    position: absolute;
-    width: var(--sw-hairline);
-    height: var(--sw-hairline);
-    overflow: hidden;
-    clip: rect(0 0 0 0);
-    white-space: nowrap;
-  }
-  .sw-docs-tabs__short {
-    display: inline;
-  }
-}
-/* The narrowest phones: closer labels, so the fifth tab is whole. */
-@media (max-width: 22.5rem) {
-  .sw-docs-tabs a {
-    --sw-px: 0.3em;
-  }
-}
 /* The search control as its icon; its label stays as the accessible name.
-   Phones use it beside the brand. Between the sidebar's breakpoint and the
-   outline's, the bar shares the narrow reading column's edges, so it keeps
-   the tabs their room and GitHub leaves the bar. */
+   Phones use it beside the brand, in the site header too. Between the
+   sidebar's breakpoint and the outline's, the documentation's bar shares the
+   narrow reading column's edges, so the sections keep their room; the site
+   header does the same over the widths where its row is full. */
 @media (min-width: 64rem) and (max-width: 87.999rem), (max-width: 42rem) {
   /* Icon only: the icon is the first and last visible child, so both its
      edges pull out and the button comes out square and concentric. */
-  .sw-docs .sw-search-button {
+  :is(.sw-docs, .sw-header) .sw-search-button {
     width: auto;
   }
-  .sw-docs .sw-search-button > .sw-icon {
+  :is(.sw-docs, .sw-header) .sw-search-button > .sw-icon {
     margin-inline: var(--sw-edge-icon);
   }
-  .sw-docs .sw-search-button span {
+  :is(.sw-docs, .sw-header) .sw-search-button span {
     position: absolute;
     width: var(--sw-hairline);
     height: var(--sw-hairline);
@@ -876,8 +896,7 @@ html:has(.sw-nav-dialog[open]) {
     clip: rect(0 0 0 0);
     white-space: nowrap;
   }
-  .sw-docs .sw-search-button kbd,
-  .sw-docs-bar__link {
+  :is(.sw-docs, .sw-header) .sw-search-button kbd {
     display: none;
   }
 }

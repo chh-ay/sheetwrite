@@ -1,3 +1,4 @@
+import { iconHref } from "@docs/icons/icon-href.js";
 import { type CodeToken, tokenizeCode } from "@docs/lib/code-tokens.js";
 import type { ExampleError } from "@docs/playground/example-error.js";
 import { EDITOR_HINT, expectedResultHeight } from "@docs/playground/layout.js";
@@ -187,13 +188,13 @@ export function Playground(props: PlaygroundProps) {
           type="button"
         >
           <svg aria-hidden="true" class="sw-icon" data-size="sm" focusable="false">
-            <use href="#sw-icon-play" />
+            <use href={iconHref("play")} />
           </svg>
           <span>Run</span>
         </button>
         <button class="sw-button" data-size="sm" onClick={reset} type="button">
           <svg aria-hidden="true" class="sw-icon" data-size="sm" focusable="false">
-            <use href="#sw-icon-refresh" />
+            <use href={iconHref("refresh")} />
           </svg>
           <span>Reset</span>
         </button>
@@ -207,7 +208,7 @@ export function Playground(props: PlaygroundProps) {
           type="button"
         >
           <svg aria-hidden="true" class="sw-icon" data-size="sm" focusable="false">
-            <use href="#sw-icon-code" />
+            <use href={iconHref("code")} />
           </svg>
           <span>Check types</span>
           <Show when={!types_on()}>
@@ -293,7 +294,7 @@ export function Playground(props: PlaygroundProps) {
                           type="button"
                         >
                           <svg aria-hidden="true" class="sw-icon" data-size="sm" focusable="false">
-                            <use href="#sw-icon-danger" />
+                            <use href={iconHref("danger")} />
                           </svg>
                           <span class="sw-playground__types-line">Line {diagnostic.line}</span>
                           <span class="sw-playground__types-message">{diagnostic.message}</span>
@@ -311,7 +312,7 @@ export function Playground(props: PlaygroundProps) {
         {(failure) => (
           <div class="sw-playground__error" role="alert">
             <svg aria-hidden="true" class="sw-icon" data-size="sm" focusable="false">
-              <use href="#sw-icon-warning" />
+              <use href={iconHref("warning")} />
             </svg>
             <p>
               <strong>{failure().name}</strong> {failure().message}

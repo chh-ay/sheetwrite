@@ -64,7 +64,7 @@ Press **Ctrl+F** (**⌘F** on a Mac) to open the find bar. It has the find field
 
 The Replace row stays hidden until you press **Ctrl+H** (**⌘H** on a Mac) or click the **Replace** button. It has the **Replace with** field and two buttons: **Replace** changes the active match, and **Replace all** changes every match. A read-only grid has no Replace button.
 
-While the Replace with field has text or focus, the bar previews **Replace all**: a summary such as "8 cells, 2 of them formulas", then the first changes, each cell or note with its text before and after. Click a change to go to its cell. Hosts get the same list from `grid.previewReplaceAll(replacement, limit?)`, which writes nothing:
+While the Replace with field has text or focus, the bar previews **Replace all**: a summary such as "8 cells, 2 of them formulas", then the first changes, each cell or note with its text before and after. Click a change to go to its cell. Your code gets the same list from `grid.previewReplaceAll(replacement, limit?)`, which writes nothing:
 
 ```ts prelude="core" partial="requires an initialized grid after a search" title="Preview Replace all"
 const preview = grid.previewReplaceAll("warning");
@@ -173,4 +173,4 @@ The find bar needs `@sheetwrite/core/styles/find.css`. `@sheetwrite/core/styles.
 - [Toolbar and ribbon → Feature flags](/docs/features/grid/toolbar-and-ribbon/#feature-flags)
 - [Grid methods](/docs/features/grid/grid-methods/#selection-editing-and-search)
 - [Events](/docs/reference/events/)
-- Generated [`SearchOptions`](/docs/api/core/search-options/), [`SearchResult`](/docs/api/core/search-result/) and [`ReplaceResult`](/docs/api/core/replace-result/) contracts
+- API reference: [`SearchOptions`](/docs/api/core/search-options/), [`SearchResult`](/docs/api/core/search-result/) and [`ReplaceResult`](/docs/api/core/replace-result/)

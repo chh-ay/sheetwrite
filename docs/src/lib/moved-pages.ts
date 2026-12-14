@@ -281,8 +281,8 @@ export const MOVED_PAGES: Readonly<Record<string, MovedPage>> = {
     to: "/docs/start/engine-families/",
     anchors: {
       "call-the-engine-directly": "/docs/start/engine-families/#call-the-engine-directly",
-      "compare-the-builds": "/docs/start/engine-families/#the-families",
-      "initialize-the-engine": "/docs/start/engine-families/#preload-families",
+      "compare-the-builds": "/docs/start/engine-families/#what-each-family-holds",
+      "initialize-the-engine": "/docs/start/engine-families/#load-families-up-front",
       "see-also": "/docs/start/engine-families/#see-also",
       "selection-rules": "/docs/start/engine-families/#while-a-family-loads",
     },

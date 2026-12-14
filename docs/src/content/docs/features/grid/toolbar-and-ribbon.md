@@ -1,6 +1,6 @@
 ---
 title: Toolbar and ribbon
-description: Show the built-in toolbar or the Excel-style ribbon in a full or compact layout, all rendered from one command model, and drive host chrome from command state.
+description: Show the built-in toolbar or the Excel-style ribbon in a full or compact layout, and build your own buttons that stay in step with the grid's commands.
 ---
 
 Set `config` to show the built-in toolbar, or `config: { ribbon: true }` to show an Excel-style ribbon instead. The toolbar, the full ribbon and the compact ribbon render one command model: the same commands, glyphs, enabled and pressed state, keyboard behavior and accessible names.
@@ -96,9 +96,9 @@ The ribbon has these tabs, with Excel's group names, labels and order:
 | Review | **Notes**: New Note, Previous Note, Next Note, Show/Hide Note, Show All Notes. **Version History**: Version History, Save Version, with the history add-on. |
 | View | **Window**: Freeze Panes, Freeze Top Row, Freeze First Column, Unfreeze Panes, Split (see [Split panes](/docs/features/grid/grid-methods/#split-panes)). **Zoom**: zoom out, current percent, zoom in. |
 
-Every control reads the same `getCommandState` contract as host chrome. It disables while the grid is read-only, except Split, which changes only the view.
+Every control reads the same `getCommandState` as your own controls would. It disables while the grid is read-only, except Split, which changes only the view.
 
-**Insert Function** lists the grid's host functions from the [functions add-on](/docs/features/formulas/custom-functions/), with each signature and description as the tooltip. Pick one to start `=NAME(` in the focus cell's editor, then type the arguments. Insert Function, in the ribbon and in the toolbar, appears only in a grid with host functions. Built-in functions are offered by [formula autocomplete](/docs/features/formulas/formula-help/) as you type.
+**Insert Function** lists the grid's custom functions from the [functions add-on](/docs/features/formulas/custom-functions/), with each signature and description as the tooltip. Pick one to start `=NAME(` in the focus cell's editor, then type the arguments. Insert Function, in the ribbon and in the toolbar, appears only in a grid with custom functions. Built-in functions are offered by [formula autocomplete](/docs/features/formulas/formula-help/) as you type.
 
 **Explain Formula** opens a side panel that describes the formula in the focus cell: its functions, their arguments, its references and its problems. See [Formula help](/docs/features/formulas/formula-help/#explain-formula).
 
@@ -212,7 +212,7 @@ const grid = createGrid(host, {
 
 | Key | Effect |
 | --- | --- |
-| Tab | Reaches the tab row. The ribbon is first in the host, so keyboard users reach it before the grid. |
+| Tab | Reaches the tab row. The ribbon comes first in the grid's element, so keyboard users reach it before the cells. |
 | Arrow keys | Move between tabs, and through menus and lists. In a menu, Right opens a submenu and Left goes back to its row. |
 | Enter | Picks a menu or list item. |
 | Escape | Returns focus to the grid. |
@@ -235,15 +235,15 @@ As in Excel, pressing and releasing **Alt** shows KeyTips: a letter on each ribb
 
 ### Loading
 
-The ribbon and the toolbar load with `import()` as their own chunk, only when a grid asks for one. A grid without chrome does not download it.
+The ribbon and the toolbar load with `import()` as their own chunk, only when a grid asks for one. A grid without a toolbar or ribbon does not download it.
 
-- The grid reserves the chrome's height while the chunk loads, so nothing moves when it arrives. For the ribbon that is the compact or the full height its `mode` and the host's width choose.
-- A chunk that arrives after the chrome was rebuilt, or after the grid was destroyed, is dropped.
-- If the chunk fails to load, the grid gives the space back and shows no chrome. The load error is still reported as an unhandled promise rejection; the host cannot catch it.
+- The grid reserves the toolbar's or ribbon's height while the chunk loads, so nothing moves when it arrives. For the ribbon that is the compact or the full height, chosen by its `mode` and the element's width.
+- A chunk that arrives after the toolbar or ribbon was rebuilt, or after the grid was destroyed, is dropped.
+- If the chunk fails to load, the grid gives the space back and shows no toolbar or ribbon. The load error is still reported as an unhandled promise rejection; your code cannot catch it.
 
 ### Ribbon outside the grid
 
-The composable shell mounts the same ribbon. Pass `ribbon: true` (or a `RibbonConfig` object) to `createSpreadsheetShell`, or call [`createRibbon`](/docs/api/core-shell/create-ribbon/) to place it yourself:
+The full spreadsheet layout shows the same ribbon. Pass `ribbon: true` (or a `RibbonConfig` object) to `createSpreadsheetShell`, or call [`createRibbon`](/docs/api/core-shell/create-ribbon/) to place it yourself:
 
 ```ts prelude="core" partial="requires a mounted grid and a ribbon host element" title="Place the ribbon yourself"
 import { createRibbon } from "@sheetwrite/core/shell";
@@ -261,14 +261,14 @@ ribbon.destroy();
 
 | `RibbonOptions` field | Effect |
 | --- | --- |
-| `focusGrid` | Returns keyboard focus to the grid after a pick or Escape. By default the host gets focus. |
+| `focusGrid` | Returns keyboard focus to the grid after a pick or Escape. By default the grid's element gets focus. |
 | `onHeightChange` | Called with the new height after the ribbon is minimized or expanded, or changes layout. |
 | `mode`, `compactWidth` | The initial layout, as in `GridConfig.ribbon`. |
 | `flags` | The [command flags](#command-flags) that choose commands. By default every command shows except Export and Keyboard Shortcuts. |
 
-The ribbon and the toolbar are sized and colored from the inputs in `@sheetwrite/core/styles/tokens.css`, such as `--sheetwrite-unit` and `--sheetwrite-accent`, and from the `--sheetwrite-widget-*`, `--sheetwrite-toolbar-*` and `--sheetwrite-menu-*` properties, so light, dark and host themes apply. They take the compact density, `data-density="compact"`: 24 px controls at half the spacing. `Theme.accent` colors the active tab. See [Theming and CSS tokens](/docs/features/formatting/styles/#theming-and-css-tokens).
+The ribbon and the toolbar are sized and colored from the inputs in `@sheetwrite/core/styles/tokens.css`, such as `--sheetwrite-unit` and `--sheetwrite-accent`, and from the `--sheetwrite-widget-*`, `--sheetwrite-toolbar-*` and `--sheetwrite-menu-*` properties, so light, dark and your own themes apply. They take the compact density, `data-density="compact"`: 24 px controls at half the spacing. `Theme.accent` colors the active tab. See [Theming and CSS tokens](/docs/features/formatting/styles/#theming-and-css-tokens).
 
-`createSpreadsheetShell` loads its toolbar or ribbon lazily too. It reserves the row height until the controls arrive. Importing the shell does not load the command model.
+`createSpreadsheetShell` loads its toolbar or ribbon lazily too. It reserves the row height until the controls arrive. Importing `@sheetwrite/core/shell` does not load the commands.
 
 ## Toolbar
 
@@ -284,13 +284,13 @@ createGrid(host, { workbook });                             // no toolbar (confi
 
 | Key | Effect |
 | --- | --- |
-| Tab | Reaches the toolbar controls. The toolbar is first in the host. |
+| Tab | Reaches the toolbar controls. The toolbar comes first in the grid's element. |
 | Left / Right, Home / End | Move between controls. A text box keeps these keys for its caret. |
 | Arrow Down | Opens a menu or split button's list, as in the ribbon. |
 | Escape | Closes a popup, or returns focus to the grid. |
 | Ctrl/Cmd shortcuts | Still reach the grid. |
 
-Each command keeps its accessible name, and its tooltip adds the keyboard shortcut when one is bound (for example "Undo (Ctrl+Z)"). Every command element has a `data-command` attribute with the command ID, for host styles and tests.
+Each command keeps its accessible name, and its tooltip adds the keyboard shortcut when one is bound (for example "Undo (Ctrl+Z)"). Every command element has a `data-command` attribute with the command ID, for your own styles and tests.
 
 ### Command flags
 
@@ -314,7 +314,7 @@ These `GridConfig` fields ([`CommandFlags`](/docs/api/core/command-flags/)) choo
 
 ¹ "Default `true`" means: when you supply a `config` object at all. With no `config` there is no toolbar.
 
-The shell's `createToolbar` shows Export by default; pass `flags` to change it.
+`createToolbar` from `@sheetwrite/core/shell` shows Export by default; pass `flags` to change it.
 
 ### Custom toolbar items
 
@@ -343,13 +343,13 @@ Every toolbar option from releases before 0.7 keeps working. These parts render 
 
 | Before 0.7 | Now | Use instead |
 | --- | --- | --- |
-| `textColor` and `fillColor` were native color inputs. | Font Color and Fill Color are palette split buttons. | The palette, or `grid.actions.setTextColor` / `setFillColor` from host chrome. |
+| `textColor` and `fillColor` were native color inputs. | Font Color and Fill Color are palette split buttons. | The palette, or `grid.actions.setTextColor` / `setFillColor` from your own controls. |
 | `border` toggled all borders. | Borders is a split button: the face adds a bottom border and the menu has every preset. | Pick "All Borders" from the menu, or call `grid.actions.setBorders("all")`. |
 | `clearFormat` was one button. | The default toolbar shows the Clear menu. A custom item `{ action: "clearFormat" }` is still one Clear Formats button. | Pick "Clear Formats", or name the action in a custom list. |
 | `merge` and `unmerge` were two buttons. | The default toolbar shows one Merge & Center menu. Custom items `merge` and `unmerge` are still one-click buttons. | Pick "Merge Cells" or "Unmerge Cells", or name the actions in a custom list. |
 | Controls had `.sheetwrite-tb-<action>` classes. | Controls use the ribbon's classes. | Select `[data-command="<id>"]`. |
 | The toolbar mounted synchronously with the grid and the shell. | The grid's toolbar and the `createSpreadsheetShell` toolbar load with their own chunk, with their height reserved. `createToolbar` still mounts at once. | Wait for the toolbar before you query its elements. |
-| A ribbon chunk that failed to load fell back to the flat toolbar. | The toolbar shares that chunk, so the grid shows no chrome. | Handle the reported load error. The shell still falls back to its toolbar. |
+| A ribbon chunk that failed to load fell back to the flat toolbar. | The toolbar shares that chunk, so the grid shows neither. | Handle the reported load error. `createSpreadsheetShell` still falls back to its toolbar. |
 
 ### Export buttons
 
@@ -361,7 +361,7 @@ Every toolbar option from releases before 0.7 keeps working. These parts render 
 
 ## Host-owned command state
 
-Host chrome can use `grid.actions` without duplicating selection or history logic. Query one command with `grid.getCommandState(name)`, or subscribe to the complete snapshot through `command-state-change` (`onCommandStateChange` in React and Svelte, `@command-state-change` in Vue):
+Your own toolbar or buttons can call `grid.actions`, so they need no selection or undo logic of their own. Query one command with `grid.getCommandState(name)`, or subscribe to the complete snapshot through `command-state-change` (`onCommandStateChange` in React and Svelte, `@command-state-change` in Vue):
 
 ```ts prelude="core" partial="requires host toolbar elements" title="Accessible host toolbar"
 const update = (bold: GridCommandState, undo: GridCommandState) => {
@@ -390,7 +390,7 @@ stop();
 | `disabled` | Accounts for read-only mode, empty selections, and undo/redo history. |
 | `activity` | `"inactive"`, `"active"` or `"mixed"` across the current selection, for formatting commands. |
 
-The built-in toolbar and ribbon use the same contract, including native `disabled` and `aria-pressed="mixed"`.
+The built-in toolbar and ribbon use the same command state, with native `disabled` and `aria-pressed="mixed"`.
 
 ## Feature flags
 
@@ -416,7 +416,7 @@ The toolbar and the ribbon need `@sheetwrite/core/styles/ribbon.css`, and `@shee
 - A custom `toolbar: [...]` item list still renders the toolbar, even with `ribbon: true`.
 - `toolbar: false` removes both the toolbar and the ribbon.
 - Command-state aggregation is bounded. Very large selections conservatively report `mixed` instead of forcing an unbounded cell walk.
-- `grid.setConfig(config)` reconfigures the built-in chrome without replacing the grid or clearing selection and history.
+- `grid.setConfig(config)` changes the built-in toolbar, ribbon and menus without replacing the grid or clearing the selection and undo history.
 
 ## See also
 
@@ -424,4 +424,4 @@ The toolbar and the ribbon need `@sheetwrite/core/styles/ribbon.css`, and `@shee
 - [Search](/docs/features/grid/search/)
 - [Grid methods](/docs/features/grid/grid-methods/)
 - [Styles and themes → Widget and context-menu styling](/docs/features/formatting/styles/#widget-and-context-menu-styling)
-- Generated [`GridConfig`](/docs/api/core/grid-config/), [`GridActions`](/docs/api/core/grid-actions/), [`GridCommandState`](/docs/api/core/grid-command-state/) and [`createRibbon`](/docs/api/core-shell/create-ribbon/) contracts
+- API reference: [`GridConfig`](/docs/api/core/grid-config/), [`GridActions`](/docs/api/core/grid-actions/), [`GridCommandState`](/docs/api/core/grid-command-state/) and [`createRibbon`](/docs/api/core-shell/create-ribbon/)

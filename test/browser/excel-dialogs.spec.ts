@@ -7,6 +7,8 @@ import { expect, nextFrames, test } from "./fixtures.js";
 // the Vue workbench's grid.
 
 const SHEET = "dialogs";
+/** The side of the box a visually hidden label is clipped to. */
+const HIDDEN_LABEL_BOX_PX = 1;
 
 /** A sheet with a header and two items, active and with A1 selected. */
 async function open(page: Page) {
@@ -305,17 +307,28 @@ test("Keyboard shortcuts on a phone keeps each column header on one line inside 
   await expect(panel).toBeVisible();
   // The headers are for screen readers there, but stay within their row,
   // each on one line rather than broken a letter per line.
-  const headers = await panel.locator("thead th").evaluateAll((cells) =>
-    cells.map((cell) => {
-      const row = cell.parentElement;
-      if (!row) throw new Error("a header cell outside a row");
-      const box = cell.getBoundingClientRect();
-      const edge = row.getBoundingClientRect();
-      const text = document.createRange();
-      text.selectNodeContents(cell);
-      const lines = new Set([...text.getClientRects()].map((line) => Math.round(line.top)));
-      return { past: Math.max(box.right - edge.right, edge.left - box.left, 0), lines: lines.size };
-    }),
+  const headers = await panel.locator("thead th").evaluateAll(
+    (cells, clip_box_px) =>
+      cells.map((cell) => {
+        const row = cell.parentElement;
+        if (!row) throw new Error("a header cell outside a row");
+        const box = cell.getBoundingClientRect();
+        const edge = row.getBoundingClientRect();
+        const text = document.createRange();
+        text.selectNodeContents(cell);
+        // A visually hidden header is a 1 px box around its line of text: the
+        // box is not a line, and where it sits against the line follows the face.
+        const lines = new Set(
+          [...text.getClientRects()]
+            .filter((line) => line.height > clip_box_px)
+            .map((line) => Math.round(line.top)),
+        );
+        return {
+          past: Math.max(box.right - edge.right, edge.left - box.left, 0),
+          lines: lines.size,
+        };
+      }),
+    HIDDEN_LABEL_BOX_PX,
   );
   expect(Math.max(...headers.map((header) => header.past))).toBeLessThan(0.5);
   expect(headers.filter((header) => header.lines > 1)).toEqual([]);

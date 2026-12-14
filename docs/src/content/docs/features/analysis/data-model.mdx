@@ -4,7 +4,7 @@ headTitle: Excel Data Model and relationships
 description: "Relate workbook tables with one-to-many relationships that are saved in the workbook, undone and synchronized."
 ---
 
-The data model, its relationships, DAX measures and model pivots run in Sheetwrite's engine, the same WebAssembly on every platform: on Mac, Windows, Linux and iPad, in any browser. Excel's own data model, Power Pivot, runs only in Excel for Windows.
+The data model, its relationships, DAX measures and the pivots over it run in Sheetwrite's own engine, the same on every platform: Mac, Windows, Linux and iPad, in any browser. Excel's own data model, Power Pivot, runs only in Excel for Windows.
 
 Every workbook table is a table of the data model. A relationship links two tables with one key column on each side:
 
@@ -110,7 +110,7 @@ A [query](/docs/api/queries/) refresh keeps the ID and column IDs of its output 
 
 ## Undo and collaboration
 
-`setRelationship` and `removeRelationship` are document operations. Each change is one undo step, and it is saved and synchronized like other workbook metadata. Two concurrent relationship changes conflict, because the rules apply to the whole model. A pending relationship also conflicts with a concurrent change to one of its tables, or with the removal of a sheet.
+`setRelationship` and `removeRelationship` are document operations. Each change is one undo step, and it is saved and synchronized like other workbook settings. Two concurrent relationship changes conflict, because the rules apply to the whole model. A pending relationship also conflicts with a concurrent change to one of its tables, or with the removal of a sheet.
 
 | Store method | Result |
 | --- | --- |
@@ -265,7 +265,7 @@ Both are document operations: each change is one undo step, and it is saved, syn
 
 ## XLSX files
 
-Relationships, measures and pivots over related tables are saved in Sheetwrite metadata, so a Sheetwrite file opens with them again.
+Relationships, measures and pivots over related tables are saved in Sheetwrite's own data in the file, so a Sheetwrite file opens with them again.
 
 Export also writes the model as Excel's own data model: the `xl/model/item.data` part ([MS-XLDM](https://learn.microsoft.com/en-us/openspecs/office_file_formats/ms-xldm/)), a connection for each model table and the `x15:dataModel` declaration ([MS-XLSX](https://learn.microsoft.com/en-us/openspecs/office_standards/ms-xlsx/) sections 2.6.128–2.6.132). The model tables are the tables that relationships, measures, date table marks and model pivots use. Each column takes the type Excel gives it: Text, Whole Number, Decimal Number, Date (a number column whose cells have a date format) or TRUE/FALSE. A measure is written as its DAX text, so Excel lists it in its measures and calculates it. An inactive relationship is written as Excel writes one: in the model part only, outside the `x15:modelRelationships` list of active ones, so Excel shows it as inactive and a measure's `USERELATIONSHIP` turns it on there too. A date table is written as Excel marks one, so Excel opens it marked by the same column. The writer is TypeScript, so it runs the same in every browser and under Node or Bun.
 
@@ -273,7 +273,7 @@ Export also writes hierarchies into the model as Excel writes them: each is a hi
 
 Export also writes calculated columns into the model as Excel writes them: each is a column of its table whose key binds to its DAX formula, with the values Sheetwrite computed, so Excel shows them, groups pivots by them, and calculates the same values when it refreshes the model. Saving the file in Excel keeps them, and import reads them back.
 
-Export keeps the model in Sheetwrite metadata only, and reports why, when Excel could not load it:
+When Excel could not load the model, export keeps it only in Sheetwrite's own data in the file, and reports why:
 
 - a measure or calculated column calls a function DAX lacks, names something other than a model table, column or measure, or a measure has the name of a model column;
 - the key column of a relationship has blanks or repeated values, or its type differs from the other key column's;

@@ -1,58 +1,18 @@
-import { DOCS_TABS, type DocsTabId } from "@docs/lib/navigation.js";
-import { For } from "solid-js";
+import type { DocsTabId } from "@docs/lib/navigation.js";
 
 import { Island } from "../islands/Island.js";
-import { NAVIGATION_DIALOG_ID } from "../lib/shell-ids.js";
 import { BrandMark } from "./BrandMark.js";
-import { NavigationSections } from "./DocsNavigation.js";
 import { DocsSearch } from "./DocsSearch.js";
-import { Icon } from "./Icon.js";
+import { REPOSITORY_URL, SectionLinks, SiteMenu, VersionLink } from "./SiteMenu.js";
 import { ThemeToggle } from "./ThemeToggle.js";
 
-/*
- * The documentation top bar, with the theme toggle and the menu
- * (NavigationMenu below) as static markup; lib/shell.ts gives them their
- * behaviour. Search is an island.
- */
-
-const REPOSITORY_URL = "https://github.com/chh-ay/sheetwrite";
-
 /**
- * The documentation menu: the button that opens the drawer, and the drawer, a
- * modal dialog with the same navigation as the sidebar (focus trap, Escape and
- * focus restore come from the dialog).
- */
-function NavigationMenu(props: { readonly activeHref?: string; readonly tab: DocsTabId }) {
-  return (
-    <>
-      <button
-        aria-controls={NAVIGATION_DIALOG_ID}
-        aria-expanded="false"
-        aria-haspopup="dialog"
-        class="sw-icon-button sw-nav-toggle"
-        type="button"
-      >
-        <Icon name="menu" size="md" />
-        <span class="sw-visually-hidden">Documentation menu</span>
-      </button>
-      <dialog aria-label="Documentation" class="sw-nav-dialog" id={NAVIGATION_DIALOG_ID}>
-        <div class="sw-nav-dialog__head">
-          <span class="sw-nav-dialog__title">Documentation</span>
-          <button aria-label="Close documentation menu" class="sw-icon-button" type="button">
-            <Icon name="close" size="md" />
-          </button>
-        </div>
-        <NavigationSections activeHref={props.activeHref} tab={props.tab} />
-      </dialog>
-    </>
-  );
-}
-
-/**
- * The tabs for each part of the docs on the left; search, GitHub and the theme
- * on the right. Where the sidebar does not fit, the bar also carries the brand
- * and the menu button, and the tabs move to a second row; on a phone that row
- * drops the icons and shows a tab's short label, so every tab fits.
+ * The documentation's top bar: the site's sections on the left; search, the
+ * version, GitHub and the theme on the right, as static markup (lib/shell.ts
+ * gives the theme toggle and the menu their behaviour; search is an island).
+ * It is one row at every width. As the row narrows, GitHub leaves first;
+ * where the sidebar no longer fits, the bar is the brand, search and the
+ * menu button, and the menu holds the rest.
  */
 export function DocsTopbar(props: { readonly activeTab: DocsTabId; readonly activeHref?: string }) {
   return (
@@ -61,37 +21,17 @@ export function DocsTopbar(props: { readonly activeTab: DocsTabId; readonly acti
         <BrandMark />
         <span>Sheetwrite</span>
       </a>
-      <nav aria-label="Documentation sections" class="sw-docs-tabs">
-        <For each={DOCS_TABS}>
-          {(tab) => (
-            <a
-              aria-current={
-                tab.id !== props.activeTab
-                  ? undefined
-                  : props.activeHref === tab.href
-                    ? "page"
-                    : "true"
-              }
-              href={tab.href}
-            >
-              <Icon name={tab.icon} />
-              <span class="sw-docs-tabs__label">{tab.label}</span>
-              {tab.shortLabel !== undefined && (
-                <span aria-hidden="true" class="sw-docs-tabs__short">
-                  {tab.shortLabel}
-                </span>
-              )}
-            </a>
-          )}
-        </For>
+      <nav aria-label="Site" class="sw-docs-tabs sw-site-sections">
+        <SectionLinks activeHref={props.activeHref} section={props.activeTab} />
       </nav>
       <div class="sw-docs-bar__actions">
         <Island component={DocsSearch} hydrate="use" name="search" props={{}} />
-        <a class="sw-docs-bar__link" href={REPOSITORY_URL}>
+        <VersionLink class="sw-docs-bar__link sw-site-version" section={props.activeTab} />
+        <a class="sw-docs-bar__link sw-site-source" href={REPOSITORY_URL}>
           GitHub
         </a>
         <ThemeToggle />
-        <NavigationMenu activeHref={props.activeHref} tab={props.activeTab} />
+        <SiteMenu activeHref={props.activeHref} pages section={props.activeTab} />
       </div>
     </header>
   );

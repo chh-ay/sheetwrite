@@ -135,21 +135,22 @@ export const SPACING = {
 } as const;
 
 /**
- * The body face (Instrument Sans) at weight 600: the advance of each
- * printable ASCII character, from " " to "~", in ems, as Chromium sets it.
- * Any other character counts as OTHER_EM, as wide as the widest of them (→).
+ * The body face (Atkinson Hyperlegible Next) at weight 600, its figures
+ * tabular: the advance of each printable ASCII character, from " " to "~",
+ * in ems, as Chromium sets it. The regular weight is narrower. Any other
+ * character counts as OTHER_EM, as wide as an arrow (→) in a fallback face.
  */
 const BODY_EMS = [
-  0.263, 0.265, 0.421, 0.727, 0.638, 0.786, 0.768, 0.228, 0.335, 0.336, 0.41, 0.519, 0.239, 0.452,
-  0.239, 0.312, 0.688, 0.385, 0.567, 0.587, 0.618, 0.581, 0.625, 0.568, 0.61, 0.626, 0.275, 0.275,
-  0.496, 0.527, 0.497, 0.58, 0.867, 0.733, 0.643, 0.745, 0.755, 0.63, 0.594, 0.764, 0.725, 0.254,
-  0.417, 0.712, 0.589, 0.898, 0.725, 0.798, 0.667, 0.805, 0.663, 0.638, 0.667, 0.702, 0.733, 1.076,
-  0.701, 0.7, 0.625, 0.439, 0.445, 0.439, 0.545, 0.505, 0.354, 0.543, 0.621, 0.55, 0.621, 0.577,
-  0.376, 0.621, 0.612, 0.255, 0.26, 0.558, 0.26, 0.941, 0.612, 0.598, 0.621, 0.621, 0.391, 0.502,
-  0.413, 0.59, 0.542, 0.72, 0.584, 0.542, 0.501, 0.439, 0.234, 0.379, 0.545,
+  0.302, 0.298, 0.363, 0.73, 0.604, 0.954, 0.727, 0.195, 0.324, 0.324, 0.485, 0.598, 0.252, 0.37,
+  0.253, 0.308, 0.632, 0.632, 0.632, 0.632, 0.632, 0.632, 0.632, 0.632, 0.632, 0.632, 0.253, 0.253,
+  0.564, 0.617, 0.564, 0.526, 0.78, 0.684, 0.634, 0.637, 0.682, 0.588, 0.562, 0.711, 0.699, 0.414,
+  0.546, 0.653, 0.549, 0.848, 0.71, 0.736, 0.618, 0.746, 0.639, 0.604, 0.608, 0.687, 0.647, 0.884,
+  0.666, 0.664, 0.615, 0.333, 0.424, 0.344, 0.573, 0.391, 0.274, 0.544, 0.587, 0.489, 0.586, 0.555,
+  0.36, 0.582, 0.565, 0.285, 0.284, 0.536, 0.293, 0.871, 0.565, 0.569, 0.587, 0.591, 0.377, 0.497,
+  0.361, 0.559, 0.533, 0.747, 0.545, 0.523, 0.491, 0.37, 0.249, 0.37, 0.543,
 ] as const;
 const FIRST_PRINTABLE = 32;
-const OTHER_EM = 0.98;
+const OTHER_EM = 1;
 /** The mono face sets every character this wide. */
 const MONO_EM = 0.6;
 /** Room for rounding and hinting, so a box sized from these widths always holds its text. */
@@ -162,8 +163,6 @@ interface Face {
   readonly isUppercase?: boolean;
   /** Letter spacing, in ems. */
   readonly tracking?: number;
-  /** The regular weight sets up to 4% wider than the 600 weight the table measures. */
-  readonly spread?: number;
 }
 
 /**
@@ -174,8 +173,8 @@ interface Face {
 const TEXT = {
   eyebrow: { face: { size: 12, isUppercase: true, tracking: 0.06 }, step: 18, box: 15 },
   title: { face: { size: 13 }, step: 18, box: 16 },
-  code: { face: { size: 12, isMono: true }, step: 17, box: 16 },
-  line: { face: { size: 12, spread: 1.04 }, step: 16, box: 15 },
+  code: { face: { size: 12, isMono: true }, step: 17, box: 15 },
+  line: { face: { size: 12 }, step: 16, box: 15 },
 } as const satisfies Record<string, { face: Face; step: number; box: number }>;
 type TextKind = keyof typeof TEXT;
 
@@ -192,7 +191,7 @@ function set_width(text: string, face: Face): number {
   const ems = [...(face.isUppercase ? text.toUpperCase() : text)].reduce((sum, char) => {
     const advance = face.isMono
       ? MONO_EM
-      : (BODY_EMS[(char.codePointAt(0) ?? 0) - FIRST_PRINTABLE] ?? OTHER_EM) * (face.spread ?? 1);
+      : (BODY_EMS[(char.codePointAt(0) ?? 0) - FIRST_PRINTABLE] ?? OTHER_EM);
     return sum + advance + (face.tracking ?? 0);
   }, 0);
   return ems * face.size * WIDTH_SLACK;
