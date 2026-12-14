@@ -185,12 +185,20 @@
   line-height: var(--sw-leading-body);
 }
 
-.sw-callout[data-tone="excel"] .sw-callout__gutter > .sw-icon {
+/* The selected cell: the sheet icon, or the glyph of the command the note is
+   about (`<Excel glyph>`), framed as the active cell. */
+.sw-callout[data-tone="excel"] .sw-callout__gutter > :is(.sw-icon, .sw-callout__cell) {
+  --sw-glyph-size: var(--sw-icon-md);
+  display: block;
   position: relative;
   box-sizing: content-box;
   padding: var(--sw-space-0-5);
   outline: calc(2 * var(--sw-hairline)) solid var(--sw-callout-tone);
   outline-offset: calc(-1 * var(--sw-hairline));
+}
+
+.sw-callout__cell > .sw-glyph {
+  display: block;
 }
 
 /* The fill handle: a small square on the selected cell's corner. */
@@ -535,10 +543,12 @@ a.sw-tooltip__term {
   grid-column: 2;
 }
 
-/* The page's own sidebar glyph beside its title, muted as in the sidebar,
-   its accent back on hover. */
-.sw-related__link > .sw-icon:first-child {
+/* The page's product glyph beside its title (its own, its group's or its
+   section's, as the sidebar shows them), or its sidebar icon; muted as in
+   the sidebar, the accent back on hover. */
+.sw-related__link > :is(.sw-icon, .sw-glyph):first-child {
   --sw-icon-accent: currentColor;
+  --sw-glyph-size: var(--sw-icon-sm);
   grid-row: 2;
   grid-column: 1;
   width: var(--sw-icon-sm);
@@ -589,6 +599,10 @@ a.sw-tooltip__term {
 
   .sw-prose .sw-related__link:hover > .sw-icon:first-child {
     --sw-icon-accent: var(--sw-accent);
+  }
+
+  .sw-prose .sw-related__link:hover > .sw-glyph:first-child {
+    color: var(--sw-accent-strong);
   }
 }
 

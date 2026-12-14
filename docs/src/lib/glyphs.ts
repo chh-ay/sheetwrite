@@ -1,7 +1,7 @@
 import coreSheet from "@sheetwrite/core/icons.json" with { type: "json" };
 
 import { iconHref } from "../icons/icon-href.js";
-import type { IconName } from "../icons/icon-names.js";
+import { ICON_NAMES, type IconName } from "../icons/icon-names.js";
 
 /*
  * The product's glyphs on the site: the command glyphs of the ribbon and the
@@ -38,6 +38,13 @@ export type GlyphMarkup =
 
 function is_core(name: GlyphName): name is CoreGlyphName {
   return !name.startsWith("site:");
+}
+
+/** Whether a name a page writes, such as `<Excel glyph>`, is a glyph the site can draw. */
+export function isGlyphName(name: string): name is GlyphName {
+  if (!name.startsWith("site:")) return Object.hasOwn(coreSheet.icons, name);
+  const icon = `glyph-${name.slice("site:".length)}`;
+  return ICON_NAMES.some((known) => known === icon);
 }
 
 export function glyphMarkup(name: GlyphName): GlyphMarkup {

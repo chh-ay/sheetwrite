@@ -2,7 +2,8 @@ import { readFileSync } from "node:fs";
 import { join, relative, sep } from "node:path";
 
 import { element, type HastNode } from "./build-hast.js";
-import { docCard, RELATED_CLASS, spriteIcon } from "./content-components.js";
+import { docCard, glyphElement, RELATED_CLASS, spriteIcon } from "./content-components.js";
+import type { GlyphName } from "./glyphs.js";
 import {
   CURRENT_RELEASE,
   DOCS_NAVIGATION,
@@ -99,23 +100,50 @@ function route_of(content_root: string, path: string): string {
   return `/docs/${relative_path.replace(/(^|\/)index$/, "")}/`.replace(/\/+/g, "/");
 }
 
-/** A page's sidebar label and glyph, and the label of the sidebar section it is in. */
-function navigation_entry(href: string): { label: string; section: string; icon?: string } {
-  const find = (items: readonly NavigationItem[]): NavigationItem | undefined => {
+/** A page as `<Related>` shows it: its sidebar label, its mark, and its sidebar section's label. */
+interface RelatedEntry {
+  readonly label: string;
+  readonly section: string;
+  /** The page's product glyph: its own, its nearest group's, or its section's. */
+  readonly glyph?: GlyphName;
+  /** The page's sidebar icon, for a page with no glyph above it. */
+  readonly icon?: string;
+}
+
+function navigation_entry(href: string): RelatedEntry {
+  // The glyph of the nearest entry above, passed down as the search goes deeper.
+  const find = (
+    items: readonly NavigationItem[],
+    inherited: GlyphName | undefined,
+  ): { item: NavigationItem; glyph?: GlyphName } | undefined => {
     for (const item of items) {
-      if (item.href === href) return item;
-      const nested = find(item.items ?? []);
+      const glyph = item.glyph ?? inherited;
+      if (item.href === href) return { item, glyph };
+      const nested = find(item.items ?? [], glyph);
       if (nested !== undefined) return nested;
     }
     return undefined;
   };
   for (const section of DOCS_NAVIGATION) {
-    const item = section.href === href ? section : find(section.items);
-    if (item !== undefined) {
-      return { label: item.label, section: section.label, icon: item.icon ?? section.icon };
+    const found =
+      section.href === href
+        ? { item: section, glyph: section.glyph }
+        : find(section.items, section.glyph);
+    if (found !== undefined) {
+      return {
+        label: found.item.label,
+        section: section.label,
+        glyph: found.glyph,
+        icon: found.item.icon ?? section.icon,
+      };
     }
   }
   throw new Error(`<Related> lists ${href}, which is not in the sidebar`);
+}
+
+function related_mark(entry: RelatedEntry): HastNode[] {
+  if (entry.glyph !== undefined) return [glyphElement(entry.glyph)];
+  return entry.icon === undefined ? [] : [spriteIcon(entry.icon)];
 }
 
 /**
@@ -132,16 +160,16 @@ function related_rows(content_root: string, pages: readonly string[]): HastNode 
       element(
         "ul",
         pages.map((href) => {
-          const { label, section, icon } = navigation_entry(href);
+          const entry = navigation_entry(href);
           return element(
             "li",
             [
               element(
                 "a",
                 [
-                  ...(icon === undefined ? [] : [spriteIcon(icon)]),
-                  element("span", [text(section)], { className: ["sw-related__section"] }),
-                  element("span", [text(label)], { className: ["sw-related__title"] }),
+                  ...related_mark(entry),
+                  element("span", [text(entry.section)], { className: ["sw-related__section"] }),
+                  element("span", [text(entry.label)], { className: ["sw-related__title"] }),
                   element("span", [text(description(content_root, href))], {
                     className: ["sw-related__text"],
                   }),
