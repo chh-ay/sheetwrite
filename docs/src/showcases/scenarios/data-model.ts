@@ -14,7 +14,12 @@ import {
 
 import { fitColumnsToHost, flashCells, openAtTopLeft } from "../lib/grid-view.js";
 import type { LiveScenario } from "./live-scenario.js";
-import { createListeners, mountShowcaseShell, requireApplied } from "./showcase-shell.js";
+import {
+  createListeners,
+  mountShowcaseShell,
+  pressRibbonCommand,
+  requireApplied,
+} from "./showcase-shell.js";
 
 // The data model showcase: an Orders table related to Products and Regions
 // tables by key columns, a pivot on the Report sheet that groups orders by a
@@ -126,6 +131,17 @@ const MEASURE = {
   formula: "=DIVIDE(SUM(Orders[Amount]), COUNTROWS(Orders))",
 } as const;
 
+/**
+ * The measure the reader adds: each group's revenue over all revenue.
+ * CALCULATE with ALL(Orders) drops the pivot cell's filter for the divisor.
+ */
+export const SHARE_MEASURE = {
+  id: "share-of-revenue",
+  name: "Share of revenue",
+  table: "orders",
+  formula: "=DIVIDE(SUM(Orders[Amount]), CALCULATE(SUM(Orders[Amount]), ALL(Orders)))",
+} as const;
+
 /** The related-table fields the pivot can group its rows by. */
 export const ROW_FIELDS = {
   category: { label: "Category", field: { table: "products", column: "category" } },
@@ -135,8 +151,11 @@ export const ROW_FIELDS = {
 
 export type RowFieldId = keyof typeof ROW_FIELDS;
 
-/** A model pivot: rows from a related table, revenue and orders from Orders, and the measure. */
-function model_pivot(row_field: RowFieldId): PivotDefinition {
+/**
+ * A model pivot: rows from a related table, revenue and orders from Orders,
+ * the measure, and the share measure once the reader has added it.
+ */
+function model_pivot(row_field: RowFieldId, with_share: boolean): PivotDefinition {
   const fields: TableColumnRef[] = [
     ROW_FIELDS[row_field].field,
     { table: "orders", column: "amount" },
@@ -153,6 +172,7 @@ function model_pivot(row_field: RowFieldId): PivotDefinition {
       { field: 1, aggregation: "SUM", name: "Revenue" },
       { field: 2, aggregation: "COUNTA", name: "Orders" },
       { measure: MEASURE.id },
+      ...(with_share ? [{ measure: SHARE_MEASURE.id }] : []),
     ],
   };
 }
@@ -166,6 +186,7 @@ const PIVOT_READS = [
 /** Report columns that hold money: the pivot's Revenue and Average order values. */
 const PIVOT_REVENUE_COL = 1;
 const PIVOT_MEASURE_COL = 3;
+const PIVOT_SHARE_COL = 4;
 const ORDERS_AMOUNT_COL = 4;
 const REPORT_ROWS = 24;
 const READ_LABEL_COL = 6;
@@ -225,6 +246,7 @@ function model_operations(): DocumentOp[] {
   // The pivot's Revenue and Average order columns, for every row a row field can produce.
   format(REPORT_SHEET, [1, REPORT_ROWS - 1], PIVOT_REVENUE_COL, MONEY);
   format(REPORT_SHEET, [1, REPORT_ROWS - 1], PIVOT_MEASURE_COL, MONEY);
+  format(REPORT_SHEET, [1, REPORT_ROWS - 1], PIVOT_SHARE_COL, "0.0%");
   PIVOT_READS.forEach((read, row) =>
     format(REPORT_SHEET, [row, row], READ_LABEL_COL + 1, read.format),
   );
@@ -246,7 +268,8 @@ function model_workbook(): Workbook {
         id: REPORT_SHEET,
         name: "Report",
         rowCount: REPORT_ROWS,
-        columns: columns([120, 112, 88, 120, 32, 32, 120, 112]),
+        // The share measure's column, then a gap before the GETPIVOTDATA reads.
+        columns: columns([120, 112, 88, 120, 128, 32, 120, 112]),
       },
       {
         id: ORDERS_SHEET,
@@ -283,6 +306,8 @@ export interface RelationshipReading {
 
 export interface DataModelSnapshot {
   readonly rowField: RowFieldId;
+  /** The reader has added the share measure, and Undo has not taken it away. */
+  readonly shareAdded: boolean;
   readonly relationships: readonly RelationshipReading[];
   readonly reads: readonly { label: string; src: string; value: string }[];
 }
@@ -296,6 +321,7 @@ const FIRST_ROW_FIELD: RowFieldId = "category";
  */
 export const PENDING_SNAPSHOT: DataModelSnapshot = {
   rowField: FIRST_ROW_FIELD,
+  shareAdded: false,
   relationships: RELATIONSHIPS.map(({ id, label }) => ({
     id,
     label,
@@ -306,6 +332,10 @@ export const PENDING_SNAPSHOT: DataModelSnapshot = {
 
 export interface DataModelScenario extends LiveScenario<DataModelSnapshot> {
   setRowField(id: RowFieldId): void;
+  /** Add the share measure to the model and its column to the pivot, as one undo step. */
+  addShareMeasure(): void;
+  /** Open Data › Relationships from the ribbon. */
+  openRelationships(): Promise<void>;
   /** Give a second product the first product's ID, so the lookup key repeats. */
   duplicateProductKey(): void;
   /** Point the first order at a product that is in no row of Products. */
@@ -325,9 +355,14 @@ export function createDataModelScenario(host: HTMLElement): DataModelScenario {
   const controller = new AbortController();
   const listeners = createListeners();
   let grid: Grid | null = null;
+  let shell_element: HTMLElement | null = null;
   let dispose = () => {};
   let clear_flash = () => {};
   let row_field = FIRST_ROW_FIELD;
+  // Read from the model, not kept here, so Undo takes the measure away with its column.
+  const has_share = () =>
+    grid?.store.getWorkbook().dataModel?.measures?.some(({ id }) => id === SHARE_MEASURE.id) ??
+    false;
 
   const ready = (async () => {
     const workbook = model_workbook();
@@ -342,8 +377,9 @@ export function createDataModelScenario(host: HTMLElement): DataModelScenario {
     );
     if (!shell) return;
     grid = shell.grid;
+    shell_element = shell.element;
     requireApplied(grid.applyRemoteOperations(model_operations()), "The model tables");
-    requireApplied(grid.setPivot(model_pivot(row_field), REPORT_SHEET), "The model pivot");
+    requireApplied(grid.setPivot(model_pivot(row_field, false), REPORT_SHEET), "The model pivot");
     // Open on the first GETPIVOTDATA read: the formula bar shows how it reads
     // the pivot. A pivot cell would open its field list before the reader acts.
     openAtTopLeft(grid, { sheet: REPORT_SHEET, row: 0, col: READ_LABEL_COL + 1 });
@@ -367,6 +403,7 @@ export function createDataModelScenario(host: HTMLElement): DataModelScenario {
       const current = grid;
       return {
         rowField: row_field,
+        shareAdded: has_share(),
         relationships: RELATIONSHIPS.map((relationship) => ({
           id: relationship.id,
           label: relationship.label,
@@ -391,9 +428,37 @@ export function createDataModelScenario(host: HTMLElement): DataModelScenario {
       };
     },
     setRowField(id) {
-      requireApplied(require_grid().setPivot(model_pivot(id), REPORT_SHEET), "The pivot change");
+      requireApplied(
+        require_grid().setPivot(model_pivot(id, has_share()), REPORT_SHEET),
+        "The pivot change",
+      );
       row_field = id;
       listeners.notify();
+    },
+    addShareMeasure() {
+      const current = require_grid();
+      requireApplied(
+        current.applyTransaction({
+          patches: [
+            { op: "setMeasure", measure: { ...SHARE_MEASURE } },
+            { op: "setPivot", sheet: REPORT_SHEET, pivot: model_pivot(row_field, true) },
+          ],
+        }),
+        "The new measure",
+      );
+      const pivot_rows = current.getPivotResult(REPORT_SHEET, PIVOT_ID)?.rows ?? 1;
+      clear_flash = flashCells(current, [
+        {
+          sheet: REPORT_SHEET,
+          start: { row: 0, col: PIVOT_SHARE_COL },
+          end: { row: pivot_rows - 1, col: PIVOT_SHARE_COL },
+        },
+      ]);
+      listeners.notify();
+    },
+    async openRelationships() {
+      if (!shell_element) throw new Error("The data model is still loading");
+      await pressRibbonCommand(shell_element, "Data", "relationships");
     },
     duplicateProductKey() {
       const [first] = PRODUCTS;

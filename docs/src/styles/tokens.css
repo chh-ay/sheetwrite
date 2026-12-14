@@ -503,6 +503,13 @@
   --sw-sheet-pad: 1rem;
   /* The sheet's frame: ten columns of 8rem. */
   --sw-sheet-frame-max: 80rem;
+  /* The product's glyphs (styles/site/glyph.css): the core icon sheet's
+     stroke, and its width and height in glyphs (16 columns at a pitch of
+     1.5 cells). */
+  --sw-glyph-stroke: 1.6;
+  --sw-glyph-sheet-cells: 24;
+  /* A feature's glyph beside its page's title. */
+  --sw-glyph-title: 2rem;
   /* The search dialog: a command palette, as wide and tall as a column. */
   --sw-dialog-width: 43rem;
   --sw-dialog-height: 42rem;

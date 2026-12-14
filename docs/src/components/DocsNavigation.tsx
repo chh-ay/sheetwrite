@@ -10,6 +10,7 @@ import {
 } from "@docs/lib/navigation.js";
 import { createUniqueId, For, Show } from "solid-js";
 
+import { Glyph } from "./Glyph.js";
 import { Icon } from "./Icon.js";
 
 /*
@@ -55,7 +56,6 @@ function NavigationEntries(props: NavigationEntriesProps) {
               aria-current={props.current?.href === item.href ? "page" : undefined}
               href={item.href}
             >
-              <Show when={item.icon}>{(icon) => <Icon name={icon()} />}</Show>
               <span>{item.label}</span>
               <NavigationBadgeLabel item={item} />
             </a>
@@ -72,7 +72,6 @@ function NavigationEntries(props: NavigationEntriesProps) {
                 {
                   label: "Overview",
                   href: item.href,
-                  icon: item.icon,
                   added: item.added,
                   updated: item.updated,
                 },
@@ -80,7 +79,7 @@ function NavigationEntries(props: NavigationEntriesProps) {
         return (
           <details class="sw-nav-subgroup" open={open}>
             <summary>
-              <Show when={item.icon}>{(icon) => <Icon name={icon()} />}</Show>
+              <Show when={item.glyph}>{(glyph) => <Glyph name={glyph()} />}</Show>
               <span>{item.label}</span>
               <Icon class="sw-disclosure-icon" name="chevron-right" />
             </summary>
@@ -118,6 +117,7 @@ function NavigationSectionBlock(props: {
     >
       <Show when={labelled}>
         <p class="sw-nav-section__label" id={label_id}>
+          <Show when={section.glyph}>{(glyph) => <Glyph name={glyph()} />}</Show>
           {section.label}
         </p>
       </Show>
@@ -127,7 +127,7 @@ function NavigationSectionBlock(props: {
         items={
           section.href === undefined
             ? section.items
-            : [{ label: "Overview", href: section.href, icon: section.icon }, ...section.items]
+            : [{ label: "Overview", href: section.href }, ...section.items]
         }
       />
     </div>

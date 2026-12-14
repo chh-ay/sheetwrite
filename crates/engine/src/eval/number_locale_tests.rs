@@ -16,6 +16,7 @@ enum Json {
     Number(f64),
     List(Vec<Self>),
     Object(Vec<(String, Self)>),
+    Bool(bool),
 }
 
 /// Reads one JSON value at the start of `input`; returns it and the rest.
@@ -25,6 +26,8 @@ fn value(input: &str) -> (Json, &str) {
         b'"' => string(trimmed),
         b'[' => list(trimmed),
         b'{' => object(trimmed),
+        b't' => (Json::Bool(true), &trimmed["true".len()..]),
+        b'f' => (Json::Bool(false), &trimmed["false".len()..]),
         _ => {
             let end = trimmed
                 .find(|ch: char| !(ch.is_ascii_digit() || "+-.eE".contains(ch)))
@@ -134,6 +137,7 @@ fn locales(fixture: &Json) -> NumberLocales {
                 month_abbreviations: names(&parts[7]),
                 day_names: names(&parts[8]),
                 day_abbreviations: names(&parts[9]),
+                whole_date_shows_time: matches!(parts[10], Json::Bool(true)),
             },
         )
     }))

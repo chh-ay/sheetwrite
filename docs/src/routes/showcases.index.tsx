@@ -5,6 +5,7 @@ import { createFileRoute } from "@tanstack/solid-router";
 import { For } from "solid-js";
 import { NoHydration } from "solid-js/web";
 
+import { Glyph } from "../components/Glyph.js";
 import { Icon } from "../components/Icon.js";
 import { SiteTopbar } from "../components/SiteTopbar.js";
 
@@ -72,7 +73,10 @@ function HubRow(props: { readonly row: IndexedCapability }) {
         data-proof={props.row.proof}
         href={props.row.href}
       >
-        <strong>{props.row.name}</strong>
+        <strong>
+          <Glyph name={props.row.glyph} />
+          <span>{props.row.name}</span>
+        </strong>
         <span class="sw-hub-row__summary">{props.row.summary}</span>
         <span class="sw-hub-row__proof">
           {props.row.proof}

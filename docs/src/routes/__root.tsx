@@ -2,6 +2,7 @@ import bodyFont from "@docs/fonts/atkinson-hyperlegible-next-latin-400-700.woff2
 import headingFont from "@docs/fonts/recursive-sans-latin-600-700.woff2?url";
 import { excelRecordedChecks } from "@docs/generated/compatibility-summary.json";
 import {
+  ogImagePath,
   SITE_NAME,
   SITE_TITLE,
   SITE_URL,
@@ -33,7 +34,7 @@ const THEME_SCRIPT =
 
 const SITE_DESCRIPTION = siteDescription(excelRecordedChecks);
 const SOCIAL_IMAGE_ALT =
-  "Sheetwrite multi-sheet workbook with selected formula cell and sheet tabs";
+  "Sheetwrite: a real spreadsheet, inside your app, beside a sheet of revenue by region with its total formula and a column chart";
 const STRUCTURED_DATA = siteStructuredData({
   description: SITE_DESCRIPTION,
   version: corePackage.version,
@@ -117,14 +118,14 @@ export const Route = createRootRoute({
         { property: "og:title", content: SITE_TITLE },
         { property: "og:description", content: SITE_DESCRIPTION },
         { property: "og:url", content: canonical },
-        { property: "og:image", content: `${SITE_URL}/og-sheetwrite.webp` },
+        { property: "og:image", content: `${SITE_URL}${ogImagePath("/")}` },
         { property: "og:image:width", content: "1200" },
         { property: "og:image:height", content: "630" },
         { property: "og:image:alt", content: SOCIAL_IMAGE_ALT },
         { name: "twitter:card", content: "summary_large_image" },
         { name: "twitter:title", content: SITE_TITLE },
         { name: "twitter:description", content: SITE_DESCRIPTION },
-        { name: "twitter:image", content: `${SITE_URL}/og-sheetwrite.webp` },
+        { name: "twitter:image", content: `${SITE_URL}${ogImagePath("/")}` },
         { name: "twitter:image:alt", content: SOCIAL_IMAGE_ALT },
         { title: SITE_TITLE },
       ],

@@ -199,7 +199,7 @@ describe("typing into a general column", () => {
     [21.5 / 24, "general", "h:mm", "de-DE", "21:30:00"],
     [21.5 / 24, "general", "h:mm AM/PM", "en-GB", "21:30:00"],
     [46_037.5, "general", "m/d/yyyy h:mm", "de-DE", "15.01.2026  12:00:00"],
-    [46_037, "general", "m/d/yyyy", "de-DE", "15.01.2026"],
+    [46_037, "general", "m/d/yyyy", "de-DE", "15.01.2026  00:00:00"],
     [46_037, "general", "m/d/yyyy", "en-GB", "15/01/2026"],
     [46_037, "general", "m/d/yyyy", "en-US", "1/15/2026"],
     // Text that the locale reads as a date opens with an apostrophe.
