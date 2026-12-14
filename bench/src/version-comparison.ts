@@ -682,6 +682,8 @@ async function child(dir: string, engine: EngineName, part: ChildPart, import_fi
 // Download sizes: the engine's .wasm and the JS a browser loads for it.
 
 const RELATIVE_IMPORT = /(?:from\s*|import\s*\(\s*|import\s+)["'](\.{1,2}\/[^"']+)["']/g;
+/** Block and line comments: JSDoc types such as `import("./loader.js").CellBlock` name no file a browser loads. */
+const COMMENT = /\/\*[\s\S]*?\*\/|(?<![:"'\\])\/\/.*$/gm;
 
 function browser_entry(root: string): string {
   const manifest: { exports?: { ".": { browser?: string } } } = JSON.parse(
@@ -699,7 +701,8 @@ function js_closure(entry: string): string[] {
   for (let file = pending.pop(); file !== undefined; file = pending.pop()) {
     if (seen.has(file)) continue;
     seen.add(file);
-    for (const match of readFileSync(file, "utf8").matchAll(RELATIVE_IMPORT)) {
+    const code = readFileSync(file, "utf8").replace(COMMENT, "");
+    for (const match of code.matchAll(RELATIVE_IMPORT)) {
       const target = match[1];
       if (target !== undefined && !target.endsWith(".wasm"))
         pending.push(resolve(dirname(file), target));
