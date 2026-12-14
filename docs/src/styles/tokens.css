@@ -490,6 +490,14 @@
   /* Fixed widths in the docs bar, so the web font swapping in moves nothing. */
   --sw-docs-search-width: 13.5rem;
   --sw-header-search-max: 28rem;
+  /* A showcase's "Try it" pane beside its app. */
+  --sw-try-pane-width: 20rem;
+  /* Pages laid out on a sheet (styles/sheet.css): a row's height, and how far
+     a cell's text stands from the cell's line. */
+  --sw-sheet-row: 2rem;
+  --sw-sheet-pad: 1rem;
+  /* The sheet's frame: ten columns of 8rem. */
+  --sw-sheet-frame-max: 80rem;
   /* The search dialog: a command palette, as wide and tall as a column. */
   --sw-dialog-width: 43rem;
   --sw-dialog-height: 42rem;

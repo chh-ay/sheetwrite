@@ -111,8 +111,6 @@ export const DOCS_ROOT: StyleRoot = {
       "styles/showcases/formula-assist.css",
       "styles/showcases/formulas.css",
       "styles/showcases/host-rows.css",
-      "styles/showcases/hub-scenes.css",
-      "styles/showcases/hub.css",
       "styles/showcases/interoperability.css",
       "styles/showcases/performance.css",
       "styles/showcases/proof-cards.css",

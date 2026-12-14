@@ -83,11 +83,30 @@ export interface ShowcaseTabsPageProps {
   readonly tabs: readonly ShowcaseTab[];
 }
 
+/**
+ * A showcase's address with `?embed` shows its demo alone, as the showcase
+ * hub's preview frames it (showcases/hub-preview.ts; the styles are in
+ * showcase-layout.css). The mark is set before the page's first paint.
+ */
+const EMBED_SCRIPT = `if (new URLSearchParams(location.search).has("embed")) document.documentElement.dataset.embed = "";`;
+
+/** The way back to the list of showcases, first on every showcase page. */
+function BackToShowcases() {
+  return (
+    <a class="sw-showcase__back" href="/showcases/">
+      <Icon name="arrow-left" size="sm" />
+      All showcases
+    </a>
+  );
+}
+
 export function ShowcasePage(props: ShowcasePageProps) {
   return (
     <div class="sw-showcase">
+      <script innerHTML={EMBED_SCRIPT} />
       <SiteTopbar pathname={`/showcases/${props.id}/`} />
       <main class="sw-showcase__page" id="main-content">
+        <BackToShowcases />
         <ShowcaseBody {...props} />
       </main>
     </div>
@@ -161,8 +180,10 @@ export function ShowcaseTabsPage(props: ShowcaseTabsPageProps) {
   const opening = tabs[0]?.id;
   return (
     <div class="sw-showcase">
+      <script innerHTML={EMBED_SCRIPT} />
       <SiteTopbar pathname={`/showcases/${props.id}/`} />
       <main class="sw-showcase__page" id="main-content">
+        <BackToShowcases />
         <header class="sw-showcase__tabs">
           <h1 class="sw-eyebrow">{props.label}</h1>
           <div

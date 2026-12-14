@@ -184,7 +184,7 @@ export function HostRowsStage() {
               <span data-testid="host-import-timing">
                 {import_result()
                   ? `${import_result()?.insertMs.toFixed(1)} ms · ${import_result()?.batches} commits`
-                  : "One insert commit, then batched loads"}
+                  : "One insert, then the values load in batches"}
               </span>
             }
             testId="host-import-leads"

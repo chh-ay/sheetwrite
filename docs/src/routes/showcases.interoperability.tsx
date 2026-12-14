@@ -69,10 +69,10 @@ function InteroperabilityShowcase() {
             </p>
           </ShowcaseSection>
         }
-        eyebrow="Spreadsheet interoperability"
+        eyebrow="Excel files"
         facts={[
           { label: "Source workbooks", value: POSITIVE_FIXTURES.length.toLocaleString("en") },
-          { label: "Hostile inputs", value: ADVERSARIAL_FIXTURES.length.toLocaleString("en") },
+          { label: "Harmful files", value: ADVERSARIAL_FIXTURES.length.toLocaleString("en") },
           {
             label: "Compatibility records",
             value: compatibilityData.records.length.toLocaleString("en"),
@@ -84,8 +84,8 @@ function InteroperabilityShowcase() {
         }}
         id="interoperability"
         stage={<Island component={InteropStage} name="showcase-interop" props={{}} />}
-        task="Load a workbook into a live grid, change it, then export it to XLSX, import it again and compare every cell."
-        title="Open the workbook. Change it. Bring it back intact."
+        task="Open a workbook, edit it, then save it as .xlsx and open it again. Every cell is compared."
+        title="Open an Excel file, change it, save it intact."
       >
         <Island component={SpillProof} name="showcase-interop-spill" props={{}} />
         <Island component={InteropLabs} name="showcase-interop-labs" props={{}} />

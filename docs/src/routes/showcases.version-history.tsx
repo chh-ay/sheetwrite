@@ -70,11 +70,11 @@ function VersionHistoryShowcase() {
           Snippet: VersionHistorySnippet,
           source: VersionHistorySnippetSource,
         }}
-        eyebrow="Collaboration"
+        eyebrow="Versions"
         facts={[
           { label: "Authors", value: `${authorName(YOU)}, ${authorName(SAM)}` },
           { label: "Starts from", value: BASELINE_NAME },
-          { label: "Entry point", value: "@sheetwrite/core/history", code: true },
+          { label: "Import from", value: "@sheetwrite/core/history", code: true },
         ]}
         guide={{
           href: "/docs/features/data/persistence/#opt-in-version-archives",

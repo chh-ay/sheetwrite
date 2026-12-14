@@ -182,15 +182,15 @@ function ProtocolActions() {
         icon="bolt"
         label={
           chaos()?.phase === "storm"
-            ? "Chaos running…"
+            ? "Stress test running…"
             : chaos()?.phase === "settling"
               ? "Reconnecting…"
-              : "Run a chaos test"
+              : "Run a stress test"
         }
         onClick={() => {
           const current = engine();
           if (current) {
-            void chaosAction.run(current.runChaos, () => "The chaos test failed. Try again.");
+            void chaosAction.run(current.runChaos, () => "The stress test failed. Try again.");
           }
         }}
         result={
@@ -199,7 +199,7 @@ function ProtocolActions() {
             data-phase={chaos()?.phase ?? "idle"}
             data-testid="clb-chaos-report"
           >
-            {chaos_summary() || "Six seconds of edits, drops and reordered broadcasts"}
+            {chaos_summary() || "Six seconds of edits, with messages dropped and out of order"}
           </span>
         }
         testId="clb-chaos"

@@ -262,10 +262,10 @@ function WorkbenchActions(props: Readonly<{ flight: ScaleFlight }>) {
       <ShowcaseAction
         disabled={gridState() === "loading"}
         icon="gauge"
-        label={evictionStress() ? "Tight memory ceiling on" : "Use a tight memory ceiling"}
+        label={evictionStress() ? "Small memory limit on" : "Use a small memory limit"}
         onClick={() => setEvictionStress((active) => !active)}
         pressed={evictionStress()}
-        result={`${STRESS_CEILING_MIB} MiB: unedited tiles drop sooner, your edits stay`}
+        result={`${STRESS_CEILING_MIB} MiB: cells you have not edited unload sooner; your edits stay`}
         testId="scale-eviction-stress"
       />
     </ShowcaseActions>

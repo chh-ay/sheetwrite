@@ -1,35 +1,6 @@
-/* ---- The sheet ------------------------------------------------------------
-   The landing is laid out on the spreadsheet's own grid. A column is a tenth
-   of the frame (a quarter on a phone), a row is 2rem, and every block starts
-   and ends on both. A block of text is a merged cell (`.sw-cell`): it covers
-   the lines under it, so no line runs through text and the lines show only
-   in the empty cells. The lines belong to `main`: the columns are its
-   background, and the rows run on to the screen's edges behind it. */
-
-.sw-landing {
-  /* The landing's content column; the site header shares its edges. */
-  --sw-frame-max: 80rem;
-  --sheet-columns: 10;
-  --sheet-row: 2rem;
-  /* A cell's text stands this far from the cell's left line. */
-  --sheet-pad: 1rem;
-  --sheet-line: var(--sw-grid-line);
-
-  /* Keeps the pointer glow and the row lines (z-index -1) above this
-     background, below the content. */
-  isolation: isolate;
-  display: flex;
-  flex-direction: column;
-  min-height: 100vh;
-  overflow-x: clip;
-  color: var(--sw-fg);
-  background: var(--sw-surface-0);
-}
-
-.sw-landing :is(a, button):focus-visible {
-  outline: 2px solid var(--sw-focus-color);
-  outline-offset: 2px;
-}
+/* ---- The landing on its sheet -------------------------------------------------
+   The page's frame, its lines and its merged cells are the shared sheet's
+   (styles/sheet.css). */
 
 /* The pointer glow: fixed to the screen, behind everything but the page. */
 .sw-landing__glow {
@@ -39,55 +10,6 @@
   width: 100%;
   height: 100%;
   pointer-events: none;
-}
-
-/* The column letters under the header, as a sheet's own header row. */
-.sw-sheet-ruler {
-  border-bottom: 1px solid var(--sw-border);
-  background: var(--sw-surface-1);
-}
-
-.sw-sheet-ruler > div {
-  display: grid;
-  grid-template-columns: repeat(var(--sheet-columns), minmax(0, 1fr));
-  width: min(var(--sw-frame-max), calc(100% - 2 * var(--sw-page-inset)));
-  height: var(--sheet-row);
-  margin: 0 auto;
-  border-right: 1px solid var(--sw-border);
-  color: var(--sw-fg-muted);
-  font: var(--sw-weight-medium) 0.6875rem / var(--sheet-row) var(--sw-font-mono);
-  text-align: center;
-}
-
-.sw-sheet-ruler span {
-  border-left: 1px solid var(--sw-border);
-}
-
-.sw-landing main {
-  position: relative;
-  flex: 1;
-  width: min(var(--sw-frame-max), calc(100% - 2 * var(--sw-page-inset)));
-  margin: 0 auto;
-  padding-bottom: calc(3 * var(--sheet-row));
-  /* The column lines, and the line that closes the last column. */
-  background:
-    linear-gradient(var(--sheet-line), var(--sheet-line)) right / 1px 100% no-repeat,
-    linear-gradient(90deg, var(--sheet-line) 1px, transparent 1px) 0 0 /
-      calc(100% / var(--sheet-columns)) 100%;
-}
-
-/* The row lines, from one edge of the screen to the other. */
-.sw-landing main::before {
-  position: absolute;
-  z-index: var(--sw-z-behind);
-  inset: 0 -100vw;
-  background: linear-gradient(var(--sheet-line) 1px, transparent 1px) 0 -1px / 100% var(--sheet-row);
-  content: "";
-}
-
-/* A merged cell: it covers the lines under it. */
-.sw-cell {
-  background: var(--sw-surface-0);
 }
 
 /* ---- Shared type and controls ------------------------------------------- */

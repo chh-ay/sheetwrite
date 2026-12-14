@@ -137,9 +137,8 @@ export function FormattingStage(props: FormattingStageProps) {
           </ShowcaseAction>
           <ShowcaseAction
             disabled={disabled()}
-            hint="Export the workbook as XLSX, then import it again."
             icon="refresh"
-            label="Round-trip XLSX"
+            label="Save and reopen as .xlsx"
             onClick={() =>
               run(async (current) => {
                 setRoundTripReport(await current.roundTrip());

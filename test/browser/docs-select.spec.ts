@@ -17,8 +17,8 @@ const CALCULATED = /^\d+ functions, all calculated$/;
 const FIRST_CALCULATION_MS = 30_000;
 
 function family_select(page: Page) {
-  const field = page.getByRole("combobox", { name: "Family" });
-  const list = page.getByRole("listbox", { name: "Family", includeHidden: true });
+  const field = page.getByRole("combobox", { name: "Category" });
+  const list = page.getByRole("listbox", { name: "Category", includeHidden: true });
   return {
     field,
     list,
@@ -37,13 +37,13 @@ function family_select(page: Page) {
 const ROOM_BELOW_PX = 12;
 
 // Chromium only: the keys are handled in script, alike in every engine.
-test("the family picker follows the select-only combobox pattern: state, keys, typeahead, closing, placement", async ({
+test("the category picker follows the select-only combobox pattern: state, keys, typeahead, closing, placement", async ({
   page,
 }) => {
   await page.goto(FUNCTIONS_PAGE);
   await waitForHydration(page);
   const { field, list, result, option, activeOption: active_option } = family_select(page);
-  await expect(field).toMatchAriaSnapshot(`- combobox "Family": ${FIRST_FAMILY}`);
+  await expect(field).toMatchAriaSnapshot(`- combobox "Category": ${FIRST_FAMILY}`);
   await expect(field).toHaveAttribute("aria-expanded", "false");
   await expect(field).not.toHaveAttribute("aria-activedescendant");
 
@@ -51,7 +51,7 @@ test("the family picker follows the select-only combobox pattern: state, keys, t
   await field.focus();
   await page.keyboard.press("ArrowDown");
   await expect(list).toMatchAriaSnapshot(`
-    - listbox "Family":
+    - listbox "Category":
       - option "Engineering" [selected]
       - option "Financial"
       - option "Statistics"
