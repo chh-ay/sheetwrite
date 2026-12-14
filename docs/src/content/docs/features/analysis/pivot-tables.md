@@ -99,15 +99,15 @@ grid.setPivot({
 
 </details>
 
-A pivot table summarizes a source range or a workbook table into groups. The
-pivot definition is part of the document. The engine's `pivot` family calculates the
-output, and updates it when source cells change: an edit updates only the
-groups that the edited rows belong to. `PIVOTBY` is a formula and is separate:
+A pivot table summarizes a range or a workbook table into groups. The pivot's
+definition is saved with the workbook. The engine calculates the pivot and
+updates it when its source cells change; an edit recalculates only the groups
+that the edited rows belong to. `PIVOTBY` is a formula and is separate:
 it does not create a pivot table.
 
 Each section below is one of Excel's PivotTable concepts, under Excel's name.
 The grid sets most of them from Excel's menus, tabs and dialogs; the rest are
-keys of the [pivot definition](#define-a-pivot), which a host sets with
+keys of the [pivot definition](#define-a-pivot), which your code sets with
 `setPivot` and an XLSX file brings in.
 
 ## Install the add-on
@@ -190,7 +190,7 @@ the source fields, each with a checkbox, above the **Filters**, **Columns**,
   [Summarize Values By](#summarize-values-by).
 - Each change is one undo step. Select a cell in a pivot's output to open its
   panel again. On a phone, the panel opens from **Show Field List** in the
-  PivotTable menu instead, as in Excel's mobile apps. Hosts can open it with
+  PivotTable menu instead, as in Excel's mobile apps. Your code can open it with
   `grid.actions.showPivotFields()`.
 - A pivot over a table also lists the columns of related tables. See
   [Pivots across related tables](/docs/features/analysis/data-model/#pivots-across-related-tables).
@@ -627,7 +627,7 @@ one to connect or disconnect it. Then:
   as Excel's does; it stays automatic until you type one.
 - Slicer buttons are at least 44 px tall on touch screens.
 
-A host sets them with `setSlicer`:
+Your code adds them with `setSlicer`:
 
 ```ts prelude="core" partial="requires a full-engine grid with the PivotTables sales and sales-by-month" title="A Region slicer over two PivotTables"
 grid.setSlicer({
@@ -677,9 +677,9 @@ XLSX files keep slicers and timelines as Excel's: a slicer or timeline over
 PivotTables that import as definitions comes in as a `sheet.slicers` entry,
 and export writes its cache, its view, its shape in the sheet's drawing and
 its workbook name, with the cache's selection taken from the PivotTables'
-filters. A slicer whose PivotTables are not written natively stays in
-Sheetwrite metadata, with a warning. Slicers over workbook tables, and over
-PivotTables that stay opaque, are kept parts; see
+filters. A slicer whose PivotTables are not written as Excel PivotTables is
+kept in Sheetwrite's own data in the file, with a warning. Slicers over workbook
+tables, and over PivotTables Sheetwrite keeps without reading, are kept as is; see
 [Excel slicers and timelines](/docs/import-export/kept-parts-and-round-trips/#excel-slicers-and-timelines).
 
 ## Right-click, double-click and type in a pivot
@@ -841,8 +841,8 @@ one pivot.
 
 ## Build your own field list
 
-The side panel uses public methods, so a host can build its own field list. It
-reads plain data and never reads engine structures.
+The side panel uses only public methods, so your app can build its own field
+list. They return plain data.
 
 - `getPivots(sheet?)` returns copies of the definitions. It does not need the
   engine.
@@ -854,8 +854,9 @@ reads plain data and never reads engine structures.
   row-major order. The status is `ok`, `error` (with `error`, for example
   `#SPILL!`), or `unavailable`.
 
-The store has the same methods. The engine's [pivot family](/docs/start/engine-families/)
-calculates pivots; it loads as soon as a workbook has a pivot or a data model.
+The store has the same methods. Pivots are calculated by a part of the engine
+that [loads on demand](/docs/start/engine-families/) (the `pivot` engine family),
+as soon as a workbook has a pivot or a data model.
 Until it arrives, the document keeps, saves, undoes and synchronizes the
 definitions, the pivot's cells stay blank, `getPivotResult` reports
 `unavailable` with no rows or columns, and `getPivotFields` returns an empty
@@ -929,7 +930,7 @@ Represented pivots remain pivot definitions when an imported workbook is edited
 and saved. Supported definitions are written as native XLSX pivot tables and
 caches, so Excel opens them as PivotTables with every feature on this page.
 Definitions that cannot be written natively, such as a Distinct Count outside
-a data model, are preserved in Sheetwrite metadata, with a warning. Export
+a data model, are kept in Sheetwrite's own data in the file, with a warning. Export
 also writes their current output as cells with its number formats, so Excel
 shows the values but does not recalculate them.
 
@@ -962,13 +963,13 @@ Excel treats a pivot last updated in Excel 2007 (version 3) as one in
 compatibility mode and drops its slicers and timelines.
 
 The reader captures Excel's rendered pivot values in `pivot.savedOutput` and
-removes them from ordinary source cells. No engine shows those values: the
-pivot family calculates fresh output. Snapshots and collaboration carry the
+removes them from ordinary source cells. Sheetwrite never shows those values:
+it calculates the pivot again. Snapshots and collaboration carry the
 saved output, and XLSX export writes it back when no fresh rendered values
 replace it. `setPivot` removes saved output because it no longer matches the
 changed definition.
 
-Unsupported or opaque imported pivots are different: their original parts are
-preserved only while the workbook is unchanged. Editing the workbook drops those
-opaque parts under the [XLSX preservation policy](/docs/import-export/kept-parts-and-round-trips/), with a warning. This does
+Imported pivots that Sheetwrite cannot read are different: their original parts
+are kept only while the workbook is unchanged. Editing the workbook drops those
+parts under the [XLSX preservation policy](/docs/import-export/kept-parts-and-round-trips/), with a warning. This does
 not drop represented pivot definitions.
