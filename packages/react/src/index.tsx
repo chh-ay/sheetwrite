@@ -60,7 +60,7 @@ export interface SheetwriteGridProps<Id extends RowBridgeId = RowBridgeId>
     GridAdapterEventHandlers<Id>,
     SheetwriteInitializationProps,
     SheetwriteGridHostAttributes {
-  /** Projects canonical changes to host-owned row identities. */
+  /** Turns grid edits into changes to the rows in your own store, by row ID. */
   rowBridge?: RowBridge<Id>;
   /** Receives one accepted or reconciled row projection. */
   onRowDelta?: RowBridgeHandler<Id>;
@@ -80,21 +80,21 @@ export interface SheetwriteGridProps<Id extends RowBridgeId = RowBridgeId>
   onCustomListsChange?: GridAdapterEventHandlers["onCustomListsChange"];
   /** Receives the row selection column's checked rows after each change. */
   onRowSelectionChange?: GridAdapterEventHandlers["onRowSelectionChange"];
-  /** Fires after the adapter publishes a ready Grid generation. */
+  /** Fires when the grid is ready, and again each time the component replaces it. */
   onReady?: GridAdapterEventHandlers["onReady"];
-  /** Additional class appended to the required `sheetwrite` host class. */
+  /** Additional class appended to the element's required `sheetwrite` class. */
   className?: string;
-  /** Host styles merged before adapter sizing styles. */
+  /** Element styles, merged before the component's sizing styles. */
   style?: CSSProperties;
   /**
-   * Content that covers the host while WASM loads and until the grid's first
+   * Content that covers the grid while WASM loads and until the grid's first
    * frame is painted, then fades out; also shown when initialization fails.
    * Without it the adapter shows the built-in skeleton.
    */
   fallback?: ReactNode;
   /** `false` shows nothing instead of the built-in skeleton while the grid loads. */
   skeleton?: boolean;
-  /** Host height in CSS pixels for numbers or any CSS length string. */
+  /** The grid's height: CSS pixels for a number, or any CSS length string. */
   height?: number | string;
   /** Fills the parent's available width and height, taking precedence over `height`. */
   fill?: true;
@@ -273,7 +273,7 @@ export type SheetwriteProps<
     defaultRows: readonly Row[];
     /** Name of the generated sheet; defaults to `Sheet 1`. */
     sheetName?: string;
-    /** Opt-in stable identity for each host row. */
+    /** Opt-in stable ID for each of your rows. */
     getRowId?: (row: Row, index: number) => Id;
     /** Creates stable identities for Grid-inserted rows. */
     createRowId?: Parameters<typeof createSimpleRowBridge<Row, Id>>[0]["createRowId"];
@@ -315,7 +315,7 @@ const SheetwriteComponent = forwardRef<
  * Convenience component for local object rows. It derives a single-sheet workbook from
  * `columns`, `defaultRows`, and `sheetName`, initializes Sheetwrite, and owns the `Grid`
  * through prop-driven resets and unmount cleanup. Pass a `ref` to access the live `Grid`;
- * use `SheetwriteGrid` when the host already owns a workbook or datasource.
+ * use `SheetwriteGrid` when your app already owns a workbook or datasource.
  *
  * @example
  * ```tsx
@@ -338,7 +338,7 @@ export const Sheetwrite = SheetwriteComponent as <
   Id extends RowBridgeId = RowBridgeId,
 >(
   props: SheetwriteProps<Row, Id> & {
-    /** Receives the live Grid after readiness and `null` on reset or unmount. */
+    /** Receives the Grid once it is ready, and `null` on reset or unmount. */
     ref?: ForwardedRef<Grid>;
   },
 ) => ReactElement;

@@ -52,9 +52,9 @@ import {
   watch,
 } from "vue";
 
-/** Imperative Grid handle exposed by the Vue advanced component. */
+/** The Grid that the Vue `SheetwriteGrid` component exposes through its template ref. */
 export interface SheetwriteGridExpose {
-  /** Live Grid after readiness, or `null` before initialization and during teardown. */
+  /** The Grid once it is ready, or `null` before it starts and while it is torn down. */
   grid: Grid | null;
 }
 
@@ -68,7 +68,7 @@ export interface SheetwriteGridProps<Id extends RowBridgeId = RowBridgeId> {
   datasource?: DataSource;
   /** Allocation and cache policy for datasource storage. */
   datasourceStorage?: DataSourceStorageOptions;
-  /** Optional projection from canonical data-space operations to host row IDs. */
+  /** Optional bridge that turns grid edits into changes to your rows, by row ID. */
   rowBridge?: RowBridge<Id>;
   /** Paint backend; defaults to main-thread canvas. */
   renderer?: GridOptions["renderer"];
@@ -82,7 +82,7 @@ export interface SheetwriteGridProps<Id extends RowBridgeId = RowBridgeId> {
   theme?: Partial<Theme>;
   /** Disables mutation while preserving navigation and selection. */
   readOnly?: boolean;
-  /** Host-owned client permission check for protected ranges. */
+  /** Your check for local edits to protected ranges; it runs in the browser only. */
   protectionResolver?: GridOptions["protectionResolver"];
   /** Atomic or partial handling for denied local operations. */
   mutationPolicy?: GridOptions["mutationPolicy"];
@@ -108,13 +108,13 @@ export interface SheetwriteGridProps<Id extends RowBridgeId = RowBridgeId> {
   config?: GridOptions["config"];
   /** Explicit source passed to process-wide WASM initialization. */
   wasmSource?: SheetwriteInitializationProps["wasmSource"];
-  /** Host height in CSS pixels for numbers or any CSS length string. */
+  /** The grid's height: CSS pixels for a number, or any CSS length string. */
   height?: number | string;
   /** Fills the parent's available width and height. */
   fill?: true;
   /**
    * `false` shows nothing instead of the built-in skeleton while the grid
-   * loads. A `#fallback` slot replaces the skeleton; either covers the host
+   * loads. A `#fallback` slot replaces the skeleton; either covers the grid
    * until the grid's first frame is painted, then fades out.
    */
   skeleton?: boolean;
@@ -135,7 +135,7 @@ export type SheetwriteProps<
     defaultRows: readonly Row[];
     /** Generated sheet name; defaults to `Sheet 1`. */
     sheetName?: string;
-    /** Opt-in stable identity for each host row. */
+    /** Opt-in stable ID for each of your rows. */
     getRowId?: (row: Row, index: number) => Id;
     /** Creates stable identities for Grid-inserted rows. */
     createRowId?: Parameters<typeof createSimpleRowBridge<Row, Id>>[0]["createRowId"];
@@ -143,7 +143,7 @@ export type SheetwriteProps<
 
 /** Event payloads emitted by the Vue components, keyed by template event name. */
 export interface SheetwriteGridEmits<Id extends RowBridgeId = RowBridgeId> {
-  /** Projected host-row changes. */
+  /** Changes to your rows, by row ID. */
   "row-delta": Parameters<RowBridgeHandler<Id>>[0];
   /** Committed Grid change, including its applied transaction. */
   "grid-change": ChangeEvent;
@@ -177,7 +177,7 @@ export interface SheetwriteGridEmits<Id extends RowBridgeId = RowBridgeId> {
   "custom-lists-change": GridEvents["custom-lists-change"];
   /** The rows checked in the row selection column changed. */
   "row-selection-change": GridEvents["row-selection-change"];
-  /** The adapter published a ready Grid generation. */
+  /** The grid is ready, for the first time or after the component replaced it. */
   ready: GridReadyEvent;
   /** WASM initialization failed while the component stayed mounted. */
   "initialization-error": SheetwriteError;
