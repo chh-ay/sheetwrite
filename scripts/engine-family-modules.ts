@@ -236,6 +236,99 @@ function data_text(bytes: Uint8Array): string {
   return [...bytes].map((byte) => `\\${byte.toString(16).padStart(2, "0")}`).join("");
 }
 
+/** The stack check binaryen's `--stack-check` puts before every write of the stack pointer:
+ * a trap when the new value is above the stack's top or below its bottom. */
+const STACK_CHECK =
+  /^\(if \(i32\.or \(i32\.gt_u \(local\.tee (\$\S+) (.+)\) \(global\.get (\$\S+)\)\) \(i32\.lt_u \(local\.get \1\) \(global\.get (\$\S+)\)\)\) \(then \(unreachable\)\)\)$/u;
+/** A function's epilogue: the stack pointer back to the frame it allocated plus the frame's size. */
+const FRAME_RESTORE = /^\(i32\.add \(local\.get (\$\S+)\) \(i32\.const \d+\)\)$/u;
+const STACK_POINTER_WRITE = "(global.set $__stack_pointer";
+/** A prologue's decrement by a constant frame size, alone or saved to a local first. */
+const FRAME_ALLOCATION =
+  /^(?:\(local\.tee \$\S+ )?\(i32\.sub \(global\.get \$__stack_pointer\) \(i32\.const (\d+)\)\)/u;
+/**
+ * The largest frame a decrement may allocate with only the bottom checked. The stack's bottom
+ * lies above the engine's static data, well past this, so a pointer at or above the bottom
+ * minus this frame cannot wrap below zero and pass as a pointer above the top.
+ */
+const LARGEST_BOTTOM_CHECKED_FRAME = 65_536;
+
+/** An s-expression that `wasm-dis` spread over lines, on one line. */
+function joined(lines: readonly string[]): string {
+  return lines
+    .map((line) => line.trim())
+    .join(" ")
+    .replaceAll(/\s+\)/gu, ")");
+}
+
+/**
+ * `text`, the module after `--stack-check`, with only the checks an overflow needs. A function
+ * that allocates a frame writes the stack pointer twice: the decrement in its prologue, which
+ * can overflow the family's stack, and in its epilogue the frame's own pointer plus its size,
+ * which gives back the value the prologue started from. binaryen checks both writes against
+ * both ends of the stack; those checks made a pivot build take about 15% more instructions.
+ *
+ * - A decrement by a constant frame keeps the check against the stack's bottom only: it can't
+ *   reach above the top, and a frame of at most {@link LARGEST_BOTTOM_CHECKED_FRAME} can't wrap
+ *   below zero either.
+ * - An epilogue loses its check, but only where its value is the frame pointer of a checked
+ *   decrement earlier in the same function.
+ * - Every other write keeps binaryen's check.
+ *
+ * A binaryen whose check looks different fails the build: every stack pointer write must have
+ * a check this reads.
+ */
+export function withoutRestoreChecks(text: string): string {
+  const lines = text.split("\n");
+  const written: string[] = [];
+  let writes = 0;
+  let kept = 0;
+  let restored = 0;
+  let frames = new Set<string>();
+  for (let index = 0; index < lines.length; index++) {
+    const line = lines[index] ?? "";
+    if (FUNCTION_HEADER.test(line)) frames = new Set();
+    if (line.trim() === STACK_POINTER_WRITE) writes++;
+    if (line.trim() !== "(if" || lines[index + 1]?.trim() !== "(i32.or") {
+      written.push(line);
+      continue;
+    }
+    const indent = line.slice(0, line.indexOf("("));
+    const end = lines.indexOf(`${indent})`, index);
+    const check = STACK_CHECK.exec(joined(lines.slice(index, end + 1)));
+    const [, target, value, , bottom] = check ?? [];
+    if (end < 0 || target === undefined || value === undefined || bottom === undefined) {
+      written.push(line);
+      continue;
+    }
+    const restore = FRAME_RESTORE.exec(value)?.[1];
+    const frame_size = Number(FRAME_ALLOCATION.exec(value)?.[1] ?? Number.POSITIVE_INFINITY);
+    if (restore !== undefined && frames.has(restore)) {
+      written.push(`${indent}(local.set ${target} ${value})`);
+      restored++;
+    } else if (frame_size <= LARGEST_BOTTOM_CHECKED_FRAME) {
+      for (const [, local] of value.matchAll(/\(local\.tee (\$\S+)/gu)) frames.add(local ?? "");
+      frames.add(target);
+      written.push(
+        `${indent}(if (i32.lt_u (local.tee ${target} ${value}) (global.get ${bottom})) (then (unreachable)))`,
+      );
+      kept++;
+    } else {
+      for (const [, local] of value.matchAll(/\(local\.tee (\$\S+)/gu)) frames.add(local ?? "");
+      frames.add(target);
+      written.push(...lines.slice(index, end + 1));
+      kept++;
+    }
+    index = end;
+  }
+  if (writes !== kept + restored) {
+    throw new Error(
+      `${writes} stack pointer writes, ${kept + restored} stack checks: binaryen's check changed`,
+    );
+  }
+  return written.join("\n");
+}
+
 /**
  * A family module with a shadow stack of its own, a trap when that stack overflows, and the
  * data objects only it uses. wasm-split shares the stack pointer by exporting it from the
@@ -253,7 +346,7 @@ export function familyModule(family: Uint8Array, data: FamilyData[]): Uint8Array
     binaryen("wasm-opt", [input, "--stack-check", "-o", checked, "-g"]);
     binaryen("wasm-dis", [checked, "-o", text]);
 
-    const source = readFileSync(text, "utf8");
+    const source = withoutRestoreChecks(readFileSync(text, "utf8"));
     if ((source.match(new RegExp(SHARED_STACK_IMPORT, "gu")) ?? []).length !== 1) {
       throw new Error("Expected exactly one shared stack pointer import");
     }
@@ -304,12 +397,15 @@ function copy_name(name: string, family: string): string {
  * owns stays in the primary although only family code calls it: the trigonometry of the math,
  * engineering and statistics families, about 10 KB. The copies replace it, so the primary
  * loses it and each family carries what it calls.
+ *
+ * A primary function a family's rules copy keeps its body in the primary too, for the primary's
+ * own callers; only the family's calls move to its copy.
  */
 export function withFamilyCopies(
   full: Uint8Array,
   manifest: FamilyManifest,
 ): { module: Uint8Array; manifest: FamilyManifest } {
-  if (manifest.shared.size === 0) return { module: full, manifest };
+  if (manifest.shared.size === 0 && manifest.copied.size === 0) return { module: full, manifest };
 
   return in_temporary((directory) => {
     const input = join(directory, "in.wasm");
@@ -326,6 +422,9 @@ export function withFamilyCopies(
     const with_copies = (line: string, family: string): string =>
       line.replaceAll(CALL, (call, operation: string, token: string) => {
         const name = text_name(token);
+        if (manifest.copied.get(name)?.includes(family)) {
+          return `(${operation} $"${copy_name(name, family)}"`;
+        }
         if (!manifest.shared.has(name)) return call;
         if (!manifest.shared.get(name)?.includes(family)) {
           throw new Error(`${family} calls ${name}, which the manifest does not share with it`);
@@ -344,8 +443,9 @@ export function withFamilyCopies(
       if (end < 0) throw new Error(`No end for function ${header[1]}`);
       const body = lines.slice(start, end + 1);
       const name = text_name(header[1]);
-      const families = manifest.shared.get(name);
+      const families = manifest.shared.get(name) ?? manifest.copied.get(name);
       const family = owner.get(name);
+      if (manifest.copied.has(name)) written.push(...body);
       if (families !== undefined) {
         for (const copy_family of families) {
           const renamed = ` (func $"${copy_name(name, copy_family)}"${body[0]?.slice(header[0].length)}`;
@@ -364,14 +464,14 @@ export function withFamilyCopies(
     binaryen("wasm-as", [text, "-o", output, "-g"]);
 
     const families = new Map<string, string[]>(manifest.families);
-    for (const [name, sharing] of manifest.shared) {
+    for (const [name, sharing] of [...manifest.shared, ...manifest.copied]) {
       for (const family of sharing) {
         families.set(family, [...(families.get(family) ?? []), copy_name(name, family)]);
       }
     }
     return {
       module: with_target_features(without_local_names(readFileSync(output)), full),
-      manifest: { families, shared: new Map() },
+      manifest: { families, shared: new Map(), copied: new Map() },
     };
   });
 }
