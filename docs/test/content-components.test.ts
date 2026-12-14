@@ -1,10 +1,14 @@
 import { describe, expect, it } from "bun:test";
+import { readFileSync } from "node:fs";
 
 import { compile, evaluate } from "@mdx-js/mdx";
 import { renderToStaticMarkup } from "react-dom/server";
 import * as runtime from "react/jsx-runtime";
+import remarkFrontmatter from "remark-frontmatter";
+import remarkGfm from "remark-gfm";
 
 import { contentComponents } from "../src/lib/content-components.ts";
+import { renderGridResults } from "../src/lib/grid-result.ts";
 import { RELEASES } from "../src/lib/releases.ts";
 
 /** Drops the page's imports and exports, which only the docs build can resolve. */
@@ -73,6 +77,23 @@ describe("content components", () => {
     expect(before).not.toContain("new();");
     expect(after).toContain("new();");
     expect(html).toContain('data-kind="code"');
+  });
+
+  it("gives an MDX page's result table the grid-result treatment, as a Markdown page's", async () => {
+    const source = readFileSync(
+      new URL("../src/content/docs/features/analysis/pivot-tables.mdx", import.meta.url),
+      "utf8",
+    );
+    const { default: Page } = await evaluate(source, {
+      ...runtime,
+      remarkPlugins: [remarkFrontmatter, remarkGfm],
+      rehypePlugins: [contentComponents, renderGridResults, without_module_code],
+    });
+    // The page's live grid loads in the browser; here it draws nothing.
+    const html = renderToStaticMarkup(runtime.jsx(Page, { components: { LiveGrid: () => null } }));
+    // The result table gains its sheet frame and column letters.
+    expect(html).toContain("sw-grid-result__sheet");
+    expect(html).toContain("sw-grid-result__corner");
   });
 
   it("links the stylesheets of the components a page uses that most pages do not", async () => {
