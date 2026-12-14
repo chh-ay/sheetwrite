@@ -50,6 +50,14 @@ function collect_groups(): readonly SymbolGroup[] {
   return groups;
 }
 
+/** "Start here" and "By task" (scripts/docs-api.ts): hidden while a query runs, so matches lead. */
+function collect_guides(): readonly HTMLElement[] {
+  if (isServer) return [];
+  return Array.from(
+    document.querySelectorAll<HTMLElement>("#main-content article.sw-prose .api-guide"),
+  );
+}
+
 function status_for(query: string, matches: number, total: number): string {
   if (query.length === 0) return `${total} exported symbols.`;
   if (matches === 0) return `No exported symbol matches "${query}".`;
@@ -64,6 +72,7 @@ export function ApiSymbolFilter(props: {
   const status_id = createUniqueId();
   // The page is static, so its cards are all there when the island hydrates.
   const groups = collect_groups();
+  const guides = collect_guides();
   // The reader may have typed into the server-rendered field before it hydrated.
   const typed = isServer
     ? ""
@@ -87,6 +96,7 @@ export function ApiSymbolFilter(props: {
       group.heading?.toggleAttribute("hidden", group_matches === 0);
     }
     if (groups.length > 0) set_match_count(matches);
+    for (const guide of guides) guide.hidden = needle.length > 0;
   });
 
   return (
