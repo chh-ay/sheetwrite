@@ -6,7 +6,7 @@ import type { VisibleWindowView } from "./store.js";
 
 /**
  * Resolved colors, typography and geometry for painting the canvas and colouring
- * the built-in chrome. `accent` defaults to `#00744f` (`#3edc9b` in the dark
+ * the built-in controls. `accent` defaults to `#00744f` (`#3edc9b` in the dark
  * theme); CSS can set it with `--sheetwrite-accent`.
  */
 export interface Theme {
@@ -28,7 +28,7 @@ export interface Theme {
   /** CSS color used for column letters and row numbers. */
   headerFg: string;
   /**
-   * CSS color for accents in the built-in chrome: primary buttons, checked
+   * CSS color for accents in the built-in controls: primary buttons, checked
    * boxes, pressed toggles, focus rings and the active ribbon tab. Header
    * text keeps `headerFg`.
    */

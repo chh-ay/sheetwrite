@@ -45,7 +45,7 @@ export interface FormulaEdit {
   /** Reads of the workbook the cell is in. */
   readonly reads: FormulaSheetReads;
   /**
-   * The functions the formula can call, built in and host-registered. Empty
+   * The functions the formula can call, built in and your own. Empty
    * until the list has loaded; read it on each `suggest` instead of keeping it.
    */
   functions(): readonly FormulaFunctionMetadata[];
@@ -68,7 +68,7 @@ export interface FormulaSuggestionSession {
   suggest(text: string, analysis: FormulaAnalysis): FormulaSuggestion | null;
   /** What the user did with the last suggestion shown. */
   feedback?(event: "accept" | "accept-word" | "dismiss"): void;
-  /** The edit ended; release what the session holds. */
+  /** The edit ended; release what this suggester holds. */
   close(): void;
 }
 

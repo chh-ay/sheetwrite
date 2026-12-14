@@ -86,7 +86,7 @@ export type QueryStep =
     };
 
 /**
- * Where a saved query reads its data. The host's fetch callback resolves
+ * Where a saved query reads its data. Your fetch callback resolves
  * `sourceId` to bytes or batches and applies any credentials itself. A
  * `locator` is a public, credential-free address such as an `https` URL;
  * it never holds tokens, signed parameters or passwords.
@@ -113,7 +113,7 @@ export type SavedQuerySource =
       readonly path?: readonly string[];
     }
   | {
-      /** Typed column batches that the host supplies directly. */
+      /** Typed column batches that your app supplies directly. */
       readonly kind: "host";
       readonly sourceId: string;
       readonly columns: readonly QueryColumnSpec[];
@@ -133,7 +133,7 @@ export interface SavedQueryOutput {
   readonly anchor: CellAddress;
 }
 
-/** One saved, refreshable query. Definitions never contain host credentials. */
+/** One saved, refreshable query. Definitions never contain your credentials. */
 export interface SavedQuery {
   /** Stable identity, unique in the workbook. */
   readonly id: string;
@@ -198,7 +198,7 @@ export interface PowerQueryCodec {
   decode(section: string): PowerQueryImport;
 }
 
-/** What the Data commands need from a query session. Messages are for the user. */
+/** What the Data commands need from a grid's queries. Messages are for the user. */
 export interface QueryCommands {
   /** Checks the plan in the engine, then saves it; returns why it was not saved, or null. */
   define(query: SavedQuery): string | null;

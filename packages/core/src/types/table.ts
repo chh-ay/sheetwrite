@@ -42,13 +42,13 @@ export interface WorkbookTableColumn {
   id: string;
   /** Case-insensitively unique within the table. */
   name: string;
-  /** Optional text written in the totals row. Formula cells remain authoritative cell sources. */
+  /** Optional text written in the totals row. Formula cells keep their own formulas. */
   totalsRowLabel?: string;
-  /** Persisted rule; existing totals-row cells remain authoritative cell sources. */
+  /** Saved rule; existing totals-row cells keep what they hold. */
   totalsRowFunction?: WorkbookTableTotalsFunction;
   /** OOXML formula text (without `=`), including its optional array attribute. */
   totalsRowFormula?: WorkbookTableXmlElement;
-  /** Rule Excel fills into new rows; existing data cells remain authoritative. */
+  /** Rule Excel fills into new rows; existing data cells keep what they hold. */
   calculatedColumnFormula?: WorkbookTableXmlElement;
   /**
    * The column's AutoFilter filter, as a worksheet AutoFilter's column
@@ -86,7 +86,7 @@ export type WorkbookTableUnsupportedFeature =
   | "external-data"
   | "extensions";
 
-/** Serializable canonical workbook table. Its range includes header/totals rows. */
+/** A workbook table, as saved. Its range includes header/totals rows. */
 export interface WorkbookTable {
   /** Stable ID, unique in the workbook; it stays the same when the table is renamed. */
   id: WorkbookTableId;

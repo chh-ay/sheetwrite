@@ -22,7 +22,7 @@ export interface TransactionResourceLimits {
  * concurrency at the storage boundary.
  *
  * Calling `Store.applyTransaction` bypasses Grid read-only checks and Grid
- * undo/redo history. Host-driven edits should use `Grid.applyTransaction`.
+ * undo/redo history. Edits from your code should use `Grid.applyTransaction`.
  *
  * @example
  * ```ts
@@ -65,24 +65,24 @@ export type ApplyTransactionResult =
       reason: "empty" | "out-of-bounds" | "incomplete-data" | "read-only";
     };
 
-/** Whether a committed change originated locally or from remote host input. */
+/** Whether a committed change was made here or came from your server. */
 export type OperationSource = "local" | "remote";
 
 /** Source and commit classification used when applying a transaction. */
 export interface TransactionApplicationOptions {
-  /** Distinguishes host persistence input from local user/API output. */
+  /** `remote` for edits your server already saved; `local` for edits by the user or your code. */
   source?: OperationSource;
   /** Event classification; defaults to `api`. */
   commitReason?: CommitReason;
-  /** Internal durable-queue replay: bypass remote hydration while retaining remote event semantics. */
+  /** Internal replay of the saved local queue: skip the remote load path but emit remote events. */
   localReplay?: boolean;
 }
 
-/** Classification metadata for host-supplied remote operations. */
+/** How to classify the remote operations you apply. */
 export interface RemoteOperationOptions {
   /** How the `change` event classifies the commit; defaults to `"api"`. */
   commitReason?: CommitReason;
-  /** Reapply a durable local mutation as dirty pending state rather than authoritative remote data. */
+  /** Reapply a saved local edit as unsent work, not as data the server already holds. */
   localReplay?: boolean;
 }
 
@@ -93,7 +93,7 @@ export interface RestoreProvenance {
   scope: "workbook" | "sheet" | "range";
 }
 
-/** Immutable local operation batch awaiting a host acknowledgement. */
+/** Local operations, never changed once made, waiting for your server to acknowledge them. */
 export interface PendingCommit {
   /** ID of the document the operations change. */
   documentId: string;
@@ -224,7 +224,7 @@ export type PersistenceCommitResponse =
     };
 
 /**
- * Host load and commit contract for versioned workbook persistence.
+ * What your app implements to load and save a versioned workbook.
  *
  * @example
  * ```ts
@@ -255,7 +255,7 @@ export interface PersistenceAdapter {
 }
 
 /**
- * Host subscription contract for ordered versioned operations. Sources that
+ * What your app implements to deliver your server's ordered operations. Sources that
  * can pause intake should await the listener promise to preserve backpressure.
  */
 export interface RemoteOperationSource {
@@ -274,7 +274,7 @@ export interface RemoteOperationSource {
  * An undoable transaction submitted through a Grid.
  *
  * Grid transactions deliberately have no epoch: optimistic reconciliation is
- * a low-level Store concern, while Grid commits are normal host-driven edits
+ * a low-level Store concern, while Grid commits are normal edits from your code
  * that participate in read-only policy and undo/redo history.
  */
 export interface GridTransaction {
