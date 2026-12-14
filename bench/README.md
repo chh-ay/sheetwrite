@@ -184,9 +184,13 @@ otherwise idle machine, under the benchmark runner's exclusive mode, so no
 build or second benchmark runs concurrently. Release formula captures use one
 thread of each performance core, and no efficiency core: on the 20-logical-CPU
 release machine (i9-12900H, six P-cores at CPUs 0–11 with SMT pairs 0/1 …
-10/11, eight E-cores at 12–19) the mask is `0,2,4,6,8,10`. The timed work is
-single-threaded, so the main thread only needs one fast core, and the other
-P-cores take JavaScriptCore's background WASM compilation, which would
+10/11, eight E-cores at 12–19) the mask is `0,2,4,8,10`. It leaves out the
+P-core of CPUs 6 and 7: CPU 7 is reserved for another workload on that
+machine, and CPU 6, its SMT sibling, timed samples about 20% slower than
+CPU 4. Check a new machine's pairs with `lscpu -e` or
+`/sys/devices/system/cpu/cpu<N>/topology/thread_siblings_list`. The timed
+work is single-threaded, so the main thread only needs one fast core, and the
+other P-cores take JavaScriptCore's background WASM compilation, which would
 otherwise contend with it on a one-core mask. A wider mask is wrong: the
 0.8.0 capture first ran on `0-6,8-19`, and its main thread moved onto E-cores
 and onto the second thread of busy cores, which time the same code 1.5–2×
@@ -197,7 +201,7 @@ up to 3.5× slower when one core showed them flat. Set `taskset` before
 `<bench-runner>` is the machine's benchmark runner:
 
 ```sh
-BENCH_MEMORY_MAX=8G <bench-runner> --exclusive taskset -c 0,2,4,6,8,10 \
+BENCH_MEMORY_MAX=8G <bench-runner> --exclusive taskset -c 0,2,4,8,10 \
   bun src/capture-scope.ts --label formula \
   --output results/capture-runs/formula.json \
   -- bun run src/formula-bench.ts
@@ -913,8 +917,9 @@ formula-primary, and XLSX, then records the render regression baseline last.
 Every capture stamps its artifact with the commit, tree state, and timestamp.
 For release comparison evidence, run every benchmark through the machine's
 benchmark runner, one capture at a time in its own memory scope. Non-formula
-suites use CPU 4. Formula and formula-primary use one thread of each P-core,
-`0,2,4,6,8,10`, under exclusive quiet-machine isolation, with the same mask on
+suites use CPU 4. Formula and formula-primary use one thread of each P-core
+but the one CPU 7 shares, `0,2,4,8,10`, under exclusive quiet-machine
+isolation, with the same mask on
 both versions (see the formula-engine protocol above); check each receipt's
 `cpuResidency` for samples off those CPUs. Builds and tests use the machine's
 build runner.
@@ -1089,8 +1094,8 @@ mkdir v0.5.4 && (cd v0.5.4 && echo '{"type":"module"}' > package.json && \
 # From 0.8.0 the default engine is the primary module (the script runs it with
 # SHEETWRITE_ENGINE_FAMILIES=lazy) and the full engine is every family.
 
-# On an otherwise idle machine (Linux: `<bench-run> --exclusive taskset -c 0,2,4,6,8,10`,
-# one thread of each P-core, as for the formula captures;
+# On an otherwise idle machine (Linux: `<bench-run> --exclusive taskset -c 0,2,4,8,10`,
+# the formula captures' P-core mask;
 # Mac: `<mac-quiet> <name>`, the Mac timing lock):
 bun run bench:version-comparison -- run --machine Linux --rounds 8 \
   --version 0.5.4=v0.5.4 --version 0.6.1=v0.6.1 --version 0.7.0=v0.7.0 \
