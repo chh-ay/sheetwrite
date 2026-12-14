@@ -40,7 +40,7 @@ export interface XlsxModel {
 }
 
 /**
- * Materialize the active-sheet table model from the projection the bounded writer streams.
+ * Build the active sheet's table model in memory, from the same rows the streaming writer reads.
  *
  * @throws {@link XlsxResourceError} when the table exceeds a row, column, cell or merge limit.
  * @returns The table, or `null` for a workbook with no sheets.
@@ -106,7 +106,7 @@ export function buildXlsxModel(
   };
 }
 
-/** Default bounded first-sheet table export backend. */
+/** The default backend that exports the first sheet as a table, within the size limits. */
 export const sheetwriteTableExportBackend: XlsxTableExportBackend &
   Required<Pick<XlsxTableExportBackend, "toXlsxTableStream">> = {
   name: "sheetwrite-ooxml-table",
