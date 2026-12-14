@@ -1,7 +1,7 @@
 import coreSheet from "@sheetwrite/core/icons.json" with { type: "json" };
 
-import { iconHref } from "../icons/icon-href.ts";
-import type { IconName } from "../icons/icon-names.ts";
+import { iconHref } from "../icons/icon-href.js";
+import type { IconName } from "../icons/icon-names.js";
 
 /*
  * The product's glyphs on the site: the command glyphs of the ribbon and the
