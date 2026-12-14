@@ -23,6 +23,7 @@ export type CapabilityOwnerId =
   | "host-rows"
   | "spreadsheet"
   | "analysis"
+  | "charts"
   | "data-model"
   | "formula-assist"
   | "queries"
@@ -229,6 +230,15 @@ export const CAPABILITY_OWNERS: readonly CapabilityOwner[] = [
     routeFile: "docs/src/routes/showcases.data-model.tsx",
     responsibility:
       "Relationships between workbook tables, key checks, pivots over fields of related tables, DAX measures added at run time, GETPIVOTDATA over a model pivot, and the Data Model panel.",
+    kind: "capability",
+  },
+  {
+    id: "charts",
+    label: "Charts",
+    href: "/showcases/charts/",
+    routeFile: "docs/src/routes/showcases.charts.tsx",
+    responsibility:
+      "Excel's chart types over live cells: combo with a secondary axis, stacked and 100% stacked, area and radar; data labels, the data table, legend positions and value axis bounds; a chart that follows edits; the chart saved to .xlsx and opened again.",
     kind: "capability",
   },
   {
@@ -479,6 +489,21 @@ export const CAPABILITY_INVENTORY: readonly Capability[] = [
     sharedModules: [ANALYSIS_SCENARIO, ORDERS_STORY],
     boundary:
       "Charts draw through the optional @sheetwrite/charts package; without it, a frame shows the title.",
+  },
+  {
+    id: "modeling.chart-types",
+    title: "Chart types and chart elements",
+    area: "modeling",
+    primary: "charts",
+    interaction:
+      "Switch one chart over six months of sales between combo, stacked, 100% stacked, area and filled radar; turn on data labels and the data table, move the legend, fix the value axis bounds, edit a sales cell, then save as .xlsx and open the file again in the same grid.",
+    scope: "browser",
+    accessibility:
+      "Every step is a button or a labelled select; the chart is an image named by its title and kind, and the side panel says its type, elements and legend as text.",
+    testPath: "test/browser/showcase-charts.spec.ts",
+    sharedModules: ["docs/src/showcases/scenarios/charts.ts"],
+    boundary:
+      "Charts draw through the optional @sheetwrite/charts package; saving and opening .xlsx needs @sheetwrite/xlsx.",
   },
   {
     id: "formulas.lambda",

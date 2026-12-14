@@ -886,6 +886,11 @@ a.sw-showcase__call-name::after {
     display: block;
     overflow-y: auto;
     overscroll-behavior: contain;
+    /* WebKit's scroll anchoring would pick an anchor in this pane and, when a
+       press focuses one of its buttons, scroll the window by the pane's own
+       scroll offset, so the press ends on another element. The pane scrolls
+       only by the reader's hand; nothing in it needs anchoring. */
+    overflow-anchor: none;
   }
 
   .sw-showcase__demo[data-try="beside"] > .sw-showcase__try .sw-showcase__try-title {

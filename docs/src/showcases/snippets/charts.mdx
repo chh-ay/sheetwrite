@@ -1,0 +1,61 @@
+```ts compile title="charts.ts"
+import "@sheetwrite/core/styles.css";
+import {
+  type ChartDefinition,
+  createGrid,
+  fromXlsxWorkbook,
+  initSheetwrite,
+  toXlsxWorkbook,
+  type Workbook,
+} from "@sheetwrite/core";
+import { chartsAddon } from "@sheetwrite/charts";
+import { xlsxAddon } from "@sheetwrite/xlsx";
+
+// A "sales" sheet: months in A2:A7, North, South and West in B:D, the margin in E
+declare const workbook: Workbook;
+
+// Charts draw through @sheetwrite/charts; .xlsx files read and write through @sheetwrite/xlsx
+await initSheetwrite({ addons: [chartsAddon(), xlsxAddon()] });
+// The grid fills its host, so the host needs a height
+const host = document.querySelector<HTMLElement>("#grid");
+if (host === null) throw new Error("Missing #grid host");
+host.style.height = "480px";
+const grid = createGrid(host, { workbook });
+
+const column = (col: number) => ({
+  sheet: "sales",
+  start: { row: 1, col },
+  end: { row: 6, col },
+});
+const months = column(0);
+
+// Columns for the regions and the margin as a line on a secondary axis,
+// with data labels, a data table under the plot and the legend on top
+const chart: ChartDefinition = {
+  id: "sales-chart",
+  kind: "column",
+  title: "Sales by region",
+  series: [
+    { name: "North", values: column(1), categories: months },
+    { name: "South", values: column(2), categories: months },
+    { name: "West", values: column(3), categories: months },
+    { name: "Margin", kind: "line", secondaryAxis: true, values: column(4), categories: months },
+  ],
+  dataLabels: { value: true },
+  dataTable: { legendKeys: true },
+  legend: "top",
+  axes: { y: { min: 0, max: 400, majorUnit: 100 }, y2: { numberFormat: "0%" } },
+  anchor: { row: 0, col: 5, offsetX: 12, offsetY: 6, width: 480, height: 320 },
+};
+grid.setChart(chart, "sales");
+
+// Stacked, 100% stacked, area and radar: the same chart with another type.
+// setChart with the same ID replaces the chart.
+grid.setChart({ ...chart, grouping: "stacked", series: chart.series.slice(0, 3) }, "sales");
+
+// Save as .xlsx and open the file again: the chart comes back with its elements
+const bytes = await toXlsxWorkbook(grid);
+await grid.importWorkbook(await fromXlsxWorkbook(bytes));
+
+// When the page removes the host: grid.destroy();
+```
