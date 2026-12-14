@@ -221,6 +221,12 @@
     order: 1;
   }
 
+  /* An island's wrapper takes no box, so its blocks are the page's own: any
+     besides the stage (a Download .xlsx section) follows the task and facts. */
+  :is(.sw-showcase__page, .sw-showcase__panel) > [data-island] > :not(.sw-showcase__stage) {
+    order: 3;
+  }
+
   .sw-showcase__task,
   .sw-showcase__code-fact,
   .sw-showcase__facts {
