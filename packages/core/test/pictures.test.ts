@@ -162,9 +162,12 @@ beforeAll(async () => {
 
 beforeEach(() => {
   restore_stubs = installCanvasTestStubs();
+  // A frame runs after the code that asked for it, as in a browser, which
+  // code that keeps the frame's id (the grid's notices) relies on.
+  let frame_id = 0;
   globalThis.requestAnimationFrame = ((callback: FrameRequestCallback): number => {
-    callback(0);
-    return 0;
+    queueMicrotask(() => callback(0));
+    return ++frame_id;
   }) as typeof globalThis.requestAnimationFrame;
   // The browser decodes the image; this one accepts any bytes it is given.
   globalThis.createImageBitmap = (async () => ({
@@ -406,7 +409,7 @@ describe("pictures in and out", () => {
   }
 
   function message(host: HTMLElement): string {
-    return host.querySelector(".sheetwrite-action-status")?.textContent ?? "";
+    return host.querySelector(".sheetwrite-notice-message")?.textContent ?? "";
   }
 
   it("pastes a copied image, such as a screenshot, as a picture at the active cell", async () => {
