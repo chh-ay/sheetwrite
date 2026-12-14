@@ -46,6 +46,30 @@ export function nextFrames(page: Page): Promise<unknown> {
 }
 
 /**
+ * Resize the viewport to a new size and wait for the page's resize event.
+ * WebKit delivers it about 100 ms after the new size applies, and an open
+ * list or menu closes on a window resize, so a late event would close one the
+ * test opens next.
+ */
+export async function resizeViewport(
+  page: Page,
+  size: { width: number; height: number },
+): Promise<void> {
+  await page.evaluate(() => {
+    delete document.documentElement.dataset.testResized;
+    addEventListener(
+      "resize",
+      () => {
+        document.documentElement.dataset.testResized = "";
+      },
+      { once: true },
+    );
+  });
+  await page.setViewportSize(size);
+  await page.waitForFunction(() => document.documentElement.dataset.testResized !== undefined);
+}
+
+/**
  * The key that moves focus to the next control. WebKit on macOS, as Safari by
  * default, tabs only to text fields and lists; Option+Tab reaches buttons too.
  */
