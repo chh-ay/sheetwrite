@@ -236,6 +236,12 @@
     width: auto;
   }
 
+  /* The title is the row's link: a whole touch target. */
+  .sw-prose .sw-change-table tbody th[scope="row"] a {
+    display: inline-block;
+    padding-block: calc((var(--sw-target-coarse) - 1lh) / 2);
+  }
+
   .sw-prose .sw-change-table td::before {
     color: var(--sw-fg-muted);
     font-weight: var(--sw-weight-semibold);
@@ -273,11 +279,11 @@
   list-style: none;
 }
 
-@media (pointer: coarse) {
+/* On a phone each link is a whole touch target, as in the change table. */
+@container sw-document (max-width: 40rem) {
   .sw-prose .sw-untyped-changes a {
-    display: inline-flex;
-    min-height: var(--sw-target-coarse);
-    align-items: center;
+    display: inline-block;
+    padding-block: calc((var(--sw-target-coarse) - 1lh) / 2);
   }
 }
 
@@ -365,6 +371,23 @@
 
 .sw-change__content {
   min-width: 0;
+}
+
+/* A table in a change keeps to the change's column, its first cells' text on
+   the label's edge: a frame hanging out by its cells' padding would stand
+   left of the label above it on a phone. */
+.sw-prose .sw-change__content > .sw-table-frame {
+  margin-inline: 0;
+}
+
+.sw-prose .sw-change__content > .sw-table-frame :is(th, td):first-child {
+  padding-left: 0;
+}
+
+@media (max-width: 36rem) {
+  .sw-prose .sw-change__content > .sw-table-frame--stack td {
+    padding-inline: 0;
+  }
 }
 
 .sw-change__content > :first-child {
