@@ -1,11 +1,11 @@
 ---
 title: Installation
-description: Install Sheetwrite for Vanilla, React, Vue, or Svelte and initialize its WebAssembly runtime.
+description: Install Sheetwrite and show your first sheet, in React, Vue, Svelte or plain JavaScript.
 ---
 
-Choose a framework in any tab group. The docs remember your choice and use it in every framework tab, including the quick starts below and the lifecycle guide.
+Pick your framework in the tabs below. The docs remember your choice and show that framework's code on every page.
 
-The packages are ES modules only. Load them with `import`, from a bundler or from Node; they ship no CommonJS build, so `require` cannot load them.
+Load the packages with `import`, in a bundler or in Node. They are ES modules only, so `require` cannot load them.
 
 <Tabs sync="framework" label="Framework">
   <Tab title="Vanilla">
@@ -26,7 +26,7 @@ await initSheetwrite();
 const grid = createGrid(host, { workbook, data });
 ```
 
-The host owns initialization and must destroy the returned `Grid` when its DOM lifetime ends.
+Your code starts Sheetwrite with `initSheetwrite()`. When you remove the element for good, call `grid.destroy()`.
 
   </Tab>
   <Tab title="React">
@@ -44,7 +44,7 @@ export function WorkbookView() {
 }
 ```
 
-The adapter initializes WASM after client mount. Use a client component boundary in server-rendered React hosts.
+The component starts Sheetwrite in the browser once it mounts. In a server-rendered app such as Next.js, put it in a client component; see [Server-rendered apps](#server-rendered-apps).
 
   </Tab>
   <Tab title="Vue">
@@ -64,7 +64,7 @@ import "@sheetwrite/vue/styles.css";
 </template>
 ```
 
-The adapter initializes WASM after client mount. Use a client-only boundary in Nuxt and other server-rendered Vue hosts.
+The component starts Sheetwrite in the browser once it mounts. In Nuxt or another server-rendered app, render it only in the browser; see [Server-rendered apps](#server-rendered-apps).
 
   </Tab>
   <Tab title="Svelte">
@@ -82,12 +82,12 @@ npm install @sheetwrite/svelte
 <Sheetwrite {columns} defaultRows={rows} height={420} />
 ```
 
-The adapter initializes WASM after client mount. Use a client-only boundary when a SvelteKit route renders on the server.
+The component starts Sheetwrite in the browser once it mounts. When a SvelteKit route renders on the server, render the component only in the browser; see [Server-rendered apps](#server-rendered-apps).
 
   </Tab>
 </Tabs>
 
-`styles.css` holds every part of the stylesheet in one file. To ship less CSS, import only the parts your grid uses from `styles/`; see [Stylesheet parts](/docs/features/formatting/styles/#stylesheet-parts).
+`styles.css` is the whole stylesheet in one file. To ship less CSS, import only the parts your grid uses from `styles/`; see [Stylesheet parts](/docs/features/formatting/styles/#stylesheet-parts).
 
 ## Supported browsers
 
@@ -101,39 +101,39 @@ The adapter initializes WASM after client mount. Use a client-only boundary when
 
 Chrome and Firefox on iOS use Safari's engine, so they need iOS 18.2 too. Node 24 is not supported; Node 26 is the current long-term support release. Bun is supported from 1.4.4.
 
-The browser and Node versions are the first with the `Uint8Array` base64 and hex methods of ECMAScript 2026, the newest built-ins Sheetwrite calls. On an older runtime `initSheetwrite()` rejects with a `SheetwriteError` whose `code` is `"unsupported-runtime"`; see [Failure UI and retries](#failure-ui-and-retries).
+These are the first versions with the newest JavaScript feature Sheetwrite uses, the `Uint8Array` base64 and hex methods. In an older browser or Node, `initSheetwrite()` fails with the error code `"unsupported-runtime"`; see [When the browser is too old](#when-the-browser-is-too-old).
 
 ## Verify what you install
 
-Every `@sheetwrite/*` package is published from the repository's release workflow with npm provenance. To check the packages in your project, run this in the project folder:
+Every Sheetwrite package is built and published by the project's release workflow, and npm records where each one came from (its provenance). To check the packages in your project, run this in the project folder:
 
 ```sh verify
 npm audit signatures
 ```
 
-npm checks each installed package's registry signature and, where the package has one, its provenance attestation. It reports lines such as "3 packages have verified registry signatures" and "2 packages have verified attestations", and names any package that fails. On a package's page on npmjs.com, the Provenance panel shows where it was built and signed: it links the build summary of the workflow run, the source commit and the build file.
+npm checks each package's registry signature and, where there is one, its provenance. It prints lines such as "3 packages have verified registry signatures" and "2 packages have verified attestations", and names any package that fails. On npmjs.com, a package's Provenance panel shows where it was built and signed. It links the workflow run, the source commit and the build file.
 
-## Server-rendered host boundaries
+## Server-rendered apps
 
-The adapter host, its `Grid`, and WASM initialization are client-owned. Server rendering may produce surrounding layout and fallback content, but it must not instantiate a Sheetwrite component or call `createGrid`.
+Sheetwrite runs only in the browser. A page rendered on the server can include the layout around the sheet and fallback content. It must not render a Sheetwrite component or call `createGrid`.
 
-**Next.js App Router:** put the adapter import and component in a module whose first directive is `"use client"`. Import `@sheetwrite/react/styles.css` once from the root layout.
+**Next.js App Router:** put the import and the component in a file that starts with `"use client"`. Import `@sheetwrite/react/styles.css` once, from the root layout.
 
-**Nuxt:** render `@sheetwrite/vue` from a `.client.vue` component or inside Nuxt's `<ClientOnly>` boundary, and load `@sheetwrite/vue/styles.css` through the app-level `css` configuration. We do not test Nuxt, and the adapter does not run on the server, so use this client-only boundary.
+**Nuxt:** render `@sheetwrite/vue` from a `.client.vue` component or inside Nuxt's `<ClientOnly>`. Load `@sheetwrite/vue/styles.css` through the app's `css` setting. We do not test Nuxt; the component does not run on the server, so keep it in the browser this way.
 
-**SvelteKit:** make the containing route client-rendered with `export const ssr = false`, or create the adapter only from `onMount` when the rest of the route must stay server-rendered. Import `@sheetwrite/svelte/styles.css` from the client-owned component or app stylesheet. We do not test SvelteKit, and the adapter does not run on the server, so use one of these client-only boundaries.
+**SvelteKit:** turn off server rendering for the route with `export const ssr = false`. If the rest of the route must render on the server, create the component only in `onMount`. Import `@sheetwrite/svelte/styles.css` from that component or from the app stylesheet. We do not test SvelteKit; the component does not run on the server, so keep it in the browser one of these ways.
 
 ## Runtime initialization
 
-With `@sheetwrite/core`, call `initSheetwrite()` with no arguments. You can call it more than once: calls at the same time share one start, a failed start can be tried again, and calls after a successful start do nothing. Framework adapters call the same initializer on mount.
+With `@sheetwrite/core`, call `initSheetwrite()` with no arguments before you create a grid. It is safe to call more than once: calls at the same time share one start, a failed start can be tried again, and calls after a successful start do nothing. The React, Vue and Svelte components call it for you when they mount.
 
-Pass a source only for unsupported bundlers, public-asset policies, or controlled delivery:
+Sheetwrite's formula engine is a WebAssembly file. Tell `initSheetwrite()` where it is only when your bundler does not find it, or when you serve the file yourself:
 
 ```ts prelude="wasm" partial="requires an explicit asset source" title="Explicit WASM source"
 await initSheetwrite({ source });
 ```
 
-A source is the engine's primary module, `@sheetwrite/wasm/engine.wasm`, as a `BufferSource`, `URL`, `string` or `Request`, or the [whole engine compiled](#the-whole-engine-compiled).
+The source is the engine's main WebAssembly module, `@sheetwrite/wasm/engine.wasm`, as a `BufferSource`, `URL`, `string` or `Request`. It can also be the [whole engine compiled](#the-whole-engine-compiled).
 
 ```ts prelude="wasm" partial="requires surrounding host state" title="Explicit asset examples"
 // Vite-family URL
@@ -147,11 +147,11 @@ await initSheetwrite({ source: new URL("@sheetwrite/wasm/engine.wasm", import.me
 await initSheetwrite({ source: "/sheetwrite_wasm_bg.wasm" });
 ```
 
-A location or bytes set only the primary module. The [engine families](/docs/start/engine-families/) load from `families/<name>.wasm` beside the package's `pkg/sheetwrite_families.js`, which names each file with `new URL("./families/<name>.wasm", import.meta.url)`; Vite, webpack and other bundlers that follow that pattern emit them as assets.
+A source sets only the main module. The [other formula groups](#formulas-that-load-on-demand) load from `families/<name>.wasm`, next to the package's `pkg/sheetwrite_families.js`. That file names each one with `new URL("./families/<name>.wasm", import.meta.url)`, so Vite, webpack and other bundlers that follow this pattern copy them into your build.
 
 ### The whole engine compiled
 
-`@sheetwrite/wasm/modules` exports `engineModules`: the primary module and all 15 families, compiled when the module graph loads. With it, the engine reads and fetches no `.wasm` file. That is what Cloudflare Workers need, where WebAssembly cannot be compiled from bytes at run time, so a family loaded from a URL fails with `Fetch API cannot load`. Every worker can take the same compiled set.
+On a server you can load the whole engine at once instead. `engineModules`, from `@sheetwrite/wasm/modules`, holds the main module and all 15 formula groups, compiled when your code is imported. The engine then reads and fetches no `.wasm` file. Cloudflare Workers need this: they cannot compile WebAssembly from bytes at run time, so a group loaded from a URL fails with `Fetch API cannot load`. Every worker can share the same compiled set.
 
 ```ts compile title="Start the engine from compiled modules"
 import { initSheetwrite } from "@sheetwrite/core";
@@ -165,19 +165,19 @@ await initSheetwrite({ source: engineModules });
 | Node 26, Deno 2 | `import source` of each `.wasm` file |
 | Cloudflare Workers (workerd, wrangler) | `.wasm` module imports, wrangler's default rule |
 | Bun | It compiles the same files, since Bun cannot parse `import source` yet |
-| Browsers, bundlers | Not exported: use the default start, which loads each family when a formula needs it |
+| Browsers, bundlers | Not exported: use the default start, which loads each formula group when a formula needs it |
 
 In Node, this start takes as long as the default one: compiling all 16 modules takes a few milliseconds either way.
 
-`engineModules` is an `EngineModules`, `{ engine, families }`, with a `WebAssembly.Module` for the primary and for every family. To compile them yourself, import each file with `import source`, from `@sheetwrite/wasm/engine.wasm` and `@sheetwrite/wasm/families/<family>.wasm`. A missing family is a type error, and at run time `initSheetwrite()` rejects with `initialization-failed`, naming the families that are not compiled modules. In TypeScript, `import source` needs TypeScript 7.1 and `"esnext"` in `lib`, which declares `AbstractModuleSource`, the type an `import source` gets. It is assignable to `WebAssembly.Module`.
+`engineModules` is an `EngineModules` object, `{ engine, families }`, with a `WebAssembly.Module` for the main module and one for each group. To compile them yourself, import each file with `import source`, from `@sheetwrite/wasm/engine.wasm` and `@sheetwrite/wasm/families/<family>.wasm`. A missing group is a type error. At run time, `initSheetwrite()` then fails with `initialization-failed` and names the missing groups. In TypeScript, `import source` needs TypeScript 7.1 and `"esnext"` in `lib`. That declares `AbstractModuleSource`, the type an `import source` gets, which can be passed as a `WebAssembly.Module`.
 
-`historyModule`, from the same entry, is the version history's diff kernel compiled; pass it as the `kernel` option.
+`historyModule`, from the same import, is the compiled part of version history that compares versions; pass it as the `kernel` option.
 
-webpack and Next.js need no `IgnorePlugin`; package export conditions keep Node filesystem code out of browser graphs.
+webpack and Next.js need no `IgnorePlugin`: the packages keep their Node-only file code out of browser builds.
 
 ### Package a Bun app as one executable
 
-`bun build --compile` writes one executable that runs where neither Bun nor your `node_modules` is installed. Under Bun, `@sheetwrite/wasm` imports each of its `.wasm` files with `with { type: "file" }`, so the build embeds the primary module, the 15 families and the version history's kernel. Both the default start and `engineModules` work in the executable.
+`bun build --compile` writes one executable that runs where neither Bun nor your `node_modules` is installed. Under Bun, `@sheetwrite/wasm` imports each of its `.wasm` files with `with { type: "file" }`. The executable therefore includes the engine's main module, its 15 formula groups and the version history module. Both ways of starting the engine work in the executable.
 
 ```ts compile title="report.ts"
 import { initSheetwrite, SheetwriteStore } from "@sheetwrite/core";
@@ -205,13 +205,13 @@ bun build --compile ./report.ts --outfile report
 ./report
 ```
 
-The executable holds the Bun runtime as well, about 90 MB on macOS, of which the engine's files take under 3 MB. As under `bun run`, every family loads with the engine.
+The executable holds the Bun runtime as well, about 90 MB on macOS, of which the engine's files take under 3 MB. As under `bun run`, every formula group loads with the engine.
 
-## Engine families
+## Formulas that load on demand
 
-`@sheetwrite/core` installs the one formula engine, `@sheetwrite/wasm`. Every function, pivot table and data model computes with it. The first load holds the engine's primary module; statistics, finance, `LAMBDA`, `GROUPBY`, pivot tables and the other areas are families that load the first time a formula needs them, and the formula shows `#GETTING_DATA` until then. Node loads every family with the engine. The [analysis formulas guide](/docs/features/formulas/analysis-formulas/) shows each function family with examples.
+Sheetwrite has one formula engine, which `@sheetwrite/core` installs. It calculates every function, pivot table and data model. To keep the first download small, it starts with the standard math, lookup, text, logic and date functions. Statistics, finance, `LAMBDA`, `GROUPBY`, pivot tables and other areas are separate groups, called engine families in the API. Each one loads the first time a formula needs it, and the cell shows `#GETTING_DATA` until it arrives. In Node, every group loads with the engine. The [analysis formulas guide](/docs/features/formulas/analysis-formulas/) shows each group with examples.
 
-To load families with the engine, for example every family for a page that shows all of them at once, pass `preload`:
+To load every group up front, for example on a page that uses all of them at once, pass `preload`:
 
 ```ts compile title="Load every family with the engine"
 import { initSheetwrite } from "@sheetwrite/core";
@@ -219,15 +219,15 @@ import { initSheetwrite } from "@sheetwrite/core";
 await initSheetwrite({ engine: { preload: "all" } });
 ```
 
-See [Engine families](/docs/start/engine-families/) for what each family holds, `loadEngineFamilies`, and add-ons that need a family.
+[Engine families](/docs/start/engine-families/) lists what each group holds, how to load one with `loadEngineFamilies`, and the add-ons that need one.
 
-## Failure UI and retries
+## When Sheetwrite fails to start
 
-React accepts `fallback`; Vue and Svelte use fallback content or slots. Initialization failures reach `onInitializationError` or Vue's `initialization-error`. A changed explicit source or remount can retry after failure.
+While Sheetwrite starts, and if it fails, the components show fallback content: React takes a `fallback` prop, and Vue and Svelte take fallback content or slots. A failed start calls `onInitializationError`, or emits `initialization-error` in Vue. To try again, remount the component or pass a different `source`.
 
 ### When the browser is too old
 
-`initSheetwrite()` rejects with a `SheetwriteError` whose `code` is `"unsupported-runtime"`, before it downloads the engine. Its message names the [supported versions](#supported-browsers). Trying again does not help, so ask for a newer browser:
+`initSheetwrite()` fails with a `SheetwriteError` whose `code` is `"unsupported-runtime"`, before it downloads the engine. Its message names the [supported versions](#supported-browsers). Trying again does not help, so ask for a newer browser:
 
 ```ts compile title="Tell an old browser apart"
 import { initSheetwrite, isSheetwriteError } from "@sheetwrite/core";
@@ -242,7 +242,7 @@ try {
 
 ### When the WebAssembly file does not load
 
-`initSheetwrite()` rejects with a `SheetwriteError` whose `code` is `"initialization-failed"`. Its `message` is the browser's own error text, and its `cause` is the browser's error. Find that text below. The texts come from Chromium (Chrome, Edge), Firefox and Safari's WebKit in November 2026; other browser versions can word them differently.
+`initSheetwrite()` fails with a `SheetwriteError` whose `code` is `"initialization-failed"`. Its `message` is the browser's own error text, and its `cause` is the browser's error. Find that text below. The texts come from current Chrome, Edge, Firefox and Safari; other versions can word them differently.
 
 #### The server answers 404 for the `.wasm` file
 
@@ -254,7 +254,7 @@ Open the `.wasm` URL from the network panel. If the file is missing, make your b
 
 #### The server answers with an HTML page instead of the file
 
-A single-page-app fallback can answer every unknown path with its HTML page and status 200.
+Many hosts answer every unknown address with the app's HTML page and status 200, so the browser gets HTML instead of the WebAssembly file.
 
 - Chromium: `WebAssembly.instantiate(): expected magic word 00 61 73 6d, found 3c 21 64 6f @+0`
 - Firefox: `wasm validation error: at offset 4: failed to match magic number`
@@ -282,13 +282,13 @@ Find the failed request in the network panel and remove the block. A failed star
 
 #### The server sends the wrong MIME type
 
-A wrong MIME type alone does not stop the load. When the server sends the file as `application/octet-stream` or another type, the browser cannot compile it while it downloads, and the console shows this warning: "`WebAssembly.instantiateStreaming` failed because your server does not serve Wasm with `application/wasm` MIME type. Falling back to `WebAssembly.instantiate` which is slower." The grid still starts. Serve `.wasm` files as `application/wasm` to remove the warning and make the start faster.
+A wrong MIME type alone does not stop the load. When the server sends the file as `application/octet-stream` or another type, the browser cannot compile it while it downloads. The console then shows this warning: "`WebAssembly.instantiateStreaming` failed because your server does not serve Wasm with `application/wasm` MIME type. Falling back to `WebAssembly.instantiate` which is slower." The grid still starts. Serve `.wasm` files as `application/wasm` to remove the warning and make the start faster.
 
-## Optional feature assets
+## Optional features
 
-Worker rendering and XLSX stay explicit. Import the Worker entry from `@sheetwrite/core/worker`. XLSX requires `@sheetwrite/xlsx` plus `initSheetwrite({ addons: [xlsxAddon()] })` before toolbar or programmatic export.
+Two features are added only when you ask for them. To draw the grid in a Web Worker, import `@sheetwrite/core/worker`. To open and save Excel files, install `@sheetwrite/xlsx` and start with `initSheetwrite({ addons: [xlsxAddon()] })`; the toolbar's Excel export and the export functions need it.
 
-- [Build the first workbook](/docs/start/first-grid/)
-- [Choose lifecycle ownership](/docs/frameworks/lifecycle/)
-- [Configure Worker rendering](/docs/features/worker-rendering/)
-- [Configure XLSX import and export](/docs/import-export/xlsx-export/)
+- [Build your first grid](/docs/start/first-grid/)
+- [Decide who creates and destroys the grid](/docs/frameworks/lifecycle/)
+- [Draw the grid in a Web Worker](/docs/features/worker-rendering/)
+- [Open and save Excel files](/docs/import-export/xlsx-export/)
