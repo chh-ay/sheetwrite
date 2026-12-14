@@ -16,23 +16,24 @@ of the releases in between too.
 Install 0.8.0 for every `@sheetwrite/*` package that you use. Packages from
 different versions are not supported together.
 
-```sh
-npm install @sheetwrite/core@0.8.0
+```sh verify
+npm install @sheetwrite/core@0.8.0 @sheetwrite/react@0.8.0
 ```
 
 </Step>
 <Step title="Run your type check">
 
-```sh
+```sh partial="needs a TypeScript project"
 npx tsc --noEmit
 ```
 
-The changes to imports and types stop your code compiling, so TypeScript points
-at each line to change: the removed formulas package, engine option and
-`SheetwriteEngine` type, the imports that moved to `@sheetwrite/core/sync` and
-`@sheetwrite/charts/svg`, the promise from `getRuntimeResourceSnapshot`, the
-removed `"saved"` pivot status, and the new `error` kind of a cell value. The
-table below marks each one.
+In a TypeScript project, the changes to imports and types stop your code
+compiling, so TypeScript points at each line to change: the removed formulas
+package, engine option and `SheetwriteEngine` type, the compiled
+`WebAssembly.Module` that `source` no longer takes, the imports that moved to
+`@sheetwrite/core/sync` and `@sheetwrite/charts/svg`, the promise from
+`getRuntimeResourceSnapshot`, the removed `"saved"` pivot status, and the new
+`error` kind of a cell value. The table below marks each one.
 
 </Step>
 <Step title="Read the changes TypeScript can't catch">
@@ -61,7 +62,7 @@ them. In a CommonJS file, load them with a dynamic `import()`.
 
 </Change>
 
-<Change title={"Remove the formulas package"} who={"Apps that install `@sheetwrite/formulas`"} area="install" typed="yes" todo={"Uninstall `@sheetwrite/formulas` and call `initSheetwrite()`."} search={["@sheetwrite/formulas", "@sheetwrite/wasm/wasm", "@sheetwrite/wasm/history/wasm"]}>
+<Change title={"Remove the formulas package"} who={"Apps that install `@sheetwrite/formulas`"} area="install" typed="yes" todo={"Uninstall `@sheetwrite/formulas` and remove `engine: formulas`."} search={["@sheetwrite/formulas"]}>
 
 `@sheetwrite/formulas` is no longer published. The one engine computes
 every function, `LAMBDA`, `GROUPBY` and `PIVOTBY`, pivot table, data model and
@@ -106,7 +107,26 @@ An explicit `source` location is now always the primary module,
 your public folder. The family modules load from the package's own asset URLs;
 see [Runtime initialization](/docs/start/installation/#runtime-initialization).
 
-#### The engine's WASM subpaths are renamed
+#### What goes away with the package
+
+- `@sheetwrite/formulas` and its exports, including `@sheetwrite/formulas/wasm`.
+  The same API, with the same names, comes from `@sheetwrite/wasm`.
+- The `SheetwriteEngine` type of `@sheetwrite/core`.
+- The `engine: formulas` option of `initSheetwrite()`; `engine` now takes
+  `{ preload }`.
+- The `#NAME?` that 0.7.4's default engine returned for the analysis functions,
+  such as `NORM.S.DIST`, `LAMBDA` and `GROUPBY`. They calculate; while their
+  family loads, the cell shows `#GETTING_DATA`.
+
+<Why>
+
+Its engine is merged into `@sheetwrite/wasm`, which `@sheetwrite/core` installs.
+
+</Why>
+
+</Change>
+
+<Change title={"The engine's WASM subpaths are renamed"} who={"Code that imports the engine's WASM files by path"} area="install" typed="no" todo={"Import `@sheetwrite/wasm/engine.wasm` and `@sheetwrite/wasm/history.wasm`."} search={["@sheetwrite/wasm/wasm", "@sheetwrite/wasm/history/wasm"]}>
 
 | 0.7.4 | 0.8.0 |
 | --- | --- |
@@ -128,7 +148,9 @@ import historyUrl from "@sheetwrite/wasm/history.wasm?url";
 
 </Compare>
 
-#### Pass the whole compiled engine
+</Change>
+
+<Change title={"Pass the whole compiled engine"} who={"Code that passes a compiled `WebAssembly.Module` as `source` or `wasmSource`"} area="install" typed="yes" todo={"Pass `engineModules`, or `{ engine, families }`, not a `WebAssembly.Module`."} search={["WebAssembly.compile"]}>
 
 `initSheetwrite({ source })` and the adapters' `wasmSource` no longer take a
 compiled `WebAssembly.Module` alone: it held only the primary module, and the
@@ -157,23 +179,6 @@ await initSheetwrite({ source: engineModules });
 ```
 
 </Compare>
-
-#### What goes away with the package
-
-- `@sheetwrite/formulas` and its exports, including `@sheetwrite/formulas/wasm`.
-  The same API, with the same names, comes from `@sheetwrite/wasm`.
-- The `SheetwriteEngine` type of `@sheetwrite/core`.
-- The `engine: formulas` option of `initSheetwrite()`; `engine` now takes
-  `{ preload }`.
-- The `#NAME?` that 0.7.4's default engine returned for the analysis functions,
-  such as `NORM.S.DIST`, `LAMBDA` and `GROUPBY`. They calculate; while their
-  family loads, the cell shows `#GETTING_DATA`.
-
-<Why>
-
-Its engine is merged into `@sheetwrite/wasm`, which `@sheetwrite/core` installs.
-
-</Why>
 
 </Change>
 
@@ -329,7 +334,7 @@ their buttons are clicked.
 
 </Change>
 
-<Change title={"Browsers and Node have a stated minimum"} who={"Apps that serve older browsers, and servers and scripts on Node 24 or older"} area="install" typed="no" todo={"Serve Chrome or Edge 140, Firefox 133, Safari 18.2 or later; run Node 25 or later."}>
+<Change title={"Browsers and Node have a stated minimum"} who={"Apps that serve older browsers, and servers and scripts on Node 24 or older"} area="install" typed="no" todo={"Move servers and scripts to Node 26; for older browsers, catch `\"unsupported-runtime\"` or stay on 0.7.4."}>
 
 0.8.0 needs Chrome 140, Edge 140, Firefox 133, Safari 18.2 (on macOS and
 iOS) or Node 25, or later versions.
@@ -553,7 +558,7 @@ Following a link now does what Excel does.
 
 ## Formulas and values
 
-<Change title={"A function's first use can show #GETTING_DATA"} who={"Browser code that reads a formula's result right after writing it"} area="values" typed="no" todo={"Preload the family, or wait for `#GETTING_DATA` to clear."}>
+<Change title={"A function's first use can show #GETTING_DATA"} who={"Browser code that reads a formula's result right after writing it"} area="values" typed="no" todo={"Where code reads a result right after writing a formula, load its family first."}>
 
 A formula that calls a function of a family that has not loaded yet shows
 `#GETTING_DATA`, with the faint loading bar, until the family arrives; then it
