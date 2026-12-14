@@ -502,12 +502,33 @@ a.sw-tooltip__term {
 .sw-docs .sw-prose .sw-related__link {
   position: relative;
   display: grid;
+  grid-template-columns: var(--sw-icon-sm) minmax(0, 1fr);
+  column-gap: var(--sw-space-2);
   align-content: start;
   height: 100%;
   min-height: var(--sw-control-min);
   padding: var(--sw-space-3) calc(var(--sw-icon-sm) + var(--sw-space-3)) var(--sw-space-4) 0;
   color: var(--sw-fg);
   text-decoration: none;
+}
+
+.sw-related__section,
+.sw-related__title,
+.sw-related__text {
+  grid-column: 2;
+}
+
+/* The page's own sidebar glyph beside its title, muted as in the sidebar,
+   its accent back on hover. */
+.sw-related__link > .sw-icon:first-child {
+  --sw-icon-accent: currentColor;
+  grid-row: 2;
+  grid-column: 1;
+  width: var(--sw-icon-sm);
+  height: var(--sw-icon-sm);
+  margin-top: calc(var(--sw-space-1) + (1lh - var(--sw-icon-sm)) / 2);
+  color: var(--sw-fg-muted);
+  line-height: var(--sw-leading-heading);
 }
 
 .sw-related__section {
@@ -532,7 +553,7 @@ a.sw-tooltip__term {
 }
 
 /* The arrow stands at the row's end, centred on it, outside the text's lines. */
-.sw-related__link > .sw-icon {
+.sw-related__link > .sw-icon:last-child {
   position: absolute;
   top: calc(50% - var(--sw-icon-sm) / 2);
   right: 0;
@@ -545,8 +566,12 @@ a.sw-tooltip__term {
     color: var(--sw-accent-strong);
   }
 
-  .sw-prose .sw-related__link:hover > .sw-icon {
+  .sw-prose .sw-related__link:hover > .sw-icon:last-child {
     translate: var(--sw-space-1) 0;
+  }
+
+  .sw-prose .sw-related__link:hover > .sw-icon:first-child {
+    --sw-icon-accent: var(--sw-accent);
   }
 }
 

@@ -99,8 +99,8 @@ function route_of(content_root: string, path: string): string {
   return `/docs/${relative_path.replace(/(^|\/)index$/, "")}/`.replace(/\/+/g, "/");
 }
 
-/** A page's sidebar label and the label of the sidebar section it is in. */
-function navigation_entry(href: string): { label: string; section: string } {
+/** A page's sidebar label and glyph, and the label of the sidebar section it is in. */
+function navigation_entry(href: string): { label: string; section: string; icon?: string } {
   const find = (items: readonly NavigationItem[]): NavigationItem | undefined => {
     for (const item of items) {
       if (item.href === href) return item;
@@ -111,14 +111,17 @@ function navigation_entry(href: string): { label: string; section: string } {
   };
   for (const section of DOCS_NAVIGATION) {
     const item = section.href === href ? section : find(section.items);
-    if (item !== undefined) return { label: item.label, section: section.label };
+    if (item !== undefined) {
+      return { label: item.label, section: section.label, icon: item.icon ?? section.icon };
+    }
   }
   throw new Error(`<Related> lists ${href}, which is not in the sidebar`);
 }
 
 /**
- * `<Related>`'s rows: one link per page, with its section, sidebar label and
- * description, so the list is never out of step with the pages it names.
+ * `<Related>`'s rows: one link per page, with its sidebar glyph, section,
+ * sidebar label and description, so the list is never out of step with the
+ * pages it names.
  */
 function related_rows(content_root: string, pages: readonly string[]): HastNode {
   const text = (value: string): HastNode => ({ type: "text", value });
@@ -129,13 +132,14 @@ function related_rows(content_root: string, pages: readonly string[]): HastNode 
       element(
         "ul",
         pages.map((href) => {
-          const { label, section } = navigation_entry(href);
+          const { label, section, icon } = navigation_entry(href);
           return element(
             "li",
             [
               element(
                 "a",
                 [
+                  ...(icon === undefined ? [] : [spriteIcon(icon)]),
                   element("span", [text(section)], { className: ["sw-related__section"] }),
                   element("span", [text(label)], { className: ["sw-related__title"] }),
                   element("span", [text(description(content_root, href))], {
