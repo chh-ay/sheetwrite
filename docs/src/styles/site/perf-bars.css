@@ -112,8 +112,10 @@
     color var(--sw-motion-fast, 120ms) ease;
 }
 
-.machine-switch label:hover {
-  color: var(--sw-fg-strong);
+@media (hover: hover) {
+  .machine-switch label:hover {
+    color: var(--sw-fg-strong);
+  }
 }
 
 .machine-switch input:checked + label {

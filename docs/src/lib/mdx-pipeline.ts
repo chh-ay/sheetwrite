@@ -235,8 +235,10 @@ function render_perf_compares() {
           );
         } else if (child.type === "raw" && isVersionCompare(child.value ?? "")) {
           figures += 1;
-          child.value = renderVersionCompare(`version-compare-${figures}`, (name) =>
-            inlineIcon(name),
+          child.value = renderVersionCompare(
+            child.value ?? "",
+            `version-compare-${figures}`,
+            (name) => inlineIcon(name),
           );
         } else {
           visit(child);

@@ -1,17 +1,16 @@
 /**
  * Every machine at once, honestly: one row per workload with one mark per
  * machine on a shared ratio axis. Absolute times differ between machines, so
- * the "All" view never draws them on one axis; it draws how much faster (or
- * slower) each machine is against its own baseline. A machine without a
+ * the "All" view never draws them on one axis; it draws how much less (or
+ * more) each machine takes against its own baseline. A machine without a
  * capture shows "pending" and no mark, so a missing mark never reads as a
- * slowdown. The bars, the speed story and the engine change all use it for
- * their "All" view.
+ * slowdown. The bars and the engine change use it for their "All" view.
  */
 import { type FigureShape, type FigureTone, scalePosition } from "../components/figures/scale.js";
 import { laneHtml, legendMark } from "../components/figures/static.js";
-import { escapeHtml, type PerfIconMarkup, type PerfMachine } from "./perf-bars.js";
+import { escapeHtml, formatChange, type PerfIconMarkup, type PerfMachine } from "./perf-bars.js";
 
-/** One machine's result for one row: a ratio above 1 is faster, or pending. */
+/** One machine's result for one row: its base over its value, so above 1 takes less, or pending. */
 export type MachineResult =
   | { readonly ratio: number; readonly text: string; readonly noise?: boolean }
   | { readonly pending: string };
@@ -32,9 +31,9 @@ export interface MachineKey {
 
 export interface MachineComparison {
   readonly id: string;
-  /** "Times faster than Handsontable". */
+  /** "Change in time against 0.7.4". */
   readonly measure: string;
-  /** "as fast as Handsontable", the label of 1×. */
+  /** "the same as 0.7.4", what 0% on the axis means. */
   readonly parity: string;
   readonly machines: readonly MachineKey[];
   readonly rows: readonly MachineRow[];
@@ -89,7 +88,7 @@ function result_text(
   return "pending" in result ? result.pending : describe(result);
 }
 
-/** The axis for these ratios: from the lowest (or 1×) to the highest, in powers of two or, past MAX_DOUBLINGS, of ten. */
+/** The axis for these ratios: from the lowest (or 0% change) to the highest, in powers of two or, past MAX_DOUBLINGS, of ten. */
 export function ratioAxis(ratios: readonly number[]): RatioAxis {
   const wide = Math.log2(Math.max(1, ...ratios)) > MAX_DOUBLINGS;
   const base = wide ? 10 : 2;
@@ -102,15 +101,10 @@ export function ratioAxis(ratios: readonly number[]): RatioAxis {
   };
 }
 
-/** "1/2×", "1×", "1,000×". */
-function ratio_label(ratio: number): string {
-  return ratio >= 1 ? `${ratio.toLocaleString("en-US")}×` : `1/${Math.round(1 / ratio)}×`;
-}
-
-/** An axis with more steps than this labels every other one (and 1×), so labels never touch. */
+/** An axis with more steps than this labels every other one (and 0%), so labels never touch. */
 const MAX_AXIS_LABELS = 4;
 
-/** The axis's labels, placed along it: "1×" is marked as parity. */
+/** The axis's labels, placed along it: "0%" is marked as parity. */
 export function ratioTicks(axis: RatioAxis): string {
   const scale = { kind: "log", domain: axis.domain } as const;
   return axis.ticks
@@ -119,7 +113,7 @@ export function ratioTicks(axis: RatioAxis): string {
     )
     .map(
       (ratio) =>
-        `<span style="left:${scalePosition(scale, ratio).toFixed(2)}%"${ratio === 1 ? " data-parity" : ""}>${ratio_label(ratio)}</span>`,
+        `<span style="left:${scalePosition(scale, ratio).toFixed(2)}%"${ratio === 1 ? " data-parity" : ""}>${formatChange(ratio)}</span>`,
     )
     .join("");
 }
@@ -234,7 +228,7 @@ export function renderMachineComparison(
   return [
     `<div class="machines">`,
     legend(comparison, icon),
-    `<p class="machines__axis-title">${escapeHtml(comparison.measure)} on each machine, against its own baseline; log scale, 1× is ${escapeHtml(comparison.parity)}. Machines are never compared with each other.</p>`,
+    `<p class="machines__axis-title">${escapeHtml(comparison.measure)} on each machine, against its own baseline; log scale, 0% is ${escapeHtml(comparison.parity)} and less is to the right. Machines are never compared with each other.</p>`,
     `<div class="machines__axis" aria-hidden="true"><span class="machines__ticks">${ratioTicks(axis)}</span></div>`,
     ...phone_rows(comparison, axis),
     comparison.quiet === undefined || comparison.quiet.rows.length === 0

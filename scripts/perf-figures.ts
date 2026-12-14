@@ -7,6 +7,7 @@ import { join } from "node:path";
 
 import { suiteOfArtifact } from "../bench/src/suites.js";
 import { inlineIcon } from "../docs/src/icons/inline-icon.js";
+import { type ComparisonSheet, renderComparisonSheet } from "../docs/src/lib/comparison-sheet.js";
 import {
   type PerfFigure,
   type PerfGroup,
@@ -16,7 +17,6 @@ import {
   renderPerfBars,
 } from "../docs/src/lib/perf-bars.js";
 import { type ReleaseChange, renderReleaseChange } from "../docs/src/lib/release-change.js";
-import { renderSpeedupStory, type SpeedupStory } from "../docs/src/lib/speedup-story.js";
 import { repositoryRoot } from "./docs-shared.js";
 import { formatCaptureTime, html, provenanceList, shortHash } from "./evidence-format.js";
 
@@ -33,19 +33,22 @@ function page_figure(id: string, markup: string): string {
   return `${FIGURE_START}${id}-->\n${markup}\n${FIGURE_END}`;
 }
 
-/** Bars as static HTML for a Performance page; icons are inlined, so the figure needs no JavaScript. */
+/**
+ * Bars as static HTML for a Performance page; icons are inlined, so the figure
+ * needs no JavaScript. A compared row states its change in plain words.
+ */
 export function perfFigure(figure: PerfFigure): string {
   return page_figure(
     figure.id,
-    renderPerfBars(figure, (name) => inlineIcon(name)),
+    renderPerfBars({ ...figure, verdicts: "change" }, (name) => inlineIcon(name)),
   );
 }
 
-/** The speed story as static HTML for a Performance page. */
-export function speedStory(story: SpeedupStory): string {
+/** The comparison sheet as static HTML for a Performance page. */
+export function comparisonSheet(sheet: ComparisonSheet): string {
   return page_figure(
-    story.id,
-    renderSpeedupStory(story, (name) => inlineIcon(name)),
+    sheet.id,
+    renderComparisonSheet(sheet, (name) => inlineIcon(name)),
   );
 }
 

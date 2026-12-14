@@ -744,7 +744,7 @@ export function renderReleaseComparisonSection(
     "",
     `### Sheetwrite ${candidate} compared with a fresh ${base} capture`,
     "",
-    `Each suite ran once on ${base} and once on ${candidate}, on the same machine. Change is ${candidate} / ${base} for the median, with the p95 ratio in brackets when it differs: below 1× is faster or smaller, above 1× is slower or larger. A suite with a documented budget marks rows beyond it as flagged; rows without a budget are only marked faster, slower, smaller or larger.`,
+    `Each suite ran once on ${base} and once on ${candidate}, on the same machine. Change is ${candidate} / ${base} for the median, with the p95 ratio in brackets when it differs: below 1.00× the new release takes less time or is smaller, above 1.00× it takes more or is larger. A suite with a documented budget marks rows beyond it as flagged; rows without a budget are only marked faster, slower, smaller or larger.`,
     "",
     `The summary counts Sheetwrite's own measurements. **Lower** and **higher** cover time, memory and counts alike; **same** is unchanged or within budget; **new** has no ${base} counterpart. **Apart** counts Handsontable control runs and full-engine rows that repeat the formula tables, so a change is not counted twice or credited to Sheetwrite.`,
     "",

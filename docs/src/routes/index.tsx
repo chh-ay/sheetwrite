@@ -548,12 +548,13 @@ function Landing() {
               <p class="sw-lp-eyebrow">Results you can check</p>
               <h2 id="landing-bench">Measured, not promised.</h2>
               <p>
-                How many times faster Sheetwrite is than Handsontable
-                {evidence ? ` ${evidence.capture.engineVersions.handsontable}` : ""}, measured in
-                real browsers on each machine. Every interaction must give the correct result, and a
-                failed run is shown as failed. Handsontable 19.0 is not compared, because it needs a
-                licence key to try. Its release notes report faster text sorting and faster undo of
-                removed rows, and new XLSX import and export, a formula bar and multiple sheets.
+                Median times of Sheetwrite and Handsontable
+                {evidence ? ` ${evidence.capture.engineVersions.handsontable}` : ""} for the same
+                interactions, with the lowest and highest round, measured in real browsers on each
+                machine. Every interaction must give the correct result, and a failed run is shown
+                as failed. Handsontable 19.0 is not compared, because it needs a licence key to try.
+                Its release notes report faster text sorting and faster undo of removed rows, and
+                new XLSX import and export, a formula bar and multiple sheets.
               </p>
             </header>
             <Show

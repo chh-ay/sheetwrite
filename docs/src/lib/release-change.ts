@@ -1,7 +1,7 @@
 /**
  * What an engine change does to every workload, per machine: counts of
  * faster, unchanged and slower workloads, the median size of the change, one
- * lane per changed workload on an axis that starts at "as fast as before", and
+ * lane per changed workload on an axis that starts at "the same time as before", and
  * every number on demand. A workload whose two run ranges overlap reads as
  * within noise and is listed, not drawn. A Linux | Mac | All switch shows one
  * machine or every machine side by side; a machine without a capture reads
@@ -16,8 +16,8 @@ import {
 } from "./machine-compare.js";
 import {
   escapeHtml,
+  formatChange,
   formatTime,
-  formatTimes,
   type PerfIconMarkup,
   type PerfMachine,
   type PerfStat,
@@ -82,7 +82,15 @@ function judge(change: ReleaseChange, workloads: readonly ChangeWorkload[]): Jud
             { label: change.measuredName, role: "measured", stat: workload.measured },
           ],
         },
-        { id: change.id, title: "", unit: "ms", scale: "log", rowHeader: "", groups: [] },
+        {
+          id: change.id,
+          title: "",
+          unit: "ms",
+          scale: "log",
+          rowHeader: "",
+          groups: [],
+          verdicts: "change",
+        },
       );
       return {
         workload,
@@ -95,7 +103,7 @@ function judge(change: ReleaseChange, workloads: readonly ChangeWorkload[]): Jud
     .sort((left, right) => right.speedup - left.speedup);
 }
 
-/** The axis in powers of two: from 1× (or the slowest workload) to the fastest. */
+/** The axis in powers of two: from 0% change (or the slowest workload) to the fastest. */
 interface ChangeAxis {
   readonly low: number;
   readonly high: number;
@@ -114,19 +122,14 @@ function position(speedup: number, axis: ChangeAxis): number {
   return ((exponent - axis.low) / (axis.high - axis.low)) * 100;
 }
 
-/** "1/2×", "1×", "4×": a power of two as a ratio label. */
-function ratio_label(exponent: number): string {
-  return exponent >= 0 ? `${(2 ** exponent).toLocaleString("en-US")}×` : `1/${2 ** -exponent}×`;
-}
-
 function axis_ticks(axis: ChangeAxis): string {
   const step = axis.high - axis.low + 1 > MAX_TICKS ? 2 : 1;
   const ticks: string[] = [];
   for (let exponent = axis.low; exponent <= axis.high; exponent += 1) {
-    // Every other power of two is labelled on a long axis; 1× always is.
+    // Every other power of two is labelled on a long axis; 0% always is.
     if (exponent !== 0 && exponent % step !== 0) continue;
     ticks.push(
-      `<span style="left:${position(2 ** exponent, axis).toFixed(2)}%"${exponent === 0 ? ' data-centre=""' : ""}>${ratio_label(exponent)}</span>`,
+      `<span style="left:${position(2 ** exponent, axis).toFixed(2)}%"${exponent === 0 ? ' data-centre=""' : ""}>${formatChange(2 ** exponent)}</span>`,
     );
   }
   return ticks.join("");
@@ -181,16 +184,25 @@ function middle(sorted: readonly number[]): number {
   return sorted.length % 2 === 1 ? upper : ((sorted[half - 1] ?? upper) + upper) / 2;
 }
 
-/** "Median 2.5× faster (1.5× to 16.7×)": how much the changed workloads changed. */
+const PERCENT = 100;
+/** Shares of a workload's earlier time below this read with one decimal. */
+const SHARE_DECIMALS_BELOW = 10;
+
+/** "60%", "4.2%": a change as a share of the workload's earlier time. */
+function share_text(percent: number): string {
+  return `${percent < SHARE_DECIMALS_BELOW ? percent.toFixed(1) : Math.round(percent).toLocaleString("en-US")}%`;
+}
+
+/** "Median 60% less time (33% to 94%)": how much the changed workloads changed. */
 function size_of_change(entries: readonly Judged[], word: "faster" | "slower"): string {
   if (entries.length === 0) return "";
-  const factors = entries
-    .map((entry) => (word === "faster" ? entry.speedup : 1 / entry.speedup))
+  const shares = entries
+    .map((entry) => Math.abs(1 / entry.speedup - 1) * PERCENT)
     .sort((left, right) => left - right);
-  const low = factors[0] ?? Number.NaN;
-  const high = factors.at(-1) ?? Number.NaN;
-  const range = entries.length > 1 ? ` (${formatTimes(low)} to ${formatTimes(high)})` : "";
-  return `Median <b>${formatTimes(middle(factors))} ${word}</b>${range} across the ${entries.length} ${word} ${entries.length === 1 ? "workload" : "workloads"}`;
+  const low = shares[0] ?? Number.NaN;
+  const high = shares.at(-1) ?? Number.NaN;
+  const range = entries.length > 1 ? ` (${share_text(low)} to ${share_text(high)})` : "";
+  return `Median <b>${share_text(middle(shares))} ${word === "faster" ? "less time" : "more time"}</b>${range} across the ${entries.length} ${word} ${entries.length === 1 ? "workload" : "workloads"}`;
 }
 
 interface MachineVerdicts {
@@ -252,7 +264,9 @@ function machine_panel(
   const changed = [...faster, ...slower];
   const axis = change_axis(changed);
   const direction =
-    slower.length > 0 ? "left of 1× is slower, right is faster" : "right of 1× is faster";
+    slower.length > 0
+      ? "left of 0% takes more time, right takes less"
+      : "right of 0% takes less time";
   const overflow = changed.length - PHONE_ROWS;
   const id = `${change.id}-${machine.machine}`;
   return [
@@ -262,7 +276,7 @@ function machine_panel(
     sizes(verdicts),
     changed.length === 0
       ? ""
-      : `<div class="change__overview"><p class="change__axis-title">Speedup against ${escapeHtml(change.baseName)} for each workload that changed, log scale: ${direction}. Workloads whose run ranges overlap are within noise, listed below.</p><div class="change__axis" aria-hidden="true"><span class="change__ticks">${axis_ticks(axis)}</span></div>${
+      : `<div class="change__overview"><p class="change__axis-title">Change in time against ${escapeHtml(change.baseName)} for each workload that changed, log scale: ${direction}. Workloads whose run ranges overlap are within noise, listed below.</p><div class="change__axis" aria-hidden="true"><span class="change__ticks">${axis_ticks(axis)}</span></div>${
           // Phones show the largest changes first; the rest open on request.
           overflow > 0 ? `<input type="checkbox" class="change__toggle" id="${id}-all">` : ""
         }<ul class="change__rows">${changed.map((entry) => dot_row(entry, axis, icon)).join("")}</ul>${
@@ -321,8 +335,8 @@ function all_panel(change: ReleaseChange, icon: PerfIconMarkup): string {
   return `<section class="change__panel" data-machine="${ALL_MACHINES}" aria-label="Every machine"><div class="change__columns">${columns}</div>${renderMachineComparison(
     {
       id: `${change.id}-all`,
-      measure: `Times faster than ${change.baseName}`,
-      parity: `as fast as ${change.baseName}`,
+      measure: `Change in time against ${change.baseName}`,
+      parity: `the same as ${change.baseName}`,
       rowHeader: "Workload",
       machines: change.machines.map((machine) => ({
         machine: machine.machine,
