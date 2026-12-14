@@ -136,7 +136,7 @@ export function VirtualScrollDiagram() {
   );
 }
 
-/** Adapter lifecycle › Readiness is generation-scoped. */
+/** Grid lifecycle › When the grid is ready. */
 export function GenerationsDiagram() {
   const generations = [
     ["Generation 1", 'reason: "initial"', "After mount and WASM init"],
