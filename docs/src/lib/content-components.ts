@@ -223,7 +223,11 @@ export function callout(
   options: { readonly title?: string; readonly glyph?: GlyphName } = {},
 ): HastNode {
   const { title, glyph } = options;
-  const mark = glyph === undefined ? spriteIcon(tone.icon, "md") : glyphElement(glyph);
+  // A core glyph is a mask, which would clip a frame of its own: its cell frames it.
+  const mark =
+    glyph === undefined
+      ? spriteIcon(tone.icon, "md")
+      : element("span", [glyphElement(glyph)], { className: ["sw-callout__cell"] });
   return element(
     "aside",
     [
