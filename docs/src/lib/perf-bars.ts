@@ -161,6 +161,19 @@ export function formatTime(ms: number): string {
   return `${grouped(ms, ms < 10 ? 2 : ms < 100 ? 1 : 0)}${UNIT_SPACE}ms`;
 }
 
+/**
+ * A value against its base as a signed change, for a ratio axis drawn as
+ * base over value: 4 reads "−75%" (a quarter of the base), 0.5 reads
+ * "+100%", 1 reads "0%". Past 100 every tenfold adds a decimal, so 1,000
+ * reads "−99.9%" and stays apart from 100's "−99%".
+ */
+export function formatChange(ratio: number): string {
+  if (ratio === 1) return "0%";
+  const percent = (1 / ratio - 1) * 100;
+  const digits = Math.max(0, Math.ceil(Math.log10(ratio)) - 2);
+  return `${percent < 0 ? "−" : "+"}${grouped(Math.abs(percent), digits)}%`;
+}
+
 /** Binary units, as the size reports use. */
 export function formatSize(bytes: number): string {
   if (bytes >= 1024 ** 3) return `${grouped(bytes / 1024 ** 3, 2)}${UNIT_SPACE}GiB`;
@@ -572,7 +585,6 @@ function all_machines(
   for (const { group } of machine_groups) {
     for (const row of group.rows) keys.set(row.id ?? row.label, row.label);
   }
-  const [lower] = figure.verdictWords ?? DEFAULT_VERDICT_WORDS[figure.unit];
   const base_name = figure.series?.base ?? "the base";
   const rows: MachineRow[] = [...keys].map(([key, label]) => ({
     label,
@@ -606,7 +618,7 @@ function all_machines(
   return renderMachineComparison(
     {
       id: `${figure.id}-all`,
-      measure: `Times ${lower} than ${base_name}`,
+      measure: `Change in ${UNIT_NAMES[figure.unit]} against ${base_name}`,
       parity: `the same as ${base_name}`,
       rowHeader: figure.rowHeader,
       machines: machine_groups.map(({ group, machine }) => {

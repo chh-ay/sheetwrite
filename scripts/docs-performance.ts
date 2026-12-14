@@ -410,6 +410,8 @@ async function load_evidence<T>(
   rel_path: string,
   reproduction: string,
   validate: (value: Record<string, unknown>, source: string) => T | string,
+  /** The commit the artifact must be stamped with, when it stands for a known capture. */
+  expected_commit?: string,
 ): Promise<{ evidence: T; source: string } | EvidenceState> {
   const path = join(repositoryRoot, rel_path);
   const source = posix(relative(repositoryRoot, path));
@@ -422,11 +424,20 @@ async function load_evidence<T>(
     };
   try {
     const value = JSON.parse(await readFile(path, "utf8")) as Record<string, unknown>;
-    if (capture_meta_of(value) === undefined) {
+    const meta = capture_meta_of(value);
+    if (meta === undefined) {
       return {
         available: false,
         reason:
           "artifact has no clean-tree protocol stamp (commit, timestamp, dirty=false), so freshness cannot be established",
+        source,
+        reproduction,
+      };
+    }
+    if (expected_commit !== undefined && meta.commit !== expected_commit) {
+      return {
+        available: false,
+        reason: `artifact is stamped ${meta.commit.slice(0, 7)}, not the release capture's commit ${expected_commit.slice(0, 7)}`,
         source,
         reproduction,
       };
@@ -467,14 +478,28 @@ async function load_machine_captures<T>(
   validate: (value: Record<string, unknown>, source: string) => T | string,
 ): Promise<MachineCaptures<T>> {
   const loaded = await Promise.all(
-    machines.map(async (machine) => ({
-      machine,
-      state: await load_evidence(
-        `${machine.directory}/${artifact}`,
-        machine.machine === "linux" ? reproductionCommand(artifact) : MACHINE_REPRODUCTION,
-        validate,
-      ),
-    })),
+    machines.map(async (machine) => {
+      if (machine.machine !== "linux") {
+        return {
+          machine,
+          state: await load_evidence(
+            `${machine.directory}/${artifact}`,
+            MACHINE_REPRODUCTION,
+            validate,
+          ),
+        };
+      }
+      const release = release_artifact(artifact);
+      return {
+        machine,
+        state: await load_evidence(
+          `${machine.directory}/${release.path}`,
+          reproductionCommand(artifact),
+          validate,
+          release.commit,
+        ),
+      };
+    }),
   );
   const release = loaded[0]?.state;
   if (release === undefined) throw new Error("the Linux release machine has no results directory");
@@ -1233,6 +1258,32 @@ const RELEASE_CANDIDATE_CAPTURES: Readonly<Record<string, string>> = {
   "49e05e298c3f39a8cede038fe8d0062343abc21f": "0.5.0",
 };
 
+/** The Linux release capture's metadata by key; empty when none is committed. */
+function release_capture_metadata(): ReadonlyMap<string, unknown> {
+  const path = join(repositoryRoot, "bench/results/release-capture-metadata.json");
+  if (!existsSync(path)) return new Map();
+  const metadata: unknown = JSON.parse(readFileSync(path, "utf8"));
+  return new Map(typeof metadata === "object" && metadata !== null ? Object.entries(metadata) : []);
+}
+
+/**
+ * Where the Linux release capture keeps `artifact`, relative to `bench/results`.
+ * An artifact a later re-baseline replaced in place is moved under `releases/`,
+ * as `relocatedArtifacts` records; the moved file must carry the capture's
+ * commit, so the page cannot show another capture under the release's name.
+ */
+function release_artifact(artifact: string): { readonly path: string; readonly commit?: string } {
+  const metadata = release_capture_metadata();
+  const relocated = metadata.get("relocatedArtifacts");
+  const path =
+    typeof relocated === "object" && relocated !== null
+      ? Object.entries(relocated).find(([name]) => name === artifact)?.[1]
+      : undefined;
+  const commit = metadata.get("captureCommit");
+  if (typeof path !== "string") return { path: artifact };
+  return typeof commit === "string" ? { path, commit } : { path };
+}
+
 /**
  * The release a Linux capture measured. A release captured before its version
  * bump records the previous package version; the capture metadata's
@@ -1241,13 +1292,7 @@ const RELEASE_CANDIDATE_CAPTURES: Readonly<Record<string, string>> = {
  * relabel another capture.
  */
 function measured_release(recorded_version: string): string {
-  const path = join(repositoryRoot, "bench/results/release-capture-metadata.json");
-  if (!existsSync(path)) return recorded_version;
-  const metadata: unknown = JSON.parse(readFileSync(path, "utf8"));
-  const override =
-    typeof metadata === "object" && metadata !== null && "releaseOverride" in metadata
-      ? metadata.releaseOverride
-      : undefined;
+  const override = release_capture_metadata().get("releaseOverride");
   return typeof override === "object" &&
     override !== null &&
     "release" in override &&
