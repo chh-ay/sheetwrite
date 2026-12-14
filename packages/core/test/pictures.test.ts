@@ -7,7 +7,7 @@ import { readImageHeader } from "../src/picture-bytes.js";
 import { rebasePictureAnchor, sanitizeMedia } from "../src/picture.js";
 import { installCanvasTestStubs } from "../src/testing.js";
 import type { SheetPicture, WorkbookMedia, WorkbookSnapshot } from "../src/types.js";
-import { makeWorkbook } from "./fixtures.js";
+import { answerDialog, elementAdded, makeWorkbook } from "./fixtures.js";
 
 /** A PNG's signature and header chunk, as far as the header reader looks. */
 function png(width: number, height: number): Uint8Array<ArrayBuffer> {
@@ -540,5 +540,113 @@ describe("pictures in and out", () => {
       height: 16,
     });
     expect(message(host)).toContain("not a picture");
+  });
+});
+
+describe("a picture's menu and alt text", () => {
+  /** The rows of the open context menu, with whether each is disabled. */
+  function menu_rows(host: HTMLElement): string[] {
+    const menu = host.querySelector<HTMLElement>(".sheetwrite-context-menu");
+    if (menu?.style.display !== "block") return [];
+    return [...menu.querySelectorAll<HTMLElement>("[data-context-menu-item]")].map(
+      (row) =>
+        `${row.dataset.contextMenuItem}${row.getAttribute("aria-disabled") === "true" ? " (off)" : ""}`,
+    );
+  }
+
+  function open_menu(host: HTMLElement, id: string): void {
+    picture_frame(host, id).dispatchEvent(
+      new MouseEvent("contextmenu", { clientX: 120, clientY: 90, bubbles: true, cancelable: true }),
+    );
+  }
+
+  it("offers Excel's picture commands, and Bring to Front moves it over the others as one undo step", async () => {
+    const { grid, host } = mount_grid();
+    await grid.insertPicture(png(10, 10));
+    await grid.insertPicture(png(20, 20));
+    const [back, front] = grid.getPictures();
+    if (!back || !front) throw new Error("expected two pictures");
+
+    open_menu(host, back.id);
+    expect(menu_rows(host)).toEqual([
+      "cut",
+      "copy",
+      "paste",
+      "bringToFront",
+      "sendToBack (off)",
+      "editAltText",
+      "deletePicture",
+    ]);
+    host.querySelector<HTMLElement>('[data-context-menu-item="bringToFront"]')?.click();
+
+    expect(grid.getPictures().map((picture) => picture.id)).toEqual([front.id, back.id]);
+    const frames = [...host.querySelectorAll<HTMLElement>(".sheetwrite-object[data-picture-id]")];
+    expect(frames.map((frame) => frame.dataset.pictureId)).toEqual([front.id, back.id]);
+    grid.undo();
+    expect(grid.getPictures().map((picture) => picture.id)).toEqual([back.id, front.id]);
+  });
+
+  it("opens the menu of a picture a finger holds as the action bar, with the picture's commands", async () => {
+    const { grid, host } = mount_grid();
+    await grid.insertPicture(png(10, 10));
+    const { id } = only_picture(grid);
+
+    picture_frame(host, id).dispatchEvent(
+      new PointerEvent("contextmenu", {
+        pointerType: "touch",
+        clientX: 120,
+        clientY: 90,
+        bubbles: true,
+        cancelable: true,
+      }),
+    );
+
+    const bar = host.querySelector<HTMLElement>(".sheetwrite-context-menu-bar");
+    if (!bar) throw new Error("expected the action bar");
+    expect(
+      [...bar.querySelectorAll<HTMLElement>("[data-context-menu-item]")].map(
+        (row) => row.dataset.contextMenuItem,
+      ),
+    ).toEqual([
+      "cut",
+      "copy",
+      "paste",
+      "bringToFront",
+      "sendToBack",
+      "editAltText",
+      "deletePicture",
+    ]);
+  });
+
+  it("edits the alt text a screen reader reads, and marks a picture decorative", async () => {
+    const { grid, host } = mount_grid();
+    await grid.insertPicture(png(10, 10), { altText: "Old" });
+    const { id } = only_picture(grid);
+
+    grid.editPictureAltText();
+    const dialog = await elementAdded(host, ".sheetwrite-dialog", HTMLDialogElement);
+    const text = dialog.querySelector("textarea");
+    if (!text) throw new Error("expected the description box");
+    expect(text.value).toBe("Old");
+    text.value = "  Sales by region, 2024  ";
+    await answerDialog(host, "OK");
+
+    expect(only_picture(grid)).toMatchObject({ altText: "Sales by region, 2024" });
+    expect(picture_frame(host, id).getAttribute("aria-label")).toBe("Sales by region, 2024");
+
+    grid.editPictureAltText(id);
+    const again = await elementAdded(host, ".sheetwrite-dialog", HTMLDialogElement);
+    const box = again.querySelector<HTMLInputElement>('input[type="checkbox"]');
+    if (!box) throw new Error("expected Mark as decorative");
+    box.click();
+    expect(again.querySelector("textarea")?.disabled).toBe(true);
+    await answerDialog(host, "OK");
+
+    const decorative = only_picture(grid);
+    expect(decorative.decorative).toBe(true);
+    expect(decorative.altText).toBeUndefined();
+    expect(picture_frame(host, id).getAttribute("aria-label")).toBe("Picture 1, decorative");
+    grid.undo();
+    expect(only_picture(grid)).toMatchObject({ altText: "Sales by region, 2024" });
   });
 });

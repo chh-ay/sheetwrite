@@ -17,6 +17,12 @@
   font: var(--sheetwrite-widget-font);
 }
 
+/* A menu a pointer opens holds the focus with no row chosen; the rows show
+   the focus once a key moves it to them. */
+.sheetwrite-context-menu:focus {
+  outline: none;
+}
+
 /* A submenu stacks above the menu that opened it. */
 .sheetwrite-context-menu-sub {
   z-index: var(--sheetwrite-z-float);

@@ -406,12 +406,24 @@ export class InteractionSessions {
 
   /**
    * Open the context menu with `items` at a point, for a menu that belongs to
-   * an object, not a cell. Returns false when the host turned menus off.
+   * an object, not a cell. `opening.keyboard` focuses its first row; with
+   * `opening.bar`, the object's box, a finger's menu opens as the touch
+   * action bar by it. Returns false when the host turned menus off.
    */
-  openMenu(items: readonly ContextMenuItem[], clientX: number, clientY: number): boolean {
+  openMenu(
+    items: readonly ContextMenuItem[],
+    clientX: number,
+    clientY: number,
+    opening: { readonly keyboard?: boolean; readonly bar?: ClientBox } = {},
+  ): boolean {
     if (!this.menu_settings) return false;
 
-    this.show_menu((menu) => menu.open({ cell: null, clientX, clientY }, items));
+    const context = { cell: null, clientX, clientY };
+    const { bar } = opening;
+    this.show_menu((menu) => {
+      if (bar) menu.openBar(context, bar, items);
+      else menu.open(context, items, opening.keyboard === true);
+    });
     return true;
   }
 
@@ -421,7 +433,15 @@ export class InteractionSessions {
     e.preventDefault();
     // A long press, where the browser makes one a menu (Chrome on Android), opens the touch bar.
     const is_touch = e instanceof PointerEvent && e.pointerType === "touch";
-    this.open_cell_menu(this.cellAtPointer(e.clientX, e.clientY), e.clientX, e.clientY, is_touch);
+    // The Menu key and Shift+F10 send the event with no pointer, and no right button.
+    const keyboard = e instanceof PointerEvent ? e.pointerType === "" : e.button !== 2;
+    this.open_cell_menu(
+      this.cellAtPointer(e.clientX, e.clientY),
+      e.clientX,
+      e.clientY,
+      is_touch,
+      keyboard,
+    );
   };
 
   /**
@@ -433,6 +453,7 @@ export class InteractionSessions {
     client_x: number,
     client_y: number,
     as_bar: boolean,
+    keyboard = false,
   ): void {
     if (!this.menu_settings) return;
     const address = cell ? { sheet: this.deps.activeSheet(), ...cell } : null;
@@ -445,7 +466,7 @@ export class InteractionSessions {
     const context = { cell: address, clientX: client_x, clientY: client_y };
     this.show_menu((menu) => {
       if (as_bar) menu.openBar(context, this.selection_box(client_x, client_y));
-      else menu.open(context);
+      else menu.open(context, undefined, keyboard);
     });
   }
 

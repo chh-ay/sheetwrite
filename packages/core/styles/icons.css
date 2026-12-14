@@ -805,6 +805,22 @@
   --sheetwrite-icon-x: -12;
   --sheetwrite-icon-y: -18;
 }
+.sheetwrite-icon[data-icon="altText"] {
+  --sheetwrite-icon-x: -13.5;
+  --sheetwrite-icon-y: -18;
+}
+.sheetwrite-icon[data-icon="bringToFront"] {
+  --sheetwrite-icon-x: -15;
+  --sheetwrite-icon-y: -18;
+}
+.sheetwrite-icon[data-icon="sendToBack"] {
+  --sheetwrite-icon-x: -16.5;
+  --sheetwrite-icon-y: -18;
+}
+.sheetwrite-icon[data-icon="deletePicture"] {
+  --sheetwrite-icon-x: -18;
+  --sheetwrite-icon-y: -18;
+}
 .sheetwrite-icon[data-icon="pasteVisibleRows"] {
   --sheetwrite-icon-x: 0;
   --sheetwrite-icon-y: -19.5;

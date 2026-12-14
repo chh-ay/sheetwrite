@@ -72,6 +72,7 @@ For `pointerType: "touch"` the policy is:
 | Double-tap on a cell | Begin editing (the browser's synthesized `dblclick`). |
 | Tap on the active cell | Open the cell menu as Excel mobile's action bar, once the double-tap window (300 ms) has passed. As in Excel for iPad, where a tap opens a cell's Edit menu ([Excel for iPad touch guide](https://support.microsoft.com/en-us/excel/excel-for-ipad-touch-guide)). |
 | Tap on a selected chart | Open the chart's menu: **Edit chart** and **Delete chart**. |
+| Tap on a selected picture | Open the picture's menu as an action bar beside the picture, as a cell's menu: **Cut**, **Copy**, **Paste**, **Bring to Front**, **Send to Back**, **Edit Alt Text…** and **Delete Picture**. On a 390 px phone, **Edit Alt Text…** and **Delete Picture** move into **More**. |
 | **Edit chart** on a selected chart's frame | Open the Chart panel. The button shows on a coarse pointer only. |
 
 ### The action bar

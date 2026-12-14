@@ -31,7 +31,7 @@ export const PICTURE_TOKEN_TYPE = "web application/x-sheetwrite-picture";
 /** Longest picture ID or name; Excel's object names stop at 255 characters. */
 const MAX_PICTURE_TEXT = 255;
 /** Longest alt text. */
-const MAX_ALT_TEXT = 4_096;
+export const MAX_ALT_TEXT = 4_096;
 /** Largest distance into a cell, or picture side, in CSS pixels; the largest canvas edge. */
 const MAX_CELL_PIXELS = 32_767;
 /** Largest absolute position on a sheet, in CSS pixels. */
