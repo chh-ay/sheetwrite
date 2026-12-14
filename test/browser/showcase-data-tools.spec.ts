@@ -45,6 +45,9 @@ test("dispatch controls compose a view and report real policy outcomes", async (
   await expect_latest_event(page, "info", "Host role state");
   await page.getByRole("button", { name: "Try a new order ID" }).click();
   await expect_probe(page, "order", "saved", "MANAGER-REVIEW");
+  // An Information rule keeps the value and says so.
+  await page.getByRole("button", { name: "Try status Lost" }).click();
+  await expect_probe(page, "status", "informed", "Lost");
 });
 
 /** Select a cell from the keyboard: zero-based `row` and `col` from A1. */
@@ -81,6 +84,15 @@ test("Excel's AutoFilter, Data Validation and Warning alert work in the dispatch
   await expect(warning).toContainText("Freight above $200 needs review.Continue?");
   await warning.getByRole("button", { name: "Yes" }).click();
   await expect(warning).toHaveCount(0);
+  // A status off the list (D2) shows Excel's Information alert; OK keeps the value.
+  await go_to(page, 1, 3);
+  await page.keyboard.type("Lost");
+  await page.keyboard.press("Enter");
+  const note = page.getByRole("alertdialog", { name: "Data Validation" });
+  await expect(note).toContainText("Statuses are Open, Packing, Shipped and Held.");
+  await expect(note.getByRole("button", { name: "Yes" })).toHaveCount(0);
+  await note.getByRole("button", { name: "OK" }).click();
+  await expect(note).toHaveCount(0);
   // Row 1 is Excel's AutoFilter header: a region filter counts only orders below it.
   await pick_region(page, "EMEA");
   await expect(page.getByTestId("data-visible")).toHaveText("1,600 / 4,800 rows visible");

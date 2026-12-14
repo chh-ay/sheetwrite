@@ -189,14 +189,14 @@ export const CAPABILITY_OWNERS: readonly CapabilityOwner[] = [
   },
   {
     id: "data-tools",
-    label: "Data tools",
+    label: "Filter, sort and validate",
     href: "/showcases/data-tools/",
     routeFile: "docs/src/routes/showcases.data-tools.tsx",
     responsibility:
-      "Dispatch operations: multi-key sort, composed column filters, validation, protected ranges, row groups and visibility with live Grid receipts. Excel's in-place sort of a range by several keys, the Sort dialog, and the view-only sort, with formulas that read the sorted cells.",
+      "Dispatch operations: multi-key sort, composed column filters, validation with Excel's Stop, Warning and Information alerts, protected ranges, row groups and visibility with live Grid receipts. Excel's in-place sort of a range by several keys, the Sort dialog, and the view-only sort, with formulas that read the sorted cells.",
     kind: "capability",
     tabs: [
-      { id: "filter", label: "Filter and guard" },
+      { id: "filter", label: "Filter and validate" },
       { id: "sort", label: "Sort" },
     ],
   },
