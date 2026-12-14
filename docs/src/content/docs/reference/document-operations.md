@@ -1,9 +1,9 @@
 ---
 title: Document operations
-description: Transaction boundaries, local and remote application, snapshot validation, and conservative rebase.
+description: How Sheetwrite applies a transaction, local and remote edits, snapshot validation, and how pending edits are rebased over others.
 ---
 
-`DocumentOp` is the exhaustive serializable mutation union used by Store/Grid transactions, persistence, sync, undo/redo, and document rebase. Operations address stable sheet IDs and explicit row/column coordinates; structural operations also rebase formula references and related metadata.
+`DocumentOp` is the union of every change a document can take, as plain data. Store and Grid transactions use it, as do persistence, sync, undo/redo, and document rebase. Operations address stable sheet IDs and explicit row/column coordinates; structural operations also rebase formula references and related metadata.
 
 ## Local transactions
 
@@ -11,7 +11,7 @@ description: Transaction boundaries, local and remote application, snapshot vali
 
 ## Remote input
 
-Apply sequenced host input through the remote operation path so events carry `source: "remote"` and are not re-enqueued as local output. Versions must be contiguous: gaps require reload or an explicit `SyncVersionGapRequest` recovery flow.
+Apply edits your server has ordered through the remote operation path so events carry `source: "remote"` and are not re-enqueued as local output. Versions must be contiguous: gaps require reload or an explicit `SyncVersionGapRequest` recovery flow.
 
 ### Large restores
 
@@ -19,11 +19,11 @@ Undo can emit `restoreBlock` when the ordinary `setBlock` payload exceeds the tr
 
 Persist and replay the operation unchanged. Servers and peers must validate the encoding and decoded block before applying it. The encoded operation still uses the normal transaction and version payload limits. A block can expand to at most 64 MiB of JSON and 4,000,000 cells. Invalid streams or blocks are rejected before mutation. Snapshot schema version 1 remains unchanged because snapshots store the resulting cells, not restore streams.
 
-The operation has the same range, formula, reference, style, protection, and conservative rebase behavior as `setBlock`. The Grid emits one change event and sync submits one version. Hosts that dispatch over the exhaustive `DocumentOp` union must add `restoreBlock` support before accepting new clients.
+The operation has the same range, formula, reference, style, protection, and conservative rebase behavior as `setBlock`. The Grid emits one change event and sync submits one version. Servers that handle each `DocumentOp` kind must add `restoreBlock` support before accepting new clients.
 
 ### Atomic multi-version batches
 
-If a restore still cannot fit one version, the Grid splits packed blocks into smaller ranges. It applies those operations as one transaction and emits one `change` event. Ordinary host `applyTransaction` limits and result fields do not change.
+If a restore still cannot fit one version, the Grid splits packed blocks into smaller ranges. It applies those operations as one transaction and emits one `change` event. The limits and result fields of your own `applyTransaction` calls do not change.
 
 The persistence adapter must implement `commitBatch`. Its request carries the usual commit fields plus `versionOperationCounts`. Each count selects the next consecutive operations for one version. Counts must be positive, cover all operations, and describe at least two versions. Every version must pass the normal operation and byte limits. A batch has at most 16 versions and 64 MiB of encoded operations.
 
@@ -37,7 +37,7 @@ XLSX export reads the restored document cells. It does not store restore streams
 
 ## Snapshots and rebase
 
-Validate untrusted JSON with the snapshot validator before hydration. `SnapshotValidationError` identifies the failing path. `rebaseDocumentOperations` accepts only cases it can establish as non-overlapping; conflicts preserve the original pending queue for host resolution.
+Validate untrusted JSON with the snapshot validator before you load it. `SnapshotValidationError` identifies the failing path. `rebaseDocumentOperations` accepts only cases it can establish as non-overlapping; a conflict keeps the original pending queue for your app to resolve.
 
 - [`DocumentOp`](/docs/api/core/document-op/)
 - [`Grid.applyTransaction`](/docs/api/core/grid/#applytransaction)
