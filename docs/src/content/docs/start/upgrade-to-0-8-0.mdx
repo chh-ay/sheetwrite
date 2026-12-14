@@ -27,8 +27,8 @@ npm install @sheetwrite/core@0.8.0 @sheetwrite/react@0.8.0
 npx tsc --noEmit
 ```
 
-In a TypeScript project, the changes to imports and types stop your code
-compiling, so TypeScript points at each line to change: the removed formulas
+In a TypeScript project, TypeScript points at 9 of the 29 changes: they stop
+your code compiling, at each line to change. They are the removed formulas
 package, engine option and `SheetwriteEngine` type, the compiled
 `WebAssembly.Module` that `source` no longer takes, the imports that moved to
 `@sheetwrite/core/sync` and `@sheetwrite/charts/svg`, the promise from
@@ -38,7 +38,7 @@ package, engine option and `SheetwriteEngine` type, the compiled
 </Step>
 <Step title="Read the changes TypeScript can't catch">
 
-These change what the grid does, or its CSS, and compile as before:
+The other 20 change what the grid does, or its CSS, and compile as before:
 
 <UntypedChanges />
 
