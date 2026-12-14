@@ -36,7 +36,7 @@ The live showcase is a browser counterpart. Run the command below for the Node f
 <details>
 <summary>Full setup</summary>
 
-In a Node.js TypeScript project, install the codec and a TypeScript runner:
+In a Node.js TypeScript project, install Sheetwrite and a TypeScript runner:
 
 ```sh verify
 npm install @sheetwrite/core @sheetwrite/xlsx
@@ -93,19 +93,19 @@ npx tsx roundtrip.mts input.xlsx output.xlsx
 
 ## Server ownership and errors
 
-These workbook codec functions operate on a `WorkbookSnapshot`. They do not create a Grid, calculate formulas, access the DOM or call `downloadBytes`. `initSheetwrite` still runs first: it loads the WASM engine and installs the XLSX add-on. Formula source is preserved where supported, not recalculated by this script. Node's `Buffer` is a `Uint8Array`, so `readFile` bytes can go directly to `fromXlsxWorkbook`.
+These XLSX functions read and write a `WorkbookSnapshot`. They do not create a Grid, calculate formulas, access the DOM or call `downloadBytes`. `initSheetwrite` still runs first: it loads the WASM engine and installs the XLSX add-on. Formula source is preserved where supported, not recalculated by this script. Node's `Buffer` is a `Uint8Array`, so `readFile` bytes can go directly to `fromXlsxWorkbook`.
 
-The script never substitutes a mock workbook. Missing or invalid files fail. `flag: "wx"` refuses to overwrite an existing output; use a separate output path. File helpers close their own file handles. The `finally` block removes the process listener, and SIGINT requests codec cancellation between bounded stages. It does not interrupt `writeFile` once that write has started.
+The script never substitutes a mock workbook. Missing or invalid files fail. `flag: "wx"` refuses to overwrite an existing output; use a separate output path. File helpers close their own file handles. The `finally` block removes the process listener, and SIGINT cancels the import or export between its steps. It does not interrupt `writeFile` once that write has started.
 
 ## Options and resource limits
 
 | Option | Effect in this command |
 | --- | --- |
 | `maxCells: 100_000` | Rejects inputs or outputs beyond this accepted-cell budget. |
-| `maxInputBytes: 8 * 1024 * 1024` | Bounds codec input bytes; the pre-read size check avoids reading an already oversized file. |
-| `onWarning` | Prints structured fidelity losses instead of hiding them. |
-| `signal` | Requests cancellation before or between codec stages. |
+| `maxInputBytes: 8 * 1024 * 1024` | Caps the input bytes; the pre-read size check avoids reading an already oversized file. |
+| `onWarning` | Prints what the file loses, as structured warnings, instead of hiding it. |
+| `signal` | Requests cancellation before or between the steps of an import or export. |
 
-The stat check is not a security boundary for a file another process can modify. The codec also checks the bytes it actually receives. ZIP expansion, entry count, compression ratio and XML depth retain their default limits. `XlsxResourceError` also satisfies `isSheetwriteError`; report its stable code and resource details rather than parsing a message.
+The stat check is not a security boundary for a file another process can modify. The importer also checks the bytes it actually receives. ZIP expansion, entry count, compression ratio and XML depth retain their default limits. `XlsxResourceError` also satisfies `isSheetwriteError`; report its stable code and resource details rather than parsing a message.
 
-Buffered import holds input bytes and the resulting snapshot; buffered export also holds output bytes. Streaming workbook export can bound output chunks, but it does not make the snapshot disappear. Do not promise constant-memory processing for large workbooks. See [streaming](/docs/import-export/large-files-and-streaming/#streaming-functions) and [kept-part rules](/docs/import-export/kept-parts-and-round-trips/#parts-sheetwrite-does-not-model) before using this as a fidelity-sensitive round trip. Column, bar, line, area, pie, doughnut, scatter and radar charts import as `Sheet.charts` and export again. Other charts, and pivot tables that Sheetwrite cannot represent, stay kept parts while their cells are unchanged.
+Buffered import holds input bytes and the resulting snapshot; buffered export also holds output bytes. Streaming workbook export can bound output chunks, but it does not make the snapshot disappear. Do not promise constant-memory processing for large workbooks. See [streaming](/docs/import-export/large-files-and-streaming/#streaming-functions) and [kept-part rules](/docs/import-export/kept-parts-and-round-trips/#parts-sheetwrite-does-not-model) before you rely on this to keep every detail of a file. Column, bar, line, area, pie, doughnut, scatter and radar charts import as `Sheet.charts` and export again. Other charts, and pivot tables that Sheetwrite cannot represent, stay kept parts while their cells are unchanged.

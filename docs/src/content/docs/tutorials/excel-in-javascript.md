@@ -31,7 +31,7 @@ The source file has headers `Item`, `Amount`, then rows `Tea, 12` and `Coffee, 1
 <details>
 <summary>Full setup</summary>
 
-Use a browser TypeScript entry in a Vite application. The code creates its own host and file controls; it needs no HTML IDs.
+Use a browser TypeScript entry in a Vite application. The code creates its own grid element and file controls; it needs no HTML IDs.
 
 ```sh verify
 npm install @sheetwrite/core @sheetwrite/xlsx
@@ -131,7 +131,7 @@ try {
 
 Await `initSheetwrite()` before creating a Grid. Keep the returned disposer in a single-page application and call it when the view leaves; `pagehide` covers this standalone example. The disposer aborts conversion, removes controls and destroys the Grid. A file parse failure keeps the current Grid. A successful import replaces it, so prior undo history does not carry over.
 
-Initialization errors appear in the host. Codec errors appear beside the controls. No file is substituted when import fails.
+Startup errors appear in the grid's element. Import and export errors appear beside the controls. No file is substituted when import fails.
 
 ## Options and limits
 
@@ -139,9 +139,9 @@ Initialization errors appear in the host. Codec errors appear beside the control
 | --- | --- |
 | Import | `fromXlsxTable` reads only the first sheet. Its first row supplies headers. Formula source and workbook formatting are not preserved by table import. |
 | Save | `toXlsxWorkbook` saves the current Grid as a workbook, not only its visible viewport. |
-| Budget | This example accepts 100,000 cells and at most 8 MiB of input. Codec defaults still bound ZIP entries, expanded bytes, XML depth and other resources. |
-| Cancel | The disposer aborts work between codec stages. Cancellation is not an immediate interrupt inside a stage. |
+| Budget | This example accepts 100,000 cells and at most 8 MiB of input. The default XLSX limits still cap ZIP entries, decompressed bytes, XML depth and other resources. |
+| Cancel | The disposer aborts work between the steps of an import or export. A step that has started finishes first. |
 
-Import builds the full result in memory. The Blob workbook importer avoids an initial full-file buffer, but still returns an in-memory snapshot; it is not an unbounded-data reader. Use [workbook interchange](/docs/import-export/xlsx-export/#workbook-interchange) instead of table import when you must retain sheets, formulas, styles and kept parts. Surface its `onWarning` messages when fidelity matters. Resource failures are `XlsxResourceError` values and also satisfy `isSheetwriteError`.
+Import builds the full result in memory. The Blob workbook importer avoids an initial full-file buffer, but still returns the whole snapshot in memory, so it cannot read files of any size. Use [workbook interchange](/docs/import-export/xlsx-export/#workbook-interchange) instead of table import when you must retain sheets, formulas, styles and kept parts. Show its `onWarning` messages when the user must know what a file loses. Resource failures are `XlsxResourceError` values and also satisfy `isSheetwriteError`.
 
 See [Vanilla lifecycle](/docs/frameworks/vanilla/) and [XLSX API](/docs/api/xlsx/).

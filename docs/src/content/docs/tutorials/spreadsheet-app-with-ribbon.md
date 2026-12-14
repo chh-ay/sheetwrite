@@ -1,6 +1,6 @@
 ---
 title: Spreadsheet app with a ribbon
-description: Build a disposable spreadsheet shell with a ribbon, formula bar, sheet tabs and XLSX file controls.
+description: Build a full spreadsheet app with a ribbon, formula bar, sheet tabs and buttons to open and save XLSX files, and tear it down cleanly.
 ---
 
 ```ts prelude="core" partial="host, workbook and data are declared in Full setup"
@@ -133,20 +133,20 @@ try {
 
 ## Shell ownership
 
-The shell owns one Grid and its ribbon, name box, formula bar, sheet tabs and selection status. Import `@sheetwrite/core/shell.css` after `styles.css`: it lays out the ribbon, formula bar and sheet tabs around the grid. Keep the host at a real size. Call `shell.destroy()` when the view leaves; it destroys its Grid and chrome and is safe to call twice. Do not also turn on the Grid's built-in ribbon with `config.ribbon`.
+The shell (`createSpreadsheetShell`) owns one Grid and its ribbon, name box, formula bar, sheet tabs and status bar. Import `@sheetwrite/core/shell.css` after `styles.css`: it lays out the ribbon, formula bar and sheet tabs around the grid. Give the element you pass a real size. Call `shell.destroy()` when the view leaves; it destroys its Grid, ribbon, formula bar and tabs and is safe to call twice. Do not also turn on the Grid's built-in ribbon with `config.ribbon`.
 
-The file buttons are host-owned. A successful table import destroys the old shell and starts a new one. This also resets undo history and sheet selection. Parse failure leaves the old shell intact. On teardown, abort work before destroying the shell so a late conversion cannot recreate it.
+The file buttons are yours. A successful table import destroys the old shell and starts a new one. This also resets undo history and sheet selection. Parse failure leaves the old shell intact. On teardown, abort work before destroying the shell so a late conversion cannot recreate it.
 
 ## Ribbon behavior
 
 | Choice | Effect |
 | --- | --- |
 | `ribbon: true` | Shows Home, Insert, Formulas, Data and View instead of the toolbar, plus File and Review when their commands are on. Both render the same commands. |
-| `ribbon: { mode: "auto" }` | Uses the compact, one-row ribbon while the host is narrower than 768 px. The **Compact** button switches layout at any time. |
-| Narrow host | Labels shrink and groups fold into popup controls. |
+| `ribbon: { mode: "auto" }` | Uses the compact, one-row ribbon while the element is narrower than 768 px. The **Compact** button switches layout at any time. |
+| Narrow element | Labels shrink and groups fold into popup controls. |
 | Double-click a tab | Minimizes the ribbon to its tab row. |
 | Read-only Grid | Editing commands disable; view commands remain available. |
-| Host commands | Read `shell.grid.getCommandState(...)` and subscribe to `command-state-change`; do not derive availability from CSS. |
+| Your own commands | Read `shell.grid.getCommandState(...)` and subscribe to `command-state-change`; do not derive availability from CSS. |
 
 The ribbon loads as a separate chunk. The shell reserves its height while loading and ignores a late chunk after destruction. A failed load falls back to the toolbar, which shows the same commands, and still reports an unhandled promise rejection; the file-handler `try/catch` does not catch that asynchronous load failure. Keep chunk URLs available after deployment.
 
@@ -158,9 +158,9 @@ XLSX column, bar, line, area, pie, doughnut, scatter and radar charts import as 
 | --- | --- |
 | Import | `fromXlsxTable` reads only the first sheet. Its first row supplies headers. Formula source and workbook formatting are not preserved by table import. |
 | Save | `toXlsxWorkbook` saves the current Grid as a workbook, not only its visible viewport. |
-| Budget | This example accepts 100,000 cells and at most 8 MiB of input. Codec defaults still bound ZIP entries, expanded bytes, XML depth and other resources. |
-| Cancel | The disposer that `mountExcel` returns aborts work between codec stages. Cancellation is not an immediate interrupt inside a stage. |
+| Budget | This example accepts 100,000 cells and at most 8 MiB of input. The default XLSX limits still cap ZIP entries, decompressed bytes, XML depth and other resources. |
+| Cancel | The disposer that `mountExcel` returns aborts work between the steps of an import or export. A step that has started finishes first. |
 
-Import builds the full result in memory. The Blob workbook importer avoids an initial full-file buffer, but still returns an in-memory snapshot; it is not an unbounded-data reader. Use [workbook interchange](/docs/import-export/xlsx-export/#workbook-interchange) instead of table import when you must retain sheets, formulas, styles and kept parts. Surface its `onWarning` messages when fidelity matters. Resource failures are `XlsxResourceError` values and also satisfy `isSheetwriteError`.
+Import builds the full result in memory. The Blob workbook importer avoids an initial full-file buffer, but still returns the whole snapshot in memory, so it cannot read files of any size. Use [workbook interchange](/docs/import-export/xlsx-export/#workbook-interchange) instead of table import when you must retain sheets, formulas, styles and kept parts. Show its `onWarning` messages when the user must know what a file loses. Resource failures are `XlsxResourceError` values and also satisfy `isSheetwriteError`.
 
 See [toolbar and ribbon](/docs/features/grid/toolbar-and-ribbon/) and [shell API](/docs/api/core-shell/).
