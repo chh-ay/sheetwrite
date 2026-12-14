@@ -98,16 +98,16 @@ export const GRID_OPTION_POLICY = {
   minColumns: "live",
 } as const satisfies Record<keyof GridOptions, "reset" | "live">;
 
-/** Reset-sensitive input change that requires an adapter to replace its Grid. */
+/** A prop change that makes a framework component replace its Grid. */
 export type GridResetReason = "input-reset" | "renderer-reset";
-/** Reason an adapter published a ready Grid generation. */
+/** Why a framework component reported a new ready Grid. */
 export type GridReadyReason = "initial" | GridResetReason;
 
-/** Grid handle, generation, and reason published after adapter initialization. */
+/** The ready grid a framework component reports, with its generation number and why it was created. */
 export interface GridReadyEvent {
-  /** Live handle just published by the adapter; replaced on the next reset generation. */
+  /** The grid that is now ready; the component replaces it when a prop resets the grid. */
   grid: Grid;
-  /** One-based adapter generation, incremented whenever a Grid is replaced. */
+  /** Starts at 1 and goes up by one each time the component replaces its Grid. */
   generation: number;
   /** Whether readiness followed first initialization, an input reset, or a renderer reset. */
   reason: GridReadyReason;
@@ -117,7 +117,7 @@ export interface GridReadyEvent {
 export interface GridAdapterEventHandlers<Id extends RowBridgeId = RowBridgeId> {
   /** Receives every committed Grid change, including its applied transaction. */
   onGridChange?: (event: ChangeEvent) => void;
-  /** Receives projected host-row effects when a row bridge is attached. */
+  /** Receives the changes to your rows when a row bridge is attached. */
   onRowDelta?: RowBridgeHandler<Id>;
   /** Receives the current selection, or `null` after it is cleared. */
   onSelectionChange?: (selection: Selection | null) => void;
