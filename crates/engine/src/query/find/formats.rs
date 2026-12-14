@@ -12,9 +12,10 @@ use std::cell::RefCell;
 const MONTHS: usize = 12;
 const DAYS: usize = 7;
 /// Strings per locale in the host's packed table: tag, decimal separator,
-/// group separator, date separator, short date, long time, then month
+/// group separator, date separator, short date, long time, whether the
+/// formula bar shows a whole date's time (`1`, or empty for not), then month
 /// names, month abbreviations, day names and day abbreviations from Sunday.
-const LOCALE_FIELDS: usize = 6 + 2 * MONTHS + 2 * DAYS;
+const LOCALE_FIELDS: usize = 7 + 2 * MONTHS + 2 * DAYS;
 
 thread_local! {
     /// The formats of each sheet of the Find session, which a workbook
@@ -311,7 +312,7 @@ fn find_text_family(
 
 /// A locale from its packed strings.
 fn locale_of(row: &[String; LOCALE_FIELDS]) -> NumberLocale {
-    const NAMES: usize = 6;
+    const NAMES: usize = 7;
     let name = |at: usize| row[NAMES + at].clone();
     NumberLocale {
         decimal: row[1].clone(),
@@ -323,6 +324,7 @@ fn locale_of(row: &[String; LOCALE_FIELDS]) -> NumberLocale {
         month_abbreviations: std::array::from_fn(|month| name(MONTHS + month)),
         day_names: std::array::from_fn(|day| name(2 * MONTHS + day)),
         day_abbreviations: std::array::from_fn(|day| name(2 * MONTHS + DAYS + day)),
+        whole_date_shows_time: !row[6].is_empty(),
     }
 }
 
@@ -379,7 +381,8 @@ impl CellStore {
     /// Sets the number formats Find compares the formatted numbers of
     /// `sheet` by, replacing any others. `locales` packs each locale the
     /// columns use as `tag, decimal, group, dateSeparator, shortDate,
-    /// longTime`, then its 12 month names, 12 month abbreviations, 7 day names
+    /// longTime, wholeDateShowsTime` (`1`, or empty when the formula bar shows
+    /// a whole date alone), then its 12 month names, 12 month abbreviations, 7 day names
     /// and 7 day abbreviations from Sunday. `styleCodes[styleId]` is the
     /// index into `codes` plus one of the style's number format, 0 for none;
     /// `columnCodes[column]` the same for the column's own format, 0 for

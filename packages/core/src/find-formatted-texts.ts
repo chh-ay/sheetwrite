@@ -105,6 +105,7 @@ function find_formats_table({ styles, columns }: FindSheetFormats): FindFormatsT
         shown.dateSeparator,
         shown.shortDate,
         shown.longTime,
+        shown.wholeDateShowsTime ? "1" : "",
         ...shown.monthNames,
         ...shown.monthAbbreviations,
         ...shown.dayNames,
