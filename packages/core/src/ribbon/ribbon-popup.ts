@@ -93,6 +93,8 @@ export class RibbonPopup {
   /** Open popups, outermost first. */
   private readonly stack: OpenPopup[] = [];
   private readonly listeners = new AbortController();
+  /** What `whenAllClosed` asked to run once the last popup closes. */
+  private after_close: (() => void) | null = null;
 
   constructor(
     private readonly host: HTMLElement,
@@ -267,6 +269,14 @@ export class RibbonPopup {
     if (index !== -1) this.close_above(index, returnFocus);
   }
 
+  /**
+   * Run `fn` once the last open popup closes, by any path: Esc, a press
+   * outside, a command run from it. A later call replaces it.
+   */
+  whenAllClosed(fn: () => void): void {
+    this.after_close = fn;
+  }
+
   /** Close every popup, e.g. after a command ran. */
   closeAll(returnFocus: boolean): void {
     this.close_above(0, returnFocus);
@@ -302,6 +312,11 @@ export class RibbonPopup {
       focus_target = popup.trigger;
     }
     if (return_focus) focus_target?.focus({ preventScroll: true });
+    const after_close = this.after_close;
+    if (this.stack.length === 0 && after_close !== null) {
+      this.after_close = null;
+      after_close();
+    }
   }
 
   /**

@@ -26,6 +26,7 @@ import {
   type RibbonControlSpec,
 } from "./command-spec.js";
 import { createCommandContext, refreshControls } from "./command-surface.js";
+import { contentWidth } from "./content-width.js";
 import {
   chevron,
   isDisabled,
@@ -228,6 +229,8 @@ export class CommandToolbar {
   private overflow_start: number;
   private fit_frame = 0;
   private fitted_width = -1;
+  /** The row's `contentWidth` after the last fit. */
+  private fitted_content = -1;
 
   constructor(host: HTMLElement, grid: Grid, options: CommandToolbarOptions) {
     this.grid = grid;
@@ -286,10 +289,21 @@ export class CommandToolbar {
       grid.on("change", () => this.refresh((command) => grid.getCommandState(command))),
     );
     // Absent in some test environments. The row then fits only at mount and
-    // when command availability changes, not on resize.
+    // when command availability changes, not on resize. It watches the items
+    // too: their widths can change at the same row width (see
+    // content-width.ts). A fit would close an open popup, which may have items
+    // on loan, so a change seen while one is open waits for it to close.
     if (typeof ResizeObserver === "function") {
-      const resize_observer = new ResizeObserver(() => this.schedule_fit());
+      const refit = (): void => {
+        if (contentWidth(this.row) !== this.fitted_content) {
+          if (this.popup.top() === undefined) this.fitted_width = -1;
+          else this.popup.whenAllClosed(refit);
+        }
+        this.schedule_fit();
+      };
+      const resize_observer = new ResizeObserver(refit);
       resize_observer.observe(this.element);
+      for (const item of this.items) resize_observer.observe(item);
       this.lifetime.add(() => resize_observer.disconnect());
     }
     this.lifetime.add(() => cancelAnimationFrame(this.fit_frame));
@@ -367,8 +381,12 @@ export class CommandToolbar {
     this.more.hidden = true;
     this.overflow_start = this.items.length;
     const fits = (): boolean => this.row.scrollWidth <= this.row.clientWidth;
-    if (fits()) return;
+    if (!fits()) this.fold_overflow(fits);
+    this.fitted_content = contentWidth(this.row);
+  }
 
+  /** Hide trailing items until `fits`. */
+  private fold_overflow(fits: () => boolean): void {
     this.more.hidden = false;
     while (this.overflow_start > 0 && !fits()) {
       this.overflow_start -= 1;
