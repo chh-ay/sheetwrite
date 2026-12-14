@@ -159,13 +159,13 @@ export const API_ENTRY_PURPOSES: Readonly<Record<string, string>> = {
 };
 
 /** One "Start here" card on an entry point's page: a name of that entry and why to open it. */
-export interface ApiStartName {
+interface ApiStartName {
   readonly name: string;
   readonly says: string;
 }
 
 /** One "By task" row on an entry point's page. */
-export interface ApiEntryTask {
+interface ApiEntryTask {
   readonly job: string;
   /** Exports of the entry point. */
   readonly names: readonly string[];
