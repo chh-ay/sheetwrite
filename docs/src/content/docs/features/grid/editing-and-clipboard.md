@@ -76,7 +76,7 @@ As in Excel, typing opens the editor in **Enter mode** and F2 or double-click op
 
 The editor and the formula bar open a date, a time or a percentage as Excel's formula bar shows it, in any column but a `text` one: a `date` column, and a cell of a `general`, `number` or `currency` column in a date, time or percent format. A percentage shows as `15%`. A time uses the clock of the column's `numberLocale`, whatever the cell's format: `9:30:00 PM` in `en-US` (the default) and `21:30:00` in `de-DE` or `en-GB`. A date uses the short date of the same locale, with a four-digit year: `1/15/2026` in `en-US`, `15.01.2026` in `de-DE` and `15/01/2026` in `en-GB`, and a date with a time shows both, two spaces apart (`1/15/2026  9:30:00 AM`), as Excel's formula bar does. A date Excel cannot show (before 1900 or past 9999), which fills its cell with `#`, opens as its stored number. Typing that text back reads the same value.
 
-The [status bar](/docs/features/grid/status-bar/) names the mode, as Excel's does: **Ready** with no edit open, **Enter**, **Edit**, and **Point** while an arrow key or a click has just picked a reference for a formula. Typing ends Point mode. Hosts read the mode with `grid.getCellMode()` (`"ready"`, `"enter"`, `"edit"` or `"point"`) and hear changes with the `cell-mode` event. A [custom editor](/docs/features/grid/custom-editors/) counts as Edit mode, and a list rule's list as Ready.
+The [status bar](/docs/features/grid/status-bar/) names the mode, as Excel's does: **Ready** with no edit open, **Enter**, **Edit**, and **Point** while an arrow key or a click has just picked a reference for a formula. Typing ends Point mode. Your code reads the mode with `grid.getCellMode()` (`"ready"`, `"enter"`, `"edit"` or `"point"`) and hears changes with the `cell-mode` event. A [custom editor](/docs/features/grid/custom-editors/) counts as Edit mode, and a list rule's list as Ready.
 
 Commit and navigation keys:
 
@@ -118,7 +118,7 @@ As in Excel, typing a text entry completes it from the entries in the same colum
 - During IME composition nothing is completed; the composed text is completed when the composition ends. Formula help, the function list after `=`, is separate: AutoComplete never acts on a formula.
 - The code loads with the first edit, so the grid's first load does not carry it; the edit a key opened is completed as soon as it arrives.
 
-Excel turns AutoComplete off with **Enable AutoComplete for cell values**. In Sheetwrite the host sets `config: { autoComplete: false }`; `setConfig` turns it on or off for the next edit.
+Excel turns AutoComplete off with **Enable AutoComplete for cell values**. In Sheetwrite, set `config: { autoComplete: false }`; `setConfig` turns it on or off for the next edit.
 
 #### The list of matching entries
 
@@ -149,7 +149,7 @@ Successful completion emits `change`, then `edit-commit`, then the navigation's 
 
 ### Formula bar
 
-During an edit the cell editor and the shell's formula bar ([`createFormulaBar`](/docs/api/core-shell/create-formula-bar/)) share one draft, as in Excel. Every keystroke, paste, IME step, undo or picked reference in the cell editor shows in the bar, and typing in the bar shows in the cell, which opens its editor without taking focus. Escape in either cancels the edit and both show the stored value again; Enter in either commits. Moving focus between the two keeps the edit open.
+During an edit the cell editor and the formula bar ([`createFormulaBar`](/docs/api/core-shell/create-formula-bar/)) share one draft, as in Excel. Every keystroke, paste, IME step, undo or picked reference in the cell editor shows in the bar, and typing in the bar shows in the cell, which opens its editor without taking focus. Escape in either cancels the edit and both show the stored value again; Enter in either commits. Moving focus between the two keeps the edit open.
 
 To supply your own editor, see [Custom editors](/docs/features/grid/custom-editors/).
 
@@ -243,7 +243,7 @@ if (outcome === "blocked") console.warn("Allow clipboard access to paste.");
 | `"unsupported"` | The Clipboard API, or the method it needs, is missing. Examples: a non-secure context, or Firefox `readText`. |
 | `"blocked"` | The browser rejected the request, usually because of a permissions policy or missing user activation. |
 | `"empty"` | There is nothing to act on: no focused selection, an empty clipboard, or paste on a read-only grid. |
-| `"rejected"` | The grid refused the paste, so nothing was pasted: a protected range, the host's admission, a document limit, or a clipboard with more rows, columns, cells or text than a paste may have. The grid tells the user why, for example "Nothing was pasted: this paste has 16,385 columns, and a paste can have at most 16,384.", and fires `mutation-rejected` for a refused change. |
+| `"rejected"` | The grid refused the paste, so nothing was pasted: a protected range, your app's paste check, a document limit, or a clipboard with more rows, columns, cells or text than a paste may have. The grid tells the user why, for example "Nothing was pasted: this paste has 16,385 columns, and a paste can have at most 16,384.", and fires `mutation-rejected` for a refused change. |
 
 Custom UI can show the outcome without tripping global error monitoring.
 
@@ -253,7 +253,7 @@ Custom UI can show the outcome without tripping global error monitoring.
 
 Each sheet keeps its selection and scroll position: going back to a sheet shows them again, and a sheet shown for the first time has A1 selected, as in Excel. Clicking a sheet tab gives the keyboard to the sheet, so Ctrl/Cmd + Z and the other keys act on it at once.
 
-After each undo or redo, the cells it changed flash for a moment, and the grid emits `history-step` with the step's direction, its name as Excel's undo list gives it ("Typing", "Paste", "Insert Rows") and the range it changed, in sheet rows. The shell's [status bar](/docs/features/grid/status-bar/) shows it as `Undo: Paste in B2:D9`. Excel changes the cells silently; the flash and the name show what changed and what the step was, even over many cells.
+After each undo or redo, the cells it changed flash for a moment, and the grid emits `history-step` with the step's direction, its name as Excel's undo list gives it ("Typing", "Paste", "Insert Rows") and the range it changed, in sheet rows. The [status bar](/docs/features/grid/status-bar/) shows it as `Undo: Paste in B2:D9`. Excel changes the cells silently; the flash and the name show what changed and what the step was, even over many cells.
 
 History keeps at most 200 entries and 256 MiB of retained range snapshots, about twenty million-cell clears. When it passes either limit, it drops its oldest entries. The newest entry always stays undoable. The 256 MiB limit counts the snapshot bytes that the engine reports. It is not a limit on total process memory: it leaves out the copies of parsed formulas and the undo/redo data kept in JavaScript, which only the 200-entry limit bounds.
 
