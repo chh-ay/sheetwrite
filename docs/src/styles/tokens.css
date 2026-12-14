@@ -11,45 +11,67 @@
  * against WCAG AA in both themes.
  */
 /* ── Typefaces ─────────────────────────────────────────────────────────
-   Bricolage Grotesque for headings, Instrument Sans for body and interface
-   text, JetBrains Mono for code and numbers. All SIL Open Font License,
-   self-hosted, latin and latin-ext only; the browser fetches latin-ext only
-   for text that needs it. The latin heading and body files are preloaded
-   first in the document head (routes/__root.tsx).
+   Recursive Sans for headings and figures, Atkinson Hyperlegible Next for
+   body and interface text, Recursive Mono for code, cell values and
+   eyebrows. Both families are under the SIL Open Font License (the licences
+   are beside the files in src/fonts), self-hosted, latin and latin-ext only;
+   the browser fetches latin-ext only for text that needs it. The latin
+   heading and body files are preloaded first in the document head
+   (routes/__root.tsx).
+
+   Why these two. A spreadsheet's page is numbers and cell references.
+   Atkinson Hyperlegible Next is drawn so that 0 and O, and 1, l and I, cannot
+   be taken for each other. Recursive's sans and mono are one drawing in two
+   spacings, so a heading, a figure and a cell share their letterforms, and
+   its figures are one width.
 
    Every face is `font-display: optional`: a face that is not ready for the
    first paint is not swapped in later, so a font never moves the layout
    (CLS). That page view keeps the metric-matched fallback below; the font,
    now cached, renders from the next view on.
 
-   The latin heading file (src/fonts, licence beside it) is the fontsource
-   optical-size file cut to what headings use: one weight (650) for every
-   heading role, the 14–72 optical sizes, and latin text characters:
-     fonttools varLib.instancer <latin-opsz.woff2> wght=650 opsz=14:72
-     pyftsubset <instance> --unicodes=<the range below>
-       --layout-features=kern,liga,calt,ccmp,mark,mkmk,locl --flavor=woff2
-   That is 31.9 KB instead of 77 KB. */
+   The files are cut from the fontsource variable files
+   (@fontsource-variable/recursive, its `mono` files, which hold the MONO and
+   weight axes, and @fontsource-variable/atkinson-hyperlegible-next) to what
+   the site sets: headings from semibold to bold, code and text from regular
+   to bold.
+     fonttools varLib.instancer <recursive-…-mono-normal.woff2> MONO=0 wght=600:700
+     fonttools varLib.instancer <recursive-…-mono-normal.woff2> MONO=1 wght=400:700
+     fonttools varLib.instancer <atkinson-…-wght-normal.woff2> wght=400:700
+     pyftsubset <instance> --unicodes=<* or the heading range below>
+       --layout-features=kern,liga,calt,ccmp,mark,mkmk,locl,tnum,pnum --flavor=woff2
+   Latin files: headings 29.5 KB, text 20.0 KB, code 33.9 KB. One heading
+   weight alone would be 19.7 KB; the page title is bold and the headings
+   under it semibold, and that step is worth the 10 KB.
+
+   The text files' line metrics are set in the files (hhea, OS/2 typo and
+   win, USE_TYPO_METRICS): ascent 0.944, descent 0.276 in place of the
+   drawing's 0.984 and 0.316. The drawing's content area, 1.3 em, is taller
+   than the 1.25 line of a control; a one-line list that scrolls then
+   overflows by a pixel, which Firefox makes a tab stop. The new sum is
+   1.22 em, and the difference of the two is unchanged, so the baseline sits
+   where the drawing puts it. In the file, not in `ascent-override`, which
+   Safari does not read. */
 @font-face {
-  font-family: "Bricolage Grotesque Variable";
+  font-family: "Recursive Sans";
   font-style: normal;
   font-display: optional;
   font-weight: 600 700;
-  src: url("../fonts/bricolage-grotesque-latin-650-opsz.woff2") format("woff2-variations");
+  src: url("../fonts/recursive-sans-latin-600-700.woff2") format("woff2-variations");
   unicode-range:
     U+0020-007E, U+00A0-00FF, U+0131, U+0152-0153, U+02C6, U+02DA, U+02DC, U+2013-2014, U+2018-201A,
-    U+201C-201E, U+2022, U+2026, U+2032-2033, U+20AC, U+2122, U+2190-2193, U+2212;
+    U+201C-201E, U+2022, U+2026, U+2032-2033, U+20AC, U+2122, U+2191, U+2193, U+2212;
 }
 
 /* Same descriptors as the latin face: Chromium joins unicode-range subsets
    only when their weight ranges match, and otherwise picks one face for all
    characters. */
 @font-face {
-  font-family: "Bricolage Grotesque Variable";
+  font-family: "Recursive Sans";
   font-style: normal;
   font-display: optional;
   font-weight: 600 700;
-  src: url("@fontsource-variable/bricolage-grotesque/files/bricolage-grotesque-latin-ext-opsz-normal.woff2")
-    format("woff2-variations");
+  src: url("../fonts/recursive-sans-latin-ext-600-700.woff2") format("woff2-variations");
   unicode-range:
     U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329,
     U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F,
@@ -57,24 +79,22 @@
 }
 
 @font-face {
-  font-family: "Instrument Sans Variable";
+  font-family: "Atkinson Hyperlegible Next";
   font-style: normal;
   font-display: optional;
   font-weight: 400 700;
-  src: url("@fontsource-variable/instrument-sans/files/instrument-sans-latin-wght-normal.woff2")
-    format("woff2-variations");
+  src: url("../fonts/atkinson-hyperlegible-next-latin-400-700.woff2") format("woff2-variations");
   unicode-range:
     U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329,
     U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
 }
 
 @font-face {
-  font-family: "Instrument Sans Variable";
+  font-family: "Atkinson Hyperlegible Next";
   font-style: normal;
   font-display: optional;
   font-weight: 400 700;
-  src: url("@fontsource-variable/instrument-sans/files/instrument-sans-latin-ext-wght-normal.woff2")
-    format("woff2-variations");
+  src: url("../fonts/atkinson-hyperlegible-next-latin-ext-400-700.woff2") format("woff2-variations");
   unicode-range:
     U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329,
     U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F,
@@ -82,47 +102,22 @@
 }
 
 @font-face {
-  font-family: "JetBrains Mono";
+  font-family: "Recursive Mono";
   font-style: normal;
   font-display: optional;
-  font-weight: 400;
-  src: url("@fontsource/jetbrains-mono/files/jetbrains-mono-latin-400-normal.woff2") format("woff2");
+  font-weight: 400 700;
+  src: url("../fonts/recursive-mono-latin-400-700.woff2") format("woff2-variations");
   unicode-range:
     U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329,
     U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
 }
 
 @font-face {
-  font-family: "JetBrains Mono";
+  font-family: "Recursive Mono";
   font-style: normal;
   font-display: optional;
-  font-weight: 400;
-  src: url("@fontsource/jetbrains-mono/files/jetbrains-mono-latin-ext-400-normal.woff2")
-    format("woff2");
-  unicode-range:
-    U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329,
-    U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F,
-    U+A720-A7FF;
-}
-
-@font-face {
-  font-family: "JetBrains Mono";
-  font-style: normal;
-  font-display: optional;
-  font-weight: 600;
-  src: url("@fontsource/jetbrains-mono/files/jetbrains-mono-latin-600-normal.woff2") format("woff2");
-  unicode-range:
-    U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329,
-    U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
-}
-
-@font-face {
-  font-family: "JetBrains Mono";
-  font-style: normal;
-  font-display: optional;
-  font-weight: 600;
-  src: url("@fontsource/jetbrains-mono/files/jetbrains-mono-latin-ext-600-normal.woff2")
-    format("woff2");
+  font-weight: 400 700;
+  src: url("../fonts/recursive-mono-latin-ext-400-700.woff2") format("woff2-variations");
   unicode-range:
     U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329,
     U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F,
@@ -134,241 +129,240 @@
    scale, so a view that misses the web fonts looks as close to them as the
    fallback allows.
    Each weight the site sets has its own band, scaled by the width ratio of
-   the web font to the fallback on the text the site sets at that weight
-   (navigation 600, emphasis 700; the heading file is one 650 instance).
-   Two bands are fitted on particular text: 500 on the docs tabs (the tab
-   row's width matches within 1.5 px), and 400 at the scale that keeps the
-   landing's lead on the same lines in hinted Linux text, whose glyph widths
-   snap to whole pixels. Instrument Sans: ascent 0.97, descent 0.25.
-   Bricolage: 0.93, 0.27. */
+   the web font to the fallback, measured in Chromium on the site's own text
+   at that weight: running text at 400, the docs tabs and sidebar at 500,
+   navigation at 600, emphasis at 700, and headings, whose two weights set
+   to one width in Recursive. Atkinson Hyperlegible Next, as its files here
+   have it: ascent 0.944, descent 0.276. Recursive: 0.95, 0.25. */
 @font-face {
-  font-family: "Bricolage Grotesque Fallback";
+  font-family: "Recursive Sans Fallback";
   font-weight: 100 549;
   src:
     local("Arial"), local("ArialMT"), local("Liberation Sans"), local("LiberationSans"),
     local("Helvetica");
   size-adjust: 100%;
-  ascent-override: 93%;
-  descent-override: 27%;
+  ascent-override: 95%;
+  descent-override: 25%;
   line-gap-override: 0%;
 }
 
 @font-face {
-  font-family: "Bricolage Grotesque Fallback";
+  font-family: "Recursive Sans Fallback";
   font-weight: 550 900;
   src:
     local("Arial Bold"), local("Arial-BoldMT"), local("Liberation Sans Bold"),
     local("LiberationSans-Bold"), local("Helvetica Bold"), local("Helvetica-Bold");
-  size-adjust: 93.82%;
-  ascent-override: 99.13%;
-  descent-override: 28.78%;
+  size-adjust: 106.08%;
+  ascent-override: 89.55%;
+  descent-override: 23.57%;
   line-gap-override: 0%;
 }
 
 @font-face {
-  font-family: "Instrument Sans Fallback";
+  font-family: "Atkinson Hyperlegible Next Fallback";
   font-weight: 100 449;
   src:
     local("Liberation Sans"), local("LiberationSans"), local("Arial"), local("ArialMT"),
     local("Helvetica");
-  size-adjust: 101.06%;
-  ascent-override: 95.98%;
-  descent-override: 24.74%;
+  size-adjust: 99%;
+  ascent-override: 95.35%;
+  descent-override: 27.88%;
   line-gap-override: 0%;
 }
 
 @font-face {
-  font-family: "Instrument Sans Fallback";
+  font-family: "Atkinson Hyperlegible Next Fallback";
   font-weight: 450 549;
   src:
     local("Liberation Sans"), local("LiberationSans"), local("Arial"), local("ArialMT"),
     local("Helvetica");
-  size-adjust: 104%;
-  ascent-override: 93.27%;
-  descent-override: 24.04%;
+  size-adjust: 102.1%;
+  ascent-override: 92.46%;
+  descent-override: 27.03%;
   line-gap-override: 0%;
 }
 
 @font-face {
-  font-family: "Instrument Sans Fallback";
+  font-family: "Atkinson Hyperlegible Next Fallback";
   font-weight: 550 649;
   src:
     local("Liberation Sans Bold"), local("LiberationSans-Bold"), local("Arial Bold"),
     local("Arial-BoldMT"), local("Helvetica Bold"), local("Helvetica-Bold");
-  size-adjust: 97.12%;
-  ascent-override: 99.88%;
-  descent-override: 25.74%;
+  size-adjust: 97.06%;
+  ascent-override: 97.26%;
+  descent-override: 28.44%;
   line-gap-override: 0%;
 }
 
 @font-face {
-  font-family: "Instrument Sans Fallback";
+  font-family: "Atkinson Hyperlegible Next Fallback";
   font-weight: 650 900;
   src:
     local("Liberation Sans Bold"), local("LiberationSans-Bold"), local("Arial Bold"),
     local("Arial-BoldMT"), local("Helvetica Bold"), local("Helvetica-Bold");
-  size-adjust: 99.87%;
-  ascent-override: 97.13%;
-  descent-override: 25.03%;
+  size-adjust: 99.25%;
+  ascent-override: 95.11%;
+  descent-override: 27.81%;
   line-gap-override: 0%;
 }
 
 /* Code: one fallback per system code font, so a first visit shows the
    system's own code font rather than Courier New: SF Mono (when installed)
    or Menlo on macOS, Consolas on Windows, DejaVu Sans Mono or Liberation
-   Mono on Linux, then Courier New. Each is scaled to JetBrains Mono's 0.6 em
-   advance, with JetBrains Mono's line metrics (ascent 1.02, descent 0.3)
+   Mono on Linux, then Courier New. Each is scaled to Recursive Mono's 0.6 em
+   advance, with Recursive's line metrics (ascent 0.95, descent 0.25)
    divided by the scale, so a code line that fits in the web font also fits
    before it loads and wrapped lines keep their count. Advances: SF Mono
    0.6182 em, Menlo and DejaVu Sans Mono 0.6021, Consolas 0.5498, Liberation
    Mono and Courier New 0.6001. Scales round down, keeping each fallback a
    hair narrower. */
 @font-face {
-  font-family: "JetBrains Mono Fallback SF Mono";
+  font-family: "Recursive Mono Fallback SF Mono";
   font-weight: 100 549;
   src: local("SF Mono"), local("SFMono-Regular");
   size-adjust: 97.06%;
-  ascent-override: 105.09%;
-  descent-override: 30.91%;
+  ascent-override: 97.88%;
+  descent-override: 25.76%;
   line-gap-override: 0%;
 }
 
 @font-face {
-  font-family: "JetBrains Mono Fallback SF Mono";
+  font-family: "Recursive Mono Fallback SF Mono";
   font-weight: 550 900;
   src: local("SF Mono Bold"), local("SFMono-Bold");
   size-adjust: 97.06%;
-  ascent-override: 105.09%;
-  descent-override: 30.91%;
+  ascent-override: 97.88%;
+  descent-override: 25.76%;
   line-gap-override: 0%;
 }
 
 @font-face {
-  font-family: "JetBrains Mono Fallback Menlo";
+  font-family: "Recursive Mono Fallback Menlo";
   font-weight: 100 549;
   src: local("Menlo Regular"), local("Menlo-Regular");
   size-adjust: 99.65%;
-  ascent-override: 102.36%;
-  descent-override: 30.11%;
+  ascent-override: 95.33%;
+  descent-override: 25.09%;
   line-gap-override: 0%;
 }
 
 @font-face {
-  font-family: "JetBrains Mono Fallback Menlo";
+  font-family: "Recursive Mono Fallback Menlo";
   font-weight: 550 900;
   src: local("Menlo Bold"), local("Menlo-Bold");
   size-adjust: 99.65%;
-  ascent-override: 102.36%;
-  descent-override: 30.11%;
+  ascent-override: 95.33%;
+  descent-override: 25.09%;
   line-gap-override: 0%;
 }
 
 @font-face {
-  font-family: "JetBrains Mono Fallback Consolas";
+  font-family: "Recursive Mono Fallback Consolas";
   font-weight: 100 549;
   src: local("Consolas");
   size-adjust: 109.12%;
-  ascent-override: 93.48%;
-  descent-override: 27.49%;
+  ascent-override: 87.06%;
+  descent-override: 22.91%;
   line-gap-override: 0%;
 }
 
 @font-face {
-  font-family: "JetBrains Mono Fallback Consolas";
+  font-family: "Recursive Mono Fallback Consolas";
   font-weight: 550 900;
   src: local("Consolas Bold"), local("Consolas-Bold");
   size-adjust: 109.12%;
-  ascent-override: 93.48%;
-  descent-override: 27.49%;
+  ascent-override: 87.06%;
+  descent-override: 22.91%;
   line-gap-override: 0%;
 }
 
 @font-face {
-  font-family: "JetBrains Mono Fallback DejaVu Sans Mono";
+  font-family: "Recursive Mono Fallback DejaVu Sans Mono";
   font-weight: 100 549;
   src: local("DejaVu Sans Mono"), local("DejaVuSansMono");
   size-adjust: 99.65%;
-  ascent-override: 102.36%;
-  descent-override: 30.11%;
+  ascent-override: 95.33%;
+  descent-override: 25.09%;
   line-gap-override: 0%;
 }
 
 @font-face {
-  font-family: "JetBrains Mono Fallback DejaVu Sans Mono";
+  font-family: "Recursive Mono Fallback DejaVu Sans Mono";
   font-weight: 550 900;
   src: local("DejaVu Sans Mono Bold"), local("DejaVuSansMono-Bold");
   size-adjust: 99.65%;
-  ascent-override: 102.36%;
-  descent-override: 30.11%;
+  ascent-override: 95.33%;
+  descent-override: 25.09%;
   line-gap-override: 0%;
 }
 
 @font-face {
-  font-family: "JetBrains Mono Fallback Liberation Mono";
+  font-family: "Recursive Mono Fallback Liberation Mono";
   font-weight: 100 549;
   src: local("Liberation Mono"), local("LiberationMono"), local("Cousine");
   size-adjust: 99.98%;
-  ascent-override: 102.02%;
-  descent-override: 30.01%;
+  ascent-override: 95.02%;
+  descent-override: 25.01%;
   line-gap-override: 0%;
 }
 
 @font-face {
-  font-family: "JetBrains Mono Fallback Liberation Mono";
+  font-family: "Recursive Mono Fallback Liberation Mono";
   font-weight: 550 900;
   src: local("Liberation Mono Bold"), local("LiberationMono-Bold"), local("Cousine Bold");
   size-adjust: 99.98%;
-  ascent-override: 102.02%;
-  descent-override: 30.01%;
+  ascent-override: 95.02%;
+  descent-override: 25.01%;
   line-gap-override: 0%;
 }
 
 @font-face {
-  font-family: "JetBrains Mono Fallback Courier New";
+  font-family: "Recursive Mono Fallback Courier New";
   font-weight: 100 549;
   src: local("Courier New"), local("CourierNewPSMT");
   size-adjust: 99.98%;
-  ascent-override: 102.02%;
-  descent-override: 30.01%;
+  ascent-override: 95.02%;
+  descent-override: 25.01%;
   line-gap-override: 0%;
 }
 
 @font-face {
-  font-family: "JetBrains Mono Fallback Courier New";
+  font-family: "Recursive Mono Fallback Courier New";
   font-weight: 550 900;
   src: local("Courier New Bold"), local("CourierNewPS-BoldMT");
   size-adjust: 99.98%;
-  ascent-override: 102.02%;
-  descent-override: 30.01%;
+  ascent-override: 95.02%;
+  descent-override: 25.01%;
   line-gap-override: 0%;
 }
 
 :root {
   /* ── Type ─────────────────────────────────────────────────────────────
-     Three families: Bricolage Grotesque for display and headings, Instrument
-     Sans for body and interface text, JetBrains Mono for code, numbers and
-     eyebrows. Roles, not raw sizes: a stylesheet picks the role that matches
-     the text's job. */
+     Three roles: Recursive Sans for display, headings and figures, Atkinson
+     Hyperlegible Next for body and interface text, Recursive Mono for code,
+     cell values and eyebrows. Roles, not raw sizes: a stylesheet picks the
+     role that matches the text's job. */
   --sw-font-body:
-    "Instrument Sans Variable", "Instrument Sans", "Instrument Sans Fallback", system-ui, sans-serif;
-  --sw-font-display:
-    "Bricolage Grotesque Variable", "Bricolage Grotesque", "Bricolage Grotesque Fallback",
-    system-ui, sans-serif;
+    "Atkinson Hyperlegible Next", "Atkinson Hyperlegible Next Fallback", system-ui, sans-serif;
+  --sw-font-display: "Recursive Sans", "Recursive Sans Fallback", system-ui, sans-serif;
   --sw-font-mono:
-    "JetBrains Mono", "JetBrains Mono Fallback SF Mono", "JetBrains Mono Fallback Menlo",
-    "JetBrains Mono Fallback Consolas", "JetBrains Mono Fallback DejaVu Sans Mono",
-    "JetBrains Mono Fallback Liberation Mono", "JetBrains Mono Fallback Courier New", ui-monospace,
+    "Recursive Mono", "Recursive Mono Fallback SF Mono", "Recursive Mono Fallback Menlo",
+    "Recursive Mono Fallback Consolas", "Recursive Mono Fallback DejaVu Sans Mono",
+    "Recursive Mono Fallback Liberation Mono", "Recursive Mono Fallback Courier New", ui-monospace,
     monospace;
   --font-sans: var(--sw-font-body);
   --font-display: var(--sw-font-display);
   --font-mono: var(--sw-font-mono);
 
+  /* Recursive Sans is wide: a title in it fills the line that a title a
+     tenth larger filled in a narrower face. The three large roles are sized
+     for that, so a title keeps its line count at every width. */
   /* Landing and showcase hero headline. */
-  --sw-text-display: clamp(2.375rem, 1.55rem + 3.4vw, 4.25rem);
+  --sw-text-display: clamp(2.375rem, 1.4rem + 2.9vw, 3.75rem);
   /* Page title (h1) and landing section titles. */
-  --sw-text-h1: clamp(1.875rem, 1.45rem + 1.7vw, 2.75rem);
+  --sw-text-h1: clamp(1.75rem, 1.35rem + 1.5vw, 2.5rem);
   /* Section heading (h2). */
-  --sw-text-h2: clamp(1.5rem, 1.32rem + 0.75vw, 1.875rem);
+  --sw-text-h2: clamp(1.375rem, 1.22rem + 0.7vw, 1.75rem);
   /* Subsection heading (h3) and card titles in feature grids. */
   --sw-text-h3: 1.25rem;
   /* Minor heading (h4), card titles in dense grids. */
@@ -398,22 +392,18 @@
   --sw-weight-semibold: 600;
   --sw-weight-bold: 700;
 
-  /* Bricolage Grotesque's display optical size is already tight; headings
-     take only a trace of negative tracking. */
-  --sw-tracking-display: -0.01em;
-  --sw-tracking-heading: -0.005em;
+  /* Recursive Sans is drawn wide and open for text sizes; set large, it
+     takes negative tracking, more the larger it is. */
+  --sw-tracking-display: -0.03em;
+  --sw-tracking-heading: -0.015em;
   --sw-tracking-eyebrow: 0.08em;
-  /* Instrument Sans has a narrow word space (0.21 em); body text adds a
-     little, so short captions and dense 13–14 px text read as separate
-     words. Code and headings keep their own spacing. */
-  --sw-word-spacing-body: 0.05em;
 
   /* Line lengths: prose stays near 70 characters, leads a little shorter. */
   /* Line lengths in rem, not ch: ch follows the font that is loaded, so a
      ch measure changes width when the web font swaps in. These are the widths
-     70ch and 60ch give in Instrument Sans (1ch = 0.676em). */
-  --sw-measure-prose: 47.25rem;
-  --sw-measure-lead: calc(40.5 * var(--sw-text-lead));
+     70ch and 60ch give in Atkinson Hyperlegible Next (1ch = 0.648em). */
+  --sw-measure-prose: 45.375rem;
+  --sw-measure-lead: calc(38.875 * var(--sw-text-lead));
 
   /* ── Spacing ──────────────────────────────────────────────────────────
      A 4 px step. Density rules:

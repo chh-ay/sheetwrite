@@ -49,14 +49,11 @@ a:not([class]) > .sw-icon:last-child {
   --sw-icon-mask-copy: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M14.5 6V5.5a2 2 0 0 0-2-2h-7a2 2 0 0 0-2 2v7a2 2 0 0 0 2 2H6'/%3E%3Crect x='9.5' y='9.5' width='11' height='11' rx='2'/%3E%3Crect x='18' y='18' width='3.5' height='3.5' rx='.5' fill='black' stroke='none'/%3E%3C/svg%3E");
 }
 
-/* ── Body text: the body face's word space ────────────────────────────── */
+/* ── Figures: one width everywhere ──────────────────────────────────────
+   The body face's default figures are proportional. On a site about numbers
+   they are tabular, so columns, counters and values that change line up. */
 body {
-  word-spacing: var(--sw-word-spacing-body);
-}
-
-/* Code keeps one character per column, so its spaces stay the font's own. */
-:where(code, pre, kbd, samp, .expressive-code) {
-  word-spacing: normal;
+  font-variant-numeric: tabular-nums;
 }
 
 /* ── Headings: every heading is in the display face ──────────────────────
@@ -66,12 +63,6 @@ body {
 :where(h1, h2, h3, h4, h5, h6) {
   font-family: var(--sw-font-display);
   letter-spacing: var(--sw-tracking-heading);
-  word-spacing: normal;
-}
-
-/* Numbers line up: tabular figures in every table and fact list. */
-:where(table, dd) {
-  font-variant-numeric: tabular-nums;
 }
 
 /* ── Eyebrow: the label above a title ───────────────────────────────────── */
@@ -525,7 +516,7 @@ a.sw-card:hover {
   color: var(--sw-code-punctuation);
 }
 
-/* JetBrains Mono ligatures turn `===` into one glyph; code shows what is typed.
+/* A code face's ligatures turn `===` into one glyph; code shows what is typed.
    Expressive Code reverts every property inside its frames, so its code and
    token spans need a selector that outranks that reset. */
 code,

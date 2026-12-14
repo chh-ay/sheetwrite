@@ -1,4 +1,5 @@
-import headingFont from "@docs/fonts/bricolage-grotesque-latin-650-opsz.woff2?url";
+import bodyFont from "@docs/fonts/atkinson-hyperlegible-next-latin-400-700.woff2?url";
+import headingFont from "@docs/fonts/recursive-sans-latin-600-700.woff2?url";
 import { excelRecordedChecks } from "@docs/generated/compatibility-summary.json";
 import {
   SITE_NAME,
@@ -7,7 +8,6 @@ import {
   siteDescription,
   siteStructuredData,
 } from "@docs/lib/seo.js";
-import bodyFont from "@fontsource-variable/instrument-sans/files/instrument-sans-latin-wght-normal.woff2?url";
 import { createRootRoute, HeadContent, Outlet, ScriptOnce } from "@tanstack/solid-router";
 import type { JSX } from "solid-js";
 
