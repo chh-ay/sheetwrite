@@ -29,6 +29,8 @@ grid.setPivot({
 
 </div>
 
+<LiveGrid name="pivot-orders" height={200} label="Five orders and their pivot of revenue by region" caption="Change a revenue in column C: the pivot's total for that region updates." />
+
 [Try it live: a pivot and a chart over two years of orders](/showcases/analysis/).
 
 <details>
@@ -105,10 +107,14 @@ updates it when its source cells change; an edit recalculates only the groups
 that the edited rows belong to. `PIVOTBY` is a formula and is separate:
 it does not create a pivot table.
 
+<Excel>
+
 Each section below is one of Excel's PivotTable concepts, under Excel's name.
 The grid sets most of them from Excel's menus, tabs and dialogs; the rest are
 keys of the [pivot definition](#define-a-pivot), which your code sets with
 `setPivot` and an XLSX file brings in.
+
+</Excel>
 
 ## Install the add-on
 
@@ -129,11 +135,15 @@ import { pivotsAddon } from "@sheetwrite/core/pivots";
 await initSheetwrite({ addons: [pivotsAddon()] });
 ```
 
+<Note>
+
 Without it, a double-click on a pivot's output opens no cell editor, an entry
 typed over it is refused, its cell menu holds Copy and Format Cells, and a
 formula that points at it gets a plain reference. Slicers and timelines still
 show, and filter when their buttons are clicked. A page without the add-on
 carries none of the add-on's code.
+
+</Note>
 
 ## Create a PivotTable
 
@@ -973,3 +983,5 @@ Imported pivots that Sheetwrite cannot read are different: their original parts
 are kept only while the workbook is unchanged. Editing the workbook drops those
 parts under the [XLSX preservation policy](/docs/import-export/kept-parts-and-round-trips/), with a warning. This does
 not drop represented pivot definitions.
+
+<Related pages={["/docs/features/analysis/data-model/", "/docs/features/analysis/charts/", "/docs/features/analysis/dashboards/", "/docs/import-export/xlsx-export/"]} />

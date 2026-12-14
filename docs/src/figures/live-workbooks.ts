@@ -35,4 +35,46 @@ export const LIVE_WORKBOOKS: Readonly<Record<string, () => LiveWorkbook>> = {
       },
     },
   }),
+  /** Pivot tables: five orders and, beside them, their pivot of revenue by region. */
+  "pivot-orders": () => ({
+    workbook: {
+      activeSheet: "orders",
+      sheets: [
+        {
+          id: "orders",
+          name: "Orders",
+          rowCount: 7,
+          columns: [
+            { key: "month", header: "Month", width: 88, type: "text" },
+            { key: "region", header: "Region", width: 96, type: "text" },
+            { key: "revenue", header: "Revenue", width: 88, type: "number" },
+            { key: "gap", header: "", width: 24, type: "text" },
+            { key: "labels", header: "", width: 112, type: "text" },
+            { key: "sum", header: "", width: 128, type: "number" },
+          ],
+          pivots: [
+            {
+              id: "by-region",
+              name: "Revenue by region",
+              source: {
+                range: { sheet: "orders", start: { row: 0, col: 0 }, end: { row: 5, col: 2 } },
+              },
+              anchor: { row: 0, col: 4 },
+              rows: [1],
+              columns: [],
+              values: [{ field: 2, aggregation: "SUM" }],
+            },
+          ],
+        },
+      ],
+    },
+    data: {
+      rowCount: 7,
+      columns: {
+        month: ["Month", "2026-01", "2026-01", "2026-02", "2026-02", "2026-03", null],
+        region: ["Region", "Americas", "EMEA", "Americas", "EMEA", "APAC", null],
+        revenue: ["Revenue", 120, 80, 140, 60, 95, null],
+      },
+    },
+  }),
 };
