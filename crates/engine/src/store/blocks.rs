@@ -952,19 +952,30 @@ impl CellStore {
             styles,
             ..
         } = *block;
-        if self.replace_range_sources(at, (rows, columns), entries, |row, column| {
-            let offset = order.index(row, column, rows, columns);
-            if source_kinds.get(offset).is_some_and(|&source| source != 0) {
-                return StyledCell::formula(styles[offset]);
-            }
-            let (kind, payload) =
-                packed_literal(kinds[offset], numbers[offset], || string_ids[offset]);
-            StyledCell {
-                kind,
-                payload,
-                style: styles[offset],
-            }
-        }) {
+        // Every cell of the block runs this closure. Called instead of inlined
+        // into the column loops, it costs each number cell about 40 more
+        // instructions (a third of a numeric import). LLVM does not inline it
+        // on its own: several monomorphs of the range writer call it.
+        let written = self.replace_range_sources(
+            at,
+            (rows, columns),
+            entries,
+            #[inline(always)]
+            |row, column| {
+                let offset = order.index(row, column, rows, columns);
+                if source_kinds.get(offset).is_some_and(|&source| source != 0) {
+                    return StyledCell::formula(styles[offset]);
+                }
+                let (kind, payload) =
+                    packed_literal(kinds[offset], numbers[offset], || string_ids[offset]);
+                StyledCell {
+                    kind,
+                    payload,
+                    style: styles[offset],
+                }
+            },
+        );
+        if written {
             BLOCK_OK
         } else {
             BLOCK_RESOURCE_LIMIT

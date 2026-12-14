@@ -1168,17 +1168,21 @@ impl CellStorage {
     /// Bulk ingest runs here once per column: one bounds check per column
     /// instead of per-cell sheet lookups, and the calculated-count update is
     /// skipped entirely while the sheet holds no calculated values.
+    ///
+    /// `cell` comes by reference, so the loop calls the caller's closure
+    /// itself, which its caller may mark `#[inline(always)]`. Through `&F`'s
+    /// `Fn` forwarding, the call stays out of line whatever the closure says.
     pub(crate) fn write_literal_block(
         &mut self,
         start: (usize, usize),
         dimensions: (usize, usize),
         revision: Option<u64>,
-        cell: impl Fn(usize, usize) -> StyledCell,
+        cell: &impl Fn(usize, usize) -> StyledCell,
     ) -> bool {
         self.changed();
         let (rows, columns) = dimensions;
         if let Some(paged) = &mut self.paged {
-            return write_paged_block(paged, start, dimensions, revision, &cell);
+            return write_paged_block(paged, start, dimensions, revision, cell);
         }
 
         let has_calculated = self.dense_calculated_cells != 0;
