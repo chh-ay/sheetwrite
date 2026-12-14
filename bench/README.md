@@ -899,16 +899,29 @@ Other entries in `bench/package.json`, run from `bench/` with `bun run <entry>`:
 The Performance pages in `docs/src/content/docs/performance/` publish every
 artifact above. `bench:release` captures render-scale, the interaction
 evidence, paged storage, data, core paths, chart tracking, pivot, formula,
-formula engines, matched engines, and XLSX, then records the render regression
-baseline last. Every capture stamps its artifact with the commit, tree state,
-and timestamp. For release comparison evidence, run every benchmark through the
-machine's benchmark runner, one capture at a time in its own memory scope.
-Non-formula suites use CPU 4. Formula, formula-engines and formula-matched
-use the full available mask `0-19` under exclusive quiet-machine isolation,
-with matching effective affinity on both versions. Builds and tests use the
-machine's build runner. Capture the previous release and the candidate afresh
-with the same pinned toolchain and `BENCH_MEMORY_MAX=8G`. Old committed results
-are history only, never comparison inputs.
+formula-primary, and XLSX, then records the render regression baseline last.
+`formula` measures every row with every engine family resident
+(`results/formula-results.json`); `formula-primary` measures the rows of the
+0.7 default engine on the primary module alone, with
+`SHEETWRITE_BENCH_ENGINE=primary` (`results/formula-primary-results.json`).
+Every capture stamps its artifact with the commit, tree state, and timestamp.
+For release comparison evidence, run every benchmark through the machine's
+benchmark runner, one capture at a time in its own memory scope. Non-formula
+suites use CPU 4. Formula and formula-primary use the full available mask
+`0-19` under exclusive quiet-machine isolation, with matching effective
+affinity on both versions. Builds and tests use the machine's build runner.
+Capture the previous release and the candidate afresh with the same pinned
+toolchain and `BENCH_MEMORY_MAX=8G`. Old committed results are history only,
+never comparison inputs.
+
+A capture is published as the version of `packages/core` at the measured
+commit. To capture a release on the branch head before its version commit, set
+`SHEETWRITE_BENCH_RELEASE=<release>` on every capture, including the baseline's
+engine captures, and state `releaseOverride` (the release and the core version
+at `captureCommit`) in `results/release-capture-metadata.json`. Each scope
+receipt records its `release` and `coreVersion`; the comparison and
+`bun run docs:generate` reject a receipt whose core version differs from the
+captured release unless the metadata states that override.
 
 ```sh
 # Build first: every capture needs the built packages and WASM binaries.
@@ -1024,6 +1037,10 @@ baseline. Artifacts that stamp the release commit are copied to
 `results/machines/mac/`, beside `capture.json`, which records the release,
 commit, command, machine and each artifact's capture time, and names any suite
 that did not complete. `--suites core-paths,formula` reruns only those suites.
+Before the release is tagged, `SHEETWRITE_BENCH_RELEASE=<release>` captures a
+clean checkout of the branch head as that release instead of the tag;
+`capture.json` then records `releaseOverride` with the core version beside the
+commit.
 The pages give each machine its own group and axis and never compare them.
 
 ### The next engine against the last release

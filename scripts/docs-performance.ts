@@ -1992,6 +1992,11 @@ export async function renderEvidenceText(sizeHistoryOverride?: SizeHistory): Pro
     "formula-results.json",
     validate_formula_artifact,
   );
+  const formula_primary_captures = await load_machine_captures(
+    machines,
+    "formula-primary-results.json",
+    validate_formula_artifact,
+  );
   const core_paths_captures = await load_machine_captures(
     machines,
     "core-paths-results.json",
@@ -2015,6 +2020,7 @@ export async function renderEvidenceText(sizeHistoryOverride?: SizeHistory): Pro
   const scale = scale_captures.release;
   const data = data_captures.release;
   const formula = formula_captures.release;
+  const formula_primary = formula_primary_captures.release;
   const core_paths = core_paths_captures.release;
   const xlsx = xlsx_captures.release;
   const chart_tracking = chart_tracking_captures.release;
@@ -2030,6 +2036,7 @@ export async function renderEvidenceText(sizeHistoryOverride?: SizeHistory): Pro
       { label: "Data engine benchmark", loaded: data },
       { label: "Core write path", loaded: core_paths },
       { label: "Formula engine benchmark", loaded: formula },
+      { label: "Formula engine benchmark, primary module", loaded: formula_primary },
       { label: "XLSX codec benchmark", loaded: xlsx },
       { label: "Chart source tracking", loaded: chart_tracking },
       { label: "Incremental pivot engine", loaded: pivot },
@@ -2050,6 +2057,7 @@ export async function renderEvidenceText(sizeHistoryOverride?: SizeHistory): Pro
     scale_captures,
     data_captures,
     formula_captures,
+    formula_primary_captures,
     core_paths_captures,
     xlsx_captures,
     chart_tracking_captures,
@@ -2075,7 +2083,7 @@ export async function renderEvidenceText(sizeHistoryOverride?: SizeHistory): Pro
     "`report.wasmBytesBefore` and `report.wasmBytesAfter` are committed linear-memory bytes, not live-cell bytes or process memory. `report.pauseMs` measures migration, excluding the idle wait. A release is not guaranteed to reduce committed bytes: surviving data, compact history, and migration scratch can still require substantial memory. Actual process-memory reclamation depends on garbage collection.",
     "",
     ...render_capture_header(captures),
-    "`bench:release` captures render-scale, the performance showcase's paged storage at `bench/results/paged-results.json`, the interaction evidence at `bench/results/interaction-results.json`, data, core paths, formula, formula engines, matched engines, and XLSX, then re-records the render regression baseline last. Its smoke rehearsal writes only to `bench/results/smoke/`.",
+    "`bench:release` captures render-scale, the performance showcase's paged storage at `bench/results/paged-results.json`, the interaction evidence at `bench/results/interaction-results.json`, data, core paths, formula with every engine family resident, formula on the primary module alone, and XLSX, then re-records the render regression baseline last. Its smoke rehearsal writes only to `bench/results/smoke/`.",
     "",
     "The interaction capture (`bench:interaction`, schema `interaction-current-v2`) measures the current build, not a comparison: packed inverse-index lookup latency in nanoseconds, inverse-index backing bytes, retained bytes after 100 distant edits, and the cold-route long task owned by Sheetwrite. It records the raw samples, the summary derived from them, the runner, and the method, and it holds those four metrics to absolute release ceilings. Version 1 recorded a one-off before/after pair whose baseline build cannot be re-measured at a later release, so no old sample is carried forward into the current capture.",
     "",
@@ -2269,6 +2277,9 @@ export async function renderEvidenceText(sizeHistoryOverride?: SizeHistory): Pro
   } else {
     pending.push(formula);
   }
+  // The primary-module capture is listed with the evidence sources; until it
+  // exists it is pending like any other release artifact.
+  if (!("evidence" in formula_primary)) pending.push(formula_primary);
   lines.push(...render_engine_download((await read_size_report()).engine));
   if ("evidence" in xlsx) {
     lines.push(...render_xlsx_section(xlsx.evidence, xlsx.source, xlsx_captures.machines));
