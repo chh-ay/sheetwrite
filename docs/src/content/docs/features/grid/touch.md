@@ -78,7 +78,7 @@ For `pointerType: "touch"` the policy is:
 
 On a touch screen the cell menu is one row of commands, centred above the selection, or below it when there is no room above: **Cut**, **Copy**, **Paste**, **Clear** (Clear Contents), **Fill** (**Down** and **Right**, as Ctrl+D and Ctrl+R fill), **Insert**, **Delete** and **New Note** or **Edit Note**. **More** lists the rest of the menu, such as **Paste Special…**, **Format Cells…**, **Show Field List** on a pivot and **Open Hyperlink** (a tap on a link that is not the active cell follows it, as Ctrl+click does with a mouse, Cmd+click on macOS). Commands that do not fit the screen's width move into More, from the end: on a 390 px phone, the note command; a tablet shows them all. Insert, Delete, Fill and More open their lists in the bar's place, under a Back row. Each command is a 44 px target, and menus on a touch screen show no keyboard shortcuts.
 
-A long press opens the same bar where the browser makes one a menu, such as Chrome on Android. A host's own `contextMenu` rows open as a menu instead.
+A long press opens the same bar where the browser makes one a menu, such as Chrome on Android. Rows you add to `contextMenu` open as a menu instead.
 
 ### Dialogs
 

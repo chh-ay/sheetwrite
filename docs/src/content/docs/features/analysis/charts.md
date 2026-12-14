@@ -478,9 +478,9 @@ does ([Create a PivotChart](https://support.microsoft.com/en-us/office/create-a-
   same way
   ([Change the display of chart axes](https://support.microsoft.com/en-us/office/change-the-display-of-chart-axes)).
 
-The chart keeps no values of its own. The engine's `pivot` family computes the
-pivot; it loads as soon as the workbook has a pivot, and the chart has no
-series until it arrives. The code that reads pivots loads the first time such a
+The chart keeps no values of its own. The engine calculates the pivot with a
+part that [loads on demand](/docs/start/engine-families/), as soon as the workbook
+has a pivot, and the chart has no series until it arrives. The code that reads pivots loads the first time such a
 chart is drawn.
 
 On a worksheet, select a cell of a pivot to show **Insert › Charts ›
@@ -515,8 +515,8 @@ and LibreOffice open these files with the charts shown.
 | `anchor` | The top-left cell, its offset and the chart size |
 
 Imported charts read the same cells as the Excel chart, so a cell edit updates
-them. Import keeps an Excel chart that this table cannot hold as an opaque part
-and emits an `unsupported-feature` warning. Examples are 3-D charts, combo
+them. An Excel chart that this table cannot hold is kept as is, unread, with an
+`unsupported-feature` warning. Examples are 3-D charts, combo
 charts with a bar, scatter, pie or doughnut plot, Excel PivotCharts, and
 series that read several ranges. See
 [Kept parts and round trips](/docs/import-export/kept-parts-and-round-trips/).
@@ -529,7 +529,7 @@ pivot's values, and those values as the chart's cache:
   table's rows, as Excel's PivotCharts do, also in compact layout and with
   subtotals.
 - Over a pivot whose values the export writes as cells, for example a pivot
-  item on a dashboard or a pivot kept in Sheetwrite metadata, the chart reads
+  item on a dashboard or a pivot kept in Sheetwrite's own data, the chart reads
   those cells when the points fill them in order, as a tabular pivot without
   subtotals writes them.
 - Otherwise the chart holds literal data. OOXML has no literal categories
@@ -540,13 +540,13 @@ pivot's values, and those values as the chart's cache:
 - Category axes write `c:noMultiLvlLbl` either way, as Excel does: without
   it, Excel draws one row of labels.
 
-Category levels are `c:multiLvlStrRef` in both directions. Sheetwrite keeps
-the chart's `pivot` in its metadata, so the file opens in Sheetwrite as a
-chart over the pivot again.
+Category levels are `c:multiLvlStrRef` in both directions. Sheetwrite also
+saves the chart's `pivot` in its own data in the file, so the file opens in
+Sheetwrite as a chart over the pivot again.
 
-Import reads each chart part once per drawing. Repeated frames for that part
-stay opaque and emit the same warning. Once a sheet reaches its chart limit,
-further chart frames also stay opaque instead of being parsed into charts.
+Import reads each chart part once per drawing. Further frames that show the
+same part are kept as is, with the same warning. Once a sheet reaches its chart
+limit, further charts are also kept as is instead of being read.
 
 Export writes each chart's text, gridlines, axis lines and chart area border
 as Excel saves them, so Excel draws them as Sheetwrite does. Import reads each
@@ -568,11 +568,11 @@ and the first six series stay apart. Export writes `themeColors` as the file's t
 kept no theme part of its own.
 
 To use your own palette whatever the workbook's theme, set
-`--sheetwrite-chart-1` to `--sheetwrite-chart-6` on the grid's host element.
+`--sheetwrite-chart-1` to `--sheetwrite-chart-6` on the grid's element.
 
 ## Live data without a grid
 
-A host that draws its own charts can read the same live data.
+An app that draws its own charts can read the same live data.
 `createChartViewCache(store)` from `@sheetwrite/charts` returns resolved views:
 the values, categories and number formats of each series. It notifies its
 listeners when a chart's data changes, and gives no notice for edits to other

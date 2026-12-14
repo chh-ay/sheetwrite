@@ -1,6 +1,6 @@
 ---
 title: Public API contract
-description: How Sheetwrite defines supported entry points, declaration stability, and generated reference pages.
+description: Which Sheetwrite imports are public and stable, how a breaking change is recorded, and where the generated API pages come from.
 ---
 
 Sheetwrite treats each package `exports` map as the public boundary. Before any package publishes, the release check builds the packages, reads the emitted declarations with TypeScript, and rejects undocumented, ambiguous, or accidentally exposed symbols.
@@ -13,7 +13,7 @@ Every exported subpath has one explicit classification:
 | --- | --- |
 | `supported` | Public application API. The generated reference describes it. Before 1.0, a minor release can change it; see [Deprecations and removals](#deprecations-and-removals). |
 | `internal` | Required runtime plumbing, such as the WASM loader. Published intentionally but not a general extension surface. |
-| `test-only` | Deterministic harnesses for consumers' tests; never production code. |
+| `test-only` | Helpers for your own tests that give the same result on every run; never production code. |
 | `asset` | CSS, Worker, or WASM bytes rather than a TypeScript symbol surface. |
 
 The `internal` entry points are the engine package (`@sheetwrite/wasm` and `@sheetwrite/wasm/history`) and `@sheetwrite/core/codec`, which is for Sheetwrite's own codecs; no compatibility promise.
@@ -22,7 +22,7 @@ The [generated API index](/docs/api/) lists every package entry point, its class
 
 ## What the manifest records
 
-For every TypeScript export, the canonical manifest records:
+For every TypeScript export, the API manifest records:
 
 - symbol name and declaration kind;
 - normalized primary signature;
@@ -36,7 +36,7 @@ Named re-exports preserve documentation from both the export statement and the d
 
 `bun run api:check` compares the built exports with the reviewed baseline in `scripts/public-api/`: one file per package entry point, such as `core/index.txt` for `@sheetwrite/core` and `core/history.txt` for `@sheetwrite/core/history`, listing every export by name with its kind and declaration. Each declaration has its own block, with each member, array element and union arm on its own line. An export the files do not list, a listed export that is gone, or an export whose kind or declaration changed fails the check until `bun run api:baseline` rewrites the files and the declaration diff is reviewed. Changes to different exports, or to different members of one declaration, edit different lines, so they merge without conflict. The check also catches duplicate declaration merges, missing documentation, and dependency types that leak into the public surface.
 
-The API manifest describes type compatibility. Runtime behavior remains protected by package tests, adapter lifecycle contracts, browser scenarios, canonical tarball checks, and delivery-size budgets.
+The API manifest describes type compatibility. Runtime behavior is covered by package tests, the framework component lifecycle tests, browser scenarios, checks of the published package files, and download-size budgets.
 
 ## Deprecations and removals
 

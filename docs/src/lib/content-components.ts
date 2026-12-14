@@ -1,4 +1,4 @@
-import { ICON_ID_PREFIX } from "../icons/icon-href.js";
+import { ICON_SPRITE_PATH } from "../icons/icon-href.js";
 import type { IconName } from "../icons/icon-names.js";
 import { element, type HastNode } from "./build-hast.js";
 import { captionParts, SHORT_CODE_CLASS, SHORT_CODE_LENGTH } from "./inline-code.js";
@@ -174,9 +174,9 @@ function list_attribute(node: ContentNode, name: string): string[] {
     .filter(Boolean);
 }
 
-/** A sprite icon, drawn by the page's inline symbol sheet. */
+/** A sprite icon: a reference to its symbol in the site's sprite file. */
 export function spriteIcon(name: string, size: "sm" | "md" | "lg" = "sm"): ContentNode {
-  return element("svg", [element("use", [], { href: `#${ICON_ID_PREFIX}${name}` })], {
+  return element("svg", [element("use", [], { href: `${ICON_SPRITE_PATH}#${name}` })], {
     className: ["sw-icon"],
     dataSize: size,
     ariaHidden: "true",
