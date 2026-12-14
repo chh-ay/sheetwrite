@@ -274,18 +274,18 @@ function PerformanceShowcase() {
           {
             id: "scale",
             label: "Scale",
-            title: "A billion cells. Within reach.",
+            title: "A billion cells, one scroll away.",
             task: (
               <>
-                Fly through {SCALE_ROWS.toLocaleString("en")} rows ×{" "}
-                {SCALE_COLUMNS.toLocaleString("en")} columns of financial operations, or go to any
-                cell. Only the tiles you visit load.
+                Scroll through {SCALE_ROWS.toLocaleString("en")} rows ×{" "}
+                {SCALE_COLUMNS.toLocaleString("en")} columns of financial data, or jump to any cell.
+                Only the part you look at is loaded.
               </>
             ),
             facts: [
               { label: "Rows", value: SCALE_ROWS.toLocaleString("en") },
               { label: "Columns", value: SCALE_COLUMNS.toLocaleString("en") },
-              { label: "Addresses", value: SCALE_LOGICAL_CELLS.toLocaleString("en") },
+              { label: "Cells", value: SCALE_LOGICAL_CELLS.toLocaleString("en") },
             ],
             stage: (
               <Island
@@ -304,9 +304,9 @@ function PerformanceShowcase() {
                 title="What stays loaded"
               >
                 <p>
-                  Rows load in pages. The pages in view and the ones near them stay in memory,
-                  within a budget for unedited pages. Pages further away are evicted, and your page
-                  provider fetches them again when you scroll back.
+                  Rows load in pages. The pages on screen and the ones near them stay in memory, up
+                  to a limit for pages you have not edited. Pages further away are dropped, and your
+                  code loads them again when you scroll back.
                 </p>
               </ShowcaseSection>
             ),
@@ -335,7 +335,7 @@ function PerformanceShowcase() {
             task: (
               <>
                 Change one cell that {ROWS.toLocaleString("en")} formulas read, or move{" "}
-                {LOOKUPS.toLocaleString("en")} lookups. The page times each recalculation and paint
+                {LOOKUPS.toLocaleString("en")} lookups. The page times each recalculation and redraw
                 in your browser.
               </>
             ),

@@ -1,3 +1,4 @@
+import { afterLoadWhenIdle, sparesData } from "@docs/lib/deferred-start.js";
 import { createSignal, For, onCleanup, onMount, Show } from "solid-js";
 
 import {
@@ -33,11 +34,6 @@ const TOTAL_ROW = PLAN_REGIONS.length + 1;
 const AXIS_STEP = 1000;
 const AXIS_STEPS_PAST_TALLEST = 2;
 const PERCENT = 100;
-/** The browser may put the engine's start off this long while it is busy. */
-const IDLE_TIMEOUT_MS = 2000;
-/** Without `requestIdleCallback`, the engine starts this long after the page has loaded. */
-const AFTER_LOAD_DELAY_MS = 200;
-const SLOW_CONNECTION = /(^|-)2g$/;
 
 const STATUS: Readonly<Record<Exclude<HeroSheetState, "live">, string>> = {
   still: "The engine loads after the page. Then change a number.",
@@ -45,37 +41,6 @@ const STATUS: Readonly<Record<Exclude<HeroSheetState, "live">, string>> = {
   loading: "Starting the engine…",
   failed: "The engine could not start. The sheet shows its starting numbers.",
 };
-
-/** The connection facts a page may read; not every browser has them. */
-interface ConnectionFacts {
-  readonly saveData?: boolean;
-  readonly effectiveType?: string;
-}
-
-/** True when the reader asked to save data or the link is too slow to spend it unasked. */
-function spares_data(): boolean {
-  const connection = (navigator as Navigator & { readonly connection?: ConnectionFacts })
-    .connection;
-  if (connection === undefined) return false;
-  return connection.saveData === true || SLOW_CONNECTION.test(connection.effectiveType ?? "");
-}
-
-/** Runs `run` once the page has loaded and the browser is idle; returns its cancel. */
-function after_load_when_idle(run: () => void): () => void {
-  let cancel = () => window.removeEventListener("load", schedule);
-  function schedule(): void {
-    if ("requestIdleCallback" in window) {
-      const handle = window.requestIdleCallback(run, { timeout: IDLE_TIMEOUT_MS });
-      cancel = () => window.cancelIdleCallback(handle);
-    } else {
-      const handle = setTimeout(run, AFTER_LOAD_DELAY_MS);
-      cancel = () => clearTimeout(handle);
-    }
-  }
-  if (document.readyState === "complete") schedule();
-  else window.addEventListener("load", schedule, { once: true });
-  return () => cancel();
-}
 
 function count(amount: number, noun: string): string {
   return `${amount} ${noun}${amount === 1 ? "" : "s"}`;
@@ -234,8 +199,8 @@ export function HeroSheet() {
   };
 
   onMount(() => {
-    if (spares_data()) show("waiting");
-    else cancel_start = after_load_when_idle(start);
+    if (sparesData()) show("waiting");
+    else cancel_start = afterLoadWhenIdle(start);
   });
   onCleanup(() => {
     removed = true;

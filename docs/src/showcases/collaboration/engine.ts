@@ -632,7 +632,7 @@ export function createCollaborationEngine(
       await clients.b?.presence.publishNow();
       if (generation !== boot_generation) return;
       setStatus("ready");
-      setStatusDetail("Two live clients, one sequencing server");
+      setStatusDetail("Two people, one server");
     } catch (error) {
       if (generation !== boot_generation) return;
       setStatus("error");

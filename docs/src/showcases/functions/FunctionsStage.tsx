@@ -93,12 +93,12 @@ export function FunctionsStage(props: FunctionsStageProps) {
       actions={
         <ShowcaseActions>
           <ShowcaseAction
-            label="Pick a family"
+            label="Pick a category"
             result={<span data-testid="functions-family-result">{family_result()}</span>}
           >
             <Select
               id="functions-family"
-              label="Family"
+              label="Category"
               onChange={(value) =>
                 void action.run("The family", (current) => current.showFamily(value as FamilyId))
               }

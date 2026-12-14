@@ -64,6 +64,9 @@ async function show_in_grid(page, locator) {
     const box = object.getBoundingClientRect();
     const overhang = Math.min(box.bottom - view.bottom, box.top - view.top);
     if (overhang > 0) scroller.scrollTop += overhang;
+    // A grid narrower than the object's reach cuts it at the right edge.
+    const overhang_right = Math.min(box.right - view.right, box.left - view.left);
+    if (overhang_right > 0) scroller.scrollLeft += overhang_right;
   });
   await page.waitForTimeout(SETTLE_MS);
   await locator.scrollIntoViewIfNeeded();
@@ -71,7 +74,12 @@ async function show_in_grid(page, locator) {
 
 async function open_showcase(page, path, ready) {
   await page.goto(path);
-  await page.getByRole("button", { name: ready }).first().waitFor({ timeout: READY_TIMEOUT_MS });
+  // On a narrow screen the steps show one at a time, so the ready step may
+  // wait behind the pager: present is enough.
+  await page
+    .getByRole("button", { name: ready, includeHidden: true })
+    .first()
+    .waitFor({ state: "attached", timeout: READY_TIMEOUT_MS });
   // A showcase starts its grid once the grid's host comes within 200 px of the
   // screen (docs/src/showcases/lib/near-viewport.ts). On a short phone the
   // host starts lower than that, so scroll it up to the screen's foot, as a

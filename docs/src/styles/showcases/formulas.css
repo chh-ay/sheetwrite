@@ -19,6 +19,20 @@
   }
 }
 
+/* In the steps pane beside the app the field takes the pane's width, and the
+   button the line under it. */
+@media (min-width: 72rem) {
+  .sw-showcase__demo[data-try="beside"] .sw-showcase__try-form:has(.sw-fx-draft) {
+    flex-wrap: wrap;
+  }
+
+  .sw-showcase__demo[data-try="beside"] .sw-showcase__try-form .sw-fx-draft {
+    flex: 1 1 100%;
+    width: auto;
+    max-width: none;
+  }
+}
+
 .sw-fx-families {
   display: flex;
   flex-wrap: wrap;

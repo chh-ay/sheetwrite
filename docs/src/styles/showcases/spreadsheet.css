@@ -1,6 +1,10 @@
 /* The spreadsheet showcase's window narrows in place, so the ribbon's fold is
    visible, not simulated. */
+/* As wide as the demo, or the narrow width it is set to, centred. The width
+   is stated because the demo lays its parts out as a grid or a column, where
+   auto margins would shrink the window to its content. */
 .sw-spreadsheet-window {
+  width: 100%;
   margin: 0 auto;
   transition: max-width var(--sw-motion-slow) var(--sw-motion-standard);
 }

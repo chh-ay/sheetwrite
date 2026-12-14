@@ -190,7 +190,7 @@ export function DatabaseStage(props: DatabaseStageProps) {
             testId="dbx-large-undo"
           />
           <ShowcaseAction
-            hint="Change an amount in the grid: the journal below logs the durable write."
+            hint="Change an amount in the grid: the journal below logs the save."
             label="Edit by hand"
           />
         </ShowcaseActions>
@@ -280,7 +280,8 @@ export function DatabaseStage(props: DatabaseStageProps) {
                 each={log()}
                 fallback={
                   <li class="sw-dbx__log-empty">
-                    Change an amount in the Grid. The durable write and acknowledgement appear here.
+                    Change an amount in the grid. The save, and the server's confirmation, show
+                    here.
                   </li>
                 }
               >

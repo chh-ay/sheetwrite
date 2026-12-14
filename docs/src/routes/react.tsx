@@ -19,7 +19,7 @@ import layoutStylesheet from "@docs/styles/showcase-layout.css?url";
 import stageStylesheet from "@docs/styles/workbench-stage.css?url";
 
 const description =
-  "Filter 100,000 pipeline accounts or edit a formula. React controls the query, while the grid calculates workbook KPIs and records edit history.";
+  "Filter 100,000 sales accounts or edit a formula. React state holds the filters; the grid computes the totals and keeps the undo history.";
 
 /** The workbench's panels, in the page's static HTML (the workbench renders in the browser). */
 const panels: readonly FrameworkPanel[] = [
@@ -120,7 +120,7 @@ function ReactRoute() {
         code={code}
         proofArt={FRAMEWORK_PROOF_ART}
         description={description}
-        eyebrow="REACT / CONTROLLED ANALYTICS"
+        eyebrow="React"
         framework="react"
         guide="/docs/frameworks/react/"
         packageName="@sheetwrite/react"
@@ -148,7 +148,7 @@ function ReactRoute() {
           },
         ]}
         sourcePath="docs/src/showcases/ReactWorkbench.tsx"
-        title="React-controlled pipeline analytics."
+        title="Filter 100,000 accounts from React state."
       >
         <Island component={ReactWorkbenchIsland} name="workbench-react" props={{}} />
       </FrameworkPage>

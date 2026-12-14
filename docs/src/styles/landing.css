@@ -1,7 +1,7 @@
 /* ==========================================================================
    Landing (root route)
 
-   The page is laid out on a sheet (landing/base.css). The hero's workbook is
+   The page is laid out on a sheet (sheet.css). The hero's workbook is
    a table at first paint and the real engine after the page has loaded.
    ArchitectureScene uses a seekable scripted timeline: numbered chapter
    buttons restart from that chapter; reduced motion keeps the selected frame
@@ -11,6 +11,7 @@
    ========================================================================== */
 
 /* Page parts, in cascade order: later parts and the responsive rules override earlier ones. */
+@import "./sheet.css";
 @import "./landing/base.css";
 @import "./landing/hero.css";
 @import "./landing/index.css";
