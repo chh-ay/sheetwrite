@@ -252,7 +252,7 @@ test.describe("database proof", () => {
       await page.getByRole("button", { name: "Close and reopen session" }).click();
       await page
         .getByRole("navigation", { name: "Site", exact: true })
-        .getByRole("link", { name: "Docs", exact: true })
+        .getByRole("link", { name: "Guides", exact: true })
         .click();
       await expect(page).toHaveURL(/\/docs\/$/);
       // A boot that finished after unmount would keep its connection open and

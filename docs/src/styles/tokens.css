@@ -489,7 +489,6 @@
   --sw-frame-max: var(--sw-page-max);
   /* Fixed widths in the docs bar, so the web font swapping in moves nothing. */
   --sw-docs-search-width: 13.5rem;
-  --sw-docs-link-width: 4.25rem;
   --sw-header-search-max: 28rem;
   /* The search dialog: a command palette, as wide and tall as a column. */
   --sw-dialog-width: 43rem;
