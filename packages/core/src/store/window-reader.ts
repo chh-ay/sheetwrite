@@ -1201,8 +1201,8 @@ export class StoreWindowReader {
   /** The number format of a cell's own style, without its column's. */
   private own_number_format(sheet: SheetId, row: number, col: number): string | undefined {
     if (this.sheets.find(sheet) === undefined) return undefined;
-    const [id = 0] = this.wasm.rangeStyleIds(this.sheets.handleOf(sheet), row, col, row, col);
-    return this.styles.get(id).numberFormat;
+    return this.styles.get(this.wasm.cellStyleId(this.sheets.handleOf(sheet), row, col))
+      .numberFormat;
   }
 
   private merge_hyperlink_styles(window: StyleOverlayWindow, sheet: SheetId): void {

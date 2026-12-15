@@ -1,9 +1,30 @@
 //! What a cell read returns across the boundary: one cell's value and style,
-//! or a batch of cells with their text stored once.
+//! one cell's style alone, or a batch of cells with their text stored once.
 
 use wasm_bindgen::prelude::*;
 
+use super::CellStore;
+use crate::sheet_handle::SheetHandle;
 use crate::types::KIND_EMPTY;
+
+#[wasm_bindgen]
+impl CellStore {
+    /// The style id of one cell: `0`, the default style, for a cell outside
+    /// the sheet or not loaded yet, as `getCell` reports it. A write that
+    /// keeps the cell's style reads only this, not the whole cell.
+    #[wasm_bindgen(js_name = cellStyleId)]
+    #[must_use]
+    pub fn cell_style_id(&self, sheet: u32, row: usize, column: usize) -> u32 {
+        let handle = SheetHandle::from_raw(sheet);
+        let Some(data) = self.sheets.get(handle.index()) else {
+            return 0;
+        };
+        if !data.cells.contains_cell(row, column) || !data.cells.is_loaded(row, column) {
+            return 0;
+        }
+        data.cells.style_at(data.cells.index(row, column))
+    }
+}
 
 /// Result of a single-cell read.
 #[wasm_bindgen]
