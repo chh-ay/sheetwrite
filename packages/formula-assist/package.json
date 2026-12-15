@@ -5,6 +5,7 @@
   "description": "Formula autocomplete for the Sheetwrite formula bar: suggests the rest of an Excel formula as you type, accepted with Tab.",
   "license": "MIT",
   "engines": {
+    "bun": ">=1.4.5",
     "node": ">=26"
   },
   "repository": {

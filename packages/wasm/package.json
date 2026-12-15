@@ -5,6 +5,7 @@
   "description": "The Sheetwrite calculation engine in Rust and WebAssembly: Excel formulas including LAMBDA, GROUPBY and PIVOTBY, pivot tables, the Data Model and DAX measures, over a columnar store.",
   "license": "MIT",
   "engines": {
+    "bun": ">=1.4.5",
     "node": ">=26"
   },
   "repository": {

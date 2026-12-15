@@ -10,4 +10,4 @@
 "@sheetwrite/xlsx": minor
 ---
 
-Node 26, the long-term support line, is the oldest Node that Sheetwrite supports; Node 25 is past its end of life. Every package declares `engines: { "node": ">=26" }`, so npm warns when it is installed on an older Node, and the `unsupported-runtime` message names Node 26.
+Node 26, the long-term support line, is the oldest Node that Sheetwrite supports; Node 25 is past its end of life. Bun 1.4.5 is the oldest supported Bun. Every package declares `engines: { "bun": ">=1.4.5", "node": ">=26" }`, so the package manager warns on an older runtime, and the `unsupported-runtime` message names Node 26.
