@@ -974,6 +974,11 @@ toolchain, command and observed effective CPU affinity. `cpuSlot` is the
 reservation, not an override of that effective mask. Legacy records without
 an explicit override can use their recorded slot mask. The comparison rejects
 a same-suite affinity mismatch; different suites need not share one mask.
+`cpuResidency` counts, by CPU, the scope's processes found running there,
+sampled every 50 ms from `/proc/<pid>/stat`. A mask only bounds where the
+work may run; the counts show where it ran. On the release machine an
+E-core or the second thread of a busy core times the same code 1.5–2× slower,
+so check that a suite's counts fall on the CPUs its mask intends.
 
 The machine in a record, and in the chart-tracking and pivot
 artifacts, is a label such as `linux-i9-12900h` or `mac-m5-pro`,

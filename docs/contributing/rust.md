@@ -19,7 +19,7 @@ bun scripts/check-engine-exports.ts  # after build:packages: callers of generate
 - **One lint set.** The root `Cargo.toml` holds the workspace's lint tables,
   and each crate takes them with `[lints]` and `workspace = true`;
   `bun scripts/rust-lint.ts` fails when a crate sets lints of its own. The repo
-  root also holds the one `clippy.toml` and `rustfmt.toml` that all three
+  root also holds the one `.clippy.toml` and `.rustfmt.toml` that all three
   crates use.
 - **Every build is linted.** Clippy runs on the native build with tests and
   on the shipped WASM library, with and without the `analysis` feature.
@@ -45,7 +45,7 @@ bun scripts/check-engine-exports.ts  # after build:packages: callers of generate
   for its Clippy runs (`COUNTED_RUSTC_LINTS`), so the baseline counts it like
   a Clippy lint until it reaches zero and is denied.
 - **Spelling and dependencies.** The same check runs `typos` over the crate
-  sources (`typos.toml` lists the Excel function names it would flag) and
+  sources (`.typos.toml` lists the Excel function names it would flag) and
   `cargo deny` for the licenses, bans and sources of every dependency
   (`deny.toml`). `bun scripts/install-tools.ts rust-checks` installs both at
   the versions CI uses.
@@ -216,7 +216,7 @@ What the lint set asks for, and how to satisfy it here.
   that every branch above it left.
 - **Names are words.** No one-letter names except `i`, `j` and `k` as
   counters in sort and matrix code, and no abbreviations from the list in
-  `clippy.toml` (`idx`, `buf`, `val`, `len`, ...). Blocks nest at most four
+  `.clippy.toml` (`idx`, `buf`, `val`, `len`, ...). Blocks nest at most four
   deep inside a function, and a function takes at most one `bool`: a second
   flag becomes an enum that names the choice.
 - **No `std` `HashMap`, `HashSet` or `LinkedList`.** Use `FxHashMap` and

@@ -19,6 +19,7 @@ import { Route as DocsIndexRouteImport } from './routes/docs.index'
 import { Route as DocsSplatRouteImport } from './routes/docs.$'
 import { Route as ShowcasesIndexRouteImport } from './routes/showcases.index'
 import { Route as ShowcasesAnalysisRouteImport } from './routes/showcases.analysis'
+import { Route as ShowcasesChartsRouteImport } from './routes/showcases.charts'
 import { Route as ShowcasesCollaborationRouteImport } from './routes/showcases.collaboration'
 import { Route as ShowcasesDataModelRouteImport } from './routes/showcases.data-model'
 import { Route as ShowcasesDataToolsRouteImport } from './routes/showcases.data-tools'
@@ -95,6 +96,11 @@ const ShowcasesIndexRoute = ShowcasesIndexRouteImport.update({
 const ShowcasesAnalysisRoute = ShowcasesAnalysisRouteImport.update({
   id: '/showcases/analysis',
   path: '/showcases/analysis',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ShowcasesChartsRoute = ShowcasesChartsRouteImport.update({
+  id: '/showcases/charts',
+  path: '/showcases/charts',
   getParentRoute: () => rootRouteImport,
 } as any)
 const ShowcasesCollaborationRoute = ShowcasesCollaborationRouteImport.update({
@@ -244,6 +250,7 @@ export interface FileRoutesByFullPath {
   '/vue': typeof VueRoute
   '/docs/$': typeof DocsSplatRoute
   '/showcases/analysis': typeof ShowcasesAnalysisRoute
+  '/showcases/charts': typeof ShowcasesChartsRoute
   '/showcases/collaboration': typeof ShowcasesCollaborationRoute
   '/showcases/data-model': typeof ShowcasesDataModelRoute
   '/showcases/data-tools': typeof ShowcasesDataToolsRoute
@@ -283,6 +290,7 @@ export interface FileRoutesByTo {
   '/vue': typeof VueRoute
   '/docs/$': typeof DocsSplatRoute
   '/showcases/analysis': typeof ShowcasesAnalysisRoute
+  '/showcases/charts': typeof ShowcasesChartsRoute
   '/showcases/collaboration': typeof ShowcasesCollaborationRoute
   '/showcases/data-model': typeof ShowcasesDataModelRoute
   '/showcases/data-tools': typeof ShowcasesDataToolsRoute
@@ -323,6 +331,7 @@ export interface FileRoutesById {
   '/vue': typeof VueRoute
   '/docs/$': typeof DocsSplatRoute
   '/showcases/analysis': typeof ShowcasesAnalysisRoute
+  '/showcases/charts': typeof ShowcasesChartsRoute
   '/showcases/collaboration': typeof ShowcasesCollaborationRoute
   '/showcases/data-model': typeof ShowcasesDataModelRoute
   '/showcases/data-tools': typeof ShowcasesDataToolsRoute
@@ -364,6 +373,7 @@ export interface FileRouteTypes {
     | '/vue'
     | '/docs/$'
     | '/showcases/analysis'
+    | '/showcases/charts'
     | '/showcases/collaboration'
     | '/showcases/data-model'
     | '/showcases/data-tools'
@@ -403,6 +413,7 @@ export interface FileRouteTypes {
     | '/vue'
     | '/docs/$'
     | '/showcases/analysis'
+    | '/showcases/charts'
     | '/showcases/collaboration'
     | '/showcases/data-model'
     | '/showcases/data-tools'
@@ -442,6 +453,7 @@ export interface FileRouteTypes {
     | '/vue'
     | '/docs/$'
     | '/showcases/analysis'
+    | '/showcases/charts'
     | '/showcases/collaboration'
     | '/showcases/data-model'
     | '/showcases/data-tools'
@@ -482,6 +494,7 @@ export interface RootRouteChildren {
   VueRoute: typeof VueRoute
   DocsSplatRoute: typeof DocsSplatRoute
   ShowcasesAnalysisRoute: typeof ShowcasesAnalysisRoute
+  ShowcasesChartsRoute: typeof ShowcasesChartsRoute
   ShowcasesCollaborationRoute: typeof ShowcasesCollaborationRoute
   ShowcasesDataModelRoute: typeof ShowcasesDataModelRoute
   ShowcasesDataToolsRoute: typeof ShowcasesDataToolsRoute
@@ -583,6 +596,13 @@ declare module '@tanstack/solid-router' {
       path: '/showcases/analysis'
       fullPath: '/showcases/analysis'
       preLoaderRoute: typeof ShowcasesAnalysisRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/showcases/charts': {
+      id: '/showcases/charts'
+      path: '/showcases/charts'
+      fullPath: '/showcases/charts'
+      preLoaderRoute: typeof ShowcasesChartsRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/showcases/collaboration': {
@@ -786,6 +806,7 @@ const rootRouteChildren: RootRouteChildren = {
   VueRoute: VueRoute,
   DocsSplatRoute: DocsSplatRoute,
   ShowcasesAnalysisRoute: ShowcasesAnalysisRoute,
+  ShowcasesChartsRoute: ShowcasesChartsRoute,
   ShowcasesCollaborationRoute: ShowcasesCollaborationRoute,
   ShowcasesDataModelRoute: ShowcasesDataModelRoute,
   ShowcasesDataToolsRoute: ShowcasesDataToolsRoute,

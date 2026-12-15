@@ -15,13 +15,13 @@ permissions:
 
 env:
   BUN_VERSION: "1.4.5"
-  NODE_VERSION: "26.14.0"
+  NODE_VERSION: "26.15.0"
   NPM_VERSION: "12.2.3"
   RUST_VERSION: "1.100.1"
   WASM_TARGET: "wasm32-unknown-unknown"
   WASM_PACK_VERSION: "0.15.1"
   CARGO_AUDIT_VERSION: "0.23.0"
-  CARGO_LLVM_COV_VERSION: "0.9.3"
+  CARGO_LLVM_COV_VERSION: "0.9.4"
   # Pull requests restore caches but never save them: a pull request's cache can only be
   # restored by that same pull request, so saving there fills the 10 GB budget and evicts
   # the develop caches every branch shares.
@@ -88,7 +88,7 @@ jobs:
       - name: Install checksum-pinned wasm-pack, typos, cargo-deny and mbx
         run: bun scripts/install-tools.ts wasm-pack rust-checks mbx
       - name: Cache Rust compilations
-        uses: jdx/mr-boxington-action@00e19edad7cad5629639829cac4076ef979148eb # v1.7.5
+        uses: jdx/mr-boxington-action@3f106fb3da31d787c9c05b5b3fdb3f9b4ffca0b6 # v1.10.0
         with:
           github-cache-mode: objects
           isolate-objects-cache: true
@@ -267,7 +267,7 @@ jobs:
       - name: Install checksum-pinned mbx
         run: bun scripts/install-tools.ts mbx
       - name: Cache Rust compilations
-        uses: jdx/mr-boxington-action@00e19edad7cad5629639829cac4076ef979148eb # v1.7.5
+        uses: jdx/mr-boxington-action@3f106fb3da31d787c9c05b5b3fdb3f9b4ffca0b6 # v1.10.0
         with:
           github-cache-mode: objects
           isolate-objects-cache: true
@@ -457,7 +457,7 @@ jobs:
           bun install --frozen-lockfile
           bun scripts/install-tools.ts wasm-pack mbx
       - name: Cache Rust compilations
-        uses: jdx/mr-boxington-action@00e19edad7cad5629639829cac4076ef979148eb # v1.7.5
+        uses: jdx/mr-boxington-action@3f106fb3da31d787c9c05b5b3fdb3f9b4ffca0b6 # v1.10.0
         with:
           github-cache-mode: objects
           isolate-objects-cache: true

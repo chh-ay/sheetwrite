@@ -1,0 +1,160 @@
+/* The link lists of the API reference (scripts/docs-api.ts): the front
+   page's packages with their other entry points, and a large symbol's
+   members by task. A feature stylesheet (routes/__root.tsx): only the pages
+   that hold them load it.
+
+   Rows on thin rules, as the sidebar is: no boxes, no pills. Names in a row
+   are code-styled links separated by middots. */
+
+/* Every package: one row each, its glyph and name, what it is for, and the
+   other entry points it offers. */
+.sw-prose .api-packages {
+  margin: var(--sw-space-4) 0 var(--sw-space-6);
+  padding: 0;
+  border-top: var(--sw-hairline) solid var(--sw-border);
+  list-style: none;
+}
+
+/* A row is the column's width, not a paragraph's measure. */
+.sw-docs .sw-prose .api-package {
+  display: grid;
+  grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);
+  gap: 0 var(--sw-space-6);
+  align-items: start;
+  max-width: none;
+  margin: 0;
+  padding: var(--sw-space-2) 0;
+  border-bottom: var(--sw-hairline) solid var(--sw-border);
+}
+
+.sw-prose .api-package__name {
+  display: flex;
+  grid-row: span 2;
+  gap: var(--sw-gap);
+  align-items: center;
+  min-height: var(--sw-target-coarse);
+  color: var(--sw-fg-strong);
+  text-decoration: none;
+}
+
+/* The glyph as the sidebar draws it: its size, muted. */
+.sw-prose .api-package__name .sw-glyph {
+  color: var(--sw-fg-muted);
+  transition: color var(--sw-motion-fast) var(--sw-motion-standard);
+}
+
+.sw-prose .api-package__name code {
+  border: 0;
+  padding: 0;
+  background: transparent;
+  color: inherit;
+  font: var(--sw-weight-semibold) var(--sw-text-small) / var(--sw-leading-ui) var(--sw-font-mono);
+  overflow-wrap: anywhere;
+}
+
+.sw-prose .api-package__purpose {
+  margin: 0;
+  /* Its first line sits on the name's line, centred in the 44 px link. */
+  padding-top: calc((var(--sw-target-coarse) - 1lh) / 2);
+  color: var(--sw-fg);
+  font-size: var(--sw-text-small);
+  line-height: 1.6;
+}
+
+.sw-prose .api-package__entries {
+  margin: var(--sw-space-1) 0 var(--sw-space-2);
+  font-size: var(--sw-text-caption);
+  line-height: 1.8;
+}
+
+/* A large symbol's members by task: each task's names on one line of the
+   index, its name in the first column. */
+.sw-prose .api-member-index--tasks {
+  display: block;
+}
+
+.sw-prose .api-member-index--tasks dl {
+  margin: 0;
+  border-top: var(--sw-hairline) solid var(--sw-border);
+}
+
+.sw-prose .api-member-index--tasks dl > div {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 4fr);
+  gap: var(--sw-space-1) var(--sw-space-4);
+  align-items: baseline;
+  padding: var(--sw-space-2) 0;
+  border-bottom: var(--sw-hairline) solid var(--sw-border);
+}
+
+.sw-prose .api-member-index--tasks dt {
+  color: var(--sw-fg-strong);
+  font: var(--sw-weight-semibold) var(--sw-text-small) / var(--sw-leading-ui) var(--sw-font-body);
+}
+
+.sw-prose .api-member-index--tasks dd {
+  margin: 0;
+  font-size: var(--sw-text-caption);
+  line-height: 1.8;
+}
+
+/* The names: plain links in the line, not the generic member index's pills. */
+.sw-prose :is(.api-package__entries, .api-member-index--tasks dd) a {
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  color: var(--sw-fg);
+  text-decoration: none;
+  transition: color var(--sw-motion-fast) var(--sw-motion-standard);
+}
+
+.sw-prose :is(.api-package__entries, .api-member-index--tasks) code {
+  border: 0;
+  padding: 0;
+  background: transparent;
+  color: inherit;
+  white-space: nowrap;
+}
+
+.sw-prose .api-dot {
+  color: var(--sw-fg-muted);
+}
+
+@media (hover: hover) {
+  .sw-prose .api-package__name:hover,
+  .sw-prose .api-package__name:hover .sw-glyph,
+  .sw-prose :is(.api-package__entries, .api-member-index--tasks dd) a:hover {
+    color: var(--sw-accent-strong);
+  }
+
+  .sw-prose :is(.api-package__entries, .api-member-index--tasks dd) a:hover {
+    text-decoration: underline;
+    text-decoration-thickness: var(--sw-hairline);
+    text-underline-offset: var(--sw-underline-offset);
+  }
+}
+
+@media (max-width: 48rem) {
+  .sw-docs .sw-prose .api-package,
+  .sw-prose .api-member-index--tasks dl > div {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .sw-prose .api-package__name {
+    grid-row: auto;
+  }
+
+  .sw-prose .api-package__purpose {
+    padding-top: 0;
+  }
+}
+
+/* Phone touch targets: each name is a 44 px target, grown by padding on its
+   line rather than drawn as a button. */
+@media (max-width: 42rem) {
+  .sw-prose :is(.api-package__entries, .api-member-index--tasks dd) a {
+    display: inline-block;
+    min-width: var(--sw-target-coarse);
+    padding-block: calc((var(--sw-target-coarse) - 1lh) / 2);
+  }
+}

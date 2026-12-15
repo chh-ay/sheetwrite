@@ -16,6 +16,12 @@ declare global {
 /** Turn the active sheet right to left from the ribbon. */
 async function sheet_right_to_left(page: Page): Promise<void> {
   const tab = page.getByRole("tab", { name: "Page Layout", exact: true });
+  // The ribbon loads in its own chunk, after the grid, and a placeholder
+  // without tabs stands in until it arrives; a phone's ribbon keeps the tab,
+  // hidden, under More tabs. Ask where the tab is only once it exists.
+  await expect(
+    page.getByRole("tab", { name: "Page Layout", exact: true, includeHidden: true }),
+  ).toBeAttached();
   if (await tab.isVisible()) await tab.click();
   else {
     // A phone's ribbon lists the tabs that do not fit under More tabs.

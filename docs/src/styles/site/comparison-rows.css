@@ -1,0 +1,251 @@
+/* Comparison rows (docs/src/lib/comparison-rows.ts): one line per interaction,
+   its label, a lane on the figure's one scale and the times at the end. The
+   `pair` style draws a thin bar per library; the `tick` style draws
+   Sheetwrite's bar and the other library's median as a tick. */
+
+.cmp-rows {
+  --cmp-label: minmax(calc(2 * var(--sw-space-20)), calc(2.8 * var(--sw-space-20)));
+  --cmp-value: calc(1.25 * var(--sw-space-20));
+  --cmp-bar: var(--sw-space-1);
+  --cmp-measured: var(--sw-accent);
+  --cmp-base: var(--sw-fg-muted);
+  --cmp-gridline: var(--sw-border);
+
+  container: cmp-rows / inline-size;
+  margin: 0;
+  color: var(--sw-fg);
+  font-variant-numeric: tabular-nums;
+}
+
+.cmp-rows[data-style="tick"] {
+  --cmp-value: calc(2.2 * var(--sw-space-20));
+  --cmp-bar: calc(1.5 * var(--sw-space-1));
+}
+
+.sw-prose .cmp-rows :is(p, ul, li) {
+  margin: 0;
+}
+
+.cmp-rows ul {
+  padding: 0;
+  list-style: none;
+}
+
+/* ---- Key ---- */
+
+.cmp-rows__key {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sw-space-1) var(--sw-space-4);
+  margin-bottom: var(--sw-space-3);
+  color: var(--sw-fg-muted);
+  font-size: var(--sw-text-caption);
+}
+
+.cmp-rows__key span {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--sw-space-1-5);
+  white-space: nowrap;
+}
+
+.cmp-rows__key i {
+  display: inline-block;
+  width: var(--sw-space-4);
+  height: var(--cmp-bar);
+  border-radius: var(--sw-radius-round);
+  background: var(--cmp-measured);
+}
+
+.cmp-rows__key [data-series="base"] i {
+  background: var(--cmp-base);
+}
+
+.cmp-rows[data-style="tick"] .cmp-rows__key [data-series="base"] i {
+  width: calc(2 * var(--sw-hairline));
+  height: var(--sw-space-3);
+  border-radius: 0;
+  background: var(--sw-fg-strong);
+}
+
+.cmp-rows__key [data-series="whisker"] i {
+  height: var(--sw-space-2);
+  border-inline: var(--sw-hairline) solid var(--sw-fg-muted);
+  border-radius: 0;
+  background: linear-gradient(var(--sw-fg-muted), var(--sw-fg-muted)) center / 100%
+    var(--sw-hairline) no-repeat;
+}
+
+/* ---- Axis and rows share one grid: label, lane, value ---- */
+
+.cmp-rows__axis,
+.cmp-rows__row {
+  display: grid;
+  grid-template-columns: var(--cmp-label) minmax(0, 1fr) var(--cmp-value);
+  align-items: center;
+  column-gap: var(--sw-space-4);
+}
+
+.cmp-rows__axis {
+  padding-bottom: var(--sw-space-1-5);
+  border-bottom: var(--sw-hairline) solid var(--sw-border-strong);
+}
+
+.cmp-rows__axis-title {
+  color: var(--sw-fg-muted);
+  font-size: var(--sw-text-caption);
+}
+
+.cmp-rows__ticks {
+  position: relative;
+  grid-column: 2;
+  height: 1lh;
+  color: var(--sw-fg-muted);
+  font: var(--sw-weight-medium) var(--sw-text-eyebrow) / 1.6 var(--sw-font-mono);
+}
+
+.cmp-rows__ticks span {
+  position: absolute;
+  white-space: nowrap;
+  transform: translateX(-50%);
+}
+
+/* The end labels stay inside the lane; the others centre on their gridline. */
+.cmp-rows__ticks span:first-child {
+  transform: none;
+}
+
+.cmp-rows__ticks span:last-child {
+  transform: translateX(-100%);
+}
+
+.cmp-rows__group {
+  padding: var(--sw-space-2) 0;
+  border-bottom: var(--sw-hairline) solid var(--sw-border);
+}
+
+.cmp-rows__kind {
+  padding: var(--sw-space-1) 0;
+  color: var(--sw-fg-muted);
+  font: var(--sw-weight-semibold) var(--sw-text-eyebrow) / 1.4 var(--sw-font-mono);
+  letter-spacing: var(--sw-tracking-eyebrow);
+  text-transform: uppercase;
+}
+
+.cmp-rows__row {
+  min-height: calc(7.5 * var(--sw-space-1));
+  padding-block: var(--sw-space-0-5);
+}
+
+.cmp-rows__label {
+  color: var(--sw-fg-strong);
+  font-size: var(--sw-text-small);
+}
+
+/* The lane: the scale's gridlines, then one track per library. */
+.cmp-rows__lane {
+  display: grid;
+  align-content: center;
+  row-gap: var(--sw-space-1);
+  min-width: 0;
+  height: 100%;
+  background: repeating-linear-gradient(
+      to right,
+      var(--cmp-gridline) 0 var(--sw-hairline),
+      transparent var(--sw-hairline) calc(100% / var(--cmp-steps))
+    )
+    left / calc(100% + var(--sw-hairline)) 100% no-repeat;
+}
+
+.cmp-rows__track {
+  position: relative;
+  height: var(--cmp-bar);
+}
+
+.cmp-rows__bar {
+  position: absolute;
+  inset-block: 0;
+  left: 0;
+  border-radius: 0 var(--sw-radius-round) var(--sw-radius-round) 0;
+  background: var(--cmp-measured);
+}
+
+.cmp-rows__bar[data-series="base"] {
+  background: var(--cmp-base);
+}
+
+/* The whisker: a hairline from the lowest to the highest round, with an end at each. */
+.cmp-rows__whisker {
+  position: absolute;
+  top: 50%;
+  height: calc(var(--cmp-bar) + 2 * var(--sw-space-0-5));
+  border-inline: var(--sw-hairline) solid color-mix(in srgb, var(--sw-fg-strong) 55%, transparent);
+  background: linear-gradient(
+      color-mix(in srgb, var(--sw-fg-strong) 55%, transparent),
+      color-mix(in srgb, var(--sw-fg-strong) 55%, transparent)
+    )
+    center / 100% var(--sw-hairline) no-repeat;
+  transform: translateY(-50%);
+}
+
+/* The other library's median on Sheetwrite's lane. */
+.cmp-rows__tick {
+  position: absolute;
+  top: 50%;
+  width: calc(2 * var(--sw-hairline));
+  height: var(--sw-space-3);
+  margin-left: calc(-1 * var(--sw-hairline));
+  background: var(--sw-fg-strong);
+  transform: translateY(-50%);
+}
+
+.cmp-rows__value {
+  display: grid;
+  justify-items: end;
+  font: var(--sw-weight-medium) var(--sw-text-caption) / 1.25 var(--sw-font-mono);
+  white-space: nowrap;
+}
+
+.cmp-rows[data-style="tick"] .cmp-rows__value {
+  display: block;
+  text-align: right;
+}
+
+.cmp-rows__value b {
+  color: var(--sw-fg-strong);
+  font-weight: var(--sw-weight-semibold);
+}
+
+.cmp-rows__value [data-series="base"] {
+  color: var(--sw-fg-muted);
+}
+
+/* A narrow lane labels every other step from the first, so labels never touch. */
+@container cmp-rows (max-width: 48rem) {
+  .cmp-rows__ticks[data-dense] span:nth-child(even) {
+    visibility: hidden;
+  }
+}
+
+/* ---- Narrow: the label above its lane and times ---- */
+
+@container cmp-rows (max-width: 34rem) {
+  .cmp-rows__axis,
+  .cmp-rows__row {
+    grid-template-columns: minmax(0, 1fr) var(--cmp-value);
+  }
+
+  .cmp-rows__axis-title {
+    grid-column: 1 / -1;
+  }
+
+  .cmp-rows__ticks {
+    grid-column: 1;
+  }
+
+  .cmp-rows__label {
+    grid-column: 1 / -1;
+    padding-top: var(--sw-space-1);
+    font-size: var(--sw-text-caption);
+  }
+}

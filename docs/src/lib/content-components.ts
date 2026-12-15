@@ -1,6 +1,7 @@
 import { ICON_SPRITE_PATH } from "../icons/icon-href.js";
 import type { IconName } from "../icons/icon-names.js";
 import { element, type HastNode } from "./build-hast.js";
+import { type GlyphName, glyphMarkup, isGlyphName } from "./glyphs.js";
 import { captionParts, SHORT_CODE_CLASS, SHORT_CODE_LENGTH } from "./inline-code.js";
 import {
   LATEST_RELEASE,
@@ -50,7 +51,7 @@ export const CONTENT_COMPONENTS = {
   Info: ["title"],
   Check: ["title"],
   Danger: ["title"],
-  Excel: ["title"],
+  Excel: ["title", "glyph"],
   Tabs: ["sync"],
   Tab: ["title"],
   CodeGroup: ["sync"],
@@ -188,6 +189,19 @@ export function spriteIcon(name: string, size: "sm" | "md" | "lg" = "sm"): Conte
   });
 }
 
+/** A product glyph (lib/glyphs.ts) as static HTML, decorative like `spriteIcon`. */
+export function glyphElement(name: GlyphName): ContentNode {
+  const markup = glyphMarkup(name);
+  if (markup.kind === "sprite") {
+    return element("svg", [element("use", [], { href: markup.href })], {
+      className: ["sw-glyph"],
+      ariaHidden: "true",
+      focusable: "false",
+    });
+  }
+  return element("span", [], { className: ["sw-glyph"], ariaHidden: "true", style: markup.style });
+}
+
 /** The anchor of a heading or entry, as rehype-slug would make it. */
 export function anchorOf(value: string): string {
   return value
@@ -200,13 +214,24 @@ export function anchorOf(value: string): string {
 /**
  * A static callout: the tone's icon in a gutter, like a row header, beside
  * the tone's name and the body, with a title line only when the page gives
- * one. The tone's name labels it for assistive technology.
+ * one. The tone's name labels it for assistive technology. A `glyph`, the
+ * command an As in Excel note is about, stands in the gutter for the icon.
  */
-export function callout(tone: CalloutTone, body: HastNode[], title?: string): HastNode {
+export function callout(
+  tone: CalloutTone,
+  body: HastNode[],
+  options: { readonly title?: string; readonly glyph?: GlyphName } = {},
+): HastNode {
+  const { title, glyph } = options;
+  // A core glyph is a mask, which would clip a frame of its own: its cell frames it.
+  const mark =
+    glyph === undefined
+      ? spriteIcon(tone.icon, "md")
+      : element("span", [glyphElement(glyph)], { className: ["sw-callout__cell"] });
   return element(
     "aside",
     [
-      element("span", [spriteIcon(tone.icon, "md")], { className: ["sw-callout__gutter"] }),
+      element("span", [mark], { className: ["sw-callout__gutter"] }),
       element(
         "div",
         [
@@ -221,6 +246,16 @@ export function callout(tone: CalloutTone, body: HastNode[], title?: string): Ha
     ],
     { className: ["sw-callout"], dataTone: tone.tone, ariaLabel: title ?? tone.title },
   );
+}
+
+/** `<Excel glyph>`: the glyph of the command the note is about. Other callouts keep their icon. */
+function callout_glyph(node: ContentNode): GlyphName | undefined {
+  const name = attribute(node, "glyph");
+  if (name === undefined) return undefined;
+  if (node.name !== "Excel") throw new Error(`<${node.name}> takes no glyph; only <Excel> does`);
+  if (!isGlyphName(name))
+    throw new Error(`<Excel glyph="${name}"> is not a glyph in lib/glyphs.ts`);
+  return name;
 }
 
 function steps(node: ContentNode): ContentNode {
@@ -1038,6 +1073,37 @@ function release_strip(href: string): ContentNode[] {
   ];
 }
 
+/** `data-caption` → `dataCaption`, the property name hast gives an attribute. */
+function property_name(attribute_name: string): string {
+  if (attribute_name === "class") return "className";
+  if (attribute_name === "for") return "htmlFor";
+  return attribute_name.replace(/-([a-z])/g, (_match, letter: string) => letter.toUpperCase());
+}
+
+/**
+ * An HTML element an MDX page writes, such as `<div class="sw-grid-result">`,
+ * as the hast element a Markdown page's raw HTML becomes, so the plugins that
+ * read class names (grid results, section cards) see both alike. An element
+ * with an `{expression}` attribute stays JSX.
+ */
+function static_html(node: ContentNode): ContentNode | undefined {
+  if (node.type !== "mdxJsxFlowElement" && node.type !== "mdxJsxTextElement") return undefined;
+  if (typeof node.name !== "string" || !/^[a-z][a-z0-9]*$/.test(node.name)) return undefined;
+  const properties: Record<string, string | string[] | boolean> = {};
+  for (const item of node.attributes ?? []) {
+    if (item.type !== "mdxJsxAttribute") return undefined;
+    if (item.value === null || item.value === undefined) {
+      properties[property_name(item.name)] = true;
+    } else if (typeof item.value === "string") {
+      properties[property_name(item.name)] =
+        item.name === "class" ? item.value.split(/\s+/).filter(Boolean) : item.value;
+    } else {
+      return undefined;
+    }
+  }
+  return element(node.name, node.children ?? [], properties);
+}
+
 function is_component(node: ContentNode): node is ContentNode & { name: ComponentName } {
   return (
     (node.type === "mdxJsxFlowElement" || node.type === "mdxJsxTextElement") &&
@@ -1057,7 +1123,7 @@ export function contentComponents() {
     const sheets = new Set<string>();
     const visit = (node: ContentNode): ContentNode => {
       if (node.children !== undefined) node.children = node.children.map(visit);
-      if (!is_component(node)) return node;
+      if (!is_component(node)) return static_html(node) ?? node;
       const sheet = PAGE_STYLESHEETS[node.name];
       if (sheet !== undefined) sheets.add(sheet);
       // A card's screenshot swaps with the theme, as figure screenshots do.
@@ -1077,7 +1143,12 @@ export function contentComponents() {
         return node;
       }
       const tone = node.name in CALLOUTS ? CALLOUTS[node.name as keyof typeof CALLOUTS] : undefined;
-      if (tone !== undefined) return callout(tone, node.children ?? [], attribute(node, "title"));
+      if (tone !== undefined) {
+        return callout(tone, node.children ?? [], {
+          title: attribute(node, "title"),
+          glyph: callout_glyph(node),
+        });
+      }
       const render = STATIC[node.name];
       // Step renders inside Steps.
       return render === undefined ? node : render(node);

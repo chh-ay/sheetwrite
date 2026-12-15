@@ -3667,7 +3667,7 @@ export class StoreDataEngine {
 
   private write_sparse_block(
     bounds: Range,
-    cells: readonly { offset: number; value: CellValue; style?: CellStyle }[],
+    cells: readonly { offset: number; value: CellValue; style?: CellStyle; styleId?: number }[],
   ): boolean {
     const offsets = new Uint32Array(cells.length);
     const kinds = new Uint8Array(cells.length);
@@ -3682,7 +3682,7 @@ export class StoreDataEngine {
     for (let index = 0; index < cells.length; index++) {
       const cell = cells[index]!;
       offsets[index] = cell.offset;
-      styles[index] = this.styles.intern(cell.style);
+      styles[index] = cell.styleId ?? this.styles.intern(cell.style);
 
       if (cell.value.kind === "formula") {
         formula_offsets.push(cell.offset);
@@ -3890,15 +3890,15 @@ export class StoreDataEngine {
     switch (patch.op) {
       case "set": {
         if (!this.is_cell_in_bounds(patch.addr)) return false;
-        const before = changes || patch.style === undefined ? this.getCell(patch.addr) : null;
+        const before = changes ? this.getCell(patch.addr) : null;
         // A write without a style keeps the cell's own, as entering a value or
-        // formula does in Excel; `{}` removes it.
-        const style = patch.style ?? before?.style;
-        const bounds: Range = cellRange(patch.addr);
-
-        if (!this.write_sparse_block(bounds, [{ offset: 0, value: patch.value, style }])) {
-          return false;
-        }
+        // formula does in Excel, by its id; `{}` removes it.
+        const { sheet, row, col } = patch.addr;
+        const style_id = patch.style
+          ? this.styles.intern(patch.style)
+          : this.wasm.cellStyleId(this.sheets.handleOf(sheet), row, col);
+        const cell = { offset: 0, value: patch.value, styleId: style_id };
+        if (!this.write_sparse_block(cellRange(patch.addr), [cell])) return false;
 
         if (changes && before) {
           changes.push({
@@ -3906,7 +3906,7 @@ export class StoreDataEngine {
             oldValue: literal_of(before.resolved),
             newValue: patch.value,
             oldStyle: before.style,
-            newStyle: style,
+            newStyle: patch.style ?? before.style,
           });
         }
 

@@ -3,6 +3,7 @@ import { existsSync } from "node:fs";
 import { readdir, readFile, rm } from "node:fs/promises";
 import { join, relative, sep } from "node:path";
 
+import { ICON_SPRITE_PATH } from "../docs/src/icons/icon-href.js";
 import { GENERATED_CONTENT_DIRECTORIES } from "../docs/src/lib/generated-content.js";
 import { MOVED_HEADINGS } from "../docs/src/lib/moved-headings.js";
 import { MOVED_PAGES, MOVED_SHOWCASES, REMOVED_API_PAGES } from "../docs/src/lib/moved-pages.js";
@@ -23,6 +24,7 @@ import {
 } from "../docs/src/showcases/compatibility.js";
 import { STORE_MEMORY_PROTOCOL_VERSION } from "../packages/core/src/resource-accounting.js";
 import {
+  apiGuideIssues,
   consumerIndex,
   documentationLinkRoutes,
   movedPageIssues,
@@ -308,6 +310,8 @@ async function expected_generated_files(manifest: PublicApiManifest): Promise<Ex
   );
   const documentation_link_issues = unresolvedDocumentationLinks(manifest);
   if (documentation_link_issues.length > 0) throw new Error(documentation_link_issues.join("\n"));
+  const guide_issues = apiGuideIssues(manifest);
+  if (guide_issues.length > 0) throw new Error(guide_issues.join("\n"));
 
   const link_routes = documentationLinkRoutes(manifest);
   // "Referenced by" reads the whole API surface, so it is indexed once here
@@ -613,11 +617,13 @@ async function check_docs(
   failures.push(...trackerReferenceIssues(documents));
   failures.push(...unhighlightedFenceIssues(documents));
   const public_root = join(repositoryRoot, "docs/public");
-  const generated_public_files = new Set(
-    expected
+  const generated_public_files = new Set([
+    ...expected
       .filter((file) => file.path.startsWith(`${public_root}${sep}`))
       .map((file) => `/${posix(relative(public_root, file.path))}`),
-  );
+    // The build writes the icon sprite; generated pages draw site glyphs from it.
+    ICON_SPRITE_PATH,
+  ]);
   // Showcase snippets are not site pages, but their fences are checked like one:
   // each TypeScript snippet is a `compile` fence, so it builds as written.
   const showcase_snippets = await markdownDocuments(
@@ -704,14 +710,20 @@ async function check_docs(
     );
   }
 
-  const api_index =
-    expected.find((file) => file.path === join(contentRoot, "api/index.md"))?.content ?? "";
+  // The API front page links the entry points apps import; Package entry
+  // points lists every entry, so each entry page has a way in.
+  const api_index = [
+    join(contentRoot, "api/index.md"),
+    join(contentRoot, "reference/package-entry-points.md"),
+  ]
+    .map((path) => expected.find((file) => file.path === path)?.content ?? "")
+    .join("\n");
   for (const api_page_path of entry_page_keys) {
     const route = `/docs/${posix(relative(contentRoot, api_page_path)).replace(/\.md$/, "/")}`;
-    // The index links entries from raw-HTML table rows; markdown links stay
+    // The index links entries from raw-HTML rows; markdown links stay
     // recognized so prose references also satisfy the contract.
     if (!api_index.includes(`](${route})`) && !api_index.includes(`href="${route}"`)) {
-      failures.push(`generated API entry page is missing from the API index: ${route}`);
+      failures.push(`generated API entry page is linked from neither API index: ${route}`);
     }
   }
 

@@ -1027,8 +1027,8 @@ fn reference_family(
     range
 }
 
-/// Evaluates a LAMBDA call or helper; `#GETTING_DATA` while the lambda family is
-/// not resident.
+/// Evaluates a LAMBDA call or helper. A helper gives `#GETTING_DATA` while the
+/// lambda family is not resident; a call runs in the primary module.
 pub(crate) fn evaluate(
     store: &CellStore,
     invocation: Invocation,
@@ -1036,17 +1036,24 @@ pub(crate) fn evaluate(
     at: EvalAt,
     pass: &mut EvalPass<'_>,
 ) -> EvalResult {
+    let Invocation::Helper(helper) = invocation else {
+        return evaluate_call_family(store, arguments, at, pass);
+    };
     if !crate::families::is_resident(Module::Lambda) {
         return Value::Error(FormulaError::Loading);
     }
-    evaluate_family(store, invocation, arguments, at, pass)
+    evaluate_family(store, helper, arguments, at, pass)
 }
 
-/// [`evaluate`] once the family is resident; the suffix keeps it out of line.
+/// [`evaluate`]'s call of a LAMBDA value, such as a named LAMBDA's call in
+/// every row. It stays in the primary module, with the binding and call code
+/// it reaches: from the lambda family, each call made nine calls back into the
+/// primary module (the body's and arguments' evaluation, the name lookups and
+/// the slots' allocation), which cost a named LAMBDA's call about 12% more
+/// instructions. The suffix keeps it out of line.
 #[inline(never)]
-fn evaluate_family(
+fn evaluate_call_family(
     store: &CellStore,
-    invocation: Invocation,
     arguments: &[Ast],
     at: EvalAt,
     pass: &mut EvalPass<'_>,
@@ -1060,26 +1067,48 @@ fn evaluate_family(
         pass,
         depth: at.depth,
     };
-    let result = match invocation {
-        Invocation::Helper(Function::LAMBDA) => match arguments.split_last() {
+    let result = context.call_value(arguments);
+    context.pass.results.call_frame_mut().exit();
+    result.unwrap_or_else(Value::Error)
+}
+
+/// [`evaluate`]'s helpers once the family is resident; the suffix keeps it
+/// out of line.
+#[inline(never)]
+fn evaluate_family(
+    store: &CellStore,
+    helper: Function,
+    arguments: &[Ast],
+    at: EvalAt,
+    pass: &mut EvalPass<'_>,
+) -> EvalResult {
+    if let Err(error) = pass.results.call_frame_mut().enter() {
+        return Value::Error(error);
+    }
+    let mut context = Context {
+        store,
+        sheet: at.sheet,
+        pass,
+        depth: at.depth,
+    };
+    let result = match helper {
+        Function::LAMBDA => match arguments.split_last() {
             Some((_, names)) if valid_parameters(names) => Err(CalcReason::Lambda.error()),
             _ => Err(FormulaError::Value),
         },
-        Invocation::Helper(Function::ISOMITTED) if arguments.len() == 1 => {
+        Function::ISOMITTED if arguments.len() == 1 => {
             Ok(Value::Bool(context.is_omitted(&arguments[0])))
         }
-        Invocation::Helper(Function::ISOMITTED) => Err(FormulaError::Value),
-        Invocation::Call => context.call_value(arguments),
-        Invocation::Helper(Function::REDUCE) => {
-            reduce(&mut context, arguments, false).map(EvalMatrix::into_first)
+        Function::ISOMITTED => Err(FormulaError::Value),
+        Function::REDUCE => reduce(&mut context, arguments, false).map(EvalMatrix::into_first),
+        Function::BYCOL
+        | Function::BYROW
+        | Function::MAKEARRAY
+        | Function::MAP
+        | Function::SCAN => {
+            evaluate_with_context(&mut context, Invocation::Helper(helper), arguments)
+                .map(EvalMatrix::into_first)
         }
-        Invocation::Helper(
-            Function::BYCOL
-            | Function::BYROW
-            | Function::MAKEARRAY
-            | Function::MAP
-            | Function::SCAN,
-        ) => evaluate_with_context(&mut context, invocation, arguments).map(EvalMatrix::into_first),
     };
     context.pass.results.call_frame_mut().exit();
     result.unwrap_or_else(Value::Error)

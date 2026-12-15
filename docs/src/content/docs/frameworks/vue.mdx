@@ -14,7 +14,8 @@ starts Sheetwrite in the browser after it mounts.
 <div><dt>Change events</dt><dd><code>@grid-change</code></dd></div>
 </dl>
 
-## Install
+<Steps>
+<Step title="Install" titleSize="h2">
 
 ```sh verify
 npm install @sheetwrite/vue @sheetwrite/core
@@ -22,7 +23,8 @@ npm install @sheetwrite/vue @sheetwrite/core
 
 Import `@sheetwrite/vue/styles.css` once in your app. The examples import types such as `ChangeEvent` from `@sheetwrite/core`, so install it too.
 
-## Show a grid
+</Step>
+<Step title="Show a grid" titleSize="h2">
 
 Pass `columns` and `default-rows`. In templates, write event listeners in
 kebab-case, such as `@grid-change`.
@@ -59,6 +61,11 @@ const handleReady = (event: GridReadyEvent) => emit("ready", event);
 </template>
 ```
 
+</Step>
+</Steps>
+
+<LiveGrid name="first-grid" height={176} label="A grid like the one this code makes" caption="Edit an amount, or type `=SUM(B1:B3)` in the empty row." />
+
 ## Listen to changes
 
 `@grid-change` fires after each change to the grid. The component sets its
@@ -74,17 +81,14 @@ in place and which replace it.
 
 ## Server rendering
 
+<Warning>
+
 Importing or rendering the component on the server does not start Sheetwrite.
 In Nuxt or another server-rendered app, render it only in the browser.
 
-<CardGroup cols={3}>
-  <Card title="Run the Vue example" icon="framework-vue" href="/vue/">
-    The Vue setup in a running app.
-  </Card>
-  <Card title="Updates and resets" icon="lifecycle" href="/docs/frameworks/lifecycle/">
-    When the component creates, updates and destroys the grid.
-  </Card>
-  <Card title="@sheetwrite/vue API" icon="tab-api" href="/docs/api/vue/">
-    Every export of `@sheetwrite/vue`.
-  </Card>
-</CardGroup>
+</Warning>
+
+[Run the Vue example](/vue/) to see this setup in an app. The
+[`@sheetwrite/vue` API](/docs/api/vue/) lists every export.
+
+<Related pages={["/docs/frameworks/lifecycle/", "/docs/start/installation/", "/docs/start/first-grid/", "/docs/features/data/persistence/"]} />

@@ -1,14 +1,13 @@
-import {
-  CELL_ERROR_CODES,
-  type CellValue,
-  type ChartView,
-  type DataValidationOperand,
-  type DataValidationRule,
-  type Range,
-  type SheetSnapshot,
-  type WorkbookSnapshot,
+import type {
+  CellValue,
+  ChartView,
+  DataValidationOperand,
+  DataValidationRule,
+  Range,
+  SheetSnapshot,
+  WorkbookSnapshot,
 } from "@sheetwrite/core";
-import { cellA1, rangeA1 } from "@sheetwrite/core/codec";
+import { CELL_ERROR_CODES, cellA1, rangeA1 } from "@sheetwrite/core/codec";
 
 import { areaA1 } from "./cell-reference.js";
 import {

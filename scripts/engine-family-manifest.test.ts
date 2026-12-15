@@ -82,9 +82,13 @@ describe("familyManifest", () => {
   });
 
   it("writes wasm-split's manifest format", () => {
-    expect(manifestText({ families: new Map([["math", ["b", "a"]]]), shared: new Map() })).toBe(
-      "math\na\nb\n",
-    );
+    expect(
+      manifestText({
+        families: new Map([["math", ["b", "a"]]]),
+        shared: new Map(),
+        copied: new Map(),
+      }),
+    ).toBe("math\na\nb\n");
   });
 
   it("reads crate disambiguators of fewer than 16 hex digits", () => {
@@ -92,6 +96,18 @@ describe("familyManifest", () => {
     expect(familyManifest(short_crate, RULES).families.get("math")).toEqual([
       MATH_HOOK.replace(CRATE, "sheetwrite_wasm[123456789abcdef]"),
     ]);
+  });
+
+  it("copies the primary code a family's rules name into that family, and keeps the original", () => {
+    const rules = { ...RULES, finance: { ...RULES.finance!, copies: ["^pow$"] } };
+    const copying = familyManifest(GRAPH, rules);
+    expect(copying.copied.get(POW)).toEqual(["finance"]);
+    expect([...copying.families.values()].flat()).not.toContain(POW);
+  });
+
+  it("fails when a family copies a function none of its functions calls", () => {
+    const rules = { ...RULES, math: { ...RULES.math!, copies: ["^pow$"] } };
+    expect(() => familyManifest(GRAPH, rules)).toThrow("math copies ^pow$");
   });
 
   it("fails when a family's rules match no function", () => {

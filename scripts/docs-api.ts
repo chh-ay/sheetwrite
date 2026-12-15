@@ -18,10 +18,21 @@ import type { API, Project } from "typescript/async";
 import { createFileSystemLayer } from "typescript/fs";
 
 import { apiAnchor as anchor, apiPageSlugs } from "../docs/src/lib/api-page-slugs.js";
+import { glyphMarkup, type GlyphName } from "../docs/src/lib/glyphs.js";
 import { MOVED_PAGES, type MovedPage } from "../docs/src/lib/moved-pages.js";
 import { repositorySourceUrl } from "../docs/src/lib/repository.js";
 import { SEARCH_TITLE_LIMIT } from "../docs/src/lib/seo.js";
 import { formatDeclaration, formatTypeExpression } from "../docs/src/lib/sheetwrite-code-hovers.js";
+import {
+  API_ENTRY_GUIDES,
+  API_ENTRY_PURPOSES,
+  API_IMPORT_CHOICES,
+  API_MEMBER_TASKS,
+  API_PACKAGES,
+  type ApiEntryGuide,
+  type ApiMemberTask,
+  type ApiNameRef,
+} from "./docs-api-guide.js";
 import { contentPathForRoute } from "./docs-content-checks.js";
 import { entryLabel, entrySlug } from "./docs-paths.js";
 import {
@@ -1048,6 +1059,21 @@ function member_group(member: DeclarationMember): MemberGroup {
 }
 
 /**
+ * The tasks a symbol's members are listed by (docs-api-guide.ts), when every
+ * member has one; otherwise its members are listed as properties, methods and
+ * events.
+ */
+function member_tasks(
+  item: ApiExport,
+  members: readonly DeclarationMember[],
+): readonly ApiMemberTask[] | undefined {
+  const tasks = API_MEMBER_TASKS[item.name];
+  if (tasks === undefined) return undefined;
+  const placed = new Set(tasks.flatMap((task) => task.members));
+  return members.every((member) => placed.has(member.name)) ? tasks : undefined;
+}
+
+/**
  * The Members section: an index of member names for long lists, then the
  * members as signature cards grouped into Properties, Methods and Events. A
  * card's header is the member's highlighted declaration; its documentation
@@ -1073,7 +1099,6 @@ function render_members(
     rendered_member_docs(item).map((member) => [member.name, member.documentation]),
   );
   const documented = new Set<string>();
-  const index_links: string[] = [];
   const used_ids = new Set<string>();
   const cards = members.map((member, index) => {
     // Overload rows repeat a member name. The first row keeps the member ID
@@ -1084,7 +1109,7 @@ function render_members(
     let id = member_id;
     for (let overload = 2; used_ids.has(id); overload += 1) id = `${member_id}-${overload}`;
     used_ids.add(id);
-    if (first_row) index_links.push(`<a href="#${id}"><code>${html(member.name)}</code></a>`);
+    const index_link = first_row ? `<a href="#${id}"><code>${html(member.name)}</code></a>` : "";
     const search_anchor =
       first_row && search_targets.has(member.name)
         ? `<h4 id="${member.name.toLowerCase()}" class="api-search-anchor">${html(member.name)}</h4>`
@@ -1143,15 +1168,43 @@ function render_members(
       ...body,
       "</article>",
     ].join("\n");
-    return { group: member_group(member), card };
+    return { group: member_group(member), card, name: member.name, link: index_link };
   });
+  const tasks = member_tasks(item, members);
+  if (tasks !== undefined) {
+    // By task: the index lists each task's names after its name, and each
+    // task's cards follow under a heading the page outline shows.
+    const index_rows = tasks.map((task) => {
+      const links = task.members.map(
+        (name) => cards.find((card) => card.name === name && card.link !== "")?.link ?? "",
+      );
+      return `<div><dt>${html(task.task)}</dt><dd>${links.join(NAME_DOT)}</dd></div>`;
+    });
+    const task_groups = tasks.flatMap((task) => [
+      `<h3 class="api-member-group" id="members-${anchor(task.task)}">${html(task.task)}</h3>`,
+      "",
+      '<div class="api-cards">',
+      ...task.members.flatMap((name) =>
+        cards.filter((card) => card.name === name).map(({ card }) => card),
+      ),
+      "</div>",
+      "",
+    ]);
+    return [
+      "## Members",
+      "",
+      `<nav class="api-member-index api-member-index--tasks" aria-label="Members by task" data-pagefind-ignore><dl>${index_rows.join("")}</dl></nav>`,
+      "",
+      ...task_groups,
+    ].join("\n");
+  }
   // Overloads share one entry in the index.
   const member_count = new Set(members.map((member) => member.name)).size;
   const index =
     member_count <= MEMBER_INDEX_MINIMUM
       ? []
       : [
-          `<nav class="api-member-index" aria-label="Members" data-pagefind-ignore>${index_links.join("")}</nav>`,
+          `<nav class="api-member-index" aria-label="Members" data-pagefind-ignore>${cards.map((card) => card.link).join("")}</nav>`,
           "",
         ];
   const groups = MEMBER_GROUPS.flatMap((group) => {
@@ -1242,9 +1295,13 @@ export async function renderSymbolPage(
     "",
   ];
 
+  const members = rendered_members(item);
   // The examples follow the summary; at desktop width they sit in an aside
-  // beside the summary and the rest of the reference.
-  const has_aside = parts.examples.length > 0;
+  // beside the summary and the rest of the reference. A page whose members
+  // are listed by task gives that column to its outline, so its examples
+  // stay in the reading column.
+  const in_flow_examples = member_tasks(item, members) !== undefined;
+  const has_aside = parts.examples.length > 0 && !in_flow_examples;
   const body = [
     frontmatter(title, description, {
       kind: item.kind,
@@ -1265,6 +1322,16 @@ export async function renderSymbolPage(
     "</dl>",
     "",
     ...(is_declaration_primary ? declaration_section : []),
+    ...(in_flow_examples && parts.examples.length > 0
+      ? [
+          "## Examples",
+          "",
+          ...parts.examples.map((example) =>
+            resolve_documentation_links(example, pkg, entry, item, routes),
+          ),
+          "",
+        ]
+      : []),
   ];
   if (has_aside) {
     body.push(
@@ -1295,7 +1362,6 @@ export async function renderSymbolPage(
       "",
     );
   }
-  const members = rendered_members(item);
   if (members.length > 0) {
     body.push(render_members(pkg, entry, item, members, routes, aliases), "");
   }
@@ -1340,20 +1406,210 @@ function source_row(source: string): string {
 
 const EXPORT_COUNT_LIST = new Intl.ListFormat("en", { type: "conjunction" });
 
-/**
- * An entry page's lead: what the entry point holds, by kind, so it says more
- * than the title.
- */
-function entry_lead(label: string, entry: ApiEntryPoint): string {
-  if (entry.kind === "asset") return `${label} is a CSS or binary asset entry point.`;
-  if (entry.exports.length === 0) return `${label} exports no named symbols.`;
+/** An entry point's exports counted by kind: "11 classes, 70 functions and 32 variables". */
+function kind_counts(entry: ApiEntryPoint): string {
   const counts = [...Map.groupBy(entry.exports, (item) => item.kind)]
     .sort(([left], [right]) => left.localeCompare(right))
     .map(([kind, items]) => {
       const plural = (KIND_LABELS[kind] ?? `${kind}s`).toLowerCase();
       return `${items.length} ${items.length === 1 ? kind : plural}`;
     });
-  return `The ${entry.exports.length} exports of ${label}, by kind: ${EXPORT_COUNT_LIST.format(counts)}.`;
+  return EXPORT_COUNT_LIST.format(counts);
+}
+
+/**
+ * An entry page's lead: what the entry point is for, in one plain sentence
+ * (docs-api-guide.ts); the counts sit with the full list. Entries apps do not
+ * import say what they hold.
+ */
+function entry_lead(pkg: ApiPackage, entry: ApiEntryPoint, label: string): string {
+  const purpose =
+    entry.subpath === "." ? API_PACKAGES[pkg.name]?.purpose : API_ENTRY_PURPOSES[label];
+  if (purpose !== undefined) return purpose.replaceAll("`", "");
+  if (entry.kind === "asset") return `${label} is a CSS or binary asset entry point.`;
+  if (entry.exports.length === 0) return `${label} exports no named symbols.`;
+  return `The ${entry.exports.length} exports of ${label}, by kind: ${kind_counts(entry)}.`;
+}
+
+/** A package's entry point by its import path (`@sheetwrite/core/shell`). */
+function find_entry(
+  manifest: PublicApiManifest,
+  label: string,
+): { pkg: ApiPackage; entry: ApiEntryPoint } | undefined {
+  for (const pkg of manifest.packages) {
+    const entry = pkg.entryPoints.find((candidate) => entryLabel(pkg, candidate) === label);
+    if (entry !== undefined) return { pkg, entry };
+  }
+  return undefined;
+}
+
+function entry_route(pkg: ApiPackage, entry: ApiEntryPoint): string {
+  return `/docs/api/${entrySlug(pkg.name, entry.subpath)}/`;
+}
+
+/** A guide name's link (`createGrid`, `Grid.setChart`), or undefined when the API has no such name. */
+function name_ref_link(manifest: PublicApiManifest, ref: ApiNameRef): string | undefined {
+  const split = ref.lastIndexOf(":");
+  const found = find_entry(manifest, ref.slice(0, split));
+  const [name = "", member] = ref.slice(split + 1).split(".", 2);
+  const item = found?.entry.exports.find((candidate) => candidate.name === name);
+  if (found === undefined || item === undefined) return undefined;
+  if (member === undefined) {
+    return `<a href="${symbol_route(found.pkg, found.entry, item)}"><code>${html(name)}</code></a>`;
+  }
+  if (!has_rendered_member(item, member)) return undefined;
+  // The member card's id, as render_members gives it.
+  const route = `${symbol_route(found.pkg, found.entry, item)}#${anchor(item.name)}-${anchor(member)}`;
+  return `<a href="${route}"><code>${html(`${name}.${member}`)}</code></a>`;
+}
+
+/** An export of `entry` as a link to its page, or undefined when the entry has no such export. */
+function entry_name_link(pkg: ApiPackage, entry: ApiEntryPoint, name: string): string | undefined {
+  const item = entry.exports.find((candidate) => candidate.name === name);
+  return item === undefined
+    ? undefined
+    : `<a href="${symbol_route(pkg, entry, item)}"><code>${html(name)}</code></a>`;
+}
+
+/**
+ * Between names in a run of links: a middot screen readers skip. It stays on
+ * the line of the name before it, so a line never starts with a dot.
+ */
+const NAME_DOT = '<span class="api-dot" aria-hidden="true">&nbsp;· </span>';
+
+/** Links joined as a list, leaving out names the API does not have (apiGuideIssues reports them). */
+function link_list(links: readonly (string | undefined)[]): string {
+  return links.filter((link) => link !== undefined).join(", ");
+}
+
+/**
+ * Names in the hand-written guide (docs-api-guide.ts) that the API does not
+ * have, and packages without a front-page row: generation fails on any.
+ */
+export function apiGuideIssues(manifest: PublicApiManifest): string[] {
+  const issues: string[] = [];
+  const package_names = new Set(manifest.packages.map((pkg) => pkg.name));
+  for (const name of package_names) {
+    if (API_PACKAGES[name] === undefined) issues.push(`${name} has no row in API_PACKAGES`);
+  }
+  for (const name of Object.keys(API_PACKAGES)) {
+    if (!package_names.has(name)) issues.push(`API_PACKAGES names ${name}, which is not published`);
+  }
+  for (const choice of API_IMPORT_CHOICES) {
+    for (const label of choice.entries) {
+      if (find_entry(manifest, label) === undefined) {
+        issues.push(`API_IMPORT_CHOICES "${choice.job}": no entry point ${label}`);
+      }
+    }
+    for (const ref of [...choice.names, ...(choice.pieces ?? [])]) {
+      if (name_ref_link(manifest, ref) === undefined) {
+        issues.push(`API_IMPORT_CHOICES "${choice.job}": no public name ${ref}`);
+      }
+    }
+  }
+  for (const [label, guide] of Object.entries(API_ENTRY_GUIDES)) {
+    const found = find_entry(manifest, label);
+    if (found === undefined) {
+      issues.push(`API_ENTRY_GUIDES: no entry point ${label}`);
+      continue;
+    }
+    const names = [
+      ...guide.start.map(({ name }) => name),
+      ...(guide.tasks ?? []).flatMap((task) => task.names),
+    ];
+    for (const name of names) {
+      if (entry_name_link(found.pkg, found.entry, name) === undefined) {
+        issues.push(`API_ENTRY_GUIDES: ${label} exports no ${name}`);
+      }
+    }
+  }
+  const imported_entries = manifest.packages.flatMap((pkg) =>
+    pkg.entryPoints
+      .filter(
+        (entry) =>
+          entry.subpath !== "." && entry.kind !== "asset" && entry.classification === "supported",
+      )
+      .map((entry) => entryLabel(pkg, entry)),
+  );
+  for (const label of imported_entries) {
+    if (API_ENTRY_PURPOSES[label] === undefined) {
+      issues.push(`${label} has no line in API_ENTRY_PURPOSES`);
+    }
+  }
+  for (const label of Object.keys(API_ENTRY_PURPOSES)) {
+    if (!imported_entries.includes(label)) {
+      issues.push(`API_ENTRY_PURPOSES names ${label}, which is not an entry apps import`);
+    }
+  }
+  const core = find_entry(manifest, "@sheetwrite/core");
+  for (const [name, tasks] of Object.entries(API_MEMBER_TASKS)) {
+    const item = core?.entry.exports.find((candidate) => candidate.name === name);
+    if (item === undefined) {
+      issues.push(`API_MEMBER_TASKS: @sheetwrite/core exports no ${name}`);
+      continue;
+    }
+    const members = new Set(rendered_members(item).map((member) => member.name));
+    const placed = tasks.flatMap((task) => task.members);
+    for (const member of members) {
+      if (!placed.includes(member)) issues.push(`API_MEMBER_TASKS: ${name}.${member} has no task`);
+    }
+    for (const [index, member] of placed.entries()) {
+      if (!members.has(member)) issues.push(`API_MEMBER_TASKS: ${name} has no member ${member}`);
+      else if (placed.indexOf(member) !== index) {
+        issues.push(`API_MEMBER_TASKS: ${name}.${member} is in two tasks`);
+      }
+    }
+  }
+  return issues;
+}
+
+/**
+ * The opening of a guided entry point's page: "Start here" (the few names to
+ * open first, each with why) and "By task" (the names for each job, with the
+ * guide that explains it). The symbol filter hides both while a query runs,
+ * so its matches sit at the top.
+ */
+function render_entry_guide(
+  pkg: ApiPackage,
+  entry: ApiEntryPoint,
+  guide: ApiEntryGuide | undefined,
+): string[] {
+  if (guide === undefined) return [];
+  const start = guide.start.flatMap(({ name, says }) => {
+    const item = entry.exports.find((candidate) => candidate.name === name);
+    return item === undefined
+      ? []
+      : [
+          `<li><a href="${symbol_route(pkg, entry, item)}"><span class="api-symbol-badge" data-kind="${item.kind}" aria-hidden="true">${item.kind.charAt(0).toUpperCase()}</span><code>${html(name)}</code><span>${html(says)}</span></a></li>`,
+        ];
+  });
+  const task_rows = (guide.tasks ?? []).map(
+    (task) =>
+      `<tr><th scope="row">${html(task.job)}</th><td>${link_list(task.names.map((name) => entry_name_link(pkg, entry, name)))}</td><td><a href="${task.guide.href}">${html(task.guide.label)}</a></td></tr>`,
+  );
+  const by_task =
+    task_rows.length === 0
+      ? []
+      : [
+          "## By task",
+          "",
+          '<table class="api-choose api-choose--tasks">',
+          "<thead><tr><th>Task</th><th>Names</th><th>Guide</th></tr></thead>",
+          `<tbody>${task_rows.join("")}</tbody>`,
+          "</table>",
+          "",
+        ];
+  return [
+    '<div class="api-guide">',
+    "",
+    "## Start here",
+    "",
+    `<ul class="api-start">${start.join("")}</ul>`,
+    "",
+    ...by_task,
+    "</div>",
+    "",
+  ];
 }
 
 export function renderEntryPage(
@@ -1371,9 +1627,18 @@ export function renderEntryPage(
           ? "Testing-only public entry point"
           : "CSS or binary asset entry point";
   const body = [
-    frontmatter(label, entry_lead(label, entry), {
+    frontmatter(label, entry_lead(pkg, entry, label), {
       symbols: entry.kind === "asset" ? undefined : entry.exports.length,
     }).trimEnd(),
+    ...render_entry_guide(pkg, entry, API_ENTRY_GUIDES[label]),
+    ...(entry.kind === "asset" || entry.exports.length === 0
+      ? []
+      : [
+          `## Every export, by kind <span class="api-count" data-pagefind-ignore>${entry.exports.length}</span>`,
+          "",
+          `${kind_counts(entry)}.`,
+          "",
+        ]),
     `<span class="api-status" data-status="${entry.classification}">${entry.classification}</span>`,
     "",
     `**${status}.** Import this entry point as \`${label}\`.`,
@@ -1396,7 +1661,6 @@ export function renderEntryPage(
     body.push("This TypeScript entry point intentionally exports no named symbols.", "");
   } else {
     const groups = Map.groupBy(entry.exports, (item) => item.kind);
-    body.push("## Exported symbols", "");
     for (const [kind, items] of [...groups].sort(([left], [right]) => left.localeCompare(right))) {
       body.push(
         `### ${KIND_LABELS[kind] ?? `${kind}s`} <span class="api-count" data-pagefind-ignore>${items.length}</span>`,
@@ -1419,52 +1683,115 @@ export function renderEntryPage(
   return `${body.join("\n").trimEnd()}\n`;
 }
 
-/** What each package is for, in one line, at the top of its section on the API index. */
-const PACKAGE_PURPOSES: Readonly<Record<string, string>> = {
-  "@sheetwrite/core": "The grid and the workbook: create a grid, edit, format and listen to it.",
-  "@sheetwrite/wasm":
-    "The formula engine and cell store, loaded by family. `initSheetwrite` loads it; most apps never import it.",
-  "@sheetwrite/xlsx": "Read and write Excel files.",
-  "@sheetwrite/charts": "Draw charts over cell ranges.",
-  "@sheetwrite/formula-assist":
-    "Suggest the rest of a formula in the formula bar, accepted with Tab.",
-  "@sheetwrite/queries": "Saved queries that load CSV, JSON or your own data into tables.",
-  "@sheetwrite/react": "The grid as a React component.",
-  "@sheetwrite/vue": "The grid as a Vue component.",
-  "@sheetwrite/svelte": "The grid as a Svelte component.",
-};
+/** The reference pages every entry point follows, in the order a reader needs them. */
+const API_RULES: readonly {
+  readonly title: string;
+  readonly href: string;
+  readonly says: string;
+}[] = [
+  {
+    title: "API contract",
+    href: "/docs/reference/api-contract/",
+    says: "what stays stable, what supported, internal and test-only mean, and how names are retired.",
+  },
+  {
+    title: "Document operations",
+    href: "/docs/reference/document-operations/",
+    says: "every change is an operation in a transaction, applied or rejected whole.",
+  },
+  {
+    title: "Events",
+    href: "/docs/reference/events/",
+    says: "what the grid reports, and in which order.",
+  },
+  {
+    title: "Errors",
+    href: "/docs/reference/errors/",
+    says: "each failure has a stable code and a typed error.",
+  },
+];
+
+/** A package's glyph as static HTML, drawn the way components/Glyph.tsx draws it. */
+function glyph_html(name: GlyphName): string {
+  const glyph = glyphMarkup(name);
+  return glyph.kind === "sheet"
+    ? `<span aria-hidden="true" class="sw-glyph" style="${glyph.style}"></span>`
+    : `<svg aria-hidden="true" class="sw-glyph"><use href="${glyph.href}"></use></svg>`;
+}
 
 export function renderApiIndex(manifest: PublicApiManifest): string {
+  const choice_rows = API_IMPORT_CHOICES.map((choice) => {
+    const imports = link_list(
+      choice.entries.map((label) => {
+        const found = find_entry(manifest, label);
+        return found === undefined
+          ? undefined
+          : `<a href="${entry_route(found.pkg, found.entry)}"><code>${html(label)}</code></a>`;
+      }),
+    );
+    const names = link_list(choice.names.map((ref) => name_ref_link(manifest, ref)));
+    const pieces =
+      choice.pieces === undefined
+        ? ""
+        : `, or one piece: ${link_list(choice.pieces.map((ref) => name_ref_link(manifest, ref)))}`;
+    return `<tr><th scope="row">${html(choice.job)}</th><td>${imports}</td><td>${names}${pieces}</td></tr>`;
+  });
+  const package_rows = Object.entries(API_PACKAGES).flatMap(([name, guide]) => {
+    const pkg = manifest.packages.find((candidate) => candidate.name === name);
+    const root = pkg?.entryPoints.find((entry) => entry.subpath === ".");
+    if (pkg === undefined || root === undefined) return [];
+    // The other code entry points apps import; assets and internal entries are on Package entry points.
+    const entries = pkg.entryPoints
+      .filter(
+        (entry) =>
+          entry.subpath !== "." && entry.kind !== "asset" && entry.classification === "supported",
+      )
+      .map(
+        (entry) =>
+          `<a href="${entry_route(pkg, entry)}"><code>${html(entry.subpath.slice(1))}</code></a>`,
+      );
+    const purpose = html(guide.purpose).replace(/`([^`]+)`/g, "<code>$1</code>");
+    return [
+      [
+        '<li class="api-package">',
+        `<a class="api-package__name" href="${entry_route(pkg, root)}">${glyph_html(guide.glyph)}<code>${html(name)}</code></a>`,
+        `<p class="api-package__purpose">${purpose}</p>`,
+        entries.length === 0 ? "" : `<p class="api-package__entries">${entries.join(NAME_DOT)}</p>`,
+        "</li>",
+      ].join(""),
+    ];
+  });
+  const every_entry = manifest.packages.flatMap((pkg) => pkg.entryPoints);
+  const assets = every_entry.filter((entry) => entry.kind === "asset").length;
+  const not_for_apps = every_entry.filter(
+    (entry) => entry.kind !== "asset" && entry.classification !== "supported",
+  ).length;
   const lines = [
     frontmatter(
       "API reference",
-      "Every public function, class, type and constant in the Sheetwrite packages.",
+      "Which package and entry point to import for the job at hand, the rules they all follow, and every public name.",
     ).trimEnd(),
-    "Each package below says what it is for, then lists the paths you import from and how many names each one exports.",
+    "Start from what you are building. Each row names the entry point to import and the first names to reach for; the packages follow.",
     "",
+    "## Which entry do I import?",
+    "",
+    '<table class="api-choose api-choose--entries">',
+    "<thead><tr><th>You want to</th><th>Import</th><th>Start with</th></tr></thead>",
+    `<tbody>${choice_rows.join("")}</tbody>`,
+    "</table>",
+    "",
+    "## The rules every entry follows",
+    "",
+    ...API_RULES.map((rule) => `- [${rule.title}](${rule.href}): ${rule.says}`),
+    "",
+    "## Every package",
+    "",
+    `<ul class="api-packages">${package_rows.join("")}</ul>`,
+    "",
+    "## Stylesheets and other files",
+    "",
+    `The packages also ship ${assets} stylesheets, icon files and engine files, and ${not_for_apps} entry points that apps do not import. [Package entry points](/docs/reference/package-entry-points/) lists every one.`,
   ];
-  for (const pkg of manifest.packages) {
-    const purpose = PACKAGE_PURPOSES[pkg.name];
-    if (purpose === undefined) {
-      throw new Error(`${pkg.name} has no line in PACKAGE_PURPOSES for the API index`);
-    }
-    lines.push(
-      `## ${pkg.name}`,
-      "",
-      purpose,
-      "",
-      '<table class="api-entry-table">',
-      "<thead><tr><th>Import path</th><th>Status</th><th>Names</th></tr></thead>",
-      "<tbody>",
-      ...pkg.entryPoints.map(
-        (entry) =>
-          `<tr><td><a href="/docs/api/${entrySlug(pkg.name, entry.subpath)}/"><code>${html(entryLabel(pkg, entry))}</code></a></td><td><span class="api-status" data-status="${entry.classification}">${entry.classification}</span></td><td>${entry.exports.length}</td></tr>`,
-      ),
-      "</tbody>",
-      "</table>",
-      "",
-    );
-  }
   return `${lines.join("\n").trimEnd()}\n`;
 }
 

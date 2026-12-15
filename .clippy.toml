@@ -1,6 +1,6 @@
 # Clippy settings for the three Rust crates (crates/engine,
 # crates/history, crates/queries). Clippy reads the nearest
-# clippy.toml above each crate, so this one file covers all three.
+# .clippy.toml above each crate, so this one file covers all three.
 # Policy: docs/contributing/rust.md.
 
 # Stack and pass-by-value limits, in bytes.

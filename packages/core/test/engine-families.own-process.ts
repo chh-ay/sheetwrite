@@ -95,6 +95,22 @@ describe("engine families", () => {
     }
   });
 
+  it("computes a LAMBDA call without the lambda family, which only the helpers load", () => {
+    expect(isEngineFamilyLoaded("lambda")).toBe(false);
+    const store = new SheetwriteStore(makeWorkbook(2));
+    const addr = { sheet: "s1", row: 0, col: 0 };
+    try {
+      const set = store.applyTransaction({
+        patches: [{ op: "set", addr, value: { kind: "formula", src: "=LAMBDA(x,x+1)(1)" } }],
+      });
+      expect(set.status).toBe("applied");
+      expect(store.getCell(addr).resolved).toBe(2);
+      expect(isEngineFamilyLoaded("lambda")).toBe(false);
+    } finally {
+      store.dispose();
+    }
+  });
+
   it("keeps pivots in the workbook until the pivot family arrives, then computes them", async () => {
     expect(isEngineFamilyLoaded("pivot")).toBe(false);
     const pivot: PivotDefinition = {

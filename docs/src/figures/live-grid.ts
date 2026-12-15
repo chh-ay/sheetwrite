@@ -12,8 +12,8 @@ import { LIVE_WORKBOOKS } from "./live-workbooks.js";
 export async function mountLiveGrid(host: HTMLElement, name: string): Promise<() => void> {
   const load = LIVE_WORKBOOKS[name];
   if (load === undefined) throw new Error(`No live workbook named "${name}"`);
-  const { workbook, data } = load();
-  await initSheetwrite();
+  const { workbook, data, addons } = load();
+  await initSheetwrite({ addons: addons === undefined ? [] : await addons() });
   const grid = createGrid(host, { workbook, data, theme: siteGridTheme(host) });
   const stop_theme = observeSiteTheme(() => grid.replaceTheme(siteGridTheme(host)));
   return () => {

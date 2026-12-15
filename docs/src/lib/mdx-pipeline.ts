@@ -235,8 +235,10 @@ function render_perf_compares() {
           );
         } else if (child.type === "raw" && isVersionCompare(child.value ?? "")) {
           figures += 1;
-          child.value = renderVersionCompare(`version-compare-${figures}`, (name) =>
-            inlineIcon(name),
+          child.value = renderVersionCompare(
+            child.value ?? "",
+            `version-compare-${figures}`,
+            (name) => inlineIcon(name),
           );
         } else {
           visit(child);
@@ -437,7 +439,8 @@ const LINK_ROW_TAIL = /^\s*[.!?]?\s*$/;
  * A link that is a list item's or paragraph's whole content, its closing stop
  * aside ("See also" and next-step lists, "Read the notes", "Try it live: …."),
  * is a control of its own, not a link in running text; the class gives it a
- * 44 px row on phones.
+ * 44 px row on phones. The stop moves inside the link, so it stays on the
+ * link's last line when a long link wraps in its row.
  */
 function mark_link_rows() {
   return (tree: HastNode): void => {
@@ -452,6 +455,15 @@ function mark_link_rows() {
           if (content.length === 1 && link?.tagName === "a") {
             const class_name = [link.properties?.className ?? []].flat().map(String);
             link.properties = { ...link.properties, className: [...class_name, "sw-link-row"] };
+            const stop = (child.children ?? [])
+              .map((part) => (part.type === "text" ? (part.value ?? "").trim() : ""))
+              .join("");
+            if (stop !== "") {
+              child.children = (child.children ?? []).filter((part) => part.type !== "text");
+              const last = link.children?.at(-1);
+              if (last?.type === "text") last.value = `${last.value ?? ""}${stop}`;
+              else link.children = [...(link.children ?? []), { type: "text", value: stop }];
+            }
           }
         }
         visit(child);

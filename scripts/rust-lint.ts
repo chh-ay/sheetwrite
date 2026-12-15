@@ -208,7 +208,7 @@ function markdown_report(counts: Counts): string {
 }
 
 /**
- * Spelling in the crates (typos.toml) and the licenses, bans and sources of
+ * Spelling in the crates (.typos.toml) and the licenses, bans and sources of
  * their dependencies (deny.toml). `bun scripts/install-tools.ts rust-checks`
  * installs both tools at their reviewed versions.
  */
@@ -218,7 +218,7 @@ async function run_supply_checks(): Promise<void> {
     [
       "typos",
       "--config",
-      resolve(root, "typos.toml"),
+      resolve(root, ".typos.toml"),
       ...crate_dirs.map((dir) => resolve(dir, "src")),
     ],
     [

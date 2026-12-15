@@ -212,7 +212,7 @@ export function renderReleaseLanes(figure: ReleaseLanes, icon: PerfIconMarkup): 
     `<figure class="machines machines--words" aria-labelledby="${figure.id}-title" data-pagefind-ignore>`,
     `<p class="machines__title" id="${figure.id}-title">${escapeHtml(figure.title)}</p>`,
     `<ul class="machines__legend">${legend}</ul>`,
-    `<p class="machines__axis-title">Speed against ${escapeHtml(figure.base)} on the same machine, log scale: right of 1× is faster, left of 1× is slower. "0.5 of the time" plots at 2× faster.</p>`,
+    `<p class="machines__axis-title">Speed against ${escapeHtml(figure.base)} on the same machine, log scale: right of 1× takes less time, left of 1× takes more. "0.5 of the time" plots at 2×.</p>`,
     `<div class="machines__axis" aria-hidden="true"><span class="machines__ticks">${ratioTicks(axis)}</span></div>`,
     `<ul class="machines__rows">${figure.rows.map((entry) => row(entry, axis)).join("")}</ul>`,
     "</figure>",
