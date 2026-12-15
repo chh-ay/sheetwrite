@@ -11,7 +11,7 @@ conditional formatting, charts, tables and alignment gain Excel's commands and d
 gain Excel's stacked, combo and radar types, and formulas, XLSX files and sheet views follow Excel
 in more places. Sync, chart drawing, dashboards, the pivot UI and much of the grid's UI leave the
 first load. This release has breaking changes: read the [breaking changes](#breaking-changes)
-before you upgrade. It needs Chrome 140, Edge 140, Firefox 133, Safari 18.2 or Node 25, or later
+before you upgrade. It needs Chrome 140, Edge 140, Firefox 133, Safari 18.2 or Node 26, or later
 versions. All nine packages release as 0.8.0, as ES modules only.
 
 ## Highlights
@@ -987,11 +987,12 @@ replacement. The changes that can stop an app first:
 
 | 0.7.4 | 0.8.0 |
 | --- | --- |
-| No stated minimum; ran on older versions, Node 24 among them | Chrome 140, Edge 140, Firefox 133, Safari 18.2 (on macOS and iOS) or Node 25, or later versions |
+| No stated minimum; ran on older versions, Node 24 among them | Chrome 140, Edge 140, Firefox 133, Safari 18.2 (on macOS and iOS) or Node 26, or later versions |
 | An old browser failed later, at the first call it lacked | `initSheetwrite()` rejects with the `SheetwriteError` code `"unsupported-runtime"` before it downloads the engine |
 
-Node 24 is no longer supported: move servers and scripts that load `@sheetwrite/*` packages to
-Node 26, the long-term support release. A host that still serves older browsers can catch
+Move servers and scripts that load `@sheetwrite/*` packages to Node 26, the long-term support
+line. Node 25 is past its end of life and not supported, and Node 24 and older fail with
+`"unsupported-runtime"`. A host that still serves older browsers can catch
 `"unsupported-runtime"` and show its own message, or stay on 0.7.4. See
 [Supported browsers](/docs/start/installation/#supported-browsers).
 
