@@ -136,7 +136,7 @@ describe("formula capability contract", () => {
       [
         process.execPath,
         "--preload",
-        resolve(ROOT, "test-setup.ts"),
+        resolve(ROOT, "test/test-setup.ts"),
         resolve(ROOT, "scripts/formula-contract-probe.ts"),
       ],
       { cwd: ROOT, stdout: "pipe", stderr: "pipe" },

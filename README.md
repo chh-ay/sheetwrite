@@ -237,14 +237,14 @@ root [changelog](CHANGELOG.md).
 
 Contributions are always welcome: bug reports, docs fixes, Excel differences and features.
 [CONTRIBUTING.md](CONTRIBUTING.md) has the setup and the checks to run, and everyone who takes
-part agrees to the [Code of Conduct](CODE_OF_CONDUCT.md). Report security vulnerabilities
-privately, as [SECURITY.md](SECURITY.md) describes.
+part agrees to the [Code of Conduct](.github/CODE_OF_CONDUCT.md). Report security vulnerabilities
+privately, as [SECURITY.md](.github/SECURITY.md) describes.
 
 ## Support
 
 Questions and bug reports go to the
 [issue tracker](https://github.com/chh-ay/sheetwrite/issues/new/choose);
-[SUPPORT.md](SUPPORT.md) says which form fits.
+[SUPPORT.md](.github/SUPPORT.md) says which form fits.
 
 ## Licence
 

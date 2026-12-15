@@ -73,7 +73,13 @@ it("reports drawing code that fails to load, and loads it again for the next cha
     process.stdout.write(JSON.stringify({ reported, drawn }));
   `;
   const child = Bun.spawn(
-    ["bun", "--preload", new URL("../../../test-setup.ts", import.meta.url).pathname, "-e", script],
+    [
+      "bun",
+      "--preload",
+      new URL("../../../test/test-setup.ts", import.meta.url).pathname,
+      "-e",
+      script,
+    ],
     { cwd: new URL("../", import.meta.url).pathname, stdout: "pipe", stderr: "pipe" },
   );
   const [stdout, stderr, exit_code] = await Promise.all([

@@ -201,7 +201,7 @@ export function runSharedAdapterLifecycleContract(adapter: string, mount: MountA
     it("shares fallback, current-error, retry, stale-generation and pending-option semantics", async () => {
       // WASM initialization is process-wide, so the probe needs a fresh process.
       const root = new URL("../", import.meta.url).pathname;
-      const preloads = ["../test-setup.ts", "../test-setup-svelte.ts"].flatMap((path) => [
+      const preloads = ["./test-setup.ts", "./test-setup-svelte.ts"].flatMap((path) => [
         "--preload",
         new URL(path, import.meta.url).pathname,
       ]);

@@ -1,5 +1,5 @@
 [test]
-preload = ["./test-setup.ts", "./test-setup-svelte.ts"]
+preload = ["./test/test-setup.ts", "./test/test-setup-svelte.ts"]
 # Bun's runner owns packages/* and bench/*; Playwright specs under test/browser
 # run through `bun run test:browser` and must not be collected here.
 root = "."

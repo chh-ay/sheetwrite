@@ -2,7 +2,7 @@
 
 Contributions are always welcome, and thank you for considering one. A bug report with a small workbook that shows it, a fix to a confusing sentence in the docs, a formula that gives a different result from Excel's, or a whole feature: each one makes Sheetwrite better. If you are not sure where to start, open an issue and ask; a question is a contribution too.
 
-Everyone who takes part agrees to the [Code of Conduct](CODE_OF_CONDUCT.md). Report security vulnerabilities privately, as [SECURITY.md](SECURITY.md) describes, never in a public issue.
+Everyone who takes part agrees to the [Code of Conduct](.github/CODE_OF_CONDUCT.md). Report security vulnerabilities privately, as [SECURITY.md](.github/SECURITY.md) describes, never in a public issue.
 
 [Architecture](docs/contributing/architecture.md) says what the engine, the store, the document controller and the grid each own, and how an edit and a frame travel through them.
 
@@ -296,4 +296,4 @@ deployment and reads the deployed sitemap; local builds and PR checks do not
 send a notification. The IndexNow key file at the site root
 (`docs/public/<key>.txt`) is public by design, not a secret.
 
-See [SUPPORT.md](SUPPORT.md) for issue routing and [SECURITY.md](SECURITY.md) for private vulnerability reports.
+See [SUPPORT.md](.github/SUPPORT.md) for issue routing and [SECURITY.md](.github/SECURITY.md) for private vulnerability reports.

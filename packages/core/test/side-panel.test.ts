@@ -804,7 +804,7 @@ it.each([
   ],
 ])("%s", async (_description, path) => {
   // Isolate module loading mocks.
-  const probe = Bun.spawn([process.execPath, "--preload", "./test-setup.ts", path], {
+  const probe = Bun.spawn([process.execPath, "--preload", "./test/test-setup.ts", path], {
     cwd: new URL("../../..", import.meta.url).pathname,
     stdout: "pipe",
     stderr: "pipe",

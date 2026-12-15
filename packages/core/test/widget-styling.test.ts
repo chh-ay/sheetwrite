@@ -162,7 +162,7 @@ describe("stylesheet parts", () => {
       [
         process.execPath,
         "--preload",
-        "./test-setup.ts",
+        "./test/test-setup.ts",
         "./packages/core/test/style-parts-probe.ts",
         expected_warnings,
       ],
