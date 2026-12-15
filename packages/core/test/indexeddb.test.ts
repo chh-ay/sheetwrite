@@ -141,13 +141,18 @@ function install_controlled_factory(): ControlledIndexedDbFactory {
 async function seed_records(
   database_name: string,
   records: readonly Record<string, unknown>[],
+  layout: "current" | "0.1.0" = "current",
 ): Promise<void> {
-  const request = indexedDB.open(database_name, 1);
+  const request = indexedDB.open(database_name, layout === "current" ? 2 : 1);
   request.onupgradeneeded = () => {
     const store = request.result.createObjectStore("pending-commits", {
       keyPath: ["documentId", "clientMutationId"],
     });
-    store.createIndex("by-document", "documentId");
+    if (layout === "current") {
+      store.createIndex("by-document-sequence", ["documentId", "sequence"]);
+    } else {
+      store.createIndex("by-document", "documentId");
+    }
     request.result.createObjectStore("pending-commits-meta", { keyPath: "documentId" });
   };
   const database = await request_result(request);
@@ -271,52 +276,26 @@ describe("IndexedDbPendingCommitStorage", () => {
     storage.close();
   });
 
-  it("persists legacy migration schema and queue order across reopen", async () => {
-    await seed_records("legacy-queue", [
-      {
-        documentId: "document-a",
-        clientMutationId: "legacy-c",
-        baseVersion: 1,
-        operations: commit("document-a", "legacy-c", "third").operations,
-      },
-      {
-        documentId: "document-a",
-        clientMutationId: "legacy-a",
-        baseVersion: 3,
-        operations: commit("document-a", "legacy-a", "first").operations,
-      },
-      {
-        documentId: "document-a",
-        clientMutationId: "legacy-b",
-        baseVersion: 2,
-        operations: commit("document-a", "legacy-b", "second").operations,
-      },
-    ]);
-    const migrating = new IndexedDbPendingCommitStorage({ databaseName: "legacy-queue" });
-    const migrated_order = (await migrating.load("document-a", LOAD_OPTIONS)).map(
-      (item) => item.clientMutationId,
+  it("opens a 0.1.0 database with an empty queue that takes new commits", async () => {
+    await seed_records(
+      "old-queue",
+      [
+        {
+          documentId: "document-a",
+          clientMutationId: "old",
+          baseVersion: 1,
+          operations: commit("document-a", "old", "old").operations,
+        },
+      ],
+      "0.1.0",
     );
-    expect(migrated_order).toEqual(["legacy-c", "legacy-b", "legacy-a"]);
-    migrating.close();
-
-    const persisted = await stored_records("legacy-queue");
-    expect(persisted.map((record) => record.queueSchemaVersion)).toEqual([1, 1, 1]);
+    const storage = new IndexedDbPendingCommitStorage({ databaseName: "old-queue" });
+    expect(await storage.load("document-a", LOAD_OPTIONS)).toEqual([]);
+    await storage.put(commit("document-a", "mutation-a", "first"));
     expect(
-      persisted
-        .map((record) => record.sequence)
-        .sort((left, right) => Number(left) - Number(right)),
-    ).toEqual([1, 2, 3]);
-
-    const reopened = new IndexedDbPendingCommitStorage({ databaseName: "legacy-queue" });
-    expect(
-      (await reopened.load("document-a", LOAD_OPTIONS)).map((item) => item.clientMutationId),
-    ).toEqual(migrated_order);
-    expect(await reopened.load("document-a", LOAD_OPTIONS)).toMatchObject([
-      { operations: [{ value: { value: "third" } }] },
-      { operations: [{ value: { value: "second" } }] },
-      { operations: [{ value: { value: "first" } }] },
-    ]);
-    reopened.close();
+      (await storage.load("document-a", LOAD_OPTIONS)).map((item) => item.clientMutationId),
+    ).toEqual(["mutation-a"]);
+    storage.close();
   });
 
   it("rejects pending records from a newer schema", async () => {
