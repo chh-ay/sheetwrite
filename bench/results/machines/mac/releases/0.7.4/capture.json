@@ -1,0 +1,62 @@
+{
+  "protocol": "sheetwrite-machine-capture-v1",
+  "machine": {
+    "id": "mac",
+    "label": "Mac",
+    "os": "macOS 27.2.1 (26B131)",
+    "arch": "arm64",
+    "cpu": "Apple M5 Pro",
+    "logicalCores": 15,
+    "memoryBytes": 51539607552,
+    "bun": "1.4.5"
+  },
+  "release": "0.7.4",
+  "commit": "8862ef21174155a7c26b4c0cfd6d423cfb37601d",
+  "releaseOverride": {
+    "release": "0.7.4",
+    "coreVersion": "0.7.4"
+  },
+  "startedAt": "2026-12-15T18:28:10.182Z",
+  "finishedAt": "2026-12-15T18:37:08.746Z",
+  "command": "cd bench && SHEETWRITE_BENCH_RELEASE=0.7.4 bun run bench:release:machine -- --machine mac --release 0.7.4 --checkout <clean checkout of commit 8862ef21174155a7c26b4c0cfd6d423cfb37601d, packages built> --xlsx-baseline-root <checkout of the XLSX baseline, packages built>",
+  "artifacts": [
+    {
+      "artifact": "render-scale.json",
+      "timestamp": "2026-12-15T18:28:10.182Z"
+    },
+    {
+      "artifact": "paged-results.json",
+      "timestamp": "2026-12-15T18:28:12.029Z"
+    },
+    {
+      "artifact": "data-results.json",
+      "timestamp": "2026-12-15T18:31:28.303Z"
+    },
+    {
+      "artifact": "core-paths-results.json",
+      "timestamp": "2026-12-15T18:31:38.176Z"
+    },
+    {
+      "artifact": "chart-tracking-results.json",
+      "timestamp": "2026-12-15T18:35:12.918Z"
+    },
+    {
+      "artifact": "pivot-results.json",
+      "timestamp": "2026-12-15T18:35:14.153Z"
+    },
+    {
+      "artifact": "formula-primary-results.json",
+      "timestamp": "2026-12-15T18:35:27.306Z"
+    },
+    {
+      "artifact": "xlsx-results.json",
+      "timestamp": "2026-12-15T18:37:08.746Z"
+    }
+  ],
+  "failed": [
+    {
+      "suite": "formula",
+      "error": "error: formula benchmark correctness failure: groupby-sum warmup output"
+    }
+  ]
+}

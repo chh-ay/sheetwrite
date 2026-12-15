@@ -2,31 +2,31 @@
   "protocol": "sheetwrite-capture-scope-v1",
   "label": "formula",
   "metadata": {
-    "commit": "10fc274d2d1f519ebfb2d4799e64218b3a26d2a5",
+    "commit": "4e9b9d44f84ea8d3ccca128cdec0639ea3bea2f0",
     "dirty": false,
     "engineCommit": "7c2b2613d8bd303275d16b25e14739ca0f2b89a1",
-    "harnessCommit": "10fc274d2d1f519ebfb2d4799e64218b3a26d2a5",
+    "harnessCommit": "4e9b9d44f84ea8d3ccca128cdec0639ea3bea2f0",
     "release": "0.8.0",
     "coreVersion": "0.7.4",
     "purpose": "capture",
-    "timestamp": "2026-12-14T11:34:45.617Z",
+    "timestamp": "2026-12-15T17:58:15.498Z",
     "machine": "linux-i9-12900h",
     "cpu": "12th Gen Intel(R) Core(TM) i9-12900H",
     "bun": "1.4.5",
-    "node": "v26.14.0",
-    "npm": "12.2.3",
+    "node": "v26.15.0",
+    "npm": "11.21.3",
     "bunNodeCompat": "v26.3.0",
-    "kernel": "7.3.0-4-cachyos",
+    "kernel": "7.3.8-1-cachyos",
     "cpuSlot": 4,
-    "effectiveCpuAffinity": "0-6,8-19",
-    "affinityProof": "Cpus_allowed_list:\t0-6,8-19",
+    "effectiveCpuAffinity": "0,2,4,8,10",
+    "affinityProof": "Cpus_allowed_list:\t0,2,4,8,10",
     "cpuSlotMeaning": "Reserved entry slot; effectiveCpuAffinity records the actual mask.",
     "memoryMax": "8G",
     "effectiveMemoryMaxBytes": 8589934592,
     "memoryMaxProof": "MemoryMax=8589934592",
-    "scope": "bench-run-1555681-1797248085346698190.scope",
+    "scope": "bench-run-129664-1797357495420999128.scope",
     "slice": "/user.slice/user-1000.slice/user@1000.service/sheetwrite.slice/sheetwrite-heavy.slice",
-    "sliceHighBefore": 6587867,
+    "sliceHighBefore": 0,
     "command": [
       "bun",
       "run",
@@ -36,15 +36,25 @@
     ]
   },
   "status": "passed",
-  "endedAt": "2026-12-14T11:35:16.050Z",
+  "endedAt": "2026-12-15T17:58:52.784Z",
   "exitCode": 0,
-  "sliceHighAfter": 6587867,
-  "memoryPeakBytes": 368775168,
+  "sliceHighAfter": 0,
+  "memoryPeakBytes": 360902656,
+  "cpuResidency": {
+    "intervalMs": 50,
+    "runningSamplesByCpu": {
+      "0": 14,
+      "2": 28,
+      "4": 638,
+      "8": 41,
+      "10": 12
+    }
+  },
   "artifacts": [
     {
       "file": "formula-results.json",
-      "sha256": "e60aeae9d0497abf18f678e5049361e41693aaee78ecdde0848db24bb7c7eb19",
-      "modifiedAtMs": 1797248116037
+      "sha256": "949a54af621c8c2a98657d2353d27c05cd11366236fc3c353f3a4759d196528c",
+      "modifiedAtMs": 1797357532773
     }
   ]
 }

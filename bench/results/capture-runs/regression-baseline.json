@@ -2,21 +2,21 @@
   "protocol": "sheetwrite-capture-scope-v1",
   "label": "regression-baseline",
   "metadata": {
-    "commit": "10fc274d2d1f519ebfb2d4799e64218b3a26d2a5",
+    "commit": "4e9b9d44f84ea8d3ccca128cdec0639ea3bea2f0",
     "dirty": false,
-    "engineCommit": "10fc274d2d1f519ebfb2d4799e64218b3a26d2a5",
-    "harnessCommit": "10fc274d2d1f519ebfb2d4799e64218b3a26d2a5",
+    "engineCommit": "4e9b9d44f84ea8d3ccca128cdec0639ea3bea2f0",
+    "harnessCommit": "4e9b9d44f84ea8d3ccca128cdec0639ea3bea2f0",
     "release": "0.8.0",
     "coreVersion": "0.7.4",
     "purpose": "capture",
-    "timestamp": "2026-12-14T11:40:12.897Z",
+    "timestamp": "2026-12-15T18:26:29.807Z",
     "machine": "linux-i9-12900h",
     "cpu": "12th Gen Intel(R) Core(TM) i9-12900H",
     "bun": "1.4.5",
-    "node": "v26.14.0",
-    "npm": "12.2.3",
+    "node": "v26.15.0",
+    "npm": "11.21.3",
     "bunNodeCompat": "v26.3.0",
-    "kernel": "7.3.0-4-cachyos",
+    "kernel": "7.3.8-1-cachyos",
     "cpuSlot": 4,
     "effectiveCpuAffinity": "4",
     "affinityProof": "Cpus_allowed_list:\t4",
@@ -24,9 +24,9 @@
     "memoryMax": "8G",
     "effectiveMemoryMaxBytes": 8589934592,
     "memoryMaxProof": "MemoryMax=8589934592",
-    "scope": "bench-run-1557792-1797248412824536497.scope",
+    "scope": "bench-run-145391-1797359189449247193.scope",
     "slice": "/user.slice/user-1000.slice/user@1000.service/sheetwrite.slice/sheetwrite-heavy.slice",
-    "sliceHighBefore": 6587867,
+    "sliceHighBefore": 0,
     "command": [
       "bash",
       "-c",
@@ -34,20 +34,26 @@
     ]
   },
   "status": "passed",
-  "endedAt": "2026-12-14T11:52:39.281Z",
+  "endedAt": "2026-12-15T18:39:14.891Z",
   "exitCode": 0,
-  "sliceHighAfter": 6587867,
-  "memoryPeakBytes": 334065664,
+  "sliceHighAfter": 0,
+  "memoryPeakBytes": 306294784,
+  "cpuResidency": {
+    "intervalMs": 50,
+    "runningSamplesByCpu": {
+      "4": 136
+    }
+  },
   "artifacts": [
     {
       "file": "render-baseline-raw.json",
-      "sha256": "903b818881203708aff519d8e6f3c3b2d0f844924def581e6f5e982fa3d3640a",
-      "modifiedAtMs": 1797249159099
+      "sha256": "34e395988ed63c2581e5c375b788016e7c4de38f58e9fec6ffabea62b97d616a",
+      "modifiedAtMs": 1797359954783
     },
     {
       "file": "render-baseline.json",
-      "sha256": "5d8950a0be68bba122829f0ae8fc667a3fa7113fbeb0dcb8c2786b328e498144",
-      "modifiedAtMs": 1797249159274
+      "sha256": "0cbe50d53b22a7cdcaa3cb192a534e66f4bb0c8424483f07cf6d4bac31f45106",
+      "modifiedAtMs": 1797359954883
     }
   ]
 }

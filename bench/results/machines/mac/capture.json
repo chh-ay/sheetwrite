@@ -3,54 +3,62 @@
   "machine": {
     "id": "mac",
     "label": "Mac",
-    "os": "macOS 27.2 (26B123)",
+    "os": "macOS 27.2.1 (26B131)",
     "arch": "arm64",
     "cpu": "Apple M5 Pro",
     "logicalCores": 15,
     "memoryBytes": 51539607552,
-    "bun": "1.4.4"
+    "bun": "1.4.5"
   },
-  "release": "0.7.0",
-  "commit": "69359099e40313bd9aadcfd2d03229b802138c21",
-  "startedAt": "2026-11-28T15:47:59.442Z",
-  "finishedAt": "2026-11-28T15:58:31.828Z",
-  "command": "cd bench && bun run bench:release:machine -- --machine mac --release 0.7.0 --checkout <clean checkout of v0.7.0, packages built> --xlsx-baseline-root <checkout of the XLSX baseline, packages built>",
+  "release": "0.8.0",
+  "commit": "4e9b9d44f84ea8d3ccca128cdec0639ea3bea2f0",
+  "releaseOverride": {
+    "release": "0.8.0",
+    "coreVersion": "0.7.4"
+  },
+  "startedAt": "2026-12-15T15:53:29.042Z",
+  "finishedAt": "2026-12-15T16:02:40.984Z",
+  "command": "cd bench && SHEETWRITE_BENCH_RELEASE=0.8.0 bun run bench:release:machine -- --machine mac --release 0.8.0 --checkout <clean checkout of commit 4e9b9d44f84ea8d3ccca128cdec0639ea3bea2f0, packages built> --xlsx-baseline-root <checkout of the XLSX baseline, packages built>",
   "artifacts": [
     {
       "artifact": "render-scale.json",
-      "timestamp": "2026-11-28T15:47:59.442Z"
+      "timestamp": "2026-12-15T15:53:29.042Z"
     },
     {
       "artifact": "interaction-results.json",
-      "timestamp": "2026-11-28T15:48:21.964Z"
+      "timestamp": "2026-12-15T15:53:50.350Z"
     },
     {
       "artifact": "paged-results.json",
-      "timestamp": "2026-11-28T15:48:22.772Z"
+      "timestamp": "2026-12-15T15:53:51.273Z"
     },
     {
       "artifact": "data-results.json",
-      "timestamp": "2026-11-28T15:51:37.545Z"
+      "timestamp": "2026-12-15T15:56:55.530Z"
     },
     {
       "artifact": "core-paths-results.json",
-      "timestamp": "2026-11-28T15:51:47.722Z"
+      "timestamp": "2026-12-15T15:57:06.562Z"
     },
     {
       "artifact": "chart-tracking-results.json",
-      "timestamp": "2026-11-28T15:55:23.208Z"
+      "timestamp": "2026-12-15T16:00:42.891Z"
     },
     {
       "artifact": "pivot-results.json",
-      "timestamp": "2026-11-28T15:55:24.400Z"
+      "timestamp": "2026-12-15T16:00:46.897Z"
     },
     {
       "artifact": "formula-results.json",
-      "timestamp": "2026-11-28T15:55:24.542Z"
+      "timestamp": "2026-12-15T16:00:47.046Z"
+    },
+    {
+      "artifact": "formula-primary-results.json",
+      "timestamp": "2026-12-15T16:01:03.880Z"
     },
     {
       "artifact": "xlsx-results.json",
-      "timestamp": "2026-11-28T15:58:31.828Z"
+      "timestamp": "2026-12-15T16:02:40.984Z"
     }
   ],
   "failed": []

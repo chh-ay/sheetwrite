@@ -2,22 +2,22 @@
   "protocol": "sheetwrite-capture-scope-v1",
   "label": "data",
   "metadata": {
-    "commit": "10fc274d2d1f519ebfb2d4799e64218b3a26d2a5",
+    "commit": "4e9b9d44f84ea8d3ccca128cdec0639ea3bea2f0",
     "dirty": false,
-    "engineCommit": "10fc274d2d1f519ebfb2d4799e64218b3a26d2a5",
-    "harnessCommit": "10fc274d2d1f519ebfb2d4799e64218b3a26d2a5",
+    "engineCommit": "4e9b9d44f84ea8d3ccca128cdec0639ea3bea2f0",
+    "harnessCommit": "4e9b9d44f84ea8d3ccca128cdec0639ea3bea2f0",
     "harnessPatchSha256": "f5cce6cd57bd96e50f29b155bcb78edfdb77915b7a4cbb018c304320da634e92",
     "release": "0.8.0",
     "coreVersion": "0.7.4",
     "purpose": "capture",
-    "timestamp": "2026-12-14T11:15:51.941Z",
+    "timestamp": "2026-12-15T17:31:09.064Z",
     "machine": "linux-i9-12900h",
     "cpu": "12th Gen Intel(R) Core(TM) i9-12900H",
     "bun": "1.4.5",
-    "node": "v26.14.0",
-    "npm": "12.2.3",
+    "node": "v26.15.0",
+    "npm": "11.21.3",
     "bunNodeCompat": "v26.3.0",
-    "kernel": "7.3.0-4-cachyos",
+    "kernel": "7.3.8-1-cachyos",
     "cpuSlot": 4,
     "effectiveCpuAffinity": "4",
     "affinityProof": "Cpus_allowed_list:\t4",
@@ -25,9 +25,9 @@
     "memoryMax": "8G",
     "effectiveMemoryMaxBytes": 8589934592,
     "memoryMaxProof": "MemoryMax=8589934592",
-    "scope": "bench-run-1552695-1797246951852240714.scope",
+    "scope": "bench-run-116516-1797355868713358324.scope",
     "slice": "/user.slice/user-1000.slice/user@1000.service/sheetwrite.slice/sheetwrite-heavy.slice",
-    "sliceHighBefore": 6587867,
+    "sliceHighBefore": 0,
     "command": [
       "bun",
       "run",
@@ -35,15 +35,21 @@
     ]
   },
   "status": "passed",
-  "endedAt": "2026-12-14T11:27:11.672Z",
+  "endedAt": "2026-12-15T17:44:55.497Z",
   "exitCode": 0,
-  "sliceHighAfter": 6587867,
-  "memoryPeakBytes": 4951994368,
+  "sliceHighAfter": 0,
+  "memoryPeakBytes": 5036752896,
+  "cpuResidency": {
+    "intervalMs": 50,
+    "runningSamplesByCpu": {
+      "4": 11067
+    }
+  },
   "artifacts": [
     {
       "file": "data-results.json",
-      "sha256": "b501ebbf22eb893f5eb1f7ce005b253e0c890af40f4db951143b274d6e95cee6",
-      "modifiedAtMs": 1797247631449
+      "sha256": "85a9e9902f44ac000309715f325fc1b9913a524b5af6fabb6754d7cac34d69f4",
+      "modifiedAtMs": 1797356695237
     }
   ]
 }
