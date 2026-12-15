@@ -139,15 +139,15 @@ The component starts Sheetwrite in the browser once it mounts. When a SvelteKit 
 | Edge | 140 | September 2025 |
 | Firefox, on desktop and Android | 133 | November 2024 |
 | Safari, on macOS and iOS | 18.2 | December 2024 |
-| Node | 25 | October 2025 |
+| Node | 26 | May 2026 |
 
 <Note>
 
-Chrome and Firefox on iOS use Safari's engine, so they need iOS 18.2 too. Node 24 is not supported; Node 26 is the current long-term support release. Bun is supported from 1.4.4.
+Chrome and Firefox on iOS use Safari's engine, so they need iOS 18.2 too. Node 26 is the long-term support line Sheetwrite is tested on; Node 25 is past its end of life and not supported. Bun is supported from 1.4.4.
 
 </Note>
 
-These are the first versions with the newest JavaScript feature Sheetwrite uses, the `Uint8Array` base64 and hex methods. In an older browser or Node, `initSheetwrite()` fails with the error code `"unsupported-runtime"`; see [When the browser is too old](#when-the-browser-is-too-old).
+The browser versions are the first with the newest JavaScript feature Sheetwrite uses, the `Uint8Array` base64 and hex methods; for Node it is the long-term support line. In an older browser or Node, `initSheetwrite()` fails with the error code `"unsupported-runtime"`; see [When the browser is too old](#when-the-browser-is-too-old).
 
 ## Verify what you install
 
