@@ -37,7 +37,7 @@ in the browser or headless on a server, under the MIT licence.
 
 ## What sets it apart
 
-**🧮 An engine verified against Excel**
+### 🧮 An engine verified against Excel
 
 - **498 functions** in one Rust/WASM engine, each family loaded the first time a formula needs it.
   - [Function reference](https://www.sheetwrite.dev/docs/reference/formula-functions/)
@@ -52,7 +52,7 @@ in the browser or headless on a server, under the MIT licence.
   - [Dynamic arrays](https://www.sheetwrite.dev/docs/features/formulas/dynamic-arrays-and-spills/)
   - [LAMBDA](https://www.sheetwrite.dev/docs/features/formulas/analysis-formulas/#your-own-functions-lambda-map-reduce-scan-byrow)
 
-**📄 Excel files, round trip**
+### 📄 Excel files, round trip
 
 - **XLSX import and export** with styles, number formats, tables, names, validation, notes and
   hyperlinks.
@@ -71,7 +71,7 @@ in the browser or headless on a server, under the MIT licence.
 - **CSV and TSV**, with formula injection kept out of exports.
   - [CSV and TSV](https://www.sheetwrite.dev/docs/import-export/csv-and-tsv/)
 
-**📊 Analysis**
+### 📊 Analysis
 
 - **PivotTables** with Show Values As, grouping, calculated fields and Excel's report layouts.
   - [PivotTables](https://www.sheetwrite.dev/docs/features/analysis/pivot-tables/)
@@ -83,7 +83,7 @@ in the browser or headless on a server, under the MIT licence.
   - [Slicers and timelines](https://www.sheetwrite.dev/docs/features/analysis/pivot-tables/#slicers-and-timelines)
   - [Dashboards](https://www.sheetwrite.dev/docs/features/analysis/dashboards/)
 
-**⚡ Scale**
+### ⚡ Scale
 
 - **A canvas grid over a columnar engine**: it draws only the cells in view, sheets go to 1,048,576
   rows as Excel's do, and a paged datasource streams a million rows.
@@ -94,7 +94,7 @@ in the browser or headless on a server, under the MIT licence.
 - **Rendering in a Web Worker**, off the page's main thread.
   - [Worker rendering](https://www.sheetwrite.dev/docs/features/worker-rendering/)
 
-**🤝 Collaboration and history**
+### 🤝 Collaboration and history
 
 - **Live collaboration** with presence and comments, ordered and acknowledged writes, and conflict
   reload.
@@ -102,7 +102,7 @@ in the browser or headless on a server, under the MIT licence.
 - **Version history**: named versions to compare and restore.
   - [Version archives](https://www.sheetwrite.dev/docs/features/data/persistence/#opt-in-version-archives)
 
-**🌍 Runs anywhere**
+### 🌍 Runs anywhere
 
 - **Browsers**: Chrome 140, Edge 140, Firefox 133, Safari 18.2 or later.
   - [Supported browsers](https://www.sheetwrite.dev/docs/start/installation/#supported-browsers)
