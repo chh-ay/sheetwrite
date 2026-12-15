@@ -118,6 +118,13 @@
   font-weight: var(--sheetwrite-weight-strong);
 }
 
+/* While the tabs overflow, the active tab is no wider than the room between
+   the arrows (sheet-tabs.ts sets it), so it shows whole with its ⋯ button and
+   a long name ends in an ellipsis. */
+.sheetwrite-tab-active {
+  max-width: var(--sheetwrite-tab-active-max-width, none);
+}
+
 /* The bar clips what overflows it, so its focus rings draw inside. */
 .sheetwrite-tab:focus-visible,
 .sheetwrite-tab-options-button:focus-visible,
@@ -175,6 +182,26 @@
   z-index: var(--sheetwrite-z-overlay);
 }
 
+/* The arrows and + stick inside the grid's bar's side padding, which the
+   tabs scroll through: they paint the bar's surface over it, so no tab shows
+   beside them. */
+.sheetwrite-tabbar > :is(.sheetwrite-tab-scroll-previous, .sheetwrite-tab-end)::after {
+  content: "";
+  position: absolute;
+  inset-block: -100%;
+  width: var(--sheetwrite-pad-inline);
+  background: var(--sheetwrite-color-surface);
+  pointer-events: none;
+}
+
+.sheetwrite-tabbar > .sheetwrite-tab-scroll-previous::after {
+  inset-inline-end: 100%;
+}
+
+.sheetwrite-tabbar > .sheetwrite-tab-end::after {
+  inset-inline-start: 100%;
+}
+
 /* The arrows and + are ghost buttons, but tabs scroll under them, so their
    rest state keeps the bar's opaque surface (qualified by the variant to
    outrank the ghost's transparent fill). */
@@ -223,8 +250,8 @@
 
 /* While an edge of the strip cuts tab text, the text fades out before that
    edge's arrow, then a gap of the bar's background (sheet-tabs.ts sets the
-   data attributes). At the leading edge that is only the active tab, when it
-   is wider than the strip. */
+   data attributes). At the leading edge that is only the active tab, when the
+   reader scrolls it under the arrow. */
 [data-tabs-cut-start] > .sheetwrite-tab-scroll-previous::before,
 [data-tabs-cover-start] > .sheetwrite-tab-scroll-previous::before,
 [data-tabs-cut-end] > .sheetwrite-tab-end::before {

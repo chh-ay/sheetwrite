@@ -691,8 +691,7 @@ describe("workbook document protocol", () => {
     );
 
     // Excel's rule: no cell reference within XFD1048576 and no R1C1 one, so a
-    // name past column XFD may end in digits. A name Sheetwrite 0.7 kept
-    // (`R`, `RC`, past 255 characters) still loads with its document.
+    // name past column XFD may end in digits.
     const accepts = (name: string): boolean => {
       const snapshot = rich_snapshot();
       const range = { sheet: "sheet-a", start: { row: 0, col: 0 }, end: { row: 0, col: 0 } };
@@ -700,9 +699,8 @@ describe("workbook document protocol", () => {
       return validateWorkbookSnapshot(snapshot).ok;
     };
     const valid = ["Sales2026", "Revenue2026", "XFE1", "\\Notes", "Q4.Total", "N".repeat(255)];
-    const from_0_7 = ["R", "c", "RC", "R1C1", "N".repeat(256)];
-    expect([...valid, ...from_0_7].filter((name) => !accepts(name))).toEqual([]);
-    const refused = ["XFD1", "xfd1048576", "A1", "TRUE"];
+    expect(valid.filter((name) => !accepts(name))).toEqual([]);
+    const refused = ["XFD1", "xfd1048576", "A1", "TRUE", "R", "c", "RC", "R1C1", "N".repeat(256)];
     expect(refused.filter(accepts)).toEqual([]);
 
     const missing_scope = rich_snapshot();
@@ -893,7 +891,7 @@ describe("workbook document protocol", () => {
     }
   });
 
-  it("validates typed validation comparisons without weakening legacy bounds", () => {
+  it("validates typed validation comparisons", () => {
     const comparisons: DataValidationCondition[] = [
       { kind: "number", comparison: { operator: "between", min: 1, max: 3 } },
       { kind: "number", comparison: { operator: "notBetween", min: 1, max: 3 } },
@@ -905,7 +903,6 @@ describe("workbook document protocol", () => {
       { kind: "number", comparison: { operator: "lessThanOrEqual", value: 2 } },
       { kind: "date", comparison: { operator: "notEqual", value: 45_000 } },
       { kind: "textLength", comparison: { operator: "lessThan", value: 8 } },
-      { kind: "number", min: 0, max: 10 },
     ];
     const accepted = rich_snapshot();
     accepted.sheets[1]!.validationRules = comparisons.map((condition, index) => ({
@@ -921,11 +918,6 @@ describe("workbook document protocol", () => {
     expect(validateWorkbookSnapshot(accepted)).toMatchObject({ ok: true });
 
     const invalid_conditions: unknown[] = [
-      {
-        kind: "number",
-        min: 0,
-        comparison: { operator: "greaterThan", value: 1 },
-      },
       { kind: "number", comparison: { operator: "notBetween", min: 1 } },
       { kind: "number", comparison: { operator: "equal", value: 1, min: 1 } },
       { kind: "number", comparison: { operator: "between", min: 3, max: 1 } },
@@ -948,6 +940,31 @@ describe("workbook document protocol", () => {
         },
       ];
       expect(validateWorkbookSnapshot(rejected).ok).toBe(false);
+    }
+
+    // Bounds outside a comparison fail rather than leave a rule that takes anything.
+    for (const [kind, key] of [
+      ["number", "min"],
+      ["date", "max"],
+      ["textLength", "min"],
+    ] as const) {
+      const rejected = rich_snapshot();
+      rejected.sheets[1]!.validationRules = [
+        {
+          id: "bare-bound",
+          range: { sheet: "sheet-a", start: { row: 0, col: 0 }, end: { row: 0, col: 0 } },
+          condition: { kind, [key]: 1 } as unknown as DataValidationCondition,
+          policy: "reject",
+        },
+      ];
+      const result = validateWorkbookSnapshot(rejected);
+      if (result.ok) throw new Error(`${kind}.${key} unexpectedly accepted`);
+      expect(result.errors).toContainEqual(
+        expect.objectContaining({
+          code: "invalid-value",
+          path: `sheets[1].validationRules[0].condition.${key}`,
+        }),
+      );
     }
   });
 
@@ -975,7 +992,7 @@ describe("workbook document protocol", () => {
           start: { row: 0, col: 0 },
           end: { row: sheet.rowCount, col: 0 },
         },
-        condition: { kind: "number", min: 0 },
+        condition: { kind: "number", comparison: { operator: "greaterThanOrEqual", value: 0 } },
         policy: "reject",
       },
     ];
@@ -1035,7 +1052,7 @@ describe("workbook document protocol", () => {
               start: { row: 0, col: 1 },
               end: { row: 2, col: 1 },
             },
-            condition: { kind: "number", min: 0 },
+            condition: { kind: "number", comparison: { operator: "greaterThanOrEqual", value: 0 } },
             policy: "reject",
           },
         },

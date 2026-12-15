@@ -79,10 +79,6 @@
     "summary": "The remainder after division, with the sign of the divisor.",
     "syntax": "MOD(number, divisor)"
   },
-  "POW": {
-    "summary": "Raises a number to a power; the same as POWER.",
-    "syntax": "POW(base, exponent)"
-  },
   "AND": {
     "summary": "TRUE when every argument is TRUE.",
     "syntax": "AND(logical1, [logical2], …)"

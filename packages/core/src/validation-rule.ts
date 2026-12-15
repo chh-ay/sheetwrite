@@ -283,12 +283,8 @@ export function validationAccepts(
       // Excel measures a number by the digits it shows unformatted.
       if (typeof value !== "string" && typeof value !== "number") return false;
       const length = String(value).length;
-      if (condition.comparison) {
-        return comparison_accepts(rule, condition.comparison, length, addr, reads);
-      }
       return (
-        (condition.min === undefined || length >= condition.min) &&
-        (condition.max === undefined || length <= condition.max)
+        !condition.comparison || comparison_accepts(rule, condition.comparison, length, addr, reads)
       );
     }
     case "number":
@@ -298,12 +294,8 @@ export function validationAccepts(
       if (condition.kind === "number" && condition.integer && !Number.isInteger(value)) {
         return false;
       }
-      if (condition.comparison) {
-        return comparison_accepts(rule, condition.comparison, value, addr, reads);
-      }
       return (
-        (condition.min === undefined || value >= condition.min) &&
-        (condition.max === undefined || value <= condition.max)
+        !condition.comparison || comparison_accepts(rule, condition.comparison, value, addr, reads)
       );
     }
   }

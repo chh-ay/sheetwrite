@@ -35,9 +35,11 @@
   text-decoration: none;
 }
 
-.sw-prose .error-catalog > a:hover {
-  border-color: color-mix(in srgb, var(--sw-accent) 40%, var(--sw-border));
-  background: color-mix(in srgb, var(--sw-accent) 3%, var(--sw-surface-1));
+@media (hover: hover) {
+  .sw-prose .error-catalog > a:hover {
+    border-color: color-mix(in srgb, var(--sw-accent) 40%, var(--sw-border));
+    background: color-mix(in srgb, var(--sw-accent) 3%, var(--sw-surface-1));
+  }
 }
 
 .sw-prose .error-catalog > a > code {
@@ -93,8 +95,10 @@
   display: none;
 }
 
-.compat-result__summary:hover {
-  background: color-mix(in srgb, var(--sw-accent) 3%, transparent);
+@media (hover: hover) {
+  .compat-result__summary:hover {
+    background: color-mix(in srgb, var(--sw-accent) 3%, transparent);
+  }
 }
 
 .compat-result__summary:focus-visible {
@@ -559,8 +563,10 @@
   display: none;
 }
 
-.size-history__release-head:hover .size-history__version-step strong {
-  color: var(--sw-accent-strong);
+@media (hover: hover) {
+  .size-history__release-head:hover .size-history__version-step strong {
+    color: var(--sw-accent-strong);
+  }
 }
 
 .size-history__release-head:focus-visible {
@@ -845,8 +851,10 @@
   transition: color 140ms ease;
 }
 
-.bench-all > summary:hover {
-  color: var(--sw-accent-strong);
+@media (hover: hover) {
+  .bench-all > summary:hover {
+    color: var(--sw-accent-strong);
+  }
 }
 
 .bench-all[open] > summary {
@@ -876,8 +884,10 @@
   transition: color 140ms ease;
 }
 
-.bench-method > summary:hover {
-  color: var(--sw-accent-strong);
+@media (hover: hover) {
+  .bench-method > summary:hover {
+    color: var(--sw-accent-strong);
+  }
 }
 
 .bench-method__body {

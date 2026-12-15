@@ -924,18 +924,6 @@ fn bindings<'a>(tokens: &'a [Spanned<'_>]) -> Vec<Binding<'a>> {
     bindings
 }
 
-/// Excel's name for a function that Sheetwrite also calls by a name of its
-/// own: AVG is AVERAGE and POW is POWER, the only names Excel knows.
-const fn excel_function_name(bare: &str) -> &str {
-    if bare.eq_ignore_ascii_case("AVG") {
-        "AVERAGE"
-    } else if bare.eq_ignore_ascii_case("POW") {
-        "POWER"
-    } else {
-        bare
-    }
-}
-
 /// Write each `@` of a formula as Excel stores it. A formula that is no
 /// dynamic array is read with legacy evaluation, so an `@` that legacy
 /// evaluation applies anyway is left out, and Excel and a legacy import show
@@ -1056,17 +1044,12 @@ fn changed_names_in(source: &str, tokens: &[Spanned<'_>]) -> Option<String> {
         } else {
             ""
         };
-        let spelled = if calls {
-            excel_function_name(bare)
-        } else {
-            bare
-        };
-        if spelled == bare && (prefix.is_empty() || name.starts_with(prefix)) {
+        if prefix.is_empty() || name.starts_with(prefix) {
             continue;
         }
         let output = changed_output(&mut result, source, previous, token.start);
         output.push_str(prefix);
-        output.push_str(spelled);
+        output.push_str(bare);
         previous = token.end;
     }
     result.map(|mut output| {
@@ -1445,11 +1428,6 @@ mod tests {
             formula_from_xlsx("='_xlfn.Sheet'!A1+_xlfn.FUTURE(1)"),
             "='_xlfn.Sheet'!A1+FUTURE(1)"
         );
-        // Only Excel's names reach Excel, which knows no AVG or POW.
-        assert_eq!(
-            formula_to_xlsx("=AVG(A1:A3)+pow(2,3)+LET(avg,1,avg)"),
-            "=AVERAGE(A1:A3)+POWER(2,3)+_xlfn.LET(_xlpm.avg,1,_xlpm.avg)"
-        );
     }
 
     #[test]
@@ -1660,7 +1638,7 @@ mod tests {
             "=IFNA(1,2)",
             "='😀'!A1#",
             "=LET(x,1,LAMBDA(y,x+y)(2))",
-            "=AVG(A1:A3)+pow(2,3)",
+            "=AVERAGE(A1:A3)+power(2,3)",
             "=A1:A10",
             "=@A1:A10",
             "=SUM(@A1:A3*@B1:B3)",

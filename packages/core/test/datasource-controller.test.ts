@@ -8,11 +8,6 @@ import {
   type DatasourceControllerOptions,
 } from "../src/datasource-controller.js";
 import { initSheetwrite } from "../src/grid.js";
-import {
-  type LegacyRowLoader,
-  type LegacyRowPage,
-  legacyFullWidthDataSource,
-} from "../src/legacy-full-width-datasource.js";
 import { MutationRevisionIndex } from "../src/mutation-revision-index.js";
 import { SheetwriteStore } from "../src/store.js";
 import type {
@@ -26,7 +21,32 @@ import type {
 } from "../src/types.js";
 import { makeWorkbook } from "./fixtures.js";
 
-type DataSourcePage = LegacyRowPage;
+/** A page of whole rows; the harness turns it into a data source page. */
+interface DataSourcePage {
+  readonly start: number;
+  readonly rows: readonly RowData[];
+}
+
+type RowPageLoader = (request: DataSourceRequest) => Promise<DataSourcePage> | DataSourcePage;
+
+/** A full-width data source over a row page loader: each row gets every requested key. */
+function full_width_source(load_rows: RowPageLoader): DataSource {
+  return {
+    capabilities: { columns: "full-width" },
+    // Not async: a loader that throws synchronously makes getRows throw synchronously too.
+    getRows(request): Promise<ProtocolPage> {
+      return Promise.resolve(load_rows(request)).then((page) => {
+        const keys = request.columns.flatMap((band) => [...band.keys]);
+        const rows = page.rows.map((row) => {
+          const normalized: RowData = Object.create(null) as RowData;
+          for (const key of keys) normalized[key] = Object.hasOwn(row, key) ? row[key]! : null;
+          return normalized;
+        });
+        return { start: page.start, columns: request.columns, rows };
+      });
+    },
+  };
+}
 
 beforeAll(async () => {
   await initSheetwrite();
@@ -36,15 +56,15 @@ async function flush_request(): Promise<void> {
   for (let turn = 0; turn < 8; turn += 1) await Promise.resolve();
 }
 
-type LegacyControllerOptions = Partial<Omit<DatasourceControllerOptions, "datasource">> & {
+type TestControllerOptions = Partial<Omit<DatasourceControllerOptions, "datasource">> & {
   loadable: SheetwriteStore;
-  datasource?: LegacyRowLoader;
+  datasource?: RowPageLoader;
   /** Protects cells this index records as newer than a request's revision. */
   revisions?: MutationRevisionIndex;
 };
 
 function new_test_controller(
-  options: LegacyControllerOptions,
+  options: TestControllerOptions,
   row_count: number,
 ): DatasourceController {
   const { datasource, columns, revisions, ...given } = options;
@@ -68,10 +88,10 @@ function new_test_controller(
       const length = (stored as { length?: number } | undefined)?.length ?? 1;
       return Array.from({ length }, (_, index) => ({ key: index === 0 ? "name" : `c${index}` }));
     });
-  const adapted = datasource ? legacyFullWidthDataSource(datasource) : undefined;
+  const adapted = datasource ? full_width_source(datasource) : undefined;
   const windowed = adapted
     ? {
-        capabilities: { protocol: 2 as const, columns: "windowed" as const },
+        capabilities: { columns: "windowed" as const },
         getRows(request: Parameters<typeof adapted.getRows>[0]) {
           const current = schema(request.sheet);
           const keys = current.map((column) => column.key);
@@ -513,7 +533,7 @@ describe("DatasourceController scroll-speed lookahead", () => {
       this.controller = new DatasourceController(
         {
           datasource: {
-            capabilities: { protocol: 2, columns: "windowed" },
+            capabilities: { columns: "windowed" },
             getRows: (request) => {
               const result = Promise.withResolvers<ProtocolPage>();
               this.fetches.push({ request, result });
@@ -554,7 +574,6 @@ describe("DatasourceController scroll-speed lookahead", () => {
       for (const { request, result } of this.fetches) {
         if (request.signal.aborted) continue;
         result.resolve({
-          protocol: 2,
           start: request.start,
           columns: request.columns,
           rows: protocol_rows(request.columns, request.start, request.end),
@@ -769,7 +788,6 @@ describe("DatasourceController scroll-speed lookahead", () => {
 it("rejects malformed protocol, coverage, bands, and row shapes before hydration", async () => {
   // Each case changes one field of a well-formed page for the request.
   const page = (request: DataSourceRequest, fields: Partial<ProtocolPage>): ProtocolPage => ({
-    protocol: 2,
     start: request.start,
     columns: request.columns,
     rows: [{ k0: "zero", k2: "two" }],
@@ -780,8 +798,8 @@ it("rejects malformed protocol, coverage, bands, and row shapes before hydration
     page: (request: DataSourceRequest) => ProtocolPage;
   }> = [
     {
-      name: "protocol",
-      page: (request) => page(request, { protocol: 1 } as unknown as ProtocolPage),
+      name: "rows not an array",
+      page: (request) => page(request, { rows: {} } as unknown as ProtocolPage),
     },
     {
       name: "reordered bands",
@@ -827,7 +845,7 @@ it("rejects malformed protocol, coverage, bands, and row shapes before hydration
         loaded += 1;
       },
       datasource: {
-        capabilities: { protocol: 2, columns: "windowed" },
+        capabilities: { columns: "windowed" },
         getRows: (request) => Promise.resolve(test_case.page(request)),
       },
     });
@@ -861,11 +879,10 @@ it("bounds empty-page retries and releases no-progress ownership", async () => {
     rowCount: 4,
     errors,
     datasource: {
-      capabilities: { protocol: 2, columns: "windowed" },
+      capabilities: { columns: "windowed" },
       getRows(request) {
         calls += 1;
         return Promise.resolve({
-          protocol: 2,
           start: request.start,
           columns: [],
           rows: [Object.create(null) as RowData],
@@ -904,7 +921,7 @@ it("bounds metadata across deterministic million-row by thousand-column scroll/r
     columns,
     rowCount: row_count,
     datasource: {
-      capabilities: { protocol: 2, columns: "windowed" },
+      capabilities: { columns: "windowed" },
       getRows: () => new Promise<ProtocolPage>(() => {}),
     },
   });

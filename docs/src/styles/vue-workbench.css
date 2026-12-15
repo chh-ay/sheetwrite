@@ -379,9 +379,11 @@
   text-decoration: none;
 }
 
-.sw-vuewb-section__head a:hover {
-  text-decoration: underline;
-  text-underline-offset: var(--sw-space-1);
+@media (hover: hover) {
+  .sw-vuewb-section__head a:hover {
+    text-decoration: underline;
+    text-underline-offset: var(--sw-space-1);
+  }
 }
 
 .sw-vuewb-note,

@@ -94,7 +94,7 @@ afterEach(() => {
   restore_xlsx_slots();
 });
 
-const WINDOWED_DATASOURCE = { protocol: 2, columns: "windowed" } as const;
+const WINDOWED_DATASOURCE = { columns: "windowed" } as const;
 
 function expect_editor(host: HTMLElement): HTMLTextAreaElement {
   const node = host.querySelector("textarea.sheetwrite-editor");
@@ -201,7 +201,6 @@ describe("Grid editing (Layer 3)", () => {
     if (!captured) throw new Error("datasource request was not issued");
     expect(captured).toMatchObject({
       sheet: "s1",
-      protocol: 2,
       start: 0,
       revision: 0,
     });
@@ -1673,7 +1672,7 @@ describe("transactional document metadata", () => {
       {
         id: "positive",
         range: { sheet: "s1", start: { row: 0, col: 1 }, end: { row: 2, col: 1 } },
-        condition: { kind: "number", min: 0 },
+        condition: { kind: "number", comparison: { operator: "greaterThanOrEqual", value: 0 } },
         policy: "reject",
       },
     ];

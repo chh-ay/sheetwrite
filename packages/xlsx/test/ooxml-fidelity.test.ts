@@ -544,7 +544,11 @@ describe("raw spec-authored OOXML fidelity", () => {
     );
     const rules = sheetAt(imported).validationRules ?? [];
     expect(rules[0]).toMatchObject({
-      condition: { kind: "number", min: 1, max: 3, integer: true },
+      condition: {
+        kind: "number",
+        comparison: { operator: "between", min: 1, max: 3 },
+        integer: true,
+      },
       policy: "allow",
       allowBlank: false,
     });
@@ -656,7 +660,7 @@ describe("raw spec-authored OOXML fidelity", () => {
       { condition: { kind: "list", source: "=$H$2:$H$5" }, inCellDropdown: false },
       { condition: { kind: "list", source: "=Regions" } },
       { condition: { kind: "custom", formula: "=COUNTIF($C:$C,C1)=1" } },
-      { condition: { kind: "time", min: 0.375, max: 0.75 } },
+      { condition: { kind: "time", comparison: { operator: "between", min: 0.375, max: 0.75 } } },
       {
         condition: {
           kind: "date",
@@ -687,13 +691,6 @@ describe("raw spec-authored OOXML fidelity", () => {
       { operator: "greaterThanOrEqual", value: 2 },
       { operator: "lessThanOrEqual", value: 2 },
     ];
-    // Operators with a range form import as min/max; the others keep their comparison.
-    const as_range: Partial<Record<DataValidationComparison["operator"], object>> = {
-      between: { min: 2, max: 4 },
-      equal: { min: 2, max: 2 },
-      greaterThanOrEqual: { min: 2 },
-      lessThanOrEqual: { max: 2 },
-    };
     const kinds = {
       whole: { kind: "number", integer: true },
       decimal: { kind: "number" },
@@ -724,7 +721,7 @@ describe("raw spec-authored OOXML fidelity", () => {
         Object.values(kinds).flatMap((kind) =>
           comparisons.map((comparison) => ({
             ...kind,
-            ...(as_range[comparison.operator] ?? { comparison }),
+            comparison,
           })),
         ),
       ),
@@ -748,11 +745,7 @@ describe("raw spec-authored OOXML fidelity", () => {
       expect(xml).toContain(`operator="${comparison.operator}"`);
     const round_tripped = await backend.fromXlsxWorkbook(exported);
     expect(sheetAt(round_tripped).validationRules?.map((rule) => rule.condition)).toEqual(
-      expect.arrayContaining(
-        comparisons
-          .filter((comparison) => !as_range[comparison.operator])
-          .map((comparison) => ({ kind: "number", comparison })),
-      ),
+      expect.arrayContaining(comparisons.map((comparison) => ({ kind: "number", comparison }))),
     );
   });
 

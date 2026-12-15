@@ -262,7 +262,7 @@ window.addEventListener("online", () => sync.setOnline(true));
 window.addEventListener("offline", () => sync.setOnline(false));
 ```
 
-IndexedDB record migration is versioned. Unsupported future schemas, blocked upgrades, quota exhaustion, transaction failures, and aborts surface as typed `IndexedDbPendingCommitStorageError` codes. Core continues to work without IndexedDB when no durable adapter is supplied.
+Unsupported future record schemas, blocked upgrades, quota exhaustion, transaction failures, and aborts surface as typed `IndexedDbPendingCommitStorageError` codes. Core continues to work without IndexedDB when no durable adapter is supplied.
 
 ## Authors and version history
 

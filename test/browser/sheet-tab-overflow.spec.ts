@@ -144,8 +144,7 @@ function fades(page: Page): Promise<{ start: boolean; end: boolean }> {
 /**
  * The labels of inactive tabs that still show in part beside the leading
  * arrow, which cuts them, past the cover the arrow draws over the rest. The
- * active tab is left out: one wider than the strip shows its end, where its ⋯
- * button is.
+ * active tab is left out: it always shows whole.
  */
 function shown_cut_at_start(page: Page): Promise<string[]> {
   return page.evaluate(() => {
@@ -326,7 +325,82 @@ test.describe("on a touch phone", () => {
       await expect.poll(() => tab_in_view(page, name)).toBe(true);
     }
   });
+
+  test("a selected tab wider than the room between the arrows shortens its name, and no tab shows beside the arrows or +", async ({
+    page,
+  }) => {
+    // Each grid's selected tab is wider than its strip's room at these widths.
+    const showcases = [
+      { path: "/showcases/collaboration/", status: "clb-status", width: PHONE_NARROW_PX },
+      { path: "/showcases/collaboration/#database", status: "dbx-status", width: PHONE_NARROW_PX },
+      { path: "/showcases/collaboration/#database", status: "dbx-status", width: PHONE_PX },
+    ] as const;
+    for (const { path, status, width } of showcases) {
+      await page.setViewportSize({ width, height: PHONE_HEIGHT_PX });
+      await page.goto(path);
+      await expect(page.getByTestId(status)).toHaveAttribute("data-status", "ready", {
+        timeout: SHOWCASE_READY_MS,
+      });
+      await nextFrames(page);
+      const where = `${path} at ${width} px`;
+      const bars = page.locator(".sheetwrite-tabbar:visible");
+      expect(await bars.count(), where).toBeGreaterThan(0);
+      for (const bar of await bars.all()) {
+        await bar.scrollIntoViewIfNeeded();
+        await expect(bar.getByRole("button", { name: "Show earlier sheets" }), where).toBeVisible();
+        expect(await active_tab_whole(bar), where).toBe(true);
+        const beside = await beside_arrows(page, bar);
+        await bar.locator(".sheetwrite-tablist").evaluate((list) => {
+          list.style.visibility = "hidden";
+        });
+        expect(await beside_arrows(page, bar), where).toEqual(beside);
+      }
+    }
+  });
 });
+
+const PHONE_NARROW_PX = 320;
+const PHONE_PX = 390;
+const PHONE_HEIGHT_PX = 844;
+const SHOWCASE_READY_MS = 30_000;
+
+/** Whether the bar's selected tab lies whole between its leading arrow and its trailing arrow and +. */
+function active_tab_whole(bar: Locator): Promise<boolean> {
+  return bar.evaluate((host) => {
+    const tab = host.querySelector(".sheetwrite-tab-active")?.getBoundingClientRect();
+    const previous = host.querySelector(".sheetwrite-tab-scroll-previous")?.getBoundingClientRect();
+    const end = host.querySelector(".sheetwrite-tab-end")?.getBoundingClientRect();
+    if (!tab || !previous || !end) return false;
+    return tab.left >= previous.right - 1 && tab.right <= end.left + 1;
+  });
+}
+
+/**
+ * What the page draws in the bar's padding beside its leading arrow and past
+ * its trailing arrow and +, in whole pixels: only the bar's surface belongs
+ * there, never part of a tab scrolled under the arrows.
+ */
+async function beside_arrows(page: Page, bar: Locator): Promise<string[]> {
+  const gaps = await bar.evaluate((host) => {
+    const box = host.getBoundingClientRect();
+    const previous = host.querySelector(".sheetwrite-tab-scroll-previous")?.getBoundingClientRect();
+    const end = host.querySelector(".sheetwrite-tab-end")?.getBoundingClientRect();
+    if (!previous || !end) return [];
+    return [
+      { from: box.left, to: previous.left },
+      { from: end.right, to: box.right },
+    ].map(({ from, to }) => ({
+      x: Math.ceil(from),
+      y: Math.ceil(box.top),
+      width: Math.floor(to) - Math.ceil(from),
+      height: Math.floor(box.bottom) - Math.ceil(box.top),
+    }));
+  });
+  const shots = gaps
+    .filter((clip) => clip.width > 0 && clip.height > 0)
+    .map((clip) => page.screenshot({ clip }));
+  return (await Promise.all(shots)).map((shot) => shot.toString("base64"));
+}
 
 test("the list of all sheets stays inside the page and shows that it scrolls", async ({ page }) => {
   // Twenty sheets: more than the list shows before it scrolls, and too many to fit at 1440 px.

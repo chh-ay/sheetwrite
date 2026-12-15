@@ -153,28 +153,12 @@ function validation_xml(
     formulas = [`"${list}"`];
   } else {
     type = condition.kind === "number" ? (condition.integer ? "whole" : "decimal") : condition.kind;
-    if (condition.comparison) {
-      operator = condition.comparison.operator;
-      formulas = (
-        "value" in condition.comparison
-          ? [condition.comparison.value]
-          : [condition.comparison.min, condition.comparison.max]
-      ).map(operand_text);
-    } else {
-      const bounds = [condition.min, condition.max].filter(
-        (value): value is number => value !== undefined,
-      );
-      if (bounds.length === 0) return null;
-      operator =
-        condition.min !== undefined && condition.max !== undefined
-          ? condition.min === condition.max
-            ? "equal"
-            : "between"
-          : condition.min !== undefined
-            ? "greaterThanOrEqual"
-            : "lessThanOrEqual";
-      formulas = (operator === "equal" ? bounds.slice(0, 1) : bounds).map(String);
-    }
+    const comparison = condition.comparison;
+    if (!comparison) return null;
+    operator = comparison.operator;
+    formulas = ("value" in comparison ? [comparison.value] : [comparison.min, comparison.max]).map(
+      operand_text,
+    );
   }
   const texts = [
     ["error", rule.helpText, 255],

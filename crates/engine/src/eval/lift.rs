@@ -176,7 +176,6 @@ const fn is_math_of_values(func: Func) -> bool {
             | Func::RoundUp
             | Func::RoundDown
             | Func::Mod
-            | Func::Pow
             | Func::Power
             | Func::Floor
             | Func::Ceiling

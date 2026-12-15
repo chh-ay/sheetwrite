@@ -377,9 +377,8 @@ export type DataValidationComparison =
 /**
  * Serializable condition enforced by a data-validation rule.
  *
- * `min` and `max` are inclusive bounds. Use `comparison` when the operator
- * itself is significant; a condition takes `comparison` or `min`/`max`, not both.
- * Formulas (`source`, `formula`, formula operands) are relative to the
+ * A number, date, time or text-length condition without a `comparison` takes
+ * any value of its kind. Formulas (`source`, `formula`, formula operands) are relative to the
  * top-left cell of the rule's range, as in Excel.
  */
 export type DataValidationCondition =
@@ -392,17 +391,11 @@ export type DataValidationCondition =
    * `"=Regions"`. The list follows edits to those cells.
    */
   | { kind: "list"; source: string; allowCustom?: boolean }
-  | {
-      kind: "number";
-      min?: number;
-      max?: number;
-      integer?: boolean;
-      comparison?: DataValidationComparison;
-    }
-  | { kind: "date"; min?: number; max?: number; comparison?: DataValidationComparison }
+  | { kind: "number"; integer?: boolean; comparison?: DataValidationComparison }
+  | { kind: "date"; comparison?: DataValidationComparison }
   /** A time of day as a fraction of a day: 0.5 is 12:00. */
-  | { kind: "time"; min?: number; max?: number; comparison?: DataValidationComparison }
-  | { kind: "textLength"; min?: number; max?: number; comparison?: DataValidationComparison }
+  | { kind: "time"; comparison?: DataValidationComparison }
+  | { kind: "textLength"; comparison?: DataValidationComparison }
   /**
    * Excel's Custom: a value passes when `formula` (with its leading `=`) is
    * TRUE or a non-zero number in its cell with the value in it, as in

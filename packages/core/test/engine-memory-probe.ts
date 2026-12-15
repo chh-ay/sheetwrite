@@ -154,7 +154,7 @@ try {
       },
       onError: (_request, error) => errors.push(error),
       datasource: {
-        capabilities: { protocol: 2, columns: "windowed" },
+        capabilities: { columns: "windowed" },
         getRows: (request) => {
           return page.promise.then((resolved) => ({ ...resolved, columns: request.columns }));
         },
@@ -179,7 +179,6 @@ try {
     assert.equal(getEngine().getMemory(), memory_before_load);
 
     page.resolve({
-      protocol: 2,
       start: 4,
       columns: [],
       rows: [{ name: "arrived before cutover" }],

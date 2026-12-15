@@ -241,9 +241,11 @@
       color var(--sw-motion-fast) var(--sw-motion-decelerate);
   }
 
-  .sw-si-model__segments label:hover > span {
-    background: var(--sw-surface-2);
-    color: var(--sw-fg-strong);
+  @media (hover: hover) {
+    .sw-si-model__segments label:hover > span {
+      background: var(--sw-surface-2);
+      color: var(--sw-fg-strong);
+    }
   }
 
   .sw-si-model__segments input:checked + span {
@@ -548,8 +550,10 @@
     box-shadow var(--sw-motion-fast) var(--sw-motion-standard);
 }
 
-.sw-labs__tile:hover {
-  border-color: var(--sw-border-strong);
+@media (hover: hover) {
+  .sw-labs__tile:hover {
+    border-color: var(--sw-border-strong);
+  }
 }
 
 .sw-labs__tile:focus-visible {
@@ -881,8 +885,10 @@
   cursor: pointer;
 }
 
-.sw-lab-more:hover {
-  text-decoration: underline;
+@media (hover: hover) {
+  .sw-lab-more:hover {
+    text-decoration: underline;
+  }
 }
 
 .sw-lab-empty,
@@ -1004,8 +1010,10 @@
   cursor: pointer;
 }
 
-.sw-vault-kinds button:hover {
-  border-color: var(--sw-border-strong);
+@media (hover: hover) {
+  .sw-vault-kinds button:hover {
+    border-color: var(--sw-border-strong);
+  }
 }
 
 .sw-vault-kinds button[aria-pressed="true"] {
@@ -1173,8 +1181,10 @@
   cursor: pointer;
 }
 
-.sw-vault-table tbody tr:hover > :is(th, td) {
-  background: var(--sw-surface-2);
+@media (hover: hover) {
+  .sw-vault-table tbody tr:hover > :is(th, td) {
+    background: var(--sw-surface-2);
+  }
 }
 
 .sw-vault-table tbody tr[data-selected] > :is(th, td) {
@@ -1447,8 +1457,10 @@
   cursor: pointer;
 }
 
-.sw-vault-bound li button:hover {
-  background: var(--sw-surface-2);
+@media (hover: hover) {
+  .sw-vault-bound li button:hover {
+    background: var(--sw-surface-2);
+  }
 }
 
 .sw-vault-bound li button[aria-pressed="true"] {

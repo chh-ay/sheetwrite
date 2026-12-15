@@ -38,7 +38,7 @@ interface ApiRow {
 }
 
 const datasource: DataSource = {
-  capabilities: { protocol: 2, columns: "windowed" },
+  capabilities: { columns: "windowed" },
   async getRows({ sheet, start, end, columns, signal, revision }) {
     const response = await fetch(
       `/sheets/${encodeURIComponent(sheet)}?start=${start}&end=${end}`,
@@ -47,7 +47,6 @@ const datasource: DataSource = {
     if (!response.ok) throw new Error(`Datasource request failed: ${response.status}`);
     const records = (await response.json()) as ApiRow[];
     return {
-      protocol: 2,
       start,
       columns,
       revision: response.headers.get("etag") ?? revision,

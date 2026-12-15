@@ -642,9 +642,11 @@
   color: var(--sw-fg-muted);
 }
 
-.sw-vw-proofs a:hover {
-  border-color: var(--sw-accent-strong);
-  color: var(--sw-accent-strong);
+@media (hover: hover) {
+  .sw-vw-proofs a:hover {
+    border-color: var(--sw-accent-strong);
+    color: var(--sw-accent-strong);
+  }
 }
 
 .sw-vw .sheetwrite-scroller,

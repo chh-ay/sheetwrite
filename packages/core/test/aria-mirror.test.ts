@@ -176,7 +176,7 @@ it("shows a validation rule's input message beside its selected cell and in its 
   grid.setValidationRule({
     id: "qty",
     range: { sheet: "s1", start: { row: 0, col: 1 }, end: { row: 9, col: 1 } },
-    condition: { kind: "number", min: 0 },
+    condition: { kind: "number", comparison: { operator: "greaterThanOrEqual", value: 0 } },
     policy: "reject",
     inputTitle: "Quantity",
     inputMessage: "Units ordered.",
@@ -353,7 +353,7 @@ for (const [mode, stored] of [
         sheets: [{ id: "s1", name: "One", rowCount: ROW_COUNT, columns: PRODUCTS.columns }],
       },
       datasource: {
-        capabilities: { protocol: 2, columns: "windowed" },
+        capabilities: { columns: "windowed" },
         getRows: async (request) => {
           await page_ready.promise;
           return coveredPage(

@@ -74,8 +74,6 @@ import {
 
 const A1_RANGE =
   /^(?:'((?:[^']|'')+)'|([^'!]+))!\$?([A-Z]{1,3})\$?([1-9]\d*)(?::\$?([A-Z]{1,3})\$?([1-9]\d*))?$/i;
-/** Excel draws a legend on the right when `c:legendPos` is omitted. */
-const DEFAULT_LEGEND = "right";
 /** `c:grouping` values and the model's `grouping` for each; Clustered and Standard have none. */
 const GROUPINGS: Readonly<Record<string, ChartDefinition["grouping"] | null>> = {
   standard: null,
@@ -671,15 +669,11 @@ function same_fields(left: object | undefined, right: object): boolean {
  * still matches it. Native content wins everywhere else.
  */
 function reconcile_authored(chart: ChartDefinition, authored: ChartDefinition): void {
-  // Sheetwrite wrote a legend without a position on the right before 0.8.0, and at the bottom since.
-  if (
-    authored.legend === undefined &&
-    (chart.legend === CHART_AUTOMATIC_LEGEND || chart.legend === DEFAULT_LEGEND)
-  ) {
+  // The writer writes a legend without a position at the bottom.
+  if (authored.legend === undefined && chart.legend === CHART_AUTOMATIC_LEGEND) {
     delete chart.legend;
   }
-  // The writer writes the line and marker a series draws when it has none, and wrote no marker
-  // before 0.8.0, which reads as automatic; both read back as none.
+  // The writer writes the line and marker a series draws when it has none; both read back as none.
   for (const [index, series] of chart.series.entries()) {
     const source = authored.series[index];
     // The line's written defaults read back as Automatic where the authored line left them so.
@@ -696,11 +690,7 @@ function reconcile_authored(chart: ChartDefinition, authored: ChartDefinition): 
       else series.line = line;
     }
     const { marker } = series;
-    if (
-      source?.marker === undefined &&
-      marker !== undefined &&
-      (Object.keys(marker).length === 0 || same_fields(marker, drawnMarker(chart.kind, undefined)))
-    ) {
+    if (source?.marker === undefined && same_fields(marker, drawnMarker(chart.kind, undefined))) {
       delete series.marker;
     }
   }

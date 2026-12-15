@@ -5,7 +5,7 @@ use super::*;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Func {
     Sum,
-    Avg,
+    Average,
     Min,
     Max,
     Count,
@@ -14,7 +14,6 @@ pub(crate) enum Func {
     Round,
     Sqrt,
     Mod,
-    Pow,
     And,
     Or,
     Not,
@@ -319,13 +318,9 @@ pub(super) fn registered_name_cmp(registered: &str, input: &str) -> Ordering {
 macro_rules! define_function_registry {
     (
         canonical { $($variant:ident => $canonical:literal;)+ }
-        aliases { $($alias:literal => $alias_variant:ident;)* }
     ) => {
         const FUNCTION_NAMES: &[(&str, Func)] = &[
             $(($canonical, Func::$variant),)+
-        ];
-        const FUNCTION_ALIASES: &[(&str, Func)] = &[
-            $(($alias, Func::$alias_variant),)*
         ];
 
         /// The function a name calls, in any letter case; `None` for a name
@@ -346,10 +341,7 @@ macro_rules! define_function_registry {
                 return Some(Func::Analysis(id));
             }
 
-            FUNCTION_ALIASES
-                .binary_search_by(|(registered, _)| registered_name_cmp(registered, name))
-                .ok()
-                .map(|index| FUNCTION_ALIASES[index].1)
+            None
         }
 
         #[cfg_attr(
@@ -404,7 +396,6 @@ pub(crate) fn function_names() -> Vec<String> {
 
     let names: Vec<&str> = FUNCTION_NAMES
         .iter()
-        .chain(FUNCTION_ALIASES.iter())
         .map(|(name, _)| *name)
         .chain(crate::eval::analysis::names())
         .collect();
@@ -435,7 +426,6 @@ define_function_registry! {
         Pv => "PV";
         Abs => "ABS";
         And => "AND";
-        Avg => "AVG";
         Cos => "COS";
         Cot => "COT";
         Csc => "CSC";
@@ -458,7 +448,6 @@ define_function_registry! {
         Npv => "NPV";
         Odd => "ODD";
         Pmt => "PMT";
-        Pow => "POW";
         Row => "ROW";
         Sec => "SEC";
         Sin => "SIN";
@@ -569,6 +558,7 @@ define_function_registry! {
         Unique => "UNIQUE";
         XMatch => "XMATCH";
         Address => "ADDRESS";
+        Average => "AVERAGE";
         Ceiling => "CEILING";
         Columns => "COLUMNS";
         CountIf => "COUNTIF";
@@ -635,8 +625,5 @@ define_function_registry! {
         FloorPrecise => "FLOOR.PRECISE";
         PercentileInc => "PERCENTILE.INC";
         CeilingPrecise => "CEILING.PRECISE";
-    }
-    aliases {
-        "AVERAGE" => Avg;
     }
 }

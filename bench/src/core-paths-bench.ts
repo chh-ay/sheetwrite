@@ -1254,7 +1254,7 @@ function write_sparse_range_with_rules(
       start: { row: index, col: 0 },
       end: { row: index, col: 0 },
     },
-    condition: { kind: "number", min: 0, max: 10 },
+    condition: { kind: "number", comparison: { operator: "between", min: 0, max: 10 } },
     policy: "reject",
   }));
   const mounted = mount_grid({
@@ -1519,7 +1519,7 @@ async function revisit_evicted_band(
   plan: SamplePlan,
 ): Promise<CorePathScenarioResult> {
   const datasource: DataSource = {
-    capabilities: { protocol: 2, columns: "windowed" },
+    capabilities: { columns: "windowed" },
     getRows: async (request: DataSourceRequest): Promise<DataSourcePage> => {
       const rows: RowData[] = [];
       for (let row = request.start; row < request.end; row += 1) {
@@ -1532,7 +1532,7 @@ async function revisit_evicted_band(
         }
         rows.push(data);
       }
-      return { protocol: 2, start: request.start, columns: request.columns, rows };
+      return { start: request.start, columns: request.columns, rows };
     },
   };
   const storage: DataSourceStorageOptions = {

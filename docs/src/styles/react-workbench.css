@@ -490,10 +490,16 @@
   cursor: pointer;
 }
 
-.sw-rwb-workflow__import:hover,
 .sw-rwb-workflow__import:focus-within {
   border-color: var(--sw-accent);
   color: var(--sw-accent-strong);
+}
+
+@media (hover: hover) {
+  .sw-rwb-workflow__import:hover {
+    border-color: var(--sw-accent);
+    color: var(--sw-accent-strong);
+  }
 }
 
 .sw-rwb-workflow__import:has(input:disabled) {

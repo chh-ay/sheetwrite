@@ -144,7 +144,14 @@ export async function runExample(
   }
 }
 
-/** Calls `observe` when the frame's body changes size, with the frame's own observer. */
+/**
+ * Calls `observe` when the frame's body changes size, with the frame's own
+ * observer, in the next animation frame. `observe` resizes the frame, and the
+ * body is at least as tall as the frame (the site's `min-height: 100vh`), so
+ * resizing the frame inside the observer's callback resizes the body again in
+ * the same frame. The browser reports that resize loop as an error in the
+ * frame, and the example then shows the error.
+ */
 export function watchFrameHeight(
   frame: HTMLIFrameElement,
   observe: (height: number) => void,
@@ -153,7 +160,11 @@ export function watchFrameHeight(
   if (view === null) return;
   const body = view.document.body;
   const FrameResizeObserver = frame_global<typeof ResizeObserver>(view, "ResizeObserver");
-  new FrameResizeObserver(() => observe(body.scrollHeight)).observe(body);
+  let pending = 0;
+  new FrameResizeObserver(() => {
+    view.cancelAnimationFrame(pending);
+    pending = view.requestAnimationFrame(() => observe(body.scrollHeight));
+  }).observe(body);
 }
 
 export async function followSiteTheme(frame: HTMLIFrameElement): Promise<void> {

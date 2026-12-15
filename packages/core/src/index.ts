@@ -135,12 +135,6 @@ export {
 
 export { ICON_NAMES, type IconName } from "./icons/icon-names.js";
 
-export {
-  type LegacyRowLoader,
-  type LegacyRowPage,
-  legacyFullWidthDataSource,
-} from "./legacy-full-width-datasource.js";
-
 export { formatNumber } from "./number-format.js";
 
 export {

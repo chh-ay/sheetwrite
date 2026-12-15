@@ -40,3 +40,58 @@ export function scopeCopyButtonStates(css: string): string {
   if (rewritten === 0) throw new Error("Expressive Code styles have no copy button state rules");
   return `${scoped}\n.expressive-code .copy button div{opacity:var(${FILL_OPACITY_PROPERTY},${idle})}`;
 }
+
+/** The index of the `}` that closes the block opened at `open`. */
+function block_end(css: string, open: number): number {
+  let depth = 0;
+  for (let index = open; index < css.length; index++) {
+    if (css[index] === "{") depth++;
+    else if (css[index] === "}" && --depth === 0) return index;
+  }
+  throw new Error("Expressive Code styles have an unclosed block");
+}
+
+/** A selector list's selectors, split at its top-level commas. */
+function selector_list(selectors: string): string[] {
+  const list: string[] = [];
+  let [depth, start] = [0, 0];
+  for (let index = 0; index < selectors.length; index++) {
+    const char = selectors[index];
+    if (char === "(") depth++;
+    else if (char === ")") depth--;
+    else if (char === "," && depth === 0) {
+      list.push(selectors.slice(start, index));
+      start = index + 1;
+    }
+  }
+  list.push(selectors.slice(start));
+  return list;
+}
+
+/**
+ * Moves Expressive Code's top-level hover looks (the code's scrollbar thumb,
+ * the copy button) into `@media (hover: hover)`: a touch screen keeps `:hover`
+ * on what was tapped, so they would stick. A rule that also names another
+ * state, such as the copy button's keyboard focus, keeps that one where it
+ * was. Rules already inside an at-rule are left as they are.
+ */
+export function gateHoverRules(css: string): string {
+  let gated = "";
+  let index = 0;
+  for (let open = css.indexOf("{"); open >= 0; open = css.indexOf("{", index)) {
+    const close = block_end(css, open);
+    const prelude = css.slice(index, open);
+    const body = css.slice(open + 1, close);
+    const selectors = selector_list(prelude.trim());
+    const hover = selectors.filter((selector) => selector.includes(":hover"));
+    if (prelude.trimStart().startsWith("@") || hover.length === 0) {
+      gated += css.slice(index, close + 1);
+    } else {
+      const other = selectors.filter((selector) => !selector.includes(":hover"));
+      if (other.length > 0) gated += `${other.join(",")}{${body}}`;
+      gated += `@media (hover: hover){${hover.join(",")}{${body}}}`;
+    }
+    index = close + 1;
+  }
+  return gated + css.slice(index);
+}

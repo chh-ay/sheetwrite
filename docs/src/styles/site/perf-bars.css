@@ -274,14 +274,18 @@
 }
 
 /* The row under the pointer lifts slightly, so its label, bars and values read as one line. */
-.perf-bars__row:hover {
-  border-radius: var(--sw-radius);
-  background: color-mix(in srgb, var(--sw-fg) 4%, transparent);
+@media (hover: hover) {
+  .perf-bars__row:hover {
+    border-radius: var(--sw-radius);
+    background: color-mix(in srgb, var(--sw-fg) 4%, transparent);
+  }
 }
 
-.perf-bars__row:hover + .perf-bars__row,
-.perf-bars__row:hover {
-  border-top-color: transparent;
+@media (hover: hover) {
+  .perf-bars__row:hover + .perf-bars__row,
+  .perf-bars__row:hover {
+    border-top-color: transparent;
+  }
 }
 
 .perf-bars__row-head {
@@ -508,14 +512,18 @@
   rotate: 90deg;
 }
 
-.perf-bars__table > summary:hover {
-  color: var(--sw-accent-strong);
-  text-decoration: underline;
-  text-underline-offset: 0.2em;
+@media (hover: hover) {
+  .perf-bars__table > summary:hover {
+    color: var(--sw-accent-strong);
+    text-decoration: underline;
+    text-underline-offset: 0.2em;
+  }
 }
 
-.perf-bars__table tbody tr:hover :is(td, th[scope="row"]) {
-  background: color-mix(in srgb, var(--sw-fg) 4%, transparent);
+@media (hover: hover) {
+  .perf-bars__table tbody tr:hover :is(td, th[scope="row"]) {
+    background: color-mix(in srgb, var(--sw-fg) 4%, transparent);
+  }
 }
 
 .perf-bars__table-frame {

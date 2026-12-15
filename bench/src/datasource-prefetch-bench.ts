@@ -211,7 +211,7 @@ async function run_repetition(repetition: number): Promise<PrefetchTraceRepetiti
     aborts: 0,
   };
   const datasource: DataSource = {
-    capabilities: { protocol: 2, columns: "windowed" },
+    capabilities: { columns: "windowed" },
     getRows({ start, end, columns, signal }) {
       source.requests += 1;
       source.requestedRows += end - start;
@@ -222,7 +222,7 @@ async function run_repetition(repetition: number): Promise<PrefetchTraceRepetiti
         const rows = trace_rows(start, end, columns);
         source.rowsServed += rows.length;
         source.bytesServed += new TextEncoder().encode(JSON.stringify(rows)).byteLength;
-        result.resolve({ protocol: 2, start, columns, rows });
+        result.resolve({ start, columns, rows });
       });
       signal.addEventListener(
         "abort",

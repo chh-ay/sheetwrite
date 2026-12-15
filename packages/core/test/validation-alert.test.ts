@@ -27,7 +27,11 @@ function amount_rule(fields: Partial<DataValidationRule> = {}): DataValidationRu
   return {
     id: "amount",
     range: { sheet: "s1", start: { row: 0, col: 1 }, end: { row: 9, col: 1 } },
-    condition: { kind: "number", integer: true, min: 1, max: 5 },
+    condition: {
+      kind: "number",
+      integer: true,
+      comparison: { operator: "between", min: 1, max: 5 },
+    },
     policy: "reject",
     ...fields,
   };
@@ -68,7 +72,13 @@ describe("data validation error alert", () => {
   it("states the rule under Excel's default message, its bounds as the cell shows numbers", async () => {
     const { grid, host, store } = mountGridWithData(10);
     grid.setValidationRule(
-      amount_rule({ condition: { kind: "number", integer: true, min: 1, max: 5000 } }),
+      amount_rule({
+        condition: {
+          kind: "number",
+          integer: true,
+          comparison: { operator: "between", min: 1, max: 5000 },
+        },
+      }),
     );
 
     type_into_amount(host, grid, "99999");
@@ -85,37 +95,41 @@ describe("data validation error alert", () => {
     const currency = "$#,##0.00";
     const cases: Array<[DataValidationRule["condition"], string, string, string]> = [
       [
-        { kind: "number", integer: true, min: 1, max: 10 },
+        { kind: "number", integer: true, comparison: { operator: "between", min: 1, max: 10 } },
         currency,
         "99",
         "Allowed: a whole number between 1 and 10.",
       ],
       [
-        { kind: "number", integer: true, min: 1000, max: 5000 },
+        {
+          kind: "number",
+          integer: true,
+          comparison: { operator: "between", min: 1000, max: 5000 },
+        },
         currency,
         "99",
         "Allowed: a whole number between 1,000 and 5,000.",
       ],
       [
-        { kind: "textLength", min: 2, max: 8 },
+        { kind: "textLength", comparison: { operator: "between", min: 2, max: 8 } },
         currency,
         "far too long",
         "Allowed: text whose length is between 2 and 8.",
       ],
       [
-        { kind: "number", min: 1.5, max: 10 },
+        { kind: "number", comparison: { operator: "between", min: 1.5, max: 10 } },
         currency,
         "99",
         "Allowed: a number between $1.50 and $10.00.",
       ],
       [
-        { kind: "date", min: 46095, max: 46096 },
+        { kind: "date", comparison: { operator: "between", min: 46095, max: 46096 } },
         "d-mmm-yy",
         "99",
         "Allowed: a date between 14-Mar-26 and 15-Mar-26.",
       ],
       [
-        { kind: "time", min: 0.5, max: 0.75 },
+        { kind: "time", comparison: { operator: "between", min: 0.5, max: 0.75 } },
         "h:mm",
         "0.1",
         "Allowed: a time between 12:00 and 18:00.",

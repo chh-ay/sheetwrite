@@ -328,14 +328,18 @@ export function createDataToolsScenario(host: HTMLElement): DataToolsScenario {
       grid.setValidationRule({
         id: "units-positive",
         range: range(COLUMN.units),
-        condition: { kind: "number", integer: true, min: 1, max: 250 },
+        condition: {
+          kind: "number",
+          integer: true,
+          comparison: { operator: "between", min: 1, max: 250 },
+        },
         policy: "reject",
         helpText: "Units must be an integer from 1 to 250.",
       });
       grid.setValidationRule({
         id: "freight-review",
         range: range(COLUMN.freight),
-        condition: { kind: "number", min: 0, max: 200 },
+        condition: { kind: "number", comparison: { operator: "between", min: 0, max: 200 } },
         // Excel's Warning alert: "Continue?" with Yes, No and Cancel.
         policy: "warn",
         errorStyle: "warning",

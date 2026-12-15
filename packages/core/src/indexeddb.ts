@@ -3,7 +3,7 @@ import { DISPOSE } from "./dispose.js";
 import { errorMessage } from "./error-text.js";
 import { type SheetwriteErrorMessage, SheetwriteError } from "./errors.js";
 import { boundedJsonByteLength, JsonByteLengthError } from "./json-bytes.js";
-import { cloneJsonValue, compareCodeUnits } from "./plain-data.js";
+import { cloneJsonValue } from "./plain-data.js";
 import type { PendingCommitLoadOptions, PendingCommitStorage } from "./sync.js";
 import type { PendingCommit } from "./types/transaction.js";
 
@@ -50,8 +50,8 @@ export interface IndexedDbPendingCommitStorageOptions {
 }
 
 interface StoredPendingCommit extends PendingCommit {
-  queueSchemaVersion?: number;
-  sequence?: number;
+  queueSchemaVersion: number;
+  sequence: number;
 }
 
 /** Optional commit fields, stored only when present: batch shape, author and restore provenance. */
@@ -119,21 +119,6 @@ export class IndexedDbPendingCommitStorage implements PendingCommitStorage {
     assert_load_options(options);
     throw_if_aborted(options.signal);
     const database = await this.open(options.signal);
-    const legacy = await this.inspect_for_legacy(database, documentId, options);
-    if (legacy.records.length > 0) {
-      legacy.records.sort(
-        (left, right) =>
-          left.baseVersion - right.baseVersion ||
-          compareCodeUnits(left.clientMutationId, right.clientMutationId),
-      );
-      await this.ensure_sequence_floor(
-        database,
-        documentId,
-        legacy.maxSequence + 1,
-        options.signal,
-      );
-      for (const record of legacy.records) await this.put(record, options.signal);
-    }
     return this.read_ordered(database, documentId, options);
   }
 
@@ -345,56 +330,6 @@ export class IndexedDbPendingCommitStorage implements PendingCommitStorage {
     );
   }
 
-  private async inspect_for_legacy(
-    database: IDBDatabase,
-    document_id: string,
-    options: PendingCommitLoadOptions,
-  ): Promise<{ records: StoredPendingCommit[]; maxSequence: number }> {
-    const transaction = database.transaction(this.store_name, "readonly");
-    const request = transaction
-      .objectStore(this.store_name)
-      .index("by-document")
-      .openCursor(IDBKeyRange.only(document_id));
-    const completion = transaction_done(transaction, options.signal);
-    const stats: LoadStats = { records: 0, operations: 0, bytes: 0 };
-    const records: StoredPendingCommit[] = [];
-    let max_sequence = 0;
-    try {
-      await walk_cursor(request, transaction, options.signal, (record) => {
-        account_stored_record(record, options, stats);
-        if (record.sequence === undefined || (record.queueSchemaVersion ?? 0) === 0) {
-          records.push(record);
-        } else {
-          max_sequence = Math.max(max_sequence, record.sequence);
-        }
-      });
-      await completion;
-      return { records, maxSequence: max_sequence };
-    } catch (error) {
-      void completion.catch(() => {});
-      throw error;
-    }
-  }
-
-  private async ensure_sequence_floor(
-    database: IDBDatabase,
-    document_id: string,
-    minimum: number,
-    signal?: AbortSignal,
-  ): Promise<void> {
-    const transaction = database.transaction(this.meta_store_name, "readwrite");
-    const store = transaction.objectStore(this.meta_store_name);
-    const current = await request_result<QueueMeta | undefined>(
-      store.get(document_id),
-      signal,
-      transaction,
-    );
-    if ((current?.nextSequence ?? 1) < minimum) {
-      store.put({ documentId: document_id, nextSequence: minimum } satisfies QueueMeta);
-    }
-    await transaction_done(transaction, signal);
-  }
-
   private async read_ordered(
     database: IDBDatabase,
     document_id: string,
@@ -455,27 +390,14 @@ export class IndexedDbPendingCommitStorage implements PendingCommitStorage {
     const request = indexedDB.open(this.database_name, DATABASE_VERSION);
     request.onupgradeneeded = () => {
       const database = request.result;
-      const transaction = request.transaction;
-      if (!transaction) return;
-      const store = database.objectStoreNames.contains(this.store_name)
-        ? transaction.objectStore(this.store_name)
-        : database.createObjectStore(this.store_name, {
-            keyPath: ["documentId", "clientMutationId"],
-          });
-
-      if (!store.indexNames.contains("by-document")) {
-        store.createIndex("by-document", "documentId", { unique: false });
+      // An upgrade starts the queue afresh: it recreates the stores, whatever they held.
+      for (const name of [this.store_name, this.meta_store_name]) {
+        if (database.objectStoreNames.contains(name)) database.deleteObjectStore(name);
       }
-
-      if (!store.indexNames.contains("by-document-sequence")) {
-        store.createIndex("by-document-sequence", ["documentId", "sequence"], {
-          unique: false,
-        });
-      }
-
-      if (!database.objectStoreNames.contains(this.meta_store_name)) {
-        database.createObjectStore(this.meta_store_name, { keyPath: "documentId" });
-      }
+      database
+        .createObjectStore(this.store_name, { keyPath: ["documentId", "clientMutationId"] })
+        .createIndex("by-document-sequence", ["documentId", "sequence"], { unique: false });
+      database.createObjectStore(this.meta_store_name, { keyPath: "documentId" });
     };
 
     request.onblocked = () => {
@@ -570,7 +492,7 @@ function account_stored_record(
   }
 
   const record = value as StoredPendingCommit;
-  const version = record.queueSchemaVersion ?? 0;
+  const version = record.queueSchemaVersion;
   if (version > RECORD_SCHEMA_VERSION) {
     throw new IndexedDbPendingCommitStorageError(
       "unsupported-schema",

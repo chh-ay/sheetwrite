@@ -1209,7 +1209,6 @@ export class GridImpl implements Grid {
           // Identifiers and numbers only: column keys are host text, and a wide
           // request can hold thousands of bands.
           const context = {
-            protocol: request.protocol,
             sheet: request.sheet,
             start: request.start,
             end: request.end,
