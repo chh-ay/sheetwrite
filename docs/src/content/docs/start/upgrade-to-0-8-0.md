@@ -59,8 +59,8 @@ them. In a CommonJS file, load them with a dynamic `import()`.
 every function, `LAMBDA`, `GROUPBY` and `PIVOTBY`, pivot table, data model and
 custom function. It loads its function families the first time a formula
 needs one. Against 0.7.4, an app that used `@sheetwrite/formulas` downloads
-about 23% less at first (431,462 B against 561,515 B, Brotli) and about 42%
-more once all 15 families have loaded (798,979 B); a page that used the
+about 23% less at first (431,121 B against 561,515 B, Brotli) and about 42%
+more once all 15 families have loaded (798,592 B); a page that used the
 default engine downloads about 11% more at first (against 389,667 B).
 See [Engine families](/docs/start/engine-families/). The `@sheetwrite/formulas`
 package on npm will be marked deprecated once 0.8.0 is published; its 0.7.x
