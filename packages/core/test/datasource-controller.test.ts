@@ -8,11 +8,6 @@ import {
   type DatasourceControllerOptions,
 } from "../src/datasource-controller.js";
 import { initSheetwrite } from "../src/grid.js";
-import {
-  type LegacyRowLoader,
-  type LegacyRowPage,
-  legacyFullWidthDataSource,
-} from "../src/legacy-full-width-datasource.js";
 import { MutationRevisionIndex } from "../src/mutation-revision-index.js";
 import { SheetwriteStore } from "../src/store.js";
 import type {
@@ -26,7 +21,32 @@ import type {
 } from "../src/types.js";
 import { makeWorkbook } from "./fixtures.js";
 
-type DataSourcePage = LegacyRowPage;
+/** A page of whole rows; the harness turns it into a protocol 2 page. */
+interface DataSourcePage {
+  readonly start: number;
+  readonly rows: readonly RowData[];
+}
+
+type RowPageLoader = (request: DataSourceRequest) => Promise<DataSourcePage> | DataSourcePage;
+
+/** A full-width protocol 2 source over a row page loader: each row gets every requested key. */
+function full_width_source(load_rows: RowPageLoader): DataSource {
+  return {
+    capabilities: { protocol: 2, columns: "full-width" },
+    // Not async: a loader that throws synchronously makes getRows throw synchronously too.
+    getRows(request): Promise<ProtocolPage> {
+      return Promise.resolve(load_rows(request)).then((page) => {
+        const keys = request.columns.flatMap((band) => [...band.keys]);
+        const rows = page.rows.map((row) => {
+          const normalized: RowData = Object.create(null) as RowData;
+          for (const key of keys) normalized[key] = Object.hasOwn(row, key) ? row[key]! : null;
+          return normalized;
+        });
+        return { protocol: 2, start: page.start, columns: request.columns, rows };
+      });
+    },
+  };
+}
 
 beforeAll(async () => {
   await initSheetwrite();
@@ -36,15 +56,15 @@ async function flush_request(): Promise<void> {
   for (let turn = 0; turn < 8; turn += 1) await Promise.resolve();
 }
 
-type LegacyControllerOptions = Partial<Omit<DatasourceControllerOptions, "datasource">> & {
+type TestControllerOptions = Partial<Omit<DatasourceControllerOptions, "datasource">> & {
   loadable: SheetwriteStore;
-  datasource?: LegacyRowLoader;
+  datasource?: RowPageLoader;
   /** Protects cells this index records as newer than a request's revision. */
   revisions?: MutationRevisionIndex;
 };
 
 function new_test_controller(
-  options: LegacyControllerOptions,
+  options: TestControllerOptions,
   row_count: number,
 ): DatasourceController {
   const { datasource, columns, revisions, ...given } = options;
@@ -68,7 +88,7 @@ function new_test_controller(
       const length = (stored as { length?: number } | undefined)?.length ?? 1;
       return Array.from({ length }, (_, index) => ({ key: index === 0 ? "name" : `c${index}` }));
     });
-  const adapted = datasource ? legacyFullWidthDataSource(datasource) : undefined;
+  const adapted = datasource ? full_width_source(datasource) : undefined;
   const windowed = adapted
     ? {
         capabilities: { protocol: 2 as const, columns: "windowed" as const },

@@ -2762,16 +2762,6 @@ interface KeyboardSettingsOptions
     locked?: readonly KeyboardAction[];
   }
 
-type LegacyRowLoader
-  export type LegacyRowLoader = ( request: DataSourceRequest, ) => Promise<LegacyRowPage>
-    | LegacyRowPage;
-
-interface LegacyRowPage
-  export interface LegacyRowPage {
-    readonly start: number;
-    readonly rows: readonly RowData[];
-  }
-
 variable MAX_CHART_POINTS
   10000
 
@@ -5716,9 +5706,6 @@ function isValidHyperlinkId
 
 function labelToCol
   (label: string): number
-
-function legacyFullWidthDataSource
-  (loadRows: LegacyRowLoader): DataSource
 
 function loadEngineFamilies
   (names: readonly EngineFamily[]): Promise<void>
