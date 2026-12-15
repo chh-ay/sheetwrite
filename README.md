@@ -37,7 +37,7 @@ in the browser or headless on a server, under the MIT licence.
 
 ## What sets it apart
 
-### 🔢 An engine verified against Excel
+### 🎯 An engine verified against Excel
 
 - **498 functions** in one Rust/WASM engine, each family loaded the first time a formula needs it.
   - [Function reference](https://www.sheetwrite.dev/docs/reference/formula-functions/)
