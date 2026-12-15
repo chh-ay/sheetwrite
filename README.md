@@ -256,10 +256,10 @@ Contributor and CI tooling is pinned to Bun 1.4.5, Rust 1.100.1 with the
 `wasm32-unknown-unknown` target, wasm-pack 0.15.1, and cargo-audit 0.23.0.
 The Bun engine range in `package.json` describes supported consumers; the
 `packageManager` field and `rust-toolchain.toml` define the exact contributor
-toolchain. Node 26.14.0 is the CI and development runtime. Vercel hosts the tested
+toolchain. Node 26.15.0 is the CI and development runtime. Vercel hosts the tested
 static docs output; it does not install the toolchain or run a build.
 
-Bun 1.4.5 and Node 26.14.0 include the Brotli decoder fix for
+Bun 1.4.5 and Node 26.15.0 include the Brotli decoder fix for
 [CVE-2026-111497](https://nodejs.org/en/blog/vulnerability/october-2026-security-releases).
 Consumers need Node 25 or later: Node 24 lacks the `Uint8Array` base64 and hex
 methods the packages call. [Supported browsers](https://www.sheetwrite.dev/docs/start/installation/#supported-browsers)
