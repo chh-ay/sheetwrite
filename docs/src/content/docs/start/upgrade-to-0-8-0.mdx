@@ -337,10 +337,10 @@ their buttons are clicked.
 
 </Change>
 
-<Change title={"Browsers and Node have a stated minimum"} who={"Apps that serve older browsers, and servers and scripts on Node 25 or older"} area="install" typed="no" todo={"Move servers and scripts to Node 26; for older browsers, catch `\"unsupported-runtime\"` or stay on 0.7.4."}>
+<Change title={"Browsers and Node have a stated minimum"} who={"Apps that serve older browsers, and servers and scripts on Node 25 or older, or Bun before 1.4.5"} area="install" typed="no" todo={"Move servers and scripts to Node 26 or Bun 1.4.5; for older browsers, catch `\"unsupported-runtime\"` or stay on 0.7.4."}>
 
 0.8.0 needs Chrome 140, Edge 140, Firefox 133, Safari 18.2 (on macOS and
-iOS) or Node 26, or later versions.
+iOS), Node 26 or Bun 1.4.5, or later versions.
 [Supported browsers](/docs/start/installation/#supported-browsers) has the
 table. 0.7.4 stated no minimum and ran on older versions, Node 24 among them.
 
@@ -350,6 +350,7 @@ old browser failed later, at the first built-in it lacked. A host that still
 serves such browsers can catch that code and show its own message, or stay on
 0.7.4. Move servers and scripts that load `@sheetwrite/*` packages to Node 26,
 the long-term support line. Node 25 is past its end of life and not supported.
+Bun is supported from 1.4.5, the version Sheetwrite is tested on.
 
 ```ts compile title="Tell an old browser apart"
 import { initSheetwrite, isSheetwriteError } from "@sheetwrite/core";
