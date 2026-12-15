@@ -39,7 +39,7 @@ in the browser or headless on a server, under the MIT licence.
 
 **🧮 An engine verified against Excel**
 
-- **499 functions** in one Rust/WASM engine, each family loaded the first time a formula needs it.
+- **498 functions** in one Rust/WASM engine, each family loaded the first time a formula needs it.
   [Function reference](https://www.sheetwrite.dev/docs/reference/formula-functions/)
 - **4,938 checks recorded in Excel desktop, 0 differences**: every compatibility check that Excel
   can run. [Evidence vault](https://www.sheetwrite.dev/showcases/interoperability/#vault)
