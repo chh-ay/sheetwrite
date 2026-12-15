@@ -941,6 +941,31 @@ describe("workbook document protocol", () => {
       ];
       expect(validateWorkbookSnapshot(rejected).ok).toBe(false);
     }
+
+    // Bounds outside a comparison fail rather than leave a rule that takes anything.
+    for (const [kind, key] of [
+      ["number", "min"],
+      ["date", "max"],
+      ["textLength", "min"],
+    ] as const) {
+      const rejected = rich_snapshot();
+      rejected.sheets[1]!.validationRules = [
+        {
+          id: "bare-bound",
+          range: { sheet: "sheet-a", start: { row: 0, col: 0 }, end: { row: 0, col: 0 } },
+          condition: { kind, [key]: 1 } as unknown as DataValidationCondition,
+          policy: "reject",
+        },
+      ];
+      const result = validateWorkbookSnapshot(rejected);
+      if (result.ok) throw new Error(`${kind}.${key} unexpectedly accepted`);
+      expect(result.errors).toContainEqual(
+        expect.objectContaining({
+          code: "invalid-value",
+          path: `sheets[1].validationRules[0].condition.${key}`,
+        }),
+      );
+    }
   });
 
   it("rejects every dimension-bearing metadata shape outside its sheet", () => {

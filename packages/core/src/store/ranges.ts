@@ -245,8 +245,10 @@ export function validValidationRules(sheet: Sheet, rules: readonly DataValidatio
       condition.kind === "textLength"
     ) {
       if (
-        condition.comparison !== undefined &&
-        !valid_validation_comparison(condition.comparison, condition.kind === "textLength")
+        "min" in condition ||
+        "max" in condition ||
+        (condition.comparison !== undefined &&
+          !valid_validation_comparison(condition.comparison, condition.kind === "textLength"))
       ) {
         return false;
       }

@@ -1634,6 +1634,11 @@ function validate_validation_condition(
   }
 
   if (kind === "number" || kind === "date" || kind === "time" || kind === "textLength") {
+    for (const key of ["min", "max"]) {
+      if (ownValue(condition, key) !== undefined) {
+        invalid(errors, `${path}.${key}`, "Validation bounds take a comparison, not min or max");
+      }
+    }
     const comparison = ownValue(condition, "comparison");
     if (comparison !== undefined) {
       validate_validation_comparison(
