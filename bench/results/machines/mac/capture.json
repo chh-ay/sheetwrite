@@ -11,54 +11,54 @@
     "bun": "1.4.5"
   },
   "release": "0.8.0",
-  "commit": "4e9b9d44f84ea8d3ccca128cdec0639ea3bea2f0",
+  "commit": "a5169e39bc85a0fb445904ee4df921f74179ffad",
   "releaseOverride": {
     "release": "0.8.0",
     "coreVersion": "0.7.4"
   },
-  "startedAt": "2026-12-15T15:53:29.042Z",
-  "finishedAt": "2026-12-15T16:02:40.984Z",
-  "command": "cd bench && SHEETWRITE_BENCH_RELEASE=0.8.0 bun run bench:release:machine -- --machine mac --release 0.8.0 --checkout <clean checkout of commit 4e9b9d44f84ea8d3ccca128cdec0639ea3bea2f0, packages built> --xlsx-baseline-root <checkout of the XLSX baseline, packages built>",
+  "startedAt": "2026-12-15T20:38:49.237Z",
+  "finishedAt": "2026-12-15T21:12:15.818Z",
+  "command": "cd bench && SHEETWRITE_BENCH_RELEASE=0.8.0 bun run bench:release:machine -- --machine mac --release 0.8.0 --checkout <clean checkout of commit a5169e39bc85a0fb445904ee4df921f74179ffad, packages built> --xlsx-baseline-root <checkout of the XLSX baseline, packages built>",
   "artifacts": [
     {
       "artifact": "render-scale.json",
-      "timestamp": "2026-12-15T15:53:29.042Z"
+      "timestamp": "2026-12-15T20:38:49.237Z"
     },
     {
       "artifact": "interaction-results.json",
-      "timestamp": "2026-12-15T15:53:50.350Z"
+      "timestamp": "2026-12-15T20:39:09.316Z"
     },
     {
       "artifact": "paged-results.json",
-      "timestamp": "2026-12-15T15:53:51.273Z"
+      "timestamp": "2026-12-15T21:03:29.183Z"
     },
     {
       "artifact": "data-results.json",
-      "timestamp": "2026-12-15T15:56:55.530Z"
+      "timestamp": "2026-12-15T21:06:37.696Z"
     },
     {
       "artifact": "core-paths-results.json",
-      "timestamp": "2026-12-15T15:57:06.562Z"
+      "timestamp": "2026-12-15T20:39:19.330Z"
     },
     {
       "artifact": "chart-tracking-results.json",
-      "timestamp": "2026-12-15T16:00:42.891Z"
+      "timestamp": "2026-12-15T21:10:13.615Z"
     },
     {
       "artifact": "pivot-results.json",
-      "timestamp": "2026-12-15T16:00:46.897Z"
+      "timestamp": "2026-12-15T21:10:17.624Z"
     },
     {
       "artifact": "formula-results.json",
-      "timestamp": "2026-12-15T16:00:47.046Z"
+      "timestamp": "2026-12-15T21:10:17.767Z"
     },
     {
       "artifact": "formula-primary-results.json",
-      "timestamp": "2026-12-15T16:01:03.880Z"
+      "timestamp": "2026-12-15T21:10:34.652Z"
     },
     {
       "artifact": "xlsx-results.json",
-      "timestamp": "2026-12-15T16:02:40.984Z"
+      "timestamp": "2026-12-15T21:12:15.818Z"
     }
   ],
   "failed": []

@@ -2,14 +2,14 @@
   "protocol": "sheetwrite-capture-scope-v1",
   "label": "formula",
   "metadata": {
-    "commit": "4e9b9d44f84ea8d3ccca128cdec0639ea3bea2f0",
+    "commit": "a5169e39bc85a0fb445904ee4df921f74179ffad",
     "dirty": false,
-    "engineCommit": "4e9b9d44f84ea8d3ccca128cdec0639ea3bea2f0",
-    "harnessCommit": "4e9b9d44f84ea8d3ccca128cdec0639ea3bea2f0",
+    "engineCommit": "a5169e39bc85a0fb445904ee4df921f74179ffad",
+    "harnessCommit": "a5169e39bc85a0fb445904ee4df921f74179ffad",
     "release": "0.8.0",
     "coreVersion": "0.7.4",
     "purpose": "capture",
-    "timestamp": "2026-12-15T17:59:15.851Z",
+    "timestamp": "2026-12-15T21:18:31.822Z",
     "machine": "linux-i9-12900h",
     "cpu": "12th Gen Intel(R) Core(TM) i9-12900H",
     "bun": "1.4.5",
@@ -24,7 +24,7 @@
     "memoryMax": "8G",
     "effectiveMemoryMaxBytes": 8589934592,
     "memoryMaxProof": "MemoryMax=8589934592",
-    "scope": "bench-run-130369-1797357555771908512.scope",
+    "scope": "bench-run-203569-1797369511747587151.scope",
     "slice": "/user.slice/user-1000.slice/user@1000.service/sheetwrite.slice/sheetwrite-heavy.slice",
     "sliceHighBefore": 0,
     "command": [
@@ -36,25 +36,25 @@
     ]
   },
   "status": "passed",
-  "endedAt": "2026-12-15T17:59:54.163Z",
+  "endedAt": "2026-12-15T21:19:10.440Z",
   "exitCode": 0,
   "sliceHighAfter": 0,
-  "memoryPeakBytes": 360689664,
+  "memoryPeakBytes": 360751104,
   "cpuResidency": {
     "intervalMs": 50,
     "runningSamplesByCpu": {
-      "0": 15,
-      "2": 9,
-      "4": 699,
-      "8": 18,
-      "10": 14
+      "0": 17,
+      "2": 11,
+      "4": 693,
+      "8": 31,
+      "10": 10
     }
   },
   "artifacts": [
     {
       "file": "formula-results.json",
-      "sha256": "1e30e93e9aaf00c961e8efea373fe41733f4668d4a1583f90df0393d71b9eb68",
-      "modifiedAtMs": 1797357594152
+      "sha256": "b2843e3894892ea4b87cc67758df7a100b43a255a12ed91a14429ccf8bfc2bdb",
+      "modifiedAtMs": 1797369550428
     }
   ]
 }

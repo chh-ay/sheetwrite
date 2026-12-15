@@ -1,14 +1,14 @@
 # 0.7.4 baseline for the 0.8.0 release comparison
 
-These results are the 0.7.4 side of `bench/results/release-comparison.json`. They were measured on the Linux benchmark machine (i9-12900H), in the same session, machine state and toolchain as the 0.8.0 side: each suite ran on 0.7.4 and then on 0.8.0, one exclusive capture at a time, with an 8 GiB memory cap per suite, Bun 1.4.5, Node 26.15.0, Playwright 1.66 and engines built with mbx 2.1. `release-capture-metadata.json` gives the machine state (profile, turbo, energy preference, frequency cap). The Mac's 0.7.4 results are in `bench/results/machines/mac/releases/0.7.4/`.
+These results are the 0.7.4 side of `bench/results/release-comparison.json`. They were measured on the Linux benchmark machine (i9-12900H), in the same machine state and toolchain as the 0.8.0 side: each suite ran on 0.7.4 and then on a first 0.8.0 build, one exclusive capture at a time, and the 0.8.0 side was measured again at the release commit later the same day, after a fix to the grid's active-cell overlay. The formula suites' 0.7.4 side was measured again with it, so that it ran under the release commit's harness. Every capture used an 8 GiB memory cap per suite, Bun 1.4.5, Node 26.15.0, Playwright 1.66 and engines built with mbx 2.1. `release-capture-metadata.json` gives the machine state (profile, turbo, energy preference, frequency cap). The Mac's 0.7.4 results are in `bench/results/machines/mac/releases/0.7.4/`.
 
 0.8.0's benchmark code has changed since 0.7.4 in every suite, so the 0.7.4 suites run 0.8.0's benchmark code on the v0.7.4 packages wherever it runs there. Where 0.7.4's API differs, a benchmark-only patch (in `harness-patches/`) adapts it. No patch changes `packages/`: each receipt's `engineCommit` is v0.7.4 (`7c2b2613d8bd303275d16b25e14739ca0f2b89a1`), and its `harnessPatchSha256` names its patch.
 
 | Suites | Packages | Benchmark code | Recorded harness commit |
 |---|---|---|---|
-| render-scale, paged, data, core-paths, chart-tracking, pivot, xlsx, regression-baseline | v0.7.4 | `bench/` of the 0.8.0 capture commit `4e9b9d44f84ea8d3ccca128cdec0639ea3bea2f0`, with the patches below | `d649c3dd88459f7c0eee69f7e9dd9f1a9d54a581` (local, not published) |
+| render-scale, paged, data, core-paths, chart-tracking, pivot, xlsx, regression-baseline | v0.7.4 | `bench/` of develop `4e9b9d44f84ea8d3ccca128cdec0639ea3bea2f0` (the same `bench/` as the 0.8.0 capture commit `a5169e39bc85a0fb445904ee4df921f74179ffad`), with the patches below | `d649c3dd88459f7c0eee69f7e9dd9f1a9d54a581` (local, not published) |
 | interaction | v0.7.4 | v0.7.4's own `bench/`, with Playwright raised to 1.66 | `638d800cf1da33726dfbfda798090826658822a5` (local, not published) |
-| formula, formula-primary | v0.7.4 engine | `bench/` of the 0.8.0 capture commit | `4e9b9d44f84ea8d3ccca128cdec0639ea3bea2f0` |
+| formula, formula-primary | v0.7.4 engine | `bench/` of the 0.8.0 capture commit `a5169e39bc85a0fb445904ee4df921f74179ffad` | `a5169e39bc85a0fb445904ee4df921f74179ffad` |
 
 ## Benchmark patches
 
@@ -43,7 +43,7 @@ Both sides' engines are local builds made the same way, not the published npm by
 
 ## Reproduce
 
-1. Build v0.7.4 (`bun install --frozen-lockfile && bun run build:packages`). Replace its `bench/`, except `bench/results`, with `bench/` from `4e9b9d44f84ea8d3ccca128cdec0639ea3bea2f0`. Apply the patches in `harness-patches/` (data, core-paths, render, render-gate), take `bench/src/pivot-bench.ts` from v0.7.4, and commit.
+1. Build v0.7.4 (`bun install --frozen-lockfile && bun run build:packages`). Replace its `bench/`, except `bench/results`, with `bench/` from `a5169e39bc85a0fb445904ee4df921f74179ffad`. Apply the patches in `harness-patches/` (data, core-paths, render, render-gate), take `bench/src/pivot-bench.ts` from v0.7.4, and commit.
 2. Run each suite through `src/capture-scope.ts --code-ref v0.7.4` under the machine's benchmark runner, with `BENCH_MEMORY_MAX=8G`, passing the suite's patch as `--harness-patch`.
 3. For interaction, use v0.7.4's own `bench/` with `@playwright/test` at `~1.66.0`.
 4. Run the two formula suites from the 0.8.0 checkout as described above.

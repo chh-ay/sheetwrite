@@ -71,7 +71,7 @@
     },
     {
       "suite": "formula, formula-primary",
-      "commit": "4e9b9d44f84ea8d3ccca128cdec0639ea3bea2f0",
+      "commit": "a5169e39bc85a0fb445904ee4df921f74179ffad",
       "command": "cd bench && SHEETWRITE_BENCH_RELEASE=0.8.0 SHEETWRITE_BENCH_ENGINE=<resident|primary> SHEETWRITE_BENCH_ENGINE_ROOT=<this 0.7.4 checkout> SHEETWRITE_BENCH_ENGINE_REF=v0.7.4 SHEETWRITE_BENCH_BASELINE_VERSION=0.7.4 bun run src/formula-bench.ts --output <file>",
       "reason": "run in the 0.7.4 checkout the resident suite failed its correctness check on groupby-sum, a row the 0.7.4 engine computes differently; through the engine root the harness leaves out rows an older engine cannot run, as on Linux"
     }

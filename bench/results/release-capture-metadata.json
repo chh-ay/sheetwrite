@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "protocol": "sheetwrite-0.8.0-capture-metadata-v1",
-  "captureCommit": "4e9b9d44f84ea8d3ccca128cdec0639ea3bea2f0",
+  "captureCommit": "a5169e39bc85a0fb445904ee4df921f74179ffad",
   "releaseOverride": {
     "release": "0.8.0",
     "coreVersion": "0.7.4"
@@ -12,7 +12,7 @@
   "baselineRegressionHarnessCommit": "d649c3dd88459f7c0eee69f7e9dd9f1a9d54a581",
   "baselineInteractionHarnessCommit": "638d800cf1da33726dfbfda798090826658822a5",
   "baselineXlsxHarnessCommit": "d649c3dd88459f7c0eee69f7e9dd9f1a9d54a581",
-  "baselineFormulaHarnessCommit": "4e9b9d44f84ea8d3ccca128cdec0639ea3bea2f0",
+  "baselineFormulaHarnessCommit": "a5169e39bc85a0fb445904ee4df921f74179ffad",
   "memoryMax": "8G",
   "memoryMaxProof": "MemoryMax=8589934592",
   "formulaMethod": {
@@ -28,8 +28,8 @@
     "check": "Before and after every suite, and every 5 seconds during it: the platform profile, turbo, every CPU's energy performance preference and frequency cap, and CPU 4's core throttle counter. A change stops the run. CPU 4 measured 3,400 MHz under a single-thread load before and after every suite. 3,400 MHz is the highest cap at which a 60-second single-thread load on CPU 4 caused no throttle event; at 3,600 MHz and above it throttled."
   },
   "captureWindow": {
-    "startedAt": "2026-12-15T15:34:55.000Z",
-    "endedAt": "2026-12-15T18:53:11.000Z"
+    "startedAt": "2026-12-15T19:52:25.000Z",
+    "endedAt": "2026-12-15T21:25:39.000Z"
   },
   "relocatedArtifacts": {
     "formula-results.json": "releases/0.8.0/formula-results.json"
@@ -38,13 +38,13 @@
     {
       "title": "Captured before the version commit",
       "paragraphs": [
-        "0.8.0 was measured on the develop commit `4e9b9d44f84ea8d3ccca128cdec0639ea3bea2f0`, before the version commit that sets the package versions to 0.8.0. Its packages still read 0.7.4. With the engine and core frozen for the release, the version commit changes only version numbers and changelogs. Every capture ran with `SHEETWRITE_BENCH_RELEASE=0.8.0`, and `releaseOverride` records the release and the core version at the measured commit."
+        "0.8.0 was measured on the develop commit `a5169e39bc85a0fb445904ee4df921f74179ffad`, before the version commit that sets the package versions to 0.8.0. Its packages still read 0.7.4. With the engine and core frozen for the release, the version commit changes only version numbers and changelogs. Every capture ran with `SHEETWRITE_BENCH_RELEASE=0.8.0`, and `releaseOverride` records the release and the core version at the measured commit."
       ]
     },
     {
       "title": "Machine conditions",
       "paragraphs": [
-        "Both releases ran in one session, each suite on 0.7.4 and then on 0.8.0, with the benchmark machine held at one fixed state throughout: the balanced platform profile, turbo on, the `balance_performance` energy preference and a 3,400 MHz frequency cap on every CPU. The cap is the highest at which CPU 4, where single-threaded suites run, did not throttle under sustained load; its throttle counter did not move during the capture. Absolute times are therefore lower than this machine's uncapped peak and are not comparable with captures taken at another frequency, including earlier releases' captures. The formula suites and the version comparison ran on one thread of each performance core except the one CPU 7 shares (`0,2,4,8,10`); every other suite on CPU 4. Each scope receipt records where its processes ran (`cpuResidency`)."
+        "0.7.4 and a first 0.8.0 side ran in one session; after a fix to the grid's active-cell overlay, the 0.8.0 side was measured again at the release commit in a second session the same day, with the benchmark machine held at one fixed state throughout: the balanced platform profile, turbo on, the `balance_performance` energy preference and a 3,400 MHz frequency cap on every CPU. The cap is the highest at which CPU 4, where single-threaded suites run, did not throttle under sustained load; its throttle counter did not move during the capture. Absolute times are therefore lower than this machine's uncapped peak and are not comparable with captures taken at another frequency, including earlier releases' captures. The formula suites and the version comparison ran on one thread of each performance core except the one CPU 7 shares (`0,2,4,8,10`); every other suite on CPU 4. Each scope receipt records where its processes ran (`cpuResidency`)."
       ]
     },
     {

@@ -11,64 +11,64 @@ Both grids run identical workloads at 1k/10k — the sizes Handsontable complete
 
 | rows | Sheetwrite median (p95) ms | Handsontable median (p95) ms | Sheetwrite |
 |---:|---:|---:|:--|
-| 1,000 | 0.599 (1.02) | 476 (629) | **794.1× faster** |
-| 10,000 | 3.87 (5.34) | 4645 (5009) | **1199.0× faster** |
+| 1,000 | 0.590 (2.34) | 544 (635) | **922.6× faster** |
+| 10,000 | 3.89 (5.46) | 4442 (4655) | **1142.1× faster** |
 
 #### Read 50×5 window
 
 | rows | Sheetwrite median (p95) ms | Handsontable median (p95) ms | Sheetwrite |
 |---:|---:|---:|:--|
-| 1,000 | 0.012 (0.022) | 0.217 (0.242) | **18.3× faster** |
-| 10,000 | 0.013 (0.014) | 0.229 (0.257) | **17.4× faster** |
+| 1,000 | 0.014 (0.022) | 0.234 (0.255) | **17.3× faster** |
+| 10,000 | 0.013 (0.015) | 0.253 (0.268) | **18.8× faster** |
 
 #### 1000 single-cell edits
 
 | rows | Sheetwrite median (p95) ms | Handsontable median (p95) ms | Sheetwrite |
 |---:|---:|---:|:--|
-| 1,000 | 16.65 (29.15) | 210 (321) | **12.6× faster** |
-| 10,000 | 7.77 (16.42) | 421 (516) | **54.2× faster** |
+| 1,000 | 14.14 (28.31) | 208 (313) | **14.7× faster** |
+| 10,000 | 8.22 (14.41) | 421 (511) | **51.2× faster** |
 
 #### Sort by amount (numeric)
 
 | rows | Sheetwrite median (p95) ms | Handsontable median (p95) ms | Sheetwrite |
 |---:|---:|---:|:--|
-| 1,000 | 0.196 (0.379) | 162 (193) | **827.2× faster** |
-| 10,000 | 0.348 (0.632) | 1566 (1728) | **4500.5× faster** |
+| 1,000 | 0.190 (0.380) | 163 (178) | **858.9× faster** |
+| 10,000 | 0.351 (0.488) | 1570 (1717) | **4468.3× faster** |
 
 #### Filter city contains "Tokyo"
 
 | rows | Sheetwrite median (p95) ms | Handsontable median (p95) ms | Sheetwrite |
 |---:|---:|---:|:--|
-| 1,000 | 0.154 (0.238) | 72.30 (102) | **469.5× faster** |
-| 10,000 | 0.156 (0.178) | 671 (708) | **4308.0× faster** |
+| 1,000 | 0.154 (0.237) | 69.85 (95.95) | **454.8× faster** |
+| 10,000 | 0.153 (0.176) | 650 (689) | **4256.5× faster** |
 
 #### Compose city and customer contains filters
 
 | rows | Sheetwrite median (p95) ms | Handsontable median (p95) ms | Sheetwrite |
 |---:|---:|---:|:--|
-| 1,000 | 0.205 (0.305) | 140 (150) | **683.1× faster** |
-| 10,000 | 0.424 (0.451) | 1353 (1490) | **3188.9× faster** |
+| 1,000 | 0.202 (0.467) | 143 (151) | **709.6× faster** |
+| 10,000 | 0.416 (0.604) | 1366 (1486) | **3284.8× faster** |
 
 #### Distinct low-cardinality city values
 
 | rows | Sheetwrite median (p95) ms | Handsontable median (p95) ms | Sheetwrite |
 |---:|---:|---:|:--|
-| 1,000 | 0.086 (0.101) | 0.166 (0.203) | **1.9× faster** |
-| 10,000 | 0.059 (0.064) | 1.28 (1.93) | **21.6× faster** |
+| 1,000 | 0.079 (0.099) | 0.160 (0.183) | **2.0× faster** |
+| 10,000 | 0.057 (0.064) | 1.24 (1.38) | **21.9× faster** |
 
 #### Distinct high-cardinality customer values
 
 | rows | Sheetwrite median (p95) ms | Handsontable median (p95) ms | Sheetwrite |
 |---:|---:|---:|:--|
-| 1,000 | 0.113 (0.971) | 0.199 (0.229) | **1.8× faster** |
-| 10,000 | 0.427 (1.20) | 1.77 (2.01) | **4.1× faster** |
+| 1,000 | 0.106 (0.534) | 0.198 (0.242) | **1.9× faster** |
+| 10,000 | 0.426 (0.995) | 1.71 (1.80) | **4.0× faster** |
 
 #### Sum amount (aggregate)
 
 | rows | Sheetwrite median (p95) ms | Handsontable median (p95) ms | Sheetwrite |
 |---:|---:|---:|:--|
-| 1,000 | 0.003 (0.003) | 0.170 (0.178) | **60.4× faster** |
-| 10,000 | 0.024 (0.025) | 1.44 (1.47) | **59.3× faster** |
+| 1,000 | 0.003 (0.003) | 0.165 (0.175) | **58.8× faster** |
+| 10,000 | 0.024 (0.025) | 1.40 (1.49) | **57.9× faster** |
 
 ### Sheetwrite data-engine scaling (1k → 1M) — median (p95) ms
 
@@ -76,11 +76,11 @@ Handsontable is omitted at 100k–1M (headless render-all infeasible); the at-sc
 
 | rows | Ingest N rows | Read 50×5 window | 1000 single-cell edits | Sort by amount (numeric) | Filter city contains "Tokyo" | Compose city and customer contains filters | Distinct low-cardinality city values | Distinct high-cardinality customer values | Sum amount (aggregate) |
 |---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
-| 1,000 | 0.599 (1.02) | 0.012 (0.022) | 16.65 (29.15) | 0.196 (0.379) | 0.154 (0.238) | 0.205 (0.305) | 0.086 (0.101) | 0.113 (0.971) | 0.003 (0.003) |
-| 10,000 | 3.87 (5.34) | 0.013 (0.014) | 7.77 (16.42) | 0.348 (0.632) | 0.156 (0.178) | 0.424 (0.451) | 0.059 (0.064) | 0.427 (1.20) | 0.024 (0.025) |
-| 100,000 | 38.84 (53.77) | 0.015 (0.016) | 6.56 (12.43) | 2.57 (2.88) | 0.404 (0.410) | 2.78 (2.91) | 0.171 (0.181) | 3.62 (3.72) | 0.254 (0.260) |
-| 500,000 | 207 (238) | 0.018 (0.020) | 6.46 (6.68) | 12.57 (13.11) | 1.46 (1.47) | 13.72 (13.79) | 0.671 (0.691) | 18.33 (18.39) | 1.21 (1.23) |
-| 1,000,000 | 413 (418) | 0.019 (0.020) | 7.40 (9.98) | 26.26 (26.35) | 2.96 (3.00) | 27.10 (27.20) | 1.30 (1.32) | 38.72 (38.73) | 2.41 (2.50) |
+| 1,000 | 0.590 (2.34) | 0.014 (0.022) | 14.14 (28.31) | 0.190 (0.380) | 0.154 (0.237) | 0.202 (0.467) | 0.079 (0.099) | 0.106 (0.534) | 0.003 (0.003) |
+| 10,000 | 3.89 (5.46) | 0.013 (0.015) | 8.22 (14.41) | 0.351 (0.488) | 0.153 (0.176) | 0.416 (0.604) | 0.057 (0.064) | 0.426 (0.995) | 0.024 (0.025) |
+| 100,000 | 39.98 (55.82) | 0.014 (0.015) | 7.02 (12.76) | 2.57 (2.84) | 0.404 (0.556) | 2.79 (2.98) | 0.170 (0.178) | 3.63 (3.73) | 0.254 (0.261) |
+| 500,000 | 203 (215) | 0.016 (0.017) | 6.93 (7.08) | 12.64 (13.08) | 1.46 (1.57) | 13.68 (13.81) | 0.668 (0.692) | 18.49 (18.57) | 1.21 (1.23) |
+| 1,000,000 | 409 (417) | 0.021 (0.022) | 8.33 (13.44) | 26.31 (26.36) | 2.97 (3.03) | 27.27 (27.48) | 1.30 (1.32) | 38.25 (38.34) | 2.40 (2.49) |
 
 ### Sheetwrite query scenarios — median (p95) ms
 
@@ -88,11 +88,11 @@ Measured on the Sheetwrite engine only: multi-key sorts, value-set filters and a
 
 | rows | Sort by 3 keys (text, number, date) | Sort amount over "Tokyo" city candidates | Filter customer by 10 picked values | Filter customer by 1,000 picked values | Filter customer by 50,000 picked values | Open the AutoFilter dropdown of city (filtered) | Apply an AutoFilter value filter to city | AutoComplete's first typed key over the customer column | Ingest N rows (5 numeric columns) |
 |---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
-| 1,000 | 0.268 (0.605) | 0.152 (0.556) | 0.177 (0.608) | 0.501 (0.906) | — | — | — | — | 0.169 (0.227) |
-| 10,000 | 1.08 (2.16) | 0.236 (0.246) | 0.199 (0.208) | 0.536 (0.599) | — | — | — | — | 0.645 (0.866) |
-| 100,000 | 11.62 (12.08) | 1.33 (1.59) | 0.629 (0.661) | 1.05 (1.20) | 13.91 (13.93) | 0.316 (0.436) | 2.89 (3.18) | 7.81 (14.84) | 5.29 (5.43) |
-| 500,000 | 64.72 (65.03) | 6.54 (6.60) | 2.49 (2.52) | 2.98 (3.34) | — | — | — | — | 24.39 (25.16) |
-| 1,000,000 | 141 (147) | 13.81 (15.09) | 4.82 (5.19) | 5.31 (5.41) | — | — | — | — | 45.80 (45.88) |
+| 1,000 | 0.262 (1.13) | 0.149 (0.368) | 0.175 (0.617) | 0.504 (2.23) | — | — | — | — | 0.161 (0.233) |
+| 10,000 | 1.07 (1.56) | 0.239 (0.344) | 0.198 (0.205) | 0.546 (0.582) | — | — | — | — | 0.642 (0.864) |
+| 100,000 | 11.60 (12.02) | 1.32 (1.62) | 0.622 (0.631) | 1.05 (1.20) | 14.37 (14.41) | 0.317 (0.356) | 2.85 (3.19) | 7.81 (15.67) | 5.28 (5.52) |
+| 500,000 | 64.81 (65.06) | 6.58 (6.67) | 2.50 (2.55) | 2.97 (3.19) | — | — | — | — | 24.52 (25.08) |
+| 1,000,000 | 142 (147) | 13.81 (15.10) | 4.80 (4.93) | 5.28 (5.29) | — | — | — | — | 45.61 (45.64) |
 
 Fixtures: sort-multi-key — grouped-customer-v2 (97 repeated customers, 8 amount buckets, dates reversed against row order); sort-with-candidates — seeded-dataset-v1; filter-value-set-10 — seeded-dataset-v1; filter-value-set-1000 — seeded-dataset-v1; filter-value-set-50000 — seeded-dataset-v1; autofilter-dropdown — seeded-dataset-v1; autofilter-apply-values — seeded-dataset-v1; autocomplete-first-key — seeded-dataset-v1; ingest-numeric-only — numeric-five-column-v1.
 
