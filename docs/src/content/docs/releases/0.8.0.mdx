@@ -18,7 +18,7 @@ versions. All nine packages release as 0.8.0, as ES modules only.
 
 - **Every function by default.** One engine computes every function, pivot table and data model,
   and loads its 15 families on demand, among them `FORECAST.ETS` and DAX. Its first download is
-  about 10% larger than 0.7.4's default engine and about 24% smaller than its full engine; all
+  about 11% larger than 0.7.4's default engine and about 23% smaller than its full engine; all
   15 families together are larger than the full engine was.
 - **PivotTables as in Excel.** Show Values As, grouping, calculated fields, report layouts, the
   PivotTable Analyze and Design tabs, Excel's dialogs and menus, worksheet slicers and timelines,
@@ -55,6 +55,9 @@ versions. All nine packages release as 0.8.0, as ES modules only.
 - A formula that calls a function whose family has not loaded shows `#GETTING_DATA`, Excel's
   name for a value still loading, and calculates once the family arrives. Node loads every family
   with the engine, so tests and server code see no `#GETTING_DATA`.
+- A formula that calls a LAMBDA, such as `=LAMBDA(x,x+1)(1)` or a name defined as one,
+  calculates at once. `MAP`, `REDUCE`, `SCAN`, `BYROW` and the other functions that take a LAMBDA
+  wait for their family.
 - On Fast 3G in Chromium, a family took 587–754 ms from first use to the correct value.
 - `initSheetwrite({ engine: { preload } })` loads families with the engine (`"all"` or a list),
   `loadEngineFamilies` loads them later, and an add-on names the families it needs in
@@ -85,12 +88,12 @@ measures it: for 0.8.0 from the report on develop, for 0.7.4 from the published 
 
 | Engine | 0.7.4 | 0.8.0 |
 | --- | --- | --- |
-| First download, with the default engine | 389,667 B | 429,464 B, about 10% more |
-| First download, with every function (`@sheetwrite/formulas` in 0.7.4) | 561,515 B | 429,464 B, about 24% less |
-| Every function loaded (0.8.0: all 15 families) | 561,515 B | 798,841 B, about 42% more |
+| First download, with the default engine | 389,667 B | 431,462 B, about 11% more |
+| First download, with every function (`@sheetwrite/formulas` in 0.7.4) | 561,515 B | 431,462 B, about 23% less |
+| Every function loaded (0.8.0: all 15 families) | 561,515 B | 798,979 B, about 42% more |
 
-A page that used the default engine downloads about 10% more at first. An app that used
-`@sheetwrite/formulas` downloads about 24% less at first, and about 42% more once all 15 families
+A page that used the default engine downloads about 11% more at first. An app that used
+`@sheetwrite/formulas` downloads about 23% less at first, and about 42% more once all 15 families
 have loaded, as Node and `preload: "all"` load them. The families also hold what 0.8.0 adds, such
 as DAX measures and `FORECAST.ETS`.
 
@@ -773,11 +776,22 @@ it.
   instead of 134–136 µs; a vertical step from the middle of the sheet took about 4% longer. The
   shifted frame paints the row headers' edge as a full repaint does.
 - **Pivots.** At 100,000 source rows, a slicer toggle that brings one item back takes 20.18 ms
-  instead of 39.66 ms, and an edit
-  under a value filter takes about 0.015 ms instead of about 42 ms.
+  instead of 39.66 ms, and an edit under a value filter takes about 0.015 ms instead of about
+  42 ms.
 - **Formula paths.** `LET`, function calls and parsing no longer pay for `LAMBDA`, `REGEX` and
   the analysis functions when a formula doesn't use them, and sparse and packed block writes are
   as fast as in 0.7.4 again.
+- **Importing numbers.** Loading 1,000,000 numbers into the engine takes 39.1 ms instead of
+  48.7 ms (Linux, one core, median of three rounds), with a third fewer instructions. Loading
+  mixed columns takes about 5% fewer instructions.
+- **Single edits.** A value written without a style keeps the cell's style at less cost: 1,000
+  single-cell edits on a 1,000,000-row sheet take 17.2 ms instead of 20.0 ms (Linux, one core,
+  median of three rounds).
+- **LAMBDA calls.** Recalculating 10,000 cells that each call a named LAMBDA takes 1.46 ms
+  instead of 1.57 ms, and 10,000 cells that each call a LAMBDA written in the formula 1.54 ms
+  instead of 1.62 ms (Linux, one core, median of six rounds).
+- **Building a pivot.** Building a pivot over 100,000 rows takes 23.1 ms instead of 24.5 ms
+  (Linux, one core, median of six rounds).
 - **Recalculation in Safari.** Once every function was in the default engine, recalculation on
   JavaScriptCore hosts such as Safari ran 3–8% slower, though no formula's path had changed.
   Function calls now route outside the code every cell reference and operator passes through; in
