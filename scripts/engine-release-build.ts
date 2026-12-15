@@ -19,6 +19,7 @@ export const NON_INCREMENTAL_ENV: Readonly<Record<string, string>> = {
   MBX_INCREMENTAL: "0",
   MBX_EAGER_INCREMENTAL: "0",
   MBX_LEARNED_INCREMENTAL: "0",
+  MBX_SHARED_INCREMENTAL: "0",
 };
 
 interface MbxBuildReport {

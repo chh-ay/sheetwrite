@@ -82,7 +82,7 @@ jobs:
       # saves its build too; a hand-started redeploy from another ref saves only
       # into that ref's own scope.
       - name: Cache Rust compilations
-        uses: jdx/mr-boxington-action@00e19edad7cad5629639829cac4076ef979148eb # v1.7.5
+        uses: jdx/mr-boxington-action@3f106fb3da31d787c9c05b5b3fdb3f9b4ffca0b6 # v1.10.0
         with:
           github-cache-mode: objects
           isolate-objects-cache: true

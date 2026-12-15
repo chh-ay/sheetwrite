@@ -9,7 +9,7 @@ export const NODE_VERSION = "26.15.0";
 export const NPM_VERSION = "12.2.3";
 export const WASM_TARGET = "wasm32-unknown-unknown";
 export const WASM_PACK_VERSION = "0.15.1";
-export const MBX_VERSION = "1.32.0";
+export const MBX_VERSION = "2.1.0";
 /**
  * The binaryen release whose wasm-opt optimizes the engines: the wasm-opt cache runs it
  * instead of the one wasm-pack would download. `install-tools.ts` pins its digests.
