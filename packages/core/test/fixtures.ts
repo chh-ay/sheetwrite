@@ -192,10 +192,9 @@ function covered_row(request: DataSourceRequest, values: RowData): RowData {
   return row;
 }
 
-/** A protocol-2 page that answers `request` with `rows`, covering every requested column. */
+/** A page that answers `request` with `rows`, covering every requested column. */
 export function coveredPage(request: DataSourceRequest, rows: RowData[]): DataSourcePage {
   return {
-    protocol: 2,
     start: request.start,
     columns: request.columns,
     rows: rows.map((row) => covered_row(request, row)),

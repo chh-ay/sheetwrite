@@ -36,8 +36,6 @@ export interface DataSourceColumnBand {
 
 /** Cancellable sheet rectangle requested from a DataSource. */
 export interface DataSourceRequest {
-  /** Version of the paging API. */
-  protocol: 2;
   /** Stable ID of the sheet the rows are for. */
   sheet: SheetId;
   /** Inclusive row index. */
@@ -57,8 +55,6 @@ export interface DataSourceRequest {
 
 /** One resolved rectangular page returned by a DataSource. */
 export interface DataSourcePage {
-  /** Version of the paging API. */
-  protocol: 2;
   /** Inclusive row index of the first returned row. */
   start: number;
   /** Exact column runs represented by every returned row. */
@@ -71,8 +67,6 @@ export interface DataSourcePage {
 
 /** Declares whether a source can load only the requested column runs. */
 export interface DataSourceCapabilities {
-  /** Version of the paging API; must be `2`. */
-  protocol: 2;
   /**
    * Whether `getRows` can return only some columns. `"windowed"` when `getRows`
    * can return only the requested column runs; `"full-width"` when every
@@ -90,11 +84,11 @@ export interface DataSourceCapabilities {
  *
  * const rows: RowData[] = [{ amount: 12 }, { amount: 18 }];
  * const datasource: DataSource = {
- *   capabilities: { protocol: 2, columns: "windowed" },
+ *   capabilities: { columns: "windowed" },
  *   async getRows(request) {
  *     request.signal.throwIfAborted();
  *     return {
- *       protocol: 2, start: request.start, columns: request.columns,
+ *       start: request.start, columns: request.columns,
  *       rows: rows.slice(request.start, request.end).map((row) =>
  *         Object.fromEntries(request.columns.flatMap((band) =>
  *           band.keys.map((key) => [key, row[key] ?? null])))),

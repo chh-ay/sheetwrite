@@ -157,7 +157,6 @@ export interface ResourceEvidence {
 export interface ProtocolExchange {
   readonly scenario: BillionCellScenarioId;
   readonly request: {
-    readonly protocol: 2;
     readonly sheet: string;
     readonly start: number;
     readonly end: number;
@@ -168,7 +167,6 @@ export interface ProtocolExchange {
     readonly cells: number;
   };
   readonly page: {
-    readonly protocol: 2;
     readonly start: number;
     readonly columns: readonly DataSourceColumnBand[];
     readonly revision: number;
@@ -201,8 +199,8 @@ export interface ScaleEvidence {
   readonly startupRuntimeBaseline: RuntimeMemoryObservation & { readonly rssBytes: number | null };
   readonly startupRuntimeMetadataBytes: number;
   readonly protocol: {
-    readonly contract: "protocol-2-windowed";
-    readonly capabilities: { readonly protocol: 2; readonly columns: "windowed" };
+    readonly contract: "windowed";
+    readonly capabilities: { readonly columns: "windowed" };
     readonly requestKeys: readonly string[];
     readonly pageKeys: readonly string[];
     readonly observedBandModes: readonly BandMode[];
@@ -308,16 +306,8 @@ const DEEP_JUMP_ROW_FRACTION = 0.742;
 const HORIZONTAL_SWEEP_TILES = 12;
 const VERTICAL_SWEEP_TILES = 12;
 const DIAGONAL_CHURN_TILES = 100;
-const REQUEST_KEYS = [
-  "columns",
-  "end",
-  "protocol",
-  "revision",
-  "sheet",
-  "signal",
-  "start",
-] as const;
-const PAGE_KEYS = ["columns", "protocol", "revision", "rows", "start"] as const;
+const REQUEST_KEYS = ["columns", "end", "revision", "sheet", "signal", "start"] as const;
+const PAGE_KEYS = ["columns", "revision", "rows", "start"] as const;
 const EXPECTED_OPERATION_COUNTS: Record<BillionCellScenarioId, number> = {
   construction: 1,
   "first-visible-tile": 1,
@@ -405,7 +395,7 @@ function add_traffic(target: MutableTrafficCounters, exchange: ProtocolExchange)
 }
 
 class DeterministicDatasource implements DataSource {
-  readonly capabilities = { protocol: 2, columns: "windowed" } as const;
+  readonly capabilities = { columns: "windowed" } as const;
   readonly exchanges: ProtocolExchange[] = [];
   private scenario: BillionCellScenarioId = "first-visible-tile";
 
@@ -424,8 +414,8 @@ class DeterministicDatasource implements DataSource {
   }
 
   async getRows(request: DataSourceRequest): Promise<DataSourcePage> {
-    if (request.protocol !== 2 || request.sheet !== SHEET) {
-      throw new Error("billion-cell datasource received an invalid protocol or sheet");
+    if (request.sheet !== SHEET) {
+      throw new Error("billion-cell datasource received an invalid sheet");
     }
     if (request.signal.aborted) throw request.signal.reason;
     let previous_end = -1;
@@ -468,7 +458,6 @@ class DeterministicDatasource implements DataSource {
 
     const columns = copy_bands(request.columns);
     const page: DataSourcePage = {
-      protocol: 2,
       start: request.start,
       columns,
       rows,
@@ -476,7 +465,6 @@ class DeterministicDatasource implements DataSource {
     };
     const requested_cells = (request.end - request.start) * declared.length;
     const request_envelope = {
-      protocol: request.protocol,
       sheet: request.sheet,
       start: request.start,
       end: request.end,
@@ -492,7 +480,6 @@ class DeterministicDatasource implements DataSource {
         cells: requested_cells,
       },
       page: {
-        protocol: 2,
         start: page.start,
         columns,
         revision: request.revision,
@@ -1070,8 +1057,8 @@ async function run_scale(config: ScaleConfig): Promise<ScaleEvidence> {
     startupRuntimeBaseline: startup_run.startupBaseline,
     startupRuntimeMetadataBytes: startup_run.startupRuntimeMetadataBytes,
     protocol: {
-      contract: "protocol-2-windowed",
-      capabilities: { protocol: 2, columns: "windowed" },
+      contract: "windowed",
+      capabilities: { columns: "windowed" },
       requestKeys: [...REQUEST_KEYS],
       pageKeys: [...PAGE_KEYS],
       observedBandModes: observed_band_modes,
@@ -1498,8 +1485,8 @@ const SCALE = object({
   startupRuntimeBaseline: RUNTIME_MEMORY,
   startupRuntimeMetadataBytes: COUNT,
   protocol: object({
-    contract: literal("protocol-2-windowed"),
-    capabilities: object({ protocol: literal(2), columns: literal("windowed") }),
+    contract: literal("windowed"),
+    capabilities: object({ columns: literal("windowed") }),
     requestKeys: literal(REQUEST_KEYS),
     pageKeys: literal(PAGE_KEYS),
     observedBandModes: literal(["empty", "contiguous", "disjoint-frozen"]),
@@ -1508,7 +1495,6 @@ const SCALE = object({
       object({
         scenario: oneOf(BILLION_CELL_SCENARIOS),
         request: object({
-          protocol: literal(2),
           sheet: text(),
           start: COUNT,
           end: COUNT,
@@ -1519,7 +1505,6 @@ const SCALE = object({
           cells: COUNT,
         }),
         page: object({
-          protocol: literal(2),
           start: COUNT,
           columns: BANDS,
           revision: COUNT,

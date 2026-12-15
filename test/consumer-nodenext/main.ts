@@ -88,9 +88,9 @@ const operation: DocumentOp = {
   value: { kind: "literal", value: 1 },
 };
 const datasource: DataSource = {
-  capabilities: { protocol: 2, columns: "windowed" },
+  capabilities: { columns: "windowed" },
   async getRows(request: DataSourceRequest) {
-    return { protocol: 2, start: request.start, columns: request.columns, rows: [] };
+    return { start: request.start, columns: request.columns, rows: [] };
   },
 };
 const tableExportBackend: XlsxTableExportBackend = {
@@ -121,7 +121,7 @@ void operation;
 void Charts.createChartViewCache;
 
 const positionalDatasource: DataSource = {
-  capabilities: { protocol: 2, columns: "windowed" },
+  capabilities: { columns: "windowed" },
   // @ts-expect-error positional datasource implementations are not accepted.
   getRows: async (_sheet: string, _start: number, _end: number) => [],
 };

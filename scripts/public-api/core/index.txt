@@ -1260,7 +1260,6 @@ interface DataSource
 
 interface DataSourceCapabilities
   export interface DataSourceCapabilities {
-    protocol: 2;
     columns: "windowed"
       | "full-width";
   }
@@ -1274,7 +1273,6 @@ interface DataSourceColumnBand
 
 interface DataSourcePage
   export interface DataSourcePage {
-    protocol: 2;
     start: number;
     columns: readonly DataSourceColumnBand[];
     rows: RowData[];
@@ -1283,7 +1281,6 @@ interface DataSourcePage
 
 interface DataSourceRequest
   export interface DataSourceRequest {
-    protocol: 2;
     sheet: SheetId;
     start: number;
     end: number;
@@ -2752,16 +2749,6 @@ interface KeyboardOptions
 interface KeyboardSettingsOptions
   export interface KeyboardSettingsOptions {
     locked?: readonly KeyboardAction[];
-  }
-
-type LegacyRowLoader
-  export type LegacyRowLoader = ( request: DataSourceRequest, ) => Promise<LegacyRowPage>
-    | LegacyRowPage;
-
-interface LegacyRowPage
-  export interface LegacyRowPage {
-    readonly start: number;
-    readonly rows: readonly RowData[];
   }
 
 variable MAX_CHART_POINTS
@@ -5708,9 +5695,6 @@ function isValidHyperlinkId
 
 function labelToCol
   (label: string): number
-
-function legacyFullWidthDataSource
-  (loadRows: LegacyRowLoader): DataSource
 
 function loadEngineFamilies
   (names: readonly EngineFamily[]): Promise<void>

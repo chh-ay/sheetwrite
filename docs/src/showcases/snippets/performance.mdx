@@ -16,7 +16,7 @@ declare function cellAt(row: number, col: number): CellScalar;
 // A windowed datasource: each request names the rows and the column bands on
 // screen, and the reply holds only those cells
 const datasource: DataSource = {
-  capabilities: { protocol: 2, columns: "windowed" },
+  capabilities: { columns: "windowed" },
   async getRows({ start, end, columns, revision }) {
     const rows = [];
     for (let row = start; row < end; row++) {
@@ -26,7 +26,7 @@ const datasource: DataSource = {
       }
       rows.push(values);
     }
-    return { protocol: 2, start, columns, rows, revision };
+    return { start, columns, rows, revision };
   },
 };
 

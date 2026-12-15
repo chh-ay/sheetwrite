@@ -353,7 +353,7 @@ export function runSharedAdapterLifecycleContract(adapter: string, mount: MountA
       let requests = 0;
       // A synchronous throw from the first request must still reach the mounted adapter.
       const datasource: DataSource = {
-        capabilities: { protocol: 2, columns: "windowed" },
+        capabilities: { columns: "windowed" },
         getRows() {
           requests += 1;
           if (requests === 1) throw new Error("datasource failure");
@@ -405,7 +405,7 @@ export function runSharedAdapterLifecycleContract(adapter: string, mount: MountA
         const request = Promise.withResolvers<DataSourcePage>();
         const state = { requests: 0 };
         const datasource: DataSource = {
-          capabilities: { protocol: 2, columns: "windowed" },
+          capabilities: { columns: "windowed" },
           getRows() {
             state.requests += 1;
             return request.promise;

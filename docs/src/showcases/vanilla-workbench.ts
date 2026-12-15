@@ -161,7 +161,7 @@ function workbench_grid_config(events: WorkbenchEvents, grid: () => Grid | null)
 function create_revenue_page_source(on_served: (start: number, end: number) => void): DataSource {
   let first_request = true;
   return {
-    capabilities: { protocol: 2, columns: "windowed" },
+    capabilities: { columns: "windowed" },
     getRows({ start, end, columns, signal, revision }) {
       const { promise, resolve, reject } = Promise.withResolvers<DataSourcePage>();
       const requested_keys = columns.flatMap((band) => band.keys);
@@ -176,7 +176,7 @@ function create_revenue_page_source(on_served: (start: number, end: number) => v
           }
           rows.push(page_row);
         }
-        resolve({ protocol: 2, start, columns, rows, revision });
+        resolve({ start, columns, rows, revision });
         on_served(start, end);
       }, latency);
       signal.addEventListener(
