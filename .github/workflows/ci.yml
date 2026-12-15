@@ -88,7 +88,7 @@ jobs:
       - name: Install checksum-pinned wasm-pack, typos, cargo-deny and mbx
         run: bun scripts/install-tools.ts wasm-pack rust-checks mbx
       - name: Cache Rust compilations
-        uses: jdx/mr-boxington-action@00e19edad7cad5629639829cac4076ef979148eb # v1.7.5
+        uses: jdx/mr-boxington-action@3f106fb3da31d787c9c05b5b3fdb3f9b4ffca0b6 # v1.10.0
         with:
           github-cache-mode: objects
           isolate-objects-cache: true
@@ -267,7 +267,7 @@ jobs:
       - name: Install checksum-pinned mbx
         run: bun scripts/install-tools.ts mbx
       - name: Cache Rust compilations
-        uses: jdx/mr-boxington-action@00e19edad7cad5629639829cac4076ef979148eb # v1.7.5
+        uses: jdx/mr-boxington-action@3f106fb3da31d787c9c05b5b3fdb3f9b4ffca0b6 # v1.10.0
         with:
           github-cache-mode: objects
           isolate-objects-cache: true
@@ -457,7 +457,7 @@ jobs:
           bun install --frozen-lockfile
           bun scripts/install-tools.ts wasm-pack mbx
       - name: Cache Rust compilations
-        uses: jdx/mr-boxington-action@00e19edad7cad5629639829cac4076ef979148eb # v1.7.5
+        uses: jdx/mr-boxington-action@3f106fb3da31d787c9c05b5b3fdb3f9b4ffca0b6 # v1.10.0
         with:
           github-cache-mode: objects
           isolate-objects-cache: true

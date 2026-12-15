@@ -119,15 +119,15 @@ const mbx_release = (target: string, sha256: string): ToolRelease => ({
 const MBX: ToolReleases = {
   "darwin-arm64": mbx_release(
     "aarch64-apple-darwin",
-    "6bde64094dc8555e4ff4ce62176fba290ce8d1c95f2d97897ae1216dfc9cefa6",
+    "42cbf8b3de53dddfd61dc3bf769203e53fc58f54ffe8ed5f592bac3bca88eda6",
   ),
   "linux-arm64": mbx_release(
     "aarch64-unknown-linux-musl",
-    "e2cb5d95ecb2cf84dc6ae2de0d65b24e1078f21e5ca87dd3ad86627d09befdaf",
+    "cf5754e9c8fb33559490cca4d05426568002e1416ac6a3233646bc7fe89fde64",
   ),
   "linux-x64": mbx_release(
     "x86_64-unknown-linux-musl",
-    "2059df53825af2235946bb838b927b775e81a1268541e45edccce038020adfbc",
+    "e6aae938e4774173ae49cb37d3f45e5002d2294317b8219ed72698feb20deb9b",
   ),
 };
 
