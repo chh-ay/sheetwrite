@@ -569,13 +569,16 @@ const condition = { kind: "number", integer: true, min: 1, max: 250 };
 After:
 
 ```ts compile title="Validation bounds as a comparison"
-import type { DataValidationCondition } from "@sheetwrite/core";
+import type { DataValidationRule, Range } from "@sheetwrite/core";
 
-export const condition: DataValidationCondition = {
-  kind: "number",
-  integer: true,
-  comparison: { operator: "between", min: 1, max: 250 },
-};
+export function unitsRule(range: Range): DataValidationRule {
+  return {
+    id: "units",
+    range,
+    policy: "reject",
+    condition: { kind: "number", integer: true, comparison: { operator: "between", min: 1, max: 250 } },
+  };
+}
 ```
 
 XLSX import keeps the comparison Excel wrote, and export writes it unchanged,
