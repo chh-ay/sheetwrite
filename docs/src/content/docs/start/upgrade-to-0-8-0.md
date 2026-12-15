@@ -38,6 +38,10 @@ full.
 | No stated minimum browser or Node | Chrome 140, Edge 140, Firefox 133, Safari 18.2, Node 25 |
 | `@sheetwrite/wasm/wasm`, `@sheetwrite/wasm/history/wasm` | `@sheetwrite/wasm/engine.wasm`, `@sheetwrite/wasm/history.wasm` |
 | `initSheetwrite({ source: compiledPrimaryModule })` | `initSheetwrite({ source: engineModules })`, or the primary module's URL |
+| `capabilities: { protocol: 2, columns }` and `protocol: 2` on each data source page | `capabilities: { columns }` and pages without `protocol` |
+| `legacyFullWidthDataSource(loader)` | A data source with `capabilities: { columns: "full-width" }` |
+| `{ kind: "number", min: 1, max: 10 }` in a validation rule | `{ kind: "number", comparison: { operator: "between", min: 1, max: 10 } }` |
+| `=AVG(…)`, `=POW(…)` | `=AVERAGE(…)`, `=POWER(…)` |
 
 ## Load the packages as ES modules
 
@@ -471,6 +475,112 @@ and redo. In 0.7.4 the refused operation was dropped and the rest applied.
 An operation whose target no longer exists, or that would change nothing, is
 still skipped, and a transaction of only such operations still returns `noop`.
 
+## Data sources no longer carry a protocol number
+
+`DataSourceCapabilities`, `DataSourceRequest` and `DataSourcePage` drop their
+`protocol` field. Only `2` was ever accepted, so every data source wrote
+`protocol: 2` twice for nothing. Capabilities are now
+`{ columns: "windowed" | "full-width" }`, and a page is
+`{ start, columns, rows, revision? }`.
+
+TypeScript points at the `protocol` left in capabilities. One left on a page
+still compiles and is ignored, so remove it there too. A page without `rows`
+and `columns` arrays now fails with the message id
+`datasource-page-shape-invalid` instead of `datasource-page-not-protocol-2`,
+and `datasource-protocol-2-required` is gone. The context of a
+`datasource-error` event no longer carries `protocol`.
+
+Before:
+
+```js partial="0.7.4 code"
+const source = {
+  capabilities: { protocol: 2, columns: "windowed" },
+  async getRows({ start, columns }) {
+    return { protocol: 2, start, columns, rows: await loadRows(start, columns) };
+  },
+};
+```
+
+After:
+
+```ts compile title="A data source without a protocol number"
+import type { DataSource, RowData } from "@sheetwrite/core";
+
+declare function loadRows(request: { start: number }): Promise<RowData[]>;
+
+export const source: DataSource = {
+  capabilities: { columns: "windowed" },
+  async getRows(request) {
+    return { start: request.start, columns: request.columns, rows: await loadRows(request) };
+  },
+};
+```
+
+## The legacy full-width data source adapter is removed
+
+`legacyFullWidthDataSource`, `LegacyRowLoader` and `LegacyRowPage` are
+removed. They adapted the whole-row loaders from before 0.3.0. Write the data
+source directly: `capabilities: { columns: "full-width" }`, and a `getRows`
+that resolves `{ start, columns: request.columns, rows }`, where each row
+holds a value for every key in `request.columns`.
+
+Before:
+
+```js partial="0.7.4 code"
+import { legacyFullWidthDataSource } from "@sheetwrite/core";
+
+const source = legacyFullWidthDataSource(loadRows);
+```
+
+After:
+
+```ts compile title="A full-width data source"
+import type { DataSource, RowData } from "@sheetwrite/core";
+
+declare function loadRows(request: { start: number }): Promise<RowData[]>;
+
+export const source: DataSource = {
+  capabilities: { columns: "full-width" },
+  async getRows(request) {
+    return { start: request.start, columns: request.columns, rows: await loadRows(request) };
+  },
+};
+```
+
+## Validation bounds take a comparison only
+
+Number, date, time and text-length validation conditions no longer take `min`
+and `max`; their bounds are a `comparison` only. A lone `min` becomes
+`comparison: { operator: "greaterThanOrEqual", value }`, and a lone `max`
+becomes `comparison: { operator: "lessThanOrEqual", value }`. A condition
+without a `comparison` takes any value of its kind, as before.
+
+TypeScript points at each `min` and `max` in code. A stored document or an
+operation that still has them on one of these conditions fails validation with
+`invalid-value` at `condition.min` or `condition.max`, instead of turning into
+a rule that accepts anything.
+
+Before:
+
+```js partial="0.7.4 code"
+const condition = { kind: "number", integer: true, min: 1, max: 250 };
+```
+
+After:
+
+```ts compile title="Validation bounds as a comparison"
+import type { DataValidationCondition } from "@sheetwrite/core";
+
+export const condition: DataValidationCondition = {
+  kind: "number",
+  integer: true,
+  comparison: { operator: "between", min: 1, max: 250 },
+};
+```
+
+XLSX import keeps the comparison Excel wrote, and export writes it unchanged,
+so Excel's Data Validation shows the same rule after a round trip.
+
 ## Formula results that change
 
 More formulas give Excel's results, so a value that 0.7.4 calculated can differ
@@ -516,6 +626,29 @@ LAMBDA calls.
 Excel removes such a formula when it opens a file, so the warning tells you
 first. Rewrite the formula in a form Excel takes, such as `=COUNTIF(A1:A3,1)`
 in place of `=COUNTIF(A1:A3+0,1)`.
+
+## AVG and POW give #NAME?
+
+The engine no longer knows `AVG` and `POW`, names of its own that Excel does
+not have. `=AVG(…)` and `=POW(…)` now give `#NAME?`, as they do in Excel, and
+`functionNames()` no longer lists them. Write `AVERAGE` and `POWER` in stored
+formulas. XLSX export already wrote those names, so workbooks Sheetwrite
+exported are unchanged.
+
+## Defined names follow Excel's rule
+
+Documents and `setNamedRange` operations accept only the names Excel accepts.
+The names 0.7.4 also kept, such as `R`, `RC`, `R1C1` or a name past 255
+characters, now fail validation with `invalid-value` at
+`namedRanges[i].name`. Rename such a name before loading the document, for
+example `R` to `R_`.
+
+## Pivot IDs take at most 128 characters
+
+Pivot IDs take at most 128 characters, as table, chart and hyperlink IDs do;
+a longer one fails validation with `invalid-value` at `pivots[i].id`. Shorten
+longer pivot IDs before loading the document. XLSX import names pivots well
+inside the limit.
 
 ## The dropdown class styles Sheetwrite's dropdown
 
@@ -786,6 +919,30 @@ their images in `Workbook.media`. Two things change for existing hosts:
 A host that saves snapshots of its own keeps `media` and `pictures` with
 the rest of the snapshot. A host that reads `workbook.xlsxSource` to find
 pictures reads `Sheet.pictures` instead.
+
+## Charts in workbooks written before 0.8.0
+
+Reading back a workbook Sheetwrite wrote before 0.8.0 no longer clears the
+defaults that writer put in its charts: a legend it wrote on the right reads as
+`legend: "right"`, and a line series it wrote without a marker reads with an
+automatic marker (`marker: {}`). Workbooks written by 0.8.0 read back as
+before. Set `legend` or `marker` yourself if you want the chart's defaults
+back.
+
+## Version history checks archived IDs as it checks new ones
+
+Version history checks archived commits by the same rule as new ones: a
+mutation, author or restored version ID of at most 256 UTF-8 bytes. An archive
+written before 0.7.0 that holds a longer ID, such as one of 129 `é`, now fails
+to replay with an `integrity` `HistoryError`. Document IDs keep their bound of
+256 UTF-16 code units.
+
+## Pending commits from 0.1.0 are dropped
+
+`IndexedDbPendingCommitStorage` no longer migrates pending commits stored by
+0.1.0. A database still in the 0.1.0 layout opens with an empty queue, and its
+old records are dropped rather than replayed. Commits stored by any later
+version load as before. Nothing in your code changes.
 
 ## Upgrade from earlier versions
 

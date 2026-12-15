@@ -1085,6 +1085,13 @@ change, with its before and after for direct engine callers. */}
   `--sheetwrite-radius-scale` and the radius roles, and `data-density="compact"`; derived tokens
   are renamed to their tier. Format Cells' tabs are styled through `.sheetwrite-dialog-tabs`, not
   `.sheetwrite-segmented`.
+- **Older-version compatibility removed.** Nothing before 1.0 promises stability, so the paths
+  that kept older Sheetwrite data and APIs working are gone: data sources no longer carry a
+  `protocol` number, and `legacyFullWidthDataSource` is removed; validation bounds take a
+  `comparison`, not `min` and `max`; defined names follow Excel's rule; pivot IDs take at most 128
+  characters; `AVG` and `POW` give `#NAME?`; charts in workbooks written before 0.8.0 keep that
+  writer's defaults; archived version history checks IDs as new commits do; and pending commits
+  stored by 0.1.0 are dropped. The upgrade guide shows what to write instead.
 - **Chart colors follow the workbook theme.** The stylesheet no longer declares
   `--sheetwrite-chart-1` to `-8`; a host that sets `-1` to `-6` keeps its colors, and `-7` and
   `-8` do nothing.
