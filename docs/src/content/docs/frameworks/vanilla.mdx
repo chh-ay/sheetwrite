@@ -15,13 +15,15 @@ yourself.
 <div><dt>Change events</dt><dd><code>grid.on("change")</code></dd></div>
 </dl>
 
-## Install
+<Steps>
+<Step title="Install" titleSize="h2">
 
 ```sh verify
 npm install @sheetwrite/core
 ```
 
-## Show a grid
+</Step>
+<Step title="Show a grid" titleSize="h2">
 
 Call `initSheetwrite()` in the browser, then pass an existing element to
 `createGrid`. Keep the returned `Grid` to listen to events and call its methods.
@@ -51,6 +53,11 @@ export async function mountSheetwrite(
   };
 }
 ```
+
+</Step>
+</Steps>
+
+<LiveGrid name="first-grid" height={176} label="A grid like the one this code makes" caption="Edit an amount, or type `=SUM(B1:B3)` in the empty row." />
 
 ## Listen to changes
 
@@ -91,14 +98,7 @@ the whole sheet can throw `IncompleteDataError`. When the grid draws in a Web
 Worker and the browser lacks a feature or the worker fails to start, it draws
 on the page instead. Listen to `renderer-fallback` if you need to know.
 
-<CardGroup cols={3}>
-  <Card title="Run the Vanilla example" icon="framework-vanilla" href="/vanilla/">
-    The plain TypeScript setup in a running app.
-  </Card>
-  <Card title="Installation" icon="download" href="/docs/start/installation/">
-    Bundler setup, and where the engine's WebAssembly file loads from.
-  </Card>
-  <Card title="@sheetwrite/core API" icon="tab-api" href="/docs/api/core/">
-    Every export of `@sheetwrite/core`.
-  </Card>
-</CardGroup>
+[Run the Vanilla example](/vanilla/) to see this setup in an app. The
+[`@sheetwrite/core` API](/docs/api/core/) lists every export.
+
+<Related pages={["/docs/start/installation/", "/docs/frameworks/lifecycle/", "/docs/features/worker-rendering/", "/docs/features/data/persistence/"]} />

@@ -20,6 +20,8 @@ import siteMidStylesheet from "../styles/site-mid.css?url";
 import siteTailStylesheet from "../styles/site-tail.css?url";
 import docsFiguresStylesheet from "@docs/styles/docs-figures.css?url";
 import showcaseStylesheet from "@docs/styles/showcase.css?url";
+import apiGuideStylesheet from "@docs/styles/site/api-guide.css?url";
+import apiListsStylesheet from "@docs/styles/site/api-lists.css?url";
 import apiReferenceStylesheet from "@docs/styles/site/api-reference.css?url";
 import formulaReferenceStylesheet from "@docs/styles/site/formula-reference.css?url";
 import playgroundStylesheet from "@docs/styles/site/playground.css?url";
@@ -86,6 +88,8 @@ export const Route = createRootRoute({
         // Head links are render-blocking; link order is the cascade (site.css's order).
         stylesheet(siteCoreStylesheet),
         feature_stylesheet(apiReferenceStylesheet),
+        feature_stylesheet(apiGuideStylesheet),
+        feature_stylesheet(apiListsStylesheet),
         feature_stylesheet(performanceStylesheet),
         feature_stylesheet(upgradeGuideStylesheet),
         feature_stylesheet(formulaReferenceStylesheet),

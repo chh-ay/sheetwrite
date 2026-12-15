@@ -378,6 +378,12 @@ describe("documentation content", () => {
     expect([
       ...headingAnchors('<table><tr id="fn-sum"><td>SUM</td></tr><tr id="fn-abs"></tr></table>'),
     ]).toEqual(["fn-sum", "fn-abs"]);
+    // An MDX step's or change's title is its heading.
+    expect([
+      ...headingAnchors(
+        '<Step title="Run your type check">\n\n<Change title={"Links open by default"} area="api">',
+      ),
+    ]).toEqual(["run-your-type-check", "links-open-by-default"]);
   });
 
   it("keeps published package README links valid outside the monorepo", async () => {
