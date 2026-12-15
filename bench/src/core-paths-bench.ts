@@ -1254,7 +1254,7 @@ function write_sparse_range_with_rules(
       start: { row: index, col: 0 },
       end: { row: index, col: 0 },
     },
-    condition: { kind: "number", min: 0, max: 10 },
+    condition: { kind: "number", comparison: { operator: "between", min: 0, max: 10 } },
     policy: "reject",
   }));
   const mounted = mount_grid({

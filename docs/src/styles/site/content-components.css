@@ -299,9 +299,11 @@
     box-shadow var(--sw-motion-fast) var(--sw-motion-standard);
 }
 
-.sw-prose a.sw-doc-card:hover {
-  border-color: color-mix(in srgb, var(--sw-accent) 55%, var(--sw-border));
-  box-shadow: var(--sw-shadow-sm);
+@media (hover: hover) {
+  .sw-prose a.sw-doc-card:hover {
+    border-color: color-mix(in srgb, var(--sw-accent) 55%, var(--sw-border));
+    box-shadow: var(--sw-shadow-sm);
+  }
 }
 
 .sw-card-group > .sw-doc-card {
@@ -457,10 +459,16 @@ a.sw-tooltip__term {
   font-weight: var(--sw-weight-semibold);
 }
 
-.sw-tooltip:hover > .sw-tooltip__tip,
 .sw-tooltip:focus-within > .sw-tooltip__tip {
   opacity: 1;
   visibility: visible;
+}
+
+@media (hover: hover) {
+  .sw-tooltip:hover > .sw-tooltip__tip {
+    opacity: 1;
+    visibility: visible;
+  }
 }
 
 /* ── CodeGroup: the tabs are the code block's title bar ────────────────── */

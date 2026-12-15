@@ -107,11 +107,10 @@ export function parseValidation(
       });
       return [];
     }
-    const bounds = comparison_bounds(comparison);
     condition =
       type === "date" || type === "time" || type === "textLength"
-        ? { kind: type, ...bounds }
-        : { kind: "number", ...bounds, ...(type === "whole" ? { integer: true } : {}) };
+        ? { kind: type, comparison }
+        : { kind: "number", comparison, ...(type === "whole" ? { integer: true } : {}) };
   }
   if (formula_too_long) {
     emitWarning(context, {
@@ -225,28 +224,6 @@ function validation_comparison(
   return is_single_operator(operator) && first !== undefined
     ? { operator, value: first }
     : undefined;
-}
-
-/**
- * A comparison as the condition keeps it: number bounds that an inclusive
- * minimum and maximum say exactly stay `min` and `max`; the rest, and every
- * formula bound, stay a `comparison`.
- */
-function comparison_bounds(
-  comparison: DataValidationComparison,
-): { min?: number; max?: number } | { comparison: DataValidationComparison } {
-  if ("value" in comparison) {
-    const { operator, value } = comparison;
-    if (typeof value !== "number") return { comparison };
-    if (operator === "equal") return { min: value, max: value };
-    if (operator === "greaterThanOrEqual") return { min: value };
-    if (operator === "lessThanOrEqual") return { max: value };
-    return { comparison };
-  }
-  const { operator, min, max } = comparison;
-  return operator === "between" && typeof min === "number" && typeof max === "number"
-    ? { min, max }
-    : { comparison };
 }
 
 /** A validation title or message attribute; one longer than Excel allows is dropped with a warning. */

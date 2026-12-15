@@ -29,7 +29,7 @@ grid.hideRows([25, 26, 27]);
 grid.setValidationRule({
   id: "units-positive",
   range: units,
-  condition: { kind: "number", integer: true, min: 1, max: 250 },
+  condition: { kind: "number", integer: true, comparison: { operator: "between", min: 1, max: 250 } },
   policy: "reject",
   helpText: "Units must be an integer from 1 to 250.",
 });

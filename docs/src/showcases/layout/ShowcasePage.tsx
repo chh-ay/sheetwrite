@@ -404,13 +404,19 @@ function ShowcaseCallRow(props: { readonly call: ShowcaseCall }) {
   );
 }
 
-/** One rule per listed call: its row, pointed at or focused, tints the code lines naming it. */
+/**
+ * A listed call's row, focused or pointed at, tints the code lines naming it:
+ * one rule per state, the pointer's only on screens that hover, since a touch
+ * screen keeps `:hover` on a tapped row.
+ */
 function call_highlight_rules(calls: readonly ShowcaseCall[]): string {
-  const selectors = calls.map(
-    ({ symbol }) =>
-      `.sw-showcase__code-row:has([data-symbol="${symbol}"]:is(:hover, :focus-within)) .ec-line:has([data-sw-symbol="${symbol}"])`,
-  );
-  return selectors.length === 0
-    ? ""
-    : `${selectors.join(",\n")} { background: var(--sw-code-symbol-highlight); }`;
+  if (calls.length === 0) return "";
+  const rule = (state: string) =>
+    `${calls
+      .map(
+        ({ symbol }) =>
+          `.sw-showcase__code-row:has([data-symbol="${symbol}"]${state}) .ec-line:has([data-sw-symbol="${symbol}"])`,
+      )
+      .join(",\n")} { background: var(--sw-code-symbol-highlight); }`;
+  return `${rule(":focus-within")}\n@media (hover: hover) {\n${rule(":hover")}\n}`;
 }

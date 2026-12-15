@@ -1085,17 +1085,8 @@ export class SheetTabs {
     if (element.closest(".sheetwrite-tab-end") !== null) return;
     const { left, right } = this.view_edges();
     const tab_rect = element.getBoundingClientRect();
-    const has_options =
-      element.parentElement?.classList.contains("sheetwrite-tab-item-with-options") === true;
-    if (has_options && tab_rect.width > right - left) {
-      // Too wide to show whole: show its end, where its ⋯ button is, so the
-      // button can be pressed. The label's start fades under the leading arrow.
-      this.host.scrollLeft += tab_rect.right - right;
-    } else if (tab_rect.left < left) {
-      this.host.scrollLeft += tab_rect.left - left;
-    } else if (tab_rect.right > right) {
-      this.host.scrollLeft += tab_rect.right - right;
-    }
+    if (tab_rect.left < left) this.host.scrollLeft += tab_rect.left - left;
+    else if (tab_rect.right > right) this.host.scrollLeft += tab_rect.right - right;
   }
 
   /** An arrow at one edge of the strip: shown while the tabs overflow, it scrolls by a sheet. */
@@ -1178,26 +1169,33 @@ export class SheetTabs {
     const next = this.host.querySelector<HTMLButtonElement>(".sheetwrite-tab-scroll-next");
     if (!previous || !next) return;
     const { scrollWidth: scroll_width, clientWidth: client_width } = this.host;
-    const overflow = scroll_width > client_width + 1;
+    const active_tab = this.button_for(this.active_id);
+    // The tabs overflow by the active tab's whole name, not the one shortened
+    // to fit between the arrows, so the arrows that shortened it stay.
+    const label = active_tab?.firstElementChild;
+    const shortened_by = label ? label.scrollWidth - label.clientWidth : 0;
+    const overflow = scroll_width + shortened_by > client_width + 1;
     if (previous.hidden === overflow) {
       previous.hidden = !overflow;
       next.hidden = !overflow;
       // The arrows take room at the strip's edges, over the active tab's end.
       this.reveal_active ||= overflow;
     }
-    // As in Excel, the active tab stays whole while the strip's layout settles.
-    const active_tab = this.button_for(this.active_id);
+    const edges = this.view_edges();
+    // As in Excel, the active tab stays whole while the strip's layout settles:
+    // no wider than the room between the arrows, its name ends in an ellipsis.
+    const room = overflow ? `${edges.right - edges.left}px` : "none";
+    this.host.style.setProperty("--sheetwrite-tab-active-max-width", room);
     if (this.reveal_active && active_tab) this.scroll_into_view(active_tab);
     this.reveal_active = false;
     const at_start = !overflow || this.host.scrollLeft <= 1;
-    const edges = this.view_edges();
     // The last tab in view, not the scroll range: tabs are fractional pixels
     // wide (their height follows the text), and WebKit rounds scrollLeft.
     const last_tab = this.buttons.at(-1)?.getBoundingClientRect();
     const at_end = !overflow || last_tab === undefined || last_tab.right <= edges.right + 1;
     // As in Excel, a cover hides what the leading arrow leaves of an inactive tab
     // it cuts (and on a phone the trailing end too; elsewhere its text fades). The
-    // active tab is never covered: one wider than the strip shows its ⋯ end.
+    // active tab is never covered: scrolled under the leading arrow, it fades.
     const start = at_start ? Number.NEGATIVE_INFINITY : edges.left;
     const end = at_end ? Number.POSITIVE_INFINITY : edges.right;
     let [active_cut, cover_start, cover_end] = [false, 0, 0];

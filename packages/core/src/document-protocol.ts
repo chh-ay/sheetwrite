@@ -44,7 +44,7 @@ import {
   validateHierarchyShape,
   validateRelationshipShape,
 } from "./data-model.js";
-import { isStoredName } from "./defined-name.js";
+import { isExcelName } from "./defined-name.js";
 import { errorMessage } from "./error-text.js";
 import { SheetwriteError } from "./errors.js";
 import { validateExternalLinksShape } from "./external-link.js";
@@ -1633,58 +1633,23 @@ function validate_validation_condition(
     return;
   }
 
-  if (kind === "number" || kind === "date" || kind === "time") {
-    const min = ownValue(condition, "min");
-    const max = ownValue(condition, "max");
+  if (kind === "number" || kind === "date" || kind === "time" || kind === "textLength") {
+    for (const key of ["min", "max"]) {
+      if (ownValue(condition, key) !== undefined) {
+        invalid(errors, `${path}.${key}`, "Validation bounds take a comparison, not min or max");
+      }
+    }
     const comparison = ownValue(condition, "comparison");
-    if (comparison !== undefined && (min !== undefined || max !== undefined)) {
-      invalid(errors, path, "Validation comparison may not be combined with legacy min or max");
-    }
-
     if (comparison !== undefined) {
-      validate_validation_comparison(comparison, `${path}.comparison`, errors, false);
-    }
-
-    if (min !== undefined && !finiteNumber(min)) {
-      invalid(errors, `${path}.min`, "Validation minimum must be finite");
-    }
-
-    if (max !== undefined && !finiteNumber(max)) {
-      invalid(errors, `${path}.max`, "Validation maximum must be finite");
-    }
-
-    if (finiteNumber(min) && finiteNumber(max) && min > max) {
-      invalid(errors, path, "Validation minimum may not exceed maximum");
+      validate_validation_comparison(
+        comparison,
+        `${path}.comparison`,
+        errors,
+        kind === "textLength",
+      );
     }
 
     if (kind === "number") checkField(condition, path, errors, "integer", "boolean?");
-    return;
-  }
-
-  if (kind === "textLength") {
-    const min = ownValue(condition, "min");
-    const max = ownValue(condition, "max");
-    const comparison = ownValue(condition, "comparison");
-    if (comparison !== undefined && (min !== undefined || max !== undefined)) {
-      invalid(errors, path, "Text length comparison may not be combined with legacy min or max");
-    }
-
-    if (comparison !== undefined) {
-      validate_validation_comparison(comparison, `${path}.comparison`, errors, true);
-    }
-
-    if (min !== undefined && !nonNegativeInteger(min)) {
-      invalid(errors, `${path}.min`, "Text length minimum must be a non-negative integer");
-    }
-
-    if (max !== undefined && !nonNegativeInteger(max)) {
-      invalid(errors, `${path}.max`, "Text length maximum must be a non-negative integer");
-    }
-
-    if (nonNegativeInteger(min) && nonNegativeInteger(max) && min > max) {
-      invalid(errors, path, "Text length minimum may not exceed maximum");
-    }
-
     return;
   }
 
@@ -2468,12 +2433,11 @@ function validate_named_range_shape(
   if (!named_range) return;
   const name = ownValue(named_range, "name");
   checkValue(name, path, errors, "name", "id");
-  // Excel's rule, or 0.7's, so saved documents load (`isStoredName`), in NFC
-  // as names are compared.
+  // Excel's rule, in NFC as names are compared.
   if (
     typeof name === "string" &&
     name !== "" &&
-    (name !== name.normalize("NFC") || !isStoredName(name))
+    (name !== name.normalize("NFC") || !isExcelName(name))
   ) {
     invalid(errors, `${path}.name`, "Named range name must be a valid Excel name");
   }

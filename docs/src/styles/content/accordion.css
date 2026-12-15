@@ -23,8 +23,10 @@
   display: none;
 }
 
-.sw-accordion > summary:hover {
-  background: var(--sw-surface-2);
+@media (hover: hover) {
+  .sw-accordion > summary:hover {
+    background: var(--sw-surface-2);
+  }
 }
 
 .sw-accordion__title {

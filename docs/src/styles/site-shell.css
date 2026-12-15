@@ -28,8 +28,10 @@
   color: var(--sw-accent-strong);
   text-decoration: none;
 }
-.sw-release-strip a:hover {
-  text-decoration: underline;
+@media (hover: hover) {
+  .sw-release-strip a:hover {
+    text-decoration: underline;
+  }
 }
 .sw-release-strip__latest {
   border-radius: var(--sw-radius-round);
@@ -473,12 +475,16 @@ details[open] > summary > .sw-disclosure-icon {
   padding-left: var(--sw-space-4);
   border-left: var(--sw-focus-width) solid transparent;
 }
-.sw-toc a:hover,
-.sw-toc-inline a:hover {
-  color: var(--sw-fg-strong);
+@media (hover: hover) {
+  .sw-toc a:hover,
+  .sw-toc-inline a:hover {
+    color: var(--sw-fg-strong);
+  }
 }
-.sw-toc a:hover {
-  border-left-color: var(--sw-border-strong);
+@media (hover: hover) {
+  .sw-toc a:hover {
+    border-left-color: var(--sw-border-strong);
+  }
 }
 /* Colour and the rail mark the current section, not weight: a bolder label
    can wrap onto one more line and push every entry below it down. */
@@ -656,8 +662,10 @@ details[open] > summary > .sw-disclosure-icon {
   background: var(--sw-surface-0);
   text-decoration: none;
 }
-.sw-doc-pager__link:hover {
-  border-color: var(--sw-accent);
+@media (hover: hover) {
+  .sw-doc-pager__link:hover {
+    border-color: var(--sw-accent);
+  }
 }
 .sw-doc-pager__link > span {
   color: var(--sw-fg-muted);
@@ -1156,8 +1164,10 @@ html:has(.sw-nav-dialog[open]) {
   color: var(--sw-fg-muted);
   font-size: var(--sw-text-small);
 }
-.sw-not-found__link:hover {
-  border-color: var(--sw-accent);
+@media (hover: hover) {
+  .sw-not-found__link:hover {
+    border-color: var(--sw-accent);
+  }
 }
 .sw-not-found__link:focus-visible {
   outline: var(--sw-focus-width) solid var(--sw-focus-color);

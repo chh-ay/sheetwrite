@@ -228,37 +228,22 @@ function compare_name_sets(
 
 function extract_parser_spellings(source: string): string[] {
   const registry = source.match(
-    /define_function_registry!\s*\{\s*canonical\s*\{([\s\S]*?)\n\s*\}\s*aliases\s*\{([\s\S]*?)\n\s*\}\s*\}/,
+    /define_function_registry!\s*\{\s*canonical\s*\{([\s\S]*?)\n\s*\}\s*\}/,
   );
-  if (!registry?.[1] || registry[2] === undefined) {
+  if (!registry?.[1]) {
     throw new Error("formula parser registry not found");
   }
 
   const spellings: string[] = [];
-  const parse_block = (block: string, arm: RegExp, label: string): void => {
-    let arm_count = 0;
-    for (const line of block.split("\n")) {
-      if (line.trim().length === 0) continue;
-      const match = line.match(arm);
-      if (!match?.[1]) throw new Error(`unrecognized formula parser ${label}: ${line.trim()}`);
-      spellings.push(match[1]);
-      arm_count += 1;
-    }
-    if (label === "canonical arm" && arm_count === 0) {
-      throw new Error("formula parser registry has no canonical arms");
-    }
-  };
-
-  parse_block(
-    registry[1],
-    /^\s*[A-Za-z][A-Za-z0-9_]*\s*=>\s*"([A-Z][A-Z0-9.]*)";\s*$/,
-    "canonical arm",
-  );
-  parse_block(
-    registry[2],
-    /^\s*"([A-Z][A-Z0-9.]*)"\s*=>\s*[A-Za-z][A-Za-z0-9_]*;\s*$/,
-    "alias arm",
-  );
+  for (const line of registry[1].split("\n")) {
+    if (line.trim().length === 0) continue;
+    const match = line.match(/^\s*[A-Za-z][A-Za-z0-9_]*\s*=>\s*"([A-Z][A-Z0-9.]*)";\s*$/);
+    if (!match?.[1]) throw new Error(`unrecognized formula parser canonical arm: ${line.trim()}`);
+    spellings.push(match[1]);
+  }
+  if (spellings.length === 0) {
+    throw new Error("formula parser registry has no canonical arms");
+  }
   return spellings;
 }
 

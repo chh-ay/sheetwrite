@@ -101,8 +101,10 @@
   color: var(--sw-fg-muted);
   text-decoration: none;
 }
-.sw-prose .sw-formula-differs:hover {
-  color: var(--sw-accent);
+@media (hover: hover) {
+  .sw-prose .sw-formula-differs:hover {
+    color: var(--sw-accent);
+  }
 }
 .sw-prose .sw-formula-differences li {
   scroll-margin-top: var(--sw-space-16, 4rem);
@@ -146,8 +148,10 @@
   flex: none;
   color: var(--sw-accent);
 }
-.sw-prose .sw-function-family__title:hover span {
-  text-decoration: underline;
+@media (hover: hover) {
+  .sw-prose .sw-function-family__title:hover span {
+    text-decoration: underline;
+  }
 }
 .sw-prose .sw-function-family__purpose {
   color: var(--sw-fg);
@@ -169,8 +173,10 @@
   color: var(--sw-fg-strong);
   text-decoration: none;
 }
-.sw-prose .sw-function-family__common a:hover {
-  color: var(--sw-accent);
+@media (hover: hover) {
+  .sw-prose .sw-function-family__common a:hover {
+    color: var(--sw-accent);
+  }
 }
 .sw-prose .sw-function-family__more {
   margin-top: auto;
@@ -217,8 +223,10 @@
   font-weight: var(--sw-weight-semibold);
   text-decoration: none;
 }
-.sw-prose .sw-function-index li a:hover {
-  color: var(--sw-accent);
+@media (hover: hover) {
+  .sw-prose .sw-function-index li a:hover {
+    color: var(--sw-accent);
+  }
 }
 /* One line per function: the description gives way to the name. */
 .sw-prose .sw-function-index li span {

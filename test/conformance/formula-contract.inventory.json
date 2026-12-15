@@ -8016,7 +8016,7 @@
     },
     {
       "canonical": "AVERAGE",
-      "aliases": ["AVG"],
+      "aliases": [],
       "family": "statistical",
       "contractStatus": "supported",
       "signature": "variadic-values",
@@ -8111,17 +8111,6 @@
       "semantics": "scalar",
       "dialects": "excel-documented",
       "implementation": "implemented-assisted",
-      "version": 1
-    },
-    {
-      "canonical": "POW",
-      "aliases": [],
-      "family": "math",
-      "contractStatus": "supported",
-      "signature": "binary-number",
-      "semantics": "scalar",
-      "dialects": "excel-documented",
-      "implementation": "parser-assisted-evaluator-declared",
       "version": 1
     },
     {

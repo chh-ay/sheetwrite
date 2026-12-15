@@ -179,7 +179,7 @@ const RANGE_FACTORIES: RangeFactory[] = [
       rule: {
         id: "validation-1",
         range: range(axis, start, end, sheet),
-        condition: { kind: "number", min: 0 },
+        condition: { kind: "number", comparison: { operator: "greaterThanOrEqual", value: 0 } },
         policy: "reject",
       },
     }),

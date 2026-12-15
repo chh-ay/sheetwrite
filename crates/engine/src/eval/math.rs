@@ -23,7 +23,7 @@ pub(super) fn apply(func: Func, values: &FuncAccumulator) -> Option<EvalResult> 
         Func::RoundUp => round(values, Rounding::Away),
         Func::RoundDown => round(values, Rounding::Toward),
         Func::Mod => binary(values, excel_mod),
-        Func::Pow | Func::Power => binary(values, excel_power),
+        Func::Power => binary(values, excel_power),
         Func::Floor => significance(values, f64::floor, Err(FormulaError::DivZero)),
         Func::Ceiling => significance(values, f64::ceil, Ok(0.0)),
         Func::Int => unary(values, |value| Ok(value.floor())),

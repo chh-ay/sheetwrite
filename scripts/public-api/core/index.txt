@@ -1334,27 +1334,19 @@ type DataValidationCondition
   }
     | {
     kind: "number";
-    min?: number;
-    max?: number;
     integer?: boolean;
-    comparison?: DataValidationComparison;
+    comparison?: DataValidationComparison
   }
     | {
     kind: "date";
-    min?: number;
-    max?: number;
     comparison?: DataValidationComparison
   }
     | {
     kind: "time";
-    min?: number;
-    max?: number;
     comparison?: DataValidationComparison
   }
     | {
     kind: "textLength";
-    min?: number;
-    max?: number;
     comparison?: DataValidationComparison
   }
     | {

@@ -180,12 +180,18 @@
 /* The first paint: the sheet as a table. Its sizes are the app's
    (components/landing/plan-sheet.ts): 32 px rows, a 40 px row header, 72 px
    columns that narrow to keep clear of the far edge's fade, and the 100 px
-   empty columns the grid adds past them. */
+   empty columns the grid adds past them. On a narrow sheet Revenue keeps its
+   width for the total, and the others share the shortfall. */
 .sw-hero-still {
   --still-row: 32px;
   --still-row-header: 40px;
   --still-fade: 44px;
-  --still-column: min(72px, (100cqw - var(--still-row-header) - var(--still-fade)) / 4);
+  --still-column: 72px;
+  --still-shortfall: max(
+    0px,
+    4 * var(--still-column) - (100cqw - var(--still-row-header) - var(--still-fade))
+  );
+  --still-columns: calc(4 * var(--still-column) - var(--still-shortfall));
   --still-empty-column: 100px;
   --still-bar: 41px;
   --still-tabs: 29px;
@@ -243,7 +249,7 @@
 }
 
 .sw-hero-still table {
-  width: calc(var(--still-row-header) + 4 * var(--still-column) + 6 * var(--still-empty-column));
+  width: calc(var(--still-row-header) + var(--still-columns) + 6 * var(--still-empty-column));
   border-collapse: collapse;
   table-layout: fixed;
 }
@@ -267,7 +273,17 @@
   width: var(--still-row-header);
 }
 
-.sw-hero-still thead th:nth-child(-n + 5) {
+/* Region, then Units and Price, then Revenue. */
+.sw-hero-still thead th:nth-child(2) {
+  width: calc(var(--still-column) - 0.3 * var(--still-shortfall));
+}
+
+.sw-hero-still thead th:nth-child(3),
+.sw-hero-still thead th:nth-child(4) {
+  width: calc(var(--still-column) - 0.35 * var(--still-shortfall));
+}
+
+.sw-hero-still thead th:nth-child(5) {
   width: var(--still-column);
 }
 
@@ -312,7 +328,7 @@
   position: absolute;
   top: var(--still-row);
   right: var(--still-fade);
-  left: calc(var(--still-row-header) + 4 * var(--still-column) + var(--sw-space-4));
+  left: calc(var(--still-row-header) + var(--still-columns) + var(--sw-space-4));
   display: grid;
   grid-template-rows: auto minmax(0, 1fr);
   gap: var(--sw-space-2);

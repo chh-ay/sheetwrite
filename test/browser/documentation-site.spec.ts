@@ -2,7 +2,21 @@ import { readFileSync } from "node:fs";
 
 import type { Page } from "@playwright/test";
 
-import { BOX_ROUNDING_PX, expect, siteUrl, test, waitForHydration } from "./fixtures.js";
+import {
+  BOX_ROUNDING_PX,
+  expect,
+  nextFrames,
+  siteUrl,
+  test,
+  waitForHydration,
+} from "./fixtures.js";
+
+declare global {
+  interface Window {
+    /** Each text a canvas drew, for the narrow-phone hero test. */
+    __sheetwriteDrawnText?: string[];
+  }
+}
 
 // The served site, real layout and the real Pagefind index. Unit and deployment
 // tests own the logic (moved-pages, search-ranking, prepare-docs-deployment).
@@ -134,6 +148,39 @@ test("the landing paints its workbook before the engine, runs it after the page 
   await expect(pause).toHaveAttribute("aria-pressed", "false");
   await expect(timer).toHaveCount(1);
 });
+
+test("on the narrowest phone the landing's workbook shows its revenue total, not ####", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: NARROW_PHONE_PX, height: NARROW_PHONE_HEIGHT_PX });
+  await page.addInitScript(() => {
+    const drawn: string[] = [];
+    window.__sheetwriteDrawnText = drawn;
+    const fill_text = CanvasRenderingContext2D.prototype.fillText;
+    CanvasRenderingContext2D.prototype.fillText = function (text, ...position) {
+      drawn.push(String(text));
+      fill_text.call(this, text, ...position);
+    };
+  });
+  await page.goto("/");
+  // The first paint: the total's cell holds its whole number.
+  const total = page.locator(".sw-hero-still tr[data-kind='total'] td").nth(3);
+  await expect(total).toHaveText(HERO_TOTAL);
+  expect(await total.evaluate((cell) => cell.scrollWidth <= cell.clientWidth)).toBe(true);
+  // The engine: the grid draws the total, and no cell too narrow for its number.
+  await expect(page.locator(".sw-hero-sheet")).toHaveAttribute("data-state", "live", {
+    timeout: 30_000,
+  });
+  await nextFrames(page);
+  const drawn = await page.evaluate(() => window.__sheetwriteDrawnText ?? []);
+  expect(drawn).toContain(HERO_TOTAL);
+  expect(drawn.filter((text) => /^#+$/.test(text))).toEqual([]);
+});
+
+const NARROW_PHONE_PX = 320;
+const NARROW_PHONE_HEIGHT_PX = 693;
+/** The plan's starting revenue total, as its `$#,##0` cell shows it. */
+const HERO_TOTAL = "$21,808";
 
 /** The centre of cell B3 in the hero's workbook, from the workbook's corner. */
 const WEST_UNITS_CELL = { x: 148, y: 153 } as const;

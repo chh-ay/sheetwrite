@@ -569,7 +569,7 @@ export class DomOverlay {
     source_style: CellStyle,
   ): void {
     const context = entry.context;
-    const needs_legacy_refresh =
+    const needs_new_element =
       context.value !== value ||
       context.w !== w ||
       context.h !== h ||
@@ -587,7 +587,7 @@ export class DomOverlay {
     if (entry.renderer.update) {
       entry.renderer.update(entry.node, context);
       this.sync_semantics(entry);
-    } else if (needs_legacy_refresh) {
+    } else if (needs_new_element) {
       const next = entry.renderer.dom!(context);
       if (!(next instanceof HTMLElement)) {
         throw new SheetwriteError(
