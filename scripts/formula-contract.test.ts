@@ -100,10 +100,10 @@ const MUTATIONS: [string, (contract: MutableContract) => void, string][] = [
   [
     "rejects a built function that formula help would not list",
     (contract) => {
-      const formula = contract.functions.find((entry) => entry.canonical === "POW");
+      const formula = contract.functions.find((entry) => entry.canonical === "POWER");
       if (formula) formula.implementation = "parser-declared-target";
     },
-    "assist/inventory drift: missing POW",
+    "assist/inventory drift: missing POWER",
   ],
 ];
 

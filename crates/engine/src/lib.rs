@@ -136,7 +136,7 @@ pub use store::{CellOut, CellSnapshot, CellStore};
 #[cfg(feature = "formula-engine")]
 pub use window::WindowView;
 
-/// Names the engine accepts, including aliases.
+/// Names the engine accepts.
 /// @enginePublic The formula contract checks the engine's names against the function inventory.
 #[cfg(feature = "analysis")]
 #[wasm_bindgen::prelude::wasm_bindgen(

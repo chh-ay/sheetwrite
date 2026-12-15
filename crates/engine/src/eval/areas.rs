@@ -62,7 +62,7 @@ fn is_union_name(id: NameId, names: NameScope<'_>) -> bool {
 const fn accepts_sheet_span(func: Func) -> bool {
     match func {
         Func::Sum
-        | Func::Avg
+        | Func::Average
         | Func::Count
         | Func::CountA
         | Func::Max

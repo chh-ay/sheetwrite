@@ -246,7 +246,7 @@ describe("Data Validation command", () => {
     grid.setValidationRule({
       id: "b",
       range: range(1, 0, 1, 0),
-      condition: { kind: "number", min: 1 },
+      condition: { kind: "number", comparison: { operator: "greaterThanOrEqual", value: 1 } },
       policy: "warn",
     });
     grid.setSelection({ kind: "range", range: range(0, 0, 1, 0) });

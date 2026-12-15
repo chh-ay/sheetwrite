@@ -201,7 +201,7 @@ it.each([
         {
           id: "positive",
           range: { sheet: "s1", start: { row: 0, col: 1 }, end: { row: OFFSCREEN_ROW, col: 1 } },
-          condition: { kind: "number", min: 0 },
+          condition: { kind: "number", comparison: { operator: "greaterThanOrEqual", value: 0 } },
           policy: "warn",
         },
       ],

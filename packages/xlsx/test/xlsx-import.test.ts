@@ -89,7 +89,7 @@ function round_trip_workbook(): WorkbookSnapshot {
             {
               id: "amount-range",
               range: amounts,
-              condition: { kind: "number", min: 0, max: 10 },
+              condition: { kind: "number", comparison: { operator: "between", min: 0, max: 10 } },
               policy: "reject",
               helpText: "Enter an amount from 0 to 10",
             },
@@ -157,7 +157,7 @@ describe("independent XLSX corpus", () => {
     expect(inputs.columns[4]?.visible).toBe(false);
     expect(inputs.validationRules?.[0]).toMatchObject({
       range: range("inputs", 1, 0, 3, 0),
-      condition: { kind: "number", min: 0, max: 10 },
+      condition: { kind: "number", comparison: { operator: "between", min: 0, max: 10 } },
     });
     expect(inputs.notes).toEqual([
       { addr: { sheet: "inputs", row: 1, col: 2 }, text: "LibreOffice-authored note" },

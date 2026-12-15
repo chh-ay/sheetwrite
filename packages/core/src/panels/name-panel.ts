@@ -157,9 +157,7 @@ export function namePanel(grid: Grid, define = false, icons?: IconOverrides): Gr
         const same_identity = (definition: NamedRangeSnapshot): boolean =>
           formulaNameKey(definition.name) === formulaNameKey(next_name) &&
           definition.scope === next_scope;
-        // A new name follows Excel's rule; a name an older document kept
-        // (such as `R`) can still be edited under its own name.
-        if (!isExcelName(next_name) && (editing === undefined || !same_identity(editing))) {
+        if (!isExcelName(next_name)) {
           formula.setError("The name that you entered is not valid.");
           return;
         }
