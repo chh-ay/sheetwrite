@@ -169,7 +169,7 @@ async function run_repetition(repetition: number): Promise<RendererPrefetchRepet
     const mounted = createGrid(host, {
       workbook: trace_workbook(),
       datasource: {
-        capabilities: { protocol: 2, columns: "windowed" },
+        capabilities: { columns: "windowed" },
         getRows({ start, end, columns, signal }) {
           requests += 1;
           requested_rows += end - start;
@@ -180,7 +180,7 @@ async function run_repetition(repetition: number): Promise<RendererPrefetchRepet
             rows_served += page_rows.length;
             bytes_served += new TextEncoder().encode(JSON.stringify(page_rows)).byteLength;
             active_requests.delete(signal);
-            result.resolve({ protocol: 2, start, columns, rows: page_rows });
+            result.resolve({ start, columns, rows: page_rows });
           });
           signal.addEventListener(
             "abort",

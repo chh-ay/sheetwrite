@@ -20,8 +20,6 @@ import type {
 } from "./types/data.js";
 import type { ResourceOwnerBytes } from "./types/store.js";
 
-/** The datasource contract version: `capabilities.protocol`, and each request's and page's. */
-const DATASOURCE_PROTOCOL = 2 satisfies DataSourceRequest["protocol"];
 /** Stable internal policy bounds. Prefetch never exceeds either horizon. */
 export const DATASOURCE_PREFETCH_MAX_ROWS = 512;
 export const DATASOURCE_PREFETCH_MAX_BYTES = 512 * 1024;
@@ -297,7 +295,6 @@ function columns_subset(columns: readonly number[], superset: readonly number[])
 
 function request_without_signal(request: ActiveRequest): Omit<DataSourceRequest, "signal"> {
   return {
-    protocol: DATASOURCE_PROTOCOL,
     sheet: request.sheet,
     start: request.start,
     end: request.end,
@@ -813,16 +810,8 @@ export class DatasourceController {
 
     const datasource = this.options.datasource;
     if (datasource) {
-      if (datasource.capabilities?.protocol !== DATASOURCE_PROTOCOL) {
-        throw datasourceFailure(
-          errorMessage(
-            "datasource-protocol-2-required",
-            "Datasource must declare protocol 2 capabilities",
-          ),
-        );
-      }
-      if (datasource.capabilities.columns === "full-width") return this.all_columns(schema);
-      if (datasource.capabilities.columns !== "windowed") {
+      if (datasource.capabilities?.columns === "full-width") return this.all_columns(schema);
+      if (datasource.capabilities?.columns !== "windowed") {
         throw datasourceFailure(
           errorMessage(
             "datasource-column-capability-invalid",
@@ -1172,7 +1161,6 @@ export class DatasourceController {
     }
 
     const request: DataSourceRequest = {
-      protocol: DATASOURCE_PROTOCOL,
       sheet: schema.sheet,
       start,
       end,
@@ -1253,15 +1241,11 @@ export class DatasourceController {
   }
 
   private validate_page(page: DataSourcePage, request: ActiveRequest): readonly number[] {
-    if (
-      page?.protocol !== DATASOURCE_PROTOCOL ||
-      !Array.isArray(page.rows) ||
-      !Array.isArray(page.columns)
-    ) {
+    if (!page || !Array.isArray(page.rows) || !Array.isArray(page.columns)) {
       throw datasourceFailure(
         errorMessage(
-          "datasource-page-not-protocol-2",
-          "Datasource page must use protocol 2 arrays",
+          "datasource-page-shape-invalid",
+          "Datasource page must have rows and columns arrays",
         ),
       );
     }

@@ -21,7 +21,7 @@ import type {
 } from "../src/types.js";
 import { makeWorkbook } from "./fixtures.js";
 
-/** A page of whole rows; the harness turns it into a protocol 2 page. */
+/** A page of whole rows; the harness turns it into a data source page. */
 interface DataSourcePage {
   readonly start: number;
   readonly rows: readonly RowData[];
@@ -29,10 +29,10 @@ interface DataSourcePage {
 
 type RowPageLoader = (request: DataSourceRequest) => Promise<DataSourcePage> | DataSourcePage;
 
-/** A full-width protocol 2 source over a row page loader: each row gets every requested key. */
+/** A full-width data source over a row page loader: each row gets every requested key. */
 function full_width_source(load_rows: RowPageLoader): DataSource {
   return {
-    capabilities: { protocol: 2, columns: "full-width" },
+    capabilities: { columns: "full-width" },
     // Not async: a loader that throws synchronously makes getRows throw synchronously too.
     getRows(request): Promise<ProtocolPage> {
       return Promise.resolve(load_rows(request)).then((page) => {
@@ -42,7 +42,7 @@ function full_width_source(load_rows: RowPageLoader): DataSource {
           for (const key of keys) normalized[key] = Object.hasOwn(row, key) ? row[key]! : null;
           return normalized;
         });
-        return { protocol: 2, start: page.start, columns: request.columns, rows };
+        return { start: page.start, columns: request.columns, rows };
       });
     },
   };
@@ -91,7 +91,7 @@ function new_test_controller(
   const adapted = datasource ? full_width_source(datasource) : undefined;
   const windowed = adapted
     ? {
-        capabilities: { protocol: 2 as const, columns: "windowed" as const },
+        capabilities: { columns: "windowed" as const },
         getRows(request: Parameters<typeof adapted.getRows>[0]) {
           const current = schema(request.sheet);
           const keys = current.map((column) => column.key);
@@ -533,7 +533,7 @@ describe("DatasourceController scroll-speed lookahead", () => {
       this.controller = new DatasourceController(
         {
           datasource: {
-            capabilities: { protocol: 2, columns: "windowed" },
+            capabilities: { columns: "windowed" },
             getRows: (request) => {
               const result = Promise.withResolvers<ProtocolPage>();
               this.fetches.push({ request, result });
@@ -574,7 +574,6 @@ describe("DatasourceController scroll-speed lookahead", () => {
       for (const { request, result } of this.fetches) {
         if (request.signal.aborted) continue;
         result.resolve({
-          protocol: 2,
           start: request.start,
           columns: request.columns,
           rows: protocol_rows(request.columns, request.start, request.end),
@@ -789,7 +788,6 @@ describe("DatasourceController scroll-speed lookahead", () => {
 it("rejects malformed protocol, coverage, bands, and row shapes before hydration", async () => {
   // Each case changes one field of a well-formed page for the request.
   const page = (request: DataSourceRequest, fields: Partial<ProtocolPage>): ProtocolPage => ({
-    protocol: 2,
     start: request.start,
     columns: request.columns,
     rows: [{ k0: "zero", k2: "two" }],
@@ -800,8 +798,8 @@ it("rejects malformed protocol, coverage, bands, and row shapes before hydration
     page: (request: DataSourceRequest) => ProtocolPage;
   }> = [
     {
-      name: "protocol",
-      page: (request) => page(request, { protocol: 1 } as unknown as ProtocolPage),
+      name: "rows not an array",
+      page: (request) => page(request, { rows: {} } as unknown as ProtocolPage),
     },
     {
       name: "reordered bands",
@@ -847,7 +845,7 @@ it("rejects malformed protocol, coverage, bands, and row shapes before hydration
         loaded += 1;
       },
       datasource: {
-        capabilities: { protocol: 2, columns: "windowed" },
+        capabilities: { columns: "windowed" },
         getRows: (request) => Promise.resolve(test_case.page(request)),
       },
     });
@@ -881,11 +879,10 @@ it("bounds empty-page retries and releases no-progress ownership", async () => {
     rowCount: 4,
     errors,
     datasource: {
-      capabilities: { protocol: 2, columns: "windowed" },
+      capabilities: { columns: "windowed" },
       getRows(request) {
         calls += 1;
         return Promise.resolve({
-          protocol: 2,
           start: request.start,
           columns: [],
           rows: [Object.create(null) as RowData],
@@ -924,7 +921,7 @@ it("bounds metadata across deterministic million-row by thousand-column scroll/r
     columns,
     rowCount: row_count,
     datasource: {
-      capabilities: { protocol: 2, columns: "windowed" },
+      capabilities: { columns: "windowed" },
       getRows: () => new Promise<ProtocolPage>(() => {}),
     },
   });

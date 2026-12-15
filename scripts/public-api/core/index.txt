@@ -1260,7 +1260,6 @@ interface DataSource
 
 interface DataSourceCapabilities
   export interface DataSourceCapabilities {
-    protocol: 2;
     columns: "windowed"
       | "full-width";
   }
@@ -1274,7 +1273,6 @@ interface DataSourceColumnBand
 
 interface DataSourcePage
   export interface DataSourcePage {
-    protocol: 2;
     start: number;
     columns: readonly DataSourceColumnBand[];
     rows: RowData[];
@@ -1283,7 +1281,6 @@ interface DataSourcePage
 
 interface DataSourceRequest
   export interface DataSourceRequest {
-    protocol: 2;
     sheet: SheetId;
     start: number;
     end: number;

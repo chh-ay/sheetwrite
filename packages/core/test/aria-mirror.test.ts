@@ -353,7 +353,7 @@ for (const [mode, stored] of [
         sheets: [{ id: "s1", name: "One", rowCount: ROW_COUNT, columns: PRODUCTS.columns }],
       },
       datasource: {
-        capabilities: { protocol: 2, columns: "windowed" },
+        capabilities: { columns: "windowed" },
         getRows: async (request) => {
           await page_ready.promise;
           return coveredPage(

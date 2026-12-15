@@ -30,7 +30,7 @@ afterEach(() => {
   globalThis.requestAnimationFrame = original_raf;
 });
 
-const WINDOWED_DATASOURCE = { protocol: 2, columns: "windowed" } as const;
+const WINDOWED_DATASOURCE = { columns: "windowed" } as const;
 
 /** A 1,000-row paged sheet of one column with a frozen row and a 64-byte clean cache. */
 function mount_paged_name_column() {
