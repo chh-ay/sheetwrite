@@ -3,11 +3,11 @@ import { SheetwriteError } from "./errors.js";
 
 /**
  * Fails on a runtime older than the ones Sheetwrite supports: Chrome 140,
- * Edge 140, Firefox 133, Safari 18.2 and Node 25. `Uint8Array` base64 and
- * hex are the newest built-ins Sheetwrite calls, and each runtime got all of
- * them in one release, so one of the methods stands for the rest. Without
- * this check an older runtime fails later, at whichever call comes first,
- * with a `TypeError` that names no cause.
+ * Edge 140, Firefox 133, Safari 18.2 and Node 26, the long-term support line.
+ * `Uint8Array` base64 and hex are the newest built-ins Sheetwrite calls, and
+ * each runtime got all of them in one release, so one of the methods stands
+ * for the rest. Without this check an older runtime fails later, at whichever
+ * call comes first, with a `TypeError` that names no cause.
  */
 export function assertSupportedRuntime(): void {
   if (typeof Uint8Array.fromBase64 === "function") return;
@@ -17,7 +17,7 @@ export function assertSupportedRuntime(): void {
     "initialize",
     errorMessage(
       "runtime-unsupported",
-      "Sheetwrite needs Chrome 140, Edge 140, Firefox 133, Safari 18.2, Node 25 or later",
+      "Sheetwrite needs Chrome 140, Edge 140, Firefox 133, Safari 18.2, Node 26 or later",
     ),
   );
 }

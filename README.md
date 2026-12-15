@@ -266,8 +266,8 @@ static docs output; it does not install the toolchain or run a build.
 
 Bun 1.4.5 and Node 26.15.0 include the Brotli decoder fix for
 [CVE-2026-111497](https://nodejs.org/en/blog/vulnerability/october-2026-security-releases).
-Consumers need Node 25 or later: Node 24 lacks the `Uint8Array` base64 and hex
-methods the packages call. [Supported browsers](https://www.sheetwrite.dev/docs/start/installation/#supported-browsers)
+Consumers need Node 26, the long-term support line, or later: Node 24 lacks the `Uint8Array`
+base64 and hex methods the packages call. [Supported browsers](https://www.sheetwrite.dev/docs/start/installation/#supported-browsers)
 lists every runtime.
 
 ```sh verify
