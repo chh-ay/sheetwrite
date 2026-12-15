@@ -30,8 +30,9 @@ import {
   PLAN_ROWS,
   PLAN_SELECTED,
   PLAN_TOTAL_LABEL,
+  type PlanColumn,
   planChartWidth,
-  planColumnWidth,
+  planColumnWidths,
 } from "./plan-sheet.js";
 
 const PLAN_SHEET = "plan";
@@ -90,8 +91,13 @@ export interface HeroSheetLive {
  * here because the chart is anchored in the first of them.
  */
 function plan_workbook(host: HTMLElement): Workbook {
-  const width = planColumnWidth(host.clientWidth);
-  const column = (key: string, type: "text" | "number") => ({ key, header: "", width, type });
+  const widths = planColumnWidths(host.clientWidth);
+  const column = (key: PlanColumn, type: "text" | "number") => ({
+    key,
+    header: "",
+    width: widths[key],
+    type,
+  });
   const empty_columns = Math.max(
     0,
     Math.ceil((host.clientWidth - PLAN_ROW_HEADER_PX) / PLAN_EMPTY_COLUMN_PX) + 1 - DATA_COLUMNS,
