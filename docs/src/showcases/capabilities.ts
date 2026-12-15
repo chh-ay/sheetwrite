@@ -537,7 +537,7 @@ export const CAPABILITY_INVENTORY: readonly Capability[] = [
     area: "modeling",
     primary: "react",
     interaction:
-      "SUM/AVG/MAX/MIN and per-market SUMIF aggregates over 100k rows update live after an edit.",
+      "SUM/AVERAGE/MAX/MIN and per-market SUMIF aggregates over 100k rows update live after an edit.",
     scope: "browser",
     accessibility: "Aggregate outcomes are readable as text cells, not canvas-only artifacts.",
     testPath: REACT_SPEC,

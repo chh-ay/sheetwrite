@@ -49,7 +49,7 @@ impl Options {
 
 const fn operation(function_number: i64) -> Option<Func> {
     Some(match function_number {
-        1 => Func::Avg,
+        1 => Func::Average,
         2 => Func::Count,
         3 => Func::CountA,
         4 => Func::Max,

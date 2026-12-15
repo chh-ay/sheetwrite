@@ -748,7 +748,6 @@ export const AUTHORED_ASSERTIONS: Readonly<Record<string, readonly [string, stri
     "ABS(POISSON.DIST(2,5,TRUE)-0.124652)<5E-7",
     "ABS(POISSON.DIST(2,5,FALSE)-0.084224)<5E-7",
   ],
-  POW: ["POW(2,3)=8", "POW(3,2)=9"],
   POWER: ["POWER(2,3)=8", "POWER(3,2)=9"],
   PPMT: ["PPMT(0,1,10,1000)=-100", "PPMT(0,2,10,1000)=-100"],
   PRICE: [

@@ -272,7 +272,7 @@ pub(super) fn apply_func_inline(func: Func, values: &FuncAccumulator) -> EvalRes
         ),
         Func::Sum => aggregate_numbers(values)
             .map_or_else(Value::Error, |summary| Value::number(summary.sum)),
-        Func::Avg => aggregate_numbers(values).map_or_else(Value::Error, |summary| {
+        Func::Average => aggregate_numbers(values).map_or_else(Value::Error, |summary| {
             if summary.count == 0 {
                 Value::Error(FormulaError::DivZero)
             } else {
@@ -301,7 +301,6 @@ pub(super) fn apply_func_inline(func: Func, values: &FuncAccumulator) -> EvalRes
         | Func::RoundUp
         | Func::RoundDown
         | Func::Mod
-        | Func::Pow
         | Func::Power
         | Func::Floor
         | Func::Ceiling
@@ -582,7 +581,7 @@ impl ReductionFold {
     pub(super) const fn new(func: Func) -> Option<Self> {
         let kind = match func {
             Func::Sum => ReductionKind::Sum,
-            Func::Avg => ReductionKind::Average,
+            Func::Average => ReductionKind::Average,
             Func::Min => ReductionKind::Minimum,
             Func::Max => ReductionKind::Maximum,
             Func::Count => ReductionKind::Count,
@@ -894,7 +893,7 @@ pub(super) fn numeric_entries<'a>(
 pub(super) fn treats_cell_as_reference(func: Func) -> bool {
     match func {
         Func::Sum
-        | Func::Avg
+        | Func::Average
         | Func::Min
         | Func::Max
         | Func::Count
