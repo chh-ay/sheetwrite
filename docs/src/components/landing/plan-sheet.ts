@@ -42,21 +42,35 @@ export const PLAN_MIN_CHART_PX = 180;
 /** The grid's own width for the empty columns it adds past the plan's. */
 export const PLAN_EMPTY_COLUMN_PX = 100;
 
-/** The width of a data column in a sheet `host_width` wide: the plan's, or less on a narrow one. */
-export function planColumnWidth(host_width: number): number {
-  const shared = Math.floor((host_width - PLAN_ROW_HEADER_PX - PLAN_EDGE_FADE_PX) / 4);
-  return Math.min(PLAN_COLUMN_PX, shared);
+/**
+ * On a sheet too narrow for four plan columns, the share of the shortfall
+ * each column gives up, as Excel's AutoFit would size them: Revenue keeps its
+ * width for the plan's widest number, the total, and Region gives up less
+ * than the short units and prices. hero.css splits the first paint the same way.
+ */
+const PLAN_COLUMN_SHORTFALL_SHARES = { region: 0.3, units: 0.35, price: 0.35, revenue: 0 } as const;
+
+export type PlanColumn = keyof typeof PLAN_COLUMN_SHORTFALL_SHARES;
+
+/** The data columns' widths in a sheet `host_width` wide: the plan's, or less on a narrow one. */
+export function planColumnWidths(host_width: number): Record<PlanColumn, number> {
+  const room = host_width - PLAN_ROW_HEADER_PX - PLAN_EDGE_FADE_PX;
+  const shortfall = Math.max(0, PLAN_HEADERS.length * PLAN_COLUMN_PX - room);
+  const width = (share: number) => Math.floor(PLAN_COLUMN_PX - shortfall * share);
+  const { region, units, price, revenue } = PLAN_COLUMN_SHORTFALL_SHARES;
+  return {
+    region: width(region),
+    units: width(units),
+    price: width(price),
+    revenue: width(revenue),
+  };
 }
 
 /** The chart's width beside the table in a sheet `host_width` wide. */
 export function planChartWidth(host_width: number): number {
-  return (
-    host_width -
-    PLAN_ROW_HEADER_PX -
-    4 * planColumnWidth(host_width) -
-    PLAN_CHART_GAP_PX -
-    PLAN_EDGE_FADE_PX
-  );
+  const widths = Object.values(planColumnWidths(host_width));
+  const columns = widths.reduce((sum, width) => sum + width, 0);
+  return host_width - PLAN_ROW_HEADER_PX - columns - PLAN_CHART_GAP_PX - PLAN_EDGE_FADE_PX;
 }
 
 export interface PlanTotals {
