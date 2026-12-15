@@ -1879,9 +1879,10 @@ test("Format Legend moves the legend to Top Right and deletes an entry", async (
   await open(page, 1_440, 900);
   await insert_sales_chart(page);
   const chart = page.locator("[data-chart-id]").first();
+  // The chart is selected before its SVG renderer arrives and draws it, so
+  // wait for the legend: one entry per series, Units and Revenue.
   const items = chart.locator(".sheetwrite-chart-legend-item");
-  const count = await items.count();
-  expect(count).toBeGreaterThan(0);
+  await expect(items).toHaveText(["Units", "Revenue"]);
 
   await chart.getByRole("button", { name: "Chart Elements" }).click();
   await page
@@ -1908,7 +1909,7 @@ test("Format Legend moves the legend to Top Right and deletes an entry", async (
     .locator(".sheetwrite-panel-check input")
     .last()
     .uncheck();
-  await expect(items).toHaveCount(count - 1);
+  await expect(items).toHaveText(["Units"]);
 });
 
 test("the try steps: a named range, a Date and Revenue line chart, dates through Format Cells, Row Above, and the theme control", async ({
