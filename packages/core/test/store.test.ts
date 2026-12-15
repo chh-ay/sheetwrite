@@ -1586,7 +1586,7 @@ describe("validation, protection, and notes metadata", () => {
       {
         id: "amount-limit",
         range: { sheet: "s1", start: { row: 0, col: 1 }, end: { row: 3, col: 1 } },
-        condition: { kind: "number", min: 0, max: 10 },
+        condition: { kind: "number", comparison: { operator: "between", min: 0, max: 10 } },
         policy: "reject",
         allowBlank: false,
       },

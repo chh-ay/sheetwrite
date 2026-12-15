@@ -893,7 +893,7 @@ describe("workbook document protocol", () => {
     }
   });
 
-  it("validates typed validation comparisons without weakening legacy bounds", () => {
+  it("validates typed validation comparisons", () => {
     const comparisons: DataValidationCondition[] = [
       { kind: "number", comparison: { operator: "between", min: 1, max: 3 } },
       { kind: "number", comparison: { operator: "notBetween", min: 1, max: 3 } },
@@ -905,7 +905,6 @@ describe("workbook document protocol", () => {
       { kind: "number", comparison: { operator: "lessThanOrEqual", value: 2 } },
       { kind: "date", comparison: { operator: "notEqual", value: 45_000 } },
       { kind: "textLength", comparison: { operator: "lessThan", value: 8 } },
-      { kind: "number", min: 0, max: 10 },
     ];
     const accepted = rich_snapshot();
     accepted.sheets[1]!.validationRules = comparisons.map((condition, index) => ({
@@ -921,11 +920,6 @@ describe("workbook document protocol", () => {
     expect(validateWorkbookSnapshot(accepted)).toMatchObject({ ok: true });
 
     const invalid_conditions: unknown[] = [
-      {
-        kind: "number",
-        min: 0,
-        comparison: { operator: "greaterThan", value: 1 },
-      },
       { kind: "number", comparison: { operator: "notBetween", min: 1 } },
       { kind: "number", comparison: { operator: "equal", value: 1, min: 1 } },
       { kind: "number", comparison: { operator: "between", min: 3, max: 1 } },
@@ -975,7 +969,7 @@ describe("workbook document protocol", () => {
           start: { row: 0, col: 0 },
           end: { row: sheet.rowCount, col: 0 },
         },
-        condition: { kind: "number", min: 0 },
+        condition: { kind: "number", comparison: { operator: "greaterThanOrEqual", value: 0 } },
         policy: "reject",
       },
     ];
@@ -1035,7 +1029,7 @@ describe("workbook document protocol", () => {
               start: { row: 0, col: 1 },
               end: { row: 2, col: 1 },
             },
-            condition: { kind: "number", min: 0 },
+            condition: { kind: "number", comparison: { operator: "greaterThanOrEqual", value: 0 } },
             policy: "reject",
           },
         },

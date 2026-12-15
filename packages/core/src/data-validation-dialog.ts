@@ -144,24 +144,16 @@ function allow_of(condition: DataValidationCondition | undefined): Allow {
   }
 }
 
-/** A condition's bounds as one comparison, as the Data box shows them. */
+/** A condition's comparison, as the Data box shows it. */
 function comparison_of(condition: DataValidationCondition | undefined): DataValidationComparison {
-  if (
-    !condition ||
-    (condition.kind !== "number" &&
-      condition.kind !== "date" &&
-      condition.kind !== "time" &&
-      condition.kind !== "textLength")
-  ) {
-    return { operator: "between", min: 0, max: 0 };
-  }
-  if (condition.comparison) return condition.comparison;
-  const { min, max } = condition;
-  if (min !== undefined && max !== undefined) {
-    return min === max ? { operator: "equal", value: min } : { operator: "between", min, max };
-  }
-  if (min !== undefined) return { operator: "greaterThanOrEqual", value: min };
-  return { operator: "lessThanOrEqual", value: max ?? 0 };
+  return (
+    (condition &&
+      (condition.kind === "number" ||
+        condition.kind === "date" ||
+        condition.kind === "time" ||
+        condition.kind === "textLength") &&
+      condition.comparison) || { operator: "between", min: 0, max: 0 }
+  );
 }
 
 /** A list's Source box: its typed values joined with commas, or its formula. */
