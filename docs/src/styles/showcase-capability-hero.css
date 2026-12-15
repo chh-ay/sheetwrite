@@ -89,7 +89,13 @@
     white-space: nowrap;
   }
 
-  .sw-capability-hero__lede a:is(:hover, :focus-visible) {
+  .sw-capability-hero__lede a:focus-visible {
     text-decoration: underline;
+  }
+
+  @media (hover: hover) {
+    .sw-capability-hero__lede a:hover {
+      text-decoration: underline;
+    }
   }
 }

@@ -18,7 +18,7 @@ import { codeHangingIndent } from "./code-indent.ts";
 import { FORMULA_LANGUAGE, siteCodeThemes, typeScriptFragmentLanguages } from "./code-theme.ts";
 import { CALLOUTS, callout, contentComponents } from "./content-components.ts";
 import { dedupeCodePopovers } from "./dedupe-code-popovers.ts";
-import { scopeCopyButtonStates } from "./expressive-code-styles.ts";
+import { gateHoverRules, scopeCopyButtonStates } from "./expressive-code-styles.ts";
 import { markGeneratedPages } from "./generated-content.ts";
 import { renderGridResults } from "./grid-result.ts";
 import { codeWords, SHORT_CODE_CLASS, SHORT_CODE_LENGTH } from "./inline-code.ts";
@@ -573,7 +573,7 @@ export function expressiveCodeAssets(): Plugin {
       if (id === RESOLVED_EXPRESSIVE_CODE_STYLES_ID) {
         const { baseStyles: base_styles, themeStyles: theme_styles } =
           await shared_expressive_code_renderer();
-        return `${scopeCopyButtonStates(base_styles)}\n${theme_styles}`;
+        return `${gateHoverRules(scopeCopyButtonStates(base_styles))}\n${theme_styles}`;
       }
       if (id !== RESOLVED_EXPRESSIVE_CODE_SCRIPTS_ID) return undefined;
       const { jsModules: js_modules } = await shared_expressive_code_renderer();

@@ -317,8 +317,10 @@
   rotate: 180deg;
 }
 
-.sw-sp-render-details summary:hover {
-  color: var(--sw-fg-strong);
+@media (hover: hover) {
+  .sw-sp-render-details summary:hover {
+    color: var(--sw-fg-strong);
+  }
 }
 
 .sw-sp-render-switch {
@@ -422,9 +424,11 @@
     color var(--sw-motion-fast) var(--sw-motion-decelerate);
 }
 
-.sw-sp-page button:hover:not(:disabled) {
-  border-color: var(--sw-accent);
-  background: color-mix(in srgb, var(--sw-accent) 8%, var(--sw-surface-1));
+@media (hover: hover) {
+  .sw-sp-page button:hover:not(:disabled) {
+    border-color: var(--sw-accent);
+    background: color-mix(in srgb, var(--sw-accent) 8%, var(--sw-surface-1));
+  }
 }
 
 .sw-sp-page button:disabled {
@@ -450,8 +454,10 @@
   cursor: pointer;
 }
 
-.sw-sp-diagnostics > summary:hover {
-  color: var(--sw-accent-strong);
+@media (hover: hover) {
+  .sw-sp-diagnostics > summary:hover {
+    color: var(--sw-accent-strong);
+  }
 }
 
 .sw-sp-page summary {
@@ -505,9 +511,11 @@
   display: none;
 }
 
-.sw-sp-debug-disclosure > summary:hover {
-  border-color: var(--sw-accent);
-  background: color-mix(in srgb, var(--sw-accent) 6%, var(--sw-surface-1));
+@media (hover: hover) {
+  .sw-sp-debug-disclosure > summary:hover {
+    border-color: var(--sw-accent);
+    background: color-mix(in srgb, var(--sw-accent) 6%, var(--sw-surface-1));
+  }
 }
 
 .sw-sp-disclosure-copy {
@@ -1080,8 +1088,10 @@
   cursor: pointer;
 }
 
-.sw-sp-proof-sources summary:hover {
-  color: var(--sw-accent-strong);
+@media (hover: hover) {
+  .sw-sp-proof-sources summary:hover {
+    color: var(--sw-accent-strong);
+  }
 }
 
 .sw-sp-proof-sources[open] > summary {

@@ -34,6 +34,8 @@ const ALIGN_SLACK_PX = 1;
 const MAX_STRAY_INDENT_PX = 16;
 /** A painted item up to this tall is a badge, icon or control a row centres; a taller one is a card. */
 const MAX_INLINE_ITEM_PX = 64;
+/** A `hover-not-gated` finding names its rule by this much of its selector. */
+const MAX_SELECTOR_CHARS = 160;
 
 /** The narrowest phone: the `checks` phase checks it, and no phase captures it. */
 export const NARROW_PHONE = "320";
@@ -757,7 +759,40 @@ function layout_checks({ touch, theme, scope, min_contrast, body_contrast, touch
   return findings;
 }
 
+/**
+ * The page's style rules that paint a `:hover` look outside
+ * `@media (hover: hover)` (or `any-hover`). A touch screen keeps `:hover` on
+ * what was tapped, so such a look sticks after the tap. Runs inside the page.
+ */
+function hover_rule_checks({ max_selector }) {
+  const findings = [];
+  const gates = (rule) =>
+    /\((any-)?hover:\s*hover\)/.test(rule.conditionText ?? rule.media.mediaText);
+  const walk = (rules, gated, sheet) => {
+    for (const rule of rules) {
+      const inside = gated || (rule instanceof CSSMediaRule && gates(rule));
+      if (rule instanceof CSSStyleRule && !inside && rule.selectorText.includes(":hover"))
+        findings.push({
+          check: "hover-not-gated",
+          element: rule.selectorText.replace(/\s+/g, " ").slice(0, max_selector),
+          detail: sheet,
+        });
+      if (rule.cssRules) walk(rule.cssRules, inside, sheet);
+    }
+  };
+  for (const sheet of document.styleSheets) {
+    const url = sheet.href ? new URL(sheet.href) : null;
+    // A page cannot read another origin's rules; the site serves its own.
+    if (url && url.origin !== location.origin) continue;
+    walk(sheet.cssRules, false, url ? url.pathname : "inline");
+  }
+  return findings;
+}
+
 export async function run_checks(page, { touch, theme, scope }) {
+  const hover_rules = scope
+    ? []
+    : await page.evaluate(hover_rule_checks, { max_selector: MAX_SELECTOR_CHARS });
   const layout = await page.evaluate(layout_checks, {
     touch,
     theme,
@@ -772,7 +807,7 @@ export async function run_checks(page, { touch, theme, scope }) {
     max_stray_indent_px: MAX_STRAY_INDENT_PX,
     max_inline_item_px: MAX_INLINE_ITEM_PX,
   });
-  return [...layout, ...alignment];
+  return [...hover_rules, ...layout, ...alignment];
 }
 
 /** Appends one capture's record to the phase's JSONL log. */

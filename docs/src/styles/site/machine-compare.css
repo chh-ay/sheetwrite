@@ -100,8 +100,10 @@
   border-radius: var(--sw-radius);
 }
 
-.machines__row:hover {
-  background: color-mix(in srgb, var(--sw-fg) 4%, transparent);
+@media (hover: hover) {
+  .machines__row:hover {
+    background: color-mix(in srgb, var(--sw-fg) 4%, transparent);
+  }
 }
 
 .machines__label {
@@ -154,8 +156,10 @@
   cursor: pointer;
 }
 
-.machines__toggle-label:hover {
-  color: var(--sw-accent-strong);
+@media (hover: hover) {
+  .machines__toggle-label:hover {
+    color: var(--sw-accent-strong);
+  }
 }
 
 .machines__toggle:focus-visible + .machines__rows + .machines__toggle-label {
@@ -203,8 +207,10 @@
   rotate: 90deg;
 }
 
-.machines__more > summary:hover {
-  color: var(--sw-accent-strong);
+@media (hover: hover) {
+  .machines__more > summary:hover {
+    color: var(--sw-accent-strong);
+  }
 }
 
 .machines__quiet {

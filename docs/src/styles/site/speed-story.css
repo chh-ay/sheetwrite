@@ -175,8 +175,10 @@
   rotate: 90deg;
 }
 
-.speed-story__details > summary:hover {
-  color: var(--sw-accent-strong);
+@media (hover: hover) {
+  .speed-story__details > summary:hover {
+    color: var(--sw-accent-strong);
+  }
 }
 
 .speed-story__table {
@@ -256,8 +258,10 @@
   text-transform: uppercase;
 }
 
-.speed-story__data tbody tr:not(.speed-story__kind):hover :is(td, th) {
-  background: color-mix(in srgb, var(--sw-fg) 4%, transparent);
+@media (hover: hover) {
+  .speed-story__data tbody tr:not(.speed-story__kind):hover :is(td, th) {
+    background: color-mix(in srgb, var(--sw-fg) 4%, transparent);
+  }
 }
 
 .speed-story__data caption {

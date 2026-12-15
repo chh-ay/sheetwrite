@@ -512,12 +512,16 @@
     font: var(--sw-weight-semibold) var(--sw-text-body) / 1.35 var(--sw-font-body);
   }
 
-  .sw-showcase-page__footer-links a:hover {
-    background: color-mix(in srgb, var(--sw-accent) 8%, var(--sw-surface-1));
+  @media (hover: hover) {
+    .sw-showcase-page__footer-links a:hover {
+      background: color-mix(in srgb, var(--sw-accent) 8%, var(--sw-surface-1));
+    }
   }
 
-  .sw-showcase-page__footer-links a:hover strong {
-    color: var(--sw-accent-strong);
+  @media (hover: hover) {
+    .sw-showcase-page__footer-links a:hover strong {
+      color: var(--sw-accent-strong);
+    }
   }
 
   .sw-showcase-page__footer-links a:focus-visible {
@@ -790,10 +794,12 @@
     cursor: pointer;
   }
 
-  .sw-demo-controlbar__controls button:hover:not(:disabled) {
-    border-color: color-mix(in srgb, var(--sw-accent) 54%, var(--sw-border));
-    background: color-mix(in srgb, var(--sw-accent) 10%, var(--sw-surface-1));
-    color: var(--sw-accent-strong);
+  @media (hover: hover) {
+    .sw-demo-controlbar__controls button:hover:not(:disabled) {
+      border-color: color-mix(in srgb, var(--sw-accent) 54%, var(--sw-border));
+      background: color-mix(in srgb, var(--sw-accent) 10%, var(--sw-surface-1));
+      color: var(--sw-accent-strong);
+    }
   }
 
   .sw-demo-controlbar__controls button:disabled {

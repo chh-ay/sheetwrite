@@ -166,8 +166,10 @@
   cursor: pointer;
 }
 
-.change__toggle-label:hover {
-  color: var(--sw-accent-strong);
+@media (hover: hover) {
+  .change__toggle-label:hover {
+    color: var(--sw-accent-strong);
+  }
 }
 
 .change__toggle:focus-visible + .change__rows + .change__toggle-label {
@@ -249,8 +251,10 @@
   transition: background-color var(--sw-motion-fast, 120ms) ease;
 }
 
-.change__row:hover {
-  background: color-mix(in srgb, var(--sw-fg) 4%, transparent);
+@media (hover: hover) {
+  .change__row:hover {
+    background: color-mix(in srgb, var(--sw-fg) 4%, transparent);
+  }
 }
 
 .change__label {
@@ -318,8 +322,10 @@
   rotate: 90deg;
 }
 
-.change__more > summary:hover {
-  color: var(--sw-accent-strong);
+@media (hover: hover) {
+  .change__more > summary:hover {
+    color: var(--sw-accent-strong);
+  }
 }
 
 .change__noise {
@@ -387,8 +393,10 @@
   color: var(--sw-fg-strong);
 }
 
-.change__data tbody tr:hover :is(td, th) {
-  background: color-mix(in srgb, var(--sw-fg) 4%, transparent);
+@media (hover: hover) {
+  .change__data tbody tr:hover :is(td, th) {
+    background: color-mix(in srgb, var(--sw-fg) 4%, transparent);
+  }
 }
 
 /* ---- Phones: labels on their own line, the lane full width ---- */

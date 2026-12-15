@@ -74,8 +74,10 @@ a {
     background-clip: padding-box;
   }
 
-  ::-webkit-scrollbar-thumb:hover {
-    background: color-mix(in srgb, var(--sw-fg-muted) 78%, transparent);
+  @media (hover: hover) {
+    ::-webkit-scrollbar-thumb:hover {
+      background: color-mix(in srgb, var(--sw-fg-muted) 78%, transparent);
+    }
   }
 
   ::-webkit-scrollbar-corner {
@@ -141,9 +143,11 @@ a {
   text-align: left;
 }
 
-.sw-search-button:hover {
-  border-color: var(--sw-border-strong);
-  background: var(--sw-surface-2);
+@media (hover: hover) {
+  .sw-search-button:hover {
+    border-color: var(--sw-border-strong);
+    background: var(--sw-surface-2);
+  }
 }
 
 /* The label shortens with an ellipsis before it can break into two lines. */
@@ -260,9 +264,14 @@ a {
 }
 
 /* The result Enter opens: the one the arrow keys or the pointer reached. */
-.sw-search-results a:hover,
 .sw-search-results a[aria-selected="true"] {
   background: var(--sw-surface-2);
+}
+
+@media (hover: hover) {
+  .sw-search-results a:hover {
+    background: var(--sw-surface-2);
+  }
 }
 
 .sw-search-results a span {
@@ -380,9 +389,11 @@ a {
     text-decoration-thickness var(--sw-motion-fast) var(--sw-motion-standard);
 }
 
-.sw-prose a:hover {
-  text-decoration-color: currentColor;
-  text-decoration-thickness: calc(2 * var(--sw-hairline));
+@media (hover: hover) {
+  .sw-prose a:hover {
+    text-decoration-color: currentColor;
+    text-decoration-thickness: calc(2 * var(--sw-hairline));
+  }
 }
 
 .sw-prose strong {
@@ -413,8 +424,10 @@ a {
   background: color-mix(in srgb, var(--sw-accent) 10%, transparent);
 }
 
-.sw-prose a:hover > code {
-  background: color-mix(in srgb, var(--sw-accent) 18%, transparent);
+@media (hover: hover) {
+  .sw-prose a:hover > code {
+    background: color-mix(in srgb, var(--sw-accent) 18%, transparent);
+  }
 }
 
 /* Markdown tables sit in a scroll frame (added at build time), so short cells
@@ -520,8 +533,10 @@ a {
   transition: background-color var(--sw-motion-fast) var(--sw-motion-standard);
 }
 
-.sw-prose tbody tr:hover {
-  background: color-mix(in srgb, var(--sw-fg) 4%, transparent);
+@media (hover: hover) {
+  .sw-prose tbody tr:hover {
+    background: color-mix(in srgb, var(--sw-fg) 4%, transparent);
+  }
 }
 
 .sw-prose tr:last-child td {

@@ -41,10 +41,15 @@
     -webkit-tap-highlight-color: transparent;
   }
 
-  .sw-select__trigger:hover,
   .sw-select__trigger[aria-expanded="true"],
   .sw-select__trigger:focus-visible {
     border-color: var(--sw-accent);
+  }
+
+  @media (hover: hover) {
+    .sw-select__trigger:hover {
+      border-color: var(--sw-accent);
+    }
   }
 
   .sw-select__trigger:focus-visible {
