@@ -18,6 +18,12 @@ interface FamilyRule {
   entries?: string[];
   /** Families the loader loads with this one, whose code this one calls directly. */
   requires?: string[];
+  /**
+   * Name patterns of small primary functions that the family's code calls once per row or
+   * value. The family gets its own copy of each, so those calls stay inside its module: a call
+   * into the primary module costs about 25 instructions more and can't be inlined.
+   */
+  copies?: string[];
 }
 
 export type FamilyRules = Record<string, FamilyRule>;
@@ -29,10 +35,14 @@ interface CallGraph {
   callees: Map<string, Set<string>>;
 }
 
-/** The functions of each family, and the functions no single family owns. */
+/**
+ * The functions of each family, the functions no single family owns, and the primary
+ * functions that families keep a copy of, with the families that copy each.
+ */
 export interface FamilyManifest {
   families: Map<string, string[]>;
   shared: Map<string, string[]>;
+  copied: Map<string, string[]>;
 }
 
 const NODE_LINE = /^\s*"((?:[^"\\]|\\.)*)" \[style="([^"]*)"(?:, fillcolor="([^"]*)")?\];/u;
@@ -185,7 +195,7 @@ export function familyManifest(dot: string, rules: FamilyRules): FamilyManifest 
 
   // A function several families reach goes to the one the others require; otherwise it stays
   // in the primary, since a family cannot call into another that may not be resident.
-  const manifest: FamilyManifest = { families: new Map(), shared: new Map() };
+  const manifest: FamilyManifest = { families: new Map(), shared: new Map(), copied: new Map() };
   for (const [name, families] of reached) {
     const owner = common_owner(families, rules);
     if (owner === undefined) {
@@ -198,7 +208,38 @@ export function familyManifest(dot: string, rules: FamilyRules): FamilyManifest 
   // module that computes nothing.
   const empty = Object.keys(rules).filter((family) => !manifest.families.has(family));
   if (empty.length > 0) throw new Error(`no functions match the families ${empty.join(", ")}`);
+  copy_primary_callees(graph, rules, primary, manifest);
   return manifest;
+}
+
+/**
+ * Records the primary functions each family copies: those its `copies` patterns name that its
+ * own functions call. A pattern that names no such function fails, as a stale rule would
+ * otherwise go unnoticed.
+ */
+function copy_primary_callees(
+  graph: CallGraph,
+  rules: FamilyRules,
+  primary: Set<string>,
+  manifest: FamilyManifest,
+): void {
+  for (const [family, rule] of Object.entries(rules)) {
+    const called = new Set(
+      (manifest.families.get(family) ?? []).flatMap((name) => [...(graph.callees.get(name) ?? [])]),
+    );
+    for (const pattern of rule.copies ?? []) {
+      const matcher = new RegExp(pattern, "u");
+      const names = [...called].filter(
+        (name) => primary.has(name) && matcher.test(readable_name(name)),
+      );
+      if (names.length === 0) {
+        throw new Error(`${family} copies ${pattern}, which none of its functions calls`);
+      }
+      for (const name of names) {
+        manifest.copied.set(name, [...(manifest.copied.get(name) ?? []), family]);
+      }
+    }
+  }
 }
 
 /** The manifest in wasm-split's `--manifest` format: each module's name, then its functions. */

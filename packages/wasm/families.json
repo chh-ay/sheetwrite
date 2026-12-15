@@ -79,6 +79,12 @@
       "^cellstore_(setPivots|setRelationships|pivotQuery|setStoredTable|setStoredTextColumn|setStoredNumberColumn|setStoredArithmeticColumn)\\b"
     ],
     "requires": ["lambda"],
+    "copies": [
+      "^eval::literal_cell_value$",
+      "^eval::value::compare_values$",
+      "^<eval::analysis::groupby::grouping::KeyPart as core::hash::Hash>::hash::<",
+      "^core::ptr::drop_glue::<core::option::Option<alloc::boxed::Box<alloc::collections::btree::map::BTreeMap<\\(u8, u64\\), u32>>>>$"
+    ],
     "bit": 9
   },
   "dax": {
