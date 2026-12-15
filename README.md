@@ -40,109 +40,114 @@ in the browser or headless on a server, under the MIT licence.
 **🧮 An engine verified against Excel**
 
 - **498 functions** in one Rust/WASM engine, each family loaded the first time a formula needs it.
-  [Function reference](https://www.sheetwrite.dev/docs/reference/formula-functions/)
+  - [Function reference](https://www.sheetwrite.dev/docs/reference/formula-functions/)
 - **4,938 checks recorded in Excel desktop, 0 differences**: every compatibility check that Excel
-  can run. [Evidence vault](https://www.sheetwrite.dev/showcases/interoperability/#vault)
-- **Excel's formula language**: the range operator between any references, trim references,
-  unions, intersections and 3-D references.
-  [Operators](https://www.sheetwrite.dev/docs/features/formulas/operators/)
+  can run.
+  - [Evidence vault](https://www.sheetwrite.dev/showcases/interoperability/#vault)
+- **Excel's formula language**: the range operator between any references, trim references, unions,
+  intersections and 3-D references.
+  - [Operators](https://www.sheetwrite.dev/docs/features/formulas/operators/)
 - **Dynamic arrays and LAMBDA**: spills, spill references, and your own functions with `LAMBDA`,
   `MAP`, `REDUCE`, `SCAN` and `BYROW`.
-  [Dynamic arrays](https://www.sheetwrite.dev/docs/features/formulas/dynamic-arrays-and-spills/) ·
-  [LAMBDA](https://www.sheetwrite.dev/docs/features/formulas/analysis-formulas/#your-own-functions-lambda-map-reduce-scan-byrow)
+  - [Dynamic arrays](https://www.sheetwrite.dev/docs/features/formulas/dynamic-arrays-and-spills/)
+  - [LAMBDA](https://www.sheetwrite.dev/docs/features/formulas/analysis-formulas/#your-own-functions-lambda-map-reduce-scan-byrow)
 
 **📄 Excel files, round trip**
 
 - **XLSX import and export** with styles, number formats, tables, names, validation, notes and
-  hyperlinks. [Import](https://www.sheetwrite.dev/docs/import-export/xlsx-import/) ·
-  [Export](https://www.sheetwrite.dev/docs/import-export/xlsx-export/)
+  hyperlinks.
+  - [Import](https://www.sheetwrite.dev/docs/import-export/xlsx-import/)
+  - [Export](https://www.sheetwrite.dev/docs/import-export/xlsx-export/)
 - **Conditional formats, PivotTables and charts** written so that Excel opens them as its own.
-  [Conditional formats](https://www.sheetwrite.dev/docs/features/formatting/conditional-formats/#xlsx-import-and-export) ·
-  [PivotTables](https://www.sheetwrite.dev/docs/features/analysis/pivot-tables/#xlsx-saves) ·
-  [Charts](https://www.sheetwrite.dev/docs/features/analysis/charts/#charts-in-xlsx-files)
+  - [Conditional formats](https://www.sheetwrite.dev/docs/features/formatting/conditional-formats/#xlsx-import-and-export)
+  - [PivotTables](https://www.sheetwrite.dev/docs/features/analysis/pivot-tables/#xlsx-saves)
+  - [Charts](https://www.sheetwrite.dev/docs/features/analysis/charts/#charts-in-xlsx-files)
 - **The Power Pivot Data Model and Power Query** in both directions.
-  [Data model](https://www.sheetwrite.dev/docs/features/analysis/data-model/#xlsx-files) ·
-  [Power Query](https://www.sheetwrite.dev/docs/features/data/data-operations/#power-query-in-xlsx)
+  - [Data model](https://www.sheetwrite.dev/docs/features/analysis/data-model/#xlsx-files)
+  - [Power Query](https://www.sheetwrite.dev/docs/features/data/data-operations/#power-query-in-xlsx)
 - **What it doesn't model is kept**, such as Excel's own slicers and query tables, and written back
   on save; anything dropped comes with a warning.
-  [Kept parts](https://www.sheetwrite.dev/docs/import-export/kept-parts-and-round-trips/)
+  - [Kept parts](https://www.sheetwrite.dev/docs/import-export/kept-parts-and-round-trips/)
 - **CSV and TSV**, with formula injection kept out of exports.
-  [CSV and TSV](https://www.sheetwrite.dev/docs/import-export/csv-and-tsv/)
+  - [CSV and TSV](https://www.sheetwrite.dev/docs/import-export/csv-and-tsv/)
 
 **📊 Analysis**
 
 - **PivotTables** with Show Values As, grouping, calculated fields and Excel's report layouts.
-  [PivotTables](https://www.sheetwrite.dev/docs/features/analysis/pivot-tables/)
+  - [PivotTables](https://www.sheetwrite.dev/docs/features/analysis/pivot-tables/)
 - **DAX measures** over related tables, with calculated columns and hierarchies.
-  [Data model](https://www.sheetwrite.dev/docs/features/analysis/data-model/#measures)
+  - [Data model](https://www.sheetwrite.dev/docs/features/analysis/data-model/#measures)
 - **Charts**: column, bar, line, area, pie, scatter, radar and combo, stacked or not.
-  [Charts](https://www.sheetwrite.dev/docs/features/analysis/charts/)
+  - [Charts](https://www.sheetwrite.dev/docs/features/analysis/charts/)
 - **Slicers, timelines and dashboards**.
-  [Slicers and timelines](https://www.sheetwrite.dev/docs/features/analysis/pivot-tables/#slicers-and-timelines) ·
-  [Dashboards](https://www.sheetwrite.dev/docs/features/analysis/dashboards/)
+  - [Slicers and timelines](https://www.sheetwrite.dev/docs/features/analysis/pivot-tables/#slicers-and-timelines)
+  - [Dashboards](https://www.sheetwrite.dev/docs/features/analysis/dashboards/)
 
 **⚡ Scale**
 
-- **A canvas grid over a columnar engine**: it draws only the cells in view, sheets go to
-  1,048,576 rows as Excel's do, and a paged datasource streams a million rows.
-  [Datasources](https://www.sheetwrite.dev/docs/features/data/datasources/) ·
-  [Render performance](https://www.sheetwrite.dev/docs/performance/render/)
+- **A canvas grid over a columnar engine**: it draws only the cells in view, sheets go to 1,048,576
+  rows as Excel's do, and a paged datasource streams a million rows.
+  - [Datasources](https://www.sheetwrite.dev/docs/features/data/datasources/)
+  - [Render performance](https://www.sheetwrite.dev/docs/performance/render/)
 - **Find as you type** in under 55 ms a keystroke for words across 10 million cells.
-  [Search](https://www.sheetwrite.dev/docs/features/grid/search/)
+  - [Search](https://www.sheetwrite.dev/docs/features/grid/search/)
 - **Rendering in a Web Worker**, off the page's main thread.
-  [Worker rendering](https://www.sheetwrite.dev/docs/features/worker-rendering/)
+  - [Worker rendering](https://www.sheetwrite.dev/docs/features/worker-rendering/)
 
 **🤝 Collaboration and history**
 
 - **Live collaboration** with presence and comments, ordered and acknowledged writes, and conflict
-  reload. [Collaboration](https://www.sheetwrite.dev/docs/features/collaboration/)
+  reload.
+  - [Collaboration](https://www.sheetwrite.dev/docs/features/collaboration/)
 - **Version history**: named versions to compare and restore.
-  [Version archives](https://www.sheetwrite.dev/docs/features/data/persistence/#opt-in-version-archives)
+  - [Version archives](https://www.sheetwrite.dev/docs/features/data/persistence/#opt-in-version-archives)
 
 **🌍 Runs anywhere**
 
 - **Browsers**: Chrome 140, Edge 140, Firefox 133, Safari 18.2 or later.
-  [Supported browsers](https://www.sheetwrite.dev/docs/start/installation/#supported-browsers)
+  - [Supported browsers](https://www.sheetwrite.dev/docs/start/installation/#supported-browsers)
 - **Headless in Node, Deno, Bun and Cloudflare Workers**, from the engine's compiled modules.
-  [The whole engine compiled](https://www.sheetwrite.dev/docs/start/installation/#the-whole-engine-compiled)
+  - [The whole engine compiled](https://www.sheetwrite.dev/docs/start/installation/#the-whole-engine-compiled)
 - **One-file Bun executables** with `bun build --compile`, the engine embedded.
-  [Package a Bun app](https://www.sheetwrite.dev/docs/start/installation/#package-a-bun-app-as-one-executable)
+  - [Package a Bun app](https://www.sheetwrite.dev/docs/start/installation/#package-a-bun-app-as-one-executable)
 - **React, Vue, Svelte and plain JavaScript**.
-  [Frameworks](https://www.sheetwrite.dev/docs/frameworks/)
-- **MIT licence**. [LICENSE](LICENSE)
+  - [Frameworks](https://www.sheetwrite.dev/docs/frameworks/)
+- **MIT licence**.
+  - [LICENSE](LICENSE)
 
 ## Everything else you expect
 
 - Editing with the formula bar, AutoComplete, Paste Special, the fill handle, and undo and redo.
-  [Editing and clipboard](https://www.sheetwrite.dev/docs/features/grid/editing-and-clipboard/)
+  - [Editing and clipboard](https://www.sheetwrite.dev/docs/features/grid/editing-and-clipboard/)
 - The ribbon with KeyTips, a toolbar, the context menu and keyboard shortcuts you can rebind.
-  [Ribbon](https://www.sheetwrite.dev/docs/features/grid/toolbar-and-ribbon/) ·
-  [Context menu](https://www.sheetwrite.dev/docs/features/grid/context-menu/) ·
-  [Shortcuts](https://www.sheetwrite.dev/docs/features/grid/keyboard-shortcuts/)
+  - [Ribbon](https://www.sheetwrite.dev/docs/features/grid/toolbar-and-ribbon/)
+  - [Context menu](https://www.sheetwrite.dev/docs/features/grid/context-menu/)
+  - [Shortcuts](https://www.sheetwrite.dev/docs/features/grid/keyboard-shortcuts/)
 - Sort, AutoFilter and custom lists.
-  [Sort](https://www.sheetwrite.dev/docs/features/data/data-operations/#sort-cells-in-place) ·
-  [AutoFilter](https://www.sheetwrite.dev/docs/features/data/autofilter/)
-- Find & Replace. [Search](https://www.sheetwrite.dev/docs/features/grid/search/)
+  - [Sort](https://www.sheetwrite.dev/docs/features/data/data-operations/#sort-cells-in-place)
+  - [AutoFilter](https://www.sheetwrite.dev/docs/features/data/autofilter/)
+- Find & Replace.
+  - [Search](https://www.sheetwrite.dev/docs/features/grid/search/)
 - Number formats, fonts and alignment, and table styles.
-  [Number formats](https://www.sheetwrite.dev/docs/features/formatting/number-formats/) ·
-  [Fonts and alignment](https://www.sheetwrite.dev/docs/features/formatting/fonts-and-alignment/) ·
-  [Table styles](https://www.sheetwrite.dev/docs/features/formatting/table-styles/)
+  - [Number formats](https://www.sheetwrite.dev/docs/features/formatting/number-formats/)
+  - [Fonts and alignment](https://www.sheetwrite.dev/docs/features/formatting/fonts-and-alignment/)
+  - [Table styles](https://www.sheetwrite.dev/docs/features/formatting/table-styles/)
 - Merged cells, resizing and fill.
-  [Resize, merge and fill](https://www.sheetwrite.dev/docs/features/grid/resize-merge-and-fill/)
+  - [Resize, merge and fill](https://www.sheetwrite.dev/docs/features/grid/resize-merge-and-fill/)
 - Frozen panes, zoom, hidden rows and columns, and row groups.
-  [Frozen panes](https://www.sheetwrite.dev/docs/features/data/data-operations/#frozen-panes-and-zoom) ·
-  [Display views](https://www.sheetwrite.dev/docs/features/data/data-operations/#display-views)
+  - [Frozen panes](https://www.sheetwrite.dev/docs/features/data/data-operations/#frozen-panes-and-zoom)
+  - [Display views](https://www.sheetwrite.dev/docs/features/data/data-operations/#display-views)
 - Data validation, protection and notes.
-  [Validation, protection and notes](https://www.sheetwrite.dev/docs/features/data/validation-protection-and-notes/)
+  - [Validation, protection and notes](https://www.sheetwrite.dev/docs/features/data/validation-protection-and-notes/)
 - Right-to-left sheets.
-  [Right-to-left](https://www.sheetwrite.dev/docs/features/grid/options-and-presentation/#right-to-left-sheets)
+  - [Right-to-left](https://www.sheetwrite.dev/docs/features/grid/options-and-presentation/#right-to-left-sheets)
 - IME input, touch and screen readers.
-  [Inline editing](https://www.sheetwrite.dev/docs/features/grid/editing-and-clipboard/#inline-editing) ·
-  [Touch](https://www.sheetwrite.dev/docs/features/grid/touch/) ·
-  [Accessibility](https://www.sheetwrite.dev/docs/features/accessibility/)
+  - [Inline editing](https://www.sheetwrite.dev/docs/features/grid/editing-and-clipboard/#inline-editing)
+  - [Touch](https://www.sheetwrite.dev/docs/features/grid/touch/)
+  - [Accessibility](https://www.sheetwrite.dev/docs/features/accessibility/)
 - Light and dark themes, CSS tokens, and the stylesheet in a shadow root.
-  [Theme](https://www.sheetwrite.dev/docs/features/formatting/styles/#theme) ·
-  [Shadow DOM](https://www.sheetwrite.dev/docs/features/formatting/styles/#shadow-dom)
+  - [Theme](https://www.sheetwrite.dev/docs/features/formatting/styles/#theme)
+  - [Shadow DOM](https://www.sheetwrite.dev/docs/features/formatting/styles/#shadow-dom)
 
 ## 🚀 Quick start
 
