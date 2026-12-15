@@ -3665,7 +3665,10 @@ export class StoreDataEngine {
     );
   }
 
-  private write_sparse_block(bounds: Range, cells: readonly SparseBlockCell[]): boolean {
+  private write_sparse_block(
+    bounds: Range,
+    cells: readonly { offset: number; value: CellValue; style?: CellStyle; styleId?: number }[],
+  ): boolean {
     const offsets = new Uint32Array(cells.length);
     const kinds = new Uint8Array(cells.length);
     const numbers = new Float64Array(cells.length);
@@ -3889,24 +3892,13 @@ export class StoreDataEngine {
         if (!this.is_cell_in_bounds(patch.addr)) return false;
         const before = changes ? this.getCell(patch.addr) : null;
         // A write without a style keeps the cell's own, as entering a value or
-        // formula does in Excel; `{}` removes it. Kept, the style goes back by
-        // its id: reading the whole cell and interning its style again cost a
-        // plain edit about twice the instructions of the write itself.
-        const style_id =
-          patch.style === undefined
-            ? this.wasm.cellStyleId(
-                this.sheets.handleOf(patch.addr.sheet),
-                patch.addr.row,
-                patch.addr.col,
-              )
-            : this.styles.intern(patch.style);
-        const bounds: Range = cellRange(patch.addr);
-
-        if (
-          !this.write_sparse_block(bounds, [{ offset: 0, value: patch.value, styleId: style_id }])
-        ) {
-          return false;
-        }
+        // formula does in Excel, by its id; `{}` removes it.
+        const { sheet, row, col } = patch.addr;
+        const style_id = patch.style
+          ? this.styles.intern(patch.style)
+          : this.wasm.cellStyleId(this.sheets.handleOf(sheet), row, col);
+        const cell = { offset: 0, value: patch.value, styleId: style_id };
+        if (!this.write_sparse_block(cellRange(patch.addr), [cell])) return false;
 
         if (changes && before) {
           changes.push({
@@ -6477,18 +6469,6 @@ function write_number_column(
   const length = Math.min(source.length, row_count);
   numbers.set(source.subarray(0, length), base);
   kinds.fill(KIND_NUMBER, base, base + length);
-}
-
-/**
- * One cell of a sparse block write: its offset in the block, its value and its
- * style, as an object or as the id the style dictionary already gave it.
- */
-interface SparseBlockCell {
-  readonly offset: number;
-  readonly value: CellValue;
-  readonly style?: CellStyle;
-  /** The style's id; when set, `style` is not read. */
-  readonly styleId?: number;
 }
 
 /**
