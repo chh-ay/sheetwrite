@@ -514,7 +514,7 @@ export function createNameBox(
   /**
    * Define `name` for the selection, as Excel does for a new name typed in
    * the name box; a name Excel refuses (`R1C1`, past 255 characters) shows
-   * the alert, though the store keeps such names from older documents.
+   * the alert.
    */
   const define_name = (name: string): void => {
     if (!isExcelName(name)) {

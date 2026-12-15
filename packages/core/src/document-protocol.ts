@@ -44,7 +44,7 @@ import {
   validateHierarchyShape,
   validateRelationshipShape,
 } from "./data-model.js";
-import { isStoredName } from "./defined-name.js";
+import { isExcelName } from "./defined-name.js";
 import { errorMessage } from "./error-text.js";
 import { SheetwriteError } from "./errors.js";
 import { validateExternalLinksShape } from "./external-link.js";
@@ -2428,12 +2428,11 @@ function validate_named_range_shape(
   if (!named_range) return;
   const name = ownValue(named_range, "name");
   checkValue(name, path, errors, "name", "id");
-  // Excel's rule, or 0.7's, so saved documents load (`isStoredName`), in NFC
-  // as names are compared.
+  // Excel's rule, in NFC as names are compared.
   if (
     typeof name === "string" &&
     name !== "" &&
-    (name !== name.normalize("NFC") || !isStoredName(name))
+    (name !== name.normalize("NFC") || !isExcelName(name))
   ) {
     invalid(errors, `${path}.name`, "Named range name must be a valid Excel name");
   }
