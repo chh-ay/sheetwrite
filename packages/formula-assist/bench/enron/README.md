@@ -4,7 +4,7 @@
 
 > Felienne Hermans and Emerson Murphy-Hill. *Enron's Spreadsheets and Related Emails: A Dataset and Analysis.* ICSE 2015. Dataset: Hermans, Felienne (2014). *Enron Spreadsheets and Emails.* figshare. <https://doi.org/10.6084/m9.figshare.1221767.v2>
 
-The corpus is licensed under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). The sample is changed from it as follows:
+The corpus is licensed under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). Only the formula assist benchmark uses the sample, and no package ships it. The sample is changed from it as follows:
 
 - **Workbooks.** Workbooks are chosen by seeded draws from `spreadsheets.7z`. Only one file is kept per spreadsheet title, because the corpus holds many copies of one spreadsheet sent in different emails. A workbook needs at least 10 formulas to be chosen.
 - **Formulas.** Up to 20 formulas per workbook are the formulas the replay types.

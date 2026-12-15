@@ -89,7 +89,7 @@ modulo_arithmetic = "deny"
 allow_attributes = "deny"
 # Every `else if` chain ends in an `else` that handles or asserts the rest.
 else_if_without_else = "warn"
-# Limits set in clippy.toml: nesting depth, flag arguments, short and
+# Limits set in .clippy.toml: nesting depth, flag arguments, short and
 # abbreviated names, field order and commented-out code.
 disallowed_names = "deny"
 excessive_nesting = "deny"
@@ -173,7 +173,7 @@ verbose_file_reads = "deny"
 while_float = "deny"
 zero_sized_map_values = "deny"
 
-# Restriction lints. Tests may unwrap, expect and panic (clippy.toml).
+# Restriction lints. Tests may unwrap, expect and panic (.clippy.toml).
 allow_attributes_without_reason = "deny"
 clone_on_ref_ptr = "deny"
 dbg_macro = "deny"

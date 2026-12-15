@@ -2,7 +2,7 @@
 // tests ignore the extra globals.
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 
-import { preloadGridUi } from "./packages/core/src/lazy-ui.js";
+import { preloadGridUi } from "../packages/core/src/lazy-ui.js";
 
 if (typeof document === "undefined") {
   GlobalRegistrator.register();
