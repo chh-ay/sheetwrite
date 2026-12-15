@@ -168,9 +168,11 @@ body {
   font-weight: var(--sw-weight-semibold);
 }
 
-.sw-button:hover:not(:disabled, [data-disabled]) {
-  border-color: var(--sw-accent);
-  color: var(--sw-accent);
+@media (hover: hover) {
+  .sw-button:hover:not(:disabled, [data-disabled]) {
+    border-color: var(--sw-accent);
+    color: var(--sw-accent);
+  }
 }
 
 .sw-button[data-variant="primary"] {
@@ -180,10 +182,12 @@ body {
   color: var(--sw-accent-ink);
 }
 
-.sw-button[data-variant="primary"]:hover:not(:disabled, [data-disabled]) {
-  border-color: var(--sw-accent-strong);
-  background: var(--sw-accent-strong);
-  color: var(--sw-accent-ink);
+@media (hover: hover) {
+  .sw-button[data-variant="primary"]:hover:not(:disabled, [data-disabled]) {
+    border-color: var(--sw-accent-strong);
+    background: var(--sw-accent-strong);
+    color: var(--sw-accent-ink);
+  }
 }
 
 .sw-button[data-variant="quiet"] {
@@ -192,10 +196,12 @@ body {
   color: var(--sw-fg);
 }
 
-.sw-button[data-variant="quiet"]:hover:not(:disabled, [data-disabled]) {
-  border-color: transparent;
-  background: var(--sw-surface-2);
-  color: var(--sw-fg-strong);
+@media (hover: hover) {
+  .sw-button[data-variant="quiet"]:hover:not(:disabled, [data-disabled]) {
+    border-color: transparent;
+    background: var(--sw-surface-2);
+    color: var(--sw-fg-strong);
+  }
 }
 
 .sw-button[aria-pressed="true"] {
@@ -224,9 +230,11 @@ body {
   color: var(--sw-fg-muted);
 }
 
-.sw-icon-button:hover {
-  background: var(--sw-surface-2);
-  color: var(--sw-fg-strong);
+@media (hover: hover) {
+  .sw-icon-button:hover {
+    background: var(--sw-surface-2);
+    color: var(--sw-fg-strong);
+  }
 }
 
 /* An icon button that draws its own path (no sprite class) takes the
@@ -249,18 +257,22 @@ body {
   text-decoration: none;
 }
 
-.sw-link-arrow:hover {
-  color: var(--sw-accent-strong);
-  text-decoration: underline;
-  text-underline-offset: var(--sw-underline-offset);
+@media (hover: hover) {
+  .sw-link-arrow:hover {
+    color: var(--sw-accent-strong);
+    text-decoration: underline;
+    text-underline-offset: var(--sw-underline-offset);
+  }
 }
 
 .sw-link-arrow .sw-icon:last-child {
   transition: transform var(--sw-motion-fast) var(--sw-motion-decelerate);
 }
 
-.sw-link-arrow:hover .sw-icon:last-child {
-  transform: translateX(var(--sw-space-0-5));
+@media (hover: hover) {
+  .sw-link-arrow:hover .sw-icon:last-child {
+    transform: translateX(var(--sw-space-0-5));
+  }
 }
 
 /* ── Badges: a pill sized by its own text ─────────────────────────────────
@@ -331,10 +343,12 @@ a.sw-card {
     transform var(--sw-motion-fast) var(--sw-motion-standard);
 }
 
-a.sw-card:hover {
-  border-color: var(--sw-accent);
-  box-shadow: var(--sw-shadow-md);
-  transform: translateY(calc(var(--sw-space-0-5) * -1));
+@media (hover: hover) {
+  a.sw-card:hover {
+    border-color: var(--sw-accent);
+    box-shadow: var(--sw-shadow-md);
+    transform: translateY(calc(var(--sw-space-0-5) * -1));
+  }
 }
 
 .sw-card__title {
@@ -366,8 +380,10 @@ a.sw-card:hover {
   color: var(--sw-fg-muted);
 }
 
-.sw-tabs__list [role="tab"]:hover {
-  color: var(--sw-fg-strong);
+@media (hover: hover) {
+  .sw-tabs__list [role="tab"]:hover {
+    color: var(--sw-fg-strong);
+  }
 }
 
 .sw-tabs__list [role="tab"][aria-selected="true"] {

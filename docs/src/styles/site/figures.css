@@ -76,8 +76,14 @@
   transition: background-color var(--sw-motion-fast, 120ms) ease;
 }
 
-.fig-range-row:is(:hover, :focus-within, [data-tip-open]) {
+.fig-range-row:is(:focus-within, [data-tip-open]) {
   background: color-mix(in srgb, var(--sw-fg) 4%, transparent);
+}
+
+@media (hover: hover) {
+  .fig-range-row:hover {
+    background: color-mix(in srgb, var(--sw-fg) 4%, transparent);
+  }
 }
 
 /* The name is the row's button; its focus ring frames the whole row. */
@@ -172,12 +178,19 @@
   white-space: nowrap;
 }
 
-.fig-range-row:is(:hover, :has(.fig-range-row__name:focus-visible), [data-tip-open]):not(
+.fig-range-row:is(:has(.fig-range-row__name:focus-visible), [data-tip-open]):not(
     [data-tip-dismissed]
   )
   .fig-tip {
   visibility: visible;
   opacity: 1;
+}
+
+@media (hover: hover) {
+  .fig-range-row:hover:not([data-tip-dismissed]) .fig-tip {
+    visibility: visible;
+    opacity: 1;
+  }
 }
 
 @media (prefers-reduced-motion: reduce) {

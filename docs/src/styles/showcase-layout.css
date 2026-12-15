@@ -452,9 +452,14 @@
   border-top: var(--sw-hairline) solid var(--sw-border);
 }
 
-.sw-showcase__call:hover,
 .sw-showcase__call:focus-within {
   background: var(--sw-surface-2);
+}
+
+@media (hover: hover) {
+  .sw-showcase__call:hover {
+    background: var(--sw-surface-2);
+  }
 }
 
 .sw-showcase__call-name {
@@ -469,8 +474,10 @@
   font: inherit;
 }
 
-a.sw-showcase__call-name:hover {
-  text-decoration: underline;
+@media (hover: hover) {
+  a.sw-showcase__call-name:hover {
+    text-decoration: underline;
+  }
 }
 
 /* The name's link reaches over its whole row, which tints as one, so a tap
@@ -1027,8 +1034,10 @@ a.sw-showcase__call-name::after {
   }
 }
 
-.sw-showcase__try-form input:hover:not(:disabled) {
-  border-color: var(--sw-accent);
+@media (hover: hover) {
+  .sw-showcase__try-form input:hover:not(:disabled) {
+    border-color: var(--sw-accent);
+  }
 }
 
 /* Every showcase control outside the grid's own chrome takes the control

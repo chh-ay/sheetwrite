@@ -38,9 +38,11 @@
   text-decoration: none;
 }
 
-.sw-docs .sw-prose .sw-update__version a:hover {
-  color: var(--sw-accent-strong);
-  text-decoration: underline;
+@media (hover: hover) {
+  .sw-docs .sw-prose .sw-update__version a:hover {
+    color: var(--sw-accent-strong);
+    text-decoration: underline;
+  }
 }
 
 .sw-update__tags {

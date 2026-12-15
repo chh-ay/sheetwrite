@@ -41,11 +41,17 @@
 
 /* The open symbol and its other mentions in the same block share one tint;
    the open one adds a solid accent underline. */
-.expressive-code .sw-code-popover__trigger:hover,
 .expressive-code .sw-code-popover__trigger[data-popover-open="true"],
 .expressive-code .sw-code-popover__trigger[data-popover-related] {
   background: var(--sw-code-symbol-highlight);
   text-decoration-color: transparent;
+}
+
+@media (hover: hover) {
+  .expressive-code .sw-code-popover__trigger:hover {
+    background: var(--sw-code-symbol-highlight);
+    text-decoration-color: transparent;
+  }
 }
 
 .expressive-code .sw-code-popover__trigger[data-popover-open="true"],
@@ -74,9 +80,11 @@
   text-underline-offset: 0.25em;
 }
 
-.sw-prose .expressive-code a.sw-code-ref:hover {
-  color: var(--sw-accent-strong);
-  text-decoration-color: currentColor;
+@media (hover: hover) {
+  .sw-prose .expressive-code a.sw-code-ref:hover {
+    color: var(--sw-accent-strong);
+    text-decoration-color: currentColor;
+  }
 }
 
 /* ── Panel ──────────────────────────────────────────────────────────────── */
@@ -180,9 +188,11 @@
   overflow-wrap: anywhere;
 }
 
-.sw-code-popover__tag-link:hover {
-  color: var(--sw-accent-strong);
-  text-decoration: underline;
+@media (hover: hover) {
+  .sw-code-popover__tag-link:hover {
+    color: var(--sw-accent-strong);
+    text-decoration: underline;
+  }
 }
 
 .sw-code-popover__link {
@@ -197,9 +207,11 @@
   text-decoration: none;
 }
 
-.sw-code-popover__link:hover {
-  background: var(--sw-surface-2);
-  color: var(--sw-accent-strong);
+@media (hover: hover) {
+  .sw-code-popover__link:hover {
+    background: var(--sw-surface-2);
+    color: var(--sw-accent-strong);
+  }
 }
 
 .sw-code-popover__link::after {
@@ -211,8 +223,10 @@
   transition: transform var(--sw-motion-fast) var(--sw-motion-decelerate);
 }
 
-.sw-code-popover__link:hover::after {
-  transform: translateX(var(--sw-space-0-5));
+@media (hover: hover) {
+  .sw-code-popover__link:hover::after {
+    transform: translateX(var(--sw-space-0-5));
+  }
 }
 
 .sw-code-popover__accessible-signature {

@@ -76,6 +76,14 @@ a way to pass a regression.
 
 ## Checks
 
+`hover_rule_checks` in `common.mjs` runs first on each page (not on an
+overlay's subtree) and reports `hover-not-gated`: a style rule of any of the
+page's stylesheets, the docs site's, the packages', generated ones and inline
+`<style>` included, whose selector has `:hover` outside `@media (hover: hover)`
+(or `any-hover`). A touch screen keeps `:hover` on what was tapped, so such a
+look sticks after the tap. The finding names the rule by its selector and its
+stylesheet's path.
+
 `layout_checks` in `common.mjs` runs in the page and reports, per element:
 clipped or vertically clipped text, a truncated control label, text that
 spills out of a control, contrast under 3:1 (`low-contrast`) or under 4.5:1 for

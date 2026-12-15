@@ -413,8 +413,10 @@
   rotate: 90deg;
 }
 
-:is(.sw-dbx__diagnostics, .sw-clb__advanced) > summary:hover {
-  background: var(--sw-surface-2);
+@media (hover: hover) {
+  :is(.sw-dbx__diagnostics, .sw-clb__advanced) > summary:hover {
+    background: var(--sw-surface-2);
+  }
 }
 
 :is(.sw-dbx__diagnostics, .sw-clb__advanced) > summary:focus-visible {
