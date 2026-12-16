@@ -226,19 +226,27 @@ details[open] > summary > .sw-disclosure-icon {
   padding-left: var(--sw-space-1);
   border-left: var(--sw-hairline) solid var(--sw-border);
 }
-/* One quiet badge for pages new in the current release: tinted, never a
-   solid fill, so it never outweighs the current page's highlight. A pill
-   from its own line. */
+/* One quiet badge for pages new in the current release: tinted at rest, so
+   it never outweighs the current page's highlight. A pill from its own line,
+   centred on the label's first line: its block margins make it one label
+   line tall. */
 .sw-nav-badge {
   --sw-py: 0em;
   --sw-px: 0.5em;
   flex: 0 0 auto;
+  margin-block: calc((var(--sw-text-small) * var(--sw-leading-ui) - 1lh) / 2);
   border-radius: calc(var(--sw-py) + var(--sw-lh) / 2);
   padding: var(--sw-py) var(--sw-px);
   background: var(--sw-accent-soft);
   color: var(--sw-accent-strong);
   font: var(--sw-weight-medium) var(--sw-text-eyebrow) / var(--sw-leading-control)
     var(--sw-font-body);
+}
+/* On the current page's band (the badge's own tint) and on a focused row the
+   badge fills, so it keeps its shape. */
+.sw-sidebar__nav a:is([aria-current="page"], :focus-visible) > .sw-nav-badge {
+  background: var(--sw-accent-strong);
+  color: var(--sw-accent-ink);
 }
 
 /* The top bar over the reading column: the site's sections left; search, the
