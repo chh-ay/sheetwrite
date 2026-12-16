@@ -250,7 +250,7 @@ export function SpreadsheetStage(props: SpreadsheetStageProps) {
             <ShowcaseKeys keys={KEYS} />
           </ShowcaseControlGroup>
           <ShowcaseControlGroup
-            description="The accent is the grid's Theme.accent; density and corners are CSS tokens on the host."
+            description="The accent sets the grid's Theme.accent and its selection colors; density and corners are CSS tokens on the host."
             title="Theme"
           >
             <div class="sw-spreadsheet-theme">
@@ -280,7 +280,7 @@ export function SpreadsheetStage(props: SpreadsheetStageProps) {
               />
               <pre class="sw-spreadsheet-theme__code" data-testid="spreadsheet-theme-code">
                 <code>
-                  {`theme: { accent: "${accent()}" }\n--sheetwrite-unit: ${density().unit};\n--sheetwrite-radius-scale: ${radius().scale};`}
+                  {`theme: { accent: "${accent()}", selectionBorder: "${accent()}" }\n--sheetwrite-unit: ${density().unit};\n--sheetwrite-radius-scale: ${radius().scale};`}
                 </code>
               </pre>
             </div>
