@@ -1853,6 +1853,18 @@ export async function performanceReleases(): Promise<PerformanceReleases> {
   };
 }
 
+/**
+ * The release-by-release figure: the compared release's own version-comparison
+ * reports when they are committed, otherwise the reports at the top of
+ * `bench/results/version-comparison/`.
+ */
+function version_compare_tag(release: string | undefined): string {
+  return release !== undefined &&
+    existsSync(join(repositoryRoot, `bench/results/version-comparison/${release}/linux.json`))
+    ? `<version-compare release="${release}"></version-compare>`
+    : "<version-compare></version-compare>";
+}
+
 /** Pages that name their own releases: sizes per release, and the release pair. */
 const PAGES_WITH_OWN_RELEASES: Readonly<Record<string, true>> = {
   "delivery-size": true,
@@ -1933,6 +1945,12 @@ export function splitPerformancePages(
     ...PERFORMANCE_PAGES.map(
       (page) => `- [${page.title}](/docs/performance/${page.slug}/): ${page.description}`,
     ),
+    "",
+    "## Release by release",
+    "",
+    "The same workbook measured on each release, installed from npm as an app installs it: recalculation, XLSX import and export, memory and the engine download, on each machine. The [release comparison](/docs/performance/release-comparison/) has the method and every suite.",
+    "",
+    version_compare_tag(releases.comparison?.candidate),
     "",
   ].join("\n");
   return [{ slug: "index", route: "performance/index.md", content: overview }, ...pages];
@@ -2266,22 +2284,14 @@ export async function renderEvidenceText(sizeHistoryOverride?: SizeHistory): Pro
     );
     pending.push(release_comparison);
   }
-  // A release with its own version-comparison reports draws them; until then, the committed ones.
-  const version_release =
-    "evidence" in release_comparison ? release_comparison.evidence.releases.candidate : undefined;
-  const has_release_reports =
-    version_release !== undefined &&
-    existsSync(
-      join(repositoryRoot, `bench/results/version-comparison/${version_release}/linux.json`),
-    );
   lines.push(
     "### Release by release",
     "",
     "The same workbook measured on each release, on each machine, from the reports in `bench/results/version-comparison/`.",
     "",
-    has_release_reports
-      ? `<version-compare release="${version_release}"></version-compare>`
-      : "<version-compare></version-compare>",
+    version_compare_tag(
+      "evidence" in release_comparison ? release_comparison.evidence.releases.candidate : undefined,
+    ),
     "",
   );
   lines.push("## Delivery size", "");

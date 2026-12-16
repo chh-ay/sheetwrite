@@ -4,6 +4,10 @@
   "type": "module",
   "description": "A React spreadsheet component: an Excel-compatible grid with formulas, pivot tables, charts and XLSX import and export, built on Sheetwrite.",
   "license": "MIT",
+  "engines": {
+    "bun": ">=1.4.5",
+    "node": ">=26"
+  },
   "repository": {
     "type": "git",
     "url": "git+https://github.com/chh-ay/sheetwrite.git",

@@ -1,0 +1,424 @@
+/* A release's highlights, and an upgrade guide's change table and sections
+   (lib/content-components.ts). Loaded only by pages that use them.
+
+   Highlights are stops on a rail: numbered rings joined by a line, the
+   steps' own form. With the margin column open (44rem, see
+   site/content-components.css) the rail stands at the margin's inner edge,
+   as the steps' rings do; narrower, the rings indent the list. */
+
+.sw-prose .sw-highlights {
+  --sw-rail-ring: var(--sw-space-8);
+  --sw-rail-indent: calc(var(--sw-rail-ring) + var(--sw-space-4));
+  --sw-rail-x: 0%;
+  margin: var(--sw-space-6) 0 var(--sw-space-10);
+  padding: 0;
+  list-style: none;
+}
+
+@container sw-document (min-width: 44rem) {
+  .sw-prose .sw-highlights {
+    --sw-rail-indent: 0%;
+    --sw-rail-x: calc(-1 * (var(--sw-rail-ring) + var(--sw-prose-margin-gap)));
+  }
+}
+
+/* A stop: the ring, and the line from it to the next stop. */
+.sw-docs .sw-prose .sw-highlight {
+  position: relative;
+  max-width: none;
+  margin: 0;
+  padding: 0 0 var(--sw-space-6) var(--sw-rail-indent);
+}
+
+.sw-highlight::before {
+  position: absolute;
+  top: 0;
+  left: var(--sw-rail-x);
+  display: grid;
+  width: var(--sw-rail-ring);
+  height: var(--sw-rail-ring);
+  box-sizing: border-box;
+  place-items: center;
+  border: calc(1.5 * var(--sw-hairline)) solid var(--sw-accent-strong);
+  border-radius: var(--sw-radius-round);
+  background: var(--sw-surface-0);
+  color: var(--sw-accent-strong);
+  font: var(--sw-weight-semibold) var(--sw-text-small) / 1 var(--sw-font-mono);
+  font-variant-numeric: tabular-nums;
+}
+
+.sw-highlight:not(:last-child)::after {
+  position: absolute;
+  top: calc(var(--sw-rail-ring) + var(--sw-space-2));
+  bottom: var(--sw-space-2);
+  left: calc(var(--sw-rail-x) + (var(--sw-rail-ring) - var(--sw-hairline)) / 2);
+  width: var(--sw-hairline);
+  background: var(--sw-border-strong);
+  content: "";
+}
+
+/* ── Highlights: each a stop with its picture and its words ────────────── */
+.sw-prose .sw-highlights {
+  counter-reset: sw-highlight;
+}
+
+.sw-docs .sw-prose .sw-highlight {
+  display: grid;
+  grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);
+  grid-template-rows: auto 1fr;
+  column-gap: var(--sw-space-5);
+  align-items: start;
+  counter-increment: sw-highlight;
+}
+
+.sw-highlight::before {
+  content: counter(sw-highlight);
+}
+
+/* A highlight without a picture: its words across the column. */
+.sw-docs .sw-prose .sw-highlight--text {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+/* The picture: a card capture, 2:1. */
+.sw-highlight__shot {
+  display: block;
+  grid-row: 1 / span 2;
+  aspect-ratio: 2 / 1;
+  overflow: hidden;
+  border: var(--sw-hairline) solid var(--sw-border);
+  border-radius: var(--sw-radius-lg);
+  background: var(--sw-surface-2);
+}
+
+.sw-highlight__shot .sw-shot {
+  display: block;
+  width: 100%;
+  height: 100%;
+  border: 0;
+  object-fit: cover;
+  object-position: top left;
+}
+
+.sw-docs .sw-prose .sw-highlight__title {
+  margin: 0 0 var(--sw-space-1-5);
+  padding-top: var(--sw-space-1);
+  color: var(--sw-fg-strong);
+  font: var(--sw-weight-semibold) var(--sw-text-h4) / var(--sw-leading-heading)
+    var(--sw-font-display);
+  letter-spacing: normal;
+}
+
+.sw-prose .sw-highlight__body {
+  margin: 0;
+  color: var(--sw-fg-muted);
+  font-size: var(--sw-text-small);
+  line-height: var(--sw-leading-body);
+}
+
+/* The first highlight leads: its picture, a 3:2 window, across the column and
+   its words under it. */
+.sw-docs .sw-prose .sw-highlight:first-child {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.sw-highlight:first-child > .sw-highlight__shot {
+  grid-row: auto;
+  aspect-ratio: 3 / 2;
+  margin-bottom: var(--sw-space-3);
+}
+
+.sw-docs .sw-prose .sw-highlight:first-child > .sw-highlight__title {
+  font-size: var(--sw-text-h3);
+}
+
+.sw-highlight:first-child > .sw-highlight__body {
+  font-size: var(--sw-text-body);
+}
+
+@container sw-document (max-width: 40rem) {
+  .sw-docs .sw-prose .sw-highlight {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .sw-highlight__shot {
+    grid-row: auto;
+    margin-bottom: var(--sw-space-3);
+  }
+}
+
+/* ── Change table: every breaking change, by area ──────────────────────────
+   A plain table on wide screens; on phones each change stacks, its cells
+   labelled, so nothing scrolls sideways. Its own class keeps the site's
+   framed-table look (an outer box, uppercase header cells) off it. */
+.sw-prose .sw-change-table {
+  margin: var(--sw-space-5) 0 var(--sw-space-8);
+}
+
+.sw-prose .sw-change-table table {
+  width: 100%;
+  margin: 0;
+  border: 0;
+  border-radius: 0;
+  border-collapse: collapse;
+  font-size: var(--sw-text-small);
+  line-height: var(--sw-leading-ui);
+}
+
+.sw-prose .sw-change-table :is(th, td) {
+  padding: var(--sw-space-2) var(--sw-space-3) var(--sw-space-2) 0;
+  border-bottom: var(--sw-hairline) solid var(--sw-border);
+  background: transparent;
+  text-align: left;
+  vertical-align: top;
+}
+
+/* A change's title, a link to its section: sentence case, as its heading. */
+.sw-prose .sw-change-table tbody th {
+  color: var(--sw-fg-strong);
+  font-size: var(--sw-text-small);
+  letter-spacing: normal;
+  text-transform: none;
+}
+
+.sw-prose .sw-change-table thead th {
+  color: var(--sw-fg-muted);
+  font: var(--sw-weight-semibold) var(--sw-text-eyebrow) / var(--sw-leading-body)
+    var(--sw-font-mono);
+  letter-spacing: var(--sw-tracking-eyebrow);
+  text-transform: uppercase;
+}
+
+.sw-prose .sw-change-table tbody th[scope="row"] {
+  width: 42%;
+  font-weight: var(--sw-weight-semibold);
+}
+
+.sw-prose .sw-change-table td:last-child {
+  width: var(--sw-space-20);
+  color: var(--sw-fg-muted);
+  white-space: nowrap;
+}
+
+.sw-prose .sw-change-table .sw-change-table__area th {
+  padding-top: var(--sw-space-5);
+  border-bottom-color: var(--sw-border-strong);
+  color: var(--sw-fg-strong);
+  font: var(--sw-weight-semibold) var(--sw-text-body) / var(--sw-leading-ui) var(--sw-font-display);
+}
+
+@container sw-document (max-width: 40rem) {
+  .sw-prose .sw-change-table :is(table, thead, tbody, tr, th, td) {
+    display: block;
+    width: auto;
+  }
+
+  /* Each cell names its column instead. */
+  .sw-prose .sw-change-table thead {
+    display: none;
+  }
+
+  .sw-prose .sw-change-table tbody tr:not(.sw-change-table__area) {
+    padding: var(--sw-space-3) 0;
+    border-bottom: var(--sw-hairline) solid var(--sw-border);
+  }
+
+  .sw-prose .sw-change-table tbody tr :is(th, td) {
+    padding: 0;
+    border: 0;
+  }
+
+  .sw-prose .sw-change-table td {
+    margin-top: var(--sw-space-1);
+  }
+
+  .sw-prose .sw-change-table tbody th[scope="row"] {
+    width: auto;
+  }
+
+  /* The title is the row's link: a whole touch target. */
+  .sw-prose .sw-change-table tbody th[scope="row"] a {
+    display: inline-block;
+    padding-block: calc((var(--sw-target-coarse) - 1lh) / 2);
+  }
+
+  .sw-prose .sw-change-table td::before {
+    color: var(--sw-fg-muted);
+    font-weight: var(--sw-weight-semibold);
+    content: attr(data-label) ": ";
+  }
+
+  .sw-prose .sw-change-table .sw-change-table__area th {
+    padding: var(--sw-space-5) 0 var(--sw-space-2);
+    border-bottom: var(--sw-hairline) solid var(--sw-border-strong);
+  }
+}
+
+/* ── Untyped changes: step 3's links, each area's beside its name ─────────
+   On phones the area names stand over their links. */
+.sw-prose .sw-untyped-changes {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  gap: var(--sw-space-2) var(--sw-space-5);
+  margin: var(--sw-space-3) 0 0;
+}
+
+.sw-prose .sw-untyped-changes dt {
+  color: var(--sw-fg-muted);
+  font-size: var(--sw-text-small);
+  font-weight: var(--sw-weight-semibold);
+  line-height: var(--sw-leading-body);
+}
+
+.sw-prose .sw-untyped-changes :is(dd, ul, li) {
+  margin: 0;
+  padding: 0;
+}
+
+.sw-prose .sw-untyped-changes ul {
+  list-style: none;
+}
+
+/* On a phone each link is a whole touch target, as in the change table. */
+@container sw-document (max-width: 40rem) {
+  .sw-prose .sw-untyped-changes a {
+    display: inline-block;
+    padding-block: calc((var(--sw-target-coarse) - 1lh) / 2);
+  }
+}
+
+@container sw-document (max-width: 40rem) {
+  .sw-prose .sw-untyped-changes {
+    grid-template-columns: minmax(0, 1fr);
+    row-gap: var(--sw-space-1);
+  }
+
+  .sw-prose .sw-untyped-changes dd + dt {
+    margin-top: var(--sw-space-3);
+  }
+}
+
+/* ── Change: one breaking change, ruled off, its parts' labels in the margin ─
+   The change's number is a ring, as a step's is. */
+.sw-prose:has(.sw-change) {
+  counter-reset: sw-change;
+}
+
+.sw-prose .sw-change {
+  position: relative;
+  margin: var(--sw-space-12) 0 var(--sw-space-8);
+  padding-top: var(--sw-space-4);
+  border-top: var(--sw-hairline) solid var(--sw-border);
+  counter-increment: sw-change;
+}
+
+.sw-change__head {
+  position: relative;
+  margin-bottom: var(--sw-space-4);
+  padding-left: calc(var(--sw-space-8) + var(--sw-space-4));
+}
+
+.sw-change__head::before {
+  position: absolute;
+  top: 0;
+  left: 0;
+  display: grid;
+  width: var(--sw-space-8);
+  height: var(--sw-space-8);
+  box-sizing: border-box;
+  place-items: center;
+  border: calc(1.5 * var(--sw-hairline)) solid var(--sw-accent-strong);
+  border-radius: var(--sw-radius-round);
+  color: var(--sw-accent-strong);
+  font: var(--sw-weight-semibold) var(--sw-text-small) / 1 var(--sw-font-mono);
+  content: counter(sw-change);
+  font-variant-numeric: tabular-nums;
+}
+
+.sw-docs .sw-prose .sw-change__title {
+  margin: 0;
+  padding: 0;
+  border: 0;
+  color: var(--sw-fg-strong);
+  font: var(--sw-weight-semibold) var(--sw-text-h3) / var(--sw-leading-heading)
+    var(--sw-font-display);
+}
+
+.sw-prose .sw-change__who {
+  margin: var(--sw-space-1) 0 0;
+  color: var(--sw-fg-muted);
+  font-size: var(--sw-text-small);
+  line-height: var(--sw-leading-ui);
+}
+
+.sw-change__part {
+  position: relative;
+  margin: 0 0 var(--sw-space-4);
+}
+
+.sw-prose .sw-change__label {
+  margin: 0 0 var(--sw-space-1);
+  color: var(--sw-fg-muted);
+  font: var(--sw-weight-semibold) var(--sw-text-eyebrow) / var(--sw-leading-body)
+    var(--sw-font-mono);
+  letter-spacing: var(--sw-tracking-eyebrow);
+  text-transform: uppercase;
+}
+
+.sw-prose .sw-change__part--affected .sw-change__label {
+  color: var(--sw-warning);
+}
+
+.sw-change__content {
+  min-width: 0;
+}
+
+/* A table in a change keeps to the change's column, its first cells' text on
+   the label's edge: a frame hanging out by its cells' padding would stand
+   left of the label above it on a phone. */
+.sw-prose .sw-change__content > .sw-table-frame {
+  margin-inline: 0;
+}
+
+.sw-prose .sw-change__content > .sw-table-frame :is(th, td):first-child {
+  padding-left: 0;
+}
+
+@media (max-width: 36rem) {
+  .sw-prose .sw-change__content > .sw-table-frame--stack td {
+    padding-inline: 0;
+  }
+}
+
+.sw-change__content > :first-child {
+  margin-top: 0;
+}
+
+.sw-change__content > :last-child {
+  margin-bottom: 0;
+}
+
+.sw-prose .sw-change > .sw-compare {
+  margin: var(--sw-space-2) 0 var(--sw-space-5);
+}
+
+/* With the margin open the ring and the labels stand in it, as a step's
+   ring and a callout's label do. */
+@container sw-document (min-width: 44rem) {
+  .sw-change__head {
+    padding-left: 0;
+  }
+
+  .sw-change__head::before {
+    left: calc(-1 * (var(--sw-space-8) + var(--sw-prose-margin-gap)));
+  }
+
+  .sw-prose .sw-change__label {
+    position: absolute;
+    top: 0;
+    left: calc(-1 * var(--sw-prose-margin));
+    width: calc(var(--sw-prose-margin) - var(--sw-prose-margin-gap));
+    margin: 0;
+    text-align: right;
+  }
+}
