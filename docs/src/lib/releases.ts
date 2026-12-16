@@ -50,7 +50,7 @@ type Release = PublishedRelease | UnreleasedRelease;
 const RELEASES: readonly Release[] = [
   {
     version: "0.8.0",
-    unreleased: true,
+    date: "2026-12-16",
     summary:
       "Every function and pivot in one engine that loads by family, Excel's PivotTables, a DAX data model, conditional formatting and chart types.",
     highlights: [
