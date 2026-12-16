@@ -1,36 +1,62 @@
 {
   "schemaVersion": 1,
-  "protocol": "sheetwrite-0.7.0-capture-metadata-v1",
-  "captureCommit": "69359099e40313bd9aadcfd2d03229b802138c21",
-  "baselineEngineCommit": "194077dc797f2fc03bb47beca409c84dcaed81f0",
-  "baselineNativeHarnessCommit": "194077dc797f2fc03bb47beca409c84dcaed81f0",
-  "baselineRenderHarnessCommit": "ef887bc0e625e18fe98cc6acd8a763aacb08350b",
-  "baselineXlsxHarnessCommit": "fa59c91c211e7c31e3a47ea662b2c9656ff15d00",
-  "baselineFormulaHarnessCommit": "69359099e40313bd9aadcfd2d03229b802138c21",
+  "protocol": "sheetwrite-0.8.0-capture-metadata-v1",
+  "captureCommit": "a5169e39bc85a0fb445904ee4df921f74179ffad",
+  "releaseOverride": {
+    "release": "0.8.0",
+    "coreVersion": "0.7.4"
+  },
+  "baselineEngineCommit": "7c2b2613d8bd303275d16b25e14739ca0f2b89a1",
+  "baselineNativeHarnessCommit": "d649c3dd88459f7c0eee69f7e9dd9f1a9d54a581",
+  "baselineRenderHarnessCommit": "d649c3dd88459f7c0eee69f7e9dd9f1a9d54a581",
+  "baselineRegressionHarnessCommit": "d649c3dd88459f7c0eee69f7e9dd9f1a9d54a581",
+  "baselineInteractionHarnessCommit": "638d800cf1da33726dfbfda798090826658822a5",
+  "baselineXlsxHarnessCommit": "d649c3dd88459f7c0eee69f7e9dd9f1a9d54a581",
+  "baselineFormulaHarnessCommit": "a5169e39bc85a0fb445904ee4df921f74179ffad",
   "memoryMax": "8G",
   "memoryMaxProof": "MemoryMax=8589934592",
   "formulaMethod": {
-    "effectiveCpuAffinity": "0-19",
+    "effectiveCpuAffinity": "0,2,4,8,10",
     "reservedEntrySlot": 4
   },
+  "powerMethod": {
+    "platformProfile": "balanced",
+    "turbo": "on",
+    "energyPerformancePreference": "balance_performance",
+    "maxFrequencyMHz": 3400,
+    "cpu4CoreThrottleEvents": 0,
+    "check": "Before and after every suite, and every 5 seconds during it: the platform profile, turbo, every CPU's energy performance preference and frequency cap, and CPU 4's core throttle counter. A change stops the run. CPU 4 measured 3,400 MHz under a single-thread load before and after every suite. 3,400 MHz is the highest cap at which a 60-second single-thread load on CPU 4 caused no throttle event; at 3,600 MHz and above it throttled."
+  },
   "captureWindow": {
-    "startedAt": "2026-11-22T09:44:59.355Z",
-    "endedAt": "2026-11-28T13:36:05.771Z"
+    "startedAt": "2026-12-15T19:52:25.000Z",
+    "endedAt": "2026-12-15T21:25:39.000Z"
   },
   "relocatedArtifacts": {
-    "formula-results.json": "releases/0.7.0/formula-results.json"
+    "formula-results.json": "releases/0.8.0/formula-results.json"
   },
   "publicationNotes": [
     {
-      "title": "Formula capture location",
+      "title": "Captured before the version commit",
       "paragraphs": [
-        "The 0.7.0 formula suite ran in output mode, because its regression gate against the 0.6.0 baseline fails on one fixed-byte row (+99 B). Output mode writes over the gate baseline. So the capture is kept at `bench/results/releases/0.7.0/formula-results.json`, and the gate baseline is unchanged. The comparison reads the capture from there and checks it against its scope receipt."
+        "0.8.0 was measured on the develop commit `a5169e39bc85a0fb445904ee4df921f74179ffad`, before the version commit that sets the package versions to 0.8.0. Its packages still read 0.7.4. With the engine and core frozen for the release, the version commit changes only version numbers and changelogs. Every capture ran with `SHEETWRITE_BENCH_RELEASE=0.8.0`, and `releaseOverride` records the release and the core version at the measured commit."
       ]
     },
     {
-      "title": "0.6.1 baseline",
+      "title": "Machine conditions",
       "paragraphs": [
-        "The 0.6.1 render and XLSX suites ran under the benchmark code of the 0.7.0 capture commit, so both versions run the same benchmark code. `bench/results/releases/0.6.1/README.md` gives the harness commits, the reproduction steps and the reason for each row that is slower than 0.6.1."
+        "0.7.4 and a first 0.8.0 side ran in one session; after a fix to the grid's active-cell overlay, the 0.8.0 side was measured again at the release commit in a second session the same day, with the benchmark machine held at one fixed state throughout: the balanced platform profile, turbo on, the `balance_performance` energy preference and a 3,400 MHz frequency cap on every CPU. The cap is the highest at which CPU 4, where single-threaded suites run, did not throttle under sustained load; its throttle counter did not move during the capture. Absolute times are therefore lower than this machine's uncapped peak and are not comparable with captures taken at another frequency, including earlier releases' captures. The formula suites and the version comparison ran on one thread of each performance core except the one CPU 7 shares (`0,2,4,8,10`); every other suite on CPU 4. Each scope receipt records where its processes ran (`cpuResidency`)."
+      ]
+    },
+    {
+      "title": "Formula capture location",
+      "paragraphs": [
+        "The 0.8.0 formula suite ran in output mode, so it does not write over the formula gate baseline. The capture is kept at `bench/results/releases/0.8.0/formula-results.json`, and the gate baseline is unchanged. The comparison reads the capture from there and checks it against its scope receipt."
+      ]
+    },
+    {
+      "title": "0.7.4 baseline",
+      "paragraphs": [
+        "The 0.7.4 suites ran this release's benchmark code on the v0.7.4 packages, with small benchmark-only patches where 0.7.4's API differs. `bench/results/releases/0.7.4/README.md` lists each patch, what it changes and whether it can move a number."
       ]
     }
   ]

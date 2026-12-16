@@ -1,0 +1,27 @@
+diff --git a/bench/src/data-bench.ts b/bench/src/data-bench.ts
+index fa774ec93..e43c96532 100644
+--- a/bench/src/data-bench.ts
++++ b/bench/src/data-bench.ts
+@@ -47,7 +47,6 @@ import { columnCompletions } from "../../packages/core/src/autocomplete.js";
+ import { autoFilterValues } from "../../packages/core/src/autofilter-actions.js";
+ import { getEngine } from "../../packages/core/src/engine.js";
+ import { initSheetwrite, SheetwriteStore } from "../../packages/core/src/index.js";
+-import { filterScopeAt } from "../../packages/core/src/store/autofilter.js";
+ import { storeEngine } from "../../packages/core/src/store/engine-registry.js";
+ import { optionValue } from "./cli-options.js";
+ import {
+@@ -749,12 +748,12 @@ function measure_auto_filter(
+   if (measures("autofilter-dropdown")) {
+     // What a dropdown lists, from the sheet as the grid holds it.
+     const sheet = query_store.getWorkbook().sheets.find((candidate) => candidate.id === SHEET);
+-    const scope = sheet && filterScopeAt(sheet, 0, COL.city);
++    const scope = sheet?.autoFilter;
+     if (!sheet || !scope) throw new Error(`autofilter ${rows}: no AutoFilter on ${SHEET}`);
+     let listed: ReturnType<typeof autoFilterValues> | undefined;
+     queries["autofilter-dropdown"] = measure(
+       () => {
+-        listed = autoFilterValues(engine, sheet, scope, COL.city, AUTO_FILTER_LIST_LIMIT);
++        listed = autoFilterValues(engine, sheet, COL.city, AUTO_FILTER_LIST_LIMIT);
+       },
+       plan("autofilter-dropdown", rows),
+     );

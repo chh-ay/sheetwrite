@@ -2,19 +2,21 @@
   "protocol": "sheetwrite-capture-scope-v1",
   "label": "render-scale",
   "metadata": {
-    "commit": "69359099e40313bd9aadcfd2d03229b802138c21",
+    "commit": "a5169e39bc85a0fb445904ee4df921f74179ffad",
     "dirty": false,
-    "engineCommit": "69359099e40313bd9aadcfd2d03229b802138c21",
-    "harnessCommit": "69359099e40313bd9aadcfd2d03229b802138c21",
+    "engineCommit": "a5169e39bc85a0fb445904ee4df921f74179ffad",
+    "harnessCommit": "a5169e39bc85a0fb445904ee4df921f74179ffad",
+    "release": "0.8.0",
+    "coreVersion": "0.7.4",
     "purpose": "capture",
-    "timestamp": "2026-11-28T11:20:23.682Z",
+    "timestamp": "2026-12-15T19:52:34.979Z",
     "machine": "linux-i9-12900h",
     "cpu": "12th Gen Intel(R) Core(TM) i9-12900H",
-    "bun": "1.4.4",
-    "node": "v26.12.1",
-    "npm": "11.19.1",
+    "bun": "1.4.5",
+    "node": "v26.15.0",
+    "npm": "11.21.3",
     "bunNodeCompat": "v26.3.0",
-    "kernel": "7.3.0-4-cachyos",
+    "kernel": "7.3.8-1-cachyos",
     "cpuSlot": 4,
     "effectiveCpuAffinity": "4",
     "affinityProof": "Cpus_allowed_list:\t4",
@@ -22,9 +24,9 @@
     "memoryMax": "8G",
     "effectiveMemoryMaxBytes": 8589934592,
     "memoryMaxProof": "MemoryMax=8589934592",
-    "scope": "bench-run-2023631-1795864823554505437.scope",
+    "scope": "bench-run-163046-1797364354307119088.scope",
     "slice": "/user.slice/user-1000.slice/user@1000.service/sheetwrite.slice/sheetwrite-heavy.slice",
-    "sliceHighBefore": 44415055,
+    "sliceHighBefore": 0,
     "command": [
       "bun",
       "run",
@@ -32,15 +34,21 @@
     ]
   },
   "status": "passed",
-  "endedAt": "2026-11-28T12:21:31.245Z",
+  "endedAt": "2026-12-15T20:40:44.029Z",
   "exitCode": 0,
-  "sliceHighAfter": 44415055,
-  "memoryPeakBytes": 2011652096,
+  "sliceHighAfter": 0,
+  "memoryPeakBytes": 583106560,
+  "cpuResidency": {
+    "intervalMs": 50,
+    "runningSamplesByCpu": {
+      "4": 483
+    }
+  },
   "artifacts": [
     {
       "file": "render-scale.json",
-      "sha256": "02ecfd77433eb2abedc3de4d409bfa2cabf9c0cf17a92c52eb056ca3fb028470",
-      "modifiedAtMs": 1795868491227
+      "sha256": "2c9daff503e8eb507cbc248ccdf16852b0711bf4099caed88489a93a20f8f8ca",
+      "modifiedAtMs": 1797367244017
     }
   ]
 }

@@ -180,18 +180,28 @@ loaded, `packages/wasm/pkg/*` or `packages/formulas/pkg/*`, and still
 validate; the oldest filed both engines under `packages/wasm/pkg/*`.
 
 Build the packages first. Run one capture at a time from `bench/` on an
-otherwise idle machine. Release formula captures use the full available CPU
-mask, not a one-core or two-core restriction: background WASM compilation can
-otherwise contend with the timed main thread. Hold both benchmark slots and
-the quiet lock exclusively so no build or second benchmark runs concurrently.
-On the 20-logical-CPU release machine, the effective mask is `0-19`; slot 4
-is only the reserved entry slot. `<bench-runner>` is the machine's benchmark
-runner and `<lock-dir>` the folder that holds its slot and quiet locks:
+otherwise idle machine, under the benchmark runner's exclusive mode, so no
+build or second benchmark runs concurrently. Release formula captures use one
+thread of each performance core, and no efficiency core: on the 20-logical-CPU
+release machine (i9-12900H, six P-cores at CPUs 0–11 with SMT pairs 0/1 …
+10/11, eight E-cores at 12–19) the mask is `0,2,4,8,10`. It leaves out the
+P-core of CPUs 6 and 7: CPU 7 is reserved for another workload on that
+machine, and CPU 6, its SMT sibling, timed samples about 20% slower than
+CPU 4. Check a new machine's pairs with `lscpu -e` or
+`/sys/devices/system/cpu/cpu<N>/topology/thread_siblings_list`. The timed
+work is single-threaded, so the main thread only needs one fast core, and the
+other P-cores take JavaScriptCore's background WASM compilation, which would
+otherwise contend with it on a one-core mask. A wider mask is wrong: the
+0.8.0 capture first ran on `0-6,8-19`, and its main thread moved onto E-cores
+and onto the second thread of busy cores, which time the same code 1.5–2×
+slower. That made rows such as `wide-fan-out-edit` and `linear-chain` look
+up to 3.5× slower when one core showed them flat. Set `taskset` before
+`src/capture-scope.ts`, so its receipt records the mask as
+`effectiveCpuAffinity`; its `cpuResidency` shows where the work actually ran.
+`<bench-runner>` is the machine's benchmark runner:
 
 ```sh
-BENCH_MEMORY_MAX=8G <bench-runner> --slot 4 \
-  flock -x <lock-dir>/bench-slots/8.lock \
-  flock -x <lock-dir>/quiet.lock taskset -c 0-19 \
+BENCH_MEMORY_MAX=8G <bench-runner> --exclusive taskset -c 0,2,4,8,10 \
   bun src/capture-scope.ts --label formula \
   --output results/capture-runs/formula.json \
   -- bun run src/formula-bench.ts
@@ -907,9 +917,12 @@ formula-primary, and XLSX, then records the render regression baseline last.
 Every capture stamps its artifact with the commit, tree state, and timestamp.
 For release comparison evidence, run every benchmark through the machine's
 benchmark runner, one capture at a time in its own memory scope. Non-formula
-suites use CPU 4. Formula and formula-primary use the full available mask
-`0-19` under exclusive quiet-machine isolation, with matching effective
-affinity on both versions. Builds and tests use the machine's build runner.
+suites use CPU 4. Formula and formula-primary use one thread of each P-core
+but the one CPU 7 shares, `0,2,4,8,10`, under exclusive quiet-machine
+isolation, with the same mask on
+both versions (see the formula-engine protocol above); check each receipt's
+`cpuResidency` for samples off those CPUs. Builds and tests use the machine's
+build runner.
 Capture the previous release and the candidate afresh with the same pinned
 toolchain and `BENCH_MEMORY_MAX=8G`. Old committed results are history only,
 never comparison inputs.
@@ -1086,7 +1099,8 @@ mkdir v0.5.4 && (cd v0.5.4 && echo '{"type":"module"}' > package.json && \
 # From 0.8.0 the default engine is the primary module (the script runs it with
 # SHEETWRITE_ENGINE_FAMILIES=lazy) and the full engine is every family.
 
-# On an otherwise idle machine (Linux: `<bench-run> --exclusive taskset -c 0-19`;
+# On an otherwise idle machine (Linux: `<bench-run> --exclusive taskset -c 0,2,4,8,10`,
+# the formula captures' P-core mask;
 # Mac: `<mac-quiet> <name>`, the Mac timing lock):
 bun run bench:version-comparison -- run --machine Linux --rounds 8 \
   --version 0.5.4=v0.5.4 --version 0.6.1=v0.6.1 --version 0.7.0=v0.7.0 \
