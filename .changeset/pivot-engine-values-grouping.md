@@ -1,6 +1,0 @@
----
-"@sheetwrite/core": minor
-"@sheetwrite/wasm": minor
----
-
-Pivot tables gain Excel's Show Values As, grouping, calculated fields and sort by value, computed by the engine's `pivot` family. A value field's `showValuesAs` shows its cells as % of Grand Total, % of Column Total, % of Row Total, % Of, % of Parent Row, Column or Total, Difference From, % Difference From, Running Total In, % Running Total In, Rank Smallest to Largest or Largest to Smallest, or Index, with Excel's base field and base item (including (previous) and (next)); shares show as `0.00%` unless the field has its own number format. A definition's `groups` add grouped fields (`PIVOT_GROUP_FIELD_BASE + g`): dates by years, quarters, months, days, runs of days, hours, minutes or seconds with Excel's items (`2024`, `Qtr1`, `Jan`, `1-Jan`, `<1/1/2024`), number ranges (`0-9`, `10-19`), and Group Selection's named groups. `calculatedFields` add formulas over other fields' sums, such as `=(Revenue - Cost) / Revenue`, which value fields name by `PIVOT_CALCULATED_FIELD_BASE + c`; totals evaluate the formula on their own sums, as in Excel. A sort's `byValue` orders a field's items by a value field in the Grand Total or a chosen column. `getPivotFields` reports each number field's `automaticDateGroups`, the parts Excel's automatic date grouping adds when a date field goes to Rows or Columns.

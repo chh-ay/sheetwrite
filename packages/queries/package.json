@@ -1,6 +1,6 @@
 {
   "name": "@sheetwrite/queries",
-  "version": "0.7.4",
+  "version": "0.8.0",
   "type": "module",
   "description": "Refresh a workbook's saved queries, kept in XLSX as Power Query M, and shape CSV or JSON data with a columnar query engine in Rust and WebAssembly. An add-on for Sheetwrite.",
   "license": "MIT",
