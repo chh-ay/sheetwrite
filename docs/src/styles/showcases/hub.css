@@ -187,6 +187,18 @@
   text-wrap: balance;
 }
 
+/* A framework workbench's picture fills the frame as a live showcase would,
+   from its top left; the frame's size is fixed, so it moves nothing. */
+.sw-hub-preview__frame > img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  max-width: none;
+  height: 100%;
+  object-fit: cover;
+  object-position: left top;
+}
+
 .sw-hub-preview__frame > iframe {
   position: absolute;
   inset: 0;

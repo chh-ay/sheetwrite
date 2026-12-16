@@ -1,6 +1,7 @@
 import { pageMeta } from "@docs/lib/seo.js";
 import { HUB_INDEX, type IndexedCapability } from "@docs/showcases/capability-index.js";
 import { CAPABILITY_OWNERS } from "@docs/showcases/hub-inventory.js";
+import { HUB_STILL_SIZE, HUB_STILLS } from "@docs/showcases/hub-stills.js";
 import { createFileRoute } from "@tanstack/solid-router";
 import { For } from "solid-js";
 import { NoHydration } from "solid-js/web";
@@ -71,6 +72,8 @@ function HubRow(props: { readonly row: IndexedCapability }) {
         data-owner={props.row.owner}
         data-preview={runs_in_preview(props.row) ? "" : undefined}
         data-proof={props.row.proof}
+        // A row the preview cannot run shows a picture instead: this is its alt text.
+        data-still-alt={runs_in_preview(props.row) ? undefined : HUB_STILLS[props.row.owner]}
         href={props.row.href}
       >
         <strong>
@@ -141,6 +144,14 @@ function ShowcaseHub() {
               </div>
               <div class="sw-hub-preview__frame">
                 <p data-preview-note="">{opening.proof}</p>
+                <img
+                  alt=""
+                  data-preview-still=""
+                  decoding="async"
+                  height={HUB_STILL_SIZE.height}
+                  hidden
+                  width={HUB_STILL_SIZE.width}
+                />
               </div>
               <p class="sw-hub-preview__status">
                 <span aria-hidden="true" class="sw-hub-preview__dot" />
