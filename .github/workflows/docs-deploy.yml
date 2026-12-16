@@ -130,6 +130,19 @@ jobs:
           if-no-files-found: error
           include-hidden-files: true
           retention-days: 1
+      # Browser specs import showcase data and engine constants at load time,
+      # so the check job needs the package outputs this job built (as CI's
+      # Browser Smoke hydrates them).
+      - name: Upload built package outputs
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: production-docs-packages
+          path: |
+            packages/*/dist/
+            packages/*/pkg/
+            packages/*/pkg-history/
+          if-no-files-found: error
+          retention-days: 1
 
   check:
     name: Check Production Docs
@@ -161,6 +174,11 @@ jobs:
         with:
           name: production-docs-deployment
           path: .vercel/output
+      - name: Download built package outputs
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: production-docs-packages
+          path: packages
       # Every browser test but those tagged @fixture: the /test/ fixture pages
       # exist only in a test build (ci.yml's Browser Smoke runs them), and
       # scripts/check-fixture-specs.ts (in lint) keeps the tag on their specs.
