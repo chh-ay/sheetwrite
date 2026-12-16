@@ -2,24 +2,15 @@
    (lib/content-components.ts). Loaded only by pages that use them.
 
    Highlights are stops on a rail: numbered rings joined by a line, the
-   steps' own form. With the margin column open (44rem, see
-   site/content-components.css) the rail stands at the margin's inner edge,
-   as the steps' rings do; narrower, the rings indent the list. */
+   steps' own form. The rail stands at the text's edge, as the steps' rings
+   do, and the rings indent the list. */
 
 .sw-prose .sw-highlights {
   --sw-rail-ring: var(--sw-space-8);
   --sw-rail-indent: calc(var(--sw-rail-ring) + var(--sw-space-4));
-  --sw-rail-x: 0%;
   margin: var(--sw-space-6) 0 var(--sw-space-10);
   padding: 0;
   list-style: none;
-}
-
-@container sw-document (min-width: 44rem) {
-  .sw-prose .sw-highlights {
-    --sw-rail-indent: 0%;
-    --sw-rail-x: calc(-1 * (var(--sw-rail-ring) + var(--sw-prose-margin-gap)));
-  }
 }
 
 /* A stop: the ring, and the line from it to the next stop. */
@@ -33,7 +24,7 @@
 .sw-highlight::before {
   position: absolute;
   top: 0;
-  left: var(--sw-rail-x);
+  left: 0;
   display: grid;
   width: var(--sw-rail-ring);
   height: var(--sw-rail-ring);
@@ -51,7 +42,7 @@
   position: absolute;
   top: calc(var(--sw-rail-ring) + var(--sw-space-2));
   bottom: var(--sw-space-2);
-  left: calc(var(--sw-rail-x) + (var(--sw-rail-ring) - var(--sw-hairline)) / 2);
+  left: calc((var(--sw-rail-ring) - var(--sw-hairline)) / 2);
   width: var(--sw-hairline);
   background: var(--sw-border-strong);
   content: "";
@@ -298,7 +289,7 @@
   }
 }
 
-/* ── Change: one breaking change, ruled off, its parts' labels in the margin ─
+/* ── Change: one breaking change, ruled off, each part's label above it ────
    The change's number is a ring, as a step's is. */
 .sw-prose:has(.sw-change) {
   counter-reset: sw-change;
@@ -400,25 +391,4 @@
 
 .sw-prose .sw-change > .sw-compare {
   margin: var(--sw-space-2) 0 var(--sw-space-5);
-}
-
-/* With the margin open the ring and the labels stand in it, as a step's
-   ring and a callout's label do. */
-@container sw-document (min-width: 44rem) {
-  .sw-change__head {
-    padding-left: 0;
-  }
-
-  .sw-change__head::before {
-    left: calc(-1 * (var(--sw-space-8) + var(--sw-prose-margin-gap)));
-  }
-
-  .sw-prose .sw-change__label {
-    position: absolute;
-    top: 0;
-    left: calc(-1 * var(--sw-prose-margin));
-    width: calc(var(--sw-prose-margin) - var(--sw-prose-margin-gap));
-    margin: 0;
-    text-align: right;
-  }
 }

@@ -306,10 +306,11 @@ export function parseTables(
     }
     if (xmlChild(root, "extLst")) mark_unsupported("extensions", "Excel table extensions");
     const table_relationships = packageFile.relationships(relationship.target);
+    // readSourceSheets reports every query-filled table of the workbook in one warning.
     if (
       table_relationships.some((candidate) => relationshipTypeMatches(candidate.type, "queryTable"))
     ) {
-      mark_unsupported("query-table", "Excel query-table binding");
+      unsupported.add("query-table");
     }
     const style_element = xmlChild(root, "tableStyleInfo");
     const style_name = style_element ? xmlAttribute(style_element, "name") : undefined;

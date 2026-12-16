@@ -46,9 +46,34 @@ function siteGridTheme(parent: HTMLElement = document.body): Partial<Theme> {
   return theme;
 }
 
+/**
+ * The theme colors one accent sets: the controls' accent, the selection
+ * outline and fill, and the highlight, with the same weights as the site's
+ * own accent in {@link siteGridTheme}.
+ */
+function accentGridTheme(color: string, parent: HTMLElement = document.body): Partial<Theme> {
+  const probe = document.createElement("span");
+  probe.ariaHidden = "true";
+  probe.style.position = "absolute";
+  probe.style.visibility = "hidden";
+  parent.append(probe);
+  const mix = (amount: number): string => {
+    probe.style.color = `color-mix(in srgb, ${color} ${amount}%, transparent)`;
+    return getComputedStyle(probe).color;
+  };
+  const theme: Partial<Theme> = {
+    accent: color,
+    selection: mix(14),
+    selectionBorder: color,
+    highlight: mix(20),
+  };
+  probe.remove();
+  return theme;
+}
+
 /** The site's color scheme, for hosts that style their frame around the grid. */
 function siteColorScheme(): "light" | "dark" {
   return document.documentElement.dataset.theme === "light" ? "light" : "dark";
 }
 
-export { siteColorScheme, siteGridTheme };
+export { accentGridTheme, siteColorScheme, siteGridTheme };

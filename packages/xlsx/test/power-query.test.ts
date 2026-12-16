@@ -106,6 +106,50 @@ describe("Power Query packaging", () => {
     expect(packageProblems(second)).toEqual([]);
   });
 
+  it("reports every table a query fills in one warning per import", async () => {
+    const costs: SavedQuery = {
+      ...sales,
+      id: "costs",
+      name: "Costs",
+      output: { table: "costs-table", tableName: "Costs", anchor: { sheet: "s1", row: 0, col: 2 } },
+    };
+    const table = (id: string, name: string, col: number) => ({
+      id,
+      name,
+      range: range("s1", 0, col, 1, col),
+      columns: [{ id: "region", name: "Region" }],
+      headerRow: true,
+      totalsRow: false,
+    });
+    const two_tables = book(
+      [
+        sheet(
+          "s1",
+          "Data",
+          [
+            ["Region", null, "Region"],
+            ["North", null, "South"],
+          ],
+          {
+            rowCount: 3,
+            tables: [table("sales-table", "Sales", 0), table("costs-table", "Costs", 2)],
+          },
+        ),
+      ],
+      { queries: [sales, costs] },
+    );
+    const saved = await backend.toXlsxWorkbook(two_tables, { powerQuery: power_query });
+
+    const { warnings, onWarning: on_warning } = collectWarnings();
+    await backend.fromXlsxWorkbook(saved, { onWarning: on_warning, powerQuery: power_query });
+    const query_warnings = warnings.filter((warning) => /quer/iu.test(warning.message));
+    expect(query_warnings).toEqual([
+      expect.objectContaining({ code: "unsupported-feature", sheet: "Data" }),
+    ]);
+    expect(query_warnings[0]?.message).toContain("Sales");
+    expect(query_warnings[0]?.message).toContain("Costs");
+  });
+
   it("adds the fill entries a 0.7 export's metadata lacks, keeping the rest of the kept query parts", async () => {
     const saved = await fixture("power-query-sheetwrite-0.7.xlsx");
     const imported = await backend.fromXlsxWorkbook(saved, { powerQuery: power_query });
