@@ -1,6 +1,6 @@
 {
   "name": "@sheetwrite/xlsx",
-  "version": "0.7.4",
+  "version": "0.8.0",
   "type": "module",
   "description": "Read and write Excel XLSX files in JavaScript, keeping formulas, styles, tables, pivot tables, charts, Power Query and the Data Model. The XLSX add-on for Sheetwrite.",
   "license": "MIT",

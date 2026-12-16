@@ -1,5 +1,55 @@
 # @sheetwrite/react
 
+## 0.8.0
+
+### Minor Changes
+
+- [#1911](https://github.com/chh-ay/sheetwrite/pull/1911) [`776e954`](https://github.com/chh-ay/sheetwrite/commit/776e954bea2f7f6611ddb106f5468a45f2d2fc9f) Thanks [@chh-ay](https://github.com/chh-ay)! - A cell formatted as a date, a date and time or a time gets a picker under its editor. It opens on F2, a double-click or a tap. Typing in a cell keeps it closed until Alt+Down, and typed entry works as before. Alt+Down moves into the calendar: the arrow keys move a day or a week, Page Up and Page Down a month (with Shift, a year), Home and End go to the week's ends, Enter commits and Escape cancels. A format with a time adds hour, minute and, when the format shows them, second fields, plus AM/PM for a 12-hour format. The picker writes the text Excel's formula bar shows, so the entry passes the same checks as typed text. It reads Excel's 1900 date serials, the fictional 29 February 1900 included. Month and weekday names and the first day of the week follow the column's `numberLocale`. On a touch screen the days are 44 px targets and the keyboard stays down until Type. Where the grid is too small for the popover, the picker opens as a bottom sheet across the screen. The new `datePicker` grid option, which the React, Vue and Svelte grids also take, turns the picker off (`false`) or replaces it with a `CellEditor`.
+  
+  The cell editor grows over the cells beside it while its text is wider than its cell, as Excel's does: to the left for right-aligned text and both ways for centred text, up to the grid's edge. Text in a cell at the right edge of a phone's screen shows whole.
+
+- [#2021](https://github.com/chh-ay/sheetwrite/pull/2021) [`fec02c9`](https://github.com/chh-ay/sheetwrite/commit/fec02c9517860d770ba03d137de3f1dbd401cdb3) Thanks [@chh-ay](https://github.com/chh-ay)! - Node 26, the long-term support line, is the oldest Node that Sheetwrite supports; Node 25 is past its end of life. Bun 1.4.5 is the oldest supported Bun. Every package declares `engines: { "bun": ">=1.4.5", "node": ">=26" }`, so the package manager warns on an older runtime, and the `unsupported-runtime` message names Node 26.
+
+- [#1922](https://github.com/chh-ay/sheetwrite/pull/1922) [`5a2c482`](https://github.com/chh-ay/sheetwrite/commit/5a2c4824fd6bb1b5e8bcbcdbf18cbe32c5100868) Thanks [@chh-ay](https://github.com/chh-ay)! - An optional checkbox column for picking rows. `rowSelection: true` puts a checkbox before each row number and a select-all box in the corner, whose menu offers Select visible rows, Select all rows and Clear selection. Checks stay on their sheet rows through sorts, filters, hidden rows and row inserts or deletes; read and set them with `getSelectedRows`, `setSelectedRows`, `selectAllRows` and `clearRowSelection`, and follow them with the `row-selection-change` event (`onRowSelectionChange` in the adapters). The checkboxes work from the keyboard and with a screen reader, and the whole row header is the target on a touch screen.
+
+- [#1700](https://github.com/chh-ay/sheetwrite/pull/1700) [`294cb72`](https://github.com/chh-ay/sheetwrite/commit/294cb723d2ef3c4f3b53618bfe3363f4a5a61f61) Thanks [@chh-ay](https://github.com/chh-ay)! - Sorting and AutoFill take Excel's custom lists. The Sort dialog's Order list ends in Custom List…, which opens Excel's Custom Lists dialog with the built-in day and month lists and the user's own: text in the chosen list sorts in its order before every other value, or after them in reverse. A sort key's new `customList` does the same in code and exports to XLSX. `config.customLists` holds the user's lists, which AutoFill continues too, and the `custom-lists-change` event (`onCustomListsChange` in the adapters) reports the lists the user adds, edits or deletes. AutoFill also takes the letter case of a list entry from its first two letters, as Excel does: `mOn` fills `tue`, `MOn` fills `TUE`.
+
+- [#1704](https://github.com/chh-ay/sheetwrite/pull/1704) [`53be931`](https://github.com/chh-ay/sheetwrite/commit/53be931fb55dffaf8cd8015afc6591053d0f6d75) Thanks [@chh-ay](https://github.com/chh-ay)! - The stylesheet's tokens come in tiers. Every space and corner is a step of one unit, `--sheetwrite-unit` (4 px at a 13 px font): spaces of 2 to 24 px and corners of 2, 4, 6 and 8 px by role (marks, controls, frames and overlays: dialogs and menus are 8 px, where they were up to 19), with controls at the targets (24 px compact, 32 px standard). The type scale has named steps (11, 12, 13, 14 and 16 px at a 13 px body) and weights, every colour role has its hover, pressed, selected, on and disabled state, and the dark theme mixes the states stronger. Elevations are a contact shadow, an ambient one and a faint ring.
+  
+  Breaking, for hosts that set the CSS inputs (the framework packages re-export core's stylesheets):
+  
+  | 0.7 | 0.8.0 |
+  | --- | --- |
+  | `--sheetwrite-py`, `--sheetwrite-px` | `--sheetwrite-unit`; `data-density="compact"` for 24 px controls |
+  | `--sheetwrite-radius-policy` | `--sheetwrite-radius-scale`, or `--sheetwrite-radius-mark`, `-control`, `-frame`, `-overlay` |
+  | `--sheetwrite-type-ratio` | nothing: fixed steps from `--sheetwrite-font-size` |
+  | `data-size="sm"` | `data-density="compact"` |
+  | `--sheetwrite-space-1`…`-8`, `--sheetwrite-inset` | `--sheetwrite-space-xs`, `-sm`, `-md`, `-lg`, `-2xl`, `-3xl` |
+  | `--sheetwrite-text-xs`…`-xl`, `--sheetwrite-line-height` | `--sheetwrite-text-caption`, `-label`, `-body`, `-subtitle`, `-title`, `--sheetwrite-leading-tight` |
+  | `--sheetwrite-control-height`, `--sheetwrite-chip-min`, `--sheetwrite-check-size` | `--sheetwrite-size-control`, `--sheetwrite-size-compact`, `--sheetwrite-size-check` |
+  | `--sheetwrite-color-ink`, `-line`, `-raised`, `-muted` | `--sheetwrite-color-text`, `-border-subtle`, `-surface-subtle`, `-text-tertiary` |
+  | `--sheetwrite-color-hover`, `-active`, `-selected`, `-pressed` | `--sheetwrite-color-fill-hover`, `-fill-pressed`, `-fill-selected`, `-fill-on` |
+  | `--sheetwrite-color-edge`, `-edge-hover`, `-disabled` | `--sheetwrite-color-border-strong`, `-border-strong-hover`, `-border-disabled` |
+  | `--sheetwrite-color-on-accent`, `-on-danger`, `-danger-ink`, `-accent-active` | `--sheetwrite-color-text-on-accent`, `-text-on-danger`, `-text-danger`, `-accent-pressed` |
+  | `--sheetwrite-shadow-sm`, `-md`, `-lg`, `--sheetwrite-ease` | `--sheetwrite-elevation-1`, `-2`, `-3`, `--sheetwrite-ease-standard` |
+  
+  The upgrade guide has the full table and an example.
+
+### Patch Changes
+
+- [#1882](https://github.com/chh-ay/sheetwrite/pull/1882) [`428cb80`](https://github.com/chh-ay/sheetwrite/commit/428cb80fb65e6cd573238c6414f6a6360073e4ad) Thanks [@chh-ay](https://github.com/chh-ay)! - `@sheetwrite/core/adapter` exports the list of adapter events, `GRID_ADAPTER_EVENTS`, which maps each handler prop, such as `onGridChange`, to the event name the Vue adapter emits, such as `grid-change`. It also exports `forwardAdapterEvents`, which calls a host's current handlers when the grid fires their events, and `withoutAdapterEventHandlers`, which leaves the handler props out of the attributes put on the host. The React, Vue and Svelte adapters use them, so an event added to the grid reaches all three. Their props and events don't change.
+
+- [#1941](https://github.com/chh-ay/sheetwrite/pull/1941) [`c74e817`](https://github.com/chh-ay/sheetwrite/commit/c74e817f60a95fa0bcc5787956cae751e8a6ff77) Thanks [@chh-ay](https://github.com/chh-ay)! - `grid.notify({ message, kind, action, duration })` shows a notice over the grid's cells: info, success, warning or error, with an optional button such as Undo. Notices never take the focus, stay clear of the active cell, clear themselves after their duration (which stops while the pointer is over them or the focus is in them), stack up to three, and are read once by screen readers, a warning or an error at once. In the spreadsheet shell, F6 reaches them and Escape dismisses one.
+  
+  `grid.progress({ message, value, count, cancel })` shows long work after a short delay, in the shell's status bar as Excel shows Calculating, and returns `update()` and `done(outcome?)`. Screen readers hear it once when it shows and once when it ends. The grid option `progress: "statusBar" | "prominent"` chooses where it shows.
+  
+  The grid's own messages are notices: a refused paste, cells a validation rule refused, rows a filter hid during a cut or paste, a failed command, and a failed export, which now offers Try again. XLSX import and export and Refresh All show their progress, and so do async custom functions: `Waiting on 3 results`, with Cancel aborting the calls.
+
+- [#1812](https://github.com/chh-ay/sheetwrite/pull/1812) [`acefab0`](https://github.com/chh-ay/sheetwrite/commit/acefab0ce364c3ae63679034d9cbb0e703ee1b95) Thanks [@chh-ay](https://github.com/chh-ay)! - The packages are ESM only and drop the `module` field from their manifests. `exports` and `main` already point at the same ES module files, so imports don't change.
+
+- [#1518](https://github.com/chh-ay/sheetwrite/pull/1518) [`6f4918c`](https://github.com/chh-ay/sheetwrite/commit/6f4918c2ec185a6016cc35ad020ac28f9100bbb9) Thanks [@chh-ay](https://github.com/chh-ay)! - Add Excel's PivotTable Analyze and Design tabs, which show while the active cell is in a pivot. Analyze has PivotTable Name and Options, Field Settings, Refresh and Refresh All, Change Data Source, Clear All and Clear Filters, Select (Labels and Values, Values, Labels, Entire PivotTable), Move PivotTable, PivotChart, Recommended PivotTables and Field List. Design has Subtotals, Grand Totals, Report Layout (compact and tabular form), the PivotTable Style Options and the PivotTable Styles gallery. Add Excel's Value Field Settings (Custom Name, which refuses a source field's name as Excel does, Summarize Values By and Number Format through Format Cells), PivotTable Options, Change PivotTable Data Source, Move PivotTable and Recommended PivotTables (also on Insert › Tables). Data › Refresh All also refreshes pivots. New `PivotDefinition` options `autofitColumns` (Excel's "Autofit column widths on update", on by default) and `preserveFormatting` ("Preserve cell formatting on update"), kept in XLSX as `useAutoFormatting` and `preserveFormatting`. The Recommended PivotTables preview is styled by the new stylesheet part `styles/pivot-dialogs.css`.
+- Updated dependencies: @sheetwrite/core@0.8.0
+
 ## 0.7.4
 
 ### Patch Changes

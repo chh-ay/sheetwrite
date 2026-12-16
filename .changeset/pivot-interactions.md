@@ -1,6 +1,0 @@
----
-"@sheetwrite/core": minor
-"@sheetwrite/xlsx": minor
----
-
-Pivot tables answer the mouse and the keyboard as Excel's do. Double-click a value for Show Details: a new sheet, left of the pivot's, lists the source rows behind it as a table, in one undo step; `enableShowDetails: false` on a pivot (Excel's Enable Show Details, XLSX `enableDrill`) turns it off. Double-click a field's or a value's caption for its settings; a double-click never opens the cell editor on a pivot. Right-click a pivot cell for Excel's PivotTable menu instead of the cell menu: Copy, Format Cells, Number Format, Refresh, Sort, Filter (Clear Filter From, Keep Only Selected Items, Hide Selected Items), Subtotal "Field", Move, Remove "Field", Summarize Values By, Show Details, Field Settings or Value Field Settings, and Show or Hide Field List; Insert, Delete and Clear Contents, which a pivot's output refuses, are not offered. Typing over a value field's caption renames it. While entering a formula, pointing at a pivot value inserts `GETPIVOTDATA(...)` for it, as Excel's Generate GetPivotData does; `GridConfig.generateGetPivotData: false` inserts the plain reference. Context menu rows can show a check mark with `ContextMenuItem.checked`.

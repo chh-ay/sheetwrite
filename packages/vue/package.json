@@ -1,6 +1,6 @@
 {
   "name": "@sheetwrite/vue",
-  "version": "0.7.4",
+  "version": "0.8.0",
   "type": "module",
   "description": "A Vue 3 spreadsheet component: an Excel-compatible grid with formulas, pivot tables, charts and XLSX import and export, built on Sheetwrite.",
   "license": "MIT",

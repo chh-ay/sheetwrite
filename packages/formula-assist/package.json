@@ -1,6 +1,6 @@
 {
   "name": "@sheetwrite/formula-assist",
-  "version": "0.7.4",
+  "version": "0.8.0",
   "type": "module",
   "description": "Formula autocomplete for the Sheetwrite formula bar: suggests the rest of an Excel formula as you type, accepted with Tab.",
   "license": "MIT",
