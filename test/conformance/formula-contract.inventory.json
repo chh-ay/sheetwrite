@@ -7034,34 +7034,30 @@
       "googleSheets": "unverified",
       "openFormula": "unverified",
       "divergences": [
-        "REGEXTEST, REGEXEXTRACT, and REGEXREPLACE use the regex-lite syntax, not full PCRE2. Lookaround, backreferences, Unicode classes such as \\p{L}, and other patterns the engine cannot compile return #VALUE!.",
+        "REGEXTEST, REGEXEXTRACT and REGEXREPLACE support a smaller regular-expression syntax than Excel, which uses PCRE2. Lookahead and lookbehind, backreferences such as \\1, atomic groups, Unicode classes such as \\p{L}, and other patterns outside that syntax return #VALUE!.",
         "\\d, \\s, and \\w use ASCII character classes. \\b uses ASCII word boundaries.",
-        "As in Excel, caseSensitivity is 0 (case-sensitive, the default) or 1 (case-insensitive). Case-insensitive matching and the (?i) flag fold ASCII letters only. If caseSensitivity is 1 or the pattern enables an inline i flag, a pattern with a non-ASCII cased letter or a \\x, \\u, or \\U escape returns #VALUE!.",
-        "Regex programs are limited to 2 MiB. Text inputs and outputs are limited to 32,767 characters."
+        "As in Excel, case_sensitivity is 0 (match case, the default) or 1 (ignore case). Ignoring case, with 1 or with (?i) in the pattern, works for ASCII letters only: a pattern that then contains a non-ASCII letter with a case, such as é, or an \\x, \\u or \\U escape returns #VALUE!.",
+        "A pattern that compiles to more than 2 MiB returns #VALUE!, as does a text argument or result longer than 32,767 characters."
       ]
     },
     "excel-documented": {
       "excel": "documented",
       "googleSheets": "unverified",
       "openFormula": "unverified",
-      "divergences": [
-        "Google Sheets and OpenFormula results require producer evidence before compatibility is claimed."
-      ]
+      "divergences": []
     },
     "analysis-distributions": {
-      "excel": "divergent",
+      "excel": "documented",
       "googleSheets": "unverified",
       "openFormula": "unverified",
-      "divergences": [
-        "Scalar binary64 evaluation, not array broadcasting or blanket spreadsheet parity. Domain validation and finite numerical convergence may return #NUM!."
-      ]
+      "divergences": []
     },
     "analysis-descriptive": {
       "excel": "documented",
       "googleSheets": "unverified",
       "openFormula": "unverified",
       "divergences": [
-        "Regression functions skip pairs where either value is not a number. PERCENTRANK results are truncated, not rounded, to the requested significant digits."
+        "As in Excel, regression functions such as SLOPE skip a pair when either value is not a number, and PERCENTRANK.INC and PERCENTRANK.EXC truncate their result to the requested digits: PERCENTRANK.INC of 8 in Microsoft's example gives 0.666."
       ]
     },
     "analysis-forecast-ets": {
@@ -7069,10 +7065,10 @@
       "googleSheets": "unverified",
       "openFormula": "unverified",
       "divergences": [
-        "Excel does not publish its exponential-smoothing method; the rules were found by testing Excel and verified bit for bit. FORECAST.ETS, FORECAST.ETS.STAT and FORECAST.ETS.SEASONALITY match Excel on all 174 recorded values and on 99.9% of 6,250 random series; seasonality detection agrees on all 12,704 random and designed series tested.",
+        "Microsoft does not publish how Excel's exponential smoothing works; Sheetwrite's rules come from testing Excel. FORECAST.ETS, FORECAST.ETS.STAT and FORECAST.ETS.SEASONALITY give Excel's exact result for all 174 values recorded in Excel and for 99.9% of 6,250 random series. Seasonality detection agreed with Excel on all 12,704 series tested.",
         "FORECAST.ETS.CONFINT results can differ from Excel in the last one to three digits, because Excel's normal quantile uses its own algorithm.",
-        "With three or more values on one date, AVERAGE and SUM aggregation can add them in another order than Excel and differ in the last digit. A few in ten thousand other results differ in the last digit.",
-        "A timeline with points off its step grid, and the step FORECAST.ETS.STAT shows for quarterly and yearly dates, can differ."
+        "When three or more values share a date, the AVERAGE and SUM aggregations can add them in a different order from Excel and differ in the last digit. A few results in 10,000 otherwise differ in the last digit.",
+        "Results can differ when the timeline's dates do not fall on a regular step, and the step size FORECAST.ETS.STAT returns (statistic 8) can differ for quarterly and yearly dates."
       ]
     },
     "analysis-regression": {
@@ -7085,7 +7081,9 @@
       "excel": "documented",
       "googleSheets": "unverified",
       "openFormula": "unverified",
-      "divergences": ["Matrix functions use engine resource limits."]
+      "divergences": [
+        "MMULT, MINVERSE and MDETERM return #NUM! when a calculation needs more than about 2,000,000 multiplications, such as MMULT of two 126 × 126 matrices or MDETERM of a 130 × 130 matrix. MUNIT returns #NUM! for a result of more than 1,000,000 cells. Microsoft documents no such limits."
+      ]
     },
     "analysis-aggregate": {
       "excel": "documented",
@@ -7098,7 +7096,7 @@
       "googleSheets": "unverified",
       "openFormula": "unverified",
       "divergences": [
-        "Database criteria use header names, AND across columns, and OR across rows. Custom formula predicates under headers that are not database fields are not supported."
+        "Criteria columns must be headed by a column name of the database. Conditions in one criteria row must all match; a record matches if any row matches. Excel also accepts a formula criterion under a blank header or a header that is not a column name, such as =B2>6; Sheetwrite returns #VALUE! for it."
       ]
     },
     "analysis-lambda": {
@@ -7106,7 +7104,7 @@
       "googleSheets": "unverified",
       "openFormula": "unverified",
       "divergences": [
-        "LAMBDA uses lexical parameters and LET bindings. Calls are limited to depth 64 and 2000000 work units. Helpers reject nested arrays."
+        "As in Excel, a helper whose LAMBDA returns an array for one item returns #CALC!. REDUCE also returns #CALC! when the accumulator changes size between steps, as in REDUCE(0, A1:A3, LAMBDA(a, b, VSTACK(a, b))). One helper call runs its LAMBDA at most about 2,000,000 times, nested helpers included; beyond that it returns #NUM!."
       ]
     },
     "analysis-groupby": {
@@ -7114,8 +7112,7 @@
       "googleSheets": "unverified",
       "openFormula": "unverified",
       "divergences": [
-        "Aggregators must be a single eta-reduced built-in or a LAMBDA with one or two parameters. Vectors of functions are not supported.",
-        "Grouping and output use the engine spill and work limits."
+        "In GROUPBY and PIVOTBY, function must be one function: a built-in function name such as SUM, or a LAMBDA with one or two parameters. A list of functions, such as HSTACK(SUM,AVERAGE) or VSTACK(SUM,MAX), returns #VALUE!; Excel returns one set of results per function, side by side or one under another."
       ]
     },
     "excel-dynamic-reference": {
@@ -7123,13 +7120,17 @@
       "googleSheets": "unverified",
       "openFormula": "unverified",
       "divergences": [
-        "OFFSET and INDIRECT are volatile and return references. Multi-cell results spill when used as formula results; reference-taking functions consume the reference.",
-        "OFFSET requires a reference and positive height and width; omitted dimensions inherit the source shape. Row and column offsets truncate toward zero. Out-of-grid bounds return #REF!; nonpositive dimensions, nonnumeric offsets and a non-reference first argument return #VALUE!.",
-        "INDIRECT supports A1 by default and R1C1 when a1 is FALSE, including relative R1C1 coordinates, sheet-qualified references, defined names and table references. Invalid reference text and external workbook references return #REF!.",
-        "Reference text inside INDIRECT is not rewritten by fill, copy or structural edits. Ordinary reference arguments to OFFSET are rewritten.",
-        "References must stay within the Excel grid; reading beyond the loaded sheet retains the engine's #REF! behavior. Existing range, spill and work limits apply.",
-        "A reference that creates a runtime dependency cycle returns #CYCLE!.",
-        "Google Sheets and OpenFormula results require producer evidence before compatibility is claimed."
+        "INDIRECT returns #REF! for a reference to another workbook; Excel reads it while that workbook is open.",
+        "A sheet can have fewer rows and columns than Excel's grid. A reference to a cell past its last row or column returns #REF!; in Excel every sheet has 1,048,576 rows and 16,384 columns.",
+        "A circular reference made through OFFSET or INDIRECT returns #CYCLE!; Excel shows a circular-reference warning instead."
+      ]
+    },
+    "excel-reference-result": {
+      "excel": "divergent",
+      "googleSheets": "unverified",
+      "openFormula": "unverified",
+      "divergences": [
+        "ISREF and CELL do not see the result of INDEX or XLOOKUP as a reference: ISREF(INDEX(A1:B3,2,2)) returns FALSE and CELL(\"address\",INDEX(A1:B3,2,2)) returns #VALUE!. Only the range operator does, as in SUM(INDEX(A1:B3,1,1):B2). In Excel both return a reference."
       ]
     },
     "excel-reference-operators": {
@@ -7140,10 +7141,8 @@
         "A space between two references is the intersection operator. An empty intersection, or references on different sheets, return #NULL!. A non-reference operand returns #VALUE!. Spaces around other operators, after commas, before a closing parenthesis and between a function name and its parenthesis are not operators.",
         "A comma inside parentheses that are not a function call is the union operator, as in (A1:A2,C1:C2). Aggregate functions that read their arguments as a list of values accept a union. INDEX picks area area_num of a union, and an area_num past the last area returns #REF!. A union in any other position returns #VALUE!.",
         "AREAS counts the areas of a reference: the members of a union, or 1 for a cell, range or intersection. A non-reference argument returns #VALUE!.",
-        "A 3-D reference such as Sheet1:Sheet3!A1:B2 or 'Sheet 1:Sheet 3'!A1 spans the sheets between its endpoints in workbook tab order. SUM, AVERAGE, COUNT, COUNTA, MAX, MIN, PRODUCT, STDEV.S, STDEV.P, VAR.S and VAR.P accept it; any other position returns #VALUE!. Excel also accepts it in the A-suffixed aggregate functions.",
-        "A sheet inserted or moved inside the span joins it; a sheet moved out leaves it. Deleting an endpoint moves the endpoint to its inner neighbour; moving an endpoint past the other endpoint drops it; renaming an endpoint rewrites the formula text. Deleting every sheet of the span gives #REF!. Row and column edits do not change a 3-D reference. Cells beyond a smaller sheet's grid read as blank.",
-        "XLSX import and export keep the Excel formula text of intersections, unions and 3-D references.",
-        "Google Sheets and OpenFormula results require producer evidence before compatibility is claimed."
+        "A 3-D reference such as Sheet1:Sheet3!A1:B2 or 'Sheet 1:Sheet 3'!A1 covers the sheets between its two end sheets in tab order. Every function Excel lists for 3-D references accepts it except HSTACK and VSTACK, which return #VALUE!; STDEV.S, STDEV.P, VAR.S and VAR.P also accept it. Any other use returns #VALUE!.",
+        "In a 3-D reference, cells past a smaller sheet's last row or column read as blank."
       ]
     },
     "excel-reference-information": {
@@ -7152,10 +7151,9 @@
       "openFormula": "unverified",
       "divergences": [
         "CELL supports the info types address, col, contents, row and type. Other info types return #VALUE!.",
-        "CELL without a reference describes the cell of the formula, as in LibreOffice. Excel uses the last changed cell.",
-        "A formula that reads its own cell with FORMULATEXT, ISFORMULA or CELL is a #CYCLE! error.",
-        "Cells inside a spilled range and host-linked reference cells hold no formula. For them, FORMULATEXT returns #N/A and ISFORMULA returns FALSE.",
-        "Google Sheets and OpenFormula results require producer evidence before compatibility is claimed."
+        "CELL without a reference describes the cell that holds the formula. Excel describes the cell that is selected when it calculates.",
+        "A formula that reads its own cell with FORMULATEXT, ISFORMULA or CELL returns #CYCLE!. Excel allows it: FORMULATEXT of its own cell returns its formula.",
+        "Cells filled by a spill, and cells whose value the host app links to another cell, hold no formula: FORMULATEXT returns #N/A and ISFORMULA returns FALSE for them."
       ]
     },
     "excel-hyperlink-value": {
@@ -7163,8 +7161,7 @@
       "googleSheets": "unverified",
       "openFormula": "unverified",
       "divergences": [
-        "HYPERLINK returns its display value: the friendly name, or the link when there is no friendly name. The grid does not open the link. Use cell hyperlinks for links that open.",
-        "Google Sheets and OpenFormula results require producer evidence before compatibility is claimed."
+        "HYPERLINK returns its display value: the friendly name, or the link when there is no friendly name. The grid does not open the link. Use cell hyperlinks for links that open."
       ]
     },
     "analysis-lambda-call": {
@@ -7172,7 +7169,7 @@
       "googleSheets": "unverified",
       "openFormula": "unverified",
       "divergences": [
-        "LAMBDA uses lexical parameters and LET bindings. Calls are limited to depth 64 and 2000000 work units. Helpers reject nested arrays."
+        "A LAMBDA can call itself about 60 levels deep: a simple recursion stops after 62 nested calls, and a body that does more per call stops sooner, near 50. Deeper calls return #NUM!. Excel also returns #NUM! for too many recursive calls but does not publish its limit."
       ]
     },
     "analysis-compatibility": {
@@ -7180,7 +7177,7 @@
       "googleSheets": "unverified",
       "openFormula": "unverified",
       "divergences": [
-        "STDEV, STDEVP, VAR, VARP, MODE and COVAR evaluate with STDEV.S, STDEV.P, VAR.S, VAR.P, MODE.SNGL and COVARIANCE.P."
+        "As in Excel, STDEV, STDEVP, VAR, VARP, MODE and COVAR give the results of STDEV.S, STDEV.P, VAR.S, VAR.P, MODE.SNGL and COVARIANCE.P."
       ]
     },
     "analysis-hypothesis": {
@@ -7228,8 +7225,8 @@
       "googleSheets": "unverified",
       "openFormula": "unverified",
       "divergences": [
-        "Items name row and column fields only; the fields named on each axis must be its outer levels.",
-        "An item list in braces, report filter fields and OLAP item names are not supported and give #REF!."
+        "Field and item pairs can name only row and column fields, starting from the outermost field on each side: with Region then Product on rows, \"Product\",\"X\" alone returns #REF!.",
+        "Report filter fields and OLAP item names return #REF!. An item list in braces, such as {\"East\",\"West\"}, uses only its first item; Excel accepts several items in braces."
       ]
     }
   },
@@ -8703,7 +8700,7 @@
       "contractStatus": "supported",
       "signature": "index",
       "semantics": "lookup",
-      "dialects": "excel-documented",
+      "dialects": "excel-reference-result",
       "implementation": "implemented-assisted",
       "version": 1
     },
@@ -8747,7 +8744,7 @@
       "contractStatus": "supported",
       "signature": "xlookup",
       "semantics": "lookup",
-      "dialects": "excel-documented",
+      "dialects": "excel-reference-result",
       "implementation": "implemented-assisted",
       "version": 1
     },

@@ -304,5 +304,30 @@ export async function readSourceSheets(loaded: LoadedWorkbookPackage, context: X
       );
     }
   }
+  warn_query_tables(source_sheets, context);
   return { references, sourceReferences: source_references, sourceSheets: source_sheets, metadata };
+}
+
+/**
+ * One warning for all the tables an Excel query fills: their data is read and
+ * their queryTable parts are kept for export, but nothing refreshes them here.
+ */
+function warn_query_tables(sheets: readonly ParsedSheet[], context: XlsxCodecContext): void {
+  const filled = sheets.flatMap((sheet) =>
+    sheet.tables
+      .filter((table) => table.unsupportedFeatures?.includes("query-table"))
+      .map((table) => ({ sheet: sheet.name, table: table.name })),
+  );
+  const [first] = filled;
+  if (!first) return;
+  const names = filled.map((entry) => entry.table);
+  const message =
+    names.length === 1
+      ? `Table ${first.table} gets its data from an Excel query: its data was imported and the query link is kept for Excel, but Sheetwrite does not refresh it`
+      : `Tables ${names.slice(0, -1).join(", ")} and ${names.at(-1)} get their data from Excel queries: their data was imported and the query links are kept for Excel, but Sheetwrite does not refresh them`;
+  emitWarning(context, {
+    code: "unsupported-feature",
+    message,
+    ...(filled.every((entry) => entry.sheet === first.sheet) ? { sheet: first.sheet } : {}),
+  });
 }

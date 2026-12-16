@@ -32,24 +32,12 @@
   background: var(--sw-surface-1);
 }
 
-/* The caption reads under the picture, left-aligned. With the margin open
-   the picture reaches across the margin and the caption stays on the text's
-   edge, so the text column reads on unbroken. */
+/* The caption reads under the picture, left-aligned. */
 .sw-frame > figcaption {
   margin-top: var(--sw-space-2);
   color: var(--sw-fg-muted);
   font-size: var(--sw-text-small);
   line-height: var(--sw-leading-ui);
-}
-
-@container sw-document (min-width: 44rem) {
-  .sw-prose > .sw-frame {
-    margin-inline-start: calc(-1 * var(--sw-prose-margin));
-  }
-
-  .sw-prose > .sw-frame > figcaption {
-    margin-inline-start: var(--sw-prose-margin);
-  }
 }
 
 .sw-frame__hint {

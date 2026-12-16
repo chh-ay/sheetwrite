@@ -77,11 +77,23 @@ test("the hub lists every showcase as a row, runs the selected one beside the li
     }),
   ).toBe(true);
 
-  // A framework workbench is its own page: its row is listed, and no frame runs it.
+  // A framework workbench is its own page: its row is listed, no frame runs
+  // it, and the preview shows its picture, in the site's theme.
   const react = named("React");
   await react.focus();
   await expect(preview.locator("[data-preview-title]")).toHaveText("React");
   await expect(frame).toHaveCount(0);
+  const still = preview.locator("img[data-preview-still]");
+  await expect(still).toBeVisible();
+  await expect(still).toHaveAttribute("alt", /React showcase/);
+  const theme = await page.locator("html").getAttribute("data-theme");
+  const other_theme = theme === "light" ? "dark" : "light";
+  await expect(still).toHaveAttribute("src", new RegExp(`/react-${theme}\\.avif$`));
+  await page.locator("[data-theme-toggle]").first().click();
+  await expect(still).toHaveAttribute("src", new RegExp(`/react-${other_theme}\\.avif$`));
+  await expect(still).toBeVisible();
+  await formulas.focus();
+  await expect(still).toBeHidden();
 
   // Following a row opens its page.
   await formulas.click();

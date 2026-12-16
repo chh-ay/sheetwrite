@@ -1,38 +1,25 @@
-/* Content components most pages use (lib/content-components.ts): the
-   margin column, Steps, callouts, Card and CardGroup, Related, Tooltip,
+/* Content components most pages use (lib/content-components.ts): Steps,
+   callouts, Card and CardGroup, Related, Tooltip,
    CodeGroup and LiveGrid. Badges live in components.css. Accordion, the
    figure kit and Update styles are in styles/content/ and load only with
    the pages that use them. LiveGrid's few rules ride here: as a page
    stylesheet of its own they cost a render-blocking request for less than
    a kilobyte. */
 
-/* ── The margin column ─────────────────────────────────────────────────────
-   A guide reads like a book page with a wide left margin. Once the page's
-   text box is 44rem wide, the text moves right by --sw-prose-margin, and the
-   margin holds the steps' numbers, callout labels and the read-next label;
-   figures, diagrams and live grids reach across it, their captions on the
-   text's edge. Narrower, everything stacks in
-   one column. API pages keep their own layout: symbol pages (.sw-docs--api),
-   and the API front page and entry pages, known by their API blocks. */
+/* ── The page's text box ───────────────────────────────────────────────────
+   Text, headings, figures and components share one left edge, the title's.
+   Components that lay out by the text box's width query it here. API pages
+   keep their own layout: symbol pages (.sw-docs--api), and the API front
+   page and entry pages, known by their API blocks. */
 .sw-docs:not(.sw-docs--api)
   .sw-document:not(:has(.api-choose, .api-symbol-grid, .api-guide, .api-entry-table)) {
   container: sw-document / inline-size;
 }
 
-@container sw-document (min-width: 44rem) {
-  .sw-docs .sw-prose {
-    padding-inline-start: var(--sw-prose-margin);
-  }
-
-  .sw-prose > .sw-art-figure {
-    margin-inline-start: calc(-1 * var(--sw-prose-margin));
-  }
-}
-
 /* ── Steps: numbered rings joined by a line ────────────────────────────────
-   Each step's number is a ring on its title's first line, with a line down
-   to the next. With the margin open the rings stand at the margin's inner
-   edge and the steps keep the text's edge; narrower, they indent the step. */
+   Each step's number is a ring on its title's first line, at the text's
+   edge, with a line down to the next; the step's own text is indented
+   beside the ring. */
 /* Prose list, link and heading rules are overridden at the prose's own
    specificity: components are always inside .sw-prose. */
 .sw-prose .sw-steps {
@@ -118,36 +105,9 @@
   padding: var(--sw-space-3) 0 0;
 }
 
-@container sw-document (min-width: 44rem) {
-  .sw-docs .sw-prose .sw-step {
-    padding-left: 0;
-  }
-
-  .sw-step::before {
-    left: calc(-1 * (var(--sw-step-ring) + var(--sw-prose-margin-gap)));
-  }
-
-  .sw-step:not(:last-child)::after {
-    left: calc(-1 * ((var(--sw-step-ring) + var(--sw-hairline)) / 2 + var(--sw-prose-margin-gap)));
-  }
-
-  /* Steps inside a tab panel keep to the panel: their rings indent them. */
-  .sw-docs .sw-prose .sw-tabs .sw-step {
-    padding-left: var(--sw-step-indent);
-  }
-
-  .sw-tabs .sw-step::before {
-    left: 0;
-  }
-
-  .sw-tabs .sw-step:not(:last-child)::after {
-    left: calc((var(--sw-step-ring) - var(--sw-hairline)) / 2);
-  }
-}
-
 /* ── Callouts: Note, Info, Tip, Check, Warning, Danger, Excel ──────────────
-   A note between two rules of its tone. Its icon and its tone's name sit in
-   the margin, or before the text when the page is narrow. "As in Excel"
+   A note between two rules of its tone. Its icon stands before the text and
+   its tone's name above the text. "As in Excel"
    draws its icon in a selected cell, with the fill handle at its corner. */
 .sw-callout {
   --sw-callout-tone: var(--sw-info);
@@ -237,30 +197,6 @@
 
 .sw-callout .sw-callout__body > :last-child {
   margin-bottom: 0;
-}
-
-@container sw-document (min-width: 44rem) {
-  .sw-callout {
-    display: block;
-  }
-
-  .sw-callout__gutter,
-  .sw-callout .sw-callout__tone {
-    position: absolute;
-    left: calc(-1 * var(--sw-prose-margin));
-    width: calc(var(--sw-prose-margin) - var(--sw-prose-margin-gap));
-    justify-content: flex-end;
-    text-align: right;
-  }
-
-  .sw-callout__gutter {
-    top: var(--sw-space-3);
-  }
-
-  .sw-callout .sw-callout__tone {
-    top: calc(var(--sw-space-3) + var(--sw-icon-md) + var(--sw-space-2));
-    margin: 0;
-  }
 }
 
 /* ── Cards and card groups ─────────────────────────────────────────────── */
@@ -614,35 +550,17 @@ a.sw-tooltip__term {
   }
 }
 
-/* One column when narrow; with the margin open, the label moves into it. */
+/* One column when narrow. */
 @container sw-document (max-width: 40rem) {
   .sw-prose .sw-related__list {
     grid-template-columns: minmax(0, 1fr);
   }
 }
 
-@container sw-document (min-width: 44rem) {
-  .sw-prose .sw-related {
-    position: relative;
-  }
-
-  .sw-prose .sw-related__label {
-    position: absolute;
-    top: var(--sw-space-3);
-    left: calc(-1 * var(--sw-prose-margin));
-    width: calc(var(--sw-prose-margin) - var(--sw-prose-margin-gap));
-    margin: 0;
-    text-align: right;
-  }
-}
-
 /* ── LiveGrid: an editable grid; its space is held before it loads ─────────
    A bar on top says it is live. Until the engine arrives, the space draws a
    header row and the sheet's row lines, so the page does not move and the
-   reader sees what is coming. With the margin open the grid reaches across
-   it, as a figure does, and its caption stays on the text's edge; in a step
-   it keeps to the step's column. The grid sits in an island's wrapper, so it
-   is not a child of the prose. */
+   reader sees what is coming. */
 .sw-live-grid {
   --sw-live-row: var(--sw-space-6);
   margin: var(--sw-space-6) 0;
@@ -727,14 +645,4 @@ a.sw-tooltip__term {
   color: var(--sw-fg-muted);
   font-size: var(--sw-text-small);
   line-height: var(--sw-leading-ui);
-}
-
-@container sw-document (min-width: 44rem) {
-  .sw-prose .sw-live-grid:not(.sw-step__body .sw-live-grid) {
-    margin-inline-start: calc(-1 * var(--sw-prose-margin));
-  }
-
-  .sw-prose .sw-live-grid:not(.sw-step__body .sw-live-grid) > figcaption {
-    margin-inline-start: var(--sw-prose-margin);
-  }
 }

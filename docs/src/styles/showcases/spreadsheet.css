@@ -22,21 +22,43 @@
   font-size: var(--sw-text-caption);
 }
 
-/* The theme control: three rows of choices, then the code they make. */
+/* The theme control: three rows of choices, then the code they make. The
+   code wraps, so a long color never runs out of the card. */
 .sw-spreadsheet-theme {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: var(--sw-space-2);
 }
 
 .sw-spreadsheet-theme__code {
   margin: 0;
   padding: var(--sw-space-2) var(--sw-space-3);
-  overflow-x: auto;
   border-radius: var(--sw-radius-inner);
   background: var(--sw-surface-2);
   font-family: var(--sw-font-mono);
   font-size: var(--sw-text-caption);
-  white-space: pre;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+/* From tablets up, where the panel lays its groups in columns, the theme
+   takes the whole row as the keyboard strip does: each row of choices on one
+   line, the code beside them. */
+@media (min-width: 52rem) {
+  .sw-showcase__control-group:has(> .sw-showcase__control-body > .sw-spreadsheet-theme) {
+    grid-column: 1 / -1;
+  }
+
+  .sw-spreadsheet-theme {
+    grid-template-columns: max-content minmax(0, 1fr);
+    column-gap: var(--sw-space-6);
+  }
+
+  .sw-spreadsheet-theme__code {
+    grid-row: 1 / span 3;
+    grid-column: 2;
+    align-self: start;
+  }
 }
 
 @media (prefers-reduced-motion: reduce) {

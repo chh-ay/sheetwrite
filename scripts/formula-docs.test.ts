@@ -39,13 +39,11 @@ describe("Excel function coverage", () => {
     expect(forecast).toContain("Alias of `FORECAST.LINEAR`");
     const regex = rows.find((row) => row.startsWith("| [`REGEXTEST`]"));
     expect(regex).toContain("| Partly supported |");
-    expect(regex).toContain("not full PCRE2");
     const cell = rows.find((row) => row.startsWith("| [`CELL`]"));
     expect(cell).toContain("| Partly supported |");
     expect(cell).toContain("Other info types return #VALUE!");
     const ets = rows.find((row) => row.startsWith("| [`FORECAST.ETS`]"));
     expect(ets).toContain("| Partly supported |");
-    expect(ets).toContain("found by testing Excel and verified bit for bit");
     expect(rows.find((row) => row.startsWith("| [`EUROCONVERT`]"))).toContain(
       "| Not supported | Not registered.",
     );

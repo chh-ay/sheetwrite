@@ -1688,14 +1688,19 @@ async function walk_name_and_chart_steps(page: Page, how: SalesSelection): Promi
 }
 
 /**
- * The Theme control: Blue sets Theme.accent and the code shows it; Compact and
- * Square set the density and radius tokens the shell reads.
+ * The Theme control: Blue sets Theme.accent and the selection outline, and the
+ * code shows both; Compact and Square set the density and radius tokens the
+ * shell reads.
  */
 async function walk_theme_control(page: Page, touch: boolean): Promise<void> {
   const press = (locator: Locator) => (touch ? locator.tap() : locator.click());
   const code = page.getByTestId("spreadsheet-theme-code");
   await press(page.getByRole("group", { name: "Accent" }).getByRole("button", { name: "Blue" }));
   await expect(code).toContainText(/accent: "#(0f6cbd|62abf5)"/);
+  await expect(code).toContainText(/selectionBorder: "#(0f6cbd|62abf5)"/);
+  await expect
+    .poll(() => page.evaluate(() => window.__sheetwriteSpreadsheetGrid?.getTheme().selectionBorder))
+    .toMatch(/^#(0f6cbd|62abf5)$/);
   await press(
     page.getByRole("group", { name: "Density" }).getByRole("button", { name: "Compact" }),
   );
