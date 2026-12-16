@@ -3437,6 +3437,11 @@ interface ProtectedRange
     permissionKey?: string;
   }
 
+type ProtectionDecision
+  export type ProtectionDecision = "allow"
+    | "deny"
+    | "retry-rows";
+
 interface ProtectionRequest
   export interface ProtectionRequest {
     protectedRange: Readonly<ProtectedRange>;
@@ -3445,8 +3450,7 @@ interface ProtectionRequest
   }
 
 type ProtectionResolver
-  export type ProtectionResolver = (request: ProtectionRequest) => "allow"
-    | "deny";
+  export type ProtectionResolver = (request: ProtectionRequest) => ProtectionDecision;
 
 interface QueryAggregate
   export interface QueryAggregate {

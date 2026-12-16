@@ -9,6 +9,7 @@ import type {
   MutationIssue,
   MutationPolicyMode,
   ProtectedRange,
+  ProtectionDecision,
   ProtectionResolver,
   Sheet,
 } from "../types/document.js";
@@ -26,6 +27,7 @@ import {
   rangeContains,
   rangesIntersect,
 } from "./ranges.js";
+import { isRowSliceable, markRowSlice, RowSlicer, type RowSliceableOp } from "./row-slices.js";
 import type { SheetRegistry } from "./sheet-registry.js";
 
 export interface MutationPolicyResult {
@@ -148,16 +150,19 @@ export class StoreMutationPolicy {
       // A fill under many rules can raise millions of issues: they are joined
       // and copied without spreading them into arguments, which overflows the stack.
       let patch_issues: MutationIssue[] = [];
+      let retry_ranges: ProtectedRange[] = [];
       const sheet_id = patchSheetId(patch);
       if (sheet_id) {
+        const protection = this.protection_issues(
+          patch,
+          operation_index,
+          commit_reason,
+          protections_for(sheet_id),
+          resolver,
+        );
+        retry_ranges = protection.retry;
         patch_issues = patch_issues.concat(
-          this.protection_issues(
-            patch,
-            operation_index,
-            commit_reason,
-            protections_for(sheet_id),
-            resolver,
-          ),
+          protection.issues,
           // A paste or a fill lands its values as in Excel, whose validation
           // checks typed entries only (`paste.keepValidation` checks in the
           // grid), and undo and redo return to a document that was already allowed.
@@ -192,6 +197,30 @@ export class StoreMutationPolicy {
           operationIndex: operation_index,
           message: pivot_refusal,
         });
+      }
+
+      // Only a refusal that comes from "retry-rows" answers alone can be
+      // narrowed to rows; any other error refuses the operation as before.
+      if (
+        resolver &&
+        retry_ranges.length > 0 &&
+        isRowSliceable(patch) &&
+        patch_issues.every(
+          (issue) =>
+            issue.severity === "warning" ||
+            (issue.kind === "protection" &&
+              retry_ranges.some((range) => range.id === issue.protectedRangeId)),
+        )
+      ) {
+        const rows = this.retry_rows(patch, operation_index, commit_reason, retry_ranges, resolver);
+        for (const issue of patch_issues) {
+          if (issue.severity !== "warning") continue;
+          if (issue.kind !== "validation" || !rows.denied(issue.addr.row)) warnings.push(issue);
+        }
+        for (const issue of rows.rejections) rejections.push(issue);
+        if (rows.rejections.length === 0) allowed.push(patch);
+        else for (const slice of rows.slices) allowed.push(slice);
+        continue;
       }
 
       let rejected = false;
@@ -303,12 +332,13 @@ export class StoreMutationPolicy {
     commit_reason: CommitReason,
     protected_ranges: readonly ProtectedRange[],
     resolver: ProtectionResolver | undefined,
-  ): MutationIssue[] {
-    if (protected_ranges.length === 0) return [];
-    const affected = this.affected_ranges(patch);
-    if (affected.length === 0) return [];
-
+  ): { issues: MutationIssue[]; retry: ProtectedRange[] } {
     const issues: MutationIssue[] = [];
+    const retry: ProtectedRange[] = [];
+    if (protected_ranges.length === 0) return { issues, retry };
+    const affected = this.affected_ranges(patch);
+    if (affected.length === 0) return { issues, retry };
+
     const seen = new Set<string>();
     for (const protected_range of protected_ranges) {
       if (
@@ -319,33 +349,102 @@ export class StoreMutationPolicy {
       }
 
       seen.add(protected_range.id);
-      let allowed = false;
-      try {
-        allowed =
-          resolver?.({
-            protectedRange: protected_range,
-            operation: patch,
-            commitReason: commit_reason,
-          }) === "allow";
-      } catch {
-        allowed = false;
-      }
-
-      if (!allowed) {
-        issues.push({
-          kind: "protection",
-          severity: "error",
-          protectedRangeId: protected_range.id,
-          range: normalizedRange(protected_range.range),
-          operationIndex: operation_index,
-          message: protected_range.label
-            ? `Protected range "${protected_range.label}" denied this mutation`
-            : `Protected range "${protected_range.id}" denied this mutation`,
-        });
+      const decision = ask_resolver(resolver, protected_range, patch, commit_reason);
+      if (decision === "retry-rows") retry.push(protected_range);
+      if (decision !== "allow") {
+        issues.push(
+          protection_issue(
+            protected_range,
+            normalizedRange(protected_range.range),
+            operation_index,
+          ),
+        );
       }
     }
 
-    return issues;
+    return { issues, retry };
+  }
+
+  /**
+   * Ask each range that answered "retry-rows" about each row that `patch`
+   * changes inside it. Returns the slices of the rows that every range allows,
+   * and one issue for each run of rows that one range denies, with the run's
+   * cells as its range: two ranges that deny the same row give two issues.
+   */
+  private retry_rows(
+    patch: RowSliceableOp,
+    operation_index: number,
+    commit_reason: CommitReason,
+    ranges: readonly ProtectedRange[],
+    resolver: ProtectionResolver,
+  ): { slices: DocumentOp[]; rejections: MutationIssue[]; denied: (row: number) => boolean } {
+    const slicer = new RowSlicer(patch);
+    const { bounds } = slicer;
+    const targets = ranges.map((range) => normalizedRange(range.range));
+    const denied_rows = new Uint8Array(bounds.end.row - bounds.start.row + 1);
+    // The row where each range's current run of denied rows began, or -1.
+    const run_starts = ranges.map(() => -1);
+    const rejections: MutationIssue[] = [];
+    const end_run = (index: number, end: number): void => {
+      const start = run_starts[index]!;
+      if (start < 0) return;
+      run_starts[index] = -1;
+      const target = targets[index]!;
+      rejections.push(
+        protection_issue(
+          ranges[index]!,
+          {
+            sheet: bounds.sheet,
+            start: { row: start, col: Math.max(bounds.start.col, target.start.col) },
+            end: { row: end, col: Math.min(bounds.end.col, target.end.col) },
+          },
+          operation_index,
+        ),
+      );
+    };
+
+    for (let row = bounds.start.row; row <= bounds.end.row; row++) {
+      const row_slice = slicer.writes(row) ? slicer.slice(row, row) : undefined;
+      for (const [index, target] of targets.entries()) {
+        if (!row_slice || row < target.start.row || row > target.end.row) {
+          end_run(index, row - 1);
+          continue;
+        }
+        markRowSlice(row_slice, patch);
+        if (ask_resolver(resolver, ranges[index]!, row_slice, commit_reason) === "allow") {
+          end_run(index, row - 1);
+        } else {
+          denied_rows[row - bounds.start.row] = 1;
+          if (run_starts[index]! < 0) run_starts[index] = row;
+        }
+      }
+    }
+    for (const index of targets.keys()) end_run(index, bounds.end.row);
+
+    const slices: DocumentOp[] = [];
+    if (rejections.length > 0) {
+      let start = -1;
+      for (let row = bounds.start.row; row <= bounds.end.row + 1; row++) {
+        const allowed = row <= bounds.end.row && denied_rows[row - bounds.start.row] === 0;
+        if (allowed && start < 0) start = row;
+        if (allowed || start < 0) continue;
+        const slice = slicer.slice(start, row - 1);
+        if (slice) {
+          markRowSlice(slice, patch);
+          slices.push(slice);
+        }
+        start = -1;
+      }
+    }
+
+    return {
+      slices,
+      rejections,
+      denied: (row) =>
+        row >= bounds.start.row &&
+        row <= bounds.end.row &&
+        denied_rows[row - bounds.start.row] === 1,
+    };
   }
 
   private affected_ranges(patch: DocumentOp): Range[] {
@@ -668,5 +767,39 @@ function pivot_overlap_issue(
   return {
     ...pivot_output_issue(pivot_id, range, operation_index),
     message: PIVOT_OVERLAP_MESSAGE,
+  };
+}
+
+/** The resolver's answer; no resolver, or one that throws, denies. */
+function ask_resolver(
+  resolver: ProtectionResolver | undefined,
+  protected_range: ProtectedRange,
+  operation: DocumentOp,
+  commit_reason: CommitReason,
+): ProtectionDecision {
+  try {
+    return (
+      resolver?.({ protectedRange: protected_range, operation, commitReason: commit_reason }) ??
+      "deny"
+    );
+  } catch {
+    return "deny";
+  }
+}
+
+function protection_issue(
+  protected_range: ProtectedRange,
+  range: Range,
+  operation_index: number,
+): MutationIssue {
+  return {
+    kind: "protection",
+    severity: "error",
+    protectedRangeId: protected_range.id,
+    range,
+    operationIndex: operation_index,
+    message: protected_range.label
+      ? `Protected range "${protected_range.label}" denied this mutation`
+      : `Protected range "${protected_range.id}" denied this mutation`,
   };
 }

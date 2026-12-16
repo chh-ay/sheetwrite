@@ -9,7 +9,16 @@ import { releaseEngineMemory } from "../src/engine-memory.js";
 import { initSheetwrite } from "../src/grid.js";
 import { encodeRestoreBlock } from "../src/restore-block.js";
 import { IncompleteDataError, SheetwriteStore } from "../src/store.js";
-import type { CellAddress, CellStyle, ChangeEvent, DocumentOp, Workbook } from "../src/types.js";
+import type {
+  CellAddress,
+  CellScalar,
+  CellStyle,
+  ChangeEvent,
+  CommitReason,
+  DocumentOp,
+  ProtectionResolver,
+  Workbook,
+} from "../src/types.js";
 import { makeColumnarData, makeWorkbook } from "./fixtures.js";
 
 const addr = (row: number, col: number) => ({ sheet: "s1", row, col });
@@ -1755,6 +1764,183 @@ describe("validation, protection, and notes metadata", () => {
       ).status,
     ).toBe("applied");
     store.dispose();
+  });
+
+  describe("a resolver that answers retry-rows", () => {
+    const rows = { sheet: "s1", start: { row: 0, col: 0 }, end: { row: 4, col: 0 } };
+    const kept = ["kept 0", "kept 1", "kept 2", "kept 3", "kept 4"];
+    const lock_rows =
+      (locked: readonly number[]): ProtectionResolver =>
+      (request) => {
+        const range = "range" in request.operation ? request.operation.range : null;
+        if (!range) return "deny";
+        if (range.start.row !== range.end.row) return "retry-rows";
+        return locked.includes(range.start.row) ? "deny" : "allow";
+      };
+    const store_with_rows = (protections = [{ id: "rows", range: rows }]): SheetwriteStore => {
+      const workbook = makeWorkbook(5);
+      workbook.sheets[0]!.protectedRanges = protections;
+      const store = new SheetwriteStore(workbook);
+      store.applyTransaction(
+        { patches: kept.map((value, row) => set_literal(addr(row, 0), value)) },
+        { source: "remote" },
+      );
+      return store;
+    };
+    const column = (store: SheetwriteStore) =>
+      kept.map((_, row) => store.getCell(addr(row, 0)).resolved);
+    const denied = (...spans: Array<[number, number]>) =>
+      spans.map(([start, end]) => ({
+        kind: "protection",
+        protectedRangeId: "rows",
+        range: { start: { row: start, col: 0 }, end: { row: end, col: 0 } },
+      }));
+    const paste: DocumentOp = {
+      op: "setBlock",
+      range: rows,
+      block: { rowCount: 5, colCount: 1, values: ["a", "b", "c", "d", "e"] },
+    };
+
+    it.each<[string, DocumentOp, CommitReason, number[], CellScalar[], Array<[number, number]>]>([
+      ["a paste, middle row", paste, "paste", [2], ["a", "b", "kept 2", "d", "e"], [[2, 2]]],
+      ["a paste, first row", paste, "paste", [0], ["kept 0", "b", "c", "d", "e"], [[0, 0]]],
+      ["a paste, last row", paste, "paste", [4], ["a", "b", "c", "d", "kept 4"], [[4, 4]]],
+      [
+        "a paste, alternate rows",
+        paste,
+        "paste",
+        [1, 3],
+        ["a", "kept 1", "c", "kept 3", "e"],
+        [
+          [1, 1],
+          [3, 3],
+        ],
+      ],
+      [
+        "a formula paste",
+        {
+          ...paste,
+          block: {
+            ...(paste as Extract<DocumentOp, { op: "setBlock" }>).block,
+            formulas: [
+              [0, "=1+1"],
+              [2, "=2+2"],
+              [4, "=3+3"],
+            ],
+          },
+        },
+        "paste",
+        [2],
+        [2, "b", "kept 2", "d", 6],
+        [[2, 2]],
+      ],
+      [
+        "a sparse range write",
+        {
+          op: "setRange",
+          range: rows,
+          cells: [0, 2, 4].map((row) => ({
+            rowOffset: row,
+            colOffset: 0,
+            value: { kind: "literal" as const, value: `r${row}` },
+          })),
+        },
+        "api",
+        [2, 3],
+        ["r0", "kept 1", "kept 2", "kept 3", "r4"],
+        [[2, 2]],
+      ],
+      [
+        "a clear",
+        { op: "clearRange", range: rows },
+        "clear",
+        [0, 1],
+        ["kept 0", "kept 1", null, null, null],
+        [[0, 1]],
+      ],
+    ])(
+      "writes the allowed rows of %s under the partial policy",
+      (_name, operation, reason, locked, expected, spans) => {
+        const store = store_with_rows();
+        store.setProtectionResolver(lock_rows(locked), "partial");
+
+        const result = store.applyTransaction({ patches: [operation] }, { commitReason: reason });
+
+        expect(result.status === "applied" ? result.rejections : result).toMatchObject(
+          denied(...spans),
+        );
+        expect(column(store)).toEqual(expected);
+        store.dispose();
+      },
+    );
+
+    it("reports each protected range's own denied rows", () => {
+      const store = store_with_rows([
+        { id: "rows", range: rows },
+        { id: "lower", range: { ...rows, start: { row: 2, col: 0 } } },
+      ]);
+      store.setProtectionResolver((request) => {
+        const range = "range" in request.operation ? request.operation.range : null;
+        if (!range) return "deny";
+        if (range.start.row !== range.end.row) return "retry-rows";
+        const locked = request.protectedRange.id === "rows" ? [1] : [1, 2, 3];
+        return locked.includes(range.start.row) ? "deny" : "allow";
+      }, "partial");
+
+      const result = store.applyTransaction({ patches: [paste] }, { commitReason: "paste" });
+
+      expect(result.status === "applied" ? result.rejections : result).toMatchObject([
+        { protectedRangeId: "rows", range: { start: { row: 1 }, end: { row: 1 } } },
+        { protectedRangeId: "lower", range: { start: { row: 2 }, end: { row: 3 } } },
+      ]);
+      expect(column(store)).toEqual(["a", "kept 1", "kept 2", "kept 3", "e"]);
+      store.dispose();
+    });
+
+    it("keeps validation warnings of the rows it writes only", () => {
+      const store = store_with_rows();
+      store.applyTransaction(
+        {
+          patches: [
+            {
+              op: "setValidationRule",
+              sheet: "s1",
+              rule: {
+                id: "short",
+                range: rows,
+                condition: { kind: "textLength", comparison: { operator: "lessThan", value: 2 } },
+                policy: "warn",
+                allowBlank: true,
+              },
+            },
+          ],
+        },
+        { source: "remote" },
+      );
+      store.setProtectionResolver(lock_rows([2]), "partial");
+
+      const result = store.applyTransaction(
+        {
+          patches: [
+            {
+              op: "setRange",
+              range: rows,
+              cells: [0, 2].map((row) => ({
+                rowOffset: row,
+                colOffset: 0,
+                value: { kind: "literal" as const, value: "too long" },
+              })),
+            },
+          ],
+        },
+        { commitReason: "api" },
+      );
+
+      expect(result.status === "applied" ? result.warnings : result).toMatchObject([
+        { kind: "validation", addr: { row: 0 } },
+      ]);
+      store.dispose();
+    });
   });
 
   it("serializes and structurally rebases validation, protection, and note metadata", () => {

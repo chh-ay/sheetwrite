@@ -109,7 +109,30 @@ This goes beyond Excel: a dropdown list keeps working after a paste, and the use
 
 ## Protection
 
-A `ProtectedRange` is saved with the workbook and enforced in the browser. Local edits to it are refused by default; your own `ProtectionResolver` can allow them. Atomic mode rejects the whole transaction. Partial mode applies the allowed operations and reports the rest.
+A `ProtectedRange` is saved with the workbook and enforced in the browser. Local edits to it are refused by default; your own `ProtectionResolver` can allow them. Atomic mode rejects the whole transaction. Partial mode applies the allowed operations and reports the rest. With no resolver, every local edit to a protected range is refused.
+
+The resolver answers once for each protected range an operation touches. A paste, a range write or Clear Contents is one operation, so `"deny"` refuses all of its rows. To lock some rows only, answer `"retry-rows"`. The store then asks again for each row that the operation changes inside that range, with that row's slice as `request.operation`:
+
+- It writes the rows that every protected range allows.
+- It reports one protection issue for each run of rows that one range denies. The issue's `range` holds the denied cells. When two ranges deny the same row, each reports its own issue.
+- Undo and redo restore and write those rows only.
+- Validation warnings stay for the rows that are written.
+- Under the atomic policy, one denied row still refuses the whole transaction.
+
+```ts compile title="Lock rows by their content"
+import type { ProtectionResolver } from "@sheetwrite/core";
+
+declare function isLocked(row: number): boolean;
+
+export const lockedRows: ProtectionResolver = ({ operation }) => {
+  if (!("range" in operation)) return "deny";
+  const { start, end } = operation.range;
+  if (start.row !== end.row) return "retry-rows";
+  return isLocked(start.row) ? "deny" : "allow";
+};
+```
+
+Only a value write (`setBlock`, `setRange`) or a clear (`clearRange`) can be retried. For any other operation, `"retry-rows"` is `"deny"`. It is also `"deny"` when another protected range denies the operation, or when the operation has a validation error or writes into a pivot table's output. Those refuse the whole operation, as before. A paste, a fill, undo and redo skip the store's validation, so for them only protection and pivot output can refuse a row. A row answer other than `"allow"` is `"deny"`.
 
 ## Notes
 
@@ -143,7 +166,7 @@ As in Excel, a shown note is saved with the workbook. Show/Hide Note sets the no
 | `DataValidationRule.showInputMessage` | `boolean` | Show the input message; `true` unless you turn it off. |
 | `ProtectedRange.label` / `permissionKey` | `string` | Optional metadata for the resolver and UI. |
 | `GridOptions.protectionResolver` / `grid.setProtectionResolver(resolver, mode?)` | `(request) => "allow" \| "deny"` | Decides each local write to a protected range. |
-| `GridOptions.mutationPolicy` | `"atomic"`, `"partial"` | Reject the whole transaction, or skip only the denied operations. |
+| `GridOptions.mutationPolicy` | `"atomic"`, `"partial"` | Reject the whole transaction, or skip only the denied operations. With `"retry-rows"`, skip only the denied rows of a paste, range write or clear. |
 | `grid.setNote(addr, text)` | `string`, or `null` to remove | Set or remove a cell's note; a note keeps its visibility. |
 | `{ op: "setNote", addr, text, visible }` | `visible`: `boolean` | Show or hide the note beside its cell; left out, the note keeps its visibility and a new note is hidden. |
 

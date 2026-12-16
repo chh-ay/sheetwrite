@@ -234,6 +234,21 @@
       "file": "packages/core/src/interaction-sessions.ts",
       "lines": 2928,
       "reason": "an object's menu opens as the touch action bar, and a pointer's menu opens with no row focused"
+    },
+    {
+      "file": "packages/core/src/document-controller.ts",
+      "lines": 2009,
+      "reason": "undo covers only the rows protection let a write change"
+    },
+    {
+      "file": "packages/core/src/store.ts",
+      "lines": 1637,
+      "reason": "a transaction the protection policy changed is admitted again"
+    },
+    {
+      "file": "packages/core/src/types/grid.ts",
+      "lines": 2270,
+      "reason": "mutationPolicy and setProtectionResolver describe retry-rows"
     }
   ]
 }
