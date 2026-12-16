@@ -300,7 +300,14 @@ export interface CellChange {
 export interface ChangeEvent {
   /** Operations that actually committed after policy and bounds filtering. */
   transaction: Transaction;
-  /** Cell-level before/after effects; empty for commits that only change metadata. */
+  /**
+   * Cell-level before/after effects; empty for commits that only change
+   * metadata. `setBlock`, `restoreBlock`, `clearRange`, `moveCells`,
+   * `moveRows`, `moveColumns` and `permuteRows` add their cells only while
+   * {@link Store.setDetailedChangeCapture} is on; `set` and `setRange` always
+   * do. Undo and redo follow the operations they replay.
+   * `transaction.patches` always holds every operation.
+   */
   changes: CellChange[];
   /** What produced this commit — see {@link CommitReason}. */
   commitReason: CommitReason;
