@@ -16,6 +16,8 @@ import {
  * Content components for MDX pages: Steps,
  * Card and CardGroup, Related, Note, Tip, Warning, Info, Check, Danger and
  * Excel, Tabs and CodeGroup, Accordion, Frame, Badge, Tooltip and Update,
+ * a release's Highlights, an upgrade guide's Change, Why, ChangeTable and
+ * UntypedChanges,
  * plus the figure kit's Screenshot, Diagram, Annotated and Compare.
  *
  * Pages write them as JSX. This rehype plugin turns each into static HTML at
@@ -67,6 +69,11 @@ export const CONTENT_COMPONENTS = {
   Update: ["version", "tags"],
   LiveGrid: ["name", "height", "label", "caption"],
   Related: ["pages"],
+  Highlights: ["pictures"],
+  Change: ["title", "id", "who", "area", "typed", "todo", "search"],
+  Why: [],
+  ChangeTable: [],
+  UntypedChanges: [],
 } as const satisfies Record<string, readonly string[]>;
 
 type ComponentName = keyof typeof CONTENT_COMPONENTS;
@@ -157,7 +164,10 @@ function attribute(node: ContentNode, name: string): string | undefined {
   const found = node.attributes?.find((item) => item.name === name);
   if (found === undefined) return undefined;
   if (found.value === null || found.value === undefined) return "true";
-  return typeof found.value === "string" ? found.value : found.value.value.trim();
+  if (typeof found.value === "string") return found.value;
+  // A `{"…"}` string expression, for text a quoted attribute cannot hold.
+  const expression = found.value.value.trim();
+  return expression.startsWith('"') ? (JSON.parse(expression) as string) : expression;
 }
 
 function required(node: ContentNode, name: string): string {
@@ -738,6 +748,304 @@ function related(node: ContentNode): ContentNode {
   return element("div", [], { className: [RELATED_CLASS], dataPages: pages.join(" ") });
 }
 
+/**
+ * A highlight's picture: a capture from the screenshot script, or `null`
+ * for a highlight that has no view to show, such as speed or an API.
+ */
+interface HighlightPicture {
+  readonly shot: string;
+  readonly alt: string;
+  readonly size?: ShotSize;
+}
+
+/** The width of a highlight's picture: the full column for the first, half for the rest. */
+const LEAD_HIGHLIGHT_SIZES = "(max-width: 48rem) 100vw, 46rem";
+const HIGHLIGHT_SIZES = "(max-width: 40rem) 100vw, 23rem";
+
+/**
+ * `<Highlights pictures={[…]}>` around a release's list of highlights: each
+ * item, a bold title and one paragraph, becomes a card with the picture at
+ * the same position in `pictures`. The text stays the list's own, so the
+ * release notes are written once; the first card spans the row.
+ */
+function highlights(node: ContentNode): ContentNode {
+  const list = (node.children ?? []).find((child) => child.tagName === "ul");
+  if (list === undefined) throw new Error("<Highlights> wraps a bulleted list");
+  const items = (list.children ?? []).filter((child) => child.tagName === "li");
+  const pictures = JSON.parse(required(node, "pictures")) as (HighlightPicture | null)[];
+  if (pictures.length !== items.length) {
+    throw new Error(`<Highlights> has ${items.length} items and ${pictures.length} pictures`);
+  }
+  const cards = items.map((item, index) => {
+    const content = unwrap_paragraph(item.children ?? []);
+    const [first, ...rest] = content;
+    if (first?.tagName !== "strong") {
+      throw new Error("Each highlight starts with its title in bold");
+    }
+    const picture = pictures[index] ?? null;
+    const shots =
+      picture === null
+        ? []
+        : [
+            {
+              ...themed_shots(
+                picture.shot,
+                picture.alt,
+                picture.size ?? "highlight",
+                index === 0 ? LEAD_HIGHLIGHT_SIZES : HIGHLIGHT_SIZES,
+              ),
+              properties: { className: ["sw-shots", "sw-highlight__shot"] },
+            },
+          ];
+    return element(
+      "li",
+      [
+        ...shots,
+        // The list's bold title ends in a period; the card's heading does not.
+        element(
+          "h3",
+          (first.children ?? []).map((child) =>
+            child.type === "text" ? text((child.value ?? "").replace(/\.\s*$/, "")) : child,
+          ),
+          {
+            className: ["sw-highlight__title"],
+          },
+        ),
+        element("p", rest, { className: ["sw-highlight__body"] }),
+      ],
+      { className: picture === null ? ["sw-highlight", "sw-highlight--text"] : ["sw-highlight"] },
+    );
+  });
+  return element("ul", cards, { className: ["sw-highlights"] });
+}
+
+/** One breaking change as the upgrade checklist lists it. */
+interface ChangeEntry {
+  readonly id: string;
+  readonly title: string;
+  /** Where the change is: one of `CHANGE_AREAS`. */
+  readonly area: ChangeArea;
+  /** Whether a type check finds the code that the change reaches. */
+  readonly typed: boolean;
+  /** What to do, in one short line. */
+  readonly todo: string;
+}
+
+/**
+ * The parts of Sheetwrite an upgrade guide groups its changes by, in the
+ * order its table lists them; each is also a section heading of the guide.
+ */
+const CHANGE_AREAS = {
+  install: "Installing and the engine",
+  api: "Grid and document API",
+  values: "Formulas and values",
+  styling: "Styling",
+  sync: "Sync and storage",
+} as const;
+
+type ChangeArea = keyof typeof CHANGE_AREAS;
+
+function area_of(node: ContentNode, title: string): ChangeArea {
+  const area = required(node, "area");
+  if (!Object.hasOwn(CHANGE_AREAS, area)) {
+    throw new Error(
+      `<Change title="${title}"> area "${area}" is one of ${Object.keys(CHANGE_AREAS).join(", ")}`,
+    );
+  }
+  return area as ChangeArea;
+}
+
+function typed_of(node: ContentNode, title: string): boolean {
+  const typed = required(node, "typed");
+  if (typed !== "yes" && typed !== "no") {
+    throw new Error(`<Change title="${title}"> typed is "yes" or "no"`);
+  }
+  return typed === "yes";
+}
+
+/**
+ * `<Change title who search>`: one breaking change of an upgrade guide as a
+ * card. The body says what changed; `<Why>` says why; a `<Compare>` shows
+ * the code before and after; `search` lists what to look for in your code to
+ * tell whether the change reaches it, and `who` says whom it reaches.
+ */
+function change(node: ContentNode, entries: ChangeEntry[]): ContentNode {
+  const title = required(node, "title");
+  const who = required(node, "who");
+  // The id rehype-slug gives the same heading, so links to it keep working.
+  const id =
+    attribute(node, "id") ??
+    title
+      .toLowerCase()
+      .replace(/[^\p{Letter}\p{Mark}\p{Number}\p{Connector_Punctuation} -]/gu, "")
+      .replaceAll(" ", "-");
+  const search = list_attribute(node, "search");
+  entries.push({
+    id,
+    title,
+    area: area_of(node, title),
+    typed: typed_of(node, title),
+    todo: required(node, "todo"),
+  });
+  const body = node.children ?? [];
+  const why = body.filter((child) => child.name === "Why");
+  // Compare renders before its Change (the tree is visited children first).
+  const compares = body.filter((child) => {
+    const classes = child.properties?.className;
+    return Array.isArray(classes) && classes.includes("sw-compare");
+  });
+  const what = body.filter((child) => !why.includes(child) && !compares.includes(child));
+  const section = (label: string, children: ContentNode[], modifier: string) =>
+    element(
+      "div",
+      [
+        element("p", [text(label)], { className: ["sw-change__label"] }),
+        element("div", children, { className: ["sw-change__content"] }),
+      ],
+      { className: ["sw-change__part", `sw-change__part--${modifier}`] },
+    );
+  return element(
+    "section",
+    [
+      element(
+        "header",
+        [
+          element("h3", caption_nodes(title), { className: ["sw-change__title"], id }),
+          element("p", caption_nodes(who), { className: ["sw-change__who"] }),
+        ],
+        { className: ["sw-change__head"] },
+      ),
+      section("What changed", what, "what"),
+      ...(why.length === 0
+        ? []
+        : [
+            section(
+              "Why",
+              why.flatMap((child) => child.children ?? []),
+              "why",
+            ),
+          ]),
+      ...compares,
+      ...(search.length === 0
+        ? []
+        : [
+            section(
+              "Are you affected?",
+              [
+                element(
+                  "p",
+                  [
+                    text(
+                      search.length === 1
+                        ? "Yes, if your code has "
+                        : "Yes, if your code has any of ",
+                    ),
+                    ...search.flatMap((term, index) => [
+                      ...(index === 0 ? [] : [text(index === search.length - 1 ? " or " : ", ")]),
+                      element("code", [text(term)], {}),
+                    ]),
+                    text("."),
+                  ],
+                  {},
+                ),
+              ],
+              "affected",
+            ),
+          ]),
+    ],
+    { className: ["sw-change"], ariaLabelledBy: id },
+  );
+}
+
+/** A change's title as a link to its section. */
+function change_link(entry: ChangeEntry): ContentNode {
+  return element("a", caption_nodes(entry.title), { href: `#${entry.id}` });
+}
+
+/**
+ * `<ChangeTable />`: every breaking change on the page in one table, grouped
+ * by area: what changed, as a link to its section; what to do; and whether
+ * a type check finds it. On phones each row stacks (release.css).
+ */
+function change_table(entries: readonly ChangeEntry[]): ContentNode {
+  if (entries.length === 0) throw new Error("<ChangeTable /> needs <Change> sections on its page");
+  const head = element(
+    "thead",
+    [
+      element(
+        "tr",
+        ["What changed", "What to do", "Caught by TypeScript"].map((label) =>
+          element("th", [text(label)], { scope: "col" }),
+        ),
+      ),
+    ],
+    {},
+  );
+  const groups = Object.entries(CHANGE_AREAS).flatMap(([area, label]) => {
+    const rows = entries.filter((entry) => entry.area === area);
+    if (rows.length === 0) return [];
+    return [
+      element(
+        "tbody",
+        [
+          element("tr", [element("th", [text(label)], { colSpan: 3, scope: "rowgroup" })], {
+            className: ["sw-change-table__area"],
+          }),
+          ...rows.map((entry) =>
+            element(
+              "tr",
+              [
+                element("th", [change_link(entry)], { scope: "row" }),
+                element("td", caption_nodes(entry.todo), { dataLabel: "What to do" }),
+                element("td", [text(entry.typed ? "Yes" : "No")], {
+                  dataLabel: "Caught by TypeScript",
+                }),
+              ],
+              {},
+            ),
+          ),
+        ],
+        {},
+      ),
+    ];
+  });
+  return element(
+    "div",
+    [element("table", [head, ...groups], { className: ["sw-change-table__table"] })],
+    {
+      className: ["sw-change-table"],
+    },
+  );
+}
+
+/**
+ * `<UntypedChanges />`: the page's changes that a type check does not catch,
+ * as links grouped by area, so the reader skips the areas they don't use.
+ */
+function untyped_changes(entries: readonly ChangeEntry[]): ContentNode {
+  const untyped = entries.filter((entry) => !entry.typed);
+  if (untyped.length === 0) throw new Error("<UntypedChanges /> found no change that is not typed");
+  const groups = Object.entries(CHANGE_AREAS).flatMap(([area, label]) => {
+    const in_area = untyped.filter((entry) => entry.area === area);
+    if (in_area.length === 0) return [];
+    return [
+      element("dt", [text(label)], {}),
+      element(
+        "dd",
+        [
+          element(
+            "ul",
+            in_area.map((entry) => element("li", [change_link(entry)], {})),
+            {},
+          ),
+        ],
+        {},
+      ),
+    ];
+  });
+  return element("dl", groups, { className: ["sw-untyped-changes"] });
+}
+
 function badge(node: ContentNode): ContentNode {
   const color = attribute(node, "color") ?? "gray";
   const tone = BADGE_TONES[color];
@@ -859,6 +1167,7 @@ const STATIC: Partial<Record<ComponentName, (node: ContentNode) => ContentNode>>
   Tooltip: tooltip,
   Update: update,
   Related: related,
+  Highlights: highlights,
 };
 
 const jsx_attribute = (name: string, value: string): JsxAttribute => ({
@@ -947,6 +1256,9 @@ function runtime_import({
 /** The figure kit's stylesheet: frames, screenshots, diagrams and comparisons. */
 export const FIGURES_STYLESHEET = "/src/styles/content/figures.css";
 
+/** Release notes' highlights and an upgrade guide's change sections and table. */
+const RELEASE_STYLESHEET = "/src/styles/content/release.css";
+
 /**
  * Components whose styles most pages never need, each with its stylesheet
  * (from the docs root). A page that uses one exports the stylesheet's URL in
@@ -961,6 +1273,10 @@ const PAGE_STYLESHEETS: Partial<Record<ComponentName, string>> = {
   Annotated: FIGURES_STYLESHEET,
   Compare: FIGURES_STYLESHEET,
   Update: "/src/styles/content/update.css",
+  Highlights: RELEASE_STYLESHEET,
+  Change: RELEASE_STYLESHEET,
+  ChangeTable: RELEASE_STYLESHEET,
+  UntypedChanges: RELEASE_STYLESHEET,
 };
 
 /**
@@ -1121,6 +1437,9 @@ export function contentComponents() {
   return (tree: ContentNode, file: { path?: string }): void => {
     const used = new Set<RuntimeComponent>();
     const sheets = new Set<string>();
+    const changes: ChangeEntry[] = [];
+    // Filled once every Change on the page is known.
+    const change_lists: { node: ContentNode; render: typeof change_table }[] = [];
     const visit = (node: ContentNode): ContentNode => {
       if (node.children !== undefined) node.children = node.children.map(visit);
       if (!is_component(node)) return static_html(node) ?? node;
@@ -1149,11 +1468,21 @@ export function contentComponents() {
           glyph: callout_glyph(node),
         });
       }
+      if (node.name === "Change") return change(node, changes);
+      if (node.name === "ChangeTable" || node.name === "UntypedChanges") {
+        const placeholder = element("div", [], {});
+        change_lists.push({
+          node: placeholder,
+          render: node.name === "ChangeTable" ? change_table : untyped_changes,
+        });
+        return placeholder;
+      }
       const render = STATIC[node.name];
-      // Step renders inside Steps.
+      // Step renders inside Steps, and Why inside Change.
       return render === undefined ? node : render(node);
     };
     visit(tree);
+    for (const { node, render } of change_lists) Object.assign(node, render(changes));
     const imports = [...used].map((name) => runtime_import(RUNTIME_MODULES[name]));
     const styles = sheets.size === 0 ? [] : [stylesheets_export([...sheets])];
     const version = RELEASE_POST.exec(file.path ?? "")?.[1];

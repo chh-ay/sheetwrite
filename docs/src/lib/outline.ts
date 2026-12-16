@@ -74,6 +74,9 @@ function collect_outline(tree: HastElement): OutlineItem[] {
       const id = child.properties?.id;
       const is_member = child.tagName === "article" && has_class(child, "api-member");
       const is_heading = child.tagName === "h2" || child.tagName === "h3";
+      // An upgrade guide's change sections, and their headings, are listed
+      // by its table already; the outline keeps to the areas.
+      if (has_class(child, "sw-change")) continue;
       const skipped =
         has_class(child, "api-search-anchor") ||
         (lists_members && has_class(child, "api-member-group"));
