@@ -634,6 +634,7 @@ export function resolveThemeFromCss(el: HTMLElement): Partial<Theme> {
     ["accent", "--sheetwrite-accent"],
     ["selection", "--sheetwrite-selection"],
     ["selectionBorder", "--sheetwrite-selection-border"],
+    ["fillHandle", "--sheetwrite-fill-handle"],
     ["searchMatch", "--sheetwrite-search-match"],
     ["searchActiveMatch", "--sheetwrite-search-active"],
     ["highlight", "--sheetwrite-highlight"],

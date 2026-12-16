@@ -37,6 +37,11 @@ export interface Theme {
   selection: string;
   /** CSS color used for the active selection outline. */
   selectionBorder: string;
+  /**
+   * CSS color of the fill handle at the selection's bottom-right corner.
+   * Without it the handle takes `selectionBorder`.
+   */
+  fillHandle?: string;
   /** Default data-row height in unzoomed CSS pixels. */
   rowHeight: number;
   /** Column-header height in unzoomed CSS pixels. */
