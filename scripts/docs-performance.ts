@@ -176,14 +176,14 @@ export async function renderLandingStory(): Promise<string> {
   return scale.machines.length === 0
     ? ""
     : renderSpeedupStory(
-        {
-          id: "story",
-          baseName: "Handsontable",
-          style: COMPARISON_STYLE,
-          machines: story_machines(scale.machines),
-        },
-        (name) => inlineIcon(name),
-      );
+      {
+        id: "story",
+        baseName: "Handsontable",
+        style: COMPARISON_STYLE,
+        machines: story_machines(scale.machines),
+      },
+      (name) => inlineIcon(name),
+    );
 }
 
 /** Download sizes on the landing page, Brotli-compressed as browsers fetch them. */
@@ -253,7 +253,9 @@ const ENGINE_FAMILY_CONTENTS: Readonly<Record<string, string>> = {
   text: "Text functions beyond the primary set, and the byte-counting functions",
   dates: "Date functions beyond the primary set",
   database: "Database functions, such as `DSUM`",
-  pivot: "Pivot tables, `GETPIVOTDATA`, the data model and its measures",
+  pivot: "Pivot tables, `GETPIVOTDATA` and the data model",
+  dax: "The data model's DAX measures and calculated columns",
+  forecast: "Exponential smoothing: `FORECAST.ETS` and its related functions",
   xlsx: "Formula conversion for XLSX import and export",
   memory: "Engine memory statistics, and memory export and import",
   functions: "Host functions that an application registers",
@@ -900,9 +902,9 @@ function story_machines(
             ...(theirs.length === 0
               ? {}
               : {
-                  base: median(theirs),
-                  baseSpread: [Math.min(...theirs), Math.max(...theirs)] as const,
-                }),
+                base: median(theirs),
+                baseSpread: [Math.min(...theirs), Math.max(...theirs)] as const,
+              }),
           },
         ];
       }),
@@ -1001,12 +1003,12 @@ function data_figure(machines: readonly MachineEvidence<DataEvidence>[]): string
             return stat === undefined
               ? []
               : [
-                  {
-                    label: `${fmt_rows(rows)} rows`,
-                    role: "measured" as const,
-                    stat: fastestToP95(stat),
-                  },
-                ];
+                {
+                  label: `${fmt_rows(rows)} rows`,
+                  role: "measured" as const,
+                  stat: fastestToP95(stat),
+                },
+              ];
           }),
         })),
       (capture) => captureNote(capture.meta),
@@ -1092,9 +1094,9 @@ const ENGINE_COMPARISON_DIRECTORIES: ReadonlyArray<{
   readonly machine: "linux" | "mac";
   readonly directory: string;
 }> = [
-  { machine: "linux", directory: "bench/results/engine-comparison/linux" },
-  { machine: "mac", directory: "bench/results/engine-comparison/darwin" },
-];
+    { machine: "linux", directory: "bench/results/engine-comparison/linux" },
+    { machine: "mac", directory: "bench/results/engine-comparison/darwin" },
+  ];
 
 interface EngineComparisonManifest {
   readonly protocol: string;
@@ -1168,13 +1170,13 @@ async function render_engine_change(machines: readonly CaptureMachine[]): Promis
       return before === undefined
         ? []
         : [
-            {
-              id: `${measured.id}/${measured.size}`,
-              label: workload_label(measured.id, measured.size),
-              base: fastestToP95(before.stat),
-              measured: fastestToP95(measured.stat),
-            },
-          ];
+          {
+            id: `${measured.id}/${measured.size}`,
+            label: workload_label(measured.id, measured.size),
+            base: fastestToP95(before.stat),
+            measured: fastestToP95(measured.stat),
+          },
+        ];
     });
     entries.push({
       machine,
@@ -1188,10 +1190,10 @@ async function render_engine_change(machines: readonly CaptureMachine[]): Promis
       owner === undefined
         ? undefined
         : await load_evidence(
-            `${owner.directory}/formula-results.json`,
-            reproductionCommand("formula-results.json"),
-            validate_formula_artifact,
-          );
+          `${owner.directory}/formula-results.json`,
+          reproductionCommand("formula-results.json"),
+          validate_formula_artifact,
+        );
     if (release !== undefined && "evidence" in release) {
       const pairs = shared_medians(control.evidence, release.evidence);
       const slowdown = median(pairs.map(([window, captured]) => window / captured));
@@ -1459,11 +1461,11 @@ function render_core_paths_section(
     return scenario === undefined
       ? []
       : [
-          {
-            value: formatMs(scenario.timing.median),
-            label: readableText(scenario_label(scenario.unit)),
-          },
-        ];
+        {
+          value: formatMs(scenario.timing.median),
+          label: readableText(scenario_label(scenario.unit)),
+        },
+      ];
   });
   const counters = evidence.scenarios.flatMap((scenario) =>
     Object.entries(scenario.counters).map(
@@ -1550,15 +1552,15 @@ function render_core_paths_section(
         ...(counters.length === 0
           ? []
           : [
-              "### Counters",
-              "",
-              "Non-time evidence recorded by the same runs.",
-              "",
-              "| Scenario | Counter | Value |",
-              "| --- | --- | ---: |",
-              ...counters,
-              "",
-            ]),
+            "### Counters",
+            "",
+            "Non-time evidence recorded by the same runs.",
+            "",
+            "| Scenario | Counter | Value |",
+            "| --- | --- | ---: |",
+            ...counters,
+            "",
+          ]),
         "### Correctness checkpoints",
         "",
         "| Scenario | Checkpoint |",
@@ -1585,9 +1587,9 @@ function xlsx_rows(capture: XlsxEvidence, metric: "time" | "memory"): PerfRow[] 
     // The codec capture records the median absolute deviation, not the fastest run.
     return Number.isFinite(run.mad)
       ? {
-          value: run.median,
-          spread: [run.median - run.mad, run.median + run.mad],
-        }
+        value: run.median,
+        spread: [run.median - run.mad, run.median + run.mad],
+      }
       : { value: run.median };
   };
   return capture.summaries
@@ -1597,23 +1599,23 @@ function xlsx_rows(capture: XlsxEvidence, metric: "time" | "memory"): PerfRow[] 
         baseline_commit === undefined
           ? undefined
           : capture.summaries.find(
-              (summary) =>
-                summary.engine === "baseline" &&
-                summary.operation === current.operation &&
-                summary.scenario === current.scenario,
-            );
+            (summary) =>
+              summary.engine === "baseline" &&
+              summary.operation === current.operation &&
+              summary.scenario === current.scenario,
+          );
       return {
         label: readableId(`${current.operation} ${current.scenario}`),
         bars: [
           ...(baseline === undefined
             ? []
             : [
-                {
-                  label: `Baseline ${(baseline_commit ?? "").slice(0, 7)}`,
-                  role: "base" as const,
-                  stat: stat_of(baseline),
-                },
-              ]),
+              {
+                label: `Baseline ${(baseline_commit ?? "").slice(0, 7)}`,
+                role: "base" as const,
+                stat: stat_of(baseline),
+              },
+            ]),
           {
             label: "Current",
             role: "measured" as const,
@@ -1676,9 +1678,9 @@ function render_xlsx_section(
     ...(baseline_commit === undefined
       ? ["This capture ran the current tree only. No codec comparison is claimed.", ""]
       : [
-          `Current and baseline are the same codec at different commits, measured in the same session. Baseline commit: ${shortHash(baseline_commit)}.`,
-          "",
-        ]),
+        `Current and baseline are the same codec at different commits, measured in the same session. Baseline commit: ${shortHash(baseline_commit)}.`,
+        "",
+      ]),
     "### Operation time",
     "",
     figure("time"),
@@ -1844,11 +1846,11 @@ export async function performanceReleases(): Promise<PerformanceReleases> {
     current,
     ...("evidence" in comparison
       ? {
-          comparison: {
-            base: comparison.evidence.releases.base,
-            candidate: comparison.evidence.releases.candidate,
-          },
-        }
+        comparison: {
+          base: comparison.evidence.releases.base,
+          candidate: comparison.evidence.releases.candidate,
+        },
+      }
       : {}),
   };
 }
@@ -1938,8 +1940,8 @@ export function splitPerformancePages(
       ...(releases.comparison === undefined
         ? []
         : [
-            `The [release comparison](/docs/performance/release-comparison/) compares ${releases.comparison.candidate} with ${releases.comparison.base}; the [${releases.comparison.candidate} release notes](/docs/releases/${releases.comparison.candidate}/#performance) summarize it.`,
-          ]),
+          `The [release comparison](/docs/performance/release-comparison/) compares ${releases.comparison.candidate} with ${releases.comparison.base}; the [${releases.comparison.candidate} release notes](/docs/releases/${releases.comparison.candidate}/#performance) summarize it.`,
+        ]),
     ].join(" "),
     "",
     ...PERFORMANCE_PAGES.map(
@@ -2354,11 +2356,11 @@ export async function renderEvidenceText(sizeHistoryOverride?: SizeHistory): Pro
         release.capturedAt === undefined
           ? "Date not recorded"
           : new Intl.DateTimeFormat("en", {
-              day: "numeric",
-              month: "short",
-              year: "numeric",
-              timeZone: "UTC",
-            }).format(new Date(release.capturedAt));
+            day: "numeric",
+            month: "short",
+            year: "numeric",
+            timeZone: "UTC",
+          }).format(new Date(release.capturedAt));
       const version_step =
         previous === undefined
           ? `<strong>v${release.version}</strong>`
