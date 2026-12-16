@@ -854,7 +854,6 @@ function excel_difference(
 } {
   const partial = dialect.excel === "divergent";
   const notes = string_array(dialect.divergences, `${formula.dialects}.divergences`)
-    .filter((note) => !note.startsWith("Google Sheets and OpenFormula"))
     .map((note) => note.replace(/^Available only[^.]*\.\s*/u, ""))
     .filter((note) => note.length > 0);
   if (partial && notes.length === 0) {
