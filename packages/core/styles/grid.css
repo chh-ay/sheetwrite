@@ -1211,7 +1211,7 @@
   align-content: start;
   gap: var(--sheetwrite-space-group);
   min-height: 0;
-  padding: var(--sheetwrite-space-sm) var(--sheetwrite-dialog-inset) var(--sheetwrite-space-group);
+  padding: var(--sheetwrite-space-sm) var(--sheetwrite-dialog-inset) var(--sheetwrite-space-related);
   overflow: auto;
   overscroll-behavior: contain;
   overflow-wrap: anywhere;
@@ -1234,14 +1234,18 @@
 }
 
 /* The button row. Buttons marked `data-start` (Import, Export) sit at its
-   start, apart from the ones that answer the dialog. */
+   start, apart from the ones that answer the dialog. The group space between
+   the body's content and the buttons is split across the body's edge, so a
+   scrolled body is cut the related space above the buttons, not against
+   them. */
 .sheetwrite-dialog-buttons {
   display: flex;
   flex: none;
   flex-wrap: wrap;
   justify-content: flex-end;
   gap: var(--sheetwrite-space-sm);
-  padding: 0 var(--sheetwrite-dialog-inset) var(--sheetwrite-dialog-inset);
+  padding: var(--sheetwrite-space-related) var(--sheetwrite-dialog-inset)
+    var(--sheetwrite-dialog-inset);
 }
 
 .sheetwrite-dialog-buttons > [data-start] + :not([data-start]) {
