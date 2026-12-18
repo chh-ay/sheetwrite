@@ -5764,6 +5764,106 @@
         }
       ],
       "returns": "scalar"
+    },
+    "random-array": {
+      "arguments": [
+        {
+          "name": "rows",
+          "required": false,
+          "default": 1,
+          "accepts": ["scalar", "reference"],
+          "repeat": "once"
+        },
+        {
+          "name": "columns",
+          "required": false,
+          "default": 1,
+          "accepts": ["scalar", "reference"],
+          "repeat": "once"
+        },
+        {
+          "name": "min",
+          "required": false,
+          "default": 0,
+          "accepts": ["scalar", "reference"],
+          "repeat": "once"
+        },
+        {
+          "name": "max",
+          "required": false,
+          "default": 1,
+          "accepts": ["scalar", "reference"],
+          "repeat": "once"
+        },
+        {
+          "name": "wholeNumber",
+          "required": false,
+          "default": false,
+          "accepts": ["scalar", "reference"],
+          "repeat": "once"
+        }
+      ],
+      "returns": "array"
+    },
+    "filter-xml": {
+      "arguments": [
+        {
+          "name": "xml",
+          "required": true,
+          "default": null,
+          "accepts": ["scalar", "reference"],
+          "repeat": "once"
+        },
+        {
+          "name": "xpath",
+          "required": true,
+          "default": null,
+          "accepts": ["scalar", "reference"],
+          "repeat": "once"
+        }
+      ],
+      "returns": "array"
+    },
+    "euro-convert": {
+      "entryChecked": false,
+      "arguments": [
+        {
+          "name": "number",
+          "required": true,
+          "default": null,
+          "accepts": ["scalar", "reference"],
+          "repeat": "once"
+        },
+        {
+          "name": "source",
+          "required": true,
+          "default": null,
+          "accepts": ["scalar", "reference"],
+          "repeat": "once"
+        },
+        {
+          "name": "target",
+          "required": true,
+          "default": null,
+          "accepts": ["scalar", "reference"],
+          "repeat": "once"
+        },
+        {
+          "name": "fullPrecision",
+          "required": false,
+          "default": false,
+          "accepts": ["scalar", "reference"],
+          "repeat": "once"
+        },
+        {
+          "name": "triangulationPrecision",
+          "required": false,
+          "default": null,
+          "accepts": ["scalar", "reference"],
+          "repeat": "once"
+        }
+      ],
+      "returns": "scalar"
     }
   },
   "semanticsProfiles": {
@@ -7026,6 +7126,51 @@
         "collaboration": "formula-source",
         "xlsxSource": "rewrite-on-structural-edit"
       }
+    },
+    "volatile-random-array": {
+      "shape": {
+        "scalar": "accepted",
+        "range": "contextual",
+        "array": "contextual",
+        "broadcast": "function-defined",
+        "result": "array"
+      },
+      "coercion": {
+        "blank": "zero",
+        "text": "number-if-parseable",
+        "boolean": "number",
+        "error": "propagate"
+      },
+      "text": {
+        "case": "not-applicable",
+        "wildcard": "not-applicable"
+      },
+      "environment": {
+        "locale": "invariant",
+        "dateSystem": "not-applicable"
+      },
+      "numeric": {
+        "tolerance": "function-defined",
+        "domain": "bounded",
+        "iteration": {
+          "kind": "none",
+          "maximum": null
+        }
+      },
+      "calculation": {
+        "dependencies": "tracked",
+        "lazy": "eager",
+        "spill": "array",
+        "fill": "relative-reference-rewrite",
+        "copy": "relative-reference-rewrite",
+        "structuralRewrite": "ast-reference-rewrite"
+      },
+      "persistence": {
+        "snapshot": "formula-source",
+        "history": "formula-source",
+        "collaboration": "formula-source",
+        "xlsxSource": "rewrite-on-structural-edit"
+      }
     }
   },
   "dialectProfiles": {
@@ -7163,7 +7308,6 @@
         "CELL without a reference describes the cell that holds the formula. Excel describes the cell that is selected when it calculates.",
         "As in Excel, FORMULATEXT, ISFORMULA, ROW, ROWS, COLUMN, COLUMNS, ISREF and CELL(\"address\"), CELL(\"row\") or CELL(\"col\") can read the formula's own cell. A formula that reads its own cell's value, as CELL(\"contents\") does, returns #CYCLE!, where Excel warns of a circular reference and shows 0.",
         "A formula that reaches its own cell through a LET name, a defined name, INDEX or an IF branch it does not take returns #CYCLE!, and so do two formulas that read each other's formula text; Excel calculates them.",
-        "FORMULATEXT and ISFORMULA of a range return one result for its first cell; Excel returns one result for each cell.",
         "Cells filled by a spill, and cells whose value the host app links to another cell, hold no formula: FORMULATEXT returns #N/A and ISFORMULA returns FALSE for them."
       ]
     },
@@ -7285,6 +7429,59 @@
       "divergences": [
         "Sheetwrite's math library rounds some sines, cosines, tangents, hyperbolic functions and arccosines differently from Excel's, by one unit in the last place. Measured against Excel 16: ACOS, ACOTH, COS, SEC, SINH, TAN and TANH 1 unit in the last place at most.",
         "Excel returns #NUM! when y/x overflows, as in ATAN2(1E-300,1E300); Sheetwrite returns the angle, pi/2."
+      ]
+    },
+    "excel-random-array": {
+      "excel": "divergent",
+      "googleSheets": "unverified",
+      "openFormula": "unverified",
+      "divergences": [
+        "RANDARRAY returns #NUM! for more than 1,000,000 cells; Excel spills it as far as the sheet goes.",
+        "Between bounds closer than Excel's generator can split, Excel returns the lower bound: RANDARRAY(1,1,0,1E-300) is 0, and RANDARRAY(1000,1,0,1E-300) stops Excel responding. Sheetwrite returns numbers between the bounds."
+      ]
+    },
+    "excel-web": {
+      "excel": "divergent",
+      "googleSheets": "unverified",
+      "openFormula": "unverified",
+      "divergences": [
+        "FILTERXML reads a node's text as VALUE does, so text that Excel reads as a number and VALUE does not stays text: $1,000.50, (5), 1 1/2, Jan 5, 2020/1/2 3:04 and Arabic-Indic digits. 1E-400 is 0 where Excel keeps the text, and a number followed by a no-break space is a number where Excel's is text.",
+        "FILTERXML of one node returns a one-cell array, so TYPE of it is 64; in Excel it is the node's value.",
+        "An XPath expression that visits more than 10,000,000 nodes returns #NUM!."
+      ]
+    },
+    "excel-euro-tools": {
+      "excel": "divergent",
+      "googleSheets": "unverified",
+      "openFormula": "unverified",
+      "divergences": [
+        "EUROCONVERT needs no add-in. In Excel it comes from the Euro Currency Tools add-in, and without the add-in the cell shows #NAME?."
+      ]
+    },
+    "excel-phonetic": {
+      "excel": "divergent",
+      "googleSheets": "unverified",
+      "openFormula": "unverified",
+      "divergences": [
+        "Cells hold no furigana, so PHONETIC returns #N/A for every reference, as Excel does for cells without furigana, and #VALUE! for a 3-D reference. Japanese editions of Excel return the furigana of text typed with a Japanese input method."
+      ]
+    },
+    "excel-character-codes": {
+      "excel": "divergent",
+      "googleSheets": "unverified",
+      "openFormula": "unverified",
+      "divergences": [
+        "CHAR reads the codes 128 to 159 as Latin-1 control characters; Excel reads them in the Windows-1252 code page, so CHAR(128) is the euro sign.",
+        "UNICHAR returns a character for a noncharacter code point such as 65535 or 1114111, and #VALUE! for a surrogate such as 55296; Excel returns #N/A for all of them."
+      ]
+    },
+    "excel-text-to-number": {
+      "excel": "divergent",
+      "googleSheets": "unverified",
+      "openFormula": "unverified",
+      "divergences": [
+        "VALUE reads less text as a number than Excel: a currency sign ($5), parentheses for a negative ((1,000)), a fraction (1 1/2), a month name (Jan 5), a date with slashes and a time (2020/1/2 3:04) and Arabic-Indic digits are #VALUE!.",
+        "VALUE reads 1E308 and a number followed by a no-break space as numbers; Excel returns #VALUE!."
       ]
     }
   },
@@ -7835,33 +8032,95 @@
         "status": "source-linked",
         "paths": ["crates/engine/src/store/pivot_tests.rs"]
       }
+    },
+    "analysis-random-array": {
+      "parser": {
+        "status": "implemented",
+        "paths": ["crates/engine/src/eval/analysis/mod.rs"]
+      },
+      "evaluator": {
+        "status": "implemented",
+        "paths": [
+          "crates/engine/src/eval/analysis/random_array.rs",
+          "crates/engine/src/eval/random.rs"
+        ]
+      },
+      "assist": {
+        "status": "implemented",
+        "paths": ["packages/core/src/formula-assist.ts"]
+      },
+      "evidence": {
+        "status": "source-linked",
+        "paths": ["crates/engine/src/eval/excel_results_tests.rs"]
+      }
+    },
+    "analysis-web": {
+      "parser": {
+        "status": "implemented",
+        "paths": ["crates/engine/src/eval/analysis/mod.rs"]
+      },
+      "evaluator": {
+        "status": "implemented",
+        "paths": [
+          "crates/engine/src/eval/analysis/web.rs",
+          "crates/engine/src/eval/analysis/web/xml.rs",
+          "crates/engine/src/eval/analysis/web/xpath.rs",
+          "crates/engine/src/eval/analysis/web/evaluate.rs"
+        ]
+      },
+      "assist": {
+        "status": "implemented",
+        "paths": ["packages/core/src/formula-assist.ts"]
+      },
+      "evidence": {
+        "status": "source-linked",
+        "paths": ["crates/engine/src/eval/excel_results_tests.rs"]
+      }
+    },
+    "analysis-phonetic": {
+      "parser": {
+        "status": "implemented",
+        "paths": ["crates/engine/src/eval/analysis/mod.rs"]
+      },
+      "evaluator": {
+        "status": "implemented",
+        "paths": ["crates/engine/src/eval/analysis/phonetic.rs"]
+      },
+      "assist": {
+        "status": "implemented",
+        "paths": ["packages/core/src/formula-assist.ts"]
+      },
+      "evidence": {
+        "status": "source-linked",
+        "paths": ["crates/engine/src/eval/excel_results_tests.rs"]
+      }
+    },
+    "analysis-euro": {
+      "parser": {
+        "status": "implemented",
+        "paths": ["crates/engine/src/eval/analysis/mod.rs"]
+      },
+      "evaluator": {
+        "status": "implemented",
+        "paths": ["crates/engine/src/eval/analysis/euro.rs"]
+      },
+      "assist": {
+        "status": "implemented",
+        "paths": ["packages/core/src/formula-assist.ts"]
+      },
+      "evidence": {
+        "status": "source-linked",
+        "paths": ["crates/engine/src/eval/excel_results_tests.rs"]
+      }
     }
   },
   "unsupportedCategories": [
-    {
-      "id": "volatile",
-      "title": "Volatile arrays",
-      "status": "unsupported",
-      "scope": "RANDARRAY returns a volatile array and is outside the supported contract.",
-      "examples": ["RANDARRAY"],
-      "source": "microsoft-excel-functions",
-      "section": "Math and trigonometry functions",
-      "implementation": {
-        "status": "missing",
-        "paths": []
-      },
-      "evidence": {
-        "status": "registration-tested",
-        "paths": ["scripts/formula-contract.test.ts"]
-      },
-      "version": 1
-    },
     {
       "id": "network",
       "title": "Network functions",
       "status": "unsupported",
       "scope": "Formula evaluation never performs network requests.",
-      "examples": ["ENCODEURL", "FILTERXML", "IMAGE", "WEBSERVICE"],
+      "examples": ["IMAGE", "WEBSERVICE"],
       "source": "microsoft-excel-functions",
       "section": "Web functions",
       "implementation": {
@@ -7932,8 +8191,8 @@
       "id": "language-services",
       "title": "Language services",
       "status": "unsupported",
-      "scope": "DETECTLANGUAGE and TRANSLATE call a translation service, and PHONETIC reads furigana that cells do not store. Formula evaluation calls no service and stores no phonetic text.",
-      "examples": ["DETECTLANGUAGE", "PHONETIC", "TRANSLATE"],
+      "scope": "DETECTLANGUAGE and TRANSLATE call a translation service. Formula evaluation calls no service.",
+      "examples": ["DETECTLANGUAGE", "TRANSLATE"],
       "source": "microsoft-excel-functions",
       "section": "Text functions",
       "implementation": {
@@ -7961,7 +8220,7 @@
     },
     {
       "canonical": "DOLLAR",
-      "aliases": [],
+      "aliases": ["USDOLLAR"],
       "family": "text",
       "contractStatus": "supported",
       "signature": "text-dollar",
@@ -9099,7 +9358,7 @@
       "contractStatus": "required-supported",
       "signature": "unary-value",
       "semantics": "text",
-      "dialects": "excel-documented",
+      "dialects": "excel-text-to-number",
       "implementation": "implemented-assisted",
       "version": 1
     },
@@ -9132,7 +9391,7 @@
       "contractStatus": "required-supported",
       "signature": "unary-number",
       "semantics": "text",
-      "dialects": "excel-documented",
+      "dialects": "excel-character-codes",
       "implementation": "implemented-assisted",
       "version": 1
     },
@@ -9154,7 +9413,7 @@
       "contractStatus": "required-supported",
       "signature": "unary-number",
       "semantics": "text",
-      "dialects": "excel-documented",
+      "dialects": "excel-character-codes",
       "implementation": "implemented-assisted",
       "version": 1
     },
@@ -13424,6 +13683,61 @@
       "semantics": "information",
       "dialects": "analysis-pivot-data",
       "implementation": "analysis-pivot-data",
+      "version": 1
+    },
+    {
+      "canonical": "RANDARRAY",
+      "aliases": [],
+      "family": "math",
+      "contractStatus": "supported",
+      "signature": "random-array",
+      "semantics": "volatile-random-array",
+      "dialects": "excel-random-array",
+      "implementation": "analysis-random-array",
+      "version": 1
+    },
+    {
+      "canonical": "ENCODEURL",
+      "aliases": [],
+      "family": "text",
+      "contractStatus": "supported",
+      "signature": "roman-text",
+      "semantics": "text",
+      "dialects": "excel-documented",
+      "implementation": "analysis-web",
+      "version": 1
+    },
+    {
+      "canonical": "FILTERXML",
+      "aliases": [],
+      "family": "text",
+      "contractStatus": "supported",
+      "signature": "filter-xml",
+      "semantics": "array",
+      "dialects": "excel-web",
+      "implementation": "analysis-web",
+      "version": 1
+    },
+    {
+      "canonical": "PHONETIC",
+      "aliases": [],
+      "family": "text",
+      "contractStatus": "supported",
+      "signature": "required-reference",
+      "semantics": "text",
+      "dialects": "excel-phonetic",
+      "implementation": "analysis-phonetic",
+      "version": 1
+    },
+    {
+      "canonical": "EUROCONVERT",
+      "aliases": [],
+      "family": "financial",
+      "contractStatus": "supported",
+      "signature": "euro-convert",
+      "semantics": "financial",
+      "dialects": "excel-euro-tools",
+      "implementation": "analysis-euro",
       "version": 1
     }
   ],

@@ -20,6 +20,8 @@ const INVENTORY_PATH = resolve(ROOT, "test/conformance/formula-contract.inventor
 const TABLE_PATH = resolve(ROOT, "crates/engine/src/calc/signature_table.rs");
 /** `max` of a function whose arguments repeat without a limit of their own, and "no index". */
 const UNBOUNDED = 255;
+/** The shape that checks nothing. */
+const UNCHECKED = `Signature { min: 0, max: ${UNBOUNDED}, pairs_offset: None, fixed_references: 0, repeat_from: ${UNBOUNDED}, repeat_width: 1, repeat_references: 0 }`;
 
 interface InventoryArgument {
   readonly required: boolean;
@@ -29,7 +31,14 @@ interface InventoryArgument {
 }
 
 interface Inventory {
-  readonly signatureProfiles: Record<string, { readonly arguments: readonly InventoryArgument[] }>;
+  readonly signatureProfiles: Record<
+    string,
+    {
+      readonly arguments: readonly InventoryArgument[];
+      /** `false` for an add-in function, which Excel enters with any arguments. */
+      readonly entryChecked?: boolean;
+    }
+  >;
   readonly functions: readonly {
     readonly canonical: string;
     readonly aliases?: readonly string[];
@@ -74,15 +83,14 @@ function signature_fields(parameters: readonly InventoryArgument[]): string {
 
 /** `signature_table.rs` for `inventory`. */
 function signature_table(inventory: Inventory): string {
-  // The first shape checks nothing: a function the inventory does not list.
-  const profiles = [
-    `Signature { min: 0, max: ${UNBOUNDED}, pairs_offset: None, fixed_references: 0, repeat_from: ${UNBOUNDED}, repeat_width: 1, repeat_references: 0 }`,
-  ];
+  // The first shape checks nothing: a function the inventory does not list,
+  // or an add-in function.
+  const profiles = [UNCHECKED];
   const rows: [string, number][] = [];
   for (const entry of inventory.functions) {
     const profile = inventory.signatureProfiles[entry.signature];
     if (profile === undefined) throw new Error(`${entry.canonical}: no profile ${entry.signature}`);
-    const fields = signature_fields(profile.arguments);
+    const fields = profile.entryChecked === false ? UNCHECKED : signature_fields(profile.arguments);
     if (!profiles.includes(fields)) profiles.push(fields);
     for (const written of [entry.canonical, ...(entry.aliases ?? [])]) {
       rows.push([written.toUpperCase(), profiles.indexOf(fields)]);

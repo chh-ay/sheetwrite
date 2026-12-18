@@ -228,4 +228,41 @@ mod volatile_recalculation {
             );
         }
     }
+
+    #[cfg(feature = "analysis")]
+    #[test]
+    fn randarray_redraws_its_spill_at_every_edit_inside_its_bounds() {
+        const DRAWS: usize = 100;
+        const ROWS: usize = 3;
+        const EDIT_COL: usize = 5;
+        let mut store = CellStore::new();
+        let sheet = store.add_sheet(6, ROWS);
+        store.set_formula(sheet, 0, 0, "=RANDARRAY(3,2,-1,1)", 0);
+        store.set_formula(sheet, 0, 2, "=RANDARRAY(3,1,1,3,TRUE)", 0);
+
+        let mut wholes = [false; 3];
+        let mut previous = f64::NAN;
+        for draw in 0..DRAWS {
+            store.set_number(sheet, 0, EDIT_COL, f64_from_usize(draw), 0);
+            store.commit_sources();
+
+            let first = number(&store, sheet, 0, 0);
+            assert_ne!(first, previous, "draw {draw} kept the last spill");
+            previous = first;
+            for row in 0..ROWS {
+                let units = [number(&store, sheet, row, 0), number(&store, sheet, row, 1)];
+                assert!(
+                    units.iter().all(|unit| (-1.0..1.0).contains(unit)),
+                    "{units:?}"
+                );
+                let whole = number(&store, sheet, row, 2);
+                assert!(
+                    whole.fract() == 0.0 && (1.0..=3.0).contains(&whole),
+                    "{whole}"
+                );
+                wholes[usize::try_from(excel_integer(whole).unwrap()).unwrap() - 1] = true;
+            }
+        }
+        assert_eq!(wholes, [true; 3]);
+    }
 }

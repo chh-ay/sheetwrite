@@ -143,14 +143,14 @@ impl<'a> Entry<'a> {
         }
     }
 
-    /// The text a wildcard sees: numbers and logical values never match, and
-    /// an error matches its sentinel such as `#N/A`.
+    /// The text a wildcard sees: empty cells, numbers and logical values never
+    /// match, even `*` (Excel 16.0.20625), and an error matches its sentinel
+    /// such as `#N/A`.
     const fn wildcard_text(self) -> Option<&'a str> {
         match self {
             Self::Text(text) => Some(text),
-            Self::Blank => Some(""),
             Self::Error(error) => Some(error.sentinel()),
-            Self::Number(_) | Self::Bool(_) => None,
+            Self::Blank | Self::Number(_) | Self::Bool(_) => None,
         }
     }
 }
@@ -436,7 +436,7 @@ impl CellStore {
                 let (match_mode, search_mode) = match mode? {
                     1 => (-1, HALVING_ASCENDING),
                     -1 => (1, -HALVING_ASCENDING),
-                    0 => (0, 1),
+                    0 => (exact_match_mode(&key), 1),
                     _ => return Err(FormulaError::Value),
                 };
                 self.search_lookup_arg(
@@ -497,7 +497,7 @@ impl CellStore {
                 let (match_mode, search_mode) = if sorted {
                     (NEXT_SMALLER, HALVING_ASCENDING)
                 } else {
-                    (0, 1)
+                    (exact_match_mode(&key), 1)
                 };
                 let query = LookupQuery {
                     key: &key,
@@ -837,6 +837,18 @@ fn position_value(found: Option<usize>) -> Value {
     })
 }
 
+/// The match mode of an exact `MATCH`, `VLOOKUP` or `HLOOKUP`: text with `*`,
+/// `?` or `~` is a wildcard pattern, as `XMATCH` match mode 2 reads it, and
+/// any other key matches exactly. Approximate matches compare a pattern as
+/// plain text (Excel 16.0.20625).
+fn exact_match_mode(key: &Value) -> i32 {
+    if matches!(key, Value::Text(text) if text.contains(['*', '?', '~'])) {
+        WILDCARD_MATCH
+    } else {
+        0
+    }
+}
+
 /// The lookup value of `MATCH`, `LOOKUP`, `VLOOKUP` and `HLOOKUP`: an error stays that
 /// error, and Excel refuses long text with `#VALUE!` (`XLOOKUP` and `XMATCH`
 /// take it).
@@ -906,6 +918,9 @@ const NEXT_SMALLER: i32 = -1;
 /// for MATCH -1 over a descending list. XMATCH's and XLOOKUP's binary modes
 /// (2 and -2) keep their own rules.
 const HALVING_ASCENDING: i32 = 3;
+/// The wildcard match mode of XLOOKUP and XMATCH (2), which exact `MATCH`,
+/// `VLOOKUP` and `HLOOKUP` take for a text pattern.
+const WILDCARD_MATCH: i32 = 2;
 
 impl CellStore {
     /// `LOOKUP(lookup_value, lookup_vector, [result_vector])` and

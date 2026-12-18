@@ -51,14 +51,14 @@
   );
 }
 
-/* The ribbon and the toolbar: dense token scopes, at half the spacing (the
-   compact tier comes from their data-density). Heights are sums of the
+/* The ribbon and the toolbar: dense token scopes, each space a step down the
+   scale (the compact tier comes from their data-density). Heights are sums of the
    control height and the chrome's py, as the .sheetwrite and .sheetwrite-shell
    rule above sums them for .sheetwrite-chrome-placeholder before mount. */
 .sheetwrite-ribbon,
 .sheetwrite-command-toolbar,
 .sheetwrite-chrome-placeholder {
-  --sheetwrite-tier-space: 0.5;
+  --sheetwrite-tier-step: 1;
   /* The tab row: a tab and the space above it. */
   --sheetwrite-ribbon-tab-row: calc(
     var(--sheetwrite-size-control) + 2 * var(--sheetwrite-chrome-py)
@@ -125,7 +125,7 @@
   gap: var(--sheetwrite-space-xs);
   height: var(--sheetwrite-ribbon-row);
   min-height: var(--sheetwrite-ribbon-row);
-  padding: 0 var(--sheetwrite-space-md);
+  padding: 0 var(--sheetwrite-space-sm);
   overflow: hidden;
 }
 
@@ -318,7 +318,7 @@
   display: grid;
   grid-template-rows: 1fr auto;
   flex: none;
-  padding: 0 var(--sheetwrite-space-md);
+  padding: 0 var(--sheetwrite-space-sm);
 }
 
 .sheetwrite-ribbon-group::after {
@@ -351,7 +351,7 @@
   display: flex;
   flex-direction: column;
   justify-content: center;
-  gap: var(--sheetwrite-space-lg);
+  gap: var(--sheetwrite-space-md);
 }
 
 /* Three rows (Table Style Options' checkboxes) stack like a flow group's
@@ -368,10 +368,19 @@
   height: var(--sheetwrite-size-control);
 }
 
+/* Small buttons in a row sit edge to edge, as Excel's do, their hover fill
+   telling them apart; a field keeps the inside space from what follows it.
+   With a gap between every button the Home tab's Font group alone grows 12
+   px and the ribbon folds Styles and Cells a width earlier. */
 .sheetwrite-ribbon-row {
   display: flex;
   align-items: center;
-  gap: var(--sheetwrite-space-xs);
+  gap: 0;
+}
+
+/* A popup lays its fields out with its own gaps (below). */
+.sheetwrite-ribbon-row:not(.sheetwrite-ribbon-popup *) > .sheetwrite-ribbon-combo + * {
+  margin-inline-start: var(--sheetwrite-space-xs);
 }
 
 /* Qualified by the group so it outranks the button primitive's display. */
@@ -398,7 +407,7 @@
 .sheetwrite-ribbon-more-popup {
   display: flex;
   flex-direction: column;
-  gap: var(--sheetwrite-space-lg);
+  gap: var(--sheetwrite-space-md);
 }
 
 .sheetwrite-ribbon-more-section > .sheetwrite-ribbon-group-body[data-layout="rows"] {
@@ -497,11 +506,13 @@
   height: calc(3 * var(--sheetwrite-size-control));
   /* At least the pointer's target wide: a short label ("Undo") on a touch screen. */
   min-width: max(
-    var(--sheetwrite-icon-size) + 2 * var(--sheetwrite-space-md),
+    var(--sheetwrite-icon-size) + 2 * var(--sheetwrite-space-sm),
     var(--sheetwrite-target, var(--sheetwrite-size-compact))
   );
-  /* py on every side, so the icon's inset from the top equals its inset from the sides. */
-  padding: var(--sheetwrite-space-sm);
+  /* py at the top and the sides, so the icon's inset from the top equals its
+     inset from the sides; none under the label, whose two lines and the
+     icon's gap take the rest of the three rows. */
+  padding: var(--sheetwrite-space-sm) var(--sheetwrite-space-sm) 0;
   /* Two label lines and the icon fit three rows. */
   line-height: 1.15;
   text-align: center;
@@ -626,6 +637,15 @@
   height: auto;
 }
 
+/* The caret follows the label with no gap: under a two-line name, the icon,
+   the two lines and a gapped caret overrun the three rows. */
+.sheetwrite-ribbon:not([data-mode="compact"])
+  .sheetwrite-ribbon-group[data-size="collapsed"]
+  > .sheetwrite-ribbon-group-button
+  > .sheetwrite-chevron {
+  margin-block-start: calc(-1 * var(--sheetwrite-space-xs));
+}
+
 /* A large split button, as in Excel: the face shows the icon, and the arrow
    half under it shows the label over the caret, where a large button shows
    its label, so it is at least the pointer's target tall (WCAG 2.5.8). Anywhere else the face keeps its label and the
@@ -702,9 +722,9 @@
   min-height: var(--sheetwrite-target, var(--sheetwrite-size-compact));
   margin: calc(-1 * var(--sheetwrite-hairline)) 0 0;
   /* The label's line and the caret's line fit the half the face leaves
-     (36 px of a 72 px button) with the thin inset; a block inset of a
-     space-xs needed 38 px and squeezed the label to 12 px. */
-  padding: var(--sheetwrite-space-2xs) var(--sheetwrite-space-sm);
+     (36 px of a 72 px button) only with no block inset; a 4 px one needs
+     38 px and cuts the caret. */
+  padding: 0 var(--sheetwrite-space-sm);
   border-radius: 0 0 var(--sheetwrite-radius-control, var(--sheetwrite-radius-sm))
     var(--sheetwrite-radius-control, var(--sheetwrite-radius-sm));
   line-height: 1.15;
@@ -757,10 +777,12 @@
   position: relative;
 }
 
+/* It covers the glyph's empty bottom rows and hangs a hairline below, so
+   the icon and its bar stay centred on the row with the plain icons. */
 .sheetwrite-ribbon-color-bar {
   position: absolute;
   inset-inline: 0;
-  inset-block-end: calc(-1 * var(--sheetwrite-space-xs));
+  inset-block-end: calc(-1 * var(--sheetwrite-hairline));
   height: var(--sheetwrite-tone-width);
 }
 
@@ -778,7 +800,7 @@
 /* The box's list button is a square of the box's height at its end, so it is
    at least the pointer's target (WCAG 2.5.8), not the 16 px chevron. */
 .sheetwrite-ribbon-combo > .sheetwrite-icon-slot {
-  --sheetwrite-edge: calc(-1 * var(--sheetwrite-space-md));
+  --sheetwrite-edge: calc(-1 * var(--sheetwrite-space-sm));
   align-self: stretch;
   width: var(--sheetwrite-size-control);
   height: auto;
@@ -911,8 +933,12 @@
   padding-inline: var(--sheetwrite-space-xs);
 }
 
+/* On a touch screen the swatch keeps its size, centred in a whole target. */
 .sheetwrite-ribbon-gallery-item {
-  display: block;
+  display: grid;
+  place-items: center;
+  min-width: var(--sheetwrite-target, 0px);
+  min-height: var(--sheetwrite-target, 0px);
   padding: var(--sheetwrite-hairline);
   border: var(--sheetwrite-hairline) solid transparent;
   border-radius: var(--sheetwrite-radius-sm);
@@ -1112,7 +1138,7 @@
   display: grid;
   grid-template-columns: max-content max-content;
   align-content: start;
-  gap: var(--sheetwrite-space-sm) var(--sheetwrite-space-md);
+  gap: var(--sheetwrite-space-sm) var(--sheetwrite-space-sm);
 }
 
 .sheetwrite-ribbon-group-popup:has(.sheetwrite-ribbon-field) > *,
@@ -1133,7 +1159,7 @@
   grid-auto-rows: auto;
   grid-template-columns: subgrid;
   align-items: center;
-  gap: var(--sheetwrite-space-sm) var(--sheetwrite-space-md);
+  gap: var(--sheetwrite-space-sm) var(--sheetwrite-space-sm);
   min-height: 0;
 }
 
@@ -1181,7 +1207,7 @@
   grid-template-columns: max-content minmax(0, 1fr);
   max-width: none;
   max-height: none;
-  padding: 0 var(--sheetwrite-space-lg) var(--sheetwrite-space-lg);
+  padding: 0 var(--sheetwrite-space-md) var(--sheetwrite-space-md);
   overflow: auto;
   border: none;
   border-radius: 0;
@@ -1193,16 +1219,16 @@
   position: sticky;
   top: 0;
   z-index: var(--sheetwrite-z-overlay);
-  margin-inline: calc(-1 * var(--sheetwrite-space-lg));
+  margin-inline: calc(-1 * var(--sheetwrite-space-md));
   background: var(--sheetwrite-color-surface);
 }
 
 /* A one-field form (Link, Note) or a placement form (PivotTable). */
 .sheetwrite-ribbon-form {
   display: grid;
-  gap: var(--sheetwrite-space-md);
+  gap: var(--sheetwrite-space-sm);
   width: var(--sheetwrite-width-sm);
-  padding: var(--sheetwrite-space-sm) var(--sheetwrite-space-md) var(--sheetwrite-space-md);
+  padding: var(--sheetwrite-space-sm) var(--sheetwrite-space-sm) var(--sheetwrite-space-sm);
 }
 
 .sheetwrite-ribbon-form label:not(.sheetwrite-choice) {
@@ -1253,11 +1279,14 @@
 /* On a phone, More lists each folded group as its label over one wrapping
    row of its controls, rather than a column of the group's rows, so a tab's
    folded groups take a screen or less. Font name and size share the first
-   row: the size box is two targets wide and the name takes the rest. Any
+   row: the size box holds two targets and the name takes the rest. Any
    other box (Number Format) takes a row. Groups with fields keep their form. */
 @media (max-width: 37.5em) {
+  /* The size box's text field and its list button are each a whole target. */
   .sheetwrite-ribbon-more-section:not(:has(.sheetwrite-ribbon-field)) {
-    --sheetwrite-more-size-box: calc(2 * var(--sheetwrite-size-touch));
+    --sheetwrite-more-size-box: calc(
+      2 * var(--sheetwrite-size-touch) + var(--sheetwrite-space-2xl)
+    );
   }
 
   .sheetwrite-ribbon-more-section:not(:has(.sheetwrite-ribbon-field))
@@ -1276,9 +1305,9 @@
   }
 
   .sheetwrite-ribbon-more-section [data-command="fontFamily"] {
-    flex: 1 1 calc(100% - var(--sheetwrite-more-size-box) - var(--sheetwrite-space-md));
+    flex: 1 1 calc(100% - var(--sheetwrite-more-size-box) - var(--sheetwrite-space-sm));
     min-width: 0;
-    margin-inline-end: var(--sheetwrite-space-md);
+    margin-inline-end: var(--sheetwrite-space-sm);
   }
 
   .sheetwrite-ribbon-more-section [data-command="fontSize"] {
@@ -1295,7 +1324,7 @@
    layout in a popup, so no controls or their keyboard state are recreated. */
 .sheetwrite-ribbon[data-mode="compact"] .sheetwrite-ribbon-panel {
   height: var(--sheetwrite-ribbon-row);
-  padding-block: var(--sheetwrite-space-lg);
+  padding-block: var(--sheetwrite-space-md);
 }
 
 .sheetwrite-ribbon[data-mode="compact"] .sheetwrite-ribbon-group {

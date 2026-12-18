@@ -51,6 +51,8 @@ doc-valid-idents = [
   "TypeScript",
   "WebAssembly",
   "WebKit",
+  "XPath",
+  "NCName",
 ]
 
 # Nothing outside the repo calls the crates' Rust API, so lints may change it.

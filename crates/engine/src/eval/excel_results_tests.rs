@@ -23,6 +23,8 @@ mod math_tests;
 #[cfg(feature = "analysis")]
 mod statistics_tests;
 mod text_date_tests;
+#[cfg(feature = "analysis")]
+mod workbook_cases;
 
 /// The distribution examples, which `distributions.rs` checks cover every
 /// function of the family.
@@ -366,7 +368,7 @@ fn group_and_pivot_functions() {
                 "#VALUE!",
             ),
             (
-                "=PIVOTBY(SEQUENCE(1001),SEQUENCE(1001),SEQUENCE(1001),SUM,0,0,,0)",
+                "=PIVOTBY(SEQUENCE(1025),SEQUENCE(1025),SEQUENCE(1025),SUM,0,0,,0)",
                 "#NUM!",
             ),
             ("=GROUPBY(A1:A3,C1:C4,SUM)", "#VALUE!"),
@@ -474,6 +476,22 @@ fn lookup_and_array_functions_follow_the_microsoft_rules() {
         ("=MATCH(\"b\",{1,\"a\",2,\"c\"},1)", "2"),
         ("=VLOOKUP(\"z\",{1,\"one\";2,\"two\"},2)", "#N/A"),
         ("=MATCH(1,{1,1,1},1)", "3"),
+        // Exact MATCH, VLOOKUP and HLOOKUP read text with `*`, `?` or `~` as
+        // a pattern against text only, without case; `~` makes any character
+        // literal and a final `~` is dropped.
+        ("=MATCH(\"c*\",{\"ab\",\"cd\"},0)", "2"),
+        ("=MATCH(\"1*\",{12,\"12\"},0)", "2"),
+        ("=MATCH(\"*\",{\"\",1},0)", "1"),
+        ("=MATCH(\"ab*\",{\"AB\",\"ab\"},0)", "1"),
+        ("=MATCH(\"??\",{\"😀\"},0)", "1"),
+        ("=MATCH(\"~a\",{\"~a\",\"a\"},0)", "2"),
+        ("=MATCH(\"*~\",{\"x~\"},0)", "1"),
+        ("=MATCH(\"x~\",{\"x\"},0)", "1"),
+        ("=MATCH(\"~\",{\"~\"},0)", "#N/A"),
+        ("=MATCH(\"~*\",{\"*\",\"a\"},0)", "1"),
+        ("=MATCH(\"~?\",{\"a\",\"?\"},0)", "2"),
+        ("=VLOOKUP(\"*\",{\"x\";\"ab\"},1,FALSE)", "x"),
+        ("=HLOOKUP(\"c*\",{\"ab\",\"cd\";1,2},2,FALSE)", "2"),
     ]);
 }
 
@@ -500,6 +518,7 @@ fn byte_width_and_baht_functions() {
 
 /// The examples of the IS, SHEET, SHEETS, INFO, FORMULATEXT, ISFORMULA,
 /// HYPERLINK and CELL pages.
+#[expect(clippy::too_many_lines, reason = "one table of formula cases")]
 #[test]
 fn information_functions() {
     assert_results(&[
@@ -553,12 +572,21 @@ fn information_functions() {
         ("=FORMULATEXT(Data!F1)", "#N/A"),
         ("=FORMULATEXT(1)", "#VALUE!"),
         ("=FORMULATEXT(1/0)", "#VALUE!"),
-        ("=FORMULATEXT(Data!E3:E4)", "=D1*2"),
+        // A range gives one result for each cell.
+        ("=INDEX(FORMULATEXT(Data!E3:E4),1)", "=D1*2"),
+        ("=ROWS(FORMULATEXT(Data!E3:E4))", "2"),
         ("=ISFORMULA(\"A1\")", "#VALUE!"),
         ("=ISFORMULA(Data!E3)", "TRUE"),
         ("=ISFORMULA(Data!D1)", "FALSE"),
         ("=ISFORMULA(Data!F1)", "FALSE"),
-        ("=ISFORMULA(Data!E3:E4)", "TRUE"),
+        ("=INDEX(ISFORMULA(Data!E3:E4),1)", "TRUE"),
+        ("=COLUMNS(ISFORMULA(Data!E3:F3))", "2"),
+        // `A1#` of a formula that spills nothing is its cell; of a value,
+        // `#REF!`.
+        ("=FORMULATEXT(Data!E3#)", "=D1*2"),
+        ("=ROWS(Data!E3#)", "1"),
+        ("=ISREF(Data!E3#)", "TRUE"),
+        ("=ROWS(Data!D1#)", "#REF!"),
         ("=HYPERLINK(1/0,\"Docs\")", "#DIV/0!"),
         ("=HYPERLINK()", "#VALUE!"),
         ("=HYPERLINK(\"https://example.com\",Data!D1)", "5"),
@@ -677,9 +705,10 @@ fn numbers_convert_to_text_with_fifteen_significant_digits() {
         ("=CONCAT(0.1+0.2,\"!\")", "0.3!"),
         ("=-1.5&\"\"", "-1.5"),
         ("=123456789012345&\"\"", "123456789012345"),
-        ("=1E+15&\"\"", "1E+15"),
+        ("=1E+15&\"\"", "1000000000000000"),
+        ("=100000000000000000000&\"\"", "1E+20"),
         ("=0.000001&\"\"", "0.000001"),
-        ("=1E-10&\"\"", "1E-10"),
+        ("=0.00000000015&\"\"", "0.00000000015"),
     ]);
 }
 
