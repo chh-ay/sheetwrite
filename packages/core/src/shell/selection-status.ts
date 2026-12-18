@@ -100,11 +100,18 @@ function range_a1({ start, end }: Range): string {
  * Excel's "Circular References: A1", with the cell only while its sheet is
  * the active one; empty without a circular reference.
  */
-function describe_circular_reference(cell: CellAddress | null, active: SheetId): string {
+function describe_circular_reference(
+  cell: CellAddress | null,
+  active: SheetId,
+  label = "Circular References",
+): string {
   if (cell === null) return "";
-  if (cell.sheet !== active) return "Circular References";
-  return `Circular References: ${colToA1(cell.col)}${cell.row + 1}`;
+  if (cell.sheet !== active) return label;
+  return `${label}: ${colToA1(cell.col)}${cell.row + 1}`;
 }
+
+/** The circular reference's shorter label on a phone-width row, where the sheet tabs need the room. */
+const NARROW_CIRCULAR_LABEL = "Circular";
 
 /** "Undo: Paste in B2:D9", or "Redo: Insert Rows" for a step that changed no cells. */
 function describe_history_step({ direction, step, range }: GridEvents["history-step"]): string {
@@ -158,21 +165,28 @@ function describe_records(grid: Grid, scope: FilterScope): string {
 const STATUS_LEAST_WIDTH = "--sheetwrite-shell-status-least";
 /** A bottom row narrower than this is a phone's: the status trims its padding and hides an idle Ready. */
 const NARROW_ROW_WIDTH = 600;
+/**
+ * A bottom row narrower than this, a small phone's, leaves room beside the
+ * cell mode for one sheet tab only, so the circular reference may drop there.
+ */
+const SMALL_ROW_WIDTH = 340;
 
 /**
  * Creates a status line for the grid's selection and cell mode. It is an
  * `<output role="status">` that names Excel's cell mode (Ready, Enter, Edit or
  * Point) and follows the grid's selection and its values. While the workbook
  * has a circular reference it names it, "Circular References: A1", as Excel's
- * status bar does, with the cell only on that cell's sheet. After a change to
+ * status bar does, with the cell only on that cell's sheet, and as
+ * "Circular: A1" on a row narrower than a tablet's. After a change to
  * the AutoFilter's filters it shows "12 of 48 records found", as Excel's
  * status bar does, until the next other change or sheet switch. Text only; a
  * polite live region, so screen readers announce changes without interrupting.
  *
  * When the line is narrower than its text, it drops whole parts as Excel's
  * status bar does: the selection size first, then the records found and the
- * undo step, then Count, then the circular reference, then Average, and Sum,
- * the total people read most, last. The cell mode always stays, but on a row narrower than a tablet's
+ * undo step, then Count, then Average, then Sum, the total people read most.
+ * The cell mode always stays, and so does a circular reference, except on a
+ * small phone's row, where the sheet tabs need the room. On a row narrower than a tablet's
  * an idle line, one that only says Ready, takes no room, so the sheet tabs
  * beside it get the width; Enter, Edit, Point and any other part bring it
  * back. Screen readers still hear every part.
@@ -208,15 +222,16 @@ export function createSelectionStatus(host: HTMLElement, grid: Grid): ShellPiece
     records_part,
     history_part,
     count_part,
-    circular_part,
     average_part,
     sum_part,
+    circular_part,
   ];
   const text = h("span", "sheetwrite-shell-status-text");
   output.append(mode, parts, text);
 
   let records = "";
   let circular = "";
+  let circular_narrow = "";
   let geometry = "";
   let totals = NO_TOTALS;
   // The last undo or redo, shown until the selection changes again.
@@ -231,18 +246,24 @@ export function createSelectionStatus(host: HTMLElement, grid: Grid): ShellPiece
     fit_frame = 0;
     const is_narrow = host.clientWidth < NARROW_ROW_WIDTH;
     output.toggleAttribute("data-narrow", is_narrow);
-    // The line may narrow to its cell mode and its end padding, and no
-    // further, so the tab strip beside it narrows and scrolls before the mode
-    // is cut; an idle line on a narrow row takes no room at all. The width is
-    // set on the host, where the strip reads it too.
+    for (const element of drop_order) element.classList.remove("sheetwrite-shell-status-dropped");
+    circular_part.textContent = is_narrow ? circular_narrow : circular;
+    // The line may narrow to its cell mode, and to the circular reference
+    // while there is one on a row wider than a small phone's, plus its end
+    // padding, and no further, so the tab
+    // strip beside it narrows and scrolls before either is cut: a circular
+    // reference stays in sight as in Excel. An idle line on a narrow row
+    // takes no room at all. The width is set on the host, where the strip
+    // reads it too.
     let least = 0;
     if (!(is_narrow && output.hasAttribute("data-idle"))) {
-      const mode_right = mode.getBoundingClientRect().right;
+      const kept =
+        circular_part.hidden || host.clientWidth < SMALL_ROW_WIDTH ? mode : circular_part;
       const end_padding = Number.parseFloat(getComputedStyle(output).paddingInlineEnd) || 0;
-      least = Math.ceil(mode_right - output.getBoundingClientRect().left + end_padding);
+      const right = kept.getBoundingClientRect().right;
+      least = Math.ceil(right - output.getBoundingClientRect().left + end_padding);
     }
     host.style.setProperty(STATUS_LEAST_WIDTH, `${least}px`);
-    for (const element of drop_order) element.classList.remove("sheetwrite-shell-status-dropped");
     for (const element of drop_order) {
       if (parts.scrollWidth <= parts.clientWidth) break;
       if (!element.hidden) element.classList.add("sheetwrite-shell-status-dropped");
@@ -346,8 +367,14 @@ export function createSelectionStatus(host: HTMLElement, grid: Grid): ShellPiece
     show_circular();
     summarize();
   };
+  const read_circular = (): void => {
+    const cell = grid.getCircularReference();
+    const active = grid.getActiveSheet();
+    circular = describe_circular_reference(cell, active);
+    circular_narrow = describe_circular_reference(cell, active, NARROW_CIRCULAR_LABEL);
+  };
   const show_circular = (): void => {
-    circular = describe_circular_reference(grid.getCircularReference(), grid.getActiveSheet());
+    read_circular();
     show();
   };
   output.style.minWidth = `var(${STATUS_LEAST_WIDTH}, 0px)`;
@@ -373,7 +400,7 @@ export function createSelectionStatus(host: HTMLElement, grid: Grid): ShellPiece
   );
   lifetime.add(grid.on("cell-mode", (event) => show_mode(event.mode)));
   show_mode(grid.getCellMode());
-  circular = describe_circular_reference(grid.getCircularReference(), grid.getActiveSheet());
+  read_circular();
   on_selection(grid.getSelection());
 
   return {
