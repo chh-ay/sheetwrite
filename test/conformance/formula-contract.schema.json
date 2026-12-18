@@ -132,7 +132,8 @@
       "required": ["arguments", "returns"],
       "properties": {
         "arguments": { "type": "array", "items": { "$ref": "#/$defs/argument" } },
-        "returns": { "enum": ["scalar", "reference", "array", "contextual"] }
+        "returns": { "enum": ["scalar", "reference", "array", "contextual"] },
+        "entryChecked": { "type": "boolean" }
       }
     },
     "shape": {

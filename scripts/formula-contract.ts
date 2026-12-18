@@ -10,7 +10,7 @@ const SCHEMA_PATH = "test/conformance/formula-contract.schema.json";
 const ANALYSIS_PATH = "crates/engine/src/eval/analysis";
 const REQUIRED_TARGET_HASH = "3efef696839478b92b59a004537f9ede7fa803f9749042bb830b664086495e80";
 const UNSUPPORTED_CATEGORY_HASH =
-  "aeed224539d371f2678a516d91eb4fd400957baeaef0e2b9a50f700ab0ed9094";
+  "fa5b4a1826ac9c1773cc274767ad3a865b53379fa4b59031f00b72c4fff3168b";
 const FORMULA_NAME = /^[A-Z][A-Z0-9.]*$/;
 const _ID = /^[a-z][a-z0-9-]*$/;
 
@@ -261,6 +261,16 @@ export function extractVolatileFunctions(typesSource: string, calcSource: string
     throw new Error("volatile function list not found in calls_volatile");
   }
 
+  // `calls_volatile` also takes every function that `Func::draws_random`
+  // names; family functions are named there by their registry id constants.
+  const family = calcSource.match(/fn draws_random\(self\) -> bool \{([\s\S]*?)\n {4}\}/);
+  const family_names = [
+    ...(family?.[1] ?? "").matchAll(/analysis::([A-Z][A-Z0-9_]*)_ID\b/g),
+  ].flatMap((match) => (match[1] === undefined ? [] : [match[1].replaceAll("_", ".")]));
+  if (family_names.length === 0) {
+    throw new Error("volatile family functions not found in Func::draws_random");
+  }
+
   const canonical = new Map<string, string>();
   for (const match of calcSource.matchAll(
     /^\s*([A-Za-z][A-Za-z0-9_]*)\s*=>\s*"([A-Z][A-Z0-9.]*)";\s*$/gm,
@@ -268,11 +278,12 @@ export function extractVolatileFunctions(typesSource: string, calcSource: string
     if (match[1] && match[2]) canonical.set(match[1], match[2]);
   }
 
-  return variants.map((variant) => {
+  const builtin = variants.map((variant) => {
     const name = canonical.get(variant);
     if (name === undefined) throw new Error(`volatile function ${variant} has no canonical name`);
     return name;
   });
+  return [...builtin, ...family_names];
 }
 
 function validate_references_and_names(inventory: JsonObject, issues: string[]): void {

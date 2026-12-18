@@ -1071,6 +1071,38 @@ version load as before. Nothing in your code changes.
   reference](/docs/reference/errors/) lists every id. `code` and the English
   `message` are unchanged, so no code needs to change.
 
+## Changes in 0.8.1
+
+0.8.1 spaces menus, dialogs, panes and the ribbon on one 4-point scale: 4, 8,
+12, 16, 24 and 32 px at the default `--sheetwrite-unit`, which still scales
+every step together. Nothing changes for an app that leaves the space tokens
+alone. CSS of yours that reads them gets the new values:
+
+| Token | 0.8.0 | 0.8.1 |
+| --- | --- | --- |
+| `--sheetwrite-space-xs` | 4 px | 4 px |
+| `--sheetwrite-space-sm` | 6 px | 8 px |
+| `--sheetwrite-space-md` | 8 px | 12 px |
+| `--sheetwrite-space-lg` | 12 px | 16 px |
+| `--sheetwrite-space-xl` | 16 px | 24 px |
+| `--sheetwrite-space-2xl` | 20 px | 32 px |
+| `--sheetwrite-space-2xs` | 2 px | Removed: use `--sheetwrite-space-xs` |
+| `--sheetwrite-space-3xl` | 24 px | Removed: use `--sheetwrite-space-xl` |
+
+To keep a space you had, read the token that holds its value now: `-sm` for
+8 px, `-md` for 12 px, `-lg` for 16 px and `-xl` for 24 px. Where the renamed
+tokens under [Styling](#styling) map a 0.7.4 token to `-2xs` or `-3xl`, use
+`-xs` or `-xl`. A removed
+token reads as unset, so a `var()` that names one falls back to its second
+argument, or the property to its initial value.
+
+```css partial="host-scoped visual override" title="Keep a 24 px gap in 0.8.1"
+.my-app .sheetwrite-dialog-body {
+  /* 0.8.0: gap: var(--sheetwrite-space-3xl); */
+  gap: var(--sheetwrite-space-xl);
+}
+```
+
 ## Upgrade from earlier versions
 
 Upgrading from 0.6 or earlier, follow

@@ -17,6 +17,7 @@ use super::super::value::{bool_from_value, number_from_value, text_from_value};
 use super::super::Shapes;
 use super::super::{EvalAt, EvalPass};
 use crate::calc::Ast;
+use crate::convert::{excel_integer, f64_from_i64};
 use crate::store::CellStore;
 use crate::types::{EvalResult, FormulaError, FormulaResult, Value};
 
@@ -31,6 +32,7 @@ family_functions! {
     TEXTAFTER,
     TEXTBEFORE,
     TEXTSPLIT,
+    USDOLLAR,
     VALUETOTEXT,
 }
 
@@ -47,6 +49,7 @@ pub(super) const fn value_args(function: Function) -> ValueArgs {
         | Function::FIXED
         | Function::REGEXREPLACE
         | Function::REGEXTEST
+        | Function::USDOLLAR
         | Function::VALUETOTEXT => ValueArgs::ALL,
         Function::TEXTAFTER | Function::TEXTBEFORE => ValueArgs::at(&[0, 2, 3, 4, 5]),
         Function::REGEXEXTRACT | Function::TEXTSPLIT => ValueArgs::at(&[0]),
@@ -57,6 +60,11 @@ const MAX_TEXT_CHARS: usize = 32_767;
 const MAX_TEXT_BYTES: usize = MAX_TEXT_CHARS * 4;
 const MAX_MATCH_WORK: usize = 2_000_000;
 const MAX_DECIMALS: i64 = 127;
+/// Any number rounds to 0 at this many places left of the point, so fewer
+/// decimals change nothing.
+const MIN_DECIMALS: i64 = -400;
+/// The longest text DOLLAR and FIXED return; a longer one is `#VALUE!`.
+const MAX_FIXED_CHARS: usize = 254;
 
 struct Context<'a, 'p> {
     store: &'a CellStore,
@@ -438,13 +446,20 @@ fn fixed(
         1,
         if function == Function::FIXED { 3 } else { 2 },
     )?;
+    let dollar = matches!(function, Function::DOLLAR | Function::USDOLLAR);
     let number = number_from_value(&context.scalar(arguments, 0, Value::Blank))?;
-    let decimals = context.integer(arguments, 1, 2)?;
-    if !(-MAX_DECIMALS..=MAX_DECIMALS).contains(&decimals) {
+    // DOLLAR reads decimals left empty, as in DOLLAR(1,), as 0; FIXED as 2.
+    let empty_decimals = matches!(arguments.get(1), Some(Ast::Missing));
+    let default_decimals = if dollar && empty_decimals { 0.0 } else { 2.0 };
+    let requested =
+        number_from_value(&context.scalar(arguments, 1, Value::number(default_decimals)))?;
+    if requested.trunc() > f64_from_i64(MAX_DECIMALS) {
         return Err(FormulaError::Value);
     }
+    let decimals = excel_integer(requested.max(f64_from_i64(MIN_DECIMALS)))?;
     let no_commas = function == Function::FIXED && context.boolean(arguments, 2, false)?;
-    let rounded = round_decimal(number, decimals as i32, Rounding::Nearest);
+    let places_kept = i32::try_from(decimals)?;
+    let rounded = round_decimal(number, places_kept, Rounding::Nearest);
     if !rounded.is_finite() {
         return Err(FormulaError::Num);
     }
@@ -454,14 +469,25 @@ fn fixed(
     } else {
         format!("0.{}", "0".repeat(places))
     };
-    let code = if function == Function::DOLLAR {
+    let code = if dollar {
         format!("$#,##{digits};($#,##{digits})")
     } else if no_commas {
         digits
     } else {
         format!("#,##{digits}")
     };
-    text_value(format_number(rounded, &code)?.ok_or(FormulaError::Value)?)
+    let formatted = format_number(rounded, &code)?.ok_or(FormulaError::Value)?;
+    // DOLLAR keeps the parentheses of a negative amount that rounds to zero,
+    // as ($0.00); FIXED drops the sign.
+    let text = if dollar && rounded == 0.0 && number < 0.0 {
+        format!("({formatted})")
+    } else {
+        formatted
+    };
+    if text.chars().count() > MAX_FIXED_CHARS {
+        return Err(FormulaError::Value);
+    }
+    text_value(text)
 }
 
 /// Writes `value` at the end of `output`, so ARRAYTOTEXT builds one string, not one per
@@ -799,7 +825,9 @@ fn scalar_result(
 ) -> Result<Value, FormulaError> {
     match function {
         Function::TEXTBEFORE | Function::TEXTAFTER => before_after(context, function, arguments),
-        Function::FIXED | Function::DOLLAR => fixed(context, function, arguments),
+        Function::FIXED | Function::DOLLAR | Function::USDOLLAR => {
+            fixed(context, function, arguments)
+        }
         Function::VALUETOTEXT | Function::ARRAYTOTEXT => to_text(context, function, arguments),
         Function::REGEXTEST | Function::REGEXREPLACE => regex_scalar(context, function, arguments),
         Function::REGEXEXTRACT => extract(context, arguments).map(EvalMatrix::into_first),
@@ -856,6 +884,7 @@ pub(super) fn evaluate_matrix(
         | Function::REGEXTEST
         | Function::TEXTAFTER
         | Function::TEXTBEFORE
+        | Function::USDOLLAR
         | Function::VALUETOTEXT => Err(FormulaError::Value),
     }
 }

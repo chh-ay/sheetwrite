@@ -135,6 +135,7 @@ import {
   showChartElements,
   showFormatChart,
 } from "./panels/panel-loader.js";
+import { patchColumnReach } from "./patch-columns.js";
 import type { PictureInput } from "./picture-input.js";
 import type { PivotExpandButton, PivotFieldButton } from "./pivot-buttons.js";
 import { type FitWidths, registerPivotFitHost } from "./pivot-fit.js";
@@ -5843,38 +5844,21 @@ export class GridImpl implements Grid {
     };
 
     for (const patch of patches) {
-      let sheet: SheetId | null = null;
-      let col = -1;
       if (patch.op === "addColumns" || patch.op === "removeColumns") {
         const width = width_of(patch.sheet);
         if (width !== null) {
           const delta = patch.op === "addColumns" ? patch.columns.length : -patch.count;
           width_by_sheet.set(patch.sheet, width + delta);
         }
-      } else if (patch.op === "set") {
-        sheet = patch.addr.sheet;
-        col = patch.addr.col;
-      } else if (
-        patch.op === "setRange" ||
-        patch.op === "setBlock" ||
-        patch.op === "restoreBlock" ||
-        patch.op === "setRangeStyle" ||
-        patch.op === "clearRange"
-      ) {
-        sheet = patch.range.sheet;
-        col = Math.max(patch.range.start.col, patch.range.end.col);
-      } else if (patch.op === "setColumn") {
-        sheet = patch.sheet;
-        col = patch.col;
-      } else if (patch.op === "addMerge" || patch.op === "removeMerge") {
-        sheet = patch.sheet;
-        col = Math.max(patch.merge.c0, patch.merge.c1);
+        continue;
       }
-      if (sheet === null) continue;
+      const reach = patchColumnReach(patch);
+      if (reach === null) continue;
 
-      const width = width_of(sheet);
+      const width = width_of(reach.sheet);
       if (width === null) continue;
-      missing_by_sheet.set(sheet, Math.max(missing_by_sheet.get(sheet) ?? 0, col + 1 - width));
+      const missing = Math.max(missing_by_sheet.get(reach.sheet) ?? 0, reach.col + 1 - width);
+      missing_by_sheet.set(reach.sheet, missing);
     }
 
     const additions: DocumentOp[] = [];

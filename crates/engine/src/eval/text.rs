@@ -9,7 +9,6 @@ use super::value::{format_basic_text, number_from_text, text_from_value};
 use super::wildcard::Wildcard;
 
 const MAX_TEXT_OUTPUT_BYTES: usize = 16 * 1024 * 1024;
-const MAX_SEARCH_STEPS: usize = 4_000_000;
 /// The longest text a function returns in Excel, in UTF-16 units: an emoji
 /// counts two (verified in Excel 16.0.20625).
 const MAX_RESULT_UNITS: usize = 32_767;
@@ -502,94 +501,31 @@ fn find_search(values: &FuncAccumulator, case_sensitive: bool) -> Value {
         Ok(_) => return Value::Error(FormulaError::Value),
         Err(error) => return Value::Error(error),
     };
-    if !case_sensitive {
-        // Excel's SEARCH refuses long text to find; FIND takes it.
-        if is_long_text(&needle_text) {
+    if let Err(error) = preview_limits::text(haystack_text.len() + needle_text.len()) {
+        return Value::Error(error);
+    }
+    let Some(start_byte) = code_point_byte_offset(&haystack_text, start) else {
+        return Value::Error(FormulaError::Value);
+    };
+    let found = if case_sensitive {
+        haystack_text[start_byte..]
+            .find(&*needle_text)
+            .map(|offset| start_byte + offset)
+    } else {
+        // Excel's SEARCH refuses long text to find, which FIND takes, and a
+        // start past the last character, where FIND finds "".
+        if is_long_text(&needle_text) || start_byte == haystack_text.len() {
             return Value::Error(FormulaError::Value);
         }
-        return wildcard_search(&haystack_text, &needle_text, start);
-    }
-
-    let haystack = match collect_code_points(&haystack_text) {
-        Ok(value) => value,
-        Err(error) => return Value::Error(error),
-    };
-    let needle = match collect_code_points(&needle_text) {
-        Ok(value) => value,
-        Err(error) => return Value::Error(error),
-    };
-    if start > haystack.len() {
-        return Value::Error(FormulaError::Value);
-    }
-    match literal_find(&haystack, &needle, start) {
-        Ok(Some(index)) => Value::number((index + 1) as f64),
-        Ok(None) => Value::Error(FormulaError::Value),
-        Err(error) => Value::Error(error),
-    }
-}
-
-/// SEARCH from code point `start`, without case and with wildcards. A search
-/// that takes more than `MAX_SEARCH_STEPS` matching steps, or whose pattern
-/// cannot be allocated, fails with `#NUM!`.
-fn wildcard_search(haystack: &str, pattern: &str, start: usize) -> Value {
-    if haystack.len() > MAX_TEXT_OUTPUT_BYTES || pattern.len() > MAX_TEXT_OUTPUT_BYTES {
-        return Value::Error(FormulaError::Num);
-    }
-    let Some(start_byte) = code_point_byte_offset(haystack, start) else {
-        return Value::Error(FormulaError::Value);
-    };
-
-    let mut steps = 0usize;
-    let mut charge_step = || {
-        steps += 1;
-        if steps > MAX_SEARCH_STEPS {
-            Err(FormulaError::Num)
-        } else {
-            Ok(())
+        match Wildcard::parse_lookup(&needle_text) {
+            Ok(pattern) => pattern.find(&haystack_text, start_byte),
+            Err(error) => return Value::Error(error),
         }
     };
-    let found = Wildcard::parse(pattern)
-        .and_then(|wildcard| wildcard.find(haystack, start_byte, &mut charge_step));
-    match found {
-        Ok(Some(offset)) => {
-            let position = start + haystack[start_byte..offset].chars().count() + 1;
-            Value::number(position as f64)
-        }
-        Ok(None) => Value::Error(FormulaError::Value),
-        Err(error) => Value::Error(error),
-    }
-}
-
-fn collect_code_points(text: &str) -> Result<Vec<char>, FormulaError> {
-    if text.len() > MAX_TEXT_OUTPUT_BYTES {
-        return Err(FormulaError::Num);
-    }
-    preview_limits::text(text.len())?;
-    let count = text.chars().count();
-    let mut characters = Vec::new();
-    characters.try_reserve_exact(count)?;
-    characters.extend(text.chars());
-    Ok(characters)
-}
-
-fn literal_find(
-    haystack: &[char],
-    needle: &[char],
-    start: usize,
-) -> Result<Option<usize>, FormulaError> {
-    if needle.is_empty() {
-        return Ok(Some(start));
-    }
-    let available = haystack.len().saturating_sub(start);
-    if needle.len() > available {
-        return Ok(None);
-    }
-    let steps = available.saturating_mul(needle.len());
-    if steps > MAX_SEARCH_STEPS {
-        return Err(FormulaError::Num);
-    }
-    Ok((start..=haystack.len() - needle.len())
-        .find(|&index| haystack[index..index + needle.len()] == *needle))
+    found.map_or(Value::Error(FormulaError::Value), |offset| {
+        let position = start + haystack_text[start_byte..offset].chars().count() + 1;
+        Value::number(position as f64)
+    })
 }
 
 fn value(values: &FuncAccumulator) -> Value {

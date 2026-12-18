@@ -510,8 +510,6 @@ const fn calls_volatile(ast: &Ast) -> bool {
         Ast::Func(
             Func::Today
                 | Func::Now
-                | Func::Rand
-                | Func::RandBetween
                 | Func::Offset
                 | Func::Indirect
                 | Func::Sheet
@@ -519,7 +517,7 @@ const fn calls_volatile(ast: &Ast) -> bool {
                 | Func::Info,
             ..
         )
-    )
+    ) || matches!(ast, Ast::Func(func, ..) if func.draws_random())
 }
 
 /// [`ast_is_volatile`] of a formula that may use a defined name: a name's

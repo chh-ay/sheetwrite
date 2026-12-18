@@ -199,8 +199,8 @@ export interface Store {
    */
   circularReferences(): readonly (readonly CellAddress[])[];
   /**
-   * Recompute volatile formulas (`TODAY`, `NOW`, `RAND`, `RANDBETWEEN`, `OFFSET`,
-   * `INDIRECT`) from one captured instant. The supplied Date is interpreted as an absolute UTC instant.
+   * Recompute volatile formulas (`TODAY`, `NOW`, `RAND`, `RANDBETWEEN`, `RANDARRAY`,
+   * `OFFSET`, `INDIRECT`) from one captured instant. The supplied Date is interpreted as an absolute UTC instant.
    * Edits already recompute volatile formulas and read the clock once per
    * recalculation; this call uses `now` instead, until the next edit.
    */

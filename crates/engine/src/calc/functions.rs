@@ -287,6 +287,18 @@ impl TrimEdges {
     }
 }
 
+impl Func {
+    /// Whether a call draws from the store's random generator: each call
+    /// gives a new value, so it is volatile and never previewed.
+    pub(crate) const fn draws_random(self) -> bool {
+        #[cfg(feature = "analysis")]
+        if matches!(self, Self::Analysis(crate::eval::analysis::RANDARRAY_ID)) {
+            return true;
+        }
+        matches!(self, Self::Rand | Self::RandBetween)
+    }
+}
+
 const fn ascii_upper(byte: u8) -> u8 {
     if byte >= b'a' && byte <= b'z' {
         byte - (b'a' - b'A')

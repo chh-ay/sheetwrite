@@ -1139,8 +1139,8 @@ impl CellStore {
 
     /// Explicit volatile barrier. `serial` is a UTC spreadsheet serial using
     /// the 1899-12-30 epoch. Only volatile formulas and their dependents
-    /// recalculate: formulas that call TODAY, NOW, RAND, RANDBETWEEN, OFFSET,
-    /// INDIRECT, SHEET, SHEETS, INFO or a host function registered as
+    /// recalculate: formulas that call TODAY, NOW, RAND, RANDBETWEEN, RANDARRAY,
+    /// OFFSET, INDIRECT, SHEET, SHEETS, INFO or a host function registered as
     /// volatile. TODAY and NOW use `serial` instead of the clock. Later
     /// recalculations read the clock.
     #[wasm_bindgen(js_name = recomputeVolatile)]
