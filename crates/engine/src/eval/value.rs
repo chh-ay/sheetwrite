@@ -3,7 +3,7 @@
 use std::borrow::Cow;
 use std::cmp::Ordering;
 
-use crate::cells::{payload_num, payload_str_id};
+use crate::cells::{encode_num, encode_str_id, payload_num, payload_str_id};
 use crate::sheet::SheetData;
 use crate::types::{
     string_from_pool_ref, FormulaError, StringStorage, Value, KIND_BOOL, KIND_EMPTY, KIND_ERROR,
@@ -13,6 +13,19 @@ use crate::types::{
 use super::date::{parse_date, parse_time_with_date, DateAndTime};
 use super::number_format::{format_number, general_text};
 use super::text::{parse_number, InnerSpaces};
+
+/// The calculated-slot encoding of a result value; text joins the pool.
+pub(crate) fn calculated_slot(strings: &mut StringStorage, value: &Value) -> (u8, u64) {
+    match value {
+        Value::Number(number) => (KIND_NUMBER, encode_num(*number)),
+        Value::Text(text) => (KIND_STRING, encode_str_id(strings.intern(text))),
+        Value::Bool(flag) => (KIND_BOOL, encode_num(f64::from(*flag))),
+        Value::Blank => (KIND_EMPTY, 0),
+        // A circular reference shows 0, as in Excel.
+        Value::Error(FormulaError::Circular) => (KIND_NUMBER, encode_num(0.0)),
+        Value::Error(error) => (KIND_ERROR, error.slot() as u64),
+    }
+}
 
 pub(super) fn cached_formula_value(
     sheet: &SheetData,

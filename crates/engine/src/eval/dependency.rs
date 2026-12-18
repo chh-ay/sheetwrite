@@ -1257,47 +1257,31 @@ fn formula_exists(sheets: &[SheetData], key: AbsCellKey) -> bool {
 /// any formula met a circular reference, so iterative calculation runs its
 /// component pass only for workbooks that have one.
 pub(super) fn seed_dependency_depth_errors(
-    sheets: &[SheetData],
-    slots: &FormulaStore,
-    affected: &FormulaWork,
-    index: &DepIndex,
+    inputs: DepthWalkInputs<'_>,
     results: &mut FormulaResults,
 ) -> bool {
-    let inputs = DepthWalkInputs {
-        sheets,
-        slots,
-        affected,
-        index,
-    };
     seed_depth_errors(inputs, results, false)
 }
 
 /// Spill expansion may add formulas, but must not replace values of components
 /// that iterative calculation has already settled before installing spills.
 pub(super) fn seed_additional_depth_errors(
-    sheets: &[SheetData],
-    slots: &FormulaStore,
-    affected: &FormulaWork,
-    index: &DepIndex,
+    inputs: DepthWalkInputs<'_>,
     results: &mut FormulaResults,
 ) -> bool {
-    let inputs = DepthWalkInputs {
-        sheets,
-        slots,
-        affected,
-        index,
-    };
     seed_depth_errors(inputs, results, true)
 }
 
 /// What a depth walk reads: the sheets and formulas, the formulas a pass
-/// recomputes, and the dependency index.
+/// recomputes, the dependency index, and the formulas that showed a circular
+/// reference's 0 after an earlier pass.
 #[derive(Clone, Copy)]
-struct DepthWalkInputs<'a> {
-    sheets: &'a [SheetData],
-    slots: &'a FormulaStore,
-    affected: &'a FormulaWork,
-    index: &'a DepIndex,
+pub(super) struct DepthWalkInputs<'a> {
+    pub(super) sheets: &'a [SheetData],
+    pub(super) slots: &'a FormulaStore,
+    pub(super) affected: &'a FormulaWork,
+    pub(super) index: &'a DepIndex,
+    pub(super) circular: &'a FormulaBits,
 }
 
 /// Seeds the depth and cycle errors the walk over `inputs` finds; with
@@ -1307,18 +1291,13 @@ fn seed_depth_errors(
     results: &mut FormulaResults,
     preserve_results: bool,
 ) -> bool {
-    let DepthWalkInputs {
-        sheets,
-        slots,
-        affected,
-        index,
-    } = inputs;
+    let index = inputs.index;
     if !index.has_formula_dependencies {
         return false;
     }
 
     with_group_marks(index, |ranges| {
-        let mut walk = DependencyDepthWalk::new(sheets, slots, index, affected, ranges);
+        let mut walk = DependencyDepthWalk::new(inputs, ranges);
         // The pass evaluates formulas as the walk finishes them, after
         // every formula they read.
         walk.order = std::mem::take(&mut results.order);
@@ -1328,10 +1307,13 @@ fn seed_depth_errors(
         // the formulas it reads, which is the order the pass evaluates.
         for node in 0..walk.formulas.len() {
             let id = walk.formulas[node].1;
+            if walk.outside_pass(node) {
+                continue;
+            }
             let Err(error) = walk.depth(node) else {
                 continue;
             };
-            found_cycle |= error == FormulaError::Cycle;
+            found_cycle |= error == FormulaError::Circular;
             if !preserve_results || !results.has(id) {
                 results.seeded.push((id, error));
             }
@@ -1362,6 +1344,16 @@ enum NodeDepth {
     /// On the walk stack: reaching it again closes a cycle.
     Visiting,
     Done(Result<usize, FormulaError>),
+}
+
+/// Where the depth walk starts formula `id`: to be walked when the pass
+/// recalculates it, else finished as the circular formula it showed.
+fn starting_depth(affected: &FormulaWork, id: FormulaId) -> NodeDepth {
+    if affected.contains(id) {
+        NodeDepth::Pending
+    } else {
+        NodeDepth::Done(Err(FormulaError::Circular))
+    }
 }
 
 /// The walked formulas in column-major order with their ids, so a range finds
@@ -1529,37 +1521,47 @@ struct DependencyDepthWalk<'a> {
     stack: Vec<DependencyFrame<'a>>,
     /// Formulas that finished without an error, each after the formulas it reads.
     order: Vec<FormulaId>,
+    /// The pass's formulas, kept only when circular formulas outside the
+    /// pass joined the walk.
+    affected: Option<&'a FormulaWork>,
 }
 
 impl<'a> DependencyDepthWalk<'a> {
-    fn new(
-        sheets: &[SheetData],
-        slots: &'a FormulaStore,
-        index: &'a DepIndex,
-        affected: &FormulaWork,
-        ranges: &'a mut GroupMarks,
-    ) -> Self {
+    fn new(inputs: DepthWalkInputs<'a>, ranges: &'a mut GroupMarks) -> Self {
+        let DepthWalkInputs {
+            sheets,
+            slots,
+            affected,
+            index,
+            circular,
+        } = inputs;
         // Selected ids are indexed at their locations: every path that fills a
         // formula slot indexes it there or retires it (`SheetFormulas`), so the
         // walk does not search the addresses again.
-        let formulas = WalkFormulas::new(
-            affected
-                .ids()
-                .filter_map(|id| {
-                    slots.get(id)?;
-                    let key = slots.location(id)?;
-                    debug_assert_eq!(
-                        sheets
-                            .get(key.sheet.index())
-                            .and_then(|sheet| sheet.formulas.id(key.local())),
-                        Some(id),
-                        "an occupied formula slot is indexed at its location"
-                    );
-                    Some((key, id))
-                })
-                .collect(),
-        );
-        let formula_states = vec![NodeDepth::Pending; formulas.len()];
+        let located = |id: FormulaId| {
+            slots.get(id)?;
+            let key = slots.location(id)?;
+            debug_assert_eq!(
+                sheets
+                    .get(key.sheet.index())
+                    .and_then(|sheet| sheet.formulas.id(key.local())),
+                Some(id),
+                "an occupied formula slot is indexed at its location"
+            );
+            Some((key, id))
+        };
+        // A formula that showed a circular reference and that this pass does
+        // not recalculate joins the walk already finished as circular, so a
+        // formula that reads it shows the circular reference too, as in Excel.
+        let outside = circular.ids().filter(|&id| !affected.contains(id));
+        let formulas =
+            WalkFormulas::new(affected.ids().chain(outside).filter_map(located).collect());
+        let formula_states = if circular.is_empty() {
+            vec![NodeDepth::Pending; formulas.len()]
+        } else {
+            let state = |&(_, id): &(AbsCellKey, FormulaId)| starting_depth(affected, id);
+            formulas.0.iter().map(state).collect()
+        };
         Self {
             slots,
             index,
@@ -1569,7 +1571,15 @@ impl<'a> DependencyDepthWalk<'a> {
             range_states: Vec::new(),
             stack: Vec::new(),
             order: Vec::new(),
+            affected: (!circular.is_empty()).then_some(affected),
         }
+    }
+
+    /// Whether formula `node` joined the walk only as a circular formula this
+    /// pass does not recalculate.
+    fn outside_pass(&self, node: usize) -> bool {
+        self.affected
+            .is_some_and(|affected| !affected.contains(self.formulas[node].1))
     }
 
     fn state(&self, node: DependencyNode) -> Option<NodeDepth> {
@@ -1612,7 +1622,7 @@ impl<'a> DependencyDepthWalk<'a> {
             }
             Some(NodeDepth::Visiting) => {
                 if let Some(frame) = self.stack.last_mut() {
-                    frame.deepest = Err(FormulaError::Cycle);
+                    frame.deepest = Err(FormulaError::Circular);
                 }
             }
             Some(NodeDepth::Pending) | None => self.enter(dependency),
@@ -1620,9 +1630,10 @@ impl<'a> DependencyDepthWalk<'a> {
     }
 
     /// Depth of formula `node` counted in formulas, or the first error a
-    /// dependency reports: `Cycle` when a path returns to a node still on the
-    /// stack, `Num` past [`FORMULA_RECURSION_LIMIT`]. A path is not cut at the
-    /// limit, so a cycle beyond it still reports `Cycle`.
+    /// dependency reports: `Circular` when a path returns to a node still on
+    /// the stack or reaches a formula outside the pass that showed a circular
+    /// reference, `Num` past [`FORMULA_RECURSION_LIMIT`]. A path is not cut at
+    /// the limit, so a cycle beyond it still reports `Circular`.
     fn depth(&mut self, node: usize) -> Result<usize, FormulaError> {
         let root = DependencyNode::Formula(node);
         match self.state(root) {
@@ -1990,10 +2001,13 @@ mod tests {
         let index = build_dep_index(&store.sheets, &store.formula_slots);
         let mut memo = FormulaResults::default();
         seed_dependency_depth_errors(
-            &store.sheets,
-            &store.formula_slots,
-            &affected,
-            &index,
+            DepthWalkInputs {
+                sheets: &store.sheets,
+                slots: &store.formula_slots,
+                affected: &affected,
+                index: &index,
+                circular: &FormulaBits::default(),
+            },
             &mut memo,
         );
         assert_eq!(memo.seeded.len(), ROWS - FORMULA_RECURSION_LIMIT);
@@ -2014,17 +2028,20 @@ mod tests {
         let index = build_dep_index(&store.sheets, &store.formula_slots);
         memo.clear();
         seed_dependency_depth_errors(
-            &store.sheets,
-            &store.formula_slots,
-            &affected,
-            &index,
+            DepthWalkInputs {
+                sheets: &store.sheets,
+                slots: &store.formula_slots,
+                affected: &affected,
+                index: &index,
+                circular: &FormulaBits::default(),
+            },
             &mut memo,
         );
         assert_eq!(memo.seeded.len(), ROWS);
         assert!(affected.keys(&store.formula_slots).all(|key| matches!(
             memo.seeded_result(store.formula_id(key).expect("formula"))
                 .as_ref(),
-            Some(Value::Error(FormulaError::Cycle))
+            Some(Value::Error(FormulaError::Circular))
         )));
     }
 }

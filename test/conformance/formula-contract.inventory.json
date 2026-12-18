@@ -7131,7 +7131,7 @@
       "divergences": [
         "INDIRECT returns #REF! for a reference to another workbook; Excel reads it while that workbook is open.",
         "A sheet can have fewer rows and columns than Excel's grid. A reference to a cell past its last row or column returns #REF!; in Excel every sheet has 1,048,576 rows and 16,384 columns.",
-        "A circular reference made through OFFSET or INDIRECT returns #CYCLE!; Excel shows a circular-reference warning instead."
+        "A circular reference made through OFFSET or INDIRECT shows 0, as in Excel, but the formulas that read it in the same recalculation calculate from that 0, where Excel shows 0 in them too."
       ]
     },
     "excel-reference-result": {
@@ -7161,8 +7161,8 @@
       "divergences": [
         "CELL supports the info types address, col, contents, row and type. Other info types return #VALUE!.",
         "CELL without a reference describes the cell that holds the formula. Excel describes the cell that is selected when it calculates.",
-        "As in Excel, FORMULATEXT, ISFORMULA, ROW, ROWS, COLUMN, COLUMNS, ISREF and CELL(\"address\"), CELL(\"row\") or CELL(\"col\") can read the formula's own cell. A formula that reads its own cell's value, as CELL(\"contents\") does, returns #CYCLE!, where Excel warns of a circular reference and shows 0.",
-        "A formula that reaches its own cell through a LET name, a defined name, INDEX or an IF branch it does not take returns #CYCLE!, and so do two formulas that read each other's formula text; Excel calculates them.",
+        "As in Excel, FORMULATEXT, ISFORMULA, ROW, ROWS, COLUMN, COLUMNS, ISREF and CELL(\"address\"), CELL(\"row\") or CELL(\"col\") can read the formula's own cell. A formula that reads its own cell's value, as CELL(\"contents\") does, is a circular reference and shows 0, as in Excel.",
+        "A formula that reaches its own cell through a LET name, a defined name, INDEX or an IF branch it does not take is a circular reference and shows 0, and so do two formulas that read each other's formula text; Excel calculates them.",
         "FORMULATEXT and ISFORMULA of a range return one result for its first cell; Excel returns one result for each cell.",
         "Cells filled by a spill, and cells whose value the host app links to another cell, hold no formula: FORMULATEXT returns #N/A and ISFORMULA returns FALSE for them."
       ]

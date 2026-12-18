@@ -2,7 +2,7 @@
 //! workbook turns it on.
 //!
 //! The depth walk already marks every formula on or behind a circular
-//! reference with `#CYCLE!`, so workbooks without one never reach this module.
+//! reference as circular, so workbooks without one never reach this module.
 //! With iteration on, those formulas are split once into strongly connected
 //! components and evaluated in dependency order: a circular component is swept
 //! in row-major order, each member reading the latest value of the others,
@@ -89,7 +89,8 @@ struct ActiveComponent {
 }
 
 thread_local! {
-    /// `None` outside an iterating pass, so a back edge reports `#CYCLE!`.
+    /// `None` outside an iterating pass, so a back edge reports a circular
+    /// reference.
     /// Only a back edge reads it: passes without a cycle never touch it.
     static BACK_EDGES: RefCell<Option<BackEdges>> = const { RefCell::new(None) };
 }
@@ -176,13 +177,12 @@ impl CellStore {
         if iterating {
             self.starting_value(key)
         } else {
-            Value::Error(FormulaError::Cycle)
+            Value::Error(FormulaError::Circular)
         }
     }
 
-    /// What a formula showed before this pass, where iteration starts. A
-    /// `#CYCLE!` from a pass without iteration starts at zero, the value
-    /// Excel shows for an unresolved circular reference.
+    /// What a formula showed before this pass, where iteration starts: 0
+    /// for a circular reference a pass without iteration left, as in Excel.
     fn starting_value(&self, key: AbsCellKey) -> EvalResult {
         let local = key.local();
         let Some(sheet) = self.sheets.get(key.sheet.index()) else {
@@ -196,18 +196,38 @@ impl CellStore {
         let error =
             formula_error_with_entry(sheet, local, sheet.formulas.get(local, &self.formula_slots));
         let index = sheet.cells.index(row, column);
-        match cached_formula_value(sheet, &self.strings, index, error) {
-            Value::Error(FormulaError::Cycle) => Value::Number(0.0),
-            value @ (Value::Number(_)
-            | Value::Text(_)
-            | Value::Bool(_)
-            | Value::Blank
-            | Value::Error(_)) => value,
+        cached_formula_value(sheet, &self.strings, index, error)
+    }
+
+    /// The circular references among the formulas that show one, each as
+    /// its cells in row-major order. A formula that only reads a loop is in
+    /// none of them.
+    pub(crate) fn circular_loops(&mut self) -> Vec<Vec<AbsCellKey>> {
+        if self.circular.is_empty() {
+            return Vec::new();
         }
+        let mut cyclic: Vec<AbsCellKey> = self
+            .circular
+            .ids()
+            .filter(|&id| self.formula_slots.get(id).is_some())
+            .filter_map(|id| self.formula_slots.location(id))
+            .collect();
+        sort_cells_row_major(&mut cyclic);
+        let index = self.graph.ensure_index(&self.sheets, &self.formula_slots);
+        let components = circular_components(&self.sheets, &self.formula_slots, index, &cyclic);
+        components
+            .iter()
+            .filter(|&(_, circular)| circular)
+            .map(|(members, _)| {
+                let mut cells = members.to_vec();
+                sort_cells_row_major(&mut cells);
+                cells
+            })
+            .collect()
     }
 
     /// Whether the formula's result is one value. A spilling formula keeps
-    /// the `#CYCLE!` the depth walk seeded: the spill loop installed its range
+    /// the circular result the depth walk seeded: the spill loop installed its range
     /// before the scalar formulas settle. A runtime reference that resolved
     /// to one cell owns no range and iterates like any scalar formula.
     fn is_scalar_formula(&self, key: AbsCellKey) -> bool {
@@ -223,12 +243,12 @@ impl CellStore {
         })
     }
 
-    /// Settles the formulas that the depth walk marked `#CYCLE!`. A circular
+    /// Settles the formulas that the depth walk marked circular. A circular
     /// component of scalar formulas iterates; one with a spilling formula
-    /// keeps `#CYCLE!`. The formulas that only read a component run once,
+    /// stays circular and shows 0. The formulas that only read a component run once,
     /// when `evaluate_readers` is set. Before spill installation the caller
     /// leaves them unevaluated: they may read spill cells that do not exist
-    /// yet. The depth walk's `#CYCLE!` results are still pulled, not written,
+    /// yet. The depth walk's circular results are still pulled, not written,
     /// so the cells hold the values each component starts from.
     #[inline(never)]
     pub(super) fn settle_circular_references(
@@ -238,7 +258,7 @@ impl CellStore {
         limits: IterationLimits,
         evaluate_readers: bool,
     ) {
-        // Only the walk's `#CYCLE!` results wait in the pulled list here.
+        // Only the walk's circular results wait in the pulled list here.
         let mut cyclic_ids = FormulaBits::default();
         while let Some((id, _)) = results.pop_pulled() {
             cyclic_ids.insert(id);
@@ -268,7 +288,7 @@ impl CellStore {
     }
 
     /// Settles the `members` of a component that does not iterate: the
-    /// members of a circular one show `#CYCLE!`, and the scalar readers of
+    /// members of a circular one show 0, and the scalar readers of
     /// one are evaluated.
     fn settle_component(
         &mut self,
@@ -282,7 +302,7 @@ impl CellStore {
                 continue;
             };
             if circular {
-                self.settle_result(id, Value::Error(FormulaError::Cycle), results);
+                self.settle_result(id, Value::Error(FormulaError::Circular), results);
             } else if self.is_scalar_formula(key) {
                 self.evaluate_one(id, affected, results);
             } else {

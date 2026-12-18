@@ -547,7 +547,8 @@ describe("captures and the offline run", () => {
     const run = (formula: string) =>
       runSheetwriteCase({ ...structuredClone(template), inputs: [], formula, target: "A1" });
 
-    expect(await run("=A1")).toMatchObject({ type: "error", error: "#CYCLE!" });
+    // A circular reference shows 0, as in Excel.
+    expect(await run("=A1")).toMatchObject({ type: "number", value: 0 });
     expect(await run("=NOSUCHFUNCTION(1)")).toMatchObject({ type: "error", error: "#NAME?" });
     expect(await run('="#literal"')).toMatchObject({ type: "string", value: "#literal" });
     // VALUETOTEXT(1/0) gives this text, which is not the error.
