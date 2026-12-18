@@ -1043,17 +1043,19 @@ export async function manageRulesCommand(context: RulesDialogContext): Promise<v
   const edit_rule = button("Edit Rule…");
   const delete_rule = button("Delete Rule");
   const duplicate_rule = button("Duplicate Rule");
-  // Excel's Move Up and Move Down are arrow buttons; with their words the
-  // row no longer fits a 560 px dialog.
+  // Excel's Move Up and Move Down are arrow buttons; with their words shown
+  // the row no longer fits a 560 px dialog, so the words are hidden text and
+  // stay the buttons' names.
   const arrow_button = (label: string, icon: IconName): HTMLButtonElement =>
     h(
       "button",
-      { type: "button", class: "sheetwrite-icon-button", "aria-label": label, title: label },
+      { type: "button", class: "sheetwrite-icon-button", title: label },
       h(
         "span",
         { class: "sheetwrite-icon-slot", "aria-hidden": "true" },
         iconNode(icon, context.host.icons()),
       ),
+      h("span", "sheetwrite-rules-hidden", label),
     );
   const move_up = arrow_button("Move Up", "moveUp");
   const move_down = arrow_button("Move Down", "moveDown");
