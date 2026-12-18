@@ -7445,7 +7445,6 @@
       "googleSheets": "unverified",
       "openFormula": "unverified",
       "divergences": [
-        "FILTERXML reads a node's text as VALUE does, so text that Excel reads as a number and VALUE does not stays text: $1,000.50, (5), 1 1/2, Jan 5, 2020/1/2 3:04 and Arabic-Indic digits. 1E-400 is 0 where Excel keeps the text, and a number followed by a no-break space is a number where Excel's is text.",
         "FILTERXML of one node returns a one-cell array, so TYPE of it is 64; in Excel it is the node's value.",
         "An XPath expression that visits more than 10,000,000 nodes returns #NUM!."
       ]
@@ -7464,24 +7463,6 @@
       "openFormula": "unverified",
       "divergences": [
         "Cells hold no furigana, so PHONETIC returns #N/A for every reference, as Excel does for cells without furigana, and #VALUE! for a 3-D reference. Japanese editions of Excel return the furigana of text typed with a Japanese input method."
-      ]
-    },
-    "excel-character-codes": {
-      "excel": "divergent",
-      "googleSheets": "unverified",
-      "openFormula": "unverified",
-      "divergences": [
-        "CHAR reads the codes 128 to 159 as Latin-1 control characters; Excel reads them in the Windows-1252 code page, so CHAR(128) is the euro sign.",
-        "UNICHAR returns a character for a noncharacter code point such as 65535 or 1114111, and #VALUE! for a surrogate such as 55296; Excel returns #N/A for all of them."
-      ]
-    },
-    "excel-text-to-number": {
-      "excel": "divergent",
-      "googleSheets": "unverified",
-      "openFormula": "unverified",
-      "divergences": [
-        "VALUE reads less text as a number than Excel: a currency sign ($5), parentheses for a negative ((1,000)), a fraction (1 1/2), a month name (Jan 5), a date with slashes and a time (2020/1/2 3:04) and Arabic-Indic digits are #VALUE!.",
-        "VALUE reads 1E308 and a number followed by a no-break space as numbers; Excel returns #VALUE!."
       ]
     }
   },
@@ -9358,7 +9339,7 @@
       "contractStatus": "required-supported",
       "signature": "unary-value",
       "semantics": "text",
-      "dialects": "excel-text-to-number",
+      "dialects": "excel-documented",
       "implementation": "implemented-assisted",
       "version": 1
     },
@@ -9391,7 +9372,7 @@
       "contractStatus": "required-supported",
       "signature": "unary-number",
       "semantics": "text",
-      "dialects": "excel-character-codes",
+      "dialects": "excel-documented",
       "implementation": "implemented-assisted",
       "version": 1
     },
@@ -9413,7 +9394,7 @@
       "contractStatus": "required-supported",
       "signature": "unary-number",
       "semantics": "text",
-      "dialects": "excel-character-codes",
+      "dialects": "excel-documented",
       "implementation": "implemented-assisted",
       "version": 1
     },

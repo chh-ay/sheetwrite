@@ -10,9 +10,10 @@ use crate::types::{
     KIND_NUMBER, KIND_STRING,
 };
 
-use super::date::{parse_date, parse_time_with_date, DateAndTime};
 use super::number_format::{coerced_text, format_number, general_text};
-use super::text::{parse_number, InnerSpaces};
+use text_value::read_number;
+
+mod text_value;
 
 /// The calculated-slot encoding of a result value; text joins the pool.
 pub(crate) fn calculated_slot(strings: &mut StringStorage, value: &Value) -> (u8, u64) {
@@ -82,61 +83,28 @@ pub(crate) const fn boolean_text(value: bool) -> &'static str {
     }
 }
 
-/// A finite decimal number written plainly (`1e3`, `.5`, `-2`), the first
-/// stage of `number_from_text`. Criteria operands read only this stage, since
-/// criteria compare text cells as text. Rust's float syntax also reads `inf`
+/// A finite decimal number written plainly (`1e3`, `.5`, `-2`). Criteria
+/// operands read only this form, since criteria compare text cells as
+/// text. Rust's float syntax also reads `inf`
 /// and `NaN`, which are text to Excel, so non-finite results are rejected.
 pub(super) fn plain_number(text: &str) -> Option<f64> {
     crate::convert::excel_decimal(text.trim()).filter(|value| value.is_finite())
 }
 
-/// Excel's rule for reading text as a number: a plain number, a date
-/// (`2024-01-31`, `1/31/2024`), a time with or without a date (`13:30`,
-/// `2024-01-31 13:30`), or a number with `,` group separators and trailing
-/// `%` (`1,234.5%`). The date or number must be the whole text, apart from
-/// surrounding spaces: `2024-01-31 notes` and `1 234` are text.
-/// Arithmetic, number arguments, VALUE, and the number fallback of date
-/// arguments all read text with this one rule; NUMBERVALUE takes its own
-/// separators, and formula number literals belong to the parser.
+/// Excel's rule for reading text as a number ([`read_number`]): a number
+/// with its sign, currency, parentheses or `%`, a fraction, a date, a time,
+/// or a date and a time. Arithmetic, number arguments, VALUE, and the number
+/// fallback of date arguments all read text with this one rule; NUMBERVALUE
+/// takes its own separators, and formula number literals belong to the
+/// parser.
 ///
 /// Kept out of line: arithmetic on numbers is the hot path of
-/// `number_from_value`, and inlining the date and separator parsers into every
-/// operator would grow it for text that is rare there.
+/// `number_from_value`, and inlining the text reader into every operator
+/// would grow it for text that is rare there.
 #[inline(never)]
 pub(crate) fn number_from_text(text: &str) -> Result<f64, FormulaError> {
-    if let Some(number) = plain_number(text) {
-        return Ok(number);
-    }
-
-    let trimmed = text.trim();
-    if let Some(serial) = parse_date(trimmed) {
-        return Ok(serial);
-    }
-    if let Some(DateAndTime { date, time }) = parse_time_with_date(trimmed) {
-        return Ok(date.map_or(time, |day| day.floor() + time));
-    }
-    if !whole_groups(trimmed) {
-        return Err(FormulaError::Value);
-    }
-    parse_number(trimmed, '.', Some(','), InnerSpaces::Reject)
+    read_number(text).ok_or(FormulaError::Value)
 }
-
-/// Whether each `,` before the decimal point follows a digit and comes before
-/// at least three digits, as Excel needs to read it as a group separator:
-/// `1,500` and `1,5000` are numbers, `1,5` and `12,34,567` are text.
-fn whole_groups(text: &str) -> bool {
-    let integer = text.split_once('.').map_or(text, |(whole, _)| whole);
-    let mut groups = integer.split(',');
-    let first_ends_in_digit = groups
-        .next()
-        .is_some_and(|first| first.ends_with(|character: char| character.is_ascii_digit()));
-    let rest_are_whole =
-        groups.all(|group| group.bytes().take_while(u8::is_ascii_digit).count() >= GROUP_DIGITS);
-    !integer.contains(',') || (first_ends_in_digit && rest_are_whole)
-}
-
-/// The fewest digits after a group separator.
-const GROUP_DIGITS: usize = 3;
 
 /// Arithmetic's rule for one operand. Empty or blank text is text that is
 /// not a number, so `=""+1` is `#VALUE!`, as in Excel; only an empty cell

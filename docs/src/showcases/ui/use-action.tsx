@@ -8,8 +8,8 @@ function useAction(): ActionGuard & ActionState {
   const [state, set_state] = useState<ActionState>({ pending: false, error: null });
   const guard = useRef<ActionGuard | null>(null);
   guard.current ??= createActionGuard(set_state);
-  const { run, clearError: clear_error } = guard.current;
-  return { ...state, state, run, clearError: clear_error };
+  const { run, runLatest: run_latest, clearError: clear_error } = guard.current;
+  return { ...state, state, run, runLatest: run_latest, clearError: clear_error };
 }
 
 /** Attributes that mark a button as working on its action (styled by the site CSS). */

@@ -112,7 +112,13 @@ Errors are values for display and dependency propagation, not `NaN` or blank ren
 
 Coercion follows these documented rules:
 
-- Arithmetic converts numeric text and booleans (`TRUE = 1`, `FALSE = 0`); nonnumeric text returns `#VALUE!`. Numeric text is what `VALUE` reads: a plain number (`1e3`, `.5`), a date (`2024-01-31`, `1/31/2024`), a time alone or after a date and a space or `T` (`13:30`, `1:30:15 PM`, `2024-01-31 13:30`, `2024-01-31T06:00`), or a number with `,` group separators and a trailing `%` (`1,234.5%`). A date with a time reads as the date's serial plus the fraction of a day, so `="2024-01-31 12:00"+0` is 45322.5. The date or number must be the whole text: spaces may surround it but not split it, and nothing but a time may follow a date, so `2024-01-31 notes` and `1 234` stay text. Date arguments read the same text, and `NUMBERVALUE` takes its own separators and ignores spaces.
+- Arithmetic converts numeric text and booleans (`TRUE = 1`, `FALSE = 0`); nonnumeric text returns `#VALUE!`. Numeric text is what `VALUE` reads, as Excel (English, United States) reads it:
+  - a number with `,` group separators, a sign, `$` or `€`, parentheses for a negative, or `%` (`1,234.5%`, `-$5`, `($1,234.50)`, `5 €`);
+  - a whole number and a fraction (`1 1/2`);
+  - a date in digits or with a month name (`2024-01-31`, `1/31/2024`, `1/31/24`, `Jan 15, 2024`, `15-Jan-2024`, `Sept-2024`); a month and a day without a year (`1/31`, `Jan 15`) fall in the current year;
+  - a time (`13:30`, `1:30:15 PM`, `1 PM`), alone, after a date and a space, or before one.
+
+  A date with a time reads as the date's serial plus the fraction of a day, so `="2024-01-31 12:00"+0` is 45322.5. The text must be one of these as a whole: only space characters may surround it, so `2024-01-31 notes`, `1 234`, `2024-01-31T06:00` and a number followed by a no-break space stay text. Digits of other scripts, such as Arabic-Indic `١٢٣`, read as 0–9. A number of `1E308` or more is text. Date arguments read the same text, and `NUMBERVALUE` takes its own separators and ignores spaces.
 - A boolean or text typed directly as an argument may be converted by numeric functions. Text and booleans inside a range are ignored by functions such as `SUM`, as in other spreadsheets.
 - An empty single value counts as zero in arithmetic. Empty cells in a range are skipped.
 - Comparisons are case-insensitive for text and use spreadsheet type ordering.

@@ -155,7 +155,9 @@ pub(crate) fn excel_date_parts(serial: f64) -> Option<YearMonthDay> {
     date_parts(serial)
 }
 
-fn exact_date(year: i64, month: i64, day: i64) -> Option<f64> {
+/// The serial of a calendar date, or `None` when the date does not exist
+/// (February 30) or lies outside Excel's years.
+pub(super) fn exact_date(year: i64, month: i64, day: i64) -> Option<f64> {
     if !(1..=12).contains(&month) || !(1..=31).contains(&day) {
         return None;
     }
@@ -192,16 +194,9 @@ pub(super) fn parse_date(date: &str) -> Option<f64> {
     exact_date(year, month, day)
 }
 
-/// A time read from text, and the serial of the date before it, if any.
-pub(super) struct DateAndTime {
-    pub(super) date: Option<f64>,
-    /// The time as a fraction of a day.
-    pub(super) time: f64,
-}
-
-/// A time (`13:30`, `1:30:15 PM`), alone or after a date and a space or `T`:
-/// the date's serial, if any, and the time as a fraction of a day.
-pub(super) fn parse_time_with_date(text: &str) -> Option<DateAndTime> {
+/// A time (`13:30`, `1:30:15 PM`), alone or after a date and a space or `T`,
+/// as a fraction of a day.
+pub(super) fn parse_time_with_date(text: &str) -> Option<f64> {
     let mut raw = text.trim();
     let mut meridiem = None;
     if raw.len() >= 2 {
@@ -212,17 +207,15 @@ pub(super) fn parse_time_with_date(text: &str) -> Option<DateAndTime> {
             }
         }
     }
-    let (date, time) = if let Some(separator) = raw.rfind(['T', ' ']) {
+    let time = if let Some(separator) = raw.rfind(['T', ' ']) {
         let prefix = raw.get(..separator)?.trim();
         if prefix.is_empty() || prefix.contains('T') || prefix.chars().any(char::is_whitespace) {
             return None;
         }
-        (
-            Some(parse_date(prefix)?),
-            raw.get(separator + 1..)?.trim_start(),
-        )
+        parse_date(prefix)?;
+        raw.get(separator + 1..)?.trim_start()
     } else {
-        (None, raw)
+        raw
     };
     let mut parts = time.split(':');
     let mut hour: i64 = parts.next()?.parse().ok()?;
@@ -247,11 +240,7 @@ pub(super) fn parse_time_with_date(text: &str) -> Option<DateAndTime> {
         None if !(0..24).contains(&hour) => return None,
         None => {}
     }
-    let fraction = (hour as f64 * 3_600.0 + minute as f64 * 60.0 + second) / SECONDS_PER_DAY as f64;
-    Some(DateAndTime {
-        date,
-        time: fraction,
-    })
+    Some((hour as f64 * 3_600.0 + minute as f64 * 60.0 + second) / SECONDS_PER_DAY as f64)
 }
 
 fn temporal_serial(value: &Value) -> Result<f64, FormulaError> {
@@ -1091,9 +1080,7 @@ fn date_value_function(values: &FuncAccumulator) -> Result<f64, FormulaError> {
 fn time_value_function(values: &FuncAccumulator) -> Result<f64, FormulaError> {
     require_arity(values, 1, 1)?;
     let text = text_arg(values, 0, None)?;
-    parse_time_with_date(&text)
-        .map(|parsed| parsed.time)
-        .ok_or(FormulaError::Value)
+    parse_time_with_date(&text).ok_or(FormulaError::Value)
 }
 
 /// `WEEKDAY(serial, [return_type])`.

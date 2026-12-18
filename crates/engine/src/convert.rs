@@ -139,11 +139,17 @@ pub(crate) const fn flush_subnormal(number: f64) -> f64 {
 /// each caller decides what those mean. Only text with more than 15
 /// significant digits allocates.
 pub(crate) fn excel_decimal(text: &str) -> Option<f64> {
+    excel_decimal_unflushed(text).map(flush_subnormal)
+}
+
+/// [`excel_decimal`] before a subnormal result is flushed, for a caller
+/// that tells a tiny number from zero.
+pub(crate) fn excel_decimal_unflushed(text: &str) -> Option<f64> {
     let parsed = match digits_past_fifteenth(text) {
         None => text.parse::<f64>(),
         Some(cut) => truncated_digits(text, cut).parse::<f64>(),
     };
-    parsed.ok().map(flush_subnormal)
+    parsed.ok()
 }
 
 /// Where the 16th significant digit of `text`'s mantissa starts, if it has one.
