@@ -119,7 +119,7 @@ fn a_comma_inside_parentheses_unites_references_for_the_functions_that_take_them
         ("=LARGE((A1:A2,C1:C2),1)", "23"),
         ("=(A1,B1)", "#VALUE!"),
         ("=VLOOKUP(11,(A1:B2,D1:E2),2)", "#VALUE!"),
-        ("=ROWS((A1:A2,C1:C2))", "#VALUE!"),
+        ("=ROWS((A1:A2,C1:C2))", "#REF!"),
         ("=SUM((A1,1))", "#VALUE!"),
         ("=SUMPRODUCT((A1:A2,C1:C2))", "#VALUE!"),
         ("=CORREL((A1:A2,C1:C2),A1:B2)", "#VALUE!"),
@@ -411,6 +411,14 @@ fn a_three_d_reference_aggregates_the_same_cells_on_every_sheet_of_the_span() {
         let actual = string(&store, summary, row, column)
             .unwrap_or_else(|| number(&store, summary, row, column).to_string());
         assert_eq!(&actual, expected, "{formula}");
+    }
+    #[cfg(feature = "analysis")]
+    {
+        store.set_formula(summary, 1, 2, "=INDEX(HSTACK(First:Last!A1:B1),1,5)", 0);
+        store.set_formula(summary, 2, 2, "=ROWS(VSTACK(First:Last!A1:B2))", 0);
+        store.recompute(summary);
+        assert_close(number(&store, summary, 1, 2), 100.0);
+        assert_close(number(&store, summary, 2, 2), 6.0);
     }
 
     store.set_number(middle, 0, 0, 20.0, 0);

@@ -5,7 +5,9 @@
 //! which records the reason on the thread; an XLSX export previews a formula
 //! that shows `#CALC!` and reads the reason back ([`take_calc_reason`]). A
 //! formula that only passes on another cell's `#CALC!` records no reason, as
-//! Excel marks that error propagated.
+//! Excel marks that error propagated. A text result past Excel's limit
+//! (`eval/text.rs`) records none either: Excel's sub-type for it, 9, also
+//! names the function, which these reasons do not carry.
 
 use std::cell::Cell;
 

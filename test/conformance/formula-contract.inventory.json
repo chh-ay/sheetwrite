@@ -7037,7 +7037,7 @@
         "REGEXTEST, REGEXEXTRACT and REGEXREPLACE support a smaller regular-expression syntax than Excel, which uses PCRE2. Lookahead and lookbehind, backreferences such as \\1, atomic groups, Unicode classes such as \\p{L}, and other patterns outside that syntax return #VALUE!.",
         "\\d, \\s, and \\w use ASCII character classes. \\b uses ASCII word boundaries.",
         "As in Excel, case_sensitivity is 0 (match case, the default) or 1 (ignore case). Ignoring case, with 1 or with (?i) in the pattern, works for ASCII letters only: a pattern that then contains a non-ASCII letter with a case, such as é, or an \\x, \\u or \\U escape returns #VALUE!.",
-        "A pattern that compiles to more than 2 MiB returns #VALUE!, as does a text argument or result longer than 32,767 characters."
+        "A pattern that compiles to more than 2 MiB returns #VALUE!, as does a text argument or result longer than 32,767 characters. Excel returns a REGEXREPLACE result of that length, such as REGEXREPLACE(REPT(\"a\",20000),\"a\",\"bb\") with 40,000 characters."
       ]
     },
     "excel-documented": {
@@ -7045,6 +7045,14 @@
       "googleSheets": "unverified",
       "openFormula": "unverified",
       "divergences": []
+    },
+    "excel-text-length": {
+      "excel": "divergent",
+      "googleSheets": "unverified",
+      "openFormula": "unverified",
+      "divergences": [
+        "As in Excel, & and CONCATENATE cut text at 32,767 UTF-16 units, where an emoji counts two, and CONCAT returns #CALC! past it. When the cut falls inside an emoji, Excel keeps half of it and Sheetwrite drops it."
+      ]
     },
     "analysis-distributions": {
       "excel": "documented",
@@ -7096,7 +7104,8 @@
       "googleSheets": "unverified",
       "openFormula": "unverified",
       "divergences": [
-        "Criteria columns must be headed by a column name of the database. Conditions in one criteria row must all match; a record matches if any row matches. Excel also accepts a formula criterion under a blank header or a header that is not a column name, such as =B2>6; Sheetwrite returns #VALUE! for it."
+        "As in Excel, conditions in one criteria row must all match, and a record matches if any row matches. A criterion under a blank header or a header that is not a column name tests each record: a formula such as =B2>6 reads the record's cells, and a constant passes every record when it is TRUE or a number other than 0.",
+        "Criteria given as an array constant, such as {\"Age\";\">6\"}, return one #VALUE!; Excel returns #VALUE! for each element of the array."
       ]
     },
     "analysis-lambda": {
@@ -7141,7 +7150,7 @@
         "A space between two references is the intersection operator. An empty intersection, or references on different sheets, return #NULL!. A non-reference operand returns #VALUE!. Spaces around other operators, after commas, before a closing parenthesis and between a function name and its parenthesis are not operators.",
         "A comma inside parentheses that are not a function call is the union operator, as in (A1:A2,C1:C2). Aggregate functions that read their arguments as a list of values accept a union. INDEX picks area area_num of a union, and an area_num past the last area returns #REF!. A union in any other position returns #VALUE!.",
         "AREAS counts the areas of a reference: the members of a union, or 1 for a cell, range or intersection. A non-reference argument returns #VALUE!.",
-        "A 3-D reference such as Sheet1:Sheet3!A1:B2 or 'Sheet 1:Sheet 3'!A1 covers the sheets between its two end sheets in tab order. Every function Excel lists for 3-D references accepts it except HSTACK and VSTACK, which return #VALUE!; STDEV.S, STDEV.P, VAR.S and VAR.P also accept it. Any other use returns #VALUE!.",
+        "A 3-D reference such as Sheet1:Sheet3!A1:B2 or 'Sheet 1:Sheet 3'!A1 covers the sheets between its two end sheets in tab order. Every function Excel lists for 3-D references accepts it, and HSTACK and VSTACK stack its range from each sheet in tab order; STDEV.S, STDEV.P, VAR.S and VAR.P also accept it. Any other use returns #VALUE!.",
         "In a 3-D reference, cells past a smaller sheet's last row or column read as blank."
       ]
     },
@@ -7152,7 +7161,9 @@
       "divergences": [
         "CELL supports the info types address, col, contents, row and type. Other info types return #VALUE!.",
         "CELL without a reference describes the cell that holds the formula. Excel describes the cell that is selected when it calculates.",
-        "A formula that reads its own cell with FORMULATEXT, ISFORMULA or CELL returns #CYCLE!. Excel allows it: FORMULATEXT of its own cell returns its formula.",
+        "As in Excel, FORMULATEXT, ISFORMULA, ROW, ROWS, COLUMN, COLUMNS, ISREF and CELL(\"address\"), CELL(\"row\") or CELL(\"col\") can read the formula's own cell. A formula that reads its own cell's value, as CELL(\"contents\") does, returns #CYCLE!, where Excel warns of a circular reference and shows 0.",
+        "A formula that reaches its own cell through a LET name, a defined name, INDEX or an IF branch it does not take returns #CYCLE!, and so do two formulas that read each other's formula text; Excel calculates them.",
+        "FORMULATEXT and ISFORMULA of a range return one result for its first cell; Excel returns one result for each cell.",
         "Cells filled by a spill, and cells whose value the host app links to another cell, hold no formula: FORMULATEXT returns #N/A and ISFORMULA returns FALSE for them."
       ]
     },
@@ -7224,10 +7235,7 @@
       "excel": "divergent",
       "googleSheets": "unverified",
       "openFormula": "unverified",
-      "divergences": [
-        "Field and item pairs can name only row and column fields, starting from the outermost field on each side: with Region then Product on rows, \"Product\",\"X\" alone returns #REF!.",
-        "Report filter fields and OLAP item names return #REF!. An item list in braces, such as {\"East\",\"West\"}, uses only its first item; Excel accepts several items in braces."
-      ]
+      "divergences": ["OLAP item names, such as [Region].[East], return #REF!."]
     },
     "analysis-distributions-excel-digits": {
       "excel": "divergent",
@@ -8519,7 +8527,7 @@
       "contractStatus": "supported",
       "signature": "variadic-values",
       "semantics": "text",
-      "dialects": "excel-documented",
+      "dialects": "excel-text-length",
       "implementation": "implemented-assisted",
       "version": 1
     },

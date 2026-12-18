@@ -683,7 +683,7 @@ fn conditional_extreme(values: &FuncAccumulator, maximum: bool) -> Value {
         let Some(criterion_value) = values.arg_value(pair + 1) else {
             return Value::Error(FormulaError::Value);
         };
-        match Criterion::parse(criterion_value.clone()) {
+        match Criterion::parse_argument(criterion_value.clone()) {
             Ok(criterion) => criteria.push((range, criterion)),
             Err(error) => return Value::Error(error),
         }

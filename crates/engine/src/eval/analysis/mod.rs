@@ -475,7 +475,7 @@ const FAMILIES: &[Family] = &[
         names: pivot_data::NAMES,
         module: Module::Pivot,
         reference_cells: NO_REFERENCE_CELLS,
-        value_args: NO_VALUE_ARGS,
+        value_args: |_| pivot_data::VALUE_ARGS,
         evaluate: None,
         evaluate_ast: Some(ast_hook!(pivot_data_ast: pivot_data::evaluate_ast)),
         array: None,

@@ -3,7 +3,7 @@
 use super::*;
 
 /// Text functions count code points, not bytes; their boundaries, locale
-/// rules and output limit.
+/// rules, output limit and the arguments that refuse long text.
 #[expect(clippy::too_many_lines, reason = "one table of formula cases")]
 #[test]
 fn text_functions() {
@@ -68,7 +68,7 @@ fn text_functions() {
             ),
             ("=CLEAN(C1)", "#NUM!"),
             ("=REPT(\"\",9223372036854775807)", ""),
-            ("=REPT(\"ab\",8388609)", "#NUM!"),
+            ("=REPT(\"ab\",8388609)", "#VALUE!"),
             ("=REPT(\"a\",-1)", "#VALUE!"),
             ("=CHAR(0)", "#VALUE!"),
             ("=CHAR(256)", "#VALUE!"),
@@ -86,6 +86,68 @@ fn text_functions() {
             ("=CONCAT(\"A\",1,TRUE)", "A1TRUE"),
             ("=CONCATENATE(\"x\",\"y\")", "xy"),
             ("=\"Hello \"\"Q\"\"\"", "Hello \"Q\""),
+            ("=REPT(\"ab\",20000)", "#VALUE!"),
+            ("=LEN(REPT(\"ab\",16383.9))", "32766"),
+            ("=LEN(REPT(TRUE,8191))", "32764"),
+            ("=REPT(TRUE,8192)", "#VALUE!"),
+            ("=REPT(1/0,2)", "#DIV/0!"),
+            ("=REPT(\"a\",1/0)", "#DIV/0!"),
+            ("=LEN(REPT(REPT(\"a\",255),128))", "32640"),
+            ("=REPT(REPT(\"a\",256),1)", "#VALUE!"),
+            ("=REPT(REPT(\"a\",256),0)", "#VALUE!"),
+            ("=TYPE(REPT(\"a\",255))", "2"),
+            ("=TYPE(REPT(\"a\",256))", "64"),
+            ("=ERROR.TYPE(REPT(\"a\",254)&\"b\")", "#N/A"),
+            ("=ERROR.TYPE(REPT(\"a\",255)&\"b\")", "3"),
+            ("=N(REPT(\"a\",300)&\"b\")", "#VALUE!"),
+            ("=T(REPT(\"a\",300)&\"b\")", "#VALUE!"),
+            ("=ISTEXT(REPT(\"a\",300)&\"b\")", "TRUE"),
+            ("=TYPE(LEFT(REPT(\"a\",300)&\"b\",3))", "2"),
+            ("=LEN(REPT(\"😀\",16383)&\"😀\")", "16383"),
+            ("=LEN(REPT(\"a\",32766)&\"😀\")", "32766"),
+            ("=LEN(\"a\"&REPT(\"😀\",16383))", "16384"),
+            ("=LEN(REPT(\"😀\",16383)&\"a\"&\"b\")", "16384"),
+            ("=LEN(REPT(\"a\",32767)&1/0)", "#DIV/0!"),
+            ("=ISERROR(CONCATENATE(REPT(\"a\",32767),\"b\"))", "FALSE"),
+            ("=CONCAT(REPT(\"a\",32767),\"b\",1/0)", "#DIV/0!"),
+            ("=CONCAT(1/0,REPT(\"a\",32767),\"b\")", "#DIV/0!"),
+            ("=TEXTJOIN(\",\",TRUE,REPT(\"a\",32767),\"b\",NA())", "#N/A"),
+            ("=TEXTJOIN(REPT(\",\",32767),FALSE,\"a\",\"b\")", "#CALC!"),
+            ("=LEN(TEXTJOIN(REPT(\",\",32767),FALSE,\"a\"))", "1"),
+            (
+                "=LEN(TEXTJOIN(\",\",FALSE,REPT(\"a\",32766),\"\"))",
+                "32767",
+            ),
+            ("=SUBSTITUTE(REPT(\"a\",32767),\"a\",\"bb\",1)", "#VALUE!"),
+            (
+                "=LEN(SUBSTITUTE(REPT(\"a\",20000),\"a\",\"bb\",5))",
+                "20001",
+            ),
+            ("=LEN(SUBSTITUTE(REPT(\"a\",32767),\"a\",\"\"))", "0"),
+            ("=REPLACE(REPT(\"a\",32767),1,0,1/0)", "#DIV/0!"),
+            ("=LEN(REPLACE(REPT(\"a\",32767),1,1,\"\"))", "32766"),
+            ("=LEN(INDEX(REPT({\"a\",\"ab\"},20000),1,1))", "20000"),
+            ("=INDEX(REPT({\"a\",\"ab\"},20000),1,2)", "#VALUE!"),
+            ("=SUM(LEN({\"a\";\"b\"}&REPT(\"x\",32767)))", "65534"),
+            ("=LEN(REPT(\"😀\",16383))", "16383"),
+            ("=REPT(\"😀\",16384)", "#VALUE!"),
+            ("=SUBSTITUTE(REPT(\"a\",20000),\"a\",\"bb\")", "#VALUE!"),
+            ("=REPLACE(REPT(\"a\",32767),1,0,\"b\")", "#VALUE!"),
+            ("=ERROR.TYPE(CONCAT(REPT(\"a\",32767),\"b\"))", "14"),
+            ("=LEN(CONCAT(REPT(\"😀\",16383),\"a\"))", "16384"),
+            (
+                "=ERROR.TYPE(TEXTJOIN(\",\",FALSE,REPT(\"a\",32767),\"\"))",
+                "14",
+            ),
+            ("=RIGHT(REPT(\"a\",32767)&\"b\")", "a"),
+            ("=LEN(CONCATENATE(REPT(\"a\",32767),\"b\"))", "32767"),
+            ("=COUNTIF(A1:A2,REPT(\"a\",256))", "#VALUE!"),
+            ("=SUMIFS(A1:A2,A1:A2,\"*\"&REPT(\"a\",255))", "#VALUE!"),
+            ("=MAXIFS(A1:A2,A1:A2,\">\"&REPT(\"a\",255))", "#VALUE!"),
+            ("=SEARCH(REPT(\"a\",256),REPT(\"a\",300))", "#VALUE!"),
+            ("=MATCH(REPT(\"a\",256),{\"a\"},0)", "#VALUE!"),
+            ("=LOOKUP(REPT(\"a\",256),{\"a\"})", "#VALUE!"),
+            ("=VLOOKUP(REPT(\"a\",256),{\"a\"},1,FALSE)", "#VALUE!"),
         ],
     );
 }
@@ -296,6 +358,11 @@ fn analysis_text_functions() {
             (r#"=REGEXEXTRACT("a","a",1.5)"#, "#VALUE!"),
             (r#"=REGEXTEST("a","a",0.5)"#, "#VALUE!"),
             ("=ARRAYTOTEXT(A1:A2,2)", "#VALUE!"),
+            ("=ERROR.TYPE(VALUETOTEXT(REPT(\"a\",32767),1))", "14"),
+            (
+                "=ERROR.TYPE(ARRAYTOTEXT({\"a\",\"b\"}&REPT(\"a\",32766)))",
+                "14",
+            ),
             (r#"=REGEXREPLACE("aaa","a",REPT("x",32767))"#, "#VALUE!"),
             // regex-lite has no Unicode classes or Unicode case folding:
             // https://docs.rs/regex-lite/0.1.9/regex_lite/#differences-with-the-regex-crate
