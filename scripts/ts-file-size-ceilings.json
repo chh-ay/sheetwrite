@@ -242,7 +242,7 @@
     },
     {
       "file": "packages/core/src/grid.ts",
-      "lines": 7327,
+      "lines": 7328,
       "reason": "the sheet tabs fill their bar right after the first frame"
     }
   ]

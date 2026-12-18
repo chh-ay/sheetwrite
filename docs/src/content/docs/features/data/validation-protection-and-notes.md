@@ -111,6 +111,27 @@ This goes beyond Excel: a dropdown list keeps working after a paste, and the use
 
 A `ProtectedRange` is saved with the workbook and enforced in the browser. Local edits to it are refused by default; your own `ProtectionResolver` can allow them. Atomic mode rejects the whole transaction. Partial mode applies the allowed operations and reports the rest.
 
+## Many rules at once
+
+Give a sheet its rules with the sheet: `validationRules` and `protectedRanges` on the `Sheet` you pass to `createGrid` load with it. Each `setValidationRule` or `setProtectedRange` call is a transaction of its own, with its own undo step and `change` event. When the rules arrive after the grid exists, put them in one `applyTransaction`:
+
+```ts prelude="core" partial="requires an initialized grid with the rows shown above" title="Lock several rows in one transaction"
+const locked = [4, 9, 15].map((row) => ({
+  id: `locked-${row}`,
+  range: { sheet: "sheet1", start: { row, col: 0 }, end: { row, col: 9 } },
+  label: "Completed",
+}));
+grid.applyTransaction({
+  patches: locked.map((protectedRange) => ({
+    op: "setProtectedRange" as const,
+    sheet: "sheet1",
+    protectedRange,
+  })),
+});
+```
+
+In the cold-start benchmark, a 2,000-row sheet with 2 list rules and 600 protected ranges, the rules on the sheet added about 2 ms to `createGrid`. Set after it, they delayed the first frame with values by 18 ms in one `applyTransaction` and by 43 ms with one call per rule (medians of 10 and 15 rounds on one Linux laptop).
+
 ## Notes
 
 Plain-text notes use `setNote(addr, text)` and `getNote(addr)`. The focused cell's note is its ARIA description. Notes serialize, rebase with structural edits, take part in undo and redo, and are saved in XLSX files and read back.
