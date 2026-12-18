@@ -69,6 +69,28 @@ test("Save as .xlsx and open it again brings the chart back with its elements @p
   await expect(chart(page)).toHaveAccessibleName("Sales by region, column chart");
 });
 
+test("a chart type picked while the chart saves and opens again applies after it", async ({
+  page,
+}) => {
+  await open_charts(page);
+  // Hold the code the round trip loads on first use, so the pick lands while it runs.
+  const release = Promise.withResolvers<void>();
+  let held = 0;
+  await page.route(/\.js(?:\?|$)/u, async (route) => {
+    held += 1;
+    await release.promise;
+    await route.continue();
+  });
+  await page.getByTestId("charts-round-trip-button").click();
+  await expect.poll(() => held).toBeGreaterThan(0);
+  await pick(page, "Chart type", "Stacked area");
+  release.resolve();
+  await expect(page.getByTestId("charts-round-trip")).toHaveText(/^Opened again/u, {
+    timeout: 20_000,
+  });
+  await expect(chart(page)).toHaveAccessibleName("Sales by region, area chart");
+});
+
 test("Download .xlsx writes the chart as an Excel chart part", async ({ page }) => {
   await open_charts(page);
   await pick(page, "Chart type", "Filled radar");

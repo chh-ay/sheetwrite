@@ -137,7 +137,9 @@ export function DataToolsStage(props: DataToolsStageProps) {
   const filter = (next_region: string, next_customer: string) => {
     set_region(next_region);
     set_customer(next_customer);
-    void action.run(
+    // The region and customer show the new filter at once, so it must apply
+    // even when chosen while another action runs.
+    void action.runLatest(
       () => live.scenario()?.filter(next_region, next_customer),
       (cause) => `Filter failed: ${String(cause)}`,
     );

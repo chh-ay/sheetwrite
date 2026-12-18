@@ -53,17 +53,21 @@ export function FormattingStage(props: FormattingStageProps) {
     });
   });
 
-  const run = (command: (current: FormattingBudget) => unknown) => {
-    void action.run(
-      () => {
-        const current = budget();
-        if (!current) throw new Error("The budget is not ready yet");
-        setRoundTripReport(null);
-        return command(current);
-      },
-      (cause) => `Formatting action failed: ${errorText(cause)}`,
-    );
-  };
+  const start =
+    (guarded: typeof action.run) => (command: (current: FormattingBudget) => unknown) => {
+      void guarded(
+        () => {
+          const current = budget();
+          if (!current) throw new Error("The budget is not ready yet");
+          setRoundTripReport(null);
+          return command(current);
+        },
+        (cause) => `Formatting action failed: ${errorText(cause)}`,
+      );
+    };
+  const run = start(action.run);
+  // A pick from a list made during the round trip runs after it.
+  const choose = start(action.runLatest);
   const disabled = () => budget() === null || action.pending;
   const format_label = () =>
     props.formats.find((option) => option.code === format())?.label ?? format();
@@ -92,7 +96,7 @@ export function FormattingStage(props: FormattingStageProps) {
               id="formatting-format"
               label="Number format"
               onChange={(code) =>
-                run((current) => {
+                choose((current) => {
                   current.styleTarget({ numberFormat: code });
                   set_format(code);
                   set_status(`${format_label()} applied · B3:C3`);
@@ -122,7 +126,7 @@ export function FormattingStage(props: FormattingStageProps) {
               id="formatting-font"
               label="Font"
               onChange={(family) =>
-                run((current) => {
+                choose((current) => {
                   current.styleTarget({ fontFamily: family });
                   set_font(family);
                   set_status(`${family} applied · B3:C3`);
