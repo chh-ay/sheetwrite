@@ -490,7 +490,7 @@ const expressive_code_options: RehypeExpressiveCodeOptions = {
     codeFontSize: "var(--sw-text-code)",
     codeLineHeight: "var(--sw-leading-code)",
     codePaddingBlock: "var(--sw-space-4)",
-    codePaddingInline: "var(--sw-space-5)",
+    codePaddingInline: "var(--sw-space-4)",
     uiFontFamily: "var(--sw-font-body)",
     uiFontSize: "var(--sw-text-caption)",
     uiFontWeight: "var(--sw-weight-semibold)",

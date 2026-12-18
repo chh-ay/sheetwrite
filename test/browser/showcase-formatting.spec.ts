@@ -82,6 +82,16 @@ test("formatting controls change the live budget and XLSX preserves the edited s
   expect(await fitsViewport(page)).toBe(true);
 });
 
+/**
+ * The showcase opens zoomed out until its sheet fits; the scroll tests' pixel
+ * geometry is for 100%. A press in the grid ends the fitting, as it does for
+ * a reader.
+ */
+async function hold_at_full_size(page: Page): Promise<void> {
+  await page.locator(".sw-showcase__demo .sheetwrite-scroller").first().click();
+  await page.evaluate(() => window.__sheetwriteFormattingGrid?.setZoom(1));
+}
+
 // A sideways scroll shifts the last frame and paints only the strip it
 // exposed, grown past the seam where the shift cut border strokes in half.
 // What it leaves on the canvas must be what a full repaint paints.
@@ -91,6 +101,7 @@ test("a sideways scroll over bordered cells paints what a full repaint paints", 
   await page.setViewportSize({ width: 900, height: 700 });
   await page.goto("/showcases/formatting/");
   await expect(page.getByTestId("formatting-status")).toContainText("Ready");
+  await hold_at_full_size(page);
   await page.evaluate(() => {
     const grid = window.__sheetwriteFormattingGrid;
     if (!grid) throw new Error("Formatting grid missing");
@@ -176,6 +187,7 @@ test("a sideways scroll that leaves a number's ink on the row gutter's edge pain
   await page.setViewportSize({ width: 900, height: 700 });
   await page.goto("/showcases/formatting/");
   await expect(page.getByTestId("formatting-status")).toContainText("Ready");
+  await hold_at_full_size(page);
   // Column A's width puts the ink's right edge of a bold, right-aligned "10"
   // in A2 within the pixel left of the gutter's edge at a whole scroll offset.
   const scroll_to = await page.evaluate(() => {

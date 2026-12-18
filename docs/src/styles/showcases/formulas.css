@@ -8,7 +8,7 @@
 
 /* Beside the formula there is room for the button: keep them on one line, at
    a width that shows most of a formula. */
-@media (min-width: 40rem) {
+@media (min-width: 40rem) and (max-width: 71.99rem) {
   .sw-showcase__try-form:has(.sw-fx-draft) {
     flex-wrap: nowrap;
   }
@@ -19,16 +19,11 @@
   }
 }
 
-/* In the steps pane beside the app the field takes the pane's width, and the
+/* In the steps beside the app the field takes the column's width, and the
    button the line under it. */
 @media (min-width: 72rem) {
-  .sw-showcase__demo[data-try="beside"] .sw-showcase__try-form:has(.sw-fx-draft) {
-    flex-wrap: wrap;
-  }
-
-  .sw-showcase__demo[data-try="beside"] .sw-showcase__try-form .sw-fx-draft {
+  .sw-showcase__try-form .sw-fx-draft {
     flex: 1 1 100%;
-    width: auto;
     max-width: none;
   }
 }

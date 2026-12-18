@@ -1,13 +1,14 @@
-import { children, createEffect, createSignal, For, type JSX, Show } from "solid-js";
+import { children, createEffect, createSignal, For, type JSX, onCleanup, Show } from "solid-js";
 
 import { Icon, type IconName } from "../../components/Icon.js";
 import { Button } from "../ui/Button.js";
 
 /*
  * The one layout every showcase uses: a short task statement, the live demo as
- * the main element with its "Try it" steps (a pane beside the app on a wide
- * screen, one step at a time under it on a narrow one), an optional band of
- * secondary controls under it, then the code that produced it.
+ * the main element (the app in its window, and its "Try it" steps on the page
+ * beside it on a wide screen, one step at a time under it on a narrow one),
+ * an optional band of secondary controls under it, then the code that
+ * produced it.
  *
  * The page itself (`ShowcasePage.tsx`) renders on the server only. The stage
  * (the demo and its panel) is the page's island: `ShowcaseStage` and the panel
@@ -22,16 +23,11 @@ export interface ShowcaseStageProps {
   /** Small controls that belong to the demo window itself (a width toggle, a status). */
   readonly demoActions?: JSX.Element;
   /**
-   * The "Try it" steps ({@link ShowcaseActions}): inside the demo's window,
+   * The "Try it" steps ({@link ShowcaseActions}): beside the app's window,
    * so each action and the cells it changes are in view together.
    */
   readonly actions?: JSX.Element;
-  /**
-   * Where the steps go on a wide screen: in a pane beside the app (the
-   * default), or under it, for an app that needs the full width.
-   */
-  readonly tryPlacement?: "beside" | "below";
-  /** The live demo: the page's main element, given the full stage width. */
+  /** The live demo: the page's main element, in the app's window. */
   readonly demo: JSX.Element;
   /** The side panel: one or more {@link ShowcaseControlGroup}s. */
   readonly controls?: JSX.Element;
@@ -45,22 +41,20 @@ export function ShowcaseStage(props: ShowcaseStageProps) {
   const has_controls = "controls" in props;
   return (
     <div class="sw-showcase__stage" data-has-controls={has_controls}>
-      <section
-        aria-label={props.demoLabel}
-        class="sw-showcase__demo"
-        data-try={props.tryPlacement ?? "beside"}
-      >
-        <Show when={props.demoTitle !== undefined}>
-          <header class="sw-showcase__demo-bar">
-            <span class="sw-showcase__demo-title">
-              <Icon name="sheet" />
-              {props.demoTitle}
-            </span>
-            {props.demoActions}
-          </header>
-        </Show>
+      <section aria-label={props.demoLabel} class="sw-showcase__demo">
+        <div class="sw-showcase__app">
+          <Show when={"demoActions" in props}>
+            <header class="sw-showcase__demo-bar">
+              <span class="sw-showcase__demo-title">
+                <Icon name="sheet" />
+                {props.demoTitle}
+              </span>
+              {props.demoActions}
+            </header>
+          </Show>
+          {props.demo}
+        </div>
         {props.actions}
-        {props.demo}
       </section>
       <Show when={has_controls}>
         <aside aria-label="Controls" class="sw-showcase__controls">
@@ -151,11 +145,11 @@ export function ShowcaseReadout(props: { readonly items: readonly ShowcaseReadou
 
 /**
  * The "Try it" steps of a demo: numbered {@link ShowcaseAction}s, then `extra`,
- * an unnumbered control such as Undo. Beside the app on a wide screen they are
- * a pane that lists every step. Under it on a narrow screen they are one
- * compact block: the step that shows, with the pager that says which it is
- * and moves to the one before or after. The steps stay one ordered list at
- * every width; the stylesheet shows the one marked `data-shown`.
+ * an unnumbered control such as Undo. Beside the app on a wide screen they
+ * list every step. Under it on a narrow screen they are one compact block:
+ * the step that shows, with the pager that says which it is and moves to the
+ * one before or after. The steps stay one ordered list at every width; the
+ * stylesheet shows the one marked `data-shown`.
  */
 export function ShowcaseActions(props: {
   readonly children: JSX.Element;
@@ -215,52 +209,115 @@ export function ShowcaseActions(props: {
 }
 
 export interface ShowcaseActionProps {
-  /** What the reader does, in plain words: "Add 250 new orders". */
-  readonly label: string;
-  /** Makes the label a button that performs the step. */
+  /** What the step is for, in a few plain words: "Edit a number". */
+  readonly title: string;
+  /** The label of the button that performs the step, with `onClick`: "Add 45 to North, Jun". */
+  readonly label?: string;
   readonly onClick?: () => void;
   readonly icon?: IconName;
   readonly disabled?: boolean;
   /** The step is a toggle, and this is its state. */
   readonly pressed?: boolean;
+  /** The step's button is the demo's one main action, so it is the filled one. */
+  readonly primary?: boolean;
   readonly testId?: string;
-  /** How to do a step that has no button: "Right-click a row, then Insert". */
+  /** One line on how to do the step, or what it shows: "Or type over any number". */
   readonly hint?: JSX.Element;
-  /** The live one-line result, such as "Large orders: 729 → 812". */
+  /** The live result, on the hint's line: "Large orders: 729 → 812". */
   readonly result?: JSX.Element;
   /** A control that does the step in place of a button, such as a select. */
   readonly children?: JSX.Element;
+  /**
+   * Marks the cells the step names in the sheet, and returns the function
+   * that clears the mark: called while the reader points at the step or has
+   * the keyboard's focus in it.
+   */
+  readonly marks?: () => (() => void) | undefined;
 }
 
-/** One numbered step of a {@link ShowcaseActions} bar, with its live result. */
+/** What a reader presses in a step's control to do the step; a select's own button only opens its list. */
+const STEP_ACTED = 'button:not([aria-haspopup]), [role="option"]';
+
+/**
+ * One numbered step of {@link ShowcaseActions}: its title, the control that
+ * does it, then one line of hint and live result. A step the reader has done
+ * shows a check in place of its number.
+ */
 export function ShowcaseAction(props: ShowcaseActionProps) {
   const has_button = "onClick" in props;
+  const [done, set_done] = createSignal(false);
+  let clear_mark: (() => void) | undefined;
+  const mark = () => {
+    clear_mark ??= props.marks?.();
+  };
+  const unmark = () => {
+    clear_mark?.();
+    clear_mark = undefined;
+  };
+  onCleanup(unmark);
+  // The wrapper only observes what the reader does in the step's controls; it takes no press itself.
+  const watch_control = (control: HTMLElement) => {
+    control.addEventListener("click", (event) => {
+      if (event.target instanceof Element && event.target.closest(STEP_ACTED) !== null) {
+        set_done(true);
+      }
+    });
+    for (const type of ["change", "submit"]) control.addEventListener(type, () => set_done(true));
+  };
+
   return (
-    <li class="sw-showcase__try-step">
+    <li
+      class="sw-showcase__try-step"
+      data-done={done() ? "" : undefined}
+      onFocusIn={mark}
+      onFocusOut={unmark}
+      // A finger has no hover: a touch would leave the mark on until the next touch elsewhere.
+      onPointerEnter={(event) => {
+        if (event.pointerType === "mouse") mark();
+      }}
+      onPointerLeave={unmark}
+    >
+      {/* The step's number, which the stylesheet writes, or its check. */}
+      <span aria-hidden="true" class="sw-showcase__try-number">
+        <Show when={done()}>
+          <Icon name="check" />
+        </Show>
+      </span>
       <div class="sw-showcase__try-body">
-        {/* The step's number, on its first line; the stylesheet writes it. */}
-        <span aria-hidden="true" class="sw-showcase__try-number" />
-        <Show
-          fallback={<span class="sw-showcase__try-label">{props.label}</span>}
-          when={has_button}
-        >
-          <Button
-            aria-pressed={props.pressed}
-            class="sw-showcase__try-button"
-            data-testid={props.testId}
-            disabled={props.disabled}
-            onClick={() => props.onClick?.()}
-          >
-            <Show when={props.icon}>{(icon) => <Icon name={icon()} />}</Show>
-            {props.label}
-          </Button>
+        <span class="sw-showcase__try-label">
+          {props.title}
+          <Show when={done()}>
+            <span class="sw-visually-hidden"> (done)</span>
+          </Show>
+        </span>
+        <Show when={has_button || "children" in props}>
+          <div class="sw-showcase__try-control" ref={watch_control}>
+            <Show when={has_button}>
+              <Button
+                aria-pressed={props.pressed}
+                class="sw-showcase__try-button"
+                data-testid={props.testId}
+                disabled={props.disabled}
+                onClick={() => props.onClick?.()}
+                variant={props.primary ? "primary" : undefined}
+              >
+                <Show when={props.icon}>{(icon) => <Icon name={icon()} />}</Show>
+                {props.label}
+              </Button>
+            </Show>
+            {props.children}
+          </div>
         </Show>
-        {props.children}
-        <Show when={"hint" in props}>
-          <span class="sw-showcase__try-hint">{props.hint}</span>
-        </Show>
-        <Show when={"result" in props}>
-          <output class="sw-showcase__try-result">{props.result}</output>
+        <Show when={"hint" in props || "result" in props}>
+          <p class="sw-showcase__try-hint">
+            <Show when={"hint" in props}>
+              <span class="sw-showcase__try-how">{props.hint}</span>
+            </Show>
+            <Show when={"result" in props}>
+              {" "}
+              <output class="sw-showcase__try-result">{props.result}</output>
+            </Show>
+          </p>
         </Show>
       </div>
     </li>

@@ -1,9 +1,7 @@
 import { pageMeta } from "@docs/lib/seo.js";
 import {
-  FORMULA_COUNT,
   HELP_CELLS,
   helpCellName,
-  OPEN_CELLS,
   openCellName,
 } from "@docs/showcases/scenarios/formula-assist.js";
 import FormulaAssistSnippet from "@docs/showcases/snippets/formula-assist.mdx";
@@ -127,15 +125,6 @@ function FormulaAssistShowcase() {
             </ShowcaseSection>
           </>
         }
-        eyebrow="Formula assist"
-        facts={[
-          {
-            label: "Formulas to learn from",
-            value: String(FORMULA_COUNT - Object.keys(OPEN_CELLS).length),
-          },
-          { label: "Empty cells to fill", value: String(Object.keys(OPEN_CELLS).length) },
-          { label: "Add-on", value: "@sheetwrite/formula-assist", code: true },
-        ]}
         guide={{
           href: "/docs/features/formulas/formula-assist/",
           label: "Read the formula assist guide",
@@ -166,7 +155,6 @@ function FormulaAssistShowcase() {
             a fix for a typo. Tab takes each one.
           </>
         }
-        title="Start a formula, press Tab to finish it"
       />
     </NoHydration>
   );

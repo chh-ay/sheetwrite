@@ -2,25 +2,14 @@ import { type Component, For, type JSX, Show } from "solid-js";
 
 import { Icon } from "../../components/Icon.js";
 import { SiteTopbar } from "../../components/SiteTopbar.js";
+import { HUB_INDEX } from "../capability-index.js";
 import { type ShowcaseCall, showcaseCalls } from "./showcase-calls.js";
 
 /*
- * The showcase page around its island: the header with the task and facts,
- * then the code and the APIs it calls. Server only, and kept apart from
- * ShowcaseLayout.tsx, whose stage and panel pieces the islands ship.
+ * The showcase page around its island: the head with the showcase's name and
+ * its task, then the code and the APIs it calls. Server only, and kept apart
+ * from ShowcaseLayout.tsx, whose stage and panel pieces the islands ship.
  */
-
-/** One measured fact in the showcase header, such as a row count or a timing. */
-export interface ShowcaseFact {
-  readonly label: string;
-  /**
-   * The value, read from the showcase's data or a generated source; never typed
-   * by hand. A value the demo measures is an island that renders it.
-   */
-  readonly value: JSX.Element;
-  /** The value is a code token, such as a package path: it shows as a line under the task, not a card. */
-  readonly code?: boolean;
-}
 
 /** The code that produced the demo: an MDX snippet, highlighted at build time. */
 export interface ShowcaseCode {
@@ -44,12 +33,10 @@ export interface ShowcaseGuide {
   readonly label: string;
 }
 
-/** What a showcase shows under its heading: the task, the demo, then how it works and its code. */
+/** What a showcase shows under its name: the task, the demo, then how it works and its code. */
 interface ShowcaseBodyProps {
-  readonly title: string;
   /** One or two sentences: what the reader can do with the demo. */
   readonly task: JSX.Element;
-  readonly facts?: readonly ShowcaseFact[];
   /** The page's island: the demo and its side panel, built with {@link ShowcaseStage}. */
   readonly stage: JSX.Element;
   readonly code?: ShowcaseCode;
@@ -61,10 +48,11 @@ interface ShowcaseBodyProps {
 }
 
 export interface ShowcasePageProps extends ShowcaseBodyProps {
-  /** The showcase's path segment, such as `spreadsheet`; marks Showcases in the top bar. */
+  /**
+   * The showcase's path segment, such as `spreadsheet`. The page's heading is
+   * the name the showcase hub lists that address under.
+   */
   readonly id: string;
-  /** The capability group, shown above the title. */
-  readonly eyebrow: string;
 }
 
 /** One tab of a {@link ShowcaseTabsPage}: a whole showcase, opened by its own address. */
@@ -90,25 +78,77 @@ export interface ShowcaseTabsPageProps {
  */
 const EMBED_SCRIPT = `if (new URLSearchParams(location.search).has("embed")) document.documentElement.dataset.embed = "";`;
 
+/**
+ * Sizes each demo's grid host so the demo ends at the foot of the first
+ * screen (the styles are in showcase-layout.css): the window's height, less
+ * where the host starts, what the demo shows under it (its steps, on a narrow
+ * screen) and a margin, between the shortest grid that still reads as a
+ * workbook and the tallest worth showing. Where the steps follow the app (a
+ * narrow screen) the shortest is 480 px: a grid under that has no room for
+ * its own notices over its progress pill, so a short phone shows the workbook
+ * first and its steps under the fold. It runs before the first paint, and
+ * again when the window's width, the fonts or the opened tab change where
+ * the host starts.
+ */
+const FIRST_SCREEN_SCRIPT = `(() => {
+  const MARGIN = 16, TALLEST = 960, STEPS_BESIDE = matchMedia("(min-width: 72rem)");
+  let width = 0;
+  const size = () => {
+    for (const host of document.querySelectorAll(".sw-showcase__grid")) {
+      const box = host.getBoundingClientRect();
+      const demo = host.closest(".sw-showcase__demo");
+      if (box.width === 0 || demo === null) continue;
+      const under = demo.getBoundingClientRect().bottom - box.bottom;
+      const room = document.documentElement.clientHeight - box.top - scrollY - under - MARGIN;
+      const shortest = STEPS_BESIDE.matches ? 384 : 480;
+      host.style.setProperty("--sw-showcase-grid-height", Math.min(TALLEST, Math.max(shortest, room)) + "px");
+    }
+  };
+  // A phone's address bar changes the height while the page scrolls; only a new width moves the host.
+  addEventListener("resize", () => {
+    if (innerWidth === width) return;
+    width = innerWidth;
+    size();
+  });
+  addEventListener("hashchange", size);
+  document.fonts.ready.then(size);
+  width = innerWidth;
+  size();
+})()`;
+
 /** The way back to the list of showcases, first on every showcase page. */
 function BackToShowcases() {
   return (
     <a class="sw-showcase__back" href="/showcases/">
       <Icon name="arrow-left" size="sm" />
-      All showcases
+      Showcases
     </a>
   );
 }
 
+/** The name the showcase hub lists a page under: the page a row opens has the row's name. */
+function hub_name(id: string): string {
+  const href = `/showcases/${id}/`;
+  const row = HUB_INDEX.flatMap((group) => group.items).find((item) => item.href === href);
+  if (row === undefined) throw new Error(`No row on the showcase hub opens ${href}`);
+
+  return row.name;
+}
+
 export function ShowcasePage(props: ShowcasePageProps) {
   return (
-    <div class="sw-showcase">
+    <div class="sw-showcase" data-showcase={props.id}>
       <script innerHTML={EMBED_SCRIPT} />
       <SiteTopbar pathname={`/showcases/${props.id}/`} />
       <main class="sw-showcase__page" id="main-content">
-        <BackToShowcases />
+        <header class="sw-showcase__head">
+          <BackToShowcases />
+          <h1 class="sw-showcase__title">{hub_name(props.id)}</h1>
+          <p class="sw-showcase__task">{props.task}</p>
+        </header>
         <ShowcaseBody {...props} />
       </main>
+      <script innerHTML={FIRST_SCREEN_SCRIPT} />
     </div>
   );
 }
@@ -179,13 +219,13 @@ export function ShowcaseTabsPage(props: ShowcaseTabsPageProps) {
   const tabs = props.tabs;
   const opening = tabs[0]?.id;
   return (
-    <div class="sw-showcase">
+    <div class="sw-showcase" data-showcase={props.id}>
       <script innerHTML={EMBED_SCRIPT} />
       <SiteTopbar pathname={`/showcases/${props.id}/`} />
       <main class="sw-showcase__page" id="main-content">
-        <BackToShowcases />
-        <header class="sw-showcase__tabs">
-          <h1 class="sw-eyebrow">{props.label}</h1>
+        <header class="sw-showcase__head sw-showcase__tabs">
+          <BackToShowcases />
+          <h1 class="sw-showcase__title">{props.label}</h1>
           <div
             aria-label={props.label}
             class="sheetwrite-scope sheetwrite-dialog-tabs sheetwrite-scroll-fade"
@@ -218,54 +258,27 @@ export function ShowcaseTabsPage(props: ShowcaseTabsPageProps) {
               id={`${tab.id}-panel`}
               role="tabpanel"
             >
-              <ShowcaseBody {...tab} codeTitleId={`${tab.id}-code-title`} tabbed />
+              <p class="sw-showcase__task">{tab.task}</p>
+              <ShowcaseBody {...tab} codeTitleId={`${tab.id}-code-title`} />
             </section>
           )}
         </For>
       </main>
       <script innerHTML={TABS_SCRIPT} />
+      <script innerHTML={FIRST_SCREEN_SCRIPT} />
     </div>
   );
 }
 
+/** What follows a showcase's head: the demo, how it works, the code and the rest. */
 function ShowcaseBody(
   props: ShowcaseBodyProps & {
     /** The id of the code block's heading, which must differ between the tabs of one page. */
     readonly codeTitleId?: string;
-    readonly eyebrow?: string;
-    /** In a tab, the page's own heading is above the tabs, so the title is a second-level heading. */
-    readonly tabbed?: boolean;
   },
 ) {
-  // Measured facts help the reader follow the demo, so they get cards; a code
-  // token such as the package path is a reference, so it rides in the intro.
-  const facts = props.facts ?? [];
-  const card_facts = facts.filter((fact) => fact.code !== true);
-  const code_facts = facts.filter((fact) => fact.code === true);
   return (
     <>
-      <header class="sw-showcase__header">
-        <div class="sw-showcase__intro">
-          <Show when={props.eyebrow}>{(eyebrow) => <p class="sw-eyebrow">{eyebrow()}</p>}</Show>
-          <Show
-            fallback={<h1 class="sw-showcase__title">{props.title}</h1>}
-            when={props.tabbed === true}
-          >
-            <h2 class="sw-showcase__title">{props.title}</h2>
-          </Show>
-          <p class="sw-showcase__task">{props.task}</p>
-          <For each={code_facts}>
-            {(fact) => (
-              <p class="sw-showcase__code-fact">
-                {fact.label} <code>{fact.value}</code>
-              </p>
-            )}
-          </For>
-        </div>
-        <Show when={card_facts.length > 0}>
-          <ShowcaseFacts facts={card_facts} />
-        </Show>
-      </header>
       {props.stage}
       {props.explain}
       <Show when={props.code}>
@@ -275,21 +288,6 @@ function ShowcaseBody(
       </Show>
       {props.children}
     </>
-  );
-}
-
-function ShowcaseFacts(props: { readonly facts: readonly ShowcaseFact[] }) {
-  return (
-    <dl aria-label="Scenario scope" class="sw-showcase__facts">
-      <For each={props.facts}>
-        {(fact) => (
-          <div class="sw-showcase__fact">
-            <dt>{fact.label}</dt>
-            <dd>{fact.value}</dd>
-          </div>
-        )}
-      </For>
-    </dl>
   );
 }
 

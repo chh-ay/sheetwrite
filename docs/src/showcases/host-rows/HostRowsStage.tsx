@@ -154,7 +154,9 @@ export function HostRowsStage() {
             label={sorted() ? "Unsort the view" : "Sort the view by ARR"}
             onClick={sort_view}
             pressed={sorted()}
+            primary
             result={`Store still starts with ${entities().values().next().value?.name ?? "…"}`}
+            title="Sort in the grid only"
           />
           <ShowcaseAction
             disabled={!ready()}
@@ -163,6 +165,7 @@ export function HostRowsStage() {
             onClick={filter_view}
             pressed={filtered()}
             result={`Store keeps ${entities().size.toLocaleString("en")} accounts`}
+            title="Filter in the grid only"
           />
           <ShowcaseAction
             disabled={!ready() || !entities().has("account-001")}
@@ -170,6 +173,7 @@ export function HostRowsStage() {
             label="Send a remote update"
             onClick={remote_update}
             result={log()[0]?.text ?? "Or type a new ARR in column B"}
+            title="Change the store from outside"
           />
           <ShowcaseAction
             disabled={!ready() || import_result() !== null}
@@ -188,6 +192,7 @@ export function HostRowsStage() {
               </span>
             }
             testId="host-import-leads"
+            title="Load a large batch"
           />
         </ShowcaseActions>
       }

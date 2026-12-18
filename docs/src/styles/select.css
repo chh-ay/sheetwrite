@@ -4,7 +4,7 @@
   .sw-select {
     display: grid;
     min-width: 0;
-    gap: var(--sw-space-1-5);
+    gap: var(--sw-space-inside);
   }
 
   .sw-select__label {

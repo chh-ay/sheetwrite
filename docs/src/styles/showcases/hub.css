@@ -1,54 +1,51 @@
-/* The showcase hub (routes/showcases.index.tsx), on the shared sheet: every
-   live example as a row under the question it answers and, on a wide screen,
-   the selected example running beside the list. */
-@import "../sheet.css";
+/* The showcase hub (routes/showcases.index.tsx): every showcase by name under
+   the question it answers and, on a wide screen, the selected one's sheet
+   beside the list, as large as the first screen allows. The page has one
+   container, the sheet's frame; the list and the preview's heading are
+   separated from it by space alone. */
+.sw-hub-page {
+  /* The showcase pages' frame, which the site header shares: a row opens its
+     showcase with the header and the page's edge where they were. */
+  --sw-frame-max: var(--sw-showcase-frame-max);
 
-.sw-hub__head {
-  margin-top: calc(2 * var(--sheet-row));
-  padding-inline: var(--sheet-pad);
+  min-height: 100vh;
+  background: var(--sw-surface-0);
+  color: var(--sw-fg);
 }
 
-.sw-hub__head h1 {
-  margin: 0;
-  color: var(--sw-fg-strong);
-  font: var(--sw-weight-bold) var(--sw-text-display) / calc(2 * var(--sheet-row))
-    var(--sw-font-display);
-  letter-spacing: var(--sw-tracking-display);
+.sw-hub-page :is(a, button):focus-visible {
+  outline: var(--sw-focus-width) solid var(--sw-focus-color);
+  outline-offset: var(--sw-focus-offset);
 }
 
-.sw-hub__lede {
-  margin: 0;
-  padding-bottom: var(--sheet-row);
-  color: var(--sw-fg-muted);
-  font-size: var(--sw-text-lead);
-  line-height: var(--sheet-row);
-}
-
-/* The list in columns A to C, the preview in D to J. */
-.sw-hub__body {
+.sw-hub {
+  --sw-page-inset: max(var(--sw-page-gutter), (100% - var(--sw-frame-max)) / 2);
   display: grid;
-  grid-template-columns: repeat(var(--sheet-columns), minmax(0, 1fr));
+  grid-template-columns: var(--sw-hub-list-width) minmax(0, 1fr);
+  gap: var(--sw-space-group);
   align-items: start;
-  margin-top: var(--sheet-row);
+  padding: var(--sw-space-related) var(--sw-page-inset) var(--sw-space-group);
 }
 
-.sw-hub__index {
-  grid-column: 1 / span 3;
+/* ---- The list ---------------------------------------------------------------
+   A row is its showcase's name after its product glyph. The selected row is
+   tinted from the headings' edge; a row's glyph and name stand a step in from
+   it, as a list's entries do under their heading. */
+.sw-hub__title {
+  margin: 0 0 var(--sw-space-3);
+  color: var(--sw-fg-strong);
+  font: var(--sw-weight-bold) var(--sw-text-h3) / var(--sw-leading-heading) var(--sw-font-display);
+  letter-spacing: var(--sw-tracking-heading);
 }
 
 .sw-hub__group + .sw-hub__group {
-  margin-top: var(--sheet-row);
+  margin-top: var(--sw-space-related);
 }
 
-/* A group's question: one row, as a sheet's banded header. */
 .sw-hub__group h2 {
-  margin: 0;
-  padding-inline: var(--sheet-pad);
-  border-block: var(--sw-hairline) solid var(--sw-border);
-  background: var(--sw-surface-1);
+  margin: 0 0 var(--sw-space-1);
   color: var(--sw-fg-muted);
-  font: var(--sw-weight-semibold) var(--sw-text-caption) /
-    calc(var(--sheet-row) - 2 * var(--sw-hairline)) var(--sw-font-body);
+  font: var(--sw-weight-medium) var(--sw-text-caption) / var(--sw-leading-ui) var(--sw-font-body);
 }
 
 .sw-hub__group ul {
@@ -57,247 +54,259 @@
   list-style: none;
 }
 
-/* A row is two rows of the sheet: the example's name over one line of what
-   it is. */
 .sw-hub-row {
-  display: grid;
-  align-content: center;
-  box-sizing: border-box;
-  height: calc(2 * var(--sheet-row));
-  padding-inline: var(--sheet-pad);
-  border-bottom: var(--sw-hairline) solid var(--sheet-line);
-  color: inherit;
+  display: flex;
+  gap: var(--sw-space-inside);
+  align-items: center;
+  /* 19 rows, their four headings and the page's title end above the fold of a
+     1440×800 window at this height (704px measured of the 720 under the header). */
+  min-height: var(--sw-hub-row-height);
+  padding-inline: var(--sw-space-inside);
+  border-radius: var(--sw-radius);
+  color: var(--sw-fg);
+  font-size: var(--sw-text-small);
+  line-height: var(--sw-leading-ui);
   text-decoration: none;
 }
 
-/* The name, after the example's product glyph. */
-.sw-hub-row strong {
-  display: flex;
-  gap: var(--sw-space-2);
-  align-items: center;
-  min-width: 0;
-  color: var(--sw-fg-strong);
-  font: var(--sw-weight-semibold) var(--sw-text-h4) / calc(0.75 * var(--sheet-row))
-    var(--sw-font-display);
-}
-
-.sw-hub-row strong > span:not(.sw-glyph) {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.sw-hub-row strong > .sw-glyph {
-  color: var(--sw-accent-strong);
-}
-
-.sw-hub-row__summary {
-  overflow: hidden;
+.sw-hub-row > .sw-glyph {
+  flex: none;
   color: var(--sw-fg-muted);
-  font-size: var(--sw-text-small);
-  line-height: calc(0.75 * var(--sheet-row));
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
 
-/* What to do in the example: on a narrow screen, where no preview shows it. */
-.sw-hub-row__proof {
+/* What the showcase is, and the arrow that says the row opens it: on a
+   narrow screen, where the row is the only way in. */
+.sw-hub-row__summary,
+.sw-hub-row > .sw-icon {
   display: none;
 }
 
-/* The selected row is the sheet's selection; the pointer's row is tinted. */
 .sw-hub-row[aria-current] {
-  background: color-mix(in srgb, var(--sw-accent) 12%, var(--sw-surface-0));
-  box-shadow: inset 0 0 0 var(--sw-focus-width) var(--sw-accent-strong);
+  background: var(--sw-accent-soft);
+  color: var(--sw-fg-strong);
+  font-weight: var(--sw-weight-semibold);
+}
+
+.sw-hub-row[aria-current] > .sw-glyph {
+  color: var(--sw-accent-strong);
 }
 
 @media (hover: hover) {
   .sw-hub-row:hover:not([aria-current]) {
-    background: color-mix(in srgb, var(--sw-accent) 6%, var(--sw-surface-0));
+    background: var(--sw-surface-2);
   }
 }
 
-.sw-hub-row:focus-visible {
-  outline-offset: calc(-1 * var(--sw-focus-width));
+/* A short window (a 13-inch laptop, 1280×720): tighter rows, so the list
+   still ends above the fold (626px measured of the 640 under the header). */
+@media (max-height: 47.49rem) and (min-width: 64rem) {
+  .sw-hub-row {
+    min-height: var(--sw-hub-row-height-short);
+  }
+
+  .sw-hub__group + .sw-hub__group {
+    margin-top: var(--sw-space-2);
+  }
+
+  .sw-hub__group h2 {
+    margin-bottom: 0;
+  }
+
+  .sw-hub__title {
+    margin-bottom: var(--sw-space-2);
+  }
+}
+
+/* A finger needs a whole target, whatever the window's height; the list then scrolls. */
+@media (pointer: coarse) and (min-width: 64rem) {
+  .sw-hub-row {
+    min-height: var(--sw-target-coarse);
+  }
 }
 
 /* ---- The preview ------------------------------------------------------------
-   The selected example in a window that stays in view while the list
-   scrolls: its name and the way in, the example itself, and a status line. */
+   The selected showcase: its name, what it is and the way in on one line,
+   then its sheet, to the foot of the first screen. It stays in view if the
+   list scrolls. */
 .sw-hub-preview {
   position: sticky;
-  top: calc(var(--sw-header-height) + var(--sheet-row));
+  top: calc(var(--sw-header-height) + var(--sw-space-related));
   display: grid;
-  grid-template-rows: auto minmax(0, 1fr) auto;
-  grid-column: 4 / -1;
-  height: calc(100svh - var(--sw-header-height) - 2 * var(--sheet-row));
-  outline: var(--sw-hairline) solid var(--sw-border-strong);
-  outline-offset: calc(-1 * var(--sw-hairline));
-  background: var(--sw-surface-1);
+  grid-template-rows: auto minmax(0, 1fr);
+  gap: var(--sw-space-3);
+  height: calc(100svh - var(--sw-header-height) - 2 * var(--sw-space-related));
+  min-height: var(--sw-showcase-grid-min);
 }
 
-.sw-hub-preview__bar {
-  display: flex;
-  gap: var(--sw-space-4);
-  align-items: center;
-  justify-content: space-between;
-  height: calc(2 * var(--sheet-row));
-  padding-inline: var(--sheet-pad);
-  border-bottom: var(--sw-hairline) solid var(--sw-border);
+.sw-hub-preview__head {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  gap: 0 var(--sw-space-card);
+  align-items: baseline;
 }
 
-.sw-hub-preview__bar strong {
-  overflow: hidden;
+.sw-hub-preview__head h2 {
+  margin: 0;
   color: var(--sw-fg-strong);
-  font: var(--sw-weight-semibold) var(--sw-text-h3) / var(--sw-leading-heading)
-    var(--sw-font-display);
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  font: var(--sw-weight-bold) var(--sw-text-h2) / var(--sw-leading-heading) var(--sw-font-display);
+  letter-spacing: var(--sw-tracking-heading);
 }
 
-.sw-hub-preview__bar .sw-button {
-  flex: none;
+.sw-hub-preview__head p {
+  margin: 0;
+  color: var(--sw-fg-muted);
+  line-height: var(--sw-leading-body);
+  text-wrap: pretty;
 }
 
-/* The example's frame, over what to do in it; the frame covers the words
-   once it runs. */
+.sw-hub-preview__head .sw-button {
+  align-self: center;
+}
+
+/* The sheet's frame: the page's one container. It is a link to the showcase,
+   and what it holds takes no pointer of its own. */
 .sw-hub-preview__frame {
   position: relative;
-  display: grid;
-  place-items: center;
-  min-height: 0;
-  /* The sheet's own lines, while there is no workbook to show. */
-  background:
-    linear-gradient(var(--sheet-line) var(--sw-hairline), transparent var(--sw-hairline)) 0 0 / 100%
-      var(--sheet-row),
-    linear-gradient(90deg, var(--sheet-line) var(--sw-hairline), transparent var(--sw-hairline)) 0
-      0 / calc(100% / 7) 100%,
-    var(--sw-surface-1);
-}
-
-.sw-hub-preview__frame > p {
-  max-width: var(--sw-measure-lead);
-  margin: 0;
-  padding: var(--sw-space-3) var(--sw-space-5);
+  display: block;
+  overflow: hidden;
+  border: var(--sw-hairline) solid var(--sw-border);
+  border-radius: var(--sw-radius-surface);
   background: var(--sw-surface-1);
-  color: var(--sw-fg-strong);
-  font: var(--sw-weight-semibold) var(--sw-text-h3) / var(--sw-leading-heading)
-    var(--sw-font-display);
-  text-align: center;
-  text-wrap: balance;
 }
 
-/* A framework workbench's picture fills the frame as a live showcase would,
-   from its top left; the frame's size is fixed, so it moves nothing. */
-.sw-hub-preview__frame > img {
-  position: absolute;
-  inset: 0;
-  width: 100%;
-  max-width: none;
-  height: 100%;
-  object-fit: cover;
-  object-position: left top;
-}
-
-.sw-hub-preview__frame > iframe {
+.sw-hub-preview__frame > :is(img, iframe) {
   position: absolute;
   inset: 0;
   width: 100%;
   height: 100%;
   border: 0;
-  background: var(--sw-surface-1);
+  pointer-events: none;
 }
 
-/* The frame shows once its page has loaded, not a blank page on the way. */
-.sw-hub-preview[data-state="loading"] iframe {
+/* The picture of the sheet holds the frame until the live sheet has drawn:
+   whole, from the frame's top left, as the live sheet lies. */
+.sw-hub-preview__frame > img {
+  max-width: none;
+  object-fit: contain;
+  object-position: left top;
+}
+
+.sw-hub-preview[data-state="live"] .sw-hub-preview__frame > img {
   visibility: hidden;
 }
 
-.sw-hub-preview__status {
-  display: flex;
-  gap: var(--sw-space-2);
-  align-items: center;
-  min-height: var(--sheet-row);
-  margin: 0;
-  padding-inline: var(--sheet-pad);
-  border-top: var(--sw-hairline) solid var(--sw-border);
-  color: var(--sw-fg-muted);
-  font-size: var(--sw-text-caption);
-  line-height: var(--sw-leading-ui);
+/* One picture per theme; the other is not shown, so it is never fetched. */
+:root[data-theme="light"] .sw-hub-preview__frame > img[data-preview-still="dark"],
+:root:not([data-theme="light"]) .sw-hub-preview__frame > img[data-preview-still="light"] {
+  display: none;
 }
 
-.sw-hub-preview__dot {
-  flex: none;
-  width: var(--sw-space-2);
-  height: var(--sw-space-2);
-  border-radius: var(--sw-radius-round);
-  background: var(--sw-border-strong);
-}
-
-.sw-hub-preview[data-state="live"] .sw-hub-preview__dot {
-  background: var(--sw-accent);
+/* A sheet on its way in is drawn under the one that shows, then takes its place. */
+.sw-hub-preview__frame > iframe[data-arriving] {
+  visibility: hidden;
 }
 
 /* ---- Narrower: the list alone -------------------------------------------------
-   No room to run an example beside the list, so a row says what to do in it,
-   and following the row opens it. */
-@media (max-width: 71.999rem) {
-  .sw-hub__index {
-    grid-column: 1 / -1;
+   No room for a sheet beside the list, so a row says what its showcase is,
+   and following the row opens it. Two columns of rows while they fit. */
+@media (max-width: 63.999rem) {
+  .sw-hub {
+    grid-template-columns: minmax(0, 1fr);
+    padding-top: var(--sw-space-card);
   }
 
   .sw-hub-preview {
     display: none;
   }
 
-  .sw-hub-row {
-    height: auto;
-    padding-block: var(--sw-space-3) var(--sw-space-1);
+  .sw-hub__title {
+    margin-bottom: var(--sw-space-card);
+    font-size: var(--sw-text-h1);
   }
 
-  .sw-hub-row strong > span:not(.sw-glyph),
-  .sw-hub-row__summary {
-    overflow: visible;
-    white-space: normal;
+  .sw-hub__group + .sw-hub__group {
+    margin-top: var(--sw-space-8);
   }
 
-  .sw-hub-row__proof {
-    display: flex;
-    gap: var(--sw-space-3);
-    align-items: center;
-    justify-content: space-between;
-    min-height: var(--sw-target-coarse);
-    color: var(--sw-accent-strong);
+  .sw-hub__group h2 {
+    margin-bottom: var(--sw-space-2);
     font-size: var(--sw-text-small);
-    line-height: var(--sw-leading-ui);
+  }
+
+  .sw-hub__group ul {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    column-gap: var(--sw-space-8);
+  }
+
+  /* The glyph, then the name over what the showcase is, then the arrow. No
+     row is tinted here, so a row's glyph stands on the headings' edge and the
+     tint under a pointer reaches past it. */
+  .sw-hub-row {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    gap: 0 var(--sw-space-3);
+    align-items: center;
+    min-height: var(--sw-target-coarse);
+    margin-inline: calc(-1 * var(--sw-space-inside));
+    padding-block: var(--sw-space-3);
+  }
+
+  .sw-hub-row > .sw-glyph {
+    grid-row: 1 / span 2;
+    align-self: start;
+    /* On the centre of the name's line; the glyph is as tall as the row's own text. */
+    margin-top: calc((var(--sw-leading-ui) * var(--sw-text-body) - var(--sw-text-small)) / 2);
+    color: var(--sw-accent-strong);
+  }
+
+  .sw-hub-row__name {
+    color: var(--sw-fg-strong);
+    font-size: var(--sw-text-body);
+    font-weight: var(--sw-weight-semibold);
+  }
+
+  .sw-hub-row__summary {
+    display: block;
+    grid-row: 2;
+    grid-column: 2;
+    color: var(--sw-fg-muted);
+  }
+
+  .sw-hub-row > .sw-icon {
+    display: block;
+    grid-row: 1 / span 2;
+    grid-column: 3;
+    color: var(--sw-fg-muted);
   }
 
   .sw-hub-row[aria-current] {
-    background: var(--sw-surface-0);
-    box-shadow: none;
+    background: none;
+    font-weight: inherit;
   }
 }
 
-/* Four columns: a row of the sheet over the heading, then the blocks one
-   under another with no gap between them. */
-@media (max-width: 63.999rem) {
-  .sw-hub__head {
-    margin-top: 0;
-    padding-top: var(--sw-space-2);
+/* Phones: one column. */
+@media (max-width: 39.99rem) {
+  .sw-hub__group ul {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+/* A sheet that takes another's place fades in; with reduced motion it is
+   there at once. */
+@media (prefers-reduced-motion: no-preference) {
+  .sw-hub-preview__frame > iframe {
+    animation: sw-hub-sheet-in var(--sw-motion-fast) var(--sw-motion-standard);
   }
 
-  .sw-hub__body,
-  .sw-hub__group + .sw-hub__group {
-    margin-top: 0;
+  .sw-hub-preview__frame > iframe[data-arriving] {
+    animation: none;
   }
+}
 
-  .sw-hub__head h1 {
-    font-size: var(--sw-text-h1);
-    line-height: var(--sw-leading-heading);
-  }
-
-  .sw-hub__lede {
-    padding-block: var(--sw-space-3) var(--sw-space-5);
-    line-height: var(--sw-leading-body);
+@keyframes sw-hub-sheet-in {
+  from {
+    opacity: 0;
   }
 }

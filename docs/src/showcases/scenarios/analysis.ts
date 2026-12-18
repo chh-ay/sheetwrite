@@ -1,6 +1,7 @@
 import { installCharts } from "@docs/lib/addons.js";
 import { observeSiteTheme } from "@docs/lib/site-theme.js";
 import { whenStylesReady } from "@docs/lib/styles-ready.js";
+import { frameOnStart } from "@docs/showcases/lib/first-view.js";
 import { fitColumnsToHost } from "@docs/showcases/lib/grid-view.js";
 import {
   buildStoryOrders,
@@ -262,7 +263,7 @@ export function revenueChart(result: PivotResultView): ChartDefinition {
   return {
     id: CHART_ID,
     kind: "line",
-    title: "Monthly revenue by region",
+    title: "Revenue by region",
     axes: { yTitle: "Revenue" },
     legend: "bottom",
     anchor: {
@@ -394,6 +395,7 @@ export function createAnalysisScenario(host: HTMLElement): AnalysisScenario {
   let shell: SpreadsheetShell | null = null;
   let dip_order: CellAddress | null = null;
   let disposed = false;
+  let stop_framing: (() => void) | undefined;
 
   const ready = (async () => {
     // The chart reads the pivot as soon as it is placed, so the pivot family
@@ -424,6 +426,7 @@ export function createAnalysisScenario(host: HTMLElement): AnalysisScenario {
       },
     });
     const { grid } = shell;
+    stop_framing = frameOnStart(grid, host);
 
     const pivot = revenuePivot(orders);
     require_applied(grid.setPivot(pivot, SUMMARY_SHEET), "The revenue pivot");
@@ -466,6 +469,7 @@ export function createAnalysisScenario(host: HTMLElement): AnalysisScenario {
       shell ? pivot_value(shell.grid, iso_serial(PRICE_CHANGE_MONTH), DIP_REGION) : null,
     dispose() {
       disposed = true;
+      stop_framing?.();
       stop_theme();
       shell?.destroy();
       shell = null;

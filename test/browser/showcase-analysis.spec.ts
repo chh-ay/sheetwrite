@@ -54,9 +54,8 @@ function charts(page: Page) {
   return page.evaluate((sheet) => window.__sheetwriteAnalysisGrid?.getCharts(sheet) ?? [], SUMMARY);
 }
 
-const chart = (page: Page) => page.getByRole("group", { name: /Monthly revenue by region/ });
-const chart_image = (page: Page) =>
-  chart(page).getByRole("img", { name: /Monthly revenue by region/ });
+const chart = (page: Page) => page.getByRole("group", { name: /Revenue by region/ });
+const chart_image = (page: Page) => chart(page).getByRole("img", { name: /Revenue by region/ });
 const chart_objects = (page: Page) => page.locator('[aria-roledescription="chart"]');
 
 test("editing an order moves its pivot total and redraws the chart", async ({ page }) => {
@@ -274,7 +273,7 @@ test("a wide bar PivotChart keeps its value-axis labels apart", async ({ page })
     },
     [SUMMARY, CHART, PIVOT, WIDE_CHART] as const,
   );
-  const image = page.getByRole("img", { name: /Monthly revenue by region \(Bar chart\)/ });
+  const image = page.getByRole("img", { name: /Revenue by region \(Bar chart\)/ });
   await expect(image.locator(".sheetwrite-chart-bar").first()).toBeAttached();
 
   const labels = await image.locator(".sheetwrite-chart-value-axis text").evaluateAll((nodes) =>
@@ -382,7 +381,11 @@ test("the note card and context menu that load after a theme switch keep the gri
   ]);
   release.resolve();
   await arrived;
-  await page.locator(".sheetwrite-scroller").first().click({ button: "right" });
+  // On a cell of the pivot: the sheet opens zoomed to fit, with the chart over the grid's centre.
+  await page
+    .locator(".sheetwrite-scroller")
+    .first()
+    .click({ button: "right", position: { x: 150, y: 80 } });
   await expect(page.locator(".sheetwrite-context-menu").first()).toBeVisible();
   await page.keyboard.press("Escape");
   await nextFrames(page);

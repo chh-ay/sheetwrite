@@ -45,9 +45,9 @@
 
 .sw-proof-card__body {
   display: grid;
-  gap: var(--sw-space-1-5);
+  gap: var(--sw-space-inside);
   align-content: start;
-  padding: var(--sw-space-4) var(--sw-space-5) var(--sw-space-5);
+  padding: var(--sw-space-4) var(--sw-space-card) var(--sw-space-card);
   font-size: var(--sw-text-small);
   line-height: var(--sw-leading-body);
 }

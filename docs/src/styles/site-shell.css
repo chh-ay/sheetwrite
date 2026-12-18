@@ -16,7 +16,7 @@
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: var(--sw-space-1-5) var(--sw-space-4);
+  gap: var(--sw-space-inside) var(--sw-space-4);
   margin-top: var(--sw-space-4);
   color: var(--sw-fg-muted);
   font-size: var(--sw-text-small);
@@ -35,7 +35,7 @@
 }
 .sw-release-strip__latest {
   border-radius: var(--sw-radius-round);
-  padding: var(--sw-space-0-5) var(--sw-space-2);
+  padding: var(--sw-space-1) var(--sw-space-2);
   color: var(--sw-accent-strong);
   background: color-mix(in srgb, var(--sw-accent) 12%, transparent);
   font-size: var(--sw-text-eyebrow);
@@ -102,14 +102,14 @@ html[data-nav-reveal="pending"] .sw-sidebar__nav {
   align-items: center;
   gap: var(--sw-space-2);
   min-height: var(--sw-header-height);
-  padding: 0 var(--sw-space-5);
+  padding: 0 var(--sw-space-4);
   color: var(--sw-fg-strong);
   background: var(--sw-surface-0);
   font: var(--sw-weight-bold) var(--sw-text-body) / 1 var(--sw-font-display);
   text-decoration: none;
 }
 .sw-sidebar > .sw-sidebar__nav {
-  padding: var(--sw-space-4) var(--sw-space-3) var(--sw-space-10);
+  padding: var(--sw-space-4) var(--sw-space-3) var(--sw-space-12);
 }
 /* Clips the current page's band (below) at the column's edges. */
 .sw-sidebar__nav {
@@ -120,7 +120,7 @@ html[data-nav-reveal="pending"] .sw-sidebar__nav {
 /* A section: a small label over its pages. */
 .sw-nav-section {
   display: grid;
-  gap: var(--sw-space-0-5);
+  gap: 0;
 }
 /* A section's name is a caption over its pages, quieter than they are. Its
    text starts where the rows' text does: a row's side padding, --sw-px
@@ -221,8 +221,8 @@ details[open] > summary > .sw-disclosure-icon {
 /* A group's pages hang under its name on a quiet rule. */
 .sw-nav-subgroup > div {
   display: grid;
-  gap: var(--sw-space-0-5);
-  margin: var(--sw-space-0-5) 0 var(--sw-space-1) calc(0.75 * var(--sw-text-small));
+  gap: 0;
+  margin: var(--sw-space-1) 0 var(--sw-space-1) calc(0.75 * var(--sw-text-small));
   padding-left: var(--sw-space-1);
   border-left: var(--sw-hairline) solid var(--sw-border);
 }
@@ -334,17 +334,17 @@ details[open] > summary > .sw-disclosure-icon {
   justify-content: center;
   align-content: start;
   min-width: 0;
-  padding: var(--sw-space-10) var(--sw-page-gutter) var(--sw-space-16);
+  padding: var(--sw-space-12) var(--sw-page-gutter) var(--sw-space-16);
 }
 .sw-document__header {
-  margin-bottom: var(--sw-space-10);
+  margin-bottom: var(--sw-space-group);
 }
 /* The page's group, in the accent colour above the title, after the icon its
    sidebar entry shows: the same glyph, in the label's colour and size. */
 .sw-document__eyebrow {
   display: flex;
   align-items: center;
-  gap: var(--sw-space-1-5);
+  gap: var(--sw-space-inside);
   margin: 0 0 var(--sw-space-2);
   color: var(--sw-accent-strong);
   font: var(--sw-weight-semibold) var(--sw-text-small) / var(--sw-leading-ui) var(--sw-font-body);
@@ -529,14 +529,14 @@ details[open] > summary > .sw-disclosure-icon {
 .sw-reel__tabs[data-more="end"] {
   mask-image: linear-gradient(
     to right,
-    var(--sw-mask-opaque) calc(100% - var(--sw-space-10)),
+    var(--sw-mask-opaque) calc(100% - var(--sw-scroll-cover)),
     transparent
   );
 }
 .sw-reel__tabs[data-more="start"] {
   mask-image: linear-gradient(
     to left,
-    var(--sw-mask-opaque) calc(100% - var(--sw-space-10)),
+    var(--sw-mask-opaque) calc(100% - var(--sw-scroll-cover)),
     transparent
   );
 }
@@ -544,8 +544,8 @@ details[open] > summary > .sw-disclosure-icon {
   mask-image: linear-gradient(
     to right,
     transparent,
-    var(--sw-mask-opaque) var(--sw-space-10),
-    var(--sw-mask-opaque) calc(100% - var(--sw-space-10)),
+    var(--sw-mask-opaque) var(--sw-scroll-cover),
+    var(--sw-mask-opaque) calc(100% - var(--sw-scroll-cover)),
     transparent
   );
 }
@@ -663,7 +663,7 @@ details[open] > summary > .sw-disclosure-icon {
 }
 .sw-doc-pager__link {
   display: grid;
-  gap: var(--sw-space-1-5);
+  gap: var(--sw-space-inside);
   border: var(--sw-hairline) solid var(--sw-border);
   border-radius: var(--sw-radius-surface);
   padding: var(--sw-space-4);
@@ -1036,7 +1036,7 @@ html:has(.sw-nav-dialog[open]) {
      its sides. */
   .sw-prose .api-sig__type a::after {
     position: absolute;
-    inset: calc((var(--sw-target-coarse) - 1lh) / -2) calc(-1 * var(--sw-space-1-5));
+    inset: calc((var(--sw-target-coarse) - 1lh) / -2) calc(-1 * var(--sw-space-2));
     content: "";
   }
   .fig-range-row__name {
@@ -1148,7 +1148,7 @@ html:has(.sw-nav-dialog[open]) {
 .sw-not-found__link {
   display: grid;
   grid-template-columns: auto minmax(0, 1fr);
-  gap: var(--sw-space-0-5) var(--sw-space-3);
+  gap: var(--sw-space-1) var(--sw-space-3);
   /* Cards in a row share a height; the rows stay at the top, so every title starts on one line. */
   align-content: start;
   align-items: center;

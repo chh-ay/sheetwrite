@@ -11,7 +11,7 @@
 .sw-prose table.api-choose {
   display: table;
   table-layout: fixed;
-  margin: var(--sw-space-4) 0 var(--sw-space-10);
+  margin: var(--sw-space-4) 0 var(--sw-space-group);
   border: 0;
   border-radius: 0;
 }
@@ -82,7 +82,7 @@
 
 /* Start here: one row per name, its kind, the name and why to open it. */
 .sw-prose .api-start {
-  margin: var(--sw-space-4) 0 var(--sw-space-10);
+  margin: var(--sw-space-4) 0 var(--sw-space-group);
   padding: 0;
   border-top: var(--sw-hairline) solid var(--sw-border);
   list-style: none;

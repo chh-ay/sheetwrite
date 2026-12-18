@@ -3,13 +3,14 @@ import {
   ANALYSIS_SHEET_ID,
   FORMULA_PANELS,
   type FormulaPanel,
+  PLAYGROUND,
   PLAYGROUND_EXAMPLE,
 } from "@docs/showcases/scenarios/formulas.js";
 import { createMemo, createSignal, onCleanup, onMount, Show } from "solid-js";
 
 import { Select } from "../../components/Select.js";
 import { ShowcaseAction, ShowcaseActions, ShowcaseStage } from "../layout/ShowcaseLayout.js";
-import { flashCells } from "../lib/grid-view.js";
+import { flashCells, markCells } from "../lib/grid-view.js";
 import { whenNearViewport } from "../lib/near-viewport.js";
 import { Button } from "../ui/Button.js";
 import type { FormulasWorkbook, Recalc } from "./boot.js";
@@ -93,6 +94,12 @@ export function FormulasStage(props: FormulasStageProps) {
     grid.scrollToCell(addr);
     flashCells(grid, [{ sheet: ANALYSIS_SHEET_ID, start: addr, end: addr }]);
   };
+  const mark_playground = () => {
+    const grid = workbook()?.grid;
+    if (!grid) return undefined;
+    const addr = { sheet: ANALYSIS_SHEET_ID, row: PLAYGROUND.row, col: PLAYGROUND.col };
+    return markCells(grid, [{ sheet: ANALYSIS_SHEET_ID, start: addr, end: addr }]);
+  };
   const toggle_promotion = () => {
     const result = workbook()?.togglePromotion();
     if (!result) return;
@@ -111,6 +118,7 @@ export function FormulasStage(props: FormulasStageProps) {
             label="Run APAC promotion"
             onClick={toggle_promotion}
             pressed={promoted()}
+            primary
             result={
               <span data-testid="formulas-recalc">
                 <Show
@@ -133,15 +141,16 @@ export function FormulasStage(props: FormulasStageProps) {
               </span>
             }
             testId="formulas-promotion"
+            title="Recalculate the workbook"
           />
           <ShowcaseAction
-            label="Jump to a formula"
             result={
               <>
                 {panel().explanation} First value:{" "}
                 <span data-testid="formulas-detail-value">{panel_value()}</span>
               </>
             }
+            title="Jump to a formula"
           >
             <Select
               id="formulas-recipe"
@@ -155,7 +164,7 @@ export function FormulasStage(props: FormulasStageProps) {
             />
           </ShowcaseAction>
           <ShowcaseAction
-            label={`Write your own formula in ${props.playgroundAddress}`}
+            marks={mark_playground}
             result={
               <span data-testid="formulas-draft-result">
                 {playground()
@@ -163,6 +172,7 @@ export function FormulasStage(props: FormulasStageProps) {
                   : "Orders columns A–H: month, region, product, channel, units, price, revenue, order code."}
               </span>
             }
+            title={`Write your own formula in ${props.playgroundAddress}`}
           >
             <form
               class="sw-showcase__try-form"
