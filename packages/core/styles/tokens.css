@@ -107,22 +107,39 @@
   --sheetwrite-text-subtitle: calc(var(--sheetwrite-text-body) * 14 / 13);
   --sheetwrite-text-title: calc(var(--sheetwrite-text-body) * 16 / 13);
 
-  /* One unit, 4 px at a 13 px body, makes every space, size and radius. A
-     dense area (the ribbon, the toolbar, the sheet tab row) halves its
-     spacing with --sheetwrite-tier-space, keeping its sizes and corners. */
+  /* One unit, 4 px at a 13 px body, makes every space, size and radius. The
+     spaces are one 4-point scale, 4, 8, 12, 16, 24 and 32 at a 13 px body,
+     so a host's unit scales them all together. A dense area (the ribbon,
+     the toolbar, the sheet tab row) sets --sheetwrite-tier-step to 1 and
+     takes each step from the stop below (4, 4, 8, 12, 16, 24): halving
+     instead would leave the scale (2, 3, 6). */
   --sheetwrite-unit-length: var(--sheetwrite-unit, calc(var(--sheetwrite-text-body) * 4 / 13));
-  --sheetwrite-space-unit: calc(var(--sheetwrite-unit-length) * var(--sheetwrite-tier-space, 1));
-  --sheetwrite-space-2xs: calc(var(--sheetwrite-space-unit) * 0.5);
-  --sheetwrite-space-xs: var(--sheetwrite-space-unit);
-  --sheetwrite-space-sm: calc(var(--sheetwrite-space-unit) * 1.5);
-  --sheetwrite-space-md: calc(var(--sheetwrite-space-unit) * 2);
-  --sheetwrite-space-lg: calc(var(--sheetwrite-space-unit) * 3);
-  --sheetwrite-space-xl: calc(var(--sheetwrite-space-unit) * 4);
-  --sheetwrite-space-2xl: calc(var(--sheetwrite-space-unit) * 5);
-  --sheetwrite-space-3xl: calc(var(--sheetwrite-space-unit) * 6);
-  /* A control's and a row's side padding: 10 at a 13 px body, 5 in a dense
-     area, or the tier's own. */
-  --sheetwrite-pad-inline: var(--sheetwrite-tier-pad, calc(var(--sheetwrite-space-unit) * 2.5));
+  --sheetwrite-space-xs: var(--sheetwrite-unit-length);
+  --sheetwrite-space-sm: calc(var(--sheetwrite-unit-length) * (2 - var(--sheetwrite-tier-step, 0)));
+  --sheetwrite-space-md: calc(var(--sheetwrite-unit-length) * (3 - var(--sheetwrite-tier-step, 0)));
+  --sheetwrite-space-lg: calc(var(--sheetwrite-unit-length) * (4 - var(--sheetwrite-tier-step, 0)));
+  --sheetwrite-space-xl: calc(
+    var(--sheetwrite-unit-length) * (6 - 2 * var(--sheetwrite-tier-step, 0))
+  );
+  --sheetwrite-space-2xl: calc(
+    var(--sheetwrite-unit-length) * (8 - 2 * var(--sheetwrite-tier-step, 0))
+  );
+  /* Spacing by role. Inside a component: an icon and its label, a label and
+     its field. Related: fields, rows and sibling controls of one group.
+     Group: between a form's sections, twice related or more, so groups read
+     as groups. Inset: a pane's, popover's or menu's padding, at least the
+     gaps it holds. */
+  --sheetwrite-space-inside: var(--sheetwrite-space-xs);
+  --sheetwrite-space-related: var(--sheetwrite-space-md);
+  --sheetwrite-space-group: var(--sheetwrite-space-xl);
+  --sheetwrite-space-inset: var(--sheetwrite-space-lg);
+  /* A control's and a row's side padding: 12 at a 13 px body, or the tier's
+     own. A dense area takes 4, two stops down, so the ribbon keeps Excel's
+     large buttons at the width it did with the halved scale. */
+  --sheetwrite-pad-inline: var(
+    --sheetwrite-tier-pad,
+    calc(var(--sheetwrite-unit-length) * (3 - 2 * var(--sheetwrite-tier-step, 0)))
+  );
   /* A list or table cell's padding (a dialog's rule list, sort levels, the
      shortcuts table): the same for the header and every row, so text edges
      line up down the list and the header sits as far from the first row as
@@ -134,11 +151,12 @@
      density sets the tier): 32 px standard and 24 px compact (the ribbon,
      toolbars, dense lists), and on a touch screen the whole target. Larger
      text or a larger unit grows it past that: it is never shorter than a
-     line between two small spaces. */
+     line and a related space, rounded down to the pixel so a 13 px body's
+     line (16.25 px) keeps a dense 24 px control at 24. */
   --sheetwrite-size-compact: var(--sheetwrite-target-dense, 24px);
   --sheetwrite-size-control: max(
     var(--sheetwrite-target, var(--sheetwrite-tier-control, var(--sheetwrite-target-fine, 32px))),
-    calc(1lh + 2 * var(--sheetwrite-space-sm))
+    round(down, 1lh + var(--sheetwrite-space-md), var(--sheetwrite-hairline))
   );
   /* A menu or list row; a touch screen makes it the whole target. */
   --sheetwrite-size-row: var(
@@ -170,19 +188,10 @@
     var(--sheetwrite-unit-length) * 2 * var(--sheetwrite-radius-scale, 1)
   );
 
-  /* Optical gap between an icon and its label: two thirds of the side
-     padding, or the padding less the empty line box above and below the
-     caps, whichever is larger. */
-  --sheetwrite-gap: max(
-    calc(var(--sheetwrite-pad-inline) * 2 / 3),
-    calc(var(--sheetwrite-pad-inline) - (1lh - 1cap) / 2)
-  );
+  /* Between an icon and its label: 8, 4 in a dense area. */
+  --sheetwrite-gap: var(--sheetwrite-space-sm);
 
-  --sheetwrite-handle: max(
-    8px,
-    calc(var(--sheetwrite-size-control) / 4),
-    calc(var(--sheetwrite-space-sm) * 1.25)
-  );
+  --sheetwrite-handle: max(8px, calc(var(--sheetwrite-size-control) / 4));
 
   /* Tier 2: colour roles. The base colours are the inputs; every state is
      ink or accent mixed over the surface, so it follows any host colours.
@@ -351,15 +360,15 @@
     rgb(0 0 0 / var(--sheetwrite-shadow-contact, 6%));
   --sheetwrite-elevation-2:
     0 0 0 var(--sheetwrite-hairline) var(--sheetwrite-shadow-ring, rgb(0 0 0 / 6%)),
-    0 var(--sheetwrite-space-xs) var(--sheetwrite-space-lg)
+    0 var(--sheetwrite-space-xs) var(--sheetwrite-space-md)
       rgb(0 0 0 / var(--sheetwrite-shadow-ambient, 12%)),
     0 var(--sheetwrite-hairline) calc(3 * var(--sheetwrite-hairline))
       rgb(0 0 0 / var(--sheetwrite-shadow-contact, 8%));
   --sheetwrite-elevation-3:
     0 0 0 var(--sheetwrite-hairline) var(--sheetwrite-shadow-ring, rgb(0 0 0 / 6%)),
-    0 var(--sheetwrite-space-xl) calc(var(--sheetwrite-space-3xl) * 2)
+    0 var(--sheetwrite-space-lg) calc(var(--sheetwrite-space-xl) * 2)
       rgb(0 0 0 / var(--sheetwrite-shadow-ambient-strong, 20%)),
-    0 calc(2 * var(--sheetwrite-hairline)) var(--sheetwrite-space-md)
+    0 calc(2 * var(--sheetwrite-hairline)) var(--sheetwrite-space-sm)
       rgb(0 0 0 / var(--sheetwrite-shadow-contact, 10%));
 
   --sheetwrite-width-sm: 18em;
