@@ -39,6 +39,9 @@ export default defineConfig({
   use: {
     baseURL: siteUrl(),
     headless: true,
+    // The chrome's entry and exit motion off, so a closed menu or dialog is
+    // gone at once and no spec waits on a fade.
+    reducedMotion: "reduce",
   },
   projects: [
     {
