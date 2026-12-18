@@ -233,7 +233,10 @@ function layout_checks({ touch, theme, scope, min_contrast, body_contrast, touch
       const clip = node.getBoundingClientRect();
       const width = Math.min(clip.right, box.right) - Math.max(clip.left, box.left);
       const height = Math.min(clip.bottom, box.bottom) - Math.max(clip.top, box.top);
-      if (width <= 1 || height <= 1) return { clipped: true, in_scroller, in_scroller_y };
+      // A sliver under 2 px at a scroller's edge counts as clipped: Chromium
+      // hit-tests it against what lies past the edge (a dialog's button row
+      // 0.6 px below a 1.25 px sliver of a field).
+      if (width < 2 || height < 2) return { clipped: true, in_scroller, in_scroller_y };
       if (style.overflowX !== "visible") {
         shown_left = Math.max(shown_left, clip.left);
         shown_right = Math.min(shown_right, clip.right);
