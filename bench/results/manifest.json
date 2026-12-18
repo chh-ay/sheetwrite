@@ -2,6 +2,8 @@
   "billion-cell-results.json": "bench/test/billion-cell-gate.test.ts",
   "capture-runs/": "bench/src/release-comparison.ts",
   "chart-tracking-results.json": "scripts/docs-performance.ts",
+  "cold-start-results.json": "bench/README.md",
+  "cold-start-results.md": "bench/README.md",
   "core-paths-results.json": "scripts/docs-performance.ts",
   "data-results.json": "scripts/docs-performance.ts",
   "data-results.md": "bench/README.md",

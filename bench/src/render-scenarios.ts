@@ -23,12 +23,9 @@ import { summarizeFinite } from "./stats.js";
 
 const SCROLL_STEP = 50;
 /**
- * The scroll scenarios start each step at a different offset past their start
- * position, spread over this many pixels: a whole number of rows of both
- * grids (23 × 28 px). From one fixed start, a step of 50 px brings one new row
- * into view or two depending on where the start falls in a row, so a change
- * of a few pixels in the grid's height or header moved a row by 12% with no
- * slower code. Spread over whole rows, every step size occurs in its share.
+ * Scroll steps start at offsets spread over whole rows of both grids (23 × 28 px):
+ * from one fixed start, a few pixels of layout decide whether a 50 px step
+ * brings one new row into view or two, which moved a scroll row by 12%.
  */
 const SCROLL_START_SPAN_PX = 644;
 /** The golden ratio's fraction: `index × it mod 1` spreads evenly over [0, 1) for any count. */
