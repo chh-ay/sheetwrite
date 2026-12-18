@@ -253,84 +253,11 @@ test("on a phone the scroll arrows and + cover the tabs scrolled under them", as
     return page.screenshot({ clip });
   };
   const with_tabs = await Promise.all(covers.map(inside));
-  const again = await Promise.all(covers.map(inside));
-  const facts = () =>
-    page.evaluate(() => {
-      const box = (selector: string) => {
-        const rect = document.querySelector(selector)?.getBoundingClientRect();
-        return rect
-          ? [rect.x, rect.y, rect.width, rect.height].map((value) => Math.round(value * 100) / 100)
-          : null;
-      };
-      return {
-        scroll: Math.round(scrollY * 100) / 100,
-        zoom: window.__sheetwriteSpreadsheetGrid?.getZoom(),
-        previous: box(".sheetwrite-shell-tabs .sheetwrite-tab-scroll-previous"),
-        strip: box(".sheetwrite-shell-tabs"),
-        list: box(".sheetwrite-shell-tabs .sheetwrite-tablist"),
-        app: box(".sw-showcase__app"),
-        host: box(".sw-showcase__grid"),
-        animations: document.getAnimations().map((animation) => {
-          const target = (animation.effect as KeyframeEffect | null)?.target;
-          return `${target?.className.toString().slice(0, 40)} ${animation.playState}`;
-        }),
-      };
-    });
-  const before_hiding = await facts();
   await strip.locator(".sheetwrite-tablist").evaluate((list) => {
     list.style.visibility = "hidden";
   });
   const without_tabs = await Promise.all(covers.map(inside));
-  const difference = (one: Buffer, other: Buffer) =>
-    page.evaluate(
-      async ([first, second]) => {
-        const read = async (source: string) => {
-          const bytes = Uint8Array.from(atob(source), (letter) => letter.charCodeAt(0));
-          const bitmap = await createImageBitmap(new Blob([bytes], { type: "image/png" }));
-          const canvas = new OffscreenCanvas(bitmap.width, bitmap.height);
-          const context = canvas.getContext("2d");
-          if (!context) throw new Error("no 2d context");
-          context.drawImage(bitmap, 0, 0);
-          return context.getImageData(0, 0, bitmap.width, bitmap.height);
-        };
-        const [a, b] = await Promise.all([read(first ?? ""), read(second ?? "")]);
-        if (!a || !b) return "unread";
-        const pixels: string[] = [];
-        let count = 0;
-        for (let index = 0; index < a.data.length; index += 4) {
-          const same = [0, 1, 2, 3].every(
-            (channel) => a.data[index + channel] === b.data[index + channel],
-          );
-          if (same) continue;
-          count++;
-          if (pixels.length < 12) {
-            const x = (index / 4) % a.width;
-            const y = Math.floor(index / 4 / a.width);
-            pixels.push(
-              `${x},${y}:${[...a.data.slice(index, index + 3)].join("/")}>${[...b.data.slice(index, index + 3)].join("/")}`,
-            );
-          }
-        }
-        return `${a.width}x${a.height} vs ${b.width}x${b.height}, ${count} differ: ${pixels.join(" ")}`;
-      },
-      [one.toString("base64"), other.toString("base64")],
-    );
-  const first_with = with_tabs[0];
-  const first_again = again[0];
-  const first_without = without_tabs[0];
-  const report =
-    first_with && first_again && first_without
-      ? JSON.stringify({
-          steady: await difference(first_with, first_again),
-          hidden: await difference(first_again, first_without),
-          before_hiding,
-          after_hiding: await facts(),
-        })
-      : "no shots";
-  expect(
-    with_tabs.map((shot, index) => without_tabs[index]?.equals(shot)),
-    report,
-  ).toEqual([true, true]);
+  expect(with_tabs.map((shot, index) => without_tabs[index]?.equals(shot))).toEqual([true, true]);
 });
 
 test.describe("on a touch phone", () => {
