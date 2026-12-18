@@ -12,8 +12,8 @@ use wasm_bindgen::prelude::wasm_bindgen;
 
 use crate::convert::usize_from_u32;
 
-/// Stack bytes the primary module's code needs left to go one level deeper:
-/// what one level takes before the next one asks.
+/// Stack bytes the primary module's code needs left to go deeper: what the
+/// levels between two checks take, four of the evaluator's at most.
 const PRIMARY_RESERVE: usize = 128 << 10;
 /// The same for a family's code, whose stack is 64 KiB or more and whose
 /// largest frame is about 4 KiB.
