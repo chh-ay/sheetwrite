@@ -302,19 +302,6 @@ button.sheetwrite-panel-card {
   box-shadow: inset 0 0 0 var(--sheetwrite-hairline) var(--sheetwrite-color-accent);
 }
 
-/* A change card marks its kind with its start edge; its text names it too. */
-.sheetwrite-panel-card[data-change] {
-  border-inline-start: var(--sheetwrite-tone-width) solid var(--sheetwrite-color-accent);
-}
-
-.sheetwrite-panel-card[data-change="added"] {
-  border-inline-start-color: var(--sheetwrite-color-success);
-}
-
-.sheetwrite-panel-card[data-change="removed"] {
-  border-inline-start-color: var(--sheetwrite-color-danger);
-}
-
 .sheetwrite-panel-card-title {
   font-weight: var(--sheetwrite-weight-strong);
 }
@@ -744,15 +731,12 @@ button.sheetwrite-panel-card {
   font-weight: var(--sheetwrite-weight-strong);
 }
 
-/* Each binding is one key chip (.sheetwrite-kbd), drawn as a pill: its keys
-   (a .sheetwrite-label) and its round remove icon (a .sheetwrite-icon-slot)
-   take the edge rules in primitives.css, the label's edge a pill's. The
-   keys button reaches over the whole chip and the control height, so the
-   compact chip is a full target, and the chip carries its focus ring. */
+/* Each binding is one key chip (.sheetwrite-kbd): its keys (a
+   .sheetwrite-label) and its remove icon (a .sheetwrite-icon-slot) take the
+   edge rules in primitives.css. The keys button reaches over the whole chip
+   and the control height, so the compact chip is a full target, and the
+   chip carries its focus ring. */
 .sheetwrite-keys-chip {
-  --sheetwrite-radius-control: var(--sheetwrite-pill);
-  --sheetwrite-radius-mark: 50%;
-  --sheetwrite-edge-label: calc(var(--sheetwrite-pill) * 0.2146);
   /* The keys button's and the remove icon's target: the control height, and
      at least the pointer's target (44 px on a touch screen). */
   --sheetwrite-keys-hit: max(var(--sheetwrite-size-control), var(--sheetwrite-target, 0px));
@@ -777,7 +761,7 @@ button.sheetwrite-panel-card {
   inset-block: calc(
     var(--sheetwrite-pill) - var(--sheetwrite-hairline) - var(--sheetwrite-keys-hit) / 2
   );
-  border-radius: var(--sheetwrite-pill);
+  border-radius: var(--sheetwrite-radius-control, var(--sheetwrite-radius-sm));
 }
 
 .sheetwrite-keys-change:focus-visible {
@@ -861,12 +845,10 @@ button.sheetwrite-panel-card {
   color: var(--sheetwrite-color-text);
 }
 
-/* Keys the browser keeps never reach the page: struck through, with the
-   reason under the keys, in the secondary ink, which keeps 4.5:1 on the
-   chip's fill. */
+/* Keys the browser keeps never reach the page: in the secondary ink, which
+   keeps 4.5:1 on the chip's fill, with the reason under the keys. */
 .sheetwrite-keys-chip[data-unavailable] .sheetwrite-label {
   color: var(--sheetwrite-color-text-secondary);
-  text-decoration: line-through;
 }
 
 .sheetwrite-keys-warning {
