@@ -14,6 +14,7 @@ import {
   popupPosition,
   showInSurface,
 } from "../menu-surface.js";
+import { leave, setMotionOrigin, stay } from "../motion.js";
 import type { IconOverrides } from "../types/grid.js";
 
 /** Popups open under their trigger, with a gap so the two never read as one surface. */
@@ -158,6 +159,11 @@ export class RibbonPopup {
 
     // A fixed surface does not move the trigger, so this is also its placed position.
     const anchor = trigger.getBoundingClientRect();
+    // A popup beside or under its trigger grows out of it; a phone's sheet and
+    // a drill-in page show in place.
+    const grows = !sheet && covers === undefined;
+    stay(surface);
+    if (grows) surface.dataset.motion = "grow";
     // Fixed before it is attached: a surface in the page's flow, even for one
     // layout, makes the browser's scroll anchoring scroll the page, which
     // moves the trigger and closes the popup.
@@ -180,6 +186,7 @@ export class RibbonPopup {
     else if (options.beside === true && parent !== undefined) {
       this.place_beside(parent, anchor, surface);
     } else this.place(anchor, surface);
+    if (grows) setMotionOrigin(surface, anchor, surface.getBoundingClientRect());
 
     if (options.focus) this.focus_first(surface);
   }
@@ -304,7 +311,8 @@ export class RibbonPopup {
       const popup = this.stack.pop();
       if (popup === undefined) break;
       popup.surface.removeEventListener("keydown", this.on_keydown);
-      popup.surface.remove();
+      const { surface } = popup;
+      leave(surface, () => surface.remove());
       popup.trigger.setAttribute("aria-expanded", "false");
       popup.trigger.removeAttribute("aria-controls");
       popup.covers?.style.removeProperty("visibility");

@@ -2,11 +2,10 @@
 //! and `NEGBINOM.DIST`. The Excel 2007 names `HYPGEOMDIST` and
 //! `NEGBINOMDIST` use the same code without the `cumulative` argument.
 
-use super::super::functions::{require_arity, FuncAccumulator};
+use super::super::functions::{ensure, require_arity, FuncAccumulator};
 use super::arguments::{bool_arg, number_arg};
 use super::distributions::{
-    beta_probability, binomial_inverse, ensure, hypergeometric_mass, log_gamma,
-    negative_binomial_mass,
+    beta_probability, binomial_inverse, hypergeometric_mass, log_gamma, negative_binomial_mass,
 };
 use super::whole_steps;
 use crate::types::{EvalResult, FormulaError, FormulaResult, Value};

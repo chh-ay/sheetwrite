@@ -50,7 +50,6 @@ pub(crate) enum CellArea {
     ColumnLabel = 6,
     /// An aggregate, a subtotal or a grand total.
     Value = 7,
-    /// A cell of the report that shows nothing.
     Blank = 8,
 }
 

@@ -1,15 +1,77 @@
 //! Plans run end to end on parsed sources: filters, projections, conversions and folds.
+//! The step builders construct the data the wire decoder produces, so each test reads as
+//! its step list.
 
 mod support;
 
 use sheetwrite_queries::{
-    execute, parse_source, AggregateOp, Batch, ColumnType, CompareOp, ErrorPolicy, Limits, Literal,
-    Predicate, SourceSpec, Step, Value,
+    execute, parse_source, Aggregate, AggregateOp, Batch, ColumnType, CompareOp, ErrorPolicy,
+    Limits, Literal, OutputColumn, Predicate, SourceSpec, Step, Value,
 };
-use support::{
-    aggregate, change_type, column, compare, contains, filter, group, json_batch, rename, select,
-    unpivot,
-};
+use support::{column, json_batch, owned, owned_pairs, select};
+
+fn compare(column: &str, op: CompareOp, value: Literal) -> Predicate {
+    Predicate::Compare {
+        column: column.to_owned(),
+        op,
+        value,
+    }
+}
+
+fn contains(column: &str, text: &str) -> Predicate {
+    Predicate::Contains {
+        column: column.to_owned(),
+        text: text.to_owned(),
+    }
+}
+
+const fn filter(predicate: Predicate) -> Step {
+    Step::Filter { predicate }
+}
+
+fn rename(columns: &[(&str, &str)]) -> Step {
+    Step::Rename {
+        columns: owned_pairs(columns),
+    }
+}
+
+fn change_type(column: &str, column_type: ColumnType, on_error: ErrorPolicy) -> Step {
+    Step::ChangeType {
+        column: column.to_owned(),
+        column_type,
+        on_error,
+    }
+}
+
+fn aggregate(id: &str, name: &str, op: AggregateOp, column: Option<&str>) -> Aggregate {
+    Aggregate {
+        id: id.to_owned(),
+        name: name.to_owned(),
+        op,
+        column: column.map(str::to_owned),
+    }
+}
+
+fn group(keys: &[&str], aggregates: Vec<Aggregate>) -> Step {
+    Step::Group {
+        keys: owned(keys),
+        aggregates,
+    }
+}
+
+fn unpivot(columns: &[&str], attribute: (&str, &str), value: (&str, &str)) -> Step {
+    Step::Unpivot {
+        columns: owned(columns),
+        attribute: OutputColumn {
+            id: attribute.0.to_owned(),
+            name: attribute.1.to_owned(),
+        },
+        value: OutputColumn {
+            id: value.0.to_owned(),
+            name: value.1.to_owned(),
+        },
+    }
+}
 
 #[expect(
     clippy::unwrap_used,

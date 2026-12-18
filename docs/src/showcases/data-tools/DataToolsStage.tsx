@@ -168,21 +168,18 @@ export function DataToolsStage(props: DataToolsStageProps) {
           }
         >
           <ShowcaseAction
-            hint={
-              <>
-                Or press a filter button in row 1: Excel's AutoFilter, from <b>Data › Filter</b>.
-              </>
-            }
-            label="Filter the queue"
+            hint="Or press a filter button in row 1."
             result={
               <span data-testid="data-visible">
                 {live.snapshot()?.visible.toLocaleString() ?? "…"} /{" "}
                 {live.snapshot()?.total.toLocaleString() ?? "…"} rows visible
               </span>
             }
+            title="Filter the queue"
           >
             <div class="sw-showcase__try-form">
               <Select
+                disabled={disabled()}
                 id="data-region"
                 label="Region"
                 onChange={(value) => filter(value, customer())}
@@ -206,38 +203,27 @@ export function DataToolsStage(props: DataToolsStageProps) {
             icon="layers"
             label={live.snapshot()?.collapsed ? "Expand rows 2–25" : "Collapse rows 2–25"}
             onClick={() => run("group")}
+            primary
             result={hidden()}
+            title="Group rows"
           />
           <ShowcaseAction
-            hint={
-              <>
-                Select E2, then <b>Data › Data Validation</b> (on phones:{" "}
-                <b>Data › Data Tools › Data Validation</b>): a whole number between 1 and 250, with
-                a Stop alert. Type 350 in F2 for Freight's Warning alert, or Lost in D2 for Status's
-                Information alert.
-              </>
-            }
-            label="Open Data Validation on Units"
+            hint="Select E2, then Data › Data Validation (on phones: Data › Data Tools › Data Validation). Type 350 in F2 to see Freight's warning."
+            title="Open Data Validation on Units"
           />
           <ShowcaseAction
             hint="Managers may edit locked order IDs; operators may not."
-            label="Act as"
+            title="Edit as another role"
           >
             <div aria-label="Acting as" class="sw-data-role" role="group">
               <Button
                 aria-pressed={!manager()}
-                data-size="sm"
                 disabled={disabled()}
                 onClick={() => run("operator")}
               >
                 Operator
               </Button>
-              <Button
-                aria-pressed={manager()}
-                data-size="sm"
-                disabled={disabled()}
-                onClick={() => run("manager")}
-              >
+              <Button aria-pressed={manager()} disabled={disabled()} onClick={() => run("manager")}>
                 Manager
               </Button>
             </div>

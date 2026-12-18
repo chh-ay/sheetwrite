@@ -19,8 +19,8 @@ interface Point {
   readonly y: number;
 }
 
-async function open(page: Page): Promise<void> {
-  await page.setViewportSize({ width: 1_440, height: 900 });
+async function open(page: Page, width = 1_440): Promise<void> {
+  await page.setViewportSize({ width, height: 900 });
   await page.goto("/showcases/spreadsheet/");
   await expect(page.getByRole("button", { name: "Narrow" })).toBeEnabled();
 }
@@ -381,7 +381,10 @@ test("a chart shows in every pane that shows its cells, clipped by each, and a p
 });
 
 test("a split on a right-to-left sheet mirrors its bars and panes", async ({ page }) => {
-  await open(page);
+  // The keys below move the selection twelve columns out, and a sheet ends
+  // at the last blank column its window shows: at 1,440 px, beside the
+  // page's steps, that is column K.
+  await open(page, 1_760);
   await page.evaluate(() => window.__sheetwriteSpreadsheetGrid?.actions.sheetRightToLeft());
   await select(page, "E12");
   const split = await split_button(page);

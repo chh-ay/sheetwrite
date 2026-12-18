@@ -13,6 +13,7 @@
 
 use std::cmp::Ordering;
 
+use crate::eval::fold_case_into;
 use crate::types::Value;
 
 /// A many-side row whose key matches no one-side row.
@@ -44,7 +45,6 @@ enum KeyKind {
     Text,
 }
 
-/// A key value that can take part in matching.
 enum Key<'a> {
     Blank,
     Number(f64),
@@ -74,17 +74,6 @@ fn key_of_cell<'a>(cell: &'a KeyCell<'_>) -> Key<'a> {
         KeyCell::Value(Value::Number(number)) if *number == 0.0 => Key::Number(0.0),
         KeyCell::Value(Value::Number(number)) => Key::Number(*number),
         KeyCell::Value(Value::Bool(_) | Value::Error(_)) => Key::Other,
-    }
-}
-
-/// Appends the case-folded bytes of `text` to `buffer`. ASCII folds in place
-/// without allocating; other text uses `str::to_lowercase`, the rule pivot
-/// group keys use, so both features put the same keys together.
-fn fold_into(text: &str, buffer: &mut Vec<u8>) {
-    if text.is_ascii() {
-        buffer.extend(text.bytes().map(|byte| byte.to_ascii_lowercase()));
-    } else {
-        buffer.extend_from_slice(text.to_lowercase().as_bytes());
     }
 }
 
@@ -137,7 +126,7 @@ impl KeyIndex {
     ) -> Result<KeyedRows, KeyProblem> {
         let mut kind = KeyKind::Empty;
         let mut numbers = Vec::new();
-        let mut text = Vec::new();
+        let mut text = String::new();
         let mut text_ends = Vec::new();
         let mut rows = Vec::new();
         for row in 0..one_rows {
@@ -147,7 +136,7 @@ impl KeyIndex {
             match key {
                 Key::Number(number) => numbers.push(number),
                 Key::Text(key_text) => {
-                    fold_into(key_text, &mut text);
+                    fold_case_into(key_text, &mut text);
                     text_ends.push(text.len() as u32);
                 }
                 Key::Blank | Key::Other => continue,
@@ -157,7 +146,7 @@ impl KeyIndex {
 
         let index = match kind {
             KeyKind::Number => Self::sorted_numbers(numbers, rows),
-            KeyKind::Text => Self::sorted_text(&text, &text_ends, rows),
+            KeyKind::Text => Self::sorted_text(text.as_bytes(), &text_ends, rows),
             KeyKind::Empty => Self::default(),
         };
         let map = index.map_rows(kind, many_rows, many)?;
@@ -179,7 +168,7 @@ impl KeyIndex {
         rows: u32,
         values: impl Fn(u32) -> KeyCell<'s>,
     ) -> Result<Vec<u32>, KeyProblem> {
-        let mut scratch = Vec::new();
+        let mut scratch = String::new();
         // The one-side row of each string pool id seen so far, indexed by
         // id: many-side keys repeat, and equal text shares one id, so each
         // distinct key is searched once.
@@ -282,7 +271,7 @@ impl KeyIndex {
     /// blank key or a key no row holds. `scratch` holds the folded text of
     /// the key, so a lookup does not allocate for ASCII text.
     #[cfg(test)]
-    pub(crate) fn find(&self, value: &Value, scratch: &mut Vec<u8>) -> u32 {
+    pub(crate) fn find(&self, value: &Value, scratch: &mut String) -> u32 {
         self.find_key(&key_of_cell(&KeyCell::Value(value.clone())), scratch)
     }
 
@@ -293,7 +282,7 @@ impl KeyIndex {
         by_pool_id: &mut Vec<u32>,
         id: u32,
         key: &Key<'_>,
-        scratch: &mut Vec<u8>,
+        scratch: &mut String,
     ) -> u32 {
         let slot = id as usize;
         if slot >= by_pool_id.len() {
@@ -305,13 +294,13 @@ impl KeyIndex {
         by_pool_id[slot]
     }
 
-    fn find_key(&self, key: &Key<'_>, scratch: &mut Vec<u8>) -> u32 {
+    fn find_key(&self, key: &Key<'_>, scratch: &mut String) -> u32 {
         let position = match *key {
             Key::Number(number) => self.search_number(number),
             Key::Text(text) if !self.text_ends.is_empty() => {
                 scratch.clear();
-                fold_into(text, scratch);
-                self.search_text(scratch)
+                fold_case_into(text, scratch);
+                self.search_text(scratch.as_bytes())
             }
             Key::Text(_) | Key::Blank | Key::Other => None,
         };
@@ -363,7 +352,6 @@ impl KeyIndex {
         None
     }
 
-    /// Heap bytes the index holds.
     #[cfg(test)]
     const fn heap_bytes(&self) -> usize {
         (self.numbers.capacity() * size_of::<f64>())
@@ -465,7 +453,7 @@ mod tests {
     }
 
     fn find(index: &KeyIndex, value: Value) -> u32 {
-        index.find(&value, &mut Vec::new())
+        index.find(&value, &mut String::new())
     }
 
     #[test]
@@ -494,7 +482,7 @@ mod tests {
             (&words, text("West"), NO_MATCH),
             (&words, Value::Number(1.0), NO_MATCH),
         ] {
-            assert_eq!(index.find(&probe, &mut Vec::new()), row, "{probe:?}");
+            assert_eq!(index.find(&probe, &mut String::new()), row, "{probe:?}");
         }
     }
 

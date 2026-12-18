@@ -39,7 +39,7 @@ use rustc_hash::{FxHashMap, FxHasher};
 use crate::eval::analysis::grouping::{
     compare_group_values, key_part, range_number, same_group_value, KeyPart, TOTAL_LABEL,
 };
-use crate::eval::Wildcard;
+use crate::eval::{fold_case_into, Wildcard};
 use crate::float_text::NumberText;
 use crate::pivot::calc::{CalcFormula, CalculatedField};
 use crate::pivot::grouping::{automatic_date_parts, FieldGroup, GroupedSource};
@@ -228,28 +228,6 @@ impl PivotValue {
     }
 }
 
-/// The one letter whose lowercase depends on its neighbors: `to_lowercase`
-/// folds it to a final sigma at the end of a word.
-const CAPITAL_SIGMA: char = 'Σ';
-
-/// Writes the case fold of `text` into `folded`, equal to
-/// `text.to_lowercase()` (the fold group keys use) but into a reused buffer,
-/// so a row check allocates nothing. ASCII text, the common case, folds byte
-/// by byte without decoding characters.
-fn fold_case(text: &str, folded: &mut String) {
-    folded.clear();
-    if text.is_ascii() {
-        folded.push_str(text);
-        folded.make_ascii_lowercase();
-    } else if text.contains(CAPITAL_SIGMA) {
-        // Only the whole-string mapping knows a sigma's context; every other
-        // letter folds the same one at a time.
-        folded.push_str(&text.to_lowercase());
-    } else {
-        folded.extend(text.chars().flat_map(char::to_lowercase));
-    }
-}
-
 /// A keep-list: a row stays when its value equals one of `keep`.
 #[derive(Clone, Debug)]
 pub(crate) struct PivotFilter {
@@ -296,7 +274,8 @@ impl PivotFilter {
     pub(crate) fn keeps(&self, value: &Value, folded: &mut String) -> bool {
         let indices = match value {
             Value::Text(text) => {
-                fold_case(text, folded);
+                folded.clear();
+                fold_case_into(text, folded);
                 self.text_buckets.get(folded.as_str())
             }
             Value::Number(_) | Value::Bool(_) | Value::Blank | Value::Error(_) => {
@@ -473,7 +452,6 @@ impl LabelFilter {
         })
     }
 
-    /// Whether the item `value` passes.
     fn keeps(&self, value: &Value) -> bool {
         let passes = match &self.rule {
             LabelRule::Pattern(pattern) => pattern.matches_with_case(&caption_text(value), false),
@@ -671,9 +649,7 @@ pub(crate) struct PivotDefinition {
     pub(crate) filters: Vec<PivotFilter>,
     /// Date ranges that limit which source rows contribute.
     pub(crate) date_filters: Vec<DateFilter>,
-    /// Label filters on row and column fields.
     pub(crate) label_filters: Vec<LabelFilter>,
-    /// Value filters on row and column fields.
     pub(crate) value_filters: Vec<ValueFilter>,
     /// Sort direction of each row level; `true` is descending.
     pub(crate) row_descending: Vec<bool>,
@@ -871,7 +847,6 @@ struct AxisGroup {
     depth: u32,
     /// Source rows in the group; a group with none is removed.
     rows: u32,
-    /// Next group whose key has the same hash.
     next_same_hash: u32,
 }
 
@@ -1087,7 +1062,6 @@ impl Axis {
         let hash = key_hash(entry.parent, &part);
         let next = entry.next_same_hash;
 
-        // Unlink the group from its hash chain.
         if self.by_hash.get(&hash) == Some(&group) {
             if next == NO_GROUP {
                 self.by_hash.remove(&hash);
@@ -1254,7 +1228,7 @@ struct TextIds {
 }
 
 impl TextIds {
-    /// The id of `folded`, a case fold from [`fold_case`].
+    /// The id of `folded`, a case fold from [`fold_case_into`].
     fn acquire(&mut self, folded: &str) -> u32 {
         if let Some(&id) = self.ids.get(folded) {
             self.uses[id as usize] += 1;
@@ -1399,7 +1373,7 @@ impl Partial {
     }
 
     /// Adds or removes the `error` of source `row`. Inlined into
-    /// [`Self::update`], as its body was.
+    /// [`Self::update`], which runs it for every changed source row.
     #[inline(always)]
     fn count_error(&mut self, row: u32, error: FormulaError, adding: bool) {
         if adding {
@@ -1413,7 +1387,7 @@ impl Partial {
     }
 
     /// Adds or removes one occurrence of `key` in the multiset. Inlined into
-    /// [`Self::update`], as its body was.
+    /// [`Self::update`], which runs it for every changed source row.
     #[inline(always)]
     fn count_key(&mut self, key: (u8, u64), adding: bool) {
         let multiset = self.multiset.get_or_insert_default();
@@ -1955,11 +1929,9 @@ impl CellScratch {
 pub(crate) struct MeasureCell<'a> {
     /// Row-major offset of the cell in the output.
     pub(crate) offset: usize,
-    /// Value-field slot of the measure.
     pub(crate) slot: usize,
     /// Base rows of the cell, ascending.
     pub(crate) rows: &'a [u32],
-    /// The row and column groups of the cell.
     pub(crate) groups: (u32, u32),
 }
 
@@ -2110,7 +2082,8 @@ fn contribution(
         Value::Text(text) => (
             CONTRIBUTION_TEXT,
             if aggregation == Aggregation::DistinctCount {
-                fold_case(&text, folded);
+                folded.clear();
+                fold_case_into(&text, folded);
                 u64::from(texts.acquire(folded))
             } else {
                 0
@@ -3113,7 +3086,8 @@ mod tests {
     fn fold_case_equals_to_lowercase() {
         let mut folded = String::from("left over");
         for text in ["", "EMEA", "Desk Lamp 2", "ÉCOLE", "ΟΔΟΣ ΟΔΟΣ", "İstanbul"] {
-            fold_case(text, &mut folded);
+            folded.clear();
+            fold_case_into(text, &mut folded);
             assert_eq!(folded, text.to_lowercase(), "{text}");
         }
     }

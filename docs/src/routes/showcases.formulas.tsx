@@ -1,7 +1,6 @@
-import { functionCount } from "@docs/generated/formula-summary.json";
 import { pageMeta } from "@docs/lib/seo.js";
 import { FORMULA_PANELS, ORDER_ROWS, PLAYGROUND } from "@docs/showcases/scenarios/formulas.js";
-import { FAMILIES, FUNCTION_NAMES } from "@docs/showcases/scenarios/functions.js";
+import { FAMILIES } from "@docs/showcases/scenarios/functions.js";
 import FormulasSetupSnippet from "@docs/showcases/snippets/formulas-setup.mdx";
 import FormulasSetupSnippetSource from "@docs/showcases/snippets/formulas-setup.mdx?source";
 import FunctionsSnippet from "@docs/showcases/snippets/functions.mdx";
@@ -69,7 +68,6 @@ function FormulasShowcase() {
           {
             id: "analysis",
             label: "Analysis formulas",
-            title: "Ask the data. Watch the answer spill.",
             task: (
               <>
                 {FORMULA_PANELS.length} formulas summarize {ORDER_ROWS.toLocaleString("en")} orders:
@@ -77,11 +75,6 @@ function FormulasShowcase() {
                 expressions. Change the data and every answer updates.
               </>
             ),
-            facts: [
-              { label: "Functions", value: functionCount.toLocaleString("en") },
-              { label: "Orders", value: ORDER_ROWS.toLocaleString("en") },
-              { label: "Live formulas", value: FORMULA_PANELS.length.toLocaleString("en") },
-            ],
             stage: (
               <Island
                 component={FormulasStage}
@@ -122,18 +115,12 @@ function FormulasShowcase() {
           {
             id: "functions",
             label: "By category",
-            title: "Excel functions, calculated live",
             task: (
               <>
                 Pick a category of Excel functions, change an input, and watch each result update.
                 Column F shows every formula's text with <code>FORMULATEXT</code>.
               </>
             ),
-            facts: [
-              { label: "Categories", value: FAMILIES.length.toLocaleString("en") },
-              { label: "Functions shown", value: FUNCTION_NAMES.length.toLocaleString("en") },
-              { label: "Engine", value: "@sheetwrite/wasm", code: true },
-            ],
             stage: (
               <Island
                 component={FunctionsStage}

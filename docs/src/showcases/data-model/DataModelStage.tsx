@@ -81,12 +81,12 @@ export function DataModelStage(props: DataModelStageProps) {
           }
         >
           <ShowcaseAction
-            label="Group the pivot by"
             result={
               grand_total === undefined
                 ? ""
                 : `${grand_total.label} ${snapshot().reads[0]?.value ?? ""}`
             }
+            title="Group the pivot by another table"
           >
             <RadioGroup
               disabled={action.disabled()}
@@ -106,21 +106,24 @@ export function DataModelStage(props: DataModelStageProps) {
             onClick={() =>
               void action.run("The new measure", (current) => current.addShareMeasure())
             }
+            primary
             result={
               snapshot().shareAdded
                 ? `The pivot has a ${props.shareMeasure.name} column; the total is 100%`
                 : "Not added yet"
             }
             testId="model-add-measure"
+            title="Add a measure"
           />
           <ShowcaseAction
             disabled={action.disabled()}
-            hint="The Data Model panel lists the tables and how their keys relate."
+            hint="The panel lists the tables and how their keys relate."
             icon="link"
             label="Open Data › Relationships"
             onClick={() =>
               void action.run("Relationships", (current) => current.openRelationships())
             }
+            title="See how the tables relate"
           />
           <ShowcaseAction
             disabled={action.disabled()}
@@ -130,12 +133,14 @@ export function DataModelStage(props: DataModelStageProps) {
               void action.run("The key change", (current) => current.duplicateProductKey())
             }
             result={products_check()}
+            title="Break a key"
           />
           <ShowcaseAction
             disabled={action.disabled()}
             icon="warning"
             label={`Order product ${props.unknownProduct}`}
             onClick={() => void action.run("The order change", (current) => current.orphanOrder())}
+            title="Order a product that does not exist"
           />
         </ShowcaseActions>
       }

@@ -101,7 +101,6 @@ struct Chain {
 }
 
 impl Chain {
-    /// The chain of one representative, at `index`.
     const fn of(index: usize) -> Self {
         Self {
             first: index,
@@ -1499,7 +1498,6 @@ impl CellStore {
 /// budget: a matrix for callers that read every value, a spill included, or
 /// rows of one base for a row step's argument.
 pub(super) trait ArrayResult: Sized {
-    /// A matrix a function computed.
     fn computed(matrix: EvalMatrix) -> Result<Self, FormulaError>;
     /// The rows a row step kept.
     fn rows(rows: ValueRows) -> Result<Self, FormulaError>;

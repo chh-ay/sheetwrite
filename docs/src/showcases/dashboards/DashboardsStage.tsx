@@ -51,10 +51,10 @@ export function DashboardsStage(props: DashboardsStageProps) {
         >
           <ShowcaseAction
             disabled={action.disabled()}
-            hint="in the Region slicer"
             icon="filter"
             label={`Keep only ${props.firstRegion}`}
             onClick={() => void action.run("The slicer", (current) => current.keepFirstRegion())}
+            primary
             result={
               <>
                 Region:{" "}
@@ -63,6 +63,7 @@ export function DashboardsStage(props: DashboardsStageProps) {
                 </span>
               </>
             }
+            title="Filter with a slicer"
           />
           <ShowcaseAction
             disabled={action.disabled()}
@@ -70,6 +71,7 @@ export function DashboardsStage(props: DashboardsStageProps) {
             label="Swap the chart and the pivot"
             onClick={() => void action.run("The swap", (current) => current.swapChartAndPivot())}
             result={place_of("region-chart") === "" ? "" : `Chart at ${place_of("region-chart")}`}
+            title="Move two items"
           />
           <ShowcaseAction
             disabled={action.disabled() || (live.snapshot()?.hasProductPivot ?? true)}
@@ -77,10 +79,11 @@ export function DashboardsStage(props: DashboardsStageProps) {
             label="Add a product pivot"
             onClick={() => void action.run("The new pivot", (current) => current.addProductPivot())}
             result={`${live.snapshot()?.items.length ?? "…"} items`}
+            title="Add an item"
           />
           <ShowcaseAction
             hint="Drag an item's header to move it, or its corner to resize it."
-            label="Arrange by hand"
+            title="Arrange by hand"
           />
         </ShowcaseActions>
       }
