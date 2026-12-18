@@ -40,6 +40,8 @@
     "bench:render:validate": "bun run src/render-driver.ts --validate results/render-results.json --gate-mode full",
     "bench:xlsx": "bun run src/xlsx-bench.ts",
     "bench:xlsx:smoke": "bun run src/xlsx-bench.ts --smoke",
+    "bench:cold-start": "bun run src/cold-start-bench.ts",
+    "bench:cold-start:smoke": "bun run src/cold-start-bench.ts --rounds 1 --output ../test-results/cold-start/cold-start-smoke.json",
     "bench:verify": "bun run src/verify.ts",
     "bench:check": "bun run src/check.ts",
     "bench:baseline:candidate": "bun run src/generate-baseline.ts",

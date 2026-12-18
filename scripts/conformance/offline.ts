@@ -1,9 +1,16 @@
 import { runSheetwriteCase } from "./adapters/sheetwrite.js";
 import { verifyCaptureArtifacts } from "./capture.js";
-import { compareResults, compareReviewedObservation } from "./compare.js";
+import {
+  CLOSE_ULPS,
+  compareResults,
+  compareReviewedObservation,
+  excelAgreement,
+} from "./compare.js";
 import { generateConformanceEvidence, readFormulaInventory } from "./generate.js";
 import { validateCorpus } from "./schema.js";
-import type { ConformanceCorpus, OfflineConformanceResult } from "./types.js";
+import type { ConformanceCorpus, ExcelAgreementCounts, OfflineConformanceResult } from "./types.js";
+
+const EXCEL_PRODUCERS: ReadonlySet<string> = new Set(["excel-desktop", "excel-web"]);
 
 export async function runOffline(
   corpus: ConformanceCorpus,
@@ -31,6 +38,12 @@ export async function runOffline(
   let checked = 0;
   let reviewed = 0;
   let deferred = 0;
+  const excel_agreement: ExcelAgreementCounts = {
+    identical: 0,
+    close: 0,
+    different: 0,
+    closeUlps: CLOSE_ULPS,
+  };
   for (const entry of corpus.cases) {
     checked += 1;
     const actual = await runSheetwriteCase(entry);
@@ -52,6 +65,9 @@ export async function runOffline(
     }
     for (const observation of reviewed_observations) {
       reviewed += 1;
+      if (EXCEL_PRODUCERS.has(observation.producer)) {
+        excel_agreement[excelAgreement(observation.result, actual).kind] += 1;
+      }
       const observation_differences = compareReviewedObservation(
         entry.expected,
         observation,
@@ -77,5 +93,6 @@ export async function runOffline(
     warnings,
     unsupported,
     differences,
+    excelAgreement: excel_agreement,
   };
 }

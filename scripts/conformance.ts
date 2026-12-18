@@ -3,6 +3,7 @@ import { readFileSync, writeFileSync } from "node:fs";
 import { captureExcel } from "./conformance/adapters/excel.js";
 import { captureGoogle } from "./conformance/adapters/google.js";
 import { recordCapture } from "./conformance/capture.js";
+import { CLOSE_ULPS } from "./conformance/compare.js";
 import { loadCorpus } from "./conformance/corpus.js";
 import {
   EXCEL_WORKBOOK_NAME,
@@ -77,6 +78,13 @@ export type {
   ResultType,
   SemanticCategory,
 } from "./conformance/types.js";
+
+/** Sheetwrite against Excel's recorded results: identical, within a few units in the last place, different. */
+export function excelAgreementSummary({
+  excelAgreement: counts,
+}: OfflineConformanceResult): string {
+  return `Sheetwrite against Excel's recorded results: identical=${counts.identical} within ${counts.closeUlps} units in the last place=${counts.close} different=${counts.different}`;
+}
 
 export function compatibilityCheckSummary(
   result: OfflineConformanceResult,
@@ -159,13 +167,21 @@ async function read_excel_workbooks(saved_paths: readonly string[]): Promise<voi
   }
 
   const artifacts = captures.map((capture) => capture.artifact);
-  const differences = (
-    await Promise.all(artifacts.map((artifact) => excelDifferences(corpus, artifact)))
-  ).flat();
+  const comparisons = await Promise.all(
+    artifacts.map((artifact) => excelDifferences(corpus, artifact)),
+  );
+  const differences = comparisons.flatMap((comparison) => comparison.differences);
   const from_sheetwrite = differences.filter((entry) => entry.fromSheetwrite.length > 0);
   const from_expectation = differences.filter((entry) => entry.fromExpectation.length > 0);
+  const count = (kind: "identical" | "close" | "different") =>
+    comparisons.reduce((total, comparison) => total + comparison.agreement[kind], 0);
   print();
-  print(`Sheetwrite differs from Excel on ${from_sheetwrite.length} checks.`);
+  print(
+    `Against Excel's results, Sheetwrite's are identical on ${count("identical")} checks, within ${CLOSE_ULPS} units in the last place on ${count("close")}, and different on ${count("different")}.`,
+  );
+  print(
+    `Sheetwrite differs from Excel, beyond each check's tolerance, on ${from_sheetwrite.length} checks.`,
+  );
   print(`The generated expectation differs from Excel on ${from_expectation.length} checks.`);
   for (const { entry, excel, sheetwrite } of differences) {
     print();
@@ -222,6 +238,7 @@ async function main(): Promise<void> {
   }
   if (command === "offline") {
     const result = await runOffline(corpus);
+    console.log(excelAgreementSummary(result));
     console.log(compatibilityCheckSummary(result, process.argv.includes("--allow-unclaimed")));
     return;
   }

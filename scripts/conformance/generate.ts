@@ -1,12 +1,14 @@
 import { readFileSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 
+import { CLOSE_ULPS, ulpDistance } from "./compare.js";
 import { authoredAssertions, DOCUMENTED_EXAMPLES } from "./formula-evidence.js";
 import { sha256 } from "./normalize.js";
 import type {
   ConformanceCase,
   ConformanceCorpus,
   ConformanceManifest,
+  ConformanceResult,
   FormulaInventory,
   FormulaInventoryFunction,
   FormulaInventoryOperator,
@@ -1570,6 +1572,99 @@ function number_format_cases(inventory: FormulaInventory): ConformanceCase[] {
     );
 }
 
+/** Edge and adversarial inputs to the functions most likely to differ from Excel in the last digits. */
+const EXCEL_PRECISION_CASES_URL = new URL(
+  "../../test/conformance/excel-precision-cases.json",
+  import.meta.url,
+);
+
+/**
+ * One recorded check: Excel's exact result and, where Sheetwrite's is not
+ * the same, Sheetwrite's and the key of the reason in `reasons`.
+ */
+interface ExcelPrecisionRow {
+  readonly subject: FormulaSubject;
+  readonly formula: string;
+  readonly inputs: FormulaInputs;
+  readonly excel: ConformanceResult;
+  readonly sheetwrite?: ConformanceResult;
+  readonly reason?: string;
+}
+
+function excel_precision_expectation(
+  { excel, sheetwrite }: ExcelPrecisionRow,
+  reason: string | undefined,
+): Pick<ConformanceCase, "expected" | "tolerance" | "knownDivergence"> | undefined {
+  if (sheetwrite === undefined) return { expected: excel, tolerance: { kind: "exact" } };
+  if (
+    excel.type === "number" &&
+    sheetwrite.type === "number" &&
+    ulpDistance(excel.value, sheetwrite.value) <= CLOSE_ULPS
+  ) {
+    const tolerance = { kind: "ulp", value: CLOSE_ULPS } as const;
+    return { expected: { ...excel, tolerance }, tolerance };
+  }
+  if (reason === undefined) return undefined;
+  return {
+    expected: sheetwrite,
+    tolerance: { kind: "exact" },
+    knownDivergence: { reason, producers: ["excel-desktop"], alternate: excel },
+  };
+}
+
+/**
+ * Checks whose expectation is Excel's own exact result, recorded from the
+ * file Excel saved. A result within `CLOSE_ULPS` units in the last place of
+ * Excel's passes with that tolerance; a farther one expects Sheetwrite's
+ * result and declares Excel's as a known difference with its reason.
+ */
+function excel_precision_cases(inventory: FormulaInventory): ConformanceCase[] {
+  const subjects = new Map(
+    supportedInventorySubjects(inventory).map((entry) => [
+      `${entry.subject.kind}:${entry.subject.name}`,
+      entry,
+    ]),
+  );
+  const fixture = JSON.parse(readFileSync(EXCEL_PRECISION_CASES_URL, "utf8")) as {
+    reasons: Readonly<Record<string, string>>;
+    cases: readonly ExcelPrecisionRow[];
+  };
+  return fixture.cases.map((row) => {
+    const subject = subjects.get(`${row.subject.kind}:${row.subject.name}`);
+    if (!subject) throw new Error(`Subject ${row.subject.kind}:${row.subject.name} is absent`);
+    const id = `formula.excel-precision.${row.subject.name.toLowerCase().replaceAll(".", "-")}.${sha256([row.formula, row.inputs]).slice(0, 12)}`;
+    const expectation = excel_precision_expectation(
+      row,
+      row.reason === undefined ? undefined : fixture.reasons[row.reason],
+    );
+    if (expectation === undefined) {
+      throw new Error(`${id}: Sheetwrite's result differs from Excel's without a known reason`);
+    }
+    return finalized_case({
+      id,
+      area: "formula",
+      dialect: "excel",
+      category: "normal",
+      family: subject.family,
+      kind: "formula",
+      subject: subject.subject,
+      source: subject.source,
+      // A pinned observation would make the generated checks invalid without
+      // the captures beside them; the capture still records the same result.
+      evidence: {
+        kind: "property",
+        basis: "documented-semantics",
+        oracle: "Excel desktop's own result for this input, read from the file it saved.",
+      },
+      inputs: row.inputs,
+      formula: row.formula,
+      target: "E1",
+      ...expectation,
+      observations: [],
+    });
+  });
+}
+
 export function supportedNamesChecksum(inventory: FormulaInventory): string {
   const names = supportedInventorySubjects(inventory)
     .map(({ subject }) => `${subject.kind}:${subject.name}`)
@@ -1586,6 +1681,7 @@ export function generateConformanceEvidence(inventory: FormulaInventory): {
   const workbook_canaries = canaries.filter((entry) => entry.area === "workbook").length;
   const circular = circular_reference_cases(inventory);
   const number_formats = number_format_cases(inventory);
+  const excel_precision = excel_precision_cases(inventory);
   const generated_formulas = generated_formula_cases(
     inventory,
     REQUIRED_COUNTS.formula - formula_canaries - circular.length - number_formats.length,
@@ -1599,6 +1695,7 @@ export function generateConformanceEvidence(inventory: FormulaInventory): {
       ...canaries,
       ...circular,
       ...number_formats,
+      ...excel_precision,
       ...generated_formulas,
       ...mutations,
       ...workbooks,

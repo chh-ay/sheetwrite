@@ -422,7 +422,7 @@ mod tests {
         assert_eq!(sum("=SUM(\"x\",A1:A2,1)").1.as_deref(), Some("#VALUE!"));
         // A scalar error returns at once.
         assert_eq!(sum("=SUM(1/0,A1:A2)").1.as_deref(), Some("#DIV/0!"));
-        assert_eq!(sum("=SUM(A1:A2,1E308,1E308)").1.as_deref(), Some("#NUM!"));
+        assert_eq!(sum("=SUM(A1:A2,9E307,9E307)").1.as_deref(), Some("#NUM!"));
     }
 
     /// A column with a cell of another kind is read cell by cell, and a
