@@ -96,6 +96,12 @@ const SUMMARY_COLUMN_LABELS_WIDTH = 112;
 const CHART_GAP_PX = 12;
 const CHART_WIDTH = 400;
 const CHART_HEIGHT = 340;
+/**
+ * Clear cells right of the chart, where a selected chart shows its own
+ * buttons (Chart Elements, 46 px with its margin, at any zoom): 96 px of sheet
+ * holds them at the 60% the sheet may open at, clear of the slicer.
+ */
+const CHART_TOOLS_ROOM_PX = 96;
 /** Default grid row height, which places the slicers below the chart. */
 const SUMMARY_ROW_PX = 20;
 const SLICER_WIDTH = 180;
@@ -362,7 +368,7 @@ export function revenueSlicers(result: PivotResultView, hostWidth: number): Shee
     : {
         row: result.anchor.row,
         col: result.anchor.col + result.cols,
-        offsetX: CHART_GAP_PX * 2 + CHART_WIDTH,
+        offsetX: CHART_GAP_PX + CHART_WIDTH + CHART_TOOLS_ROOM_PX,
         offsetY: 0,
       };
   const timeline_anchor = { ...slicer_anchor, row: slicer_anchor.row + slicer_rows };

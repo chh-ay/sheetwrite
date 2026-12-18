@@ -332,6 +332,8 @@ test("a PivotChart at the edge of the cells shown keeps its field buttons whole 
   await page.setViewportSize({ width: 1_440, height: 900 });
   await open(page);
   const frame = page.locator(`[data-chart-id="${CHART}"]`);
+  // The chart is drawn a frame or two after the sheet is ready.
+  await expect(frame).toBeVisible();
   // How far of the chart the pane shows past its left or top: a strip
   // narrower than its field buttons, as a docked PivotTable Fields pane
   // leaves it at 1440 px, or none.
@@ -350,10 +352,13 @@ test("a PivotChart at the edge of the cells shown keeps its field buttons whole 
           ?.parentElement?.getBoundingClientRect();
         if (!grid || !current || !pane) throw new Error(`Chart ${id} is missing`);
         grid.scrollToCell({ sheet, row: 0, col: 0 });
+        // An anchor is in the sheet's pixels and the pane in the screen's:
+        // the showcase opens zoomed out to fit its sheet.
+        const zoom = grid.getZoom();
         const anchor =
           edge === "right"
-            ? { row: 0, col: 0, offsetX: pane.width - strip, offsetY: 0 }
-            : { row: 0, col: 0, offsetX: 0, offsetY: pane.height - strip };
+            ? { row: 0, col: 0, offsetX: (pane.width - strip) / zoom, offsetY: 0 }
+            : { row: 0, col: 0, offsetX: 0, offsetY: (pane.height - strip) / zoom };
         grid.setChart({ ...current, anchor: { ...current.anchor, ...anchor } }, sheet);
       },
       [SUMMARY, CHART, side, shown] as const,
