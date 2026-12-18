@@ -57,6 +57,28 @@ impl RandomAccess for &[u8] {
     }
 }
 
+/// The bytes of a file a host handed over and that the reader owns.
+impl RandomAccess for Box<[u8]> {
+    fn size(&self) -> u64 {
+        u64_from_usize(self.len())
+    }
+
+    fn read_at(&mut self, offset: u64, target: &mut [u8]) -> Result<()> {
+        (&**self).read_at(offset, target)
+    }
+}
+
+/// A file borrowed from its owner, such as an archive's while one entry is read.
+impl<R: RandomAccess> RandomAccess for &mut R {
+    fn size(&self) -> u64 {
+        (**self).size()
+    }
+
+    fn read_at(&mut self, offset: u64, target: &mut [u8]) -> Result<()> {
+        (**self).read_at(offset, target)
+    }
+}
+
 /// A [`RandomAccess`] over anything that reads and seeks, such as a `File`.
 #[derive(Debug)]
 pub struct Seekable<F> {

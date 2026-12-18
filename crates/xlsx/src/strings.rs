@@ -75,6 +75,19 @@ impl SharedStrings {
         u32_from_usize(self.ends.len())
     }
 
+    /// Every string back to back, in index order: with [`Self::ends`], the
+    /// whole table in two buffers, for a host that copies it out at once.
+    #[must_use]
+    pub fn text(&self) -> &str {
+        &self.text
+    }
+
+    /// Where each string ends in [`Self::text`], in bytes; it starts where the one before ends.
+    #[must_use]
+    pub fn ends(&self) -> &[u32] {
+        &self.ends
+    }
+
     /// Adds `text` as the next string and returns its index.
     pub fn push(&mut self, text: &str) -> u32 {
         self.text.push_str(text);

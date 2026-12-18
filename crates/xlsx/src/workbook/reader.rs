@@ -14,10 +14,13 @@ use crate::strings::SharedStrings;
 use crate::xml::reader::{Token, XmlReader};
 use crate::xml::tag::{declares_namespace, local_name, Attributes};
 use crate::xml::text::{decode_escapes, decode_text, push_utf8};
-use crate::zip::reader::{Archive, EntryReader};
+use crate::zip::reader::{Archive, EntryReader, Inflation};
+
+/// The reader of one part of an open workbook, inflated through the archive's buffers.
+pub type PartReader<'a, R> = EntryReader<&'a mut R, &'a mut Inflation>;
 
 /// The reader of one sheet of an open workbook.
-pub type PartSheetReader<'a, R> = SheetReader<EntryReader<'a, R>>;
+pub type PartSheetReader<'a, R> = SheetReader<PartReader<'a, R>>;
 
 /// An open workbook: its sheet list and names, and access to each part's stream.
 #[derive(Debug)]
@@ -107,7 +110,7 @@ impl<R: RandomAccess> WorkbookReader<R> {
     }
 
     /// Streams the bytes of a part this crate copies and does not read.
-    pub fn copied_part(&mut self, part: CopiedPart) -> Result<Option<EntryReader<'_, R>>> {
+    pub fn copied_part(&mut self, part: CopiedPart) -> Result<Option<PartReader<'_, R>>> {
         let name = match part {
             CopiedPart::Styles => "styles",
             CopiedPart::Theme => "theme",

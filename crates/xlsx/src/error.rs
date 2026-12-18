@@ -5,6 +5,8 @@
 
 use std::fmt;
 
+use crate::reference::CellAddress;
+
 /// The result of every fallible operation in this crate.
 pub type Result<T, E = Error> = core::result::Result<T, E>;
 
@@ -19,7 +21,12 @@ struct Details {
     kind: ErrorKind,
     part: Option<Box<str>>,
     offset: Option<u64>,
+    cell: Option<CellAddress>,
+    input: Option<Box<str>>,
 }
+
+/// Bytes of the offending text an error keeps: enough to show it, bounded for a hostile file.
+const INPUT_BYTES_MAX: usize = 256;
 
 /// The failure itself, without its place: what callers match on.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -51,7 +58,11 @@ pub enum ZipFault {
     Header,
     /// A deflate stream is corrupt.
     Deflate,
-    /// An entry's inflated bytes do not match its declared size or CRC-32.
+    /// An entry inflates to more bytes than it declares.
+    SizeExceeded,
+    /// An entry inflates to fewer bytes than it declares.
+    SizeShort,
+    /// An entry's inflated bytes do not match its declared CRC-32.
     Checksum,
     /// A part the workbook needs is not in the package.
     MissingPart,
@@ -81,8 +92,24 @@ pub enum FormatFault {
     Root,
     /// A cell or range reference that is not A1 notation inside the sheet.
     Reference,
-    /// A numeric value or index that is not a finite number.
+    /// A cell's `r` that is not an A1 reference.
+    CellReference,
+    /// A cell whose `r` names another row than its `<row>`.
+    CellOutsideRow,
+    /// A row's `r` that is not a row number.
+    RowNumber,
+    /// A sheet's declared range that is not an A1 range.
+    Range,
+    /// A cell's value that is not a finite number.
     Number,
+    /// A shared string cell's value that is not an index.
+    SharedStringIndex,
+    /// A style index (`s`) that is not one, on the cell or on the row it inherits.
+    StyleIndex,
+    /// A row's outline level outside 0 to 7.
+    OutlineLevel,
+    /// A shared formula without its group index (`si`).
+    SharedFormulaIndex,
     /// An attribute the reader needs is missing or invalid.
     Attribute,
     /// A relationship is missing, incomplete or points outside the package.
@@ -155,10 +182,45 @@ impl Error {
         self.0.offset
     }
 
+    /// The cell being read when a worksheet's content broke a rule.
+    #[must_use]
+    pub fn cell(&self) -> Option<CellAddress> {
+        self.0.cell
+    }
+
+    /// The text that broke the rule, such as an unreadable reference, cut to 256 bytes.
+    #[must_use]
+    pub fn input(&self) -> Option<&str> {
+        self.0.input.as_deref()
+    }
+
+    /// The same failure, with the text that caused it.
+    #[cold]
+    #[must_use]
+    pub(crate) fn with_input(mut self, input: &[u8]) -> Self {
+        let kept = input.get(..INPUT_BYTES_MAX).unwrap_or(input);
+        self.0.input = Some(String::from_utf8_lossy(kept).into());
+        self
+    }
+
+    /// The same failure, at `cell`, unless it is placed already.
+    #[cold]
+    #[must_use]
+    pub(crate) fn at_cell(mut self, cell: CellAddress) -> Self {
+        self.0.cell.get_or_insert(cell);
+        self
+    }
+
     /// The error's stable code, such as `xlsx-zip-checksum`: safe to match on and to log.
     #[must_use]
     pub fn code(&self) -> &'static str {
         self.0.kind.description().0
+    }
+
+    /// What was wrong, in one clause, without the place.
+    #[must_use]
+    pub fn message(&self) -> &'static str {
+        self.0.kind.description().1
     }
 
     /// What to change so the call can succeed, in user terms.
@@ -192,7 +254,9 @@ impl ErrorKind {
                 ZipFault::Name => ("xlsx-zip-name", "an entry name is unsafe or duplicated", SAVE_AGAIN),
                 ZipFault::Header => ("xlsx-zip-header", "the archive's records disagree or overlap", SAVE_AGAIN),
                 ZipFault::Deflate => ("xlsx-zip-deflate", "a compressed part is corrupt", FETCH_AGAIN),
-                ZipFault::Checksum => ("xlsx-zip-checksum", "a part does not match its declared size or CRC-32", FETCH_AGAIN),
+                ZipFault::SizeExceeded => ("xlsx-zip-size-exceeded", "a part is longer than its declared size", FETCH_AGAIN),
+                ZipFault::SizeShort => ("xlsx-zip-size-short", "a part is shorter than its declared size", FETCH_AGAIN),
+                ZipFault::Checksum => ("xlsx-zip-checksum", "a part does not match its declared CRC-32", FETCH_AGAIN),
                 ZipFault::MissingPart => ("xlsx-part-missing", "the package lacks a part the workbook names", SAVE_AGAIN),
             },
             Self::Xml(fault) => match fault {
@@ -206,7 +270,15 @@ impl ErrorKind {
             Self::Format(fault) => match fault {
                 FormatFault::Root => ("xlsx-format-root", "a part has an unexpected root element", SAVE_AGAIN),
                 FormatFault::Reference => ("xlsx-format-reference", "a cell or range reference is invalid", SAVE_AGAIN),
-                FormatFault::Number => ("xlsx-format-number", "a numeric value or index is invalid", SAVE_AGAIN),
+                FormatFault::CellReference => ("xlsx-format-cell-reference", "a cell reference is invalid", SAVE_AGAIN),
+                FormatFault::CellOutsideRow => ("xlsx-format-cell-outside-row", "a cell lies outside its row", SAVE_AGAIN),
+                FormatFault::RowNumber => ("xlsx-format-row-number", "a row number is invalid", SAVE_AGAIN),
+                FormatFault::Range => ("xlsx-format-range", "a range is invalid", SAVE_AGAIN),
+                FormatFault::Number => ("xlsx-format-number", "a numeric value is invalid", SAVE_AGAIN),
+                FormatFault::SharedStringIndex => ("xlsx-format-shared-string-index", "a shared string index is invalid", SAVE_AGAIN),
+                FormatFault::StyleIndex => ("xlsx-format-style-index", "a style index is invalid", SAVE_AGAIN),
+                FormatFault::OutlineLevel => ("xlsx-format-outline-level", "a row outline level is invalid", SAVE_AGAIN),
+                FormatFault::SharedFormulaIndex => ("xlsx-format-shared-formula-index", "a shared formula has no index", SAVE_AGAIN),
                 FormatFault::Attribute => ("xlsx-format-attribute", "a required attribute is missing or invalid", SAVE_AGAIN),
                 FormatFault::Relationship => ("xlsx-format-relationship", "a relationship is missing or leaves the package", SAVE_AGAIN),
                 FormatFault::Order => ("xlsx-write-order", "rows or cells were written out of order", "write rows top to bottom and cells left to right"),
@@ -264,6 +336,8 @@ impl From<ErrorKind> for Error {
             kind,
             part: None,
             offset: None,
+            cell: None,
+            input: None,
         }))
     }
 }

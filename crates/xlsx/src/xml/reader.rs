@@ -160,6 +160,21 @@ impl<I: Input> XmlReader<I> {
         }
     }
 
+    /// A copy of the bytes kept so far, followed by the end tag of the root
+    /// element while it is open: well formed when the elements opened after
+    /// the root were closed in what is kept, as [`Self::keep_without_content`] does.
+    pub(crate) fn kept_with_root_closed(&mut self) -> Vec<u8> {
+        self.copy_kept();
+        let mut copy = self.kept.clone();
+        let root_name_end = self.open.first().map(|root| usize_from_u32(root.name_end));
+        if let Some(name) = root_name_end.and_then(|end| self.open_names.get(..end)) {
+            copy.extend_from_slice(b"</");
+            copy.extend_from_slice(name);
+            copy.push(b'>');
+        }
+        copy
+    }
+
     /// The bytes kept since the last call.
     pub(crate) fn take_kept(&mut self) -> Vec<u8> {
         self.copy_kept();

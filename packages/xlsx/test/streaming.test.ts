@@ -541,22 +541,26 @@ function sized_package(size: number, body = SMALL_SHEET_DATA): Uint8Array {
 describe.each([ONE_STEP_PARSE_BYTES, ONE_STEP_PARSE_BYTES + 1])(
   "at a declared worksheet size of %d bytes",
   (size) => {
-    it("reads the cells on the path that the size selects", async () => {
-      const buffered = spyOn(ZipReader.prototype, "read");
-      try {
-        // This file's codec, directly: the spy watches this module's ZipReader, and the
-        // installed add-on may come from another copy of the package in the test run.
-        const cells = JSON.stringify(
-          sheetAt(await sheetwriteWorkbookBackend.fromXlsxWorkbook(sized_package(size))).cells,
-        );
-        expect(cells).toContain('"hello"');
-        expect(cells).toContain("42");
-        const sheet_reads = buffered.mock.calls.filter(([part]) => part === SHEET_PART);
-        expect(sheet_reads.length).toBe(size > ONE_STEP_PARSE_BYTES ? 0 : 1);
-      } finally {
-        buffered.mockRestore();
-      }
-    });
+    // The Rust module reads every worksheet through one path; this checks the TypeScript reader's choice.
+    it.skipIf(createCodecContext("import").moduleReader)(
+      "reads the cells on the path that the size selects",
+      async () => {
+        const buffered = spyOn(ZipReader.prototype, "read");
+        try {
+          // This file's codec, directly: the spy watches this module's ZipReader, and the
+          // installed add-on may come from another copy of the package in the test run.
+          const cells = JSON.stringify(
+            sheetAt(await sheetwriteWorkbookBackend.fromXlsxWorkbook(sized_package(size))).cells,
+          );
+          expect(cells).toContain('"hello"');
+          expect(cells).toContain("42");
+          const sheet_reads = buffered.mock.calls.filter(([part]) => part === SHEET_PART);
+          expect(sheet_reads.length).toBe(size > ONE_STEP_PARSE_BYTES ? 0 : 1);
+        } finally {
+          buffered.mockRestore();
+        }
+      },
+    );
 
     it("enforces XML depth, text, element and entry size limits", async () => {
       const depth = createCodecContext("import").limits.maxXmlDepth + 1;

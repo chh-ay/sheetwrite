@@ -75,6 +75,7 @@ pub use sheet::SheetSource;
 pub use sheet::Value;
 pub use strings::SharedStrings;
 pub use strings::StringTable;
+pub use workbook::reader::PartReader;
 pub use workbook::reader::PartSheetReader;
 pub use workbook::reader::WorkbookReader;
 pub use workbook::writer::WorkbookWriter;
@@ -87,6 +88,8 @@ pub use workbook::Workbook;
 pub use zip::reader::Archive;
 pub use zip::reader::Entry;
 pub use zip::reader::EntryReader;
+pub use zip::reader::Inflation;
+pub use zip::reader::StoredEntry;
 
 /// Copies a workbook from `reader` to `output`: every sheet's rows and cells
 /// stream from the reader into the writer, and the shared strings, the

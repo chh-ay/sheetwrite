@@ -496,7 +496,7 @@ fn malformed_parts_stop_with_a_located_error() {
         ),
         (
             worksheet("<row r=\"2\"><c r=\"A1\"/></row>"),
-            ErrorKind::Format(FormatFault::Reference),
+            ErrorKind::Format(FormatFault::CellOutsideRow),
         ),
         (
             worksheet("<row><c><v>1e999</v></c></row>"),
@@ -504,7 +504,7 @@ fn malformed_parts_stop_with_a_located_error() {
         ),
         (
             worksheet("<row><c t=\"s\"><v>-1</v></c></row>"),
-            ErrorKind::Format(FormatFault::Number),
+            ErrorKind::Format(FormatFault::SharedStringIndex),
         ),
         (
             worksheet("<row r=\"1048577\"/>"),

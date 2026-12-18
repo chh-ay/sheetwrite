@@ -1,0 +1,24 @@
+[package]
+name = "sheetwrite-xlsx-wasm"
+version = "0.0.0"
+edition = "2021"
+license = "MIT"
+description = "The XLSX reader and writer as a WebAssembly module of its own, for @sheetwrite/xlsx. Experimental."
+repository = "https://github.com/chh-ay/sheetwrite"
+publish = false
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+name = "sheetwrite_xlsx_wasm"
+
+[dependencies]
+# Every module: the reader and the writer this module exports.
+sheetwrite-xlsx = { path = "../xlsx", version = "0.0.0" }
+# lib.rs, sheet.rs and strings.rs: the exports and their JavaScript glue.
+wasm-bindgen = "0.2"
+
+[package.metadata.wasm-pack.profile.release]
+wasm-opt = ["-O3", "-g"]
+
+[lints]
+workspace = true

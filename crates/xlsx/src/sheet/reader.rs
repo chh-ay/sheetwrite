@@ -209,6 +209,14 @@ impl<I: Input> SheetReader<I> {
         self
     }
 
+    /// The frame kept so far, as a whole worksheet: at a row, the part up
+    /// to its rows (views, sizes and columns), with an empty `sheetData` and
+    /// the root's end tag added. A copy; [`Self::take_frame`] still gives
+    /// the whole frame at the end. Empty without [`Self::keep_frame`].
+    pub fn frame_head(&mut self) -> Vec<u8> {
+        self.xml.kept_with_root_closed()
+    }
+
     /// The frame kept since the last call: after the last event, the whole
     /// worksheet with an empty `sheetData`, well formed. Empty without
     /// [`Self::keep_frame`].
@@ -286,7 +294,8 @@ impl<I: Input> SheetReader<I> {
         let range = match written {
             Some(attribute) if !attribute.value.is_empty() => {
                 let text = resolved(attribute, &mut self.attribute_text)?;
-                Some(parse_range(text).ok_or(FormatFault::Reference)?)
+                let range = parse_range(text);
+                Some(range.ok_or_else(|| Error::from(FormatFault::Range).with_input(text))?)
             }
             Some(_) | None => None,
         };
@@ -355,7 +364,7 @@ impl<I: Input> SheetReader<I> {
             parse_cell_tag(attributes, &mut self.pending, &mut self.attribute_text)?;
         let address = self.pending.address;
         if address.row != self.row.index {
-            return Err(FormatFault::Reference.into());
+            return Err(FormatFault::CellOutsideRow.into());
         }
         if address.column >= self.columns_max {
             return Err(Limit::Columns.into());
@@ -363,7 +372,7 @@ impl<I: Input> SheetReader<I> {
         // The cell's own style counts first; without one, the row's must read when it applies.
         let inherits = self.pending.style.is_none() && !style_unreadable;
         if style_unreadable || (inherits && self.row_style_unreadable) {
-            return Err(FormatFault::Attribute.into());
+            return Err(FormatFault::StyleIndex.into());
         }
         self.cells_left = self.cells_left.checked_sub(1).ok_or(Limit::Cells)?;
         self.next_column = address.column + 1;
@@ -512,6 +521,8 @@ impl<I: Input> SheetReader<I> {
         pending.has_value = false;
         if pending.value_optional() {
             Ok(())
+        } else if pending.kind == CellType::SharedString {
+            Err(FormatFault::SharedStringIndex.into())
         } else {
             Err(FormatFault::Number.into())
         }
@@ -573,7 +584,22 @@ impl<I: Input> SheetReader<I> {
             }
             ErrorKind::Format(_) => false,
         };
-        let located = self.xml.locate(error);
+        let in_cell = matches!(
+            error.kind(),
+            ErrorKind::Format(
+                FormatFault::CellOutsideRow
+                    | FormatFault::StyleIndex
+                    | FormatFault::Number
+                    | FormatFault::SharedStringIndex
+                    | FormatFault::SharedFormulaIndex
+            )
+        );
+        let placed = if in_cell {
+            error.at_cell(self.pending.address)
+        } else {
+            error
+        };
+        let located = self.xml.locate(placed);
         if of_markup {
             return located;
         }
@@ -665,7 +691,7 @@ fn parse_row(
     if let Some(written) = number {
         let index = written.and_then(|number| number.checked_sub(1));
         let within = index
-            .ok_or(FormatFault::Reference)?
+            .ok_or(FormatFault::RowNumber)?
             .min(u64::from(u32::MAX));
         row.index = u32::try_from(within).unwrap_or(u32::MAX);
     }
@@ -674,7 +700,7 @@ fn parse_row(
     }
     let level = outline
         .and_then(|written| (0..=OUTLINE_LEVEL_MAX).find(|level| f64::from(*level) == written));
-    row.outline_level = level.ok_or(FormatFault::Attribute)?;
+    row.outline_level = level.ok_or(FormatFault::OutlineLevel)?;
     row.style = style.flatten();
     Ok((row, row.custom_format && style == Some(None)))
 }
@@ -696,7 +722,8 @@ fn parse_cell_tag(
         let value = resolved(attribute, scratch)?;
         match local_name(attribute.name) {
             b"r" if met.first(REFERENCE) => {
-                pending.address = parse_cell(value).ok_or(FormatFault::Reference)?;
+                pending.address = parse_cell(value)
+                    .ok_or_else(|| Error::from(FormatFault::CellReference).with_input(value))?;
             }
             b"s" if met.first(STYLE) => {
                 pending.style = parse_index(value);
@@ -757,7 +784,8 @@ fn parse_formula_tag(
         }
     }
     if matches!(pending.formula_kind, FormulaKind::Shared(_)) {
-        pending.formula_kind = FormulaKind::Shared(shared_index.ok_or(FormatFault::Attribute)?);
+        pending.formula_kind =
+            FormulaKind::Shared(shared_index.ok_or(FormatFault::SharedFormulaIndex)?);
     }
     Ok(())
 }

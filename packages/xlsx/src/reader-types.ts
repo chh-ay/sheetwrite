@@ -18,14 +18,30 @@ import type { SheetCell } from "./sheet-rows.js";
 import type { ParsedCellStyle } from "./styles.js";
 
 /**
+ * A cell's saved value as the module reader gives it: the value's kind, its
+ * number or shared string index, its text and its value metadata record.
+ */
+export class ModuleCellValue {
+  constructor(
+    readonly kind: number,
+    readonly number: number,
+    readonly text: string,
+    readonly valueMetadata: number,
+  ) {}
+}
+
+/** A cell's saved value as the reader that read it can read it again. */
+export type SavedCellValue = SheetCell | ModuleCellValue;
+
+/**
  * A formula cell as the file holds it, kept so the cell can keep its saved
  * value when the engine refuses its formula, as Excel does.
  */
 export interface SavedFormulaValue {
-  readonly cell: SheetCell;
+  readonly cell: SavedCellValue;
   readonly style: ParsedCellStyle;
-  /** The cell's A1 reference, for warnings. */
-  readonly address: string;
+  /** The cell's A1 reference as the file wrote it, for warnings; the cell's place without one. */
+  readonly address: string | undefined;
 }
 
 /** Columns' style records, gathered as rows stream past. */

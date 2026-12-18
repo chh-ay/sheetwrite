@@ -28,6 +28,7 @@ const CRATES = {
   history: "crates/history",
   queries: "crates/queries",
   xlsx: "crates/xlsx",
+  "xlsx-wasm": "crates/xlsx-wasm",
 } as const;
 type CrateName = keyof typeof CRATES;
 
@@ -45,6 +46,8 @@ const CLIPPY_RUNS: readonly { crate: CrateName; args: readonly string[] }[] = [
   { crate: "queries", args: WASM_TARGET },
   { crate: "xlsx", args: ["--all-targets"] },
   { crate: "xlsx", args: WASM_TARGET },
+  { crate: "xlsx-wasm", args: ["--all-targets"] },
+  { crate: "xlsx-wasm", args: WASM_TARGET },
 ];
 
 type Counts = Record<CrateName, Record<string, number>>;
@@ -163,7 +166,7 @@ async function collect_findings(): Promise<Finding[]> {
 }
 
 function count_findings(findings: readonly Finding[]): Counts {
-  const counts: Counts = { wasm: {}, history: {}, queries: {}, xlsx: {} };
+  const counts = Object.fromEntries(Object.keys(CRATES).map((crate) => [crate, {}])) as Counts;
   for (const { crate, lint } of findings) counts[crate][lint] = (counts[crate][lint] ?? 0) + 1;
   for (const crate of Object.keys(counts) as CrateName[]) {
     counts[crate] = Object.fromEntries(
