@@ -327,44 +327,63 @@ test("a selected PivotChart's buttons sit outside it, clear of its field buttons
   }
 });
 
-test("a PivotChart past the edge of the cells shown keeps its field buttons on it", async ({
+test("a PivotChart at the edge of the cells shown keeps its field buttons whole while it shows, and takes them out of view with it", async ({
   page,
 }) => {
   await page.setViewportSize({ width: 1_440, height: 900 });
   await open(page);
   const frame = page.locator(`[data-chart-id="${CHART}"]`);
-  // Just past the cells' right edge, then just past their bottom edge.
-  for (const past of ["right", "bottom"] as const) {
+  // How far of the chart the pane shows past its left or top: a strip
+  // narrower than its field buttons, as a docked PivotTable Fields pane
+  // leaves it at 1440 px, or none.
+  for (const [side, shown] of [
+    ["right", 30],
+    ["bottom", 30],
+    ["right", -2],
+    ["bottom", -2],
+  ] as const) {
     await page.evaluate(
-      ([sheet, id, side]) => {
+      ([sheet, id, edge, strip]) => {
         const grid = window.__sheetwriteAnalysisGrid;
         const current = grid?.getCharts(sheet).find((entry) => entry.id === id);
-        const pane = document.querySelector(".sheetwrite-viewport")?.getBoundingClientRect();
+        const pane = document
+          .querySelector(`[data-chart-id="${id}"]`)
+          ?.parentElement?.getBoundingClientRect();
         if (!grid || !current || !pane) throw new Error(`Chart ${id} is missing`);
         grid.scrollToCell({ sheet, row: 0, col: 0 });
         const anchor =
-          side === "right"
-            ? { row: 0, col: 0, offsetX: pane.width + 2 }
-            : { row: 0, col: 0, offsetY: pane.height + 2 };
-        grid.setChart({ ...current, anchor: { ...current.anchor, offsetX: 0, ...anchor } }, sheet);
+          edge === "right"
+            ? { row: 0, col: 0, offsetX: pane.width - strip, offsetY: 0 }
+            : { row: 0, col: 0, offsetX: 0, offsetY: pane.height - strip };
+        grid.setChart({ ...current, anchor: { ...current.anchor, ...anchor } }, sheet);
       },
-      [SUMMARY, CHART, past] as const,
+      [SUMMARY, CHART, side, shown] as const,
     );
     await nextFrames(page);
-    const outside = await frame.evaluate((element) => {
-      const chart = element.getBoundingClientRect();
-      return [...element.querySelectorAll(".sheetwrite-chart-field")]
-        .map((button) => button.getBoundingClientRect())
-        .filter(
-          (box) =>
-            box.left < chart.left - 1 ||
-            box.right > chart.right + 1 ||
-            box.top < chart.top - 1 ||
-            box.bottom > chart.bottom + 1,
-        )
-        .map((box) => JSON.stringify(box));
+    const buttons = await frame.evaluate((element) => {
+      const pane = element.parentElement?.getBoundingClientRect();
+      if (!pane) throw new Error("The chart has no pane");
+      return [...element.querySelectorAll(".sheetwrite-chart-field")].map((button) => {
+        const box = button.getBoundingClientRect();
+        return {
+          whole:
+            box.left >= pane.left - 1 &&
+            box.right <= pane.right + 1 &&
+            box.top >= pane.top - 1 &&
+            box.bottom <= pane.bottom + 1,
+          hidden:
+            box.left >= pane.right - 1 ||
+            box.right <= pane.left + 1 ||
+            box.top >= pane.bottom - 1 ||
+            box.bottom <= pane.top + 1,
+        };
+      });
     });
-    expect(outside, past).toEqual([]);
+    const where = `${side} ${shown}: ${JSON.stringify(buttons)}`;
+    expect(buttons.length, where).toBeGreaterThan(0);
+    for (const button of buttons) {
+      expect(shown > 0 ? button.whole : button.hidden, where).toBe(true);
+    }
   }
 });
 
