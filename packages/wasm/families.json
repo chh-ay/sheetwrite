@@ -99,8 +99,23 @@
     "bit": 14
   },
   "xlsx": {
-    "paths": ["formula_xlsx::"],
-    "entries": ["^convertXlsxFormulas", "^exportXlsxFormulas", "^xlsxArrayFormulas"],
+    "paths": [
+      "formula_xlsx::",
+      "store::sheets::xlsx_import::",
+      "store::sheets::xlsx_export::",
+      "sheetwrite_xlsx::",
+      "miniz_oxide::"
+    ],
+    "entries": [
+      "^convertXlsxFormulas",
+      "^exportXlsxFormulas",
+      "^xlsxArrayFormulas",
+      "^cellstore_importXlsxCells\\b",
+      "^cellstore_exportXlsxCells\\b",
+      "xlsx_import::",
+      "xlsx_export::",
+      "sheetwrite_xlsx::"
+    ],
     "bit": 10
   },
   "memory": {

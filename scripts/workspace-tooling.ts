@@ -90,6 +90,7 @@ export const RUST_BUILD_NODES: readonly CommandNode[] = [
   { id: "cargo:@sheetwrite/wasm", command: ["sh", "-c", ENGINE_CARGO_BUILD], cwd: "packages/wasm" },
   cargo_release_node("cargo:@sheetwrite/wasm/history", "crates/history"),
   cargo_release_node("cargo:@sheetwrite/queries", "crates/queries"),
+  cargo_release_node("cargo:@sheetwrite/xlsx", "crates/xlsx-wasm"),
 ];
 
 const RUST_BUILD_NODE: CommandNode = {
@@ -279,6 +280,10 @@ const PRE_BUILD_VERIFICATION_NODES: readonly CommandNode[] = [
   {
     id: "test:rust:queries",
     command: ["cargo", "test", "--manifest-path", "crates/queries/Cargo.toml"],
+  },
+  {
+    id: "test:rust:xlsx",
+    command: ["cargo", "test", "--manifest-path", "crates/xlsx/Cargo.toml"],
   },
   {
     id: "lint:rust",

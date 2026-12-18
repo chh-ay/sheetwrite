@@ -16,8 +16,13 @@ use wasm_bindgen::prelude::wasm_bindgen;
 /// The error of a batch with more sources than a `u32` index counts.
 const TOO_MANY_SOURCES: &str = "XLSX formula batch has too many sources";
 
+#[cfg(feature = "xlsx-import")]
+mod books;
 mod prefixes;
 mod trim_refs;
+
+#[cfg(feature = "xlsx-import")]
+pub(crate) use books::changed_books;
 
 use prefixes::{future_prefix, is_eta_lambda, strip_prefix};
 use trim_refs::{trim_ref_from_xlsx, trim_ref_to_xlsx, Respelled};
@@ -779,6 +784,29 @@ fn changed_formula_from_legacy_xlsx(source: &str, shapes: Shapes<'_>) -> Option<
     LegacyReading::of(&view, text, shapes)
         .and_then(|reading| replaced(text, &reading.insertions(0, text.len())))
         .or(spelled)
+}
+
+/// A cell formula of an XLSX file in editor spelling, `None` when the text
+/// stays: as [`changed_formula_from_xlsx`] for one Excel marks as a dynamic
+/// array, else as [`changed_formula_from_legacy_xlsx`] reads it.
+#[cfg(feature = "xlsx-import")]
+pub(crate) fn cell_formula_from_xlsx(source: &str, dynamic_array: bool) -> Option<String> {
+    if dynamic_array {
+        return changed_formula_from_xlsx(source);
+    }
+    let bindings = Bindings::default();
+    let shapes = Shapes::top(NameScope::new(&bindings, SheetHandle::from_raw(0)));
+    changed_formula_from_legacy_xlsx(source, shapes)
+}
+
+/// A cell formula in editor spelling as an XLSX file writes it, `None` when
+/// the text stays, and whether Excel must read it as a dynamic array: what
+/// `exportXlsxFormulas` gives for it, read without a workbook as there.
+#[cfg(feature = "xlsx-import")]
+pub(crate) fn cell_formula_to_xlsx(source: &str) -> (Option<String>, bool) {
+    let bindings = Bindings::default();
+    let shapes = Shapes::top(NameScope::new(&bindings, SheetHandle::from_raw(0)));
+    export_formula(source, shapes)
 }
 
 /// The prefixes and spill references of [`changed_formula_from_xlsx`].

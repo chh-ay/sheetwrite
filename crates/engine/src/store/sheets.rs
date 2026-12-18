@@ -3,6 +3,11 @@
 
 use super::*;
 
+#[cfg(feature = "xlsx-import")]
+mod xlsx_export;
+#[cfg(feature = "xlsx-import")]
+mod xlsx_import;
+
 #[wasm_bindgen]
 impl CellStore {
     /// Allocate a sheet grid and return its numeric handle.

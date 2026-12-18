@@ -28,11 +28,12 @@ function with_requirements(names) {
 
 /**
  * Each family's shadow stack. Family frames are at most a few KiB (the largest measured is 4,192
- * bytes); LAMBDA recurses through its own family up to the formula recursion limit, so it gets
- * more.
+ * bytes). Two families get more: LAMBDA recurses through its own family up to the formula
+ * recursion limit, and the XLSX writer builds its deflater, 65 KiB, on the stack before boxing it.
  */
 const STACK_BYTES = 64 * 1024;
 const DEEP_STACK_BYTES = 256 * 1024;
+const DEEP_STACK_FAMILIES = new Set(["lambda", "xlsx"]);
 const STACK_ALIGN = 16;
 
 /**
@@ -62,7 +63,7 @@ export function createFamilyLoader(source) {
    * @param {WebAssembly.Instance} instance @param {string} name @param {WebAssembly.Module} module
    */
   function install(instance, name, module) {
-    const size = name === "lambda" ? DEEP_STACK_BYTES : STACK_BYTES;
+    const size = DEEP_STACK_FAMILIES.has(name) ? DEEP_STACK_BYTES : STACK_BYTES;
     const bottom = instance.exports.__wbindgen_malloc(size, STACK_ALIGN) >>> 0;
     const top = bottom + size;
     const family = new WebAssembly.Instance(module, {
@@ -82,7 +83,7 @@ export function createFamilyLoader(source) {
         continue;
       }
       for (const name of names)
-        install(instance, name, /** @type {WebAssembly.Module} */ (compiled.get(name)));
+        install(instance, name, /** @type {WebAssembly.Module} */(compiled.get(name)));
       instance.exports.setResidentFamilies(mask);
     }
   }
@@ -126,7 +127,7 @@ export function createFamilyLoader(source) {
     for (const [index, name] of wanted.entries()) {
       in_flight.delete(name);
       if (compiled.has(name)) continue;
-      compiled.set(name, /** @type {WebAssembly.Module} */ (modules[index]));
+      compiled.set(name, /** @type {WebAssembly.Module} */(modules[index]));
       arrived.push(name);
     }
     if (arrived.length === 0) return 0;

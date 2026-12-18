@@ -13,6 +13,18 @@
   },
   "exclusions": [
     {
+      "path": "crates/xlsx/src/schema.rs",
+      "reason": "Constants only: the namespaces, relationship types and content types the file format fixes"
+    },
+    {
+      "path": "crates/xlsx/src/workbook.rs",
+      "reason": "Type definitions only, with no code to run; the reader and writer that use them are covered in workbook/"
+    },
+    {
+      "path": "crates/xlsx/src/xml.rs",
+      "reason": "Module wiring only; the tokenizer and the text rules are covered in xml/"
+    },
+    {
       "path": "packages/core/src/resource-accounting.ts",
       "reason": "Behavior is verified by exact owner, phase, boundary, and benchmark artifact contracts"
     },

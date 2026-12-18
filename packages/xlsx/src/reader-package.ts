@@ -7,6 +7,7 @@ import { readExternalLinks, type ImportedExternalLinks } from "./external-links.
 import { MAIN_NAMESPACES, META_STEM } from "./format.js";
 import { OpcPackage, type OpcRelationship, relationshipTypeMatches } from "./opc.js";
 import { isRetainedRelationship } from "./preservation.js";
+import { readModuleSharedStrings } from "./reader-module.js";
 import { parseSheet } from "./reader-sheet.js";
 import { metadataFromSheet } from "./reader-sidecar.js";
 import type { ParsedSheet, WorkbookSheetReference, ReaderResourceUsage } from "./reader-types.js";
@@ -125,9 +126,14 @@ export async function loadWorkbookPackage(
   );
   package_file.release(style_parts);
 
-  if (shared_strings_part) await package_file.load([shared_strings_part]);
-  const shared_strings = parseSharedStrings(package_file, shared_strings_part, context);
-  if (shared_strings_part) package_file.release([shared_strings_part]);
+  let shared_strings: string[];
+  if (context.moduleReader) {
+    shared_strings = await readModuleSharedStrings(package_file, shared_strings_part, context);
+  } else {
+    if (shared_strings_part) await package_file.load([shared_strings_part]);
+    shared_strings = parseSharedStrings(package_file, shared_strings_part, context);
+    if (shared_strings_part) package_file.release([shared_strings_part]);
+  }
 
   // Excel's dynamic arrays are formula cells whose `cm` names this part's metadata.
   if (metadata_part) {

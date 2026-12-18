@@ -36,3 +36,5 @@ mod structural_edit;
 mod tables;
 mod transfer;
 mod window;
+#[cfg(feature = "xlsx-import")]
+mod xlsx;

@@ -351,7 +351,7 @@ impl Reference {
 /// Rewrite each reference through `rewrite` and replace the text of the
 /// ones that change. A source that does not lex is not a formula the engine
 /// accepts, so it is returned unchanged.
-fn rewrite_references(source: &str, mut rewrite: impl FnMut(&mut Ast, bool)) -> String {
+pub(crate) fn rewrite_references(source: &str, mut rewrite: impl FnMut(&mut Ast, bool)) -> String {
     let Some(lexemes) = lex(source) else {
         return source.to_owned();
     };

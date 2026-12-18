@@ -23,6 +23,8 @@ import type { SharedStringTable } from "./writer-strings.js";
 
 export interface XlsxCodecContext {
   readonly operation: "import" | "export";
+  /** Whether sheet data goes through the experimental reader module; see `useModuleReaderByDefault`. */
+  readonly moduleReader: boolean;
   readonly limits: Readonly<XlsxResourceLimits>;
   readonly options: XlsxWorkbookOptions | undefined;
   /** Warnings given to `onWarning` so far; see `MAX_WARNINGS`. */
@@ -95,6 +97,17 @@ function positive_limit(
   return value;
 }
 
+let module_reader_default = false;
+
+/**
+ * Switches the experimental module reader on or off for every codec
+ * context made after the call. Only test runs call it; the package does not
+ * export it, so no host can turn the module on.
+ */
+export function useModuleReaderByDefault(enabled: boolean): void {
+  module_reader_default = enabled;
+}
+
 /** Resolve and validate every XLSX resource limit before codec work begins. */
 export function createCodecContext(
   operation: "import" | "export",
@@ -126,7 +139,13 @@ export function createCodecContext(
   if (options?.maxCells !== undefined) {
     limits.maxCells = positive_limit(operation, "maxCells", options.maxCells);
   }
-  const context = { operation, limits: Object.freeze(limits), options, warningCount: 0 };
+  const context = {
+    operation,
+    moduleReader: module_reader_default,
+    limits: Object.freeze(limits),
+    options,
+    warningCount: 0,
+  };
   checkAbort(context);
   return context;
 }

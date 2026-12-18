@@ -859,13 +859,15 @@ export function decodeXstring(value: string): string {
 /** The rest of a literal `_xHHHH_` after its `_`, which ST_Xstring would decode. */
 const XSTRING_ESCAPE_TAIL = /x[\da-f]{4}_/iy;
 
-/** A UTF-16 unit XML cannot hold; a surrogate here is one without its pair. */
+/**
+ * A UTF-16 unit XML cannot hold; a surrogate here is one without its pair.
+ * A carriage return counts: XML reads a raw one as a line feed, so Excel
+ * would not see it.
+ */
 function forbidden_xml_unit(code: number): boolean {
   return (
     code <= 0x8 ||
-    code === 0xb ||
-    code === 0xc ||
-    (code >= 0xe && code <= 0x1f) ||
+    (code >= 0xb && code <= 0x1f) ||
     (code >= 0xd800 && code <= 0xdfff) ||
     code === 0xfffe ||
     code === 0xffff
