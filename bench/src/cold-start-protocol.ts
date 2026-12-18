@@ -179,14 +179,16 @@ export interface PageLoadReport {
   readonly rules: ColdStartRules | null;
   readonly rows: number;
   /**
-   * The first frame whose cells show real values. Sheetwrite's loading cover
-   * starts to fade out in that frame; neither a skeleton nor a cover counts.
+   * The first frame whose cells show real values; neither a skeleton nor a
+   * cover counts.
    */
   readonly firstValuesFrameMs: number;
   /** Sheetwrite: the first frame after the loading cover left the page. */
   readonly coverRemovedMs: number | null;
   readonly phases: readonly PhaseSpan[];
   readonly longTasks: readonly LongTask[];
+  /** Layout shift score from navigation until the page settled. */
+  readonly layoutShift: number;
   readonly assets: readonly AssetLoad[];
   readonly domNodes: number;
 }

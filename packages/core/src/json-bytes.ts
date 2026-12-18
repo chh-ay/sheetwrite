@@ -172,6 +172,15 @@ function is_plain_ascii(code: number): boolean {
   );
 }
 
+/**
+ * A code unit that `is_plain_ascii` refuses. Most strings hold none, and the
+ * regular expression engine finds that in native code, while the code-unit
+ * loop runs at whatever tier the JavaScript engine keeps the walk at: after a
+ * garbage collection discarded the walk's compiled code, the loop took most
+ * of a 3,000-cell write's time.
+ */
+const NOT_PLAIN_ASCII = /[^\x20\x21\x23-\x5b\x5d-\x7e]/u;
+
 function is_short_escape(code: number): boolean {
   return (
     code === DOUBLE_QUOTE ||
@@ -223,6 +232,10 @@ function add_json_string(walk: JsonWalk, text: string): void {
  * as the count passes it, so an oversized string is never scanned to its end.
  */
 function json_string_bytes(text: string, budget: number): number {
+  if (text.length + DELIMITER_PAIR_BYTES <= budget && !NOT_PLAIN_ASCII.test(text)) {
+    return text.length + DELIMITER_PAIR_BYTES;
+  }
+
   let bytes = DELIMITER_PAIR_BYTES;
   let index = 0;
   while (index < text.length && bytes <= budget) {
@@ -247,10 +260,9 @@ const REMEMBERED_KEY_UNITS_MAX = 64;
 const remembered_key_bytes = new Map<string, number>();
 
 /**
- * `json_string_bytes` of an object key of a built value. A snapshot repeats
- * the same few keys in every cell, so a short key is scanned once and then
- * looked up. The exact walk measures small operations, where a scan is as
- * cheap, and keeps it.
+ * `json_string_bytes` of an object key. Snapshots and operations repeat the
+ * same few keys in every cell, so a short key is measured once and then
+ * looked up.
  */
 function json_key_bytes(key: string, budget: number): number {
   if (key.length > REMEMBERED_KEY_UNITS_MAX) return json_string_bytes(key, budget);
@@ -586,7 +598,7 @@ function quick_object_bytes(
     if (!is_first_field) bytes += 1;
     is_first_field = false;
     // The key's quotes and the colon after it.
-    bytes += json_string_bytes(key, budget - bytes) + 1;
+    bytes += json_key_bytes(key, budget - bytes) + 1;
     bytes += quick_exact_json_bytes(field, budget - bytes, omit_undefined, depth + 1);
     if (bytes > budget) throw RETRY_WITH_TRACKING;
   }

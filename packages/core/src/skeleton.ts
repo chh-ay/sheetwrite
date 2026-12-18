@@ -104,7 +104,7 @@ export function gridSkeletonStyle(
  * page that does not use a framework adapter (the adapters show it on their
  * own). Call it first, then load the engine and create the grid with the
  * same options: `createGrid` keeps the skeleton over its host until its
- * first frame is painted, then fades it out and removes it. The host is
+ * first frame is painted, then removes it. The host is
  * `aria-busy` meanwhile.
  *
  * @example

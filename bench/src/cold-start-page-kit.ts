@@ -29,6 +29,16 @@ new PerformanceObserver((list) => {
   }
 }).observe({ type: "longtask", buffered: true });
 
+/** Layout shift score of the load, as Core Web Vitals counts it: shifts no input caused. */
+let layout_shift = 0;
+new PerformanceObserver((list) => {
+  for (const entry of list.getEntries()) {
+    if (!("value" in entry) || typeof entry.value !== "number") continue;
+    if ("hadRecentInput" in entry && entry.hadRecentInput === true) continue;
+    layout_shift += entry.value;
+  }
+}).observe({ type: "layout-shift", buffered: true });
+
 export function requiredElement<T extends Element>(selector: string, type: new () => T): T {
   const element = document.querySelector(selector);
   if (!(element instanceof type)) throw new Error(`the page has no ${selector}`);
@@ -114,7 +124,7 @@ function asset_loads(): AssetLoad[] {
 
 /** Waits `SETTLE_MS` after the sheet shows, then writes the load report for the driver. */
 export async function reportLoad(
-  report: Omit<PageLoadReport, "longTasks" | "assets" | "domNodes">,
+  report: Omit<PageLoadReport, "longTasks" | "assets" | "domNodes" | "layoutShift">,
 ): Promise<void> {
   const settled = Promise.withResolvers<void>();
   setTimeout(settled.resolve, SETTLE_MS);
@@ -122,6 +132,7 @@ export async function reportLoad(
   const full: PageLoadReport = {
     ...report,
     longTasks: long_tasks.filter((task) => task.durationMs > LONG_TASK_MS),
+    layoutShift: layout_shift,
     assets: asset_loads(),
     domNodes: document.getElementsByTagName("*").length,
   };
