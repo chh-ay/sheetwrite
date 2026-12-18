@@ -8,7 +8,7 @@ import { createSignal } from "solid-js";
  */
 function useAction(): ActionGuard & ActionState {
   const [state, set_state] = createSignal<ActionState>({ pending: false, error: null });
-  const { run, clearError: clear_error } = createActionGuard(set_state);
+  const { run, runLatest: run_latest, clearError: clear_error } = createActionGuard(set_state);
   return {
     get pending() {
       return state().pending;
@@ -20,6 +20,7 @@ function useAction(): ActionGuard & ActionState {
       return state();
     },
     run,
+    runLatest: run_latest,
     clearError: clear_error,
   };
 }

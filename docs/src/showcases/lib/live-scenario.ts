@@ -90,20 +90,23 @@ export function createLiveScenario<Scenario extends StartedScenario, Snapshot = 
 /**
  * Runs a side-panel action on the scenario. A failure shows as the action's
  * error: the scenario's own message, or `what` failed when it threw no Error.
- * The controls stay disabled until the scenario is ready.
+ * The controls stay disabled until the scenario is ready. `choose` is for a
+ * pick from a list: made while another action runs, it runs after it.
  */
 export function createScenarioAction<Scenario>(scenario: Accessor<Scenario | null>) {
   const action = useAction();
-  const run = (what: string, call: (current: Scenario) => unknown) =>
-    action.run(
-      async () => {
-        const current = scenario();
-        if (current) await call(current);
-      },
-      (cause) => (cause instanceof Error ? cause.message : `${what} failed: ${errorText(cause)}`),
-    );
+  const start =
+    (guarded: typeof action.run) => (what: string, call: (current: Scenario) => unknown) =>
+      guarded(
+        async () => {
+          const current = scenario();
+          if (current) await call(current);
+        },
+        (cause) => (cause instanceof Error ? cause.message : `${what} failed: ${errorText(cause)}`),
+      );
   return {
-    run,
+    run: start(action.run),
+    choose: start(action.runLatest),
     disabled: () => scenario() === null || action.pending,
     error: () => action.error,
     pending: () => action.pending,
