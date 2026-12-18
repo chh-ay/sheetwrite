@@ -382,6 +382,7 @@ class HistoryPanel {
     const list = panelList("Changes");
     for (const sheet of page.sheets) {
       const item = panelCard(`Sheet “${sheet.name}”`);
+      item.dataset.change = sheet.change;
       item.append(
         panelMeta(
           sheet.change === "changed"
@@ -393,6 +394,7 @@ class HistoryPanel {
     }
     if (page.workbook.length) {
       const item = panelCard("Workbook settings");
+      item.dataset.change = "changed";
       item.append(panelMeta(`Changed: ${fieldList(page.workbook, WORKBOOK_FIELD_WORDS)}`));
       list.append(item);
     }
@@ -419,6 +421,7 @@ class HistoryPanel {
       const item = panelCard(
         `${CELL_CHANGE[kind]}: ${names.get(sheet) ?? sheet}!${colToA1(col)}${row + 1}`,
       );
+      item.dataset.change = kind;
       if (detail) {
         item.append(
           h(

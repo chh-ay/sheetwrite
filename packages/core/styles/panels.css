@@ -306,6 +306,19 @@ button.sheetwrite-panel-card {
   font-weight: var(--sheetwrite-weight-strong);
 }
 
+/* A change card's title, which names the kind, takes its state's colour. */
+.sheetwrite-panel-card[data-change] > .sheetwrite-panel-card-title {
+  color: var(--sheetwrite-color-text-accent);
+}
+
+.sheetwrite-panel-card[data-change="added"] > .sheetwrite-panel-card-title {
+  color: var(--sheetwrite-color-text-success);
+}
+
+.sheetwrite-panel-card[data-change="removed"] > .sheetwrite-panel-card-title {
+  color: var(--sheetwrite-color-text-danger);
+}
+
 .sheetwrite-panel-meta {
   display: block;
   color: var(--sheetwrite-color-text-tertiary);
