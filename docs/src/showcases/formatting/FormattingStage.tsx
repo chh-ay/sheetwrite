@@ -96,6 +96,7 @@ export function FormattingStage(props: FormattingStageProps) {
             title="Pick a number format"
           >
             <Select
+              disabled={budget() === null}
               id="formatting-format"
               label="Number format"
               onChange={(code) =>
@@ -128,6 +129,7 @@ export function FormattingStage(props: FormattingStageProps) {
             title="Pick a font"
           >
             <Select
+              disabled={budget() === null}
               id="formatting-font"
               label="Font"
               onChange={(family) =>
