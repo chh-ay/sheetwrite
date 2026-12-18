@@ -180,6 +180,24 @@ function layout_checks({ touch, theme, scope, min_contrast, body_contrast, touch
     element.closest("[hidden], [aria-hidden='true'], [inert], template, noscript") !== null;
 
   /**
+   * Whether `style` makes its box the containing block of fixed-position
+   * descendants (CSS Transforms, Filter Effects, Containment): only then does
+   * its overflow, or an ancestor's, clip them.
+   */
+  const holds_fixed = (style) =>
+    style.transform !== "none" ||
+    style.translate !== "none" ||
+    style.rotate !== "none" ||
+    style.scale !== "none" ||
+    style.perspective !== "none" ||
+    style.filter !== "none" ||
+    (style.backdropFilter ?? "none") !== "none" ||
+    /layout|paint|strict|content/.test(style.contain) ||
+    /size/.test(style.containerType ?? "") ||
+    style.contentVisibility === "auto" ||
+    /transform|translate|rotate|scale|perspective|filter|contain/.test(style.willChange);
+
+  /**
    * Whether an ancestor that clips its overflow hides `box` entirely, whether
    * one scrolls sideways, and the left and right of what the clipping
    * ancestors leave of `box` (a chart's control half out of the grid shows
@@ -192,12 +210,24 @@ function layout_checks({ touch, theme, scope, min_contrast, body_contrast, touch
     let shown_right = box.right;
     let shown_top = box.top;
     let shown_bottom = box.bottom;
+    // A fixed box escapes every ancestor's clip up to the one that holds it.
+    let escaped = getComputedStyle(element).position === "fixed";
     for (let node = element.parentElement; node && node !== html; node = node.parentElement) {
+      const style = getComputedStyle(node);
+      const free = escaped && !holds_fixed(style);
+      if (!free) escaped = false;
+      if (style.position === "fixed") escaped = true;
+      if (free) continue;
+      // A modal dialog or an open popover is in the top layer, which its
+      // ancestors' overflow does not clip; its own overflow still does.
+      const top_layer = node.matches(":modal, :popover-open");
       // The page's own clip (`body { overflow-x: clip }`) hides what crosses
       // the window's edge rather than keeping it inside a part of the page.
       if (!page_clips && node === document.body) continue;
-      const style = getComputedStyle(node);
-      if (style.overflowX === "visible" && style.overflowY === "visible") continue;
+      if (style.overflowX === "visible" && style.overflowY === "visible") {
+        if (top_layer) break;
+        continue;
+      }
       if (/auto|scroll/.test(style.overflowX)) in_scroller = true;
       if (/auto|scroll/.test(style.overflowY)) in_scroller_y = true;
       const clip = node.getBoundingClientRect();
@@ -212,9 +242,7 @@ function layout_checks({ touch, theme, scope, min_contrast, body_contrast, touch
         shown_top = Math.max(shown_top, clip.top);
         shown_bottom = Math.min(shown_bottom, clip.bottom);
       }
-      // A modal dialog or an open popover is in the top layer, which its
-      // ancestors' overflow does not clip.
-      if (node.matches(":modal, :popover-open")) break;
+      if (top_layer) break;
     }
     return {
       clipped: false,

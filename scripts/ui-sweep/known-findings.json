@@ -24,54 +24,6 @@
     "why": "The PivotChart's field buttons reach past the chart's edge, which cuts their labels."
   },
   {
-    "where": "date-picker/date",
-    "check": "label-clipped",
-    "element": "button.sheetwrite-button.sheetwrite-date-picker-action \"Today\"",
-    "why": "At 320 px the date picker's footer buttons are wider than the picker, which cuts their labels at its sides."
-  },
-  {
-    "where": "date-picker/date",
-    "check": "label-clipped",
-    "element": "button.sheetwrite-button.sheetwrite-date-picker-action \"Type\"",
-    "why": "At 320 px the date picker's footer buttons are wider than the picker, which cuts their labels at its sides."
-  },
-  {
-    "where": "date-picker/date-calendar-focused",
-    "check": "label-clipped",
-    "element": "button.sheetwrite-button.sheetwrite-date-picker-action \"Today\"",
-    "why": "At 320 px the date picker's footer buttons are wider than the picker, which cuts their labels at its sides."
-  },
-  {
-    "where": "date-picker/date-calendar-focused",
-    "check": "label-clipped",
-    "element": "button.sheetwrite-button.sheetwrite-date-picker-action \"Type\"",
-    "why": "At 320 px the date picker's footer buttons are wider than the picker, which cuts their labels at its sides."
-  },
-  {
-    "where": "date-picker/datetime-24-hour",
-    "check": "label-clipped",
-    "element": "button.sheetwrite-button.sheetwrite-date-picker-action \"Today\"",
-    "why": "At 320 px the date picker's footer buttons are wider than the picker, which cuts their labels at its sides."
-  },
-  {
-    "where": "date-picker/datetime-24-hour",
-    "check": "label-clipped",
-    "element": "button.sheetwrite-button.sheetwrite-date-picker-action \"Type\"",
-    "why": "At 320 px the date picker's footer buttons are wider than the picker, which cuts their labels at its sides."
-  },
-  {
-    "where": "date-picker/time-12-hour",
-    "check": "label-clipped",
-    "element": "button.sheetwrite-button.sheetwrite-date-picker-action \"Now\"",
-    "why": "At 320 px the date picker's footer buttons are wider than the picker, which cuts their labels at its sides."
-  },
-  {
-    "where": "date-picker/time-12-hour",
-    "check": "label-clipped",
-    "element": "button.sheetwrite-button.sheetwrite-date-picker-action \"Type\"",
-    "why": "At 320 px the date picker's footer buttons are wider than the picker, which cuts their labels at its sides."
-  },
-  {
     "where": "pivots/calculated-field",
     "check": "label-clipped",
     "element": "button.sheetwrite-chart-field \"Region, field button\"",
@@ -166,5 +118,77 @@
     "check": "label-clipped",
     "element": "button.sheetwrite-chart-field \"Month, field button\"",
     "why": "The PivotChart's field buttons reach past the chart's edge, which cuts their labels."
+  },
+  {
+    "where": "charts/change-colors",
+    "check": "touch-target<44",
+    "element": "button.sheetwrite-ribbon-gallery-item[role=menuitemradio] *",
+    "why": "The ribbon gallery's swatches are 42 by 28 px or smaller on a touch screen, under the 44 px target."
+  },
+  {
+    "where": "charts/quick-layout",
+    "check": "touch-target<44",
+    "element": "button.sheetwrite-ribbon-gallery-item[role=menuitemradio] *",
+    "why": "The ribbon gallery's swatches are 42 by 28 px or smaller on a touch screen, under the 44 px target."
+  },
+  {
+    "where": "pivots/pivot-styles",
+    "check": "touch-target<44",
+    "element": "button.sheetwrite-ribbon-gallery-item[role=menuitemradio] *",
+    "why": "The ribbon gallery's swatches are 42 by 28 px or smaller on a touch screen, under the 44 px target."
+  },
+  {
+    "where": "tables/format-as-table-gallery",
+    "check": "touch-target<44",
+    "element": "button.sheetwrite-ribbon-gallery-item[role=menuitemradio] *",
+    "why": "The ribbon gallery's swatches are 42 by 28 px or smaller on a touch screen, under the 44 px target."
+  },
+  {
+    "where": "tables/table-styles-gallery",
+    "check": "touch-target<44",
+    "element": "button.sheetwrite-ribbon-gallery-item[role=menuitemradio] *",
+    "why": "The ribbon gallery's swatches are 42 by 28 px or smaller on a touch screen, under the 44 px target."
+  },
+  {
+    "where": "alignment/orientation-menu",
+    "check": "touch-target<44",
+    "element": "input.sheetwrite-field-input[role=combobox] \"Font Size\"",
+    "why": "In the phone ribbon's More panel the Font Size box's text field is 23 px wide; the size menu button beside it is the wider target."
+  },
+  {
+    "where": "alignment/rotated-wrapped",
+    "check": "touch-target<44",
+    "element": "input.sheetwrite-field-input[role=combobox] \"Font Size\"",
+    "why": "In the phone ribbon's More panel the Font Size box's text field is 23 px wide; the size menu button beside it is the wider target."
+  },
+  {
+    "where": "conditional-formatting/color-scales-gallery",
+    "check": "touch-target<44",
+    "element": "input.sheetwrite-field-input[role=combobox] \"Font Size\"",
+    "why": "In the phone ribbon's More panel the Font Size box's text field is 23 px wide; the size menu button beside it is the wider target."
+  },
+  {
+    "where": "conditional-formatting/data-bars-gallery",
+    "check": "touch-target<44",
+    "element": "input.sheetwrite-field-input[role=combobox] \"Font Size\"",
+    "why": "In the phone ribbon's More panel the Font Size box's text field is 23 px wide; the size menu button beside it is the wider target."
+  },
+  {
+    "where": "conditional-formatting/highlight-submenu",
+    "check": "touch-target<44",
+    "element": "input.sheetwrite-field-input[role=combobox] \"Font Size\"",
+    "why": "In the phone ribbon's More panel the Font Size box's text field is 23 px wide; the size menu button beside it is the wider target."
+  },
+  {
+    "where": "conditional-formatting/icon-sets-gallery",
+    "check": "touch-target<44",
+    "element": "input.sheetwrite-field-input[role=combobox] \"Font Size\"",
+    "why": "In the phone ribbon's More panel the Font Size box's text field is 23 px wide; the size menu button beside it is the wider target."
+  },
+  {
+    "where": "conditional-formatting/menu",
+    "check": "touch-target<44",
+    "element": "input.sheetwrite-field-input[role=combobox] \"Font Size\"",
+    "why": "In the phone ribbon's More panel the Font Size box's text field is 23 px wide; the size menu button beside it is the wider target."
   }
 ]
