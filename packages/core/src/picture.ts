@@ -254,7 +254,7 @@ export function mediaByteLength(media: readonly WorkbookMedia[]): number {
 }
 
 /** The cells that hold a picture's corners, when its anchor has cells. */
-function anchor_cells(anchor: PictureAnchor): PictureCell[] {
+export function pictureAnchorCells(anchor: PictureAnchor): PictureCell[] {
   if (anchor.kind === "twoCell") return [anchor.from, anchor.to];
   if (anchor.kind === "oneCell") return [anchor.from];
   return [];
@@ -271,7 +271,7 @@ export function pictureFitsSheet(
   media: readonly WorkbookMedia[] | undefined,
 ): boolean {
   if (!media?.some((entry) => entry.id === picture.media)) return false;
-  return anchor_cells(picture.anchor).every(
+  return pictureAnchorCells(picture.anchor).every(
     (cell) =>
       cell.row < Math.max(1, sheet.rowCount) && cell.col < Math.max(1, sheet.columns.length),
   );

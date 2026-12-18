@@ -139,41 +139,105 @@
   background: var(--sheetwrite-color-surface);
 }
 
-/* Edit chart on a selected chart's frame (src/object-layer.ts), for touch
-   screens only: iOS opens no menu on a long press, and a mouse or keyboard
-   has the menu and Enter. It sits inside the top-right corner, clear of the
-   corner handle, so the pane that clips the chart never cuts it. */
-.sheetwrite-object .sheetwrite-object-edit {
+/* A selected chart's buttons, on the side src/object-tools.ts picks. The
+   padding keeps them clear of the frame and of the area a finger grabs a
+   corner handle by, and takes no presses. */
+.sheetwrite-object-tools {
   position: absolute;
-  top: var(--sheetwrite-space-md);
-  right: var(--sheetwrite-space-md);
+  top: calc(-1 * var(--sheetwrite-space-md));
+  left: 100%;
   display: none;
-  box-shadow: var(--sheetwrite-elevation-1);
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--sheetwrite-space-md);
+  padding: var(--sheetwrite-space-md);
+  cursor: default;
+  pointer-events: none;
 }
 
 @media (pointer: coarse) {
-  .sheetwrite-object[data-selected] .sheetwrite-object-edit {
-    display: inline-flex;
-    /* Left of the Chart Elements button. */
-    right: calc(var(--sheetwrite-space-md) * 2 + var(--sheetwrite-target));
+  .sheetwrite-object-tools {
+    top: calc(-1 * var(--sheetwrite-size-touch) / 2);
+    padding: calc(var(--sheetwrite-size-touch) / 2);
   }
 }
 
-/* Excel's Chart Elements button (+), on a selected chart's frame, inside its
-   top-right corner for the same reason as Edit chart. It is at least the
-   pointer's target wide, square on a touch screen, where Edit chart sits
-   one target to its left. */
-.sheetwrite-object .sheetwrite-object-elements {
-  position: absolute;
-  top: var(--sheetwrite-space-md);
-  right: var(--sheetwrite-space-md);
-  display: none;
-  min-width: var(--sheetwrite-target, var(--sheetwrite-size-compact));
-  box-shadow: var(--sheetwrite-elevation-1);
+.sheetwrite-object[data-selected] .sheetwrite-object-tools {
+  display: flex;
 }
 
-.sheetwrite-object[data-selected] .sheetwrite-object-elements {
-  display: inline-flex;
+.sheetwrite-object[data-tools="left"] .sheetwrite-object-tools {
+  right: 100%;
+  left: auto;
+  align-items: flex-end;
+}
+
+.sheetwrite-object:is(
+    [data-tools="below"],
+    [data-tools="above"],
+    [data-tools="inside"],
+    [data-tools="inside-under"]
+  )
+  .sheetwrite-object-tools {
+  right: 0;
+  left: auto;
+  flex-direction: row;
+  align-items: center;
+}
+
+.sheetwrite-object[data-tools="below"] .sheetwrite-object-tools {
+  top: 100%;
+}
+
+.sheetwrite-object[data-tools="above"] .sheetwrite-object-tools {
+  top: auto;
+  bottom: 100%;
+}
+
+/* Inside, in the top row a PivotChart's legend field buttons take, left of them. */
+.sheetwrite-object[data-tools="inside"] .sheetwrite-object-tools {
+  top: calc(var(--sheetwrite-space-xs) - var(--sheetwrite-space-md));
+  right: var(--sheetwrite-object-tools-inset);
+}
+
+/* Under that row when it is too narrow for both. */
+.sheetwrite-object[data-tools="inside-under"] .sheetwrite-object-tools {
+  top: calc(var(--sheetwrite-space-xs) + var(--sheetwrite-target));
+}
+
+@media (pointer: coarse) {
+  .sheetwrite-object[data-tools="inside"] .sheetwrite-object-tools {
+    top: calc(var(--sheetwrite-space-xs) - var(--sheetwrite-size-touch) / 2);
+  }
+
+  .sheetwrite-object[data-tools="inside-under"] .sheetwrite-object-tools {
+    top: calc(
+      var(--sheetwrite-space-xs) + var(--sheetwrite-target) + var(--sheetwrite-space-md) -
+        var(--sheetwrite-size-touch) / 2
+    );
+  }
+}
+
+.sheetwrite-object-tools > .sheetwrite-button {
+  box-shadow: var(--sheetwrite-elevation-1);
+  pointer-events: auto;
+}
+
+/* Edit chart is for touch screens only: iOS opens no menu on a long press,
+   and a mouse or keyboard has the menu and Enter. */
+.sheetwrite-object .sheetwrite-object-edit {
+  display: none;
+}
+
+@media (pointer: coarse) {
+  .sheetwrite-object .sheetwrite-object-edit {
+    display: inline-flex;
+  }
+}
+
+/* Chart Elements is at least the pointer's target wide, square on a touch screen. */
+.sheetwrite-object .sheetwrite-object-elements {
+  min-width: var(--sheetwrite-target, var(--sheetwrite-size-compact));
 }
 
 /* The Chart Elements flyout: one check box per element, then More Options…. */
@@ -443,7 +507,7 @@
   position: absolute;
   display: flex;
   flex-wrap: wrap;
-  gap: var(--sheetwrite-space-xs);
+  gap: var(--sheetwrite-space-md);
 }
 
 .sheetwrite-chart-fields > [data-zone="axis"] {
