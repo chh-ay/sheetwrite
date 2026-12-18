@@ -6,14 +6,14 @@ import { mulberry32 } from "./dataset.js";
 // driver (cold-start-bench.ts) share this module.
 
 export const COLD_START_PROTOCOL_VERSION = 1;
-export const COLD_START_SEED = 0x7a5c_0001;
+const COLD_START_SEED = 0x7a5c_0001;
 export const COLD_START_DEFAULT_ROWS = 2_000;
 export const COLD_START_WINDOW = { width: 1_280, height: 800 } as const;
 
-export const STATUS_VALUES = ["Open", "In progress", "Blocked", "Done"] as const;
-export const PRIORITY_VALUES = ["Low", "Medium", "High", "Urgent"] as const;
+const STATUS_VALUES = ["Open", "In progress", "Blocked", "Done"] as const;
+const PRIORITY_VALUES = ["Low", "Medium", "High", "Urgent"] as const;
 /** A row whose status is this one is completed, and both grids lock it. */
-export const COMPLETED_STATUS = "Done";
+const COMPLETED_STATUS = "Done";
 const COMPLETED_SHARE = 0.3;
 const OWNERS = ["Avery", "Blake", "Casey", "Devon", "Emery", "Finley", "Harper", "Jordan"] as const;
 const VERBS = ["Review", "Draft", "Ship", "Test", "Plan", "Audit", "Price", "Order"] as const;
@@ -23,7 +23,7 @@ const DUE_YEAR = 2026;
 const MONTHS_PER_YEAR = 12;
 const DAYS_PER_MONTH = 28;
 
-export type ColdStartColumnType = "number" | "text" | "dropdown";
+type ColdStartColumnType = "number" | "text" | "dropdown";
 
 export interface ColdStartColumn {
   readonly key: string;
@@ -56,7 +56,7 @@ export const COLD_START_COL = {
   notes: 7,
 } as const;
 
-export type ColdStartCell = string | number;
+type ColdStartCell = string | number;
 export type ColdStartRow = ColdStartCell[];
 
 function pick<T>(values: readonly T[], random: () => number): T {
@@ -93,7 +93,7 @@ export function isCompletedRow(row: ColdStartRow): boolean {
 }
 
 /** Cells the bulk write sets: Owner, Status and Hours of the first 1,000 unlocked rows. */
-export const BULK_WRITE_CELLS = 3_000;
+const BULK_WRITE_CELLS = 3_000;
 const BULK_WRITE_ROWS = 1_000;
 
 export interface CellWrite {
@@ -134,7 +134,7 @@ export const LONG_TASK_MS = 50;
 /** After the sheet shows, the page waits this long before reporting, so late loads count. */
 export const SETTLE_MS = 1_000;
 
-export type ColdStartGrid = "sheetwrite" | "handsontable";
+type ColdStartGrid = "sheetwrite" | "handsontable";
 /** `initial`: rules on the sheet `createGrid` gets; `after-mount`: set on the grid after it. */
 export type ColdStartRules = "initial" | "after-mount";
 export type ColdStartVariant = "handsontable" | "sheetwrite" | "sheetwrite-after-mount";
