@@ -9,7 +9,7 @@ use std::cmp::Ordering;
 use rustc_hash::FxHashMap;
 use std::rc::Rc;
 
-use crate::calc::{Ast, Func, RangeFlags, SheetRef};
+use crate::calc::{Ast, Func};
 use crate::sheet_handle::SheetHandle;
 #[cfg(feature = "analysis")]
 use crate::store::names::NameScope;
@@ -23,7 +23,6 @@ use super::matrix::{
     intersection_range, optional_ast, range_from_ast, EvalMatrix, SPILL_MAX_RECOMPUTE_CELLS,
     UNKNOWN_SIZE_PRECHARGE,
 };
-use super::place::placed_cell;
 use super::range_view::{RowReader, ValueRows};
 use super::reference::{is_runtime_reference, RewriteAt, RewriteScope};
 use super::shape::ArrayShape;
@@ -32,10 +31,12 @@ use super::{expand_let_ast, EvalAt, EvalPass, ExpandedLet};
 
 mod items;
 mod produces;
+mod spill_reference;
 
 use items::{item_hash, items_equal};
 pub(crate) use produces::ast_produces_array;
 pub(crate) use produces::call_shape;
+use produces::first_area;
 pub(crate) use produces::node_shape;
 pub(crate) use produces::produces_array_with;
 pub(super) use produces::static_integer;
@@ -199,38 +200,6 @@ fn charge_after_evaluation(error: FormulaError) -> Result<usize, FormulaError> {
 }
 
 impl CellStore {
-    /// The range that the anchor of `A1#` spills into now, or `#REF!` when
-    /// the anchor holds no spill.
-    pub(super) fn spill_reference(&self, arguments: &[Ast], formula_sheet: SheetHandle) -> Ast {
-        let (sheet, row, column) = match arguments {
-            [Ast::Cell(row, column, flags)] => {
-                let (placed_row, placed_col) = placed_cell(*row, *column, *flags);
-                (formula_sheet, placed_row, placed_col)
-            }
-            [Ast::AbsCell(sheet, row, column, flags)] => {
-                let (placed_row, placed_col) = placed_cell(*row, *column, *flags);
-                (sheet.handle, placed_row, placed_col)
-            }
-            _ => return Ast::InvalidRef,
-        };
-        let Some(range) = self
-            .sheets
-            .get(sheet.index())
-            .and_then(|data| data.spill.installed((row, column)))
-        else {
-            return Ast::InvalidRef;
-        };
-        let sheet_ref = SheetRef { handle: sheet };
-        Ast::AbsRange(
-            sheet_ref,
-            row,
-            column,
-            range.row_end,
-            range.col_end,
-            RangeFlags::ABSOLUTE,
-        )
-    }
-
     pub(super) fn dynamic_array_bound(
         &self,
         ast: &Ast,
@@ -332,6 +301,15 @@ impl CellStore {
                 Ok(expanded) => self.dynamic_array_bound(&expanded.ast, formula_sheet, pass),
                 Err(_) => None,
             },
+            Ast::Func(Func::FormulaText | Func::IsFormula, ..)
+                if ast_produces_array(ast, pass.shapes(self.name_scope(formula_sheet))) =>
+            {
+                Some(
+                    self.matrix_shape(ast, formula_sheet, pass)
+                        .map(|shape| shape.cells)
+                        .or_else(charge_after_evaluation),
+                )
+            }
             Ast::Func(Func::Filter | Func::Sort | Func::Unique | Func::TrimRange, arguments, _) => {
                 let Some(source) = arguments.first() else {
                     return Some(Err(FormulaError::Value));
@@ -461,7 +439,7 @@ impl CellStore {
     /// The one array dispatch, built once per result form so that a caller
     /// that wants a matrix gets a computed one as it is, and a row step's
     /// argument keeps the rows of its base.
-    fn eval_array<T: ArrayResult>(
+    pub(super) fn eval_array<T: ArrayResult>(
         &self,
         ast: &Ast,
         sheet: SheetHandle,
@@ -550,8 +528,8 @@ impl CellStore {
                         .and_then(|shape| T::shared(shape.rows, shape.columns, values)),
                 );
             }
-            Ast::LetSlot { expression, .. } => {
-                return self.eval_array(expression, sheet, pass, depth)
+            Ast::LetSlot { slot, expression } => {
+                return self.eval_let_slot_array((*slot, expression), sheet, pass, depth)
             }
             Ast::DefinedName(id, _) => {
                 let read = self.name_scope(sheet).read(*id);
@@ -656,6 +634,11 @@ impl CellStore {
             ) => self.eval_branches_family(ast, sheet, pass, depth + 1)?,
             Ast::Func(Func::Index, arguments, _) if index_selects_whole_axis(arguments) => {
                 self.eval_index_array(arguments, sheet, pass, depth + 1)
+            }
+            Ast::Func(func @ (Func::FormulaText | Func::IsFormula), arguments, _)
+                if ast_produces_array(ast, pass.shapes(self.name_scope(sheet))) =>
+            {
+                self.formula_info_matrix(*func, arguments, EvalAt::new(sheet, depth + 1), pass)
             }
             // Out of line; `eval_lifted_family` says why.
             Ast::Func(..) => self.eval_lifted_family(ast, sheet, pass, depth + 1)?,
@@ -796,6 +779,18 @@ impl CellStore {
             Ast::Func(Func::Let, arguments, _) => {
                 let expanded = expand_let_ast(arguments)?;
                 return self.matrix_shape(&expanded.ast, formula_sheet, pass);
+            }
+            // The shape of the reference, known now unless OFFSET or INDIRECT
+            // gives it.
+            Ast::Func(Func::FormulaText | Func::IsFormula, arguments, _) => {
+                let [reference] = &**arguments else {
+                    return Err(FormulaError::Value);
+                };
+                let area = first_area(reference);
+                if matches!(area, Ast::Func(func, ..) if is_runtime_reference(*func)) {
+                    return Err(FormulaError::Value);
+                }
+                return self.matrix_shape(area, formula_sheet, pass);
             }
             Ast::Func(Func::Filter | Func::Sort | Func::Unique, arguments, _) => {
                 return self.source_shape(
@@ -1510,7 +1505,7 @@ impl CellStore {
 /// The form an array dispatch returns, each checked against the array byte
 /// budget: a matrix for callers that read every value, a spill included, or
 /// rows of one base for a row step's argument.
-trait ArrayResult: Sized {
+pub(super) trait ArrayResult: Sized {
     /// A matrix a function computed.
     fn computed(matrix: EvalMatrix) -> Result<Self, FormulaError>;
     /// The rows a row step kept.
