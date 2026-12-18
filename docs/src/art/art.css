@@ -107,7 +107,7 @@
 /* ---- Docs placements (art/docs-pictures.ts) ------------------------------- */
 /* A diagram in the reading column, after the heading of the section it explains. */
 .sw-art-figure {
-  --sw-art-bleed: clamp(var(--sw-space-3), 2vw, var(--sw-space-5));
+  --sw-art-bleed: clamp(var(--sw-space-3), 2vw, var(--sw-space-6));
   margin: var(--sw-space-6) 0;
   padding: var(--sw-art-bleed);
   border: var(--sw-hairline) solid var(--sw-border);
@@ -297,5 +297,5 @@
 }
 /* A docs section card's picture spans the card's top edge to edge, as its art box does. */
 .sw-blueprint--card.sw-card__art {
-  width: calc(100% + 2 * var(--sw-space-5));
+  width: calc(100% + 2 * var(--sw-space-card));
 }

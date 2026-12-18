@@ -22,7 +22,7 @@
   align-items: center;
   border: 1px solid var(--sw-border);
   border-radius: var(--sw-radius-round);
-  padding: var(--sw-space-0-5) var(--sw-space-2);
+  padding: var(--sw-space-1) var(--sw-space-2);
   color: var(--sw-fg-muted);
   background: var(--sw-surface-2);
   font: var(--sw-weight-semibold) var(--sw-text-eyebrow) / 1.3 var(--sw-font-mono);
@@ -113,12 +113,12 @@
 .sw-prose .api-member-index {
   display: flex;
   flex-wrap: wrap;
-  gap: var(--sw-space-1-5);
+  gap: var(--sw-space-inside);
   margin: 0 0 var(--sw-space-6);
 }
 
 .sw-prose .api-member-index a {
-  padding: var(--sw-space-0-5) var(--sw-space-2);
+  padding: var(--sw-space-1) var(--sw-space-2);
   border: var(--sw-hairline) solid var(--sw-border);
   border-radius: var(--sw-radius-round);
   color: var(--sw-fg);
@@ -258,8 +258,8 @@
   display: flex;
   flex-wrap: wrap;
   justify-content: end;
-  gap: var(--sw-space-1-5);
-  padding-top: var(--sw-space-0-5);
+  gap: var(--sw-space-inside);
+  padding-top: var(--sw-space-1);
 }
 
 .sw-prose .api-card__flags > span {
@@ -387,7 +387,7 @@
 
 .sw-prose .api-member-alias code {
   border: var(--sw-hairline) solid color-mix(in srgb, var(--sw-code-function) 30%, var(--sw-border));
-  padding: var(--sw-space-0-5) var(--sw-space-1);
+  padding: var(--sw-space-1) var(--sw-space-1);
   border-radius: var(--sw-radius-round);
   background: color-mix(in srgb, var(--sw-code-function) 8%, var(--sw-surface-2));
   color: color-mix(in srgb, var(--sw-code-function) 74%, var(--sw-fg));
@@ -493,7 +493,7 @@
 .sw-prose .api-consumer-list {
   display: flex;
   flex-wrap: wrap;
-  gap: var(--sw-space-1-5) var(--sw-space-2);
+  gap: var(--sw-space-inside) var(--sw-space-2);
   margin: 0;
   padding: 0;
   list-style: none;
@@ -501,7 +501,7 @@
 
 .sw-prose .api-consumer-list li {
   display: inline-flex;
-  gap: var(--sw-space-1-5);
+  gap: var(--sw-space-inside);
   align-items: baseline;
   margin: 0;
   padding: var(--sw-space-1) var(--sw-space-2);
@@ -621,7 +621,7 @@
 
   .sw-prose .api-card__head {
     grid-template-columns: minmax(0, 1fr);
-    padding: var(--sw-space-1-5) var(--sw-space-3);
+    padding: var(--sw-space-2) var(--sw-space-3);
   }
 
   .sw-prose .api-card__flags {
@@ -682,7 +682,7 @@
 /* The example aside: right after the summary on narrow screens; on wide ones
    a sticky column beside the summary and the rest of the reference. */
 .sw-docs .sw-prose .api-layout__aside > h2 {
-  margin-top: var(--sw-space-10);
+  margin-top: var(--sw-space-group);
 }
 @media (min-width: 88rem) {
   .sw-prose .api-layout {

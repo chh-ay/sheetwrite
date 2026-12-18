@@ -152,7 +152,7 @@
   display: block;
   position: relative;
   box-sizing: content-box;
-  padding: var(--sw-space-0-5);
+  padding: calc(2 * var(--sw-hairline));
   outline: calc(2 * var(--sw-hairline)) solid var(--sw-callout-tone);
   outline-offset: calc(-1 * var(--sw-hairline));
 }
@@ -163,9 +163,9 @@
 
 /* The fill handle: a small square on the selected cell's corner. */
 .sw-callout[data-tone="excel"] .sw-callout__gutter::after {
-  width: var(--sw-space-1-5);
-  height: var(--sw-space-1-5);
-  margin: calc(var(--sw-icon-md) + var(--sw-space-0-5)) 0 0 calc(-1 * var(--sw-space-1));
+  width: var(--sw-fill-handle);
+  height: var(--sw-fill-handle);
+  margin: calc(var(--sw-icon-md) + calc(2 * var(--sw-hairline))) 0 0 calc(-1 * var(--sw-space-1));
   border: var(--sw-hairline) solid var(--sw-surface-0);
   background: var(--sw-callout-tone);
   content: "";
@@ -223,8 +223,8 @@
   display: flex;
   min-width: 0;
   flex-direction: column;
-  gap: var(--sw-space-1-5);
-  padding: var(--sw-space-5);
+  gap: var(--sw-space-inside);
+  padding: var(--sw-space-card);
   border: var(--sw-hairline) solid var(--sw-border);
   border-radius: var(--sw-radius-lg);
   background: var(--sw-surface-1);
@@ -266,10 +266,10 @@
   --sw-art-on-accent: var(--sw-accent-ink);
   --sw-art-dot: var(--sw-border);
   display: block;
-  width: calc(100% + 2 * var(--sw-space-5));
+  width: calc(100% + 2 * var(--sw-space-card));
   height: auto;
   aspect-ratio: 2 / 1;
-  margin: calc(var(--sw-space-5) * -1) calc(var(--sw-space-5) * -1) var(--sw-space-3);
+  margin: calc(var(--sw-space-card) * -1) calc(var(--sw-space-card) * -1) var(--sw-space-3);
   border-bottom: var(--sw-hairline) solid var(--sw-border);
   border-radius: var(--sw-radius-lg) var(--sw-radius-lg) 0 0;
   background: var(--sw-surface-2);
@@ -280,7 +280,7 @@
   display: block;
   overflow: hidden;
   aspect-ratio: 2 / 1;
-  margin: calc(var(--sw-space-5) * -1) calc(var(--sw-space-5) * -1) var(--sw-space-3);
+  margin: calc(var(--sw-space-card) * -1) calc(var(--sw-space-card) * -1) var(--sw-space-3);
   border-bottom: var(--sw-hairline) solid var(--sw-border);
   border-radius: var(--sw-radius-lg) var(--sw-radius-lg) 0 0;
   background: var(--sw-surface-2);
@@ -376,7 +376,7 @@ a.sw-tooltip__term {
   display: grid;
   width: max-content;
   max-width: min(18rem, 80vw);
-  gap: var(--sw-space-0-5);
+  gap: var(--sw-space-1);
   padding: var(--sw-space-2) var(--sw-space-3);
   border-radius: var(--sw-radius);
   background: var(--sw-surface-inverse);
@@ -437,7 +437,7 @@ a.sw-tooltip__term {
 
 /* ── Related: the pages to read next, as rows of an index ──────────────── */
 .sw-prose .sw-related {
-  margin: var(--sw-space-10) 0 var(--sw-space-6);
+  margin: var(--sw-space-group) 0 var(--sw-space-6);
 }
 
 .sw-prose .sw-related__label {
@@ -573,7 +573,7 @@ a.sw-tooltip__term {
   gap: var(--sw-space-3);
   align-items: center;
   margin: 0;
-  padding: var(--sw-space-1-5) var(--sw-space-3);
+  padding: var(--sw-space-2) var(--sw-space-3);
   border: var(--sw-hairline) solid var(--sw-border);
   border-bottom: 0;
   border-radius: var(--sw-radius-surface) var(--sw-radius-surface) 0 0;
@@ -585,7 +585,7 @@ a.sw-tooltip__term {
 .sw-live-grid__live {
   display: inline-flex;
   flex: none;
-  gap: var(--sw-space-1-5);
+  gap: var(--sw-space-inside);
   align-items: center;
   color: var(--sw-accent-strong);
   font: var(--sw-weight-semibold) var(--sw-text-eyebrow) / var(--sw-leading-ui) var(--sw-font-mono);

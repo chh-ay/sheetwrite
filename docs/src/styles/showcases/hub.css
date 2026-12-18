@@ -178,7 +178,7 @@
 .sw-hub-preview__frame > p {
   max-width: var(--sw-measure-lead);
   margin: 0;
-  padding: var(--sw-space-3) var(--sw-space-5);
+  padding: var(--sw-space-3) var(--sw-space-card);
   background: var(--sw-surface-1);
   color: var(--sw-fg-strong);
   font: var(--sw-weight-semibold) var(--sw-text-h3) / var(--sw-leading-heading)
@@ -297,7 +297,7 @@
   }
 
   .sw-hub__lede {
-    padding-block: var(--sw-space-3) var(--sw-space-5);
+    padding-block: var(--sw-space-3) var(--sw-space-card);
     line-height: var(--sw-leading-body);
   }
 }

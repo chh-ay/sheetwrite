@@ -41,7 +41,7 @@ const STORIES: readonly Story[] = [
   {
     id: "analysis",
     tab: "Pivots and charts",
-    title: "Change an order. The pivot and the chart follow.",
+    title: "Change an order, and the pivot and the chart follow",
     detail:
       "A pivot table sums the orders by region, and a PivotChart plots the pivot. Edit one order and both update, with no refresh.",
     href: "/showcases/analysis/",
@@ -50,7 +50,7 @@ const STORIES: readonly Story[] = [
   {
     id: "spill",
     tab: "Dynamic arrays",
-    title: "One formula. The answer takes the space it needs.",
+    title: "One formula takes the space its answer needs",
     detail:
       "FILTER spills its result into the cells below, as in Excel. When a source value changes, the result grows, and every formula that reads E2# follows.",
     href: "/showcases/formulas/",
@@ -59,7 +59,7 @@ const STORIES: readonly Story[] = [
   {
     id: "offline",
     tab: "Offline and sync",
-    title: "Lose the network. Keep every edit.",
+    title: "Lose the network, keep every edit",
     detail:
       "Edits made offline are saved on the device. On reconnect they are sent in order, and the other person's sheet follows.",
     href: "/showcases/collaboration/",
@@ -68,7 +68,7 @@ const STORIES: readonly Story[] = [
   {
     id: "undo",
     tab: "Large undo",
-    title: "Clear 100,000 cells. Undo it in one step.",
+    title: "Clear 100,000 cells, undo it in one step",
     detail:
       "Undo sends the cells back in one compressed change. However large it is, everyone else gets all of it or none of it.",
     href: "/showcases/collaboration/#database",

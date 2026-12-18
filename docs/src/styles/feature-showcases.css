@@ -62,7 +62,7 @@
   grid-template-columns: 3.5em minmax(0, 1fr) auto;
   gap: var(--sw-space-2);
   align-items: baseline;
-  padding: var(--sw-space-1-5) 0;
+  padding: var(--sw-space-2) 0;
   border-bottom: var(--sw-hairline) dashed var(--sw-border);
 }
 
@@ -83,7 +83,7 @@
 /* Recent measured runs: a label, a bar of engine then paint time, and the engine time. */
 .sw-feature-runs {
   display: grid;
-  gap: var(--sw-space-1-5);
+  gap: var(--sw-space-inside);
   margin: 0;
   padding: 0;
   list-style: none;
