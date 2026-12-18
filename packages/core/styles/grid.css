@@ -510,7 +510,10 @@
   gap: var(--sheetwrite-space-xs);
 }
 
+/* On a 320 px phone the label and a 12-hour time's fields outgrow the seven
+   day columns, so the fields go under the label instead of past the edge. */
 .sheetwrite-date-picker-time {
+  flex-wrap: wrap;
   gap: var(--sheetwrite-space-sm);
 }
 
