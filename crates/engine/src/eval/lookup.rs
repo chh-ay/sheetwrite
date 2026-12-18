@@ -424,10 +424,7 @@ impl CellStore {
                 if !(2..=3).contains(&arguments.len()) {
                     return Err(FormulaError::Value);
                 }
-                let key = scalar(&arguments[0], pass);
-                if let Value::Error(error) = key {
-                    return Err(error);
-                }
+                let key = short_key(scalar(&arguments[0], pass))?;
                 let lookup = self.lookup_arg(&arguments[1], at.deeper(), ListPart::Whole, pass)?;
                 let (lookup_rows, lookup_cols) = lookup.shape();
                 if lookup_rows != 1 && lookup_cols != 1 {
@@ -485,10 +482,7 @@ impl CellStore {
                 if !(3..=4).contains(&arguments.len()) {
                     return Err(FormulaError::Value);
                 }
-                let key = scalar(&arguments[0], pass);
-                if let Value::Error(error) = key {
-                    return Err(error);
-                }
+                let key = short_key(scalar(&arguments[0], pass))?;
                 let part = if func == Func::VLookup {
                     ListPart::FirstColumn
                 } else {
@@ -843,6 +837,17 @@ fn position_value(found: Option<usize>) -> Value {
     })
 }
 
+/// The lookup value of `MATCH`, `LOOKUP`, `VLOOKUP` and `HLOOKUP`: an error stays that
+/// error, and Excel refuses long text with `#VALUE!` (`XLOOKUP` and `XMATCH`
+/// take it).
+fn short_key(key: Value) -> Result<Value, FormulaError> {
+    match key {
+        Value::Error(error) => Err(error),
+        Value::Text(text) if super::text::is_long_text(&text) => Err(FormulaError::Value),
+        short @ (Value::Number(_) | Value::Text(_) | Value::Bool(_) | Value::Blank) => Ok(short),
+    }
+}
+
 /// The bytes of the text in the dense cells at `indices`, whose kind bytes
 /// and payloads are `kinds` and `payloads`.
 fn text_bytes(
@@ -932,10 +937,7 @@ impl CellStore {
             return Err(FormulaError::Value);
         }
 
-        let key = match self.eval_ast(&arguments[0], sheet, pass, depth + 1) {
-            Value::Error(error) => return Err(error),
-            key @ (Value::Number(_) | Value::Text(_) | Value::Bool(_) | Value::Blank) => key,
-        };
+        let key = short_key(self.eval_ast(&arguments[0], sheet, pass, depth + 1))?;
         let list = self.lookup_arg(
             &arguments[1],
             EvalAt::new(sheet, depth + 1),

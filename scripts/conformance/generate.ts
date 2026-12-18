@@ -319,6 +319,7 @@ const CATEGORY_ASSERTIONS_BY_FUNCTION: Readonly<
   LOOKUP: {
     mixed: "ISNA(LOOKUP(C1,A1:A3,B1:B3))",
     "range-array": "ISERROR(LOOKUP(C1:C2,A1:A3,B1:B3))=ISERROR(VLOOKUP(C1:C2,A1:B3,2))",
+    boundary: 'AND(LOOKUP(C1,{0,1})=0,ERROR.TYPE(LOOKUP(REPT("a",256),{"a"}))=3)',
   },
   "ERROR.TYPE": {
     error: "ERROR.TYPE(1/0)=2",
@@ -389,10 +390,31 @@ const CATEGORY_ASSERTIONS_BY_FUNCTION: Readonly<
   SMALL: { mixed: "ERROR.TYPE(SMALL(C1,1))=6" },
   "PERCENTILE.INC": { mixed: "ERROR.TYPE(PERCENTILE.INC(C1,0.5))=6" },
   "QUARTILE.INC": { mixed: "ERROR.TYPE(QUARTILE.INC(C1,2))=6" },
-  COUNTIF: { boundary: 'COUNTIF(C1,">1")=0' },
-  COUNTIFS: { boundary: 'COUNTIFS(C1,">1")=0' },
+  // A criterion, or the lookup value of MATCH, LOOKUP, VLOOKUP and HLOOKUP,
+  // past 255 UTF-16 units is #VALUE!, as is SEARCH's text to find; FIND,
+  // XLOOKUP and XMATCH take longer text (Excel 16.0.20625).
+  COUNTIF: {
+    boundary:
+      'AND(COUNTIF(C1,">1")=0,ERROR.TYPE(COUNTIF(C1,REPT("a",256)))=3,COUNTIF(C1,"<>"&REPT("a",253))=1)',
+  },
+  COUNTIFS: { boundary: 'AND(COUNTIFS(C1,">1")=0,ERROR.TYPE(COUNTIFS(C1,"*"&REPT("a",255)))=3)' },
   // The sum range takes its size from the one-cell criteria range, so only B1 is summed.
-  SUMIF: { boundary: 'SUMIF(C1,"<1",B1:B3)=1' },
+  SUMIF: { boundary: 'AND(SUMIF(C1,"<1",B1:B3)=1,ERROR.TYPE(SUMIF(C1,REPT("a",256)))=3)' },
+  MAXIFS: { boundary: 'AND(MAXIFS(C1,C1,0)=0,ERROR.TYPE(MAXIFS(C1,C1,REPT("a",256)))=3)' },
+  SEARCH: {
+    boundary:
+      'AND(SEARCH(C1,"10")=2,SEARCH(REPT("a",255),REPT("a",300))=1,ERROR.TYPE(SEARCH(REPT("a",256),REPT("a",300)))=3)',
+  },
+  FIND: { boundary: 'AND(FIND(C1,"10")=2,FIND(REPT("a",300),REPT("a",301))=1)' },
+  MATCH: { boundary: 'AND(MATCH(C1,{1,0},0)=2,ERROR.TYPE(MATCH(REPT("a",256),{"a"},0))=3)' },
+  VLOOKUP: {
+    boundary: 'AND(VLOOKUP(C1,{0,5},2,FALSE)=5,ERROR.TYPE(VLOOKUP(REPT("a",256),{"a"},1,FALSE))=3)',
+  },
+  XLOOKUP: {
+    boundary:
+      'AND(XLOOKUP(C1,{0,1},{5,6})=5,XLOOKUP("*"&REPT("a",300),HSTACK("b","x"&REPT("a",300)),{1,2},,2)=2)',
+  },
+  XMATCH: { boundary: 'AND(XMATCH(C1,{1,0})=2,XMATCH(REPT("a",300),HSTACK("b",REPT("a",300)))=2)' },
   INDEX: { boundary: "INDEX(C1,1,1)=0" },
   ROW: { boundary: "ROW(C1)=1" },
   ROWS: { boundary: "ROWS(C1)=1" },
@@ -456,7 +478,10 @@ const CATEGORY_ASSERTIONS_BY_FUNCTION: Readonly<
   CHOOSE: {
     "range-array": 'AND(ROWS(CHOOSE(C1:C2,"a","b"))=2,NOT(ISERROR(CHOOSE(C1:C2,"a","b"))))',
   },
-  HLOOKUP: { "range-array": "ROWS(HLOOKUP(C1:C2,A1:B3,2,FALSE))=2" },
+  HLOOKUP: {
+    "range-array": "ROWS(HLOOKUP(C1:C2,A1:B3,2,FALSE))=2",
+    boundary: 'AND(HLOOKUP(C1,{0;5},2,FALSE)=5,ERROR.TYPE(HLOOKUP(REPT("a",256),{"a"},1,FALSE))=3)',
+  },
   // FORMULATEXT and ISFORMULA describe the referenced cell, never its value,
   // and corpus inputs are literals. Each takes only a reference, so the error
   // reaches it through OFFSET: Excel refuses `ISFORMULA(1/0)` at entry.

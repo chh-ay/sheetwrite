@@ -3,7 +3,7 @@
 use super::*;
 
 /// Text functions count code points, not bytes; their boundaries, locale
-/// rules and output limit.
+/// rules, output limit and the arguments that refuse long text.
 #[expect(clippy::too_many_lines, reason = "one table of formula cases")]
 #[test]
 fn text_functions() {
@@ -141,6 +141,13 @@ fn text_functions() {
             ),
             ("=RIGHT(REPT(\"a\",32767)&\"b\")", "a"),
             ("=LEN(CONCATENATE(REPT(\"a\",32767),\"b\"))", "32767"),
+            ("=COUNTIF(A1:A2,REPT(\"a\",256))", "#VALUE!"),
+            ("=SUMIFS(A1:A2,A1:A2,\"*\"&REPT(\"a\",255))", "#VALUE!"),
+            ("=MAXIFS(A1:A2,A1:A2,\">\"&REPT(\"a\",255))", "#VALUE!"),
+            ("=SEARCH(REPT(\"a\",256),REPT(\"a\",300))", "#VALUE!"),
+            ("=MATCH(REPT(\"a\",256),{\"a\"},0)", "#VALUE!"),
+            ("=LOOKUP(REPT(\"a\",256),{\"a\"})", "#VALUE!"),
+            ("=VLOOKUP(REPT(\"a\",256),{\"a\"},1,FALSE)", "#VALUE!"),
         ],
     );
 }

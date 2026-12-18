@@ -12,7 +12,9 @@ use sheetwrite_wasm::CellStore;
 /// pattern need, above every other allocation the test makes.
 const MAX_ALLOCATION_BYTES: usize = 100 * 1024;
 /// `"*"&A1` cuts this text to Excel's longest text, 32,767 characters, so the
-/// pattern is the longest a formula can build.
+/// pattern is the longest a formula can build. XLOOKUP and XMATCH take it;
+/// SEARCH, MATCH and the criteria functions refuse text over 255 characters
+/// before building a pattern.
 const TEXT_CHARS: usize = 40_000;
 
 struct CappedAllocator;
@@ -45,8 +47,8 @@ fn unallocatable_wildcard_patterns_give_num_errors() {
     let sheet = store.add_sheet(4, 1);
     store.set_string(sheet, 0, 0, &"a".repeat(TEXT_CHARS), 0);
     store.set_string(sheet, 0, 1, "b", 0);
-    store.set_formula(sheet, 0, 2, "=SEARCH(\"*\"&A1,B1)", 0);
-    store.set_formula(sheet, 0, 3, "=COUNTIF(B1,\"*\"&A1)", 0);
+    store.set_formula(sheet, 0, 2, "=XMATCH(\"*\"&A1,B1,2)", 0);
+    store.set_formula(sheet, 0, 3, "=XLOOKUP(\"*\"&A1,B1,B1,,2)", 0);
     store.recompute(sheet);
 
     for col in [2, 3] {

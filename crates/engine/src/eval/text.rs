@@ -503,6 +503,10 @@ fn find_search(values: &FuncAccumulator, case_sensitive: bool) -> Value {
         Err(error) => return Value::Error(error),
     };
     if !case_sensitive {
+        // Excel's SEARCH refuses long text to find; FIND takes it.
+        if is_long_text(&needle_text) {
+            return Value::Error(FormulaError::Value);
+        }
         return wildcard_search(&haystack_text, &needle_text, start);
     }
 
