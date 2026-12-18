@@ -13,9 +13,9 @@ import type {
 import { XlsxResourceError } from "@sheetwrite/core/codec";
 import { inflateSync } from "fflate";
 
-import type { DrawingObject } from "./chart-write.js";
 import { elementXml } from "./chart-xml.js";
 import { DATA_MODEL_EXTENSION } from "./data-model.js";
+import type { DrawingObject } from "./drawing-write.js";
 import { PACKAGE_RELATIONSHIPS_NS } from "./format.js";
 import {
   type OpcPackage,
@@ -55,12 +55,12 @@ import {
  * - Parts Sheetwrite does not model are kept as their original compressed ZIP
  *   payloads and written back byte-for-byte; nothing is inflated or recompressed.
  *   One exception: a drawing that also holds modelled charts is kept without
- *   their anchors (chart-read.ts), and export adds Sheetwrite charts to a
+ *   their anchors (drawing-read.ts), and export adds Sheetwrite charts to a
  *   kept drawing, because a worksheet has only one drawing.
  * - VBA, customXml and themes do not read cells and survive every edit.
  * - Images (drawings without charts) follow their sheet's row/column layout.
  * - Charts and pivots read cell values, so any edit to any sheet drops them.
- *   Charts and pivots the reader maps to definitions (chart-read.ts,
+ *   Charts and pivots the reader maps to definitions (drawing-read.ts,
  *   pivot.ts) are not retained here.
  * - An external link part is kept while its link's saved values are as they
  *   were at import; otherwise the writer writes the link from its values.

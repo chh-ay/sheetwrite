@@ -83,7 +83,7 @@ As in Excel, when more than one cell of the range holds a value, Merge Cells, Me
 
 ## Drag-to-fill
 
-A small fill handle sits at the bottom-right corner of the selection. Drag it **down, up, left, or right** to fill the new region. The dominant axis wins. As in Excel, the fill continues a series along the direction you drag and copies everything else, with each source cell's format and data validation rules (see [Paste and validation](/docs/features/data/validation-protection-and-notes/#paste-and-validation)):
+A small fill handle sits at the bottom-right corner of the selection, in the theme's `fillHandle` color, or its `selectionBorder` color when `fillHandle` is unset (see [Theme](/docs/features/formatting/styles/#theme)). Drag it **down, up, left, or right** to fill the new region. The dominant axis wins. As in Excel, the fill continues a series along the direction you drag and copies everything else, with each source cell's format and data validation rules (see [Paste and validation](/docs/features/data/validation-protection-and-notes/#paste-and-validation)):
 
 | Source | Fill |
 | --- | --- |

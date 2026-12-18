@@ -1028,17 +1028,18 @@ impl Fit {
             } else {
                 Value::number((statistics.residual_ss / statistics.degrees as f64).sqrt())
             };
-            values[3 * columns] =
-                if statistics.rank == 0 || statistics.residual_ss == 0.0 || statistics.degrees == 0
-                {
-                    Value::Error(FormulaError::DivZero)
-                } else {
-                    Value::number(
-                        explained
-                            / statistics.rank as f64
-                            / (statistics.residual_ss / statistics.degrees as f64),
-                    )
-                };
+            // A perfect fit's F statistic is #NUM! in Excel 16, not #DIV/0!.
+            values[3 * columns] = if statistics.rank == 0 || statistics.degrees == 0 {
+                Value::Error(FormulaError::DivZero)
+            } else if statistics.residual_ss == 0.0 {
+                Value::Error(FormulaError::Num)
+            } else {
+                Value::number(
+                    explained
+                        / statistics.rank as f64
+                        / (statistics.residual_ss / statistics.degrees as f64),
+                )
+            };
             values[3 * columns + 1] = Value::number(statistics.degrees as f64);
             values[4 * columns] = Value::number(explained);
             values[4 * columns + 1] = Value::number(statistics.residual_ss);

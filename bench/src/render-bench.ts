@@ -392,10 +392,12 @@ class SheetwriteAdapter implements RenderBenchDiagnosticAdapter {
     return element;
   }
 
-  prepareScroll(axis: "top" | "left", startMiddle: boolean): void {
+  prepareScroll(axis: "top" | "left", startMiddle: boolean, offsetPx = 0): void {
     const element = this.scroll_element();
-    element.scrollTop = axis === "top" && startMiddle ? Math.floor(element.scrollHeight / 2) : 0;
-    element.scrollLeft = axis === "left" && startMiddle ? Math.floor(element.scrollWidth / 2) : 0;
+    element.scrollTop =
+      axis === "top" ? (startMiddle ? Math.floor(element.scrollHeight / 2) : 0) + offsetPx : 0;
+    element.scrollLeft =
+      axis === "left" ? (startMiddle ? Math.floor(element.scrollWidth / 2) : 0) + offsetPx : 0;
     this.grid.refresh();
     this.present_frame();
   }
@@ -1012,10 +1014,12 @@ class HandsontableAdapter implements RenderBenchAdapter {
     return element;
   }
 
-  prepareScroll(axis: "top" | "left", startMiddle: boolean): void {
+  prepareScroll(axis: "top" | "left", startMiddle: boolean, offsetPx = 0): void {
     const element = this.scroll_element();
-    element.scrollTop = axis === "top" && startMiddle ? Math.floor(element.scrollHeight / 2) : 0;
-    element.scrollLeft = axis === "left" && startMiddle ? Math.floor(element.scrollWidth / 2) : 0;
+    element.scrollTop =
+      axis === "top" ? (startMiddle ? Math.floor(element.scrollHeight / 2) : 0) + offsetPx : 0;
+    element.scrollLeft =
+      axis === "left" ? (startMiddle ? Math.floor(element.scrollWidth / 2) : 0) + offsetPx : 0;
     element.dispatchEvent(new Event("scroll"));
     this.hot.render();
     // Lay the setup frame out, as presenting it would, so the timed step does

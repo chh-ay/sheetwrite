@@ -7236,6 +7236,56 @@
       "googleSheets": "unverified",
       "openFormula": "unverified",
       "divergences": ["OLAP item names, such as [Region].[East], return #REF!."]
+    },
+    "analysis-distributions-excel-digits": {
+      "excel": "divergent",
+      "googleSheets": "unverified",
+      "openFormula": "unverified",
+      "divergences": [
+        "Excel and Sheetwrite compute this distribution with different approximations and, for an inverse, different iterations, so the last digits differ; far in a tail, or with huge degrees of freedom or shape parameters, the gap grows.",
+        "Measured against Excel 16 on edge inputs, in units in the last place: BETA.DIST 9,500; BETA.INV 7,898; BETAINV 1; BINOMDIST 20; CHIDIST 16; CHIINV 3; CHISQ.DIST 13; CHISQ.DIST.RT 23; CHISQ.INV 3,234; CHISQ.INV.RT 3; F.DIST.RT 49; F.INV.RT 493; FDIST 15; FINV 11; GAMMA 1,769; GAMMA.INV 1,801; GAMMADIST 19; GAMMAINV 3; GAMMALN 5; LOGINV 1; LOGNORM.DIST 5; LOGNORMDIST 3; NORM.DIST 1; NORM.INV 2; NORM.S.DIST 918; NORM.S.INV 7; NORMDIST 1; NORMSDIST 15; T.DIST.RT 5; TDIST 13; TINV 3.",
+        "With a billion trials or a million degrees of freedom the gap reaches a share of the value: BINOM.DIST 3E-6 (BINOM.DIST(1,1E9,1E-9,FALSE)), BINOM.DIST.RANGE 8E-10, F.DIST 8E-10, F.INV 2E-5, GAMMA.DIST 1E-10, T.DIST 2E-7, T.DIST.2T 2E-10, T.INV 2E-6 and T.INV.2T 2E-10.",
+        "GAMMALN(1) is -8.9E-16 where Excel's is 0, and T.INV.2T(1E-300,1) is 1.34E+154 where Excel's is 6.37E+299: Sheetwrite's t quantile stops growing near 1E154.",
+        "Excel returns #NUM! where Sheetwrite returns a value for BETA.INV(1E-10,0.001,0.001), CHISQ.INV.RT(1E-300,1), GAMMA.DIST(0,1,1,FALSE), GAMMA.INV(0.99,0.01,1) and NORM.DIST(1,0,1E-300,FALSE)."
+      ]
+    },
+    "analysis-regression-excel-digits": {
+      "excel": "divergent",
+      "googleSheets": "unverified",
+      "openFormula": "unverified",
+      "divergences": [
+        "Sheetwrite solves the least-squares fit with a different decomposition and summation order from Excel's, so the last digits of the coefficients and statistics differ; with values near 1E300 the intercept differs entirely.",
+        "Measured against Excel 16, in units in the last place: GROWTH 52, LINEST 48, LOGEST 4 and TREND 1. LINEST({1E300,2E300,3E300},{1,2,3}) has an intercept of 5.9E+284 where Excel's is -3.0E+284, and the statistics of LOGEST({1,2,4,8,16},{1,2,3,4,5},TRUE,TRUE), an exact fit, differ in their rounding noise (standard errors near 1E-16)."
+      ]
+    },
+    "analysis-correlation-excel-digits": {
+      "excel": "divergent",
+      "googleSheets": "unverified",
+      "openFormula": "unverified",
+      "divergences": [
+        "As in Excel, regression functions such as SLOPE skip a pair when either value is not a number.",
+        "Sheetwrite sums the deviations in a different order from Excel, so the last digit can differ. Measured against Excel 16: CORREL and PEARSON 1 unit in the last place."
+      ]
+    },
+    "excel-financial-iteration": {
+      "excel": "divergent",
+      "googleSheets": "unverified",
+      "openFormula": "unverified",
+      "divergences": [
+        "Excel stops its iteration at its own tolerance and Sheetwrite at the last digits, so the results differ in the last digits, or by more where Excel stops early (XIRR by up to 6E-8 of the rate); with several roots, or a root Excel does not reach, one of them can return another root or #NUM!.",
+        "Excel's YIELD stops its iteration at its own tolerance, so the last digits differ; with one coupon period left and basis 2 it counts the period in actual days, and the results differ by about 2E-5.",
+        "Measured against Excel 16: IRR differs by up to 2E-12 (IRR({-100,0,0,0,0,0,0,0,0,0,101})), RATE by up to 7E-9 where the rate is 0, XIRR by up to 6E-8 of the rate, and YIELD by up to 2E-11 apart from the basis 2 case.",
+        "IRR({-100,230,-132},0.15) is 0.2 in Excel, the root nearest the guess, and 0.1 in Sheetwrite. Excel returns #NUM! where Sheetwrite finds a root for IRR({-1E6,1,1,1}), IRR({-100,1E10}), RATE(1E4,-1,9000), RATE(48,-200,8000,0,0,-0.9) and XIRR({-100,230,-132},{45000,45365,45730})."
+      ]
+    },
+    "excel-math-library": {
+      "excel": "divergent",
+      "googleSheets": "unverified",
+      "openFormula": "unverified",
+      "divergences": [
+        "Sheetwrite's math library rounds some sines, cosines, tangents, hyperbolic functions and arccosines differently from Excel's, by one unit in the last place. Measured against Excel 16: ACOS, ACOTH, COS, SEC, SINH, TAN and TANH 1 unit in the last place at most.",
+        "Excel returns #NUM! when y/x overflows, as in ATAN2(1E-300,1E300); Sheetwrite returns the angle, pi/2."
+      ]
     }
   },
   "implementationProfiles": {
@@ -9434,7 +9484,7 @@
       "contractStatus": "required-supported",
       "signature": "pair-arrays",
       "semantics": "aggregate",
-      "dialects": "excel-documented",
+      "dialects": "analysis-correlation-excel-digits",
       "implementation": "implemented-assisted",
       "version": 1
     },
@@ -9753,7 +9803,7 @@
       "contractStatus": "required-supported",
       "signature": "irr",
       "semantics": "financial-iterative",
-      "dialects": "excel-documented",
+      "dialects": "excel-financial-iteration",
       "implementation": "implemented-assisted",
       "version": 1
     },
@@ -9764,7 +9814,7 @@
       "contractStatus": "required-supported",
       "signature": "rate",
       "semantics": "financial-iterative",
-      "dialects": "excel-documented",
+      "dialects": "excel-financial-iteration",
       "implementation": "implemented-assisted",
       "version": 1
     },
@@ -9797,7 +9847,7 @@
       "contractStatus": "supported",
       "signature": "norm-dist",
       "semantics": "analysis-distributions",
-      "dialects": "analysis-distributions",
+      "dialects": "analysis-distributions-excel-digits",
       "implementation": "analysis-distributions",
       "version": 1
     },
@@ -9808,7 +9858,7 @@
       "contractStatus": "supported",
       "signature": "norm-inv",
       "semantics": "analysis-distributions",
-      "dialects": "analysis-distributions",
+      "dialects": "analysis-distributions-excel-digits",
       "implementation": "analysis-distributions",
       "version": 1
     },
@@ -9819,7 +9869,7 @@
       "contractStatus": "supported",
       "signature": "norm-s-dist",
       "semantics": "analysis-distributions",
-      "dialects": "analysis-distributions",
+      "dialects": "analysis-distributions-excel-digits",
       "implementation": "analysis-distributions",
       "version": 1
     },
@@ -9830,7 +9880,7 @@
       "contractStatus": "supported",
       "signature": "unary-number",
       "semantics": "analysis-distributions",
-      "dialects": "analysis-distributions",
+      "dialects": "analysis-distributions-excel-digits",
       "implementation": "analysis-distributions",
       "version": 1
     },
@@ -9841,7 +9891,7 @@
       "contractStatus": "supported",
       "signature": "t-dist",
       "semantics": "analysis-distributions",
-      "dialects": "analysis-distributions",
+      "dialects": "analysis-distributions-excel-digits",
       "implementation": "analysis-distributions",
       "version": 1
     },
@@ -9852,7 +9902,7 @@
       "contractStatus": "supported",
       "signature": "distribution-tail",
       "semantics": "analysis-distributions",
-      "dialects": "analysis-distributions",
+      "dialects": "analysis-distributions-excel-digits",
       "implementation": "analysis-distributions",
       "version": 1
     },
@@ -9863,7 +9913,7 @@
       "contractStatus": "supported",
       "signature": "distribution-tail",
       "semantics": "analysis-distributions",
-      "dialects": "analysis-distributions",
+      "dialects": "analysis-distributions-excel-digits",
       "implementation": "analysis-distributions",
       "version": 1
     },
@@ -9874,7 +9924,7 @@
       "contractStatus": "supported",
       "signature": "distribution-inverse",
       "semantics": "analysis-distributions",
-      "dialects": "analysis-distributions",
+      "dialects": "analysis-distributions-excel-digits",
       "implementation": "analysis-distributions",
       "version": 1
     },
@@ -9885,7 +9935,7 @@
       "contractStatus": "supported",
       "signature": "distribution-inverse",
       "semantics": "analysis-distributions",
-      "dialects": "analysis-distributions",
+      "dialects": "analysis-distributions-excel-digits",
       "implementation": "analysis-distributions",
       "version": 1
     },
@@ -9896,7 +9946,7 @@
       "contractStatus": "supported",
       "signature": "t-dist",
       "semantics": "analysis-distributions",
-      "dialects": "analysis-distributions",
+      "dialects": "analysis-distributions-excel-digits",
       "implementation": "analysis-distributions",
       "version": 1
     },
@@ -9907,7 +9957,7 @@
       "contractStatus": "supported",
       "signature": "distribution-tail",
       "semantics": "analysis-distributions",
-      "dialects": "analysis-distributions",
+      "dialects": "analysis-distributions-excel-digits",
       "implementation": "analysis-distributions",
       "version": 1
     },
@@ -9918,7 +9968,7 @@
       "contractStatus": "supported",
       "signature": "distribution-inverse",
       "semantics": "analysis-distributions",
-      "dialects": "analysis-distributions",
+      "dialects": "analysis-distributions-excel-digits",
       "implementation": "analysis-distributions",
       "version": 1
     },
@@ -9929,7 +9979,7 @@
       "contractStatus": "supported",
       "signature": "distribution-inverse",
       "semantics": "analysis-distributions",
-      "dialects": "analysis-distributions",
+      "dialects": "analysis-distributions-excel-digits",
       "implementation": "analysis-distributions",
       "version": 1
     },
@@ -9940,7 +9990,7 @@
       "contractStatus": "supported",
       "signature": "f-dist",
       "semantics": "analysis-distributions",
-      "dialects": "analysis-distributions",
+      "dialects": "analysis-distributions-excel-digits",
       "implementation": "analysis-distributions",
       "version": 1
     },
@@ -9951,7 +10001,7 @@
       "contractStatus": "supported",
       "signature": "f-tail",
       "semantics": "analysis-distributions",
-      "dialects": "analysis-distributions",
+      "dialects": "analysis-distributions-excel-digits",
       "implementation": "analysis-distributions",
       "version": 1
     },
@@ -9962,7 +10012,7 @@
       "contractStatus": "supported",
       "signature": "f-inverse",
       "semantics": "analysis-distributions",
-      "dialects": "analysis-distributions",
+      "dialects": "analysis-distributions-excel-digits",
       "implementation": "analysis-distributions",
       "version": 1
     },
@@ -9973,7 +10023,7 @@
       "contractStatus": "supported",
       "signature": "f-inverse",
       "semantics": "analysis-distributions",
-      "dialects": "analysis-distributions",
+      "dialects": "analysis-distributions-excel-digits",
       "implementation": "analysis-distributions",
       "version": 1
     },
@@ -9984,7 +10034,7 @@
       "contractStatus": "supported",
       "signature": "binom-dist",
       "semantics": "analysis-distributions",
-      "dialects": "analysis-distributions",
+      "dialects": "analysis-distributions-excel-digits",
       "implementation": "analysis-distributions",
       "version": 1
     },
@@ -10017,7 +10067,7 @@
       "contractStatus": "supported",
       "signature": "unary-number",
       "semantics": "analysis-distributions",
-      "dialects": "analysis-distributions",
+      "dialects": "analysis-distributions-excel-digits",
       "implementation": "analysis-distributions",
       "version": 1
     },
@@ -10028,7 +10078,7 @@
       "contractStatus": "supported",
       "signature": "unary-number",
       "semantics": "analysis-distributions",
-      "dialects": "analysis-distributions",
+      "dialects": "analysis-distributions-excel-digits",
       "implementation": "analysis-distributions",
       "version": 1
     },
@@ -10039,7 +10089,7 @@
       "contractStatus": "supported",
       "signature": "gamma-dist",
       "semantics": "analysis-distributions",
-      "dialects": "analysis-distributions",
+      "dialects": "analysis-distributions-excel-digits",
       "implementation": "analysis-distributions",
       "version": 1
     },
@@ -10050,7 +10100,7 @@
       "contractStatus": "supported",
       "signature": "gamma-inverse",
       "semantics": "analysis-distributions",
-      "dialects": "analysis-distributions",
+      "dialects": "analysis-distributions-excel-digits",
       "implementation": "analysis-distributions",
       "version": 1
     },
@@ -10061,7 +10111,7 @@
       "contractStatus": "supported",
       "signature": "beta-dist",
       "semantics": "analysis-distributions",
-      "dialects": "analysis-distributions",
+      "dialects": "analysis-distributions-excel-digits",
       "implementation": "analysis-distributions",
       "version": 1
     },
@@ -10072,7 +10122,7 @@
       "contractStatus": "supported",
       "signature": "beta-inverse",
       "semantics": "analysis-distributions",
-      "dialects": "analysis-distributions",
+      "dialects": "analysis-distributions-excel-digits",
       "implementation": "analysis-distributions",
       "version": 1
     },
@@ -10083,7 +10133,7 @@
       "contractStatus": "supported",
       "signature": "lognorm-dist",
       "semantics": "analysis-distributions",
-      "dialects": "analysis-distributions",
+      "dialects": "analysis-distributions-excel-digits",
       "implementation": "analysis-distributions",
       "version": 1
     },
@@ -10325,7 +10375,7 @@
       "contractStatus": "supported",
       "signature": "pair-arrays",
       "semantics": "analysis-descriptive",
-      "dialects": "analysis-descriptive",
+      "dialects": "analysis-correlation-excel-digits",
       "implementation": "analysis-descriptive",
       "version": 1
     },
@@ -10622,7 +10672,7 @@
       "contractStatus": "supported",
       "signature": "xirr",
       "semantics": "financial-iterative",
-      "dialects": "excel-documented",
+      "dialects": "excel-financial-iteration",
       "implementation": "analysis-finance",
       "version": 1
     },
@@ -10666,7 +10716,7 @@
       "contractStatus": "supported",
       "signature": "regression-predict",
       "semantics": "analysis-regression",
-      "dialects": "analysis-regression",
+      "dialects": "analysis-regression-excel-digits",
       "implementation": "analysis-regression",
       "version": 1
     },
@@ -10677,7 +10727,7 @@
       "contractStatus": "supported",
       "signature": "regression-fit",
       "semantics": "analysis-regression",
-      "dialects": "analysis-regression",
+      "dialects": "analysis-regression-excel-digits",
       "implementation": "analysis-regression",
       "version": 1
     },
@@ -10688,7 +10738,7 @@
       "contractStatus": "supported",
       "signature": "regression-fit",
       "semantics": "analysis-regression",
-      "dialects": "analysis-regression",
+      "dialects": "analysis-regression-excel-digits",
       "implementation": "analysis-regression",
       "version": 1
     },
@@ -10754,7 +10804,7 @@
       "contractStatus": "supported",
       "signature": "regression-predict",
       "semantics": "analysis-regression",
-      "dialects": "analysis-regression",
+      "dialects": "analysis-regression-excel-digits",
       "implementation": "analysis-regression",
       "version": 1
     },
@@ -11337,7 +11387,7 @@
       "contractStatus": "supported",
       "signature": "beta-inverse",
       "semantics": "analysis-distributions",
-      "dialects": "analysis-distributions",
+      "dialects": "analysis-distributions-excel-digits",
       "implementation": "analysis-compatibility",
       "version": 1
     },
@@ -11348,7 +11398,7 @@
       "contractStatus": "supported",
       "signature": "binom-dist",
       "semantics": "analysis-distributions",
-      "dialects": "analysis-distributions",
+      "dialects": "analysis-distributions-excel-digits",
       "implementation": "analysis-compatibility",
       "version": 1
     },
@@ -11359,7 +11409,7 @@
       "contractStatus": "supported",
       "signature": "distribution-tail",
       "semantics": "analysis-distributions",
-      "dialects": "analysis-distributions",
+      "dialects": "analysis-distributions-excel-digits",
       "implementation": "analysis-compatibility",
       "version": 1
     },
@@ -11370,7 +11420,7 @@
       "contractStatus": "supported",
       "signature": "distribution-inverse",
       "semantics": "analysis-distributions",
-      "dialects": "analysis-distributions",
+      "dialects": "analysis-distributions-excel-digits",
       "implementation": "analysis-compatibility",
       "version": 1
     },
@@ -11436,7 +11486,7 @@
       "contractStatus": "supported",
       "signature": "f-tail",
       "semantics": "analysis-distributions",
-      "dialects": "analysis-distributions",
+      "dialects": "analysis-distributions-excel-digits",
       "implementation": "analysis-compatibility",
       "version": 1
     },
@@ -11447,7 +11497,7 @@
       "contractStatus": "supported",
       "signature": "f-inverse",
       "semantics": "analysis-distributions",
-      "dialects": "analysis-distributions",
+      "dialects": "analysis-distributions-excel-digits",
       "implementation": "analysis-compatibility",
       "version": 1
     },
@@ -11469,7 +11519,7 @@
       "contractStatus": "supported",
       "signature": "gamma-dist",
       "semantics": "analysis-distributions",
-      "dialects": "analysis-distributions",
+      "dialects": "analysis-distributions-excel-digits",
       "implementation": "analysis-compatibility",
       "version": 1
     },
@@ -11480,7 +11530,7 @@
       "contractStatus": "supported",
       "signature": "gamma-inverse",
       "semantics": "analysis-distributions",
-      "dialects": "analysis-distributions",
+      "dialects": "analysis-distributions-excel-digits",
       "implementation": "analysis-compatibility",
       "version": 1
     },
@@ -11502,7 +11552,7 @@
       "contractStatus": "supported",
       "signature": "lognorm-inverse",
       "semantics": "analysis-distributions",
-      "dialects": "analysis-distributions",
+      "dialects": "analysis-distributions-excel-digits",
       "implementation": "analysis-compatibility",
       "version": 1
     },
@@ -11513,7 +11563,7 @@
       "contractStatus": "supported",
       "signature": "standardize",
       "semantics": "analysis-distributions",
-      "dialects": "analysis-distributions",
+      "dialects": "analysis-distributions-excel-digits",
       "implementation": "analysis-compatibility",
       "version": 1
     },
@@ -11546,7 +11596,7 @@
       "contractStatus": "supported",
       "signature": "norm-dist",
       "semantics": "analysis-distributions",
-      "dialects": "analysis-distributions",
+      "dialects": "analysis-distributions-excel-digits",
       "implementation": "analysis-compatibility",
       "version": 1
     },
@@ -11568,7 +11618,7 @@
       "contractStatus": "supported",
       "signature": "unary-number",
       "semantics": "analysis-distributions",
-      "dialects": "analysis-distributions",
+      "dialects": "analysis-distributions-excel-digits",
       "implementation": "analysis-compatibility",
       "version": 1
     },
@@ -11623,7 +11673,7 @@
       "contractStatus": "supported",
       "signature": "t-dist-tails",
       "semantics": "analysis-distributions",
-      "dialects": "analysis-distributions",
+      "dialects": "analysis-distributions-excel-digits",
       "implementation": "analysis-compatibility",
       "version": 1
     },
@@ -11634,7 +11684,7 @@
       "contractStatus": "supported",
       "signature": "distribution-inverse",
       "semantics": "analysis-distributions",
-      "dialects": "analysis-distributions",
+      "dialects": "analysis-distributions-excel-digits",
       "implementation": "analysis-compatibility",
       "version": 1
     },
@@ -12613,7 +12663,7 @@
       "contractStatus": "supported",
       "signature": "bond-yield",
       "semantics": "financial-iterative",
-      "dialects": "excel-documented",
+      "dialects": "excel-financial-iteration",
       "implementation": "analysis-securities",
       "version": 1
     },
@@ -12646,7 +12696,7 @@
       "contractStatus": "supported",
       "signature": "unary-number",
       "semantics": "scalar",
-      "dialects": "excel-documented",
+      "dialects": "excel-math-library",
       "implementation": "implemented-assisted",
       "version": 1
     },
@@ -12679,7 +12729,7 @@
       "contractStatus": "supported",
       "signature": "unary-number",
       "semantics": "scalar",
-      "dialects": "excel-documented",
+      "dialects": "excel-math-library",
       "implementation": "implemented-assisted",
       "version": 1
     },
@@ -12734,7 +12784,7 @@
       "contractStatus": "supported",
       "signature": "point-angle",
       "semantics": "scalar",
-      "dialects": "excel-documented",
+      "dialects": "excel-math-library",
       "implementation": "implemented-assisted",
       "version": 1
     },
@@ -12778,7 +12828,7 @@
       "contractStatus": "supported",
       "signature": "unary-number",
       "semantics": "scalar",
-      "dialects": "excel-documented",
+      "dialects": "excel-math-library",
       "implementation": "implemented-assisted",
       "version": 1
     },
@@ -12910,7 +12960,7 @@
       "contractStatus": "supported",
       "signature": "unary-number",
       "semantics": "scalar",
-      "dialects": "excel-documented",
+      "dialects": "excel-math-library",
       "implementation": "implemented-assisted",
       "version": 1
     },
@@ -12943,7 +12993,7 @@
       "contractStatus": "supported",
       "signature": "unary-number",
       "semantics": "scalar",
-      "dialects": "excel-documented",
+      "dialects": "excel-math-library",
       "implementation": "implemented-assisted",
       "version": 1
     },
@@ -12954,7 +13004,7 @@
       "contractStatus": "supported",
       "signature": "unary-number",
       "semantics": "scalar",
-      "dialects": "excel-documented",
+      "dialects": "excel-math-library",
       "implementation": "implemented-assisted",
       "version": 1
     },
@@ -12965,7 +13015,7 @@
       "contractStatus": "supported",
       "signature": "unary-number",
       "semantics": "scalar",
-      "dialects": "excel-documented",
+      "dialects": "excel-math-library",
       "implementation": "implemented-assisted",
       "version": 1
     },
@@ -13141,7 +13191,7 @@
       "contractStatus": "supported",
       "signature": "binom-dist-range",
       "semantics": "analysis-distributions",
-      "dialects": "analysis-distributions",
+      "dialects": "analysis-distributions-excel-digits",
       "implementation": "analysis-discrete",
       "version": 1
     },

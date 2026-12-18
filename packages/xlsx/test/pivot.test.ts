@@ -843,6 +843,26 @@ describe("XLSX pivot grouping, Show Values As, calculated fields and sorts by va
     );
   });
 
+  it("links a date field's levels from finer to coarser, as Excel 16.0.20625 opens them unrepaired", async () => {
+    const pivot = sales_pivot({
+      rows: [GROUP, GROUP + 1],
+      groups: [
+        { field: 0, dates: { by: "months" } },
+        { field: 0, dates: { by: "days" } },
+      ],
+    });
+    const cache = partText(await toXlsxWorkbook(dated([pivot])), CACHE_ONE);
+    const parent_of = (name: string) =>
+      new RegExp(
+        `<cacheField name="${name.replace(/[()]/g, "\\$&")}"[^>]*>(?:<sharedItems[^]*?</sharedItems>|<sharedItems[^>]*/>)?<fieldGroup(?: par="(\\d+)")?`,
+      ).exec(cache)?.[1];
+    expect([parent_of("Date"), parent_of("Days (Date)"), parent_of("Months (Date)")]).toEqual([
+      "4",
+      "3",
+      undefined,
+    ]);
+  });
+
   it("writes a grouped column field in item order, as Excel does under a sort by value", async () => {
     // Excel 16.0.20625 writes its own years field without a sort type. Given
     // `ascending`, it sorts the items again as it opens the file, and the
