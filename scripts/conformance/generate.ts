@@ -394,10 +394,12 @@ const CATEGORY_ASSERTIONS_BY_FUNCTION: Readonly<
   "QUARTILE.INC": { mixed: "ERROR.TYPE(QUARTILE.INC(C1,2))=6" },
   // A criterion, or the lookup value of MATCH, LOOKUP, VLOOKUP and HLOOKUP,
   // past 255 UTF-16 units is #VALUE!, as is SEARCH's text to find; FIND,
-  // XLOOKUP and XMATCH take longer text (Excel 16.0.20625).
+  // XLOOKUP and XMATCH take longer text. A wildcard `?` is one UTF-16 unit,
+  // an empty cell matches no pattern, and lookups and SEARCH read `~` before
+  // any character as making it literal (Excel 16.0.20625).
   COUNTIF: {
     boundary:
-      'AND(COUNTIF(C1,">1")=0,ERROR.TYPE(COUNTIF(C1,REPT("a",256)))=3,COUNTIF(C1,"<>"&REPT("a",253))=1)',
+      'AND(COUNTIF(C1,">1")=0,ERROR.TYPE(COUNTIF(C1,REPT("a",256)))=3,COUNTIF(C1,"<>"&REPT("a",253))=1,COUNTIF(D1:D2,"*")=0)',
   },
   COUNTIFS: { boundary: 'AND(COUNTIFS(C1,">1")=0,ERROR.TYPE(COUNTIFS(C1,"*"&REPT("a",255)))=3)' },
   // The sum range takes its size from the one-cell criteria range, so only B1 is summed.
@@ -405,18 +407,28 @@ const CATEGORY_ASSERTIONS_BY_FUNCTION: Readonly<
   MAXIFS: { boundary: 'AND(MAXIFS(C1,C1,0)=0,ERROR.TYPE(MAXIFS(C1,C1,REPT("a",256)))=3)' },
   SEARCH: {
     boundary:
-      'AND(SEARCH(C1,"10")=2,SEARCH(REPT("a",255),REPT("a",300))=1,ERROR.TYPE(SEARCH(REPT("a",256),REPT("a",300)))=3)',
+      'AND(SEARCH(C1,"10")=2,SEARCH(REPT("a",255),REPT("a",300))=1,ERROR.TYPE(SEARCH(REPT("a",256),REPT("a",300)))=3,SEARCH("x~y","xy")=1)',
   },
-  FIND: { boundary: 'AND(FIND(C1,"10")=2,FIND(REPT("a",300),REPT("a",301))=1)' },
-  MATCH: { boundary: 'AND(MATCH(C1,{1,0},0)=2,ERROR.TYPE(MATCH(REPT("a",256),{"a"},0))=3)' },
+  FIND: {
+    boundary:
+      'AND(FIND(C1,"10")=2,FIND(REPT("a",300),REPT("a",301))=1,FIND(REPT("a",3000)&"b",REPT("a",30000)&"b")=27001)',
+  },
+  MATCH: {
+    boundary:
+      'AND(MATCH(C1,{1,0},0)=2,ERROR.TYPE(MATCH(REPT("a",256),{"a"},0))=3,MATCH("*"&C1,{1,"x0"},0)=2,MATCH("~a",{"~a","a"},0)=2)',
+  },
   VLOOKUP: {
-    boundary: 'AND(VLOOKUP(C1,{0,5},2,FALSE)=5,ERROR.TYPE(VLOOKUP(REPT("a",256),{"a"},1,FALSE))=3)',
+    boundary:
+      'AND(VLOOKUP(C1,{0,5},2,FALSE)=5,ERROR.TYPE(VLOOKUP(REPT("a",256),{"a"},1,FALSE))=3,VLOOKUP("?"&C1,{"a0",5;"b",6},2,FALSE)=5)',
   },
   XLOOKUP: {
     boundary:
       'AND(XLOOKUP(C1,{0,1},{5,6})=5,XLOOKUP("*"&REPT("a",300),HSTACK("b","x"&REPT("a",300)),{1,2},,2)=2)',
   },
-  XMATCH: { boundary: 'AND(XMATCH(C1,{1,0})=2,XMATCH(REPT("a",300),HSTACK("b",REPT("a",300)))=2)' },
+  XMATCH: {
+    boundary:
+      'AND(XMATCH(C1,{1,0})=2,XMATCH(REPT("a",300),HSTACK("b",REPT("a",300)))=2,XMATCH("x~y",{"x~y","xy"},2)=2)',
+  },
   INDEX: { boundary: "INDEX(C1,1,1)=0" },
   ROW: { boundary: "ROW(C1)=1" },
   ROWS: { boundary: "ROWS(C1)=1" },
@@ -482,7 +494,8 @@ const CATEGORY_ASSERTIONS_BY_FUNCTION: Readonly<
   },
   HLOOKUP: {
     "range-array": "ROWS(HLOOKUP(C1:C2,A1:B3,2,FALSE))=2",
-    boundary: 'AND(HLOOKUP(C1,{0;5},2,FALSE)=5,ERROR.TYPE(HLOOKUP(REPT("a",256),{"a"},1,FALSE))=3)',
+    boundary:
+      'AND(HLOOKUP(C1,{0;5},2,FALSE)=5,ERROR.TYPE(HLOOKUP(REPT("a",256),{"a"},1,FALSE))=3,HLOOKUP("*",{1,"b";2,3},2,FALSE)=3)',
   },
   // FORMULATEXT and ISFORMULA describe the referenced cell, never its value,
   // and corpus inputs are literals. Each takes only a reference, so the error
@@ -493,14 +506,15 @@ const CATEGORY_ASSERTIONS_BY_FUNCTION: Readonly<
     error: "ISERROR(FORMULATEXT(OFFSET(A1,1/0,0)))",
     // D4 is the check's own cell, which it reads without a circular reference.
     boundary: 'AND(ISNA(FORMULATEXT(C1)),ISNUMBER(SEARCH("FORMULATEXT(D4)",FORMULATEXT(D4))))',
-    "range-array": "ISNA(FORMULATEXT(C1:C2))",
+    // A range gives one result for each cell.
+    "range-array": "AND(ROWS(FORMULATEXT(C1:C2))=2,ISNA(FORMULATEXT(C1:C2)))",
   },
   ISFORMULA: {
     empty: "ISFORMULA(C1)=FALSE",
     mixed: "ISFORMULA(C1)=FALSE",
     error: "ISERROR(ISFORMULA(OFFSET(A1,1/0,0)))",
     boundary: "AND(ISFORMULA(C1)=FALSE,ISFORMULA(D4))",
-    "range-array": "ISFORMULA(C1:C2)=FALSE",
+    "range-array": "AND(ROWS(ISFORMULA(C1:C2))=2,ISFORMULA(C1:C2)=FALSE)",
   },
   // A LAMBDA parameter is a name: Excel refuses `LAMBDA(1/0,…)`,
   // `LAMBDA(C1:C2,…)` and `LAMBDA(C1,…)` (an R1C1 reference) at entry, so the
