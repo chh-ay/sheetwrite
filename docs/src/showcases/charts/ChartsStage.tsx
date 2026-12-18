@@ -101,6 +101,7 @@ export function ChartsStage(props: ChartsStageProps) {
           <ShowcaseAction label="Change the chart type" result={`In Excel: ${type()?.excel ?? ""}`}>
             <div class="sw-showcase__try-form">
               <Select
+                disabled={live.scenario() === null}
                 id="charts-type"
                 label="Chart type"
                 onChange={(value) =>
@@ -143,6 +144,7 @@ export function ChartsStage(props: ChartsStageProps) {
           <ShowcaseAction label="Move the legend">
             <div class="sw-showcase__try-form">
               <Select
+                disabled={live.scenario() === null}
                 id="charts-legend"
                 label="Legend"
                 onChange={(value) =>

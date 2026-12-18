@@ -89,6 +89,7 @@ export function FormattingStage(props: FormattingStageProps) {
           />
           <ShowcaseAction label="Pick a number format" result={`B3 as ${format_label()}`}>
             <Select
+              disabled={budget() === null}
               id="formatting-format"
               label="Number format"
               onChange={(code) =>
@@ -119,6 +120,7 @@ export function FormattingStage(props: FormattingStageProps) {
             }
           >
             <Select
+              disabled={budget() === null}
               id="formatting-font"
               label="Font"
               onChange={(family) =>

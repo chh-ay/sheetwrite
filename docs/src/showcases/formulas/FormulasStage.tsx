@@ -144,6 +144,7 @@ export function FormulasStage(props: FormulasStageProps) {
             }
           >
             <Select
+              disabled={!ready()}
               id="formulas-recipe"
               label="Formula"
               onChange={show_panel}

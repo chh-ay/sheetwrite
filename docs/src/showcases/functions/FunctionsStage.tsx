@@ -70,23 +70,23 @@ export function FunctionsStage(props: FunctionsStageProps) {
   const input_step = () =>
     family().id === "links"
       ? {
-          label: "Change C10 in Budget.xlsx",
-          field: "C10 in Budget.xlsx",
-          placeholder: String(live.snapshot()?.linkedValue ?? ""),
-          submit: "Update Values",
-          run: (current: FunctionsScenario) => {
-            const value = Number(draft());
-            if (!Number.isFinite(value)) throw new Error("C10 in Budget.xlsx takes a number");
-            return current.updateLinkedValue(value);
-          },
-        }
+        label: "Change C10 in Budget.xlsx",
+        field: "C10 in Budget.xlsx",
+        placeholder: String(live.snapshot()?.linkedValue ?? ""),
+        submit: "Update Values",
+        run: (current: FunctionsScenario) => {
+          const value = Number(draft());
+          if (!Number.isFinite(value)) throw new Error("C10 in Budget.xlsx takes a number");
+          return current.updateLinkedValue(value);
+        },
+      }
       : {
-          label: `Change ${family().firstInput.label.toLowerCase()} in B2`,
-          field: `${family().firstInput.label} in B2`,
-          placeholder: String(family().firstInput.value),
-          submit: "Set B2",
-          run: (current: FunctionsScenario) => current.setFirstInput(parsed_input(draft())),
-        };
+        label: `Change ${family().firstInput.label.toLowerCase()} in B2`,
+        field: `${family().firstInput.label} in B2`,
+        placeholder: String(family().firstInput.value),
+        submit: "Set B2",
+        run: (current: FunctionsScenario) => current.setFirstInput(parsed_input(draft())),
+      };
 
   return (
     <ShowcaseStage
@@ -97,6 +97,7 @@ export function FunctionsStage(props: FunctionsStageProps) {
             result={<span data-testid="functions-family-result">{family_result()}</span>}
           >
             <Select
+              disabled={live.scenario() === null}
               id="functions-family"
               label="Category"
               onChange={(value) =>
