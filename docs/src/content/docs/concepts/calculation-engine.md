@@ -149,7 +149,7 @@ recalculation, so every formula in one recalculation sees the same time.
 
 ## Volatile functions
 
-`OFFSET`, `INDIRECT`, `RAND`, `RANDBETWEEN`, `TODAY`, `NOW`, `SHEET`, `SHEETS` and `INFO` are volatile.
+`OFFSET`, `INDIRECT`, `RAND`, `RANDBETWEEN`, `RANDARRAY`, `TODAY`, `NOW`, `SHEET`, `SHEETS` and `INFO` are volatile.
 Each transaction that changes cell inputs recalculates them and their dependents,
 as in Excel. A transaction without cell changes recalculates nothing. Other
 formulas recalculate only when a cell they read changes. Workbooks without

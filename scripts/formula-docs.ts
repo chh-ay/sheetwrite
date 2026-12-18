@@ -30,6 +30,8 @@ interface FormulaArgument {
 interface SignatureProfile {
   readonly arguments: readonly FormulaArgument[];
   readonly returns: string;
+  /** `false` for an add-in function, which Excel enters with any arguments. */
+  readonly entryChecked: boolean;
 }
 
 interface FormulaRecord {
@@ -112,7 +114,11 @@ function parse_signature_profiles(value: unknown): Record<string, SignatureProfi
       });
       return [
         id,
-        { arguments: args, returns: string(raw.returns, `signatureProfiles.${id}.returns`) },
+        {
+          arguments: args,
+          returns: string(raw.returns, `signatureProfiles.${id}.returns`),
+          entryChecked: raw.entryChecked !== false,
+        },
       ];
     }),
   );
@@ -202,8 +208,9 @@ function parse_functions(value: unknown): FormulaRecord[] {
   });
 }
 
-/** Flag bit of one generated built-in function row; core reads the same bit. */
+/** Flag bits of one generated built-in function row; core reads the same bits. */
 const FUNCTION_FLAG_VOLATILE = 1;
+const FUNCTION_FLAG_ANY_ARGUMENT_COUNT = 2;
 
 /** An argument name from a part of a syntax line: `[sum_range]` is `sum_range`; a repeating `number1` is `number`. */
 function excel_argument_name(part: string, repeating: boolean): string {
@@ -281,7 +288,9 @@ export function renderFunctionMetadata(
     const names_index = argument_names.get(names) ?? argument_names.size;
     argument_names.set(names, names_index);
 
-    const flags = volatileNames.has(formula.canonical) ? FUNCTION_FLAG_VOLATILE : 0;
+    const flags =
+      (volatileNames.has(formula.canonical) ? FUNCTION_FLAG_VOLATILE : 0) |
+      (profile.entryChecked ? 0 : FUNCTION_FLAG_ANY_ARGUMENT_COUNT);
 
     return [formula.canonical, ...formula.aliases].map((name) =>
       JSON.stringify([name, family_index, profile_index, flags, names_index]),

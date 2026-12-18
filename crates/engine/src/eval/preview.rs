@@ -6,7 +6,7 @@
 //! referenced formula is read from its stored result, nothing registers a
 //! dependency, writes a cell or a spill, or creates history. Before
 //! evaluation, a walk over the tree refuses functions that change state
-//! (RAND, RANDBETWEEN) and host functions. During evaluation the existing
+//! (RAND, RANDBETWEEN, RANDARRAY) and host functions. During evaluation the existing
 //! range, array, text and LAMBDA checks apply the smaller limits of
 //! `preview_limits`, so a preview stays within its time budget.
 //!
@@ -16,7 +16,7 @@
 
 use wasm_bindgen::prelude::*;
 
-use crate::calc::{Ast, Func, NameId};
+use crate::calc::{Ast, NameId};
 use crate::cells::{encode_num, encode_str_id};
 use crate::convert::usize_from_u32;
 use crate::formula_slots::{FormulaResults, FormulaWork};
@@ -431,7 +431,7 @@ impl SafetyWalk<'_> {
             return self.refuse(FormulaPreviewStatus::CostLimit);
         }
 
-        if matches!(ast, Ast::Func(Func::Rand | Func::RandBetween, ..)) {
+        if matches!(ast, Ast::Func(func, ..) if func.draws_random()) {
             return self.refuse(FormulaPreviewStatus::UnsafeFunction);
         }
         if let Ast::DefinedName(id, _) = ast {
