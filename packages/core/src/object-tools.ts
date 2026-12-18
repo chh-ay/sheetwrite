@@ -49,7 +49,7 @@ interface ToolsSize {
 }
 
 /** The first side of `box` where the pane, `pane` large, shows the whole of the buttons. */
-export function toolsSide(
+function tools_side(
   box: PaneBox,
   pane: { readonly width: number; readonly height: number },
   size: ToolsSize,
@@ -146,7 +146,7 @@ export class ChartTools {
   place(box: PlacedBox, extents: PaneExtents): boolean {
     const pane = pane_size(box, extents);
     this.size ??= this.measure();
-    const side = toolsSide(box, pane, this.size);
+    const side = tools_side(box, pane, this.size);
     // Beside a chart cut by the pane's top, the buttons come down to its first
     // row on screen; over, under or inside one cut by the pane's far edge,
     // they come back to that edge.
