@@ -21,7 +21,8 @@ async function included_paths(): Promise<string[]> {
     for (const source of rust_sources) {
       const source_path = join(crate_root, source);
       const text = await readFile(source_path, "utf8");
-      for (const [, target] of text.matchAll(INCLUDE)) {
+      for (const match of text.matchAll(INCLUDE)) {
+        const target = match[1] ?? "";
         const from = target.startsWith("/") ? crate_root : dirname(source_path);
         included.push(relative(ROOT, join(from, target)).replaceAll("\\", "/"));
       }

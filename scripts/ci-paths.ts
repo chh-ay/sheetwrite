@@ -29,10 +29,7 @@ const RUST_INDEPENDENT_PATHS = [
   /^test\/(?!fixtures\/)/,
 ] as const;
 
-function every_path_independent(
-  paths: readonly string[],
-  independent: readonly RegExp[],
-): boolean {
+function every_path_independent(paths: readonly string[], independent: readonly RegExp[]): boolean {
   if (paths.length === 0) return false;
   return paths.every((path) => independent.some((pattern) => pattern.test(path)));
 }
