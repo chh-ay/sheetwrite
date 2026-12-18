@@ -16,8 +16,8 @@ use crate::convert::{u32_from_usize, usize_from_u32};
 use crate::formula_rewrite::rewrite_references;
 use crate::formula_xlsx::cell_formula_from_xlsx;
 use sheetwrite_xlsx::{
-    Cell, CellAddress, ErrorKind, FormulaKind, Limits, SheetEvent, SheetSource, Value as FileValue,
-    WorkbookReader,
+    Cell, CellAddress, CellRange, ErrorKind, FormulaKind, Limits, SheetEvent, SheetSource,
+    Value as FileValue, WorkbookReader,
 };
 
 /// Rows of one block written at once: a block's cells stay a few MiB for a
@@ -161,6 +161,68 @@ struct StoreSink<'a> {
     /// The style a row gives its cells without one.
     row_style: Option<u32>,
     shared: Vec<Option<SharedMaster>>,
+    spills: SpillAreas,
+}
+
+/// The areas of the dynamic arrays read so far that reach the row being
+/// read. Excel saves the values a dynamic array spilled in the cells it
+/// covers; read as values, they would block the spill.
+///
+/// The active areas sit in a vector sorted by first column: areas that reach
+/// one row never share a column, so a cell finds the only candidate by
+/// binary search. A map and a heap cost the lazily loaded family 4 KB Brotli.
+#[derive(Default)]
+struct SpillAreas {
+    active: Vec<CellRange>,
+    /// The row the areas were last dropped for.
+    expired_for: u32,
+}
+
+impl SpillAreas {
+    /// Drops the areas that end above `row`, once per row.
+    fn expire(&mut self, row: u32) {
+        if row != self.expired_for {
+            self.active.retain(|area| area.last.row >= row);
+            self.expired_for = row;
+        }
+    }
+
+    /// The index of the first active area that starts after `column`.
+    fn after(&self, column: u32) -> usize {
+        self.active
+            .partition_point(|area| area.first.column <= column)
+    }
+
+    /// Whether an area covers `at`, other than its formula's own cell.
+    fn covers(&mut self, at: CellAddress) -> bool {
+        if self.active.is_empty() {
+            return false;
+        }
+        self.expire(at.row);
+        let index = self.after(at.column);
+        index
+            .checked_sub(1)
+            .and_then(|left| self.active.get(left))
+            .is_some_and(|area| {
+                at.column <= area.last.column && at.row >= area.first.row && at != area.first
+            })
+    }
+
+    /// Adds the area of a dynamic array whose formula is at its first cell,
+    /// unless it overlaps an active area, which then keeps its cells.
+    fn add(&mut self, area: CellRange) {
+        self.expire(area.first.row);
+        let index = self.after(area.first.column);
+        let left = index.checked_sub(1).and_then(|left| self.active.get(left));
+        let overlaps = left.is_some_and(|other| other.last.column >= area.first.column)
+            || self
+                .active
+                .get(index)
+                .is_some_and(|right| right.first.column <= area.last.column);
+        if !overlaps {
+            self.active.insert(index, area);
+        }
+    }
 }
 
 impl<'a> StoreSink<'a> {
@@ -177,6 +239,7 @@ impl<'a> StoreSink<'a> {
             formulas: FxHashMap::default(),
             row_style: None,
             shared: Vec::new(),
+            spills: SpillAreas::default(),
         }
     }
 
@@ -229,6 +292,10 @@ impl<'a> StoreSink<'a> {
         };
         let written = match formula {
             Some(formula_cell) => formula_cell,
+            None if self.spills.covers(cell.address) => StyledCell {
+                style,
+                ..StyledCell::EMPTY
+            },
             None => self.literal(cell.value, style),
         };
         self.cells[offset] = written;
@@ -247,6 +314,11 @@ impl<'a> StoreSink<'a> {
     ) -> Option<StyledCell> {
         let at = cell.address;
         let dynamic_array = kind == FormulaKind::Array && cell.cell_metadata > 0;
+        if let Some(area) = cell.formula.as_ref().and_then(|formula| formula.range) {
+            if dynamic_array && area.first == at {
+                self.spills.add(area);
+            }
+        }
         let entry = match kind {
             FormulaKind::Normal | FormulaKind::Array => {
                 self.parse(&editor_spelling(text, dynamic_array), at)
