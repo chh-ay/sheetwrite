@@ -118,9 +118,10 @@ pub(super) fn apply(func: Func, values: &FuncAccumulator) -> Option<EvalResult> 
         Func::Value => value(values),
         Func::Clean => unary_text(values, clean_text),
         Func::Rept => repeat(values),
-        Func::Char => character(values, false),
-        Func::Code | Func::Unicode => code(values),
-        Func::UniChar => character(values, true),
+        Func::Char => character(values),
+        Func::Code => code(values),
+        Func::Unicode => code_point(values),
+        Func::UniChar => unicode_character(values),
         Func::Proper => proper(values),
         Func::NumberValue => number_value(values),
         _ => return None,
@@ -344,11 +345,13 @@ fn text_join(values: &FuncAccumulator) -> Value {
     if let Err(error) = require_arity(values, 3, 254) {
         return Value::Error(error);
     }
-    let delimiter = match text_arg(values, 0, None) {
+    // A missing delimiter is empty and a missing ignore_empty is TRUE:
+    // `TEXTJOIN(,,"a","","b")` is "ab" in Excel 16.0.
+    let delimiter = match text_arg(values, 0, Some("")) {
         Ok(value) => value,
         Err(error) => return Value::Error(error),
     };
-    let ignore_empty = match bool_arg(values, 1, None) {
+    let ignore_empty = match bool_arg(values, 1, Some(true)) {
         Ok(value) => value,
         Err(error) => return Value::Error(error),
     };
@@ -585,24 +588,83 @@ fn repeat(values: &FuncAccumulator) -> Value {
     Value::text(output)
 }
 
-fn character(values: &FuncAccumulator, unicode: bool) -> Value {
-    if let Err(error) = require_arity(values, 1, 1) {
-        return Value::Error(error);
-    }
-    let code = match integer_arg(values, 0, None) {
+/// The characters of codes 128–159 in Windows code page 1252, which CHAR
+/// and CODE use (Excel 16.0: `CHAR(128)` is "€"). The five codes the page
+/// leaves unassigned stand for the control characters of the same number.
+const WINDOWS_1252_HIGH: [char; 32] = [
+    '€', '\u{81}', '‚', 'ƒ', '„', '…', '†', '‡', 'ˆ', '‰', 'Š', '‹', 'Œ', '\u{8d}', 'Ž', '\u{8f}',
+    '\u{90}', '‘', '’', '“', '”', '•', '–', '—', '˜', '™', 'š', '›', 'œ', '\u{9d}', 'ž', 'Ÿ',
+];
+
+/// The code CODE gives a character that code page 1252 lacks: `?`.
+const UNMAPPED_CODE: u8 = b'?';
+
+/// CHAR: the character of a code page 1252 code from 1 to 255.
+fn character(values: &FuncAccumulator) -> Value {
+    let code = match single_code(values) {
         Ok(code) => code,
         Err(error) => return Value::Error(error),
     };
-    if (!unicode && !(1..=255).contains(&code)) || (unicode && code <= 0) {
+    let Some(byte) = u8::try_from(code).ok().filter(|&byte| byte > 0) else {
         return Value::Error(FormulaError::Value);
-    }
-    match u32::try_from(code).ok().and_then(char::from_u32) {
-        Some(character) => Value::text(character.to_string()),
-        None => Value::Error(FormulaError::Value),
+    };
+    let high = usize::from(byte).checked_sub(0x80);
+    let shown = high
+        .and_then(|index| WINDOWS_1252_HIGH.get(index).copied())
+        .unwrap_or_else(|| char::from(byte));
+    Value::text(shown.to_string())
+}
+
+/// UNICHAR: the character of a code point. A surrogate or a noncharacter
+/// (U+FDD0–U+FDEF, and the last two code points of each plane) is `#N/A`,
+/// a code outside Unicode `#VALUE!`, as in Excel 16.0.
+fn unicode_character(values: &FuncAccumulator) -> Value {
+    let code = match single_code(values) {
+        Ok(code) => code,
+        Err(error) => return Value::Error(error),
+    };
+    let Some(point) = u32::try_from(code)
+        .ok()
+        .filter(|&point| (1..=u32::from(char::MAX)).contains(&point))
+    else {
+        return Value::Error(FormulaError::Value);
+    };
+    let noncharacter = (0xFDD0..=0xFDEF).contains(&point) || point & 0xFFFE == 0xFFFE;
+    match char::from_u32(point).filter(|_| !noncharacter) {
+        Some(shown) => Value::text(shown.to_string()),
+        None => Value::Error(FormulaError::Na),
     }
 }
 
+fn single_code(values: &FuncAccumulator) -> Result<i64, FormulaError> {
+    require_arity(values, 1, 1)?;
+    integer_arg(values, 0, None)
+}
+
+/// CODE: the code page 1252 code of the first character, `?` (63) for a
+/// character the page lacks (Excel 16.0: `CODE("€")` is 128, `CODE("😀")`
+/// 63).
 fn code(values: &FuncAccumulator) -> Value {
+    first_character(values, |first| {
+        let code = u32::from(first);
+        let byte = match u8::try_from(code) {
+            Ok(byte) if !(0x80..0xA0).contains(&byte) => byte,
+            Ok(_) | Err(_) => WINDOWS_1252_HIGH
+                .iter()
+                .position(|&high| high == first)
+                .and_then(|index| u8::try_from(index + 0x80).ok())
+                .unwrap_or(UNMAPPED_CODE),
+        };
+        f64::from(byte)
+    })
+}
+
+/// UNICODE: the code point of the first character.
+fn code_point(values: &FuncAccumulator) -> Value {
+    first_character(values, |first| f64::from(u32::from(first)))
+}
+
+fn first_character(values: &FuncAccumulator, number: impl FnOnce(char) -> f64) -> Value {
     if let Err(error) = require_arity(values, 1, 1) {
         return Value::Error(error);
     }
@@ -610,8 +672,8 @@ fn code(values: &FuncAccumulator) -> Value {
         Ok(text) => text
             .chars()
             .next()
-            .map_or(Value::Error(FormulaError::Value), |ch| {
-                Value::number(f64::from(u32::from(ch)))
+            .map_or(Value::Error(FormulaError::Value), |first| {
+                Value::number(number(first))
             }),
         Err(error) => Value::Error(error),
     }
