@@ -20,6 +20,10 @@ Before changing any Rust crate (`crates/engine`, `crates/history`, `crates/queri
 
 The public API is camelCase and internal TypeScript is snake_case. Read "Naming" in `CONTRIBUTING.md` before you name anything; `bun run naming:check` checks it.
 
+### Design
+
+Before any change to the grid UI or the website, read `docs/contributing/design.md`: the spacing scale, layout, component and copy rules both follow.
+
 ### Command glyphs
 
 A command that the toolbar, the ribbon, the context menu or the sheet tab menu shows needs its own glyph on the icon sheet, in the sheet's style. See "Adding a glyph" in `CONTRIBUTING.md`.

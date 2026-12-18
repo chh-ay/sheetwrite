@@ -237,7 +237,13 @@ export interface Store {
   setProtectionResolver?(resolver: ProtectionResolver | undefined, mode?: MutationPolicyMode): void;
   /** Calls `fn` after each committed transaction; returns a function that removes it. */
   on(evt: "change", fn: (event: ChangeEvent) => void): () => void;
-  /** Opt in to per-cell before/after capture for packed and clear operations. */
+  /**
+   * Opt in to per-cell before/after capture for `setBlock`, `restoreBlock`,
+   * `clearRange`, `moveCells`, `moveRows`, `moveColumns` and `permuteRows`, so
+   * {@link ChangeEvent.changes} lists every cell they change. Capture reads
+   * each cell before the write, so it is off unless the grid has a row
+   * bridge: `Sheetwrite` with `getRowId`, or `SheetwriteGrid` with `rowBridge`.
+   */
   setDetailedChangeCapture?(enabled: boolean): void;
   /** Explicit partial-data state for paged datasource stores. */
   queryCapability?(sheet: SheetId): QueryCapability;
