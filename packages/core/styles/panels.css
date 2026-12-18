@@ -241,6 +241,23 @@ button.sheetwrite-panel-control:not(.sheetwrite-select) {
   background-color: var(--sheetwrite-color-surface);
 }
 
+/* Version history's Changes heading and Compare field stay at the top of the
+   panel while the change cards scroll under them, so the comparison in view
+   is always named: a band across the panel on its surface, over a divider,
+   that covers the body's padding as it sticks. In the flow it fills the
+   section's top padding, so it sits where the heading would. */
+.sheetwrite-history-compare {
+  position: sticky;
+  top: calc(-1 * var(--sheetwrite-space-md));
+  z-index: var(--sheetwrite-z-overlay);
+  display: grid;
+  gap: var(--sheetwrite-space-sm);
+  margin: calc(-1 * var(--sheetwrite-space-md)) calc(-1 * var(--sheetwrite-space-md)) 0;
+  padding: var(--sheetwrite-space-md) var(--sheetwrite-space-md) var(--sheetwrite-space-sm);
+  border-bottom: var(--sheetwrite-hairline) solid var(--sheetwrite-color-border-subtle);
+  background-color: var(--sheetwrite-color-surface);
+}
+
 .sheetwrite-panel-note,
 .sheetwrite-panel-status {
   margin: 0;
