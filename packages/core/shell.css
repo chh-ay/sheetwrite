@@ -171,6 +171,19 @@
   margin-inline-end: var(--sheetwrite-space-xs);
 }
 
+/* Ready on a phone's row takes no room, so a narrowing line never shows it
+   cut; screen readers still read it. The circular reference in its place
+   stays. */
+.sheetwrite-shell-status[data-narrow][data-ready]:not(:focus-visible)
+  > .sheetwrite-shell-mode:not(:has(> .sheetwrite-shell-circular)) {
+  position: absolute;
+  width: var(--sheetwrite-hairline);
+  height: var(--sheetwrite-hairline);
+  margin: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+
 /* The circular reference in the mode's place is a glyph and a cell. It needs
    no padding: the + button's hit area spaces it from the tabs and the row's
    padding from the edge, and the 8 px saved keep a short active sheet name

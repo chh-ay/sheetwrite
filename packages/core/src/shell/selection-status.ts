@@ -188,13 +188,14 @@ const NARROW_ROW_WIDTH = 600;
  * When the line is narrower than its text, it drops whole parts as Excel's
  * status bar does: the selection size first, then the records found and the
  * undo step, then Count, then Average, then Sum, the total people read most.
- * The cell mode and a circular reference are never dropped; on a row narrower
- * than a tablet's the circular reference shows as the warning glyph and its
- * cell in Ready's place, or as the glyph alone where the active sheet tab
- * needs the cell's room. There an idle line, one that only says Ready, takes
- * no room, so the sheet tabs
- * beside it get the width; Enter, Edit, Point and any other part bring it
- * back. Screen readers still hear every part.
+ * The cell mode and a circular reference are never dropped, except Ready on
+ * a row narrower than a tablet's: it shows nothing a reader acts on, so it
+ * takes no room there and the sheet tabs beside it keep the active sheet's
+ * name; the parts narrow and drop first, and an idle line takes no room at
+ * all. Enter, Edit and Point keep theirs. On such a row a circular reference
+ * shows in Ready's place as the warning glyph and its cell, or as the glyph
+ * alone where the active sheet tab needs the cell's room. Screen readers
+ * still hear every part.
  *
  * @param host - Element the status is appended to.
  * @param grid - The grid whose selection and mode the status follows.
@@ -268,12 +269,12 @@ export function createSelectionStatus(host: HTMLElement, grid: Grid): ShellPiece
     circular_part.hidden = circular === "" || replaces_mode;
     // The line may narrow to its cell mode, or the circular reference's glyph
     // in its place, and its end padding, and no further, so the tab strip
-    // beside it narrows and scrolls before either is cut; an idle line on a
-    // narrow row takes no room at all. The width is set on the host, where the
-    // strip reads it too; it counts the row's gap before the line, which the
-    // strip's room leaves out.
+    // beside it narrows and scrolls before either is cut; on a narrow row
+    // Ready, the mode with nothing to say, keeps no room. The width is set on
+    // the host, where the strip reads it too; it counts the row's gap before
+    // the line, which the strip's room leaves out.
     let least = 0;
-    if (!(is_narrow && output.hasAttribute("data-idle"))) {
+    if (!(is_narrow && current_mode === "ready" && !mark)) {
       const end = mark?.firstElementChild ?? mode;
       const end_padding = Number.parseFloat(getComputedStyle(output).paddingInlineEnd) || 0;
       const row_gap = Number.parseFloat(getComputedStyle(host).columnGap) || 0;
@@ -318,6 +319,7 @@ export function createSelectionStatus(host: HTMLElement, grid: Grid): ShellPiece
   let current_mode: CellMode = "ready";
   let line = "";
   const mark_idle = (): void => {
+    output.toggleAttribute("data-ready", current_mode === "ready");
     output.toggleAttribute("data-idle", current_mode === "ready" && line === "");
   };
   const show_mode = (cell_mode: CellMode): void => {

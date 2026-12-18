@@ -443,7 +443,7 @@ button.sheetwrite-panel-card {
 .sheetwrite-panel-area {
   display: grid;
   align-content: start;
-  gap: var(--sheetwrite-hairline);
+  gap: var(--sheetwrite-space-xs);
   margin: 0;
   padding: var(--sheetwrite-space-xs);
   border: var(--sheetwrite-hairline) solid var(--sheetwrite-color-divider);
@@ -502,10 +502,8 @@ button.sheetwrite-panel-card {
   overflow-wrap: anywhere;
 }
 
+/* A measure's kind beside its name: secondary text, not a boxed label. */
 .sheetwrite-panel-badge {
-  padding: 0 var(--sheetwrite-space-xs);
-  border-radius: var(--sheetwrite-radius-mark, var(--sheetwrite-radius-xs));
-  background: var(--sheetwrite-color-fill-hover);
   color: var(--sheetwrite-color-text-tertiary);
   font-size: var(--sheetwrite-text-label);
 }
@@ -521,13 +519,13 @@ button.sheetwrite-panel-card {
 }
 
 /* Filters and Columns beside each other above Rows and Values, as Excel
-   shows the four areas; a phone stacks them. */
+   shows the four areas; a phone stacks them. The space over them parts them
+   from the framed field list; a rule as well would part them twice. */
 .sheetwrite-pivot-areas {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: var(--sheetwrite-space-sm);
-  padding-top: var(--sheetwrite-space-md);
-  border-top: var(--sheetwrite-hairline) solid var(--sheetwrite-color-border-subtle);
+  gap: var(--sheetwrite-space-related);
+  margin-top: calc(var(--sheetwrite-space-group) - var(--sheetwrite-space-md));
 }
 
 .sheetwrite-pivot-area {
@@ -552,9 +550,9 @@ button.sheetwrite-panel-card {
   background: var(--sheetwrite-color-fill-selected);
 }
 
-/* An area entry is a chip with its own ▾, as in Excel. */
+/* An area entry is a chip with its own ▾, as in Excel: a fill in the area's
+   frame, with no border of its own, so one thing marks it. */
 .sheetwrite-panel-area-item {
-  border: var(--sheetwrite-hairline) solid var(--sheetwrite-color-border-subtle);
   background: var(--sheetwrite-color-surface-subtle);
 }
 

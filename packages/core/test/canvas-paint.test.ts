@@ -10,7 +10,6 @@ import {
   getMergeIndexResourceStatsForTest,
   installExcelTextLayout,
   layoutTextLines,
-  type PaintDamage,
   paintFrame,
   resetExcelTextLayoutForTest,
   resetMergeIndexResourceStatsForTest,
@@ -24,6 +23,7 @@ import { contrastRatio, parseRgbColor, relativeLuminance } from "../src/color-co
 import { EXCEL_TEXT_LAYOUT } from "../src/excel-text-layout.js";
 import { DEFAULT_THEME, initSheetwrite } from "../src/grid.js";
 import { listButtonRect } from "../src/overlay-painter.js";
+import type { PaintDamage } from "../src/scroll-strip.js";
 import { SheetwriteStore } from "../src/store.js";
 import { KIND_ERROR, KIND_STRING } from "../src/store/wire-tags.js";
 import type {
