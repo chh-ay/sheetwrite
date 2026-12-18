@@ -147,11 +147,12 @@
      density sets the tier): 32 px standard and 24 px compact (the ribbon,
      toolbars, dense lists), and on a touch screen the whole target. Larger
      text or a larger unit grows it past that: it is never shorter than a
-     line between two of the smallest spaces. */
+     line and a related space, rounded down to the pixel so a 13 px body's
+     line (16.25 px) keeps a dense 24 px control at 24. */
   --sheetwrite-size-compact: var(--sheetwrite-target-dense, 24px);
   --sheetwrite-size-control: max(
     var(--sheetwrite-target, var(--sheetwrite-tier-control, var(--sheetwrite-target-fine, 32px))),
-    calc(1lh + 2 * var(--sheetwrite-space-xs))
+    round(down, 1lh + var(--sheetwrite-space-md), var(--sheetwrite-hairline))
   );
   /* A menu or list row; a touch screen makes it the whole target. */
   --sheetwrite-size-row: var(
