@@ -139,10 +139,12 @@ impl CellStore {
     }
 }
 
-/// The master of a shared formula group: its cell and its text in editor spelling.
+/// The master of a shared formula group: its cell, its text in editor
+/// spelling and its entry, which its members copy.
 struct SharedMaster {
     at: CellAddress,
     text: String,
+    entry: FormulaEntry,
 }
 
 /// Fills one sheet a block of rows at a time through the store's range writer.
@@ -245,35 +247,51 @@ impl<'a> StoreSink<'a> {
     ) -> Option<StyledCell> {
         let at = cell.address;
         let dynamic_array = kind == FormulaKind::Array && cell.cell_metadata > 0;
-        let source = match kind {
-            FormulaKind::Normal | FormulaKind::Array => editor_spelling(text, dynamic_array),
-            FormulaKind::Shared(group) if text.is_empty() => {
-                let master = self.shared.get(usize_from_u32(group))?.as_ref()?;
-                let row_delta = i64::from(at.row) - i64::from(master.at.row);
-                let column_delta = i64::from(at.column) - i64::from(master.at.column);
-                rewrite_references(&master.text, |reference, _| {
-                    translate_relative_refs(reference, row_delta, column_delta);
-                })
+        let entry = match kind {
+            FormulaKind::Normal | FormulaKind::Array => {
+                self.parse(&editor_spelling(text, dynamic_array), at)
             }
+            FormulaKind::Shared(group) if text.is_empty() => self.member(group, at)?,
             FormulaKind::Shared(group) => {
                 let spelled = editor_spelling(text, false);
+                let entry = self.parse(&spelled, at);
                 let index = usize_from_u32(group);
                 if self.shared.len() <= index {
                     self.shared.resize_with(index + 1, || None);
                 }
                 self.shared[index] = Some(SharedMaster {
                     at,
-                    text: spelled.clone(),
+                    text: spelled,
+                    entry: entry.clone(),
                 });
-                spelled
+                entry
             }
             FormulaKind::DataTable | FormulaKind::Unknown => return None,
         };
-        let entry = self
-            .store
-            .parse_formula_entry(&source, self.sheet, at.row, at.column);
         self.formulas.insert((at.row, at.column), entry);
         Some(StyledCell::formula(style))
+    }
+
+    fn parse(&self, source: &str, at: CellAddress) -> FormulaEntry {
+        self.store
+            .parse_formula_entry(source, self.sheet, at.row, at.column)
+    }
+
+    /// The entry of a member of shared formula `group` at `at`: the master's
+    /// tree moved, which costs no parse; where that could differ from Excel,
+    /// the master's text with its references moved, parsed.
+    fn member(&self, group: u32, at: CellAddress) -> Option<FormulaEntry> {
+        let master = self.shared.get(usize_from_u32(group))?.as_ref()?;
+        let row_delta = i64::from(at.row) - i64::from(master.at.row);
+        let column_delta = i64::from(at.column) - i64::from(master.at.column);
+        let names = self.store.name_scope(self.sheet);
+        if let Some(moved) = master.entry.translated(names, row_delta, column_delta) {
+            return Some(moved);
+        }
+        let source = rewrite_references(&master.text, |reference, _| {
+            translate_relative_refs(reference, row_delta, column_delta);
+        });
+        Some(self.parse(&source, at))
     }
 
     fn literal(&mut self, value: FileValue<'_>, style: u32) -> StyledCell {

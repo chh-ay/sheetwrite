@@ -11,6 +11,8 @@
 //! are spelled as JavaScript reads them, and what is wrong with a row is
 //! reported once the row's markup has been read to its end.
 
+mod fast;
+
 use super::{Cell, Formula, FormulaKind, Row, SheetEvent, SheetSource, Value};
 use crate::error::{Error, ErrorKind, FormatFault, Limit, Result, XmlFault};
 use crate::io::Input;
@@ -226,6 +228,12 @@ impl<I: Input> SheetReader<I> {
 
     fn advance(&mut self) -> Result<Option<Emit>> {
         loop {
+            let plain = (self.place == Place::Row)
+                .then(|| self.plain_cell())
+                .flatten();
+            if plain.is_some() {
+                return Ok(plain);
+            }
             let emitted = match self.xml.next()? {
                 Token::Start { name } => self.open(name)?,
                 Token::End => self.close()?,

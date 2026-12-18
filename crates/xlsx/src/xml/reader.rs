@@ -25,6 +25,19 @@ const BYTE_ORDER_MARK: &[u8] = b"\xEF\xBB\xBF";
 const COMMENT_OPEN: &[u8] = b"<!--";
 const LITERAL_OPEN: &[u8] = b"<![CDATA[";
 
+/// What the limits read of elements a caller reads whole: see [`XmlReader::admits`].
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct ElementsShape {
+    /// The elements, the outermost included.
+    pub(crate) elements: u64,
+    /// The elements opened below the open ones while they are read.
+    pub(crate) depth: usize,
+    /// The most attributes of one of them.
+    pub(crate) attributes: usize,
+    /// The longest text or attribute value of one of them.
+    pub(crate) text_bytes: u64,
+}
+
 /// Bytes of the window, valid until the next token is taken.
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct Span {
@@ -200,6 +213,36 @@ impl<I: Input> XmlReader<I> {
     /// The number of open elements.
     pub(crate) const fn depth(&self) -> usize {
         self.open.len()
+    }
+
+    /// The unread bytes already checked to be UTF-8, for a caller that reads
+    /// whole elements from them itself; `None` while a self-closing tag's end
+    /// is still to be given.
+    pub(crate) fn unread_checked(&self) -> Option<&[u8]> {
+        let checked = self.window.get(self.start..self.checked_end)?;
+        (!self.end_pending).then_some(checked)
+    }
+
+    /// Whether whole elements of `shape` pass every limit [`Self::next`]
+    /// would check them against.
+    pub(crate) const fn admits(&self, shape: ElementsShape) -> bool {
+        self.held_elements + shape.elements <= self.elements_max
+            && self.open.len() + shape.depth <= self.depth_max
+            && shape.attributes <= self.tag_limits.attributes_max
+            && shape.text_bytes <= self.tag_limits.text_bytes_max
+    }
+
+    /// Takes the next `length` unread bytes, which hold `elements` whole
+    /// elements that the caller read and [`Self::admits`]: what `next` would
+    /// have given as their tokens.
+    pub(crate) fn take_elements(&mut self, length: usize, elements: u64) {
+        debug_assert!(
+            self.unread_checked()
+                .is_some_and(|unread| length <= unread.len()),
+            "whole elements lie in the checked window"
+        );
+        self.held_elements += elements;
+        self.start += length;
     }
 
     /// Whether the text token given last holds a reference to resolve.

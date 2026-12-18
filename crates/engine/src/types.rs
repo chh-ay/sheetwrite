@@ -19,6 +19,9 @@ use crate::store::names::{shapes, InPlace, NameFacts, NameScope};
 use std::borrow::Cow;
 use std::rc::Rc;
 
+#[cfg(feature = "xlsx-import")]
+mod shared_formula;
+
 // TypeScript mirrors these values in packages/core/src/store/wire-tags.ts;
 // packages/core/test/wire-tags.test.ts checks that the two agree.
 pub(crate) const KIND_EMPTY: u8 = 0;
