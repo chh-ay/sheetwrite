@@ -338,6 +338,8 @@ test.describe("on a touch phone", () => {
     for (const { path, status, width } of showcases) {
       await page.setViewportSize({ width, height: PHONE_HEIGHT_PX });
       await page.goto(path);
+      // A change of tab keeps the page's scroll, and a demo boots as it nears the screen.
+      await page.evaluate(() => window.scrollTo(0, 0));
       await expect(page.getByTestId(status)).toHaveAttribute("data-status", "ready", {
         timeout: SHOWCASE_READY_MS,
       });
