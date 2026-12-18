@@ -150,12 +150,10 @@ const CASES: &[(&str, &str)] = &[
     ("=MATCH(6,F1:F4,0)", "3"),
     ("=VLOOKUP(2,F1:F4,1,FALSE)", "2"),
     ("=XLOOKUP(7,F1:F4,E1:E4)", "40"),
-    // Wildcards.
     ("=XMATCH(\"b*\",C1:C6,2)", "2"),
     ("=XMATCH(\"?a*\",C1:C6,2,-1)", "5"),
     ("=XLOOKUP(\"*e\",C1:C6,E1:E6,\"none\",2)", "10"),
     ("=XMATCH(\"*\",A1:A10,2)", "2"),
-    // Result index and shape errors.
     ("=VLOOKUP(3,B1:E6,5,FALSE)", "#REF!"),
     ("=VLOOKUP(3,B1:E6,0,FALSE)", "#VALUE!"),
     ("=HLOOKUP(2,B1:E1,2,FALSE)", "#N/A"),

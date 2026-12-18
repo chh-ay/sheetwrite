@@ -5,7 +5,6 @@ use crate::formula_tokens::{check_formula_syntax, formula_tokens, TokenKind};
 
 /// One decoded token: kind, UTF-16 `from` and `to`, and whitespace before it.
 type Token = (TokenKind, u32, u32, bool);
-/// A source and the tokens it gives.
 type TokenCase = (&'static str, &'static [Token]);
 /// A source and the kinds of the tokens it gives.
 type KindCase = (&'static str, &'static [TokenKind]);

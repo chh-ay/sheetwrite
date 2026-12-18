@@ -153,15 +153,17 @@ function ProtocolActions() {
   return (
     <ShowcaseActions>
       <ShowcaseAction
-        hint="Ana's grid marks his selection in his color, with a flag on its top border. His name shows for a moment when he moves; point at his selection to see it again."
-        label="Select a range in Bram's grid"
+        hint="Ana's grid marks his selection in his color, with a flag on its top border."
+        title="Select a range in Bram's grid"
       />
       <ShowcaseAction
         disabled={!ready() || !views.b.online}
         icon="cloud-off"
         label="Take Bram offline"
         onClick={() => engine()?.toggleOnline("b", false)}
+        primary
         result={views.b.online ? "His grid stays editable offline" : "Bram is offline"}
+        title="Disconnect one client"
       />
       <ShowcaseAction
         disabled={!ready() || views.b.online || actionPending()}
@@ -169,6 +171,7 @@ function ProtocolActions() {
         label={actionPending() ? "Queuing edit…" : "Queue an edit as Bram"}
         onClick={() => engine()?.sampleEdit("b")}
         result={`${pending()} ${pending() === 1 ? "edit" : "edits"} waiting in his queue`}
+        title="Edit while offline"
       />
       <ShowcaseAction
         disabled={!ready() || views.b.online}
@@ -176,6 +179,7 @@ function ProtocolActions() {
         label="Reconnect Bram"
         onClick={() => engine()?.toggleOnline("b", true)}
         result={reconnect_result()}
+        title="Reconnect and merge"
       />
       <ShowcaseAction
         disabled={chaosPending() || !ready() || storm_busy() || restoreRunning()}
@@ -203,6 +207,7 @@ function ProtocolActions() {
           </span>
         }
         testId="clb-chaos"
+        title="Stress the sync"
       />
     </ShowcaseActions>
   );

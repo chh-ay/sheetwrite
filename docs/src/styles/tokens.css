@@ -498,8 +498,15 @@
   /* Fixed widths in the docs bar, so the web font swapping in moves nothing. */
   --sw-docs-search-width: 13.5rem;
   --sw-header-search-max: 28rem;
-  /* A showcase's "Try it" pane beside its app. */
-  --sw-try-pane-width: 20rem;
+  /* The column of a showcase's "Try it" steps beside its app, and the column
+     of a step's number: a digit and its full stop, close to the title. */
+  --sw-try-pane-width: 18rem;
+  --sw-try-number: 1.25rem;
+  /* The showcase hub's list: its column (inside the 240–280 a sidebar takes),
+     and a row's height in a window of 800 px and in a shorter one. */
+  --sw-hub-list-width: 16.5rem;
+  --sw-hub-row-height: 1.75rem;
+  --sw-hub-row-height-short: 1.625rem;
   /* Pages laid out on a sheet (styles/sheet.css): a row's height, and how far
      a cell's text stands from the cell's line. */
   --sw-sheet-row: 2rem;
@@ -523,9 +530,8 @@
   --sw-blur-surface: 0.75rem;
   --sw-blur-backdrop: 0.3125rem;
   --sw-scrollbar-size: 0.625rem;
-  /* A showcase try bar's typed field: its basis and its widest. */
+  /* A showcase step's typed field: the width it wraps under. */
   --sw-try-field-min: 10rem;
-  --sw-try-field-max: 14rem;
   /* A select's narrowest field, and how tall a list grows before it scrolls. */
   --sw-select-min-width: 8rem;
   --sw-list-max-height: 20rem;

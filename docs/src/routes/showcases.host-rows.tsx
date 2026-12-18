@@ -6,7 +6,6 @@ import { HostImportDiagram } from "../art/explain-diagrams.js";
 import { Island } from "../islands/Island.js";
 import {
   ACCOUNT_COLUMNS,
-  ACCOUNT_ROWS,
   LEAD_IMPORT_ROWS,
   LEAD_LOAD_BATCH_ROWS,
 } from "../showcases/host-rows/accounts.js";
@@ -61,12 +60,6 @@ function HostRowsShowcase() {
           Snippet: HostRowsSnippet,
           source: HostRowsSnippetSource,
         }}
-        eyebrow="Your data"
-        facts={[
-          { label: "Accounts", value: ACCOUNT_ROWS.toLocaleString("en") },
-          { label: "Leads to import", value: LEAD_IMPORT_ROWS.toLocaleString("en") },
-          { label: "IDs", value: "Your own, kept" },
-        ]}
         guide={{
           href: "/docs/features/data/host-owned-rows/",
           label: "Read the host-owned rows guide",
@@ -74,7 +67,6 @@ function HostRowsShowcase() {
         id="host-rows"
         stage={<Island component={HostRowsStage} name="showcase-host-rows" props={{}} />}
         task="The accounts stay in your app's store. Sort, filter and edit them in the grid, then import thousands of leads. Every change names the account by its own ID."
-        title="Sort and filter. Every row keeps its ID."
       ></ShowcasePage>
     </NoHydration>
   );

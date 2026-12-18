@@ -24,12 +24,10 @@ const MIN_EXPONENT_DIGITS: usize = 2;
 /// Whole numbers below this have at most 15 digits, all significant and
 /// all in plain notation, so General writes them as integers.
 const PLAIN_INTEGER_LIMIT: f64 = 1e15;
-/// Thousands are grouped in threes.
 const GROUP_SIZE: usize = 3;
 const PERCENT_SCALE: f64 = 100.0;
 const THOUSANDS_SCALE: f64 = 1_000.0;
 
-/// How a rounding treats the digits it drops.
 #[derive(Clone, Copy, PartialEq)]
 pub(crate) enum Rounding {
     /// Half away from zero (ROUND, TEXT, FIXED).
@@ -802,7 +800,6 @@ impl Condition {
         }
     }
 
-    /// Whether only negative numbers meet the condition.
     fn only_negative(self) -> bool {
         match self.operator {
             Comparison::Less => self.operand <= 0.0,

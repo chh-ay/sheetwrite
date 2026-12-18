@@ -178,7 +178,7 @@ describe("CI and release workflow contracts", () => {
     GIT_REPOSITORY_TEST_TIMEOUT_MS,
   );
 
-  it("fails Required CI when required docs, browser or UI sweep checks do not pass", () => {
+  it("fails Required CI when required docs, browser, UI sweep or Rust checks do not pass", () => {
     const required = job("ci", "required");
     const gate = required.steps?.find((step) => step.name === "Require every CI branch");
     if (!gate?.run) throw new Error("Missing Required CI gate command");
@@ -198,6 +198,7 @@ describe("CI and release workflow contracts", () => {
       BROWSER: "success",
       SWEEP: "success",
       DOCS_REQUIRED: "true",
+      RUST_REQUIRED: "true",
     };
     const exit_code = (overrides: Readonly<Record<string, string>>): number =>
       Bun.spawnSync(["bash", "-e", "-c", gate_command], {
@@ -210,11 +211,15 @@ describe("CI and release workflow contracts", () => {
       expect(exit_code({ DOCS: result })).not.toBe(0);
       expect(exit_code({ BROWSER: result })).not.toBe(0);
       expect(exit_code({ SWEEP: result })).not.toBe(0);
+      expect(exit_code({ RUST: result })).not.toBe(0);
     }
     expect(
       exit_code({ DOCS_REQUIRED: "false", DOCS: "skipped", BROWSER: "skipped", SWEEP: "skipped" }),
     ).toBe(0);
     expect(exit_code({ DOCS_REQUIRED: "false" })).not.toBe(0);
+    expect(exit_code({ RUST_REQUIRED: "false", RUST: "skipped" })).toBe(0);
+    expect(exit_code({ RUST_REQUIRED: "false" })).not.toBe(0);
+    expect(exit_code({ RUST_REQUIRED: "", RUST: "skipped" })).not.toBe(0);
   });
   it("rejects every missing Vercel credential before invoking the deployment CLI", () => {
     const run = step_run(job("docs", "deploy"), "Deploy prebuilt production docs");

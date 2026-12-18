@@ -1,5 +1,3 @@
-//! `Ast` back to formula text.
-
 use super::*;
 
 /// The formula text of `ast`, with its `=`, written without workbook names
@@ -342,7 +340,6 @@ fn write_arguments(arguments: &[Ast], out: &mut String, names: &WrittenNames<'_>
     }
 }
 
-/// Writes a call of the function `name` as `NAME(arg,...)`.
 #[inline]
 fn write_call(name: &str, arguments: &[Ast], out: &mut String, names: &WrittenNames<'_>) {
     out.push_str(name);
@@ -458,7 +455,6 @@ fn write_trim_ref(edges: TrimEdges, range: &[Ast], out: &mut String, names: &Wri
     }
 }
 
-/// Writes an implicit intersection as `@` before its operand.
 #[inline]
 fn write_implicit_intersection(operand: &Ast, out: &mut String, names: &WrittenNames<'_>) {
     out.push('@');
@@ -493,7 +489,6 @@ fn write_infix(
     out.push(')');
 }
 
-/// The formula text of the binary operator `op`.
 const fn op_symbol(op: Op) -> &'static str {
     match op {
         Op::Add => "+",
@@ -505,7 +500,6 @@ const fn op_symbol(op: Op) -> &'static str {
     }
 }
 
-/// The formula text of the comparison `op`.
 const fn cmp_symbol(op: CmpOp) -> &'static str {
     match op {
         CmpOp::Eq => "=",
@@ -523,7 +517,6 @@ fn write_text(value: &str, out: &mut String) {
     out.push('"');
 }
 
-/// Write the sheet `name` of a reference, between quotes when `quoted`.
 pub(crate) fn write_sheet_name(name: &str, quoted: bool, out: &mut String) {
     if quoted {
         out.push('\'');

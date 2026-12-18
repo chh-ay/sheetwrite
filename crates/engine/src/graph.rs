@@ -372,7 +372,6 @@ pub(crate) struct SheetFormulas {
 /// address lookup.
 #[derive(Default)]
 struct Replacement {
-    /// The entry that was stored at the address.
     previous: Option<FormulaEntry>,
     /// The id of the entry now stored, or the retired id of a removed one.
     changed: Option<FormulaId>,
@@ -669,7 +668,7 @@ impl SheetFormulas {
                     .then(|| FormulaOriginGuard::push(origin.unwrap_or_default()));
                 rewrite(entry);
             }
-            slots.refresh_flags(id);
+            slots.track(id);
             volatile_count += usize::from(slots.is_volatile(id));
             subtotal_count += usize::from(slots.is_subtotal(id));
         }
@@ -803,7 +802,7 @@ impl SheetFormulas {
             let moved = relocate(key, entry);
             if let Some(key) = moved.filter(|&key| self.index_id(key, id)) {
                 slots.relocate(id, AbsCellKey::from_local(previous.sheet, key));
-                slots.refresh_flags(id);
+                slots.track(id);
                 self.volatile_count += usize::from(slots.is_volatile(id));
                 self.subtotal_count += usize::from(slots.is_subtotal(id));
             } else {

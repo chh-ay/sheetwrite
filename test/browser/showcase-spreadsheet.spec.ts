@@ -29,6 +29,12 @@ declare global {
 // scrolls a text field instead of moving the caret; ⌘→ moves it to the line end.
 const LINE_END = process.platform === "darwin" ? "Meta+ArrowRight" : "End";
 
+/**
+ * The window in which the workbook, beside its steps, is wide enough for the
+ * ribbon to show every group at its large size (1,316 px of host measured).
+ */
+const LARGE_RIBBON_WIDTH = 1_760;
+
 async function open(page: Page, width = 1_600, height = 900): Promise<void> {
   await page.setViewportSize({ width, height });
   await page.goto("/showcases/spreadsheet/");
@@ -130,8 +136,7 @@ function region_at_b10(page: Page): Promise<unknown> {
 test("Tab stays in the sheet and F6 cycles the shell's parts; the ribbon layout follows host width until the user chooses a mode", async ({
   page,
 }) => {
-  // Wide enough that the showcase host is above the default compact width.
-  await open(page);
+  await open(page, LARGE_RIBBON_WIDTH);
 
   // Tab moves between cells inside the grid, as in Excel, so the grid needs a
   // way out for the keyboard: F6 and Shift+F6, as Excel's F6 moves between
@@ -244,7 +249,7 @@ test("on a phone the ribbon arrives at its compact height and follows the site t
 test("the Data tab's large Sort labels break between whole phrases @portability", async ({
   page,
 }) => {
-  await open(page, 1_440, 900);
+  await open(page, LARGE_RIBBON_WIDTH);
   const ribbon = page.getByRole("region", { name: "Ribbon" });
   await ribbon.getByRole("tab", { name: "Data", exact: true }).click();
   for (const name of ["Sort A to Z", "Sort Z to A"]) {
@@ -344,7 +349,7 @@ test("on a narrow phone the tabs scroll beside the layout buttons, and the full 
 test("ribbon commands edit the workbook, AutoSum totals the ledger, and the full and compact ribbons keep tab, menu and toggle keyboard semantics @portability", async ({
   page,
 }) => {
-  await open(page);
+  await open(page, LARGE_RIBBON_WIDTH);
   const ribbon = page.getByRole("region", { name: "Ribbon" });
   const switcher = ribbon.getByRole("button", { name: "Compact ribbon" });
   const home = ribbon.getByRole("tab", { name: "Home", exact: true });

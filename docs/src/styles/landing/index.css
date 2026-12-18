@@ -126,7 +126,7 @@
 
 /* The number stands on the claim's first line. */
 .sw-lp-ledger__number {
-  color: var(--sw-fg-muted);
+  color: var(--sw-accent-strong);
   font: var(--sw-weight-medium) var(--sw-text-small) /
     calc(var(--sw-leading-heading) * var(--sw-text-h2)) var(--sw-font-mono);
 }
@@ -153,25 +153,13 @@
   text-decoration: none;
 }
 
-/* The proof: figures in cells, as the facts row sets them, and their source. */
-.sw-lp-ledger__proof {
-  border: var(--sw-hairline) solid var(--sw-border);
-  background: var(--sw-surface-1);
-}
-
+/* The proof: figures side by side, apart by space, and their source under them. */
 .sw-lp-ledger__proof dl {
   display: grid;
   grid-auto-columns: minmax(0, 1fr);
   grid-auto-flow: column;
+  gap: var(--sw-space-related);
   margin: 0;
-}
-
-.sw-lp-ledger__proof dl > div {
-  padding: var(--sw-space-4) var(--sheet-pad);
-}
-
-.sw-lp-ledger__proof dl > div + div {
-  border-left: var(--sw-hairline) solid var(--sw-border);
 }
 
 .sw-lp-ledger__proof dt {
@@ -190,9 +178,7 @@
 }
 
 .sw-lp-ledger__proof > p {
-  margin: 0;
-  padding: var(--sw-space-2) var(--sheet-pad);
-  border-top: var(--sw-hairline) solid var(--sw-border);
+  margin: var(--sw-space-3) 0 0;
   color: var(--sw-fg-muted);
   font-size: var(--sw-text-caption);
   line-height: var(--sw-leading-ui);

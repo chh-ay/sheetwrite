@@ -112,11 +112,22 @@ pub(crate) fn assert_formulas<F: AsRef<str>>(
     column: usize,
     cases: &[(F, &str)],
 ) {
+    let mismatches = formula_mismatches(store, sheet, column, cases);
+    assert!(mismatches.is_empty(), "\n{}", mismatches.join("\n"));
+}
+
+/// What [`assert_formulas`] reports for `cases`, one line per mismatch.
+pub(crate) fn formula_mismatches<F: AsRef<str>>(
+    store: &mut CellStore,
+    sheet: u32,
+    column: usize,
+    cases: &[(F, &str)],
+) -> Vec<String> {
     for (row, (formula, _)) in cases.iter().enumerate() {
         store.set_formula(sheet, row, column, formula.as_ref(), 0);
     }
     store.commit_sources();
-    let mismatches: Vec<String> = cases
+    cases
         .iter()
         .enumerate()
         .filter_map(|(row, (formula, expected))| {
@@ -128,8 +139,7 @@ pub(crate) fn assert_formulas<F: AsRef<str>>(
                 )
             })
         })
-        .collect();
-    assert!(mismatches.is_empty(), "\n{}", mismatches.join("\n"));
+        .collect()
 }
 
 fn shows(actual: &str, expected: &str) -> bool {
@@ -227,10 +237,6 @@ pub(super) struct DecodedWindow {
     pub(super) strings: Vec<String>,
 }
 
-#[expect(
-    clippy::expect_used,
-    reason = "a test helper: a failure fails the test"
-)]
 pub(super) fn decode_window(mut view: WindowView) -> DecodedWindow {
     let packed = view.take_packed();
     assert!(

@@ -7,7 +7,6 @@ use super::lexer::{spanned_tokens, Spanned, Token};
 /// Words that DAX reads as keywords, so a table with that name is quoted.
 const KEYWORDS: [&str; 6] = ["VAR", "RETURN", "IN", "NOT", "TRUE", "FALSE"];
 
-/// What a rename changes.
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct Rename<'a> {
     /// The table whose name or column changes; empty, with a `column`, for

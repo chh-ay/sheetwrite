@@ -209,7 +209,6 @@ impl FieldGroup {
         }
     }
 
-    /// The source field this grouping reads.
     pub(crate) const fn base(&self) -> usize {
         self.base
     }
@@ -407,7 +406,7 @@ impl FieldGroup {
         // Over whole numbers with whole bounds and width, a range ends one
         // below the next (`0-9`, `10-19`) and the last one at the end
         // (`6-8`); other ranges end where the next starts (`0-2.5`), as
-        // Excel 16.0.20625 labels them.
+        // Excel labels them.
         let whole = self.whole_values
             && by.fract() == 0.0
             && self.start.fract() == 0.0
@@ -525,7 +524,8 @@ impl<'a, S: PivotSource> GroupedSource<'a, S> {
     }
 
     /// The key of grouped field `field` in `row`, blank past the groups.
-    /// Out of line, so a pivot without groups reads its source as before.
+    /// `#[inline(never)]` keeps grouping out of the source read that every
+    /// pivot without groups runs per cell.
     #[inline(never)]
     fn grouped_value(&self, row: usize, field: usize) -> Value {
         match self.groups.get(field - self.width) {

@@ -16,9 +16,8 @@ pub(super) enum FormulaShows {
 }
 
 /// Resolves the formula cell at `index`: its error first, then its calculated
-/// value by kind, so a blank result is never read as the number 0 (#1338).
-/// `None` when the cell has no key. Every query read of a formula cell goes
-/// through here; the dense column kernels decode their own runs.
+/// value by kind, so a blank result stays blank instead of reading as 0.
+/// `None` when the cell has no key.
 #[inline]
 pub(super) fn resolve_formula_cell(
     sheet: &SheetData,
@@ -55,29 +54,26 @@ pub(super) fn cell_error(
     }
 }
 
-/// The value class of the cell at `index` that the filter rules test:
-/// 0 empty or a blank result, 1 number, 2 text or error, 3 boolean.
+/// Value classes of [`resolved_kind`]: an empty cell or a blank result, a
+/// number, text or an error, and a boolean.
+pub(super) const CLASS_EMPTY: u8 = 0;
+pub(super) const CLASS_NUMBER: u8 = 1;
+pub(super) const CLASS_TEXT: u8 = 2;
+pub(super) const CLASS_BOOL: u8 = 3;
+
+/// The value class of the cell at `index` that the filter rules test.
 pub(super) fn resolved_kind(sheet: &SheetData, index: usize, slots: &FormulaStore) -> u8 {
     match sheet.cells.kind_at(index) {
-        KIND_NUMBER => 1,
-        KIND_STRING | KIND_ERROR => 2,
-        KIND_BOOL => 3,
+        KIND_NUMBER => CLASS_NUMBER,
+        KIND_STRING | KIND_ERROR => CLASS_TEXT,
+        KIND_BOOL => CLASS_BOOL,
         KIND_FORMULA => match resolve_formula_cell(sheet, index, slots) {
-            Some(FormulaShows::Number(_)) => 1,
-            Some(FormulaShows::Error(_) | FormulaShows::Text(_)) => 2,
-            Some(FormulaShows::Bool(_)) => 3,
-            Some(FormulaShows::Blank) | None => 0,
+            Some(FormulaShows::Number(_)) => CLASS_NUMBER,
+            Some(FormulaShows::Error(_) | FormulaShows::Text(_)) => CLASS_TEXT,
+            Some(FormulaShows::Bool(_)) => CLASS_BOOL,
+            Some(FormulaShows::Blank) | None => CLASS_EMPTY,
         },
-        _ => 0,
-    }
-}
-
-/// The text Excel shows for a boolean.
-pub(super) const fn boolean_text(value: bool) -> &'static str {
-    if value {
-        "TRUE"
-    } else {
-        "FALSE"
+        _ => CLASS_EMPTY,
     }
 }
 
