@@ -18,7 +18,7 @@
   gap: var(--sw-space-2);
   align-items: center;
   margin-left: auto;
-  padding: var(--sw-space-1-5) var(--sw-space-2);
+  padding: var(--sw-space-2) var(--sw-space-2);
   border: 1px solid var(--sw-border-strong);
   border-radius: var(--sw-radius);
   background: var(--sw-surface-1);
@@ -197,7 +197,7 @@
 
 .sw-vuewb-inspector {
   display: grid;
-  gap: var(--sw-space-0-5);
+  gap: var(--sw-space-1);
   margin: 0;
   padding-block: var(--sw-space-2);
   border-block: 1px solid var(--sw-border);
