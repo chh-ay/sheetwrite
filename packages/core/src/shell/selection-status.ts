@@ -165,19 +165,13 @@ function describe_records(grid: Grid, scope: FilterScope): string {
 const STATUS_LEAST_WIDTH = "--sheetwrite-shell-status-least";
 /** A bottom row narrower than this is a phone's: the status trims its padding and hides an idle Ready. */
 const NARROW_ROW_WIDTH = 600;
-/**
- * A bottom row narrower than this, a small phone's, leaves room beside the
- * cell mode for one sheet tab only, so the circular reference may drop there.
- */
-const SMALL_ROW_WIDTH = 340;
 
 /**
  * Creates a status line for the grid's selection and cell mode. It is an
  * `<output role="status">` that names Excel's cell mode (Ready, Enter, Edit or
  * Point) and follows the grid's selection and its values. While the workbook
  * has a circular reference it names it, "Circular References: A1", as Excel's
- * status bar does, with the cell only on that cell's sheet, and as
- * "Circular: A1" on a row narrower than a tablet's. After a change to
+ * status bar does, with the cell only on that cell's sheet. After a change to
  * the AutoFilter's filters it shows "12 of 48 records found", as Excel's
  * status bar does, until the next other change or sheet switch. Text only; a
  * polite live region, so screen readers announce changes without interrupting.
@@ -185,8 +179,9 @@ const SMALL_ROW_WIDTH = 340;
  * When the line is narrower than its text, it drops whole parts as Excel's
  * status bar does: the selection size first, then the records found and the
  * undo step, then Count, then Average, then Sum, the total people read most.
- * The cell mode always stays, and so does a circular reference, except on a
- * small phone's row, where the sheet tabs need the room. On a row narrower than a tablet's
+ * The cell mode and a circular reference are never dropped; on a row narrower than a
+ * tablet's the circular reference, "Circular: A1", takes Ready's place, and
+ * the active sheet tab keeps its whole name ahead of the line. There
  * an idle line, one that only says Ready, takes no room, so the sheet tabs
  * beside it get the width; Enter, Edit, Point and any other part bring it
  * back. Screen readers still hear every part.
@@ -247,21 +242,26 @@ export function createSelectionStatus(host: HTMLElement, grid: Grid): ShellPiece
     const is_narrow = host.clientWidth < NARROW_ROW_WIDTH;
     output.toggleAttribute("data-narrow", is_narrow);
     for (const element of drop_order) element.classList.remove("sheetwrite-shell-status-dropped");
+    // On a phone's row a circular reference takes Ready's place, as Excel
+    // shows its message where Ready is; screen readers read it from `text`.
+    const replaces_mode = is_narrow && current_mode === "ready" && circular !== "";
+    mode.textContent = replaces_mode ? circular_narrow : MODE_LABELS[current_mode];
+    if (replaces_mode) mode.setAttribute("aria-hidden", "true");
+    else mode.removeAttribute("aria-hidden");
     circular_part.textContent = is_narrow ? circular_narrow : circular;
-    // The line may narrow to its cell mode, and to the circular reference
-    // while there is one on a row wider than a small phone's, plus its end
-    // padding, and no further, so the tab
-    // strip beside it narrows and scrolls before either is cut: a circular
-    // reference stays in sight as in Excel. An idle line on a narrow row
-    // takes no room at all. The width is set on the host, where the strip
-    // reads it too.
+    circular_part.hidden = circular === "" || replaces_mode;
+    // On a wider row the line may narrow to its cell mode and its end
+    // padding, and no further, so the tab strip beside it narrows and scrolls
+    // before the mode is cut. On a phone's row the active sheet tab keeps its
+    // whole name ahead of the line, which ends in an ellipsis instead; its
+    // title and `text` keep it whole. The width is set on the host, where the
+    // strip reads it too.
     let least = 0;
-    if (!(is_narrow && output.hasAttribute("data-idle"))) {
-      const kept =
-        circular_part.hidden || host.clientWidth < SMALL_ROW_WIDTH ? mode : circular_part;
+    if (!is_narrow) {
       const end_padding = Number.parseFloat(getComputedStyle(output).paddingInlineEnd) || 0;
-      const right = kept.getBoundingClientRect().right;
-      least = Math.ceil(right - output.getBoundingClientRect().left + end_padding);
+      least = Math.ceil(
+        mode.getBoundingClientRect().right - output.getBoundingClientRect().left + end_padding,
+      );
     }
     host.style.setProperty(STATUS_LEAST_WIDTH, `${least}px`);
     for (const element of drop_order) {

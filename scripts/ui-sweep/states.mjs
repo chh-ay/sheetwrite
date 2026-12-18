@@ -475,6 +475,20 @@ const FLOWS = {
             .first()
             .waitFor({ timeout: STEP_TIMEOUT_MS }),
       ],
+      [
+        // The active sheet tab keeps a long name whole ahead of the status.
+        "status-bar-long-sheet-name",
+        () =>
+          spreadsheet_grid_eval(
+            page,
+            `grid.renameSheet(grid.getActiveSheet(), "Quarterly sales by region");`,
+          ),
+        () =>
+          page
+            .getByRole("tab", { name: /Quarterly sales by region/ })
+            .first()
+            .waitFor({ timeout: STEP_TIMEOUT_MS }),
+      ],
     ]);
   },
   async "conditional-formatting"(info, page) {
