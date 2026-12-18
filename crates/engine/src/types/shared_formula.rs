@@ -5,6 +5,14 @@ use crate::calc::{translate_relative_refs, Ast};
 use crate::store::names::NameScope;
 
 impl FormulaEntry {
+    /// The text the formula was written with, before an edit or a copy
+    /// moved its references: one text for every member of a shared formula,
+    /// which differ only in where their references point. A key for work
+    /// that depends on the formula's functions and shape alone.
+    pub(crate) fn template(&self) -> &str {
+        &self.source
+    }
+
     /// The entry of a copy of this formula `row_delta` rows and
     /// `column_delta` columns away, as a shared formula's member is: the
     /// tree moved, no parse. `None` where a parse of the moved text could

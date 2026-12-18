@@ -202,6 +202,8 @@ const SLOTS_PER_STRING: usize = 2;
 const SLOT_COUNT_MIN: usize = 1024;
 /// The multiplier of the Fx hash, which spreads the bits of each word mixed in.
 const HASH_MULTIPLIER: u64 = 0x517c_c1b7_2722_0a95;
+/// The multiplier of the finishing step, the first of `MurmurHash3`'s.
+const FINISH_MULTIPLIER: u64 = 0xff51_afd7_ed55_8ccd;
 
 /// A [`SharedStrings`] under construction that gives equal strings one
 /// index: what a writer shares text through when its source has no table.
@@ -264,7 +266,11 @@ fn slot_of(text: &str, slot_count: usize) -> usize {
     for byte in remainder {
         hash = (hash.rotate_left(5) ^ u64::from(*byte)).wrapping_mul(HASH_MULTIPLIER);
     }
-    // The high bits are the well-mixed ones.
+    // Without this step, texts that differ only in their last bytes, such as
+    // `row-000001` and `row-000002`, crowd together: the 100,987 texts of the
+    // 1,000,000-cell workbook took 70 probes each, and take 0.75 with it.
+    hash = (hash ^ hash >> 33).wrapping_mul(FINISH_MULTIPLIER);
+    hash ^= hash >> 33;
     let folded = u32::try_from(hash >> 32).unwrap_or(0);
     usize_from_u32(folded) & (slot_count - 1)
 }

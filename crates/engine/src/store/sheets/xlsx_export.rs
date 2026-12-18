@@ -53,6 +53,7 @@ impl CellStore {
             formula: String::new(),
             dynamic_arrays: false,
             links: self.linked_books(),
+            spellings: FxHashMap::default(),
         };
         for &raw in sheets {
             let handle = SheetHandle::from_raw(raw);
@@ -186,8 +187,7 @@ impl CellStore {
                 (value, None)
             }
             (KIND_FORMULA, Some(key)) => {
-                let found = self.xlsx_formula(data, key, &mut shared.formula, &mut shared.links);
-                let Some((text, dynamic)) = found else {
+                let Some((text, dynamic)) = self.xlsx_formula(data, key, shared) else {
                     return Ok(());
                 };
                 // A blocked spill covers only its anchor: a range over the
@@ -195,7 +195,6 @@ impl CellStore {
                 let spill = data.spill.installed(key);
                 let blocked = data.spill.attempt(key).is_some();
                 let formula = if dynamic || blocked {
-                    shared.dynamic_arrays = true;
                     cell_metadata = DYNAMIC_ARRAY_CELL_METADATA;
                     let last = spill.map_or(address, |range| CellAddress {
                         row: range.row_end.min(LAST_ROW),
@@ -231,31 +230,47 @@ impl CellStore {
             cell_metadata,
             value_metadata: 0,
         };
-        sink.event(&SheetEvent::Cell(cell))
+        sink.event(&SheetEvent::Cell(cell))?;
+        shared.dynamic_arrays |= cell_metadata == DYNAMIC_ARRAY_CELL_METADATA;
+        Ok(())
     }
 
     /// The formula of the cell at `key` in the file's spelling, without its
-    /// `=`, left in `text`, and whether Excel must read it as a dynamic
-    /// array; `None` for a cell whose entry holds no formula. A linked book
-    /// it names that `links` lacks joins them.
+    /// `=`, left in `shared.formula`, and whether Excel must read it as a
+    /// dynamic array; `None` for a cell whose entry holds no formula. A
+    /// linked book it names that `shared.links` lacks joins them.
     fn xlsx_formula<'t>(
         &self,
         data: &SheetData,
         key: CellKey,
-        text: &'t mut String,
-        links: &mut LinkedBooks,
+        shared: &'t mut SharedText,
     ) -> Option<(&'t str, bool)> {
         let entry = data.formulas.get(key, &self.formula_slots)?;
         if !entry.is_formula() {
             return None;
         }
         let source = entry.source(&self.written_names());
-        let (changed, dynamic) = cell_formula_to_xlsx(&source);
+        let known = shared.spellings.get(entry.template()).copied();
+        let (changed, dynamic) = match known {
+            Some(Some(dynamic)) => (None, dynamic),
+            Some(None) => cell_formula_to_xlsx(&source),
+            None => {
+                let spelling = cell_formula_to_xlsx(&source);
+                if shared.spellings.len() >= SPELLINGS_MAX {
+                    shared.spellings.clear();
+                }
+                let kept = spelling.0.is_none().then_some(spelling.1);
+                shared.spellings.insert(entry.template().to_owned(), kept);
+                spelling
+            }
+        };
         let spelled = changed.as_deref().unwrap_or(&source);
+        let links = &mut shared.links;
         let numbered = changed_books(spelled, |book, sheet| {
             let (index, _) = links.place(book, sheet);
             Some((index + 1).to_string())
         });
+        let text = &mut shared.formula;
         text.clear();
         text.push_str(numbered.as_deref().unwrap_or(spelled));
         Some((text.strip_prefix('=').unwrap_or(text), dynamic))
@@ -314,7 +329,16 @@ struct SharedText {
     /// Whether a dynamic array was written, so the file needs its metadata.
     dynamic_arrays: bool,
     links: LinkedBooks,
+    /// By formula template ([`FormulaEntry::template`]): `Some(dynamic)`
+    /// when the file spells the formula as the editor does, `None` when the
+    /// spelling changes it. The members of a shared formula, which share a
+    /// template, are then neither lexed nor read for their shape again:
+    /// that took a third of the export of the 1,000,000-cell workbook.
+    spellings: FxHashMap<String, Option<bool>>,
 }
+
+/// Templates [`SharedText::spellings`] holds before it starts again.
+const SPELLINGS_MAX: usize = 4096;
 
 /// The workbooks the file links to; a formula names one by its place here, plus one.
 #[derive(Default)]
