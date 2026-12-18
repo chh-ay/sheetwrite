@@ -866,12 +866,21 @@ impl CellStore {
     /// Evaluates each selected formula once and writes its result to storage
     /// at once: no pass result table, active-call bits or second write loop.
     fn evaluate_independent_pass(&mut self, affected: &FormulaWork, memo: &mut FormulaResults) {
+        // No formula here reads another, so none shows a circular reference:
+        // they leave the circular formulas once, here, and the loop never asks.
+        if !self.circular.is_empty() {
+            self.forget_circular_formulas_in(affected);
+        }
         for id in affected.ids() {
             let mut pass = EvalPass {
                 affected,
                 results: memo,
             };
             let result = self.eval_formula_body(id, &mut pass, 0);
+            debug_assert!(
+                !matches!(result, Value::Error(FormulaError::Circular)),
+                "a formula that reads no formula shows no circular reference"
+            );
             self.store_formula_result(id, result);
         }
     }
@@ -984,7 +993,15 @@ impl CellStore {
         result: EvalResult,
         results: &mut FormulaResults,
     ) {
-        self.store_formula_result(id, result);
+        // The check stays out of `store_formula_result`, which the independent
+        // pass inlines into its loop: with the check inside it was not inlined,
+        // and an edit that 100,000 formulas read took 8% longer.
+        let circular = matches!(result, Value::Error(FormulaError::Circular));
+        let keeps_value =
+            (circular || !self.circular.is_empty()) && self.note_circular(id, circular);
+        if !keeps_value {
+            self.store_formula_result(id, result);
+        }
         results.settle(id);
     }
 
@@ -998,10 +1015,6 @@ impl CellStore {
             return;
         };
 
-        let circular = matches!(result, Value::Error(FormulaError::Circular));
-        if (circular || !self.circular.is_empty()) && self.note_circular(id, &result) {
-            return;
-        }
         let interned = match &result {
             Value::Text(text) => Some(self.intern(text)),
             Value::Number(_) | Value::Bool(_) | Value::Blank | Value::Error(_) => None,
@@ -1043,10 +1056,27 @@ impl CellStore {
             .ids()
             .filter(|&id| self.formula_slots.get(id).is_none())
             .collect();
-        if removed.is_empty() {
+        self.forget_circular_formulas(removed);
+    }
+
+    /// Drops the circular formulas among `affected`, a pass that recalculates
+    /// them without a circular reference.
+    #[cold]
+    #[inline(never)]
+    fn forget_circular_formulas_in(&mut self, affected: &FormulaWork) {
+        let recalculated: Vec<FormulaId> = self
+            .circular
+            .ids()
+            .filter(|&id| affected.contains(id))
+            .collect();
+        self.forget_circular_formulas(recalculated);
+    }
+
+    fn forget_circular_formulas(&mut self, ids: Vec<FormulaId>) {
+        if ids.is_empty() {
             return;
         }
-        for id in removed {
+        for id in ids {
             self.circular.remove(id);
         }
         self.circular_revision = self.circular_revision.wrapping_add(1);
@@ -1076,13 +1106,17 @@ impl CellStore {
         }
     }
 
-    /// Records whether formula `id` shows a circular reference after this
-    /// result. Returns `true` when its cell keeps the value it holds: a pass
-    /// that keeps circular values leaves a calculated value in place.
+    /// Records whether formula `id` shows a circular reference after its
+    /// result, `circular` when it does. Returns `true` when its cell keeps the
+    /// value it holds: a pass that keeps circular values leaves a calculated
+    /// value in place.
     #[cold]
     #[inline(never)]
-    fn note_circular(&mut self, id: FormulaId, result: &EvalResult) -> bool {
-        if !matches!(result, Value::Error(FormulaError::Circular)) {
+    fn note_circular(&mut self, id: FormulaId, circular: bool) -> bool {
+        if self.formula_slots.get(id).is_none() {
+            return false;
+        }
+        if !circular {
             if self.circular.remove(id) {
                 self.circular_revision = self.circular_revision.wrapping_add(1);
             }

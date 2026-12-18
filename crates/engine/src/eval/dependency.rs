@@ -1307,12 +1307,14 @@ fn seed_depth_errors(
         // the formulas it reads, which is the order the pass evaluates.
         for node in 0..walk.formulas.len() {
             let id = walk.formulas[node].1;
-            if walk.outside_pass(node) {
-                continue;
-            }
             let Err(error) = walk.depth(node) else {
                 continue;
             };
+            // Asked only on an error, so a walk without one never asks: a
+            // formula outside the pass starts finished as circular.
+            if walk.outside_pass(node) {
+                continue;
+            }
             found_cycle |= error == FormulaError::Circular;
             if !preserve_results || !results.has(id) {
                 results.seeded.push((id, error));
@@ -1550,17 +1552,21 @@ impl<'a> DependencyDepthWalk<'a> {
             );
             Some((key, id))
         };
-        // A formula that showed a circular reference and that this pass does
-        // not recalculate joins the walk already finished as circular, so a
-        // formula that reads it shows the circular reference too, as in Excel.
-        let outside = circular.ids().filter(|&id| !affected.contains(id));
-        let formulas =
-            WalkFormulas::new(affected.ids().chain(outside).filter_map(located).collect());
-        let formula_states = if circular.is_empty() {
-            vec![NodeDepth::Pending; formulas.len()]
+        let (formulas, formula_states, circular_pass) = if circular.is_empty() {
+            let formulas = WalkFormulas::new(affected.ids().filter_map(located).collect());
+            let formula_states = vec![NodeDepth::Pending; formulas.len()];
+            (formulas, formula_states, None)
         } else {
+            // A formula that showed a circular reference and that this pass
+            // does not recalculate joins the walk already finished as
+            // circular, so a formula that reads it shows the circular
+            // reference too, as in Excel.
+            let outside = circular.ids().filter(|&id| !affected.contains(id));
+            let formulas =
+                WalkFormulas::new(affected.ids().chain(outside).filter_map(located).collect());
             let state = |&(_, id): &(AbsCellKey, FormulaId)| starting_depth(affected, id);
-            formulas.0.iter().map(state).collect()
+            let formula_states = formulas.0.iter().map(state).collect();
+            (formulas, formula_states, Some(affected))
         };
         Self {
             slots,
@@ -1571,7 +1577,7 @@ impl<'a> DependencyDepthWalk<'a> {
             range_states: Vec::new(),
             stack: Vec::new(),
             order: Vec::new(),
-            affected: (!circular.is_empty()).then_some(affected),
+            affected: circular_pass,
         }
     }
 
