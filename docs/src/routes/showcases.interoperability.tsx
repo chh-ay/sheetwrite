@@ -1,4 +1,3 @@
-import compatibilityData from "@docs/generated/compatibility.json";
 import { pageMeta } from "@docs/lib/seo.js";
 import { createFileRoute } from "@tanstack/solid-router";
 import { NoHydration } from "solid-js/web";
@@ -10,10 +9,6 @@ import { InteropLabs } from "../showcases/interop/labs/InteropLabs.js";
 import { SpillProof } from "../showcases/interop/SpillProof.js";
 import { ShowcaseSection } from "../showcases/layout/ShowcaseLayout.js";
 import { ShowcasePage } from "../showcases/layout/ShowcasePage.js";
-import {
-  ADVERSARIAL_FIXTURES,
-  POSITIVE_FIXTURES,
-} from "../showcases/scenarios/interop-fixtures.js";
 import InteroperabilitySnippet from "../showcases/snippets/interoperability.mdx";
 import InteroperabilitySnippetSource from "../showcases/snippets/interoperability.mdx?source";
 
@@ -69,15 +64,6 @@ function InteroperabilityShowcase() {
             </p>
           </ShowcaseSection>
         }
-        eyebrow="Excel files"
-        facts={[
-          { label: "Source workbooks", value: POSITIVE_FIXTURES.length.toLocaleString("en") },
-          { label: "Harmful files", value: ADVERSARIAL_FIXTURES.length.toLocaleString("en") },
-          {
-            label: "Compatibility records",
-            value: compatibilityData.records.length.toLocaleString("en"),
-          },
-        ]}
         guide={{
           href: "/docs/import-export/xlsx-export/",
           label: "Read the XLSX interchange guide",
@@ -85,7 +71,6 @@ function InteroperabilityShowcase() {
         id="interoperability"
         stage={<Island component={InteropStage} name="showcase-interop" props={{}} />}
         task="Open a workbook, edit it, then save it as .xlsx and open it again. Every cell is compared."
-        title="Open an Excel file, change it, save it intact."
       >
         <Island component={SpillProof} name="showcase-interop-spill" props={{}} />
         <Island component={InteropLabs} name="showcase-interop-labs" props={{}} />

@@ -14,7 +14,6 @@ import {
   PAGE_LATENCY_MS,
   PAGED_EVIDENCE,
   SCALE_COLUMNS,
-  SCALE_LOGICAL_CELLS,
   SCALE_ROWS,
 } from "@docs/showcases/scenarios/scale.js";
 import RecalculationSnippet from "@docs/showcases/snippets/recalculation.mdx";
@@ -29,7 +28,6 @@ import { ShowcaseSection } from "../showcases/layout/ShowcaseLayout.js";
 import { ShowcaseTabsPage } from "../showcases/layout/ShowcasePage.js";
 import { PerformanceDiagnostics } from "../showcases/performance/PerformanceDiagnostics.js";
 import { PerformanceStage } from "../showcases/performance/PerformanceStage.js";
-import { FirstCalculationFact } from "../showcases/recalculation/FirstCalculationFact.js";
 import { RecalculationStage } from "../showcases/recalculation/RecalculationStage.js";
 import PerformanceSnippet from "../showcases/snippets/performance.mdx";
 import PerformanceSnippetSource from "../showcases/snippets/performance.mdx?source";
@@ -274,7 +272,6 @@ function PerformanceShowcase() {
           {
             id: "scale",
             label: "Scale",
-            title: "A billion cells, one scroll away.",
             task: (
               <>
                 Scroll through {SCALE_ROWS.toLocaleString("en")} rows ×{" "}
@@ -282,11 +279,6 @@ function PerformanceShowcase() {
                 Only the part you look at is loaded.
               </>
             ),
-            facts: [
-              { label: "Rows", value: SCALE_ROWS.toLocaleString("en") },
-              { label: "Columns", value: SCALE_COLUMNS.toLocaleString("en") },
-              { label: "Cells", value: SCALE_LOGICAL_CELLS.toLocaleString("en") },
-            ],
             stage: (
               <Island
                 component={PerformanceStage}
@@ -331,7 +323,6 @@ function PerformanceShowcase() {
           {
             id: "recalculation",
             label: "Recalculation",
-            title: `Recalculate ${ROWS.toLocaleString("en")} formulas, live`,
             task: (
               <>
                 Change one cell that {ROWS.toLocaleString("en")} formulas read, or move{" "}
@@ -339,21 +330,6 @@ function PerformanceShowcase() {
                 in your browser.
               </>
             ),
-            facts: [
-              { label: "Rows", value: ROWS.toLocaleString("en") },
-              { label: "Formulas", value: FORMULA_COUNT.toLocaleString("en") },
-              {
-                label: "Load and first calculation",
-                value: (
-                  <Island
-                    component={FirstCalculationFact}
-                    hydrate="open"
-                    name="showcase-recalculation-fact"
-                    props={{}}
-                  />
-                ),
-              },
-            ],
             stage: (
               <Island
                 component={RecalculationStage}

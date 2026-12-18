@@ -24,6 +24,7 @@ export function FlightActions(props: Readonly<{ flight: ScaleFlight; ready: bool
           label={FLIGHTS[kind].label}
           onClick={() => props.flight.fly(kind)}
           pressed={props.flight.live()?.kind === kind}
+          primary={kind === "depth"}
           result={(() => {
             const live = props.flight.live();
             if (live?.kind === kind) return `${live.address} · ${live.fps.toFixed(0)} fps`;
@@ -34,6 +35,7 @@ export function FlightActions(props: Readonly<{ flight: ScaleFlight; ready: bool
               : `${report.fps.toFixed(0)} fps · peak ${formatSize(report.peakResidentBytes)} in memory`;
           })()}
           testId={`scale-flight-${kind}`}
+          title={FLIGHTS[kind].title}
         />
       )}
     </For>

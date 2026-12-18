@@ -12,7 +12,7 @@ import {
 } from "@sheetwrite/core";
 
 import { rowGutterWidth } from "../column-fit.js";
-import { fitColumnsToHost, flashCells, openAtTopLeft } from "../lib/grid-view.js";
+import { fitColumnsToHost, flashCells, markCells, openAtTopLeft } from "../lib/grid-view.js";
 import type { LiveScenario } from "./live-scenario.js";
 import { createListeners, mountShowcaseShell, requireApplied } from "./showcase-shell.js";
 
@@ -112,6 +112,11 @@ export interface ChartsSnapshot extends ChartState {
 export interface ChartsScenario extends LiveScenario<ChartsSnapshot> {
   /** Add to North's June sales, as typing over the cell would. */
   editSales(): void;
+  /**
+   * Mark the cell the edit changes until the returned function runs. North is
+   * the chart's first series, which takes the accent the mark is drawn in.
+   */
+  markEdit(): () => void;
   setType(type: ChartTypeId): void;
   setLabels(on: boolean): void;
   setTable(on: boolean): void;
@@ -394,6 +399,10 @@ export function createChartsScenario(host: HTMLElement): ChartsScenario {
       clear_flash();
       clear_flash = flashCells(current, [{ sheet, start: addr, end: addr }]);
       listeners.notify();
+    },
+    markEdit() {
+      const addr = { sheet, ...EDIT_CELL };
+      return markCells(require_grid(), [{ sheet, start: addr, end: addr }]);
     },
     setType: (type) => update({ type }),
     setLabels: (labels) => update({ labels }),

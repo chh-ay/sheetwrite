@@ -13,7 +13,8 @@ import { createSpreadsheetShell, type SpreadsheetShell } from "@sheetwrite/core/
 import type { QuerySession } from "@sheetwrite/queries";
 
 import { observeSiteTheme } from "../../lib/site-theme.js";
-import { fitColumnsToHost } from "../lib/grid-view.js";
+import { frameOnStart } from "../lib/first-view.js";
+import { fitColumnsToHost, markCells } from "../lib/grid-view.js";
 import { accentGridTheme, siteColorScheme, siteGridTheme } from "../site-grid-theme.js";
 
 // A three-sheet sales workbook for the ribbon showcase: a ledger of orders, a
@@ -258,6 +259,8 @@ export interface SpreadsheetScenario {
   grid(): Grid | null;
   /** Select the Revenue column's orders, ready for AutoSum. */
   selectRevenue(): void;
+  /** Mark the orders of the Revenue or the Unit price column until the returned function runs. */
+  markColumn(column: "revenue" | "price"): (() => void) | undefined;
   totals(): SpreadsheetTotals;
   /**
    * Paint the grid's controls and selection with `accent` (`Theme.accent`,
@@ -273,6 +276,8 @@ export interface SpreadsheetScenario {
 
 /** Revenue's column, and the row under the last order where AutoSum writes. */
 const REVENUE_COL = 6;
+/** Unit price's column, which the Change a price step names. */
+const PRICE_COL = 5;
 const AUTOSUM_ROW = SALES_ROWS + 1;
 /** The Summary sheet's revenue total: the row after the regions, Revenue column. */
 const SUMMARY_TOTAL = { sheet: SUMMARY_SHEET, row: REGIONS.length + 1, col: 2 } as const;
@@ -285,6 +290,7 @@ const SUMMARY_TOTAL = { sheet: SUMMARY_SHEET, row: REGIONS.length + 1, col: 2 } 
 export function createSpreadsheetScenario(host: HTMLElement): SpreadsheetScenario {
   let shell: SpreadsheetShell | null = null;
   let disposed = false;
+  let stop_framing: (() => void) | undefined;
   let accent_override: SchemeColor | null = null;
   const grid_theme = (): Partial<Theme> => {
     const theme = siteGridTheme();
@@ -326,6 +332,7 @@ export function createSpreadsheetScenario(host: HTMLElement): SpreadsheetScenari
         },
       },
     });
+    stop_framing = frameOnStart(shell.grid, host);
     const result = shell.grid.applyTransaction({ patches: salesOperations() });
     if (result.status === "rejected") {
       throw new Error(
@@ -354,6 +361,13 @@ export function createSpreadsheetScenario(host: HTMLElement): SpreadsheetScenari
         },
       });
     },
+    markColumn(column) {
+      if (!shell) return undefined;
+      const col = column === "revenue" ? REVENUE_COL : PRICE_COL;
+      return markCells(shell.grid, [
+        { sheet: SALES_SHEET, start: { row: 1, col }, end: { row: SALES_ROWS, col } },
+      ]);
+    },
     totals() {
       const grid = shell?.grid;
       if (!grid) return { autoSum: "", summary: "" };
@@ -371,6 +385,7 @@ export function createSpreadsheetScenario(host: HTMLElement): SpreadsheetScenari
     },
     dispose() {
       disposed = true;
+      stop_framing?.();
       stop_theme();
       shell?.destroy();
       shell = null;

@@ -150,13 +150,6 @@ export const SHOWCASE_ISLANDS = {
         with_props(RecalculationStage),
       ),
   },
-  "showcase-recalculation-fact": {
-    source: "src/showcases/recalculation/FirstCalculationFact.tsx",
-    load: () =>
-      import("./recalculation/FirstCalculationFact.js").then(({ FirstCalculationFact }) =>
-        with_props(FirstCalculationFact),
-      ),
-  },
   "showcase-charts": {
     source: "src/showcases/charts/ChartsStage.tsx",
     load: () =>
@@ -174,13 +167,6 @@ export const SHOWCASE_ISLANDS = {
     load: () =>
       import("./dashboards/DashboardsStage.js").then(({ DashboardsStage }) =>
         with_props(DashboardsStage),
-      ),
-  },
-  "showcase-dashboards-items": {
-    source: "src/showcases/dashboards/ItemCountFact.tsx",
-    load: () =>
-      import("./dashboards/ItemCountFact.js").then(({ ItemCountFact }) =>
-        with_props(ItemCountFact),
       ),
   },
   "showcase-queries": {

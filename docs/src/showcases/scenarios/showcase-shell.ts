@@ -10,6 +10,7 @@ import { createSpreadsheetShell } from "@sheetwrite/core/shell";
 
 import { observeSiteTheme } from "../../lib/site-theme.js";
 import { whenStylesReady } from "../../lib/styles-ready.js";
+import { frameOnStart } from "../lib/first-view.js";
 import { shareLiveWorkbook } from "../lib/live-workbook.js";
 import { siteGridTheme } from "../site-grid-theme.js";
 
@@ -43,12 +44,14 @@ export async function mountShowcaseShell(
   });
   const stop_theme = observeSiteTheme(() => shell.setTheme(siteGridTheme()));
   const withdraw_workbook = shareLiveWorkbook(shell.grid);
+  const stop_framing = frameOnStart(shell.grid, host);
 
   return {
     grid: shell.grid,
     element: shell.element,
     dispose() {
       withdraw_workbook();
+      stop_framing();
       stop_theme();
       shell.destroy();
     },

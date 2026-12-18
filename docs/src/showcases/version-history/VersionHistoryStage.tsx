@@ -76,7 +76,9 @@ export function VersionHistoryStage(props: VersionHistoryStageProps) {
             icon="formula"
             label="Raise Marketing by 15%"
             onClick={() => void action.run("Your edit", (current) => current.editAsYou())}
+            primary
             result="Your edit to Q2, sent to the server"
+            title="Make an edit"
           />
           <ShowcaseAction
             disabled={action.disabled()}
@@ -91,6 +93,7 @@ export function VersionHistoryStage(props: VersionHistoryStageProps) {
                 </span>
               </>
             }
+            title="Let a teammate edit"
           />
           <ShowcaseAction
             disabled={action.disabled()}
@@ -102,6 +105,7 @@ export function VersionHistoryStage(props: VersionHistoryStageProps) {
                 ? "Lists each changed cell and its author"
                 : `${change_count()} ${change_count() === 1 ? "cell" : "cells"} changed`
             }
+            title="Compare two versions"
           />
           <ShowcaseAction
             disabled={action.disabled()}
@@ -109,6 +113,7 @@ export function VersionHistoryStage(props: VersionHistoryStageProps) {
             label="Restore Q3 and Q4"
             onClick={() => void action.run("Restore", (current) => current.restoreSecondHalf())}
             result="One undoable change, for both clients"
+            title="Restore part of a version"
           />
         </ShowcaseActions>
       }

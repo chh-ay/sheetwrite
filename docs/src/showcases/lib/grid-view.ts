@@ -29,14 +29,23 @@ const MAX_COLUMN_SCALE = 1.8;
  */
 const SCROLLBAR_RESERVE = 18;
 
+/**
+ * Room left for the fade the site draws over a grid's far edge while the
+ * sheet scrolls sideways (2.75rem, styles/showcase.css): every sheet has
+ * columns past its data, so the fade is always there, and the last data
+ * column ends before it.
+ */
+const EDGE_FADE_RESERVE = 44;
+
 /** How long changed cells stay tinted: long enough to find, short enough not to linger. */
 const FLASH_MS = 1500;
 
 /**
  * Scale a sheet's declared column widths so they end at the host's right edge,
- * before the grid mounts. Past the declared columns the grid pads the host
- * with empty letter columns, so a shorter total leaves those on show. A host
- * too narrow for the columns keeps their widths, and the grid scrolls.
+ * short of its scrollbar and fade, before the grid mounts. Past the declared
+ * columns the grid pads the host with empty letter columns, so a shorter total
+ * leaves those on show. A host too narrow for the columns keeps their widths,
+ * and the grid scrolls.
  *
  * Call it on the workbook before mounting, not `grid.autoFitColumns` after:
  * that commits an undo step the reader never took.
@@ -49,7 +58,7 @@ export function fitColumnsToHost(
   const natural = columns.map((column) => column.width);
   const total = natural.reduce((sum, width) => sum + width, 0);
   const target = Math.min(
-    Math.floor(hostWidth) - rowGutterWidth(rowCount) - SCROLLBAR_RESERVE,
+    Math.floor(hostWidth) - rowGutterWidth(rowCount) - SCROLLBAR_RESERVE - EDGE_FADE_RESERVE,
     Math.floor(total * MAX_COLUMN_SCALE),
   );
   if (target <= 0) return;
@@ -69,6 +78,15 @@ export function openAtTopLeft(grid: Grid, cell?: CellAddress): void {
   const addr = cell ?? { sheet: grid.getActiveSheet(), row: 0, col: 0 };
   grid.setSelection({ kind: "cell", addr });
   grid.scrollToCell({ sheet: addr.sheet, row: 0, col: 0 });
+}
+
+/**
+ * Mark the cells a step names, in the grid's highlight colour (the site's
+ * accent), until the returned function runs. Outside the undo history.
+ */
+export function markCells(grid: Grid, ranges: readonly Range[]): () => void {
+  grid.highlightCells(ranges);
+  return () => grid.highlightCells(null);
 }
 
 /**
