@@ -193,8 +193,8 @@ const NARROW_ROW_WIDTH = 600;
  * undo step, then Count, then Average, then Sum, the total people read most.
  * The cell mode and a circular reference are never dropped; on a row narrower
  * than a tablet's the circular reference shows as the warning glyph and its
- * cell, in Ready's place, and the active sheet tab keeps its whole name ahead
- * of the line. There an idle line, one that only says Ready, takes no room, so the sheet tabs
+ * cell, in Ready's place. There an idle line, one that only says Ready, takes
+ * no room, so the sheet tabs
  * beside it get the width; Enter, Edit, Point and any other part bring it
  * back. Screen readers still hear every part.
  *
@@ -266,13 +266,12 @@ export function createSelectionStatus(host: HTMLElement, grid: Grid): ShellPiece
     circular_part.hidden = circular === "" || replaces_mode;
     // The line may narrow to its cell mode, or the circular reference in its
     // place, and its end padding, and no further, so the tab strip beside it
-    // narrows and scrolls before either is cut. On a phone's row any other
-    // mode gives way instead, so the active sheet tab keeps its whole name;
-    // the line ends in an ellipsis, and its title and `text` keep it whole.
-    // The width is set on the host, where the strip reads it too; it counts
-    // the row's gap before the line, which the strip's room leaves out.
+    // narrows and scrolls before either is cut; an idle line on a narrow row
+    // takes no room at all. The width is set on the host, where the strip
+    // reads it too; it counts the row's gap before the line, which the
+    // strip's room leaves out.
     let least = 0;
-    if (!is_narrow || replaces_mode) {
+    if (!(is_narrow && output.hasAttribute("data-idle"))) {
       const end_padding = Number.parseFloat(getComputedStyle(output).paddingInlineEnd) || 0;
       const row_gap = Number.parseFloat(getComputedStyle(host).columnGap) || 0;
       least = Math.ceil(

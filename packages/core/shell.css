@@ -113,9 +113,8 @@
 
 /* When the row is too narrow, the tab strip gives way first and scrolls, down
    to half the row or the width that shows its arrows, its + and its active tab
-   whole, whichever is more (and never past its own width, or, on a row
-   wider than a phone's, into the status's cell mode); only then does the
-   status drop parts.
+   whole, whichever is more (and never past its own width, or into the
+   status's cell mode); only then does the status drop parts.
    spreadsheet-shell.ts measures the strip's own and least widths into
    --sheetwrite-shell-tabs-width and --sheetwrite-shell-tabs-least;
    selection-status.ts sets the status's least, --sheetwrite-shell-status-least,
@@ -171,26 +170,12 @@
   margin-inline-end: var(--sheetwrite-space-xs);
 }
 
-/* There the active sheet tab keeps its whole name ahead of the cell mode,
-   which ends in an ellipsis instead. */
-.sheetwrite-shell-status[data-narrow] > .sheetwrite-shell-mode {
-  flex: 0 1 auto;
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-/* The circular reference in the mode's place is a glyph and a cell, short
-   enough to stay whole; the parts after it drop first. It needs no padding:
-   the + button's hit area spaces it from the tabs and the row's padding from
-   the edge, and the 8 px saved keep a short active sheet name whole beside
-   it on a 320 px row. */
+/* The circular reference in the mode's place is a glyph and a cell. It needs
+   no padding: the + button's hit area spaces it from the tabs and the row's
+   padding from the edge, and the 8 px saved keep a short active sheet name
+   whole beside it on a 320 px row. */
 .sheetwrite-shell-status[data-narrow]:has(> .sheetwrite-shell-mode > .sheetwrite-shell-circular) {
   padding-inline: 0;
-}
-
-.sheetwrite-shell-status[data-narrow] > .sheetwrite-shell-mode:has(> .sheetwrite-shell-circular) {
-  flex: none;
 }
 
 .sheetwrite-shell-circular {
