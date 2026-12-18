@@ -210,3 +210,51 @@ it("shows Excel's records found after an AutoFilter filters, until the next edit
   });
   expect(status()).not.toContain("records found");
 });
+
+// Excel names the loop cell entered last, keeps it while its loop lasts, and
+// warns once, after the first edit that closes a loop.
+it("names Excel's circular reference and warns once", async () => {
+  const { grid, status } = setup();
+  const reported: string[] = [];
+  grid.on("circular-reference", ({ cell, loops }) =>
+    reported.push(`${cell.row}:${cell.col} of ${loops.length}`),
+  );
+  const enter = (row: number, col: number, text: string) => {
+    grid.setSelection({ kind: "cell", addr: { sheet: "s1", row, col } });
+    grid.beginEdit(row, col, text);
+    document
+      .querySelector("textarea.sheetwrite-editor")
+      ?.dispatchEvent(
+        new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }),
+      );
+  };
+  const warning = async () => {
+    // The dialog module loads on first use.
+    for (let wait = 0; wait < 50; wait++) {
+      const dialog = document.querySelector<HTMLElement>("[role='alertdialog']");
+      if (dialog) return dialog;
+      await new Promise((resolve) => setTimeout(resolve, 10));
+    }
+    return null;
+  };
+
+  enter(1, 0, "=A2+1");
+  expect(grid.store.getCell({ sheet: "s1", row: 1, col: 0 }).resolved).toBe(0);
+  expect(status()).toContain("Circular References: A2");
+  expect(grid.getCircularReference()).toEqual({ sheet: "s1", row: 1, col: 0 });
+  const shown = await warning();
+  expect(shown?.textContent).toContain("one or more circular references");
+  shown?.querySelector<HTMLButtonElement>("button.sheetwrite-dialog-default, button")?.click();
+  document.querySelector("[role='alertdialog']")?.remove();
+
+  enter(0, 1, "=B1*2");
+  expect(status()).toContain("Circular References: A2");
+  expect(await warning()).toBeNull();
+  expect(reported).toEqual(["1:0 of 1", "1:0 of 2"]);
+
+  enter(1, 0, "5");
+  expect(status()).toContain("Circular References: B1");
+  enter(0, 1, "1");
+  expect(status()).not.toContain("Circular");
+  expect(grid.getCircularReference()).toBeNull();
+});

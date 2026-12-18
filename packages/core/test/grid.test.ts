@@ -19,6 +19,7 @@ import { installCanvasTestStubs } from "../src/testing.js";
 import { registerGridTransactionAdmission } from "../src/transaction-admission.js";
 import type {
   ApplyTransactionResult,
+  CellAddress,
   CellScalar,
   ChangeEvent,
   DataSourcePage,
@@ -39,6 +40,8 @@ import {
   scrollerOf,
 } from "./fixtures.js";
 
+const NO_LOOPS: readonly (readonly CellAddress[])[] = [];
+
 /** A pure-JS Store double; `getCell` is a tripwire for hot-path misuse. */
 function make_fake_store(
   workbook: Workbook,
@@ -53,6 +56,7 @@ function make_fake_store(
     getFormula: () => null,
     getSpillAnchor: () => null,
     getRefTarget: () => null,
+    circularReferences: () => NO_LOOPS,
     recalculateVolatile: () => {},
     getVisibleWindow: (sheet, rows, cols) => {
       hooks.onWindow?.();

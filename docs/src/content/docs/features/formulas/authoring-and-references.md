@@ -106,10 +106,9 @@ Persisted literals and evaluated formula results use `string | number | boolean 
 | `#NUM!` | Non-finite numeric result, excessive recursion, or an oversized range. |
 | `#SPILL!` | A dynamic result intersects content, another spill, a merge, validation/protection metadata, or a sheet boundary. |
 | `#CALC!` | A supported array calculation has no result, such as `FILTER` without matches or an empty fallback. |
-| `#CYCLE!` | Direct or transitive formula/reference cycle, unless [iterative calculation](/docs/features/formulas/iterative-calculation/) is on. Excel has no such error: it shows 0 with a circular-reference warning, and an XLSX export writes 0. |
 | `#GETTING_DATA` | A formula depends on datasource cells that have not loaded yet, or calls a function whose [engine family](/docs/start/engine-families/) has not loaded yet. The cell shows a faint, static loading bar; `getCell` returns `#GETTING_DATA`. Excel has no such error; an XLSX export leaves the value for Excel to calculate. |
 
-Errors are values for display and dependency propagation, not `NaN` or blank rendering. `IFERROR` can replace them. Unsupported or malformed source remains stored even when the result is an error.
+Errors are values for display and dependency propagation, not `NaN` or blank rendering. `IFERROR` can replace them. A circular reference is not an error: as in Excel, it shows 0 while [iterative calculation](/docs/features/formulas/iterative-calculation/#while-iteration-is-off) is off. Unsupported or malformed source remains stored even when the result is an error.
 
 Coercion follows these documented rules:
 
@@ -276,7 +275,7 @@ Text evaluation is host-locale neutral. Function argument separators stay commas
 - `HYPERLINK(link, [friendly_name])` returns `friendly_name`, or `link` when there is no friendly name. The grid does not open the link; use [`Grid.setHyperlink`](/docs/api/core/grid/#grid-set-hyperlink) for links that open.
 - `CELL(info_type, [reference])` supports the info types `address`, `col`, `contents`, `row` and `type`. Other info types, such as `format` or `width`, return `#VALUE!`, because number formats and column widths live in the host. Without `reference`, `CELL` describes the cell of the formula, as in LibreOffice.
 
-Cells inside a spilled range and host-linked reference cells hold no formula. As in Excel, `FORMULATEXT`, `ISFORMULA` and `CELL` with `address`, `row` or `col` can read the formula's own cell. `CELL("contents")` or `CELL("type")` of its own cell reads its value, a circular reference, and returns `#CYCLE!`.
+Cells inside a spilled range and host-linked reference cells hold no formula. As in Excel, `FORMULATEXT`, `ISFORMULA` and `CELL` with `address`, `row` or `col` can read the formula's own cell. `CELL("contents")` or `CELL("type")` of its own cell reads its value, a circular reference, and shows 0, as in Excel.
 
 ## Unsupported categories
 

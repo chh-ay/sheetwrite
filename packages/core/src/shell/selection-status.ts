@@ -1,5 +1,6 @@
-// Status line in the spirit of Excel's: the cell mode, how many records an
-// AutoFilter keeps right after it filters, then the selection's shape plus
+// Status line in the spirit of Excel's: the cell mode, the circular reference
+// Excel names, how many records an AutoFilter keeps right after it filters,
+// then the selection's shape plus
 // Average, Count and Sum, and after an undo or redo the step it applied.
 // Geometry is constant-time per selection event; the totals come from
 // Grid.summarizeSelection, which reads in bounded chunks between frames, so
@@ -11,7 +12,7 @@ import { formatNumber } from "../number-format.js";
 import { isAbortError, Scope, ScopeSlot } from "../scope.js";
 import { autoFilterBody, type FilterScope, filterScopes } from "../store/autofilter.js";
 import { storeEngine } from "../store/engine-registry.js";
-import type { Range, Selection } from "../types/coordinates.js";
+import type { CellAddress, Range, Selection, SheetId } from "../types/coordinates.js";
 import type { DocumentOp } from "../types/document.js";
 import type { CellMode, Grid, GridEvents, SelectionSummary } from "../types/grid.js";
 import type { ChangeEvent } from "../types/transaction.js";
@@ -95,6 +96,16 @@ function range_a1({ start, end }: Range): string {
   return first === last ? first : `${first}:${last}`;
 }
 
+/**
+ * Excel's "Circular References: A1", with the cell only while its sheet is
+ * the active one; empty without a circular reference.
+ */
+function describe_circular_reference(cell: CellAddress | null, active: SheetId): string {
+  if (cell === null) return "";
+  if (cell.sheet !== active) return "Circular References";
+  return `Circular References: ${colToA1(cell.col)}${cell.row + 1}`;
+}
+
 /** "Undo: Paste in B2:D9", or "Redo: Insert Rows" for a step that changed no cells. */
 function describe_history_step({ direction, step, range }: GridEvents["history-step"]): string {
   const place = range ? ` in ${range_a1(range)}` : "";
@@ -151,15 +162,17 @@ const NARROW_ROW_WIDTH = 600;
 /**
  * Creates a status line for the grid's selection and cell mode. It is an
  * `<output role="status">` that names Excel's cell mode (Ready, Enter, Edit or
- * Point) and follows the grid's selection and its values. After a change to
+ * Point) and follows the grid's selection and its values. While the workbook
+ * has a circular reference it names it, "Circular References: A1", as Excel's
+ * status bar does, with the cell only on that cell's sheet. After a change to
  * the AutoFilter's filters it shows "12 of 48 records found", as Excel's
  * status bar does, until the next other change or sheet switch. Text only; a
  * polite live region, so screen readers announce changes without interrupting.
  *
  * When the line is narrower than its text, it drops whole parts as Excel's
  * status bar does: the selection size first, then the records found and the
- * undo step, then Count, then Average, and Sum, the total people read most,
- * last. The cell mode always stays, but on a row narrower than a tablet's
+ * undo step, then Count, then the circular reference, then Average, and Sum,
+ * the total people read most, last. The cell mode always stays, but on a row narrower than a tablet's
  * an idle line, one that only says Ready, takes no room, so the sheet tabs
  * beside it get the width; Enter, Edit, Point and any other part bring it
  * back. Screen readers still hear every part.
@@ -183,6 +196,7 @@ export function createSelectionStatus(host: HTMLElement, grid: Grid): ShellPiece
     parts.append(element);
     return element;
   };
+  const circular_part = part();
   const history_part = part();
   const records_part = part();
   const average_part = part();
@@ -194,6 +208,7 @@ export function createSelectionStatus(host: HTMLElement, grid: Grid): ShellPiece
     records_part,
     history_part,
     count_part,
+    circular_part,
     average_part,
     sum_part,
   ];
@@ -201,6 +216,7 @@ export function createSelectionStatus(host: HTMLElement, grid: Grid): ShellPiece
   output.append(mode, parts, text);
 
   let records = "";
+  let circular = "";
   let geometry = "";
   let totals = NO_TOTALS;
   // The last undo or redo, shown until the selection changes again.
@@ -263,7 +279,16 @@ export function createSelectionStatus(host: HTMLElement, grid: Grid): ShellPiece
     element.hidden = value === "";
   };
   const show = (): void => {
-    const values = [history_step, records, totals.average, totals.count, totals.sum, geometry];
+    const values = [
+      circular,
+      history_step,
+      records,
+      totals.average,
+      totals.count,
+      totals.sum,
+      geometry,
+    ];
+    set_part(circular_part, circular);
     set_part(history_part, history_step);
     set_part(records_part, records);
     set_part(average_part, totals.average);
@@ -318,8 +343,12 @@ export function createSelectionStatus(host: HTMLElement, grid: Grid): ShellPiece
       if (scope) break;
     }
     records = scope ? describe_records(grid, scope) : "";
-    show();
+    show_circular();
     summarize();
+  };
+  const show_circular = (): void => {
+    circular = describe_circular_reference(grid.getCircularReference(), grid.getActiveSheet());
+    show();
   };
   output.style.minWidth = `var(${STATUS_LEAST_WIDTH}, 0px)`;
   host.appendChild(output);
@@ -332,7 +361,7 @@ export function createSelectionStatus(host: HTMLElement, grid: Grid): ShellPiece
   lifetime.add(
     grid.on("active-sheet", () => {
       records = "";
-      show();
+      show_circular();
     }),
   );
   // Undo and redo select what they changed first, so the step outlives that selection event.
@@ -344,6 +373,7 @@ export function createSelectionStatus(host: HTMLElement, grid: Grid): ShellPiece
   );
   lifetime.add(grid.on("cell-mode", (event) => show_mode(event.mode)));
   show_mode(grid.getCellMode());
+  circular = describe_circular_reference(grid.getCircularReference(), grid.getActiveSheet());
   on_selection(grid.getSelection());
 
   return {

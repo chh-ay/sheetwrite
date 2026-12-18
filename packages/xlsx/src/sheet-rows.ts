@@ -45,6 +45,8 @@ export interface SheetFormula {
   readonly t: string | undefined;
   readonly ref: string | undefined;
   readonly si: string | undefined;
+  /** `1` when Excel calculates the formula always: volatile, circular, or reading one. */
+  readonly ca: string | undefined;
 }
 
 /** A `<row>` the scanner read, and where it ended. */
@@ -77,6 +79,7 @@ export function sheetRowFromElement(row: XmlElement): SheetRow {
           t: xmlAttribute(formula, "t"),
           ref: xmlAttribute(formula, "ref"),
           si: xmlAttribute(formula, "si"),
+          ca: xmlAttribute(formula, "ca"),
         },
         inline: xmlChild(cell, "is") ?? cell,
       };
@@ -151,6 +154,7 @@ export class SheetRowScanner {
   #formula_t: string | undefined;
   #formula_ref: string | undefined;
   #formula_si: string | undefined;
+  #formula_ca: string | undefined;
 
   constructor(limits: Readonly<XlsxResourceLimits>) {
     this.#max_depth = limits.maxXmlDepth;
@@ -243,7 +247,13 @@ export class SheetRowScanner {
   #formula(depth: number): SheetFormula | undefined {
     const text = this.#text_element(FORMULA, "</f>", depth);
     if (text === undefined) return undefined;
-    return { text, t: this.#formula_t, ref: this.#formula_ref, si: this.#formula_si };
+    return {
+      text,
+      t: this.#formula_t,
+      ref: this.#formula_ref,
+      si: this.#formula_si,
+      ca: this.#formula_ca,
+    };
   }
 
   /** An `<is>` holding at most one `<t>`: the elements `displayText` reads of it. */
@@ -383,6 +393,7 @@ export class SheetRowScanner {
       this.#formula_t = undefined;
       this.#formula_ref = undefined;
       this.#formula_si = undefined;
+      this.#formula_ca = undefined;
     }
   }
 
@@ -411,6 +422,7 @@ export class SheetRowScanner {
       if (is_name(source, local, length, "t")) this.#formula_t ??= value;
       else if (is_name(source, local, length, "ref")) this.#formula_ref ??= value;
       else if (is_name(source, local, length, "si")) this.#formula_si ??= value;
+      else if (is_name(source, local, length, "ca")) this.#formula_ca ??= value;
     } else if (is_name(source, local, length, "r")) this.#row_r ??= value;
     else if (is_name(source, local, length, "s")) this.#row_s ??= value;
     else if (is_name(source, local, length, "ht")) this.#row_ht ??= value;

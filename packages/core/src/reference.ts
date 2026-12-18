@@ -2,9 +2,6 @@ import type { SourceSnapshot } from "@sheetwrite/wasm";
 
 import type { CellAddress, SheetId } from "./types/coordinates.js";
 
-/** Sentinel shown for a reference that participates in a cycle. */
-export const REF_CYCLE = "#CYCLE!";
-
 /** Compact, serializable range-local projection of Rust-owned persisted sources. */
 export class RangeSourceProjection {
   constructor(

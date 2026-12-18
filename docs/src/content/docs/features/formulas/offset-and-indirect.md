@@ -68,7 +68,7 @@ grid.applyTransaction({
 
 `INDIRECT(text, [a1])` resolves reference text at calculation time. The default `a1=TRUE` accepts A1 notation, such as `=INDIRECT("B"&A1)`. With `FALSE`, it accepts R1C1 notation: `=INDIRECT("R1C2",FALSE)` reads `B1`, and `=INDIRECT("R[-1]C",FALSE)` reads the cell one row above the formula. Sheet-qualified references, defined names and table references are supported. Invalid text, missing targets and external workbook references return `#REF!`; evaluation never opens another workbook.
 
-Both functions return references, so they can feed reference-taking functions such as `ROW`, `AREAS`, `SUM` and `FORMULATEXT`; multi-cell formula results spill. A dependency cycle that appears only while they calculate returns `#CYCLE!`, unless [iterative calculation](/docs/features/formulas/iterative-calculation/) is on. Existing range and spill limits apply, and reading beyond the loaded sheet returns `#REF!`.
+Both functions return references, so they can feed reference-taking functions such as `ROW`, `AREAS`, `SUM` and `FORMULATEXT`; multi-cell formula results spill. A dependency cycle that appears only while they calculate shows 0, as in Excel, unless [iterative calculation](/docs/features/formulas/iterative-calculation/) is on. Existing range and spill limits apply, and reading beyond the loaded sheet returns `#REF!`.
 
 Fill, copy and structural edits rewrite ordinary reference arguments to `OFFSET`. They do not rewrite text inside `INDIRECT`: `"A1"` remains `"A1"` after a row insertion.
 
