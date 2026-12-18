@@ -863,26 +863,32 @@ jobs:
             phase: states
             engine: chromium
             widths: "320"
+            workers: 3
           - part: states 390
             phase: states
             engine: chromium
             widths: "390"
+            workers: 3
           - part: states 768
             phase: states
             engine: chromium
             widths: "768"
+            workers: 3
           - part: states 1440
             phase: states
             engine: chromium
             widths: "1440"
+            workers: 3
           - part: page checks
             phase: checks
             engine: chromium
             widths: "320,390,768,1440"
+            workers: 2
           - part: states 390 webkit
             phase: states
             engine: webkit
             widths: "390"
+            workers: 3
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -898,15 +904,15 @@ jobs:
         with:
           name: production-docs
           path: .vercel/output
-      # Three browsers at once on the runner's four cores; each states run
-      # takes the next flow as a browser frees up.
+      # A states run takes its next flow in whichever of its browsers frees
+      # up first. The page checks split the pages among theirs.
       - name: Sweep
         env:
           DOCS_OUTPUT_DIR: .vercel/output/static
           SWEEP_CHECKS_ONLY: "1"
         run: >-
           node scripts/ui-sweep/run.mjs ${{ matrix.phase }} --engines ${{ matrix.engine }}
-          --widths ${{ matrix.widths }} --workers 3 --pages scripts/ui-sweep/ci-pages.txt
+          --widths ${{ matrix.widths }} --workers ${{ matrix.workers }} --pages scripts/ui-sweep/ci-pages.txt
       - name: Gate on known findings
         run: node scripts/ui-sweep/gate.mjs ${{ matrix.phase }}
       # The logs list every finding by place, check and element, as
