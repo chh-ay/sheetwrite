@@ -6,7 +6,7 @@
 
 use super::matrix::{optional_ast, range_from_ast};
 use super::place::current_formula_origin;
-use super::{address_text, EvalAt, EvalPass};
+use super::{address_text, expand_let_ast, EvalAt, EvalPass, ExpandedLet};
 use crate::calc::{sheet_name_key, Ast, Func};
 use crate::convert::{f64_from_usize, usize_from_u32};
 use crate::sheet_handle::SheetHandle;
@@ -243,8 +243,13 @@ impl CellStore {
         }
     }
 
-    /// ISREF: a cell, range, 3-D, union or intersection reference, or an
-    /// OFFSET or INDIRECT call that resolves to one.
+    /// ISREF: a cell, range, union or intersection reference, or a call that
+    /// returns one (OFFSET, INDIRECT, INDEX, XLOOKUP, IF, CHOOSE, LET, TAKE,
+    /// DROP). As in Excel, a 3-D reference and `A1#` are not.
+    #[expect(
+        clippy::wildcard_enum_match_arm,
+        reason = "every other node is a reference only when the area count or the range operator's operand rule finds one; listing the other Ast variants adds nothing"
+    )]
     fn is_reference(
         &self,
         value: &Ast,
@@ -252,7 +257,27 @@ impl CellStore {
         pass: &mut EvalPass<'_>,
         depth: usize,
     ) -> bool {
-        matches!(value, Ast::SheetSpan(_)) || self.area_count(value, sheet, pass, depth + 1).is_ok()
+        match value {
+            Ast::SheetSpan(_) | Ast::Func(Func::AnchorArray, ..) => false,
+            Ast::Func(Func::Take | Func::Drop, arguments, _) => arguments
+                .first()
+                .is_some_and(|array| self.is_reference(array, sheet, pass, depth + 1)),
+            Ast::Func(Func::Let, arguments, _) => {
+                let Ok(ExpandedLet { ast, slots }) = expand_let_ast(arguments) else {
+                    return false;
+                };
+                let enclosing = pass.results.let_frame_mut().open_expanded(slots);
+                let reference = self.is_reference(&ast, sheet, pass, depth + 1);
+                pass.results.let_frame_mut().close_expanded(enclosing);
+                reference
+            }
+            _ => {
+                self.area_count(value, sheet, pass, depth + 1).is_ok()
+                    || self
+                        .operand_reference(value, EvalAt::new(sheet, depth + 1), pass)
+                        .is_ok()
+            }
+        }
     }
 
     /// SHEET([value]): the tab position of the formula's sheet, of a

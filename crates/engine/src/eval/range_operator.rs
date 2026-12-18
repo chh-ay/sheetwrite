@@ -83,7 +83,7 @@ impl CellStore {
         clippy::wildcard_enum_match_arm,
         reason = "every other node and call gives a value, which evaluation tells apart; listing the other Ast and Func variants adds nothing"
     )]
-    fn operand_reference(
+    pub(super) fn operand_reference(
         &self,
         operand: &Ast,
         at: EvalAt,
