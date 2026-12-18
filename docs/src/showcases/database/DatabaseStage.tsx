@@ -1,3 +1,4 @@
+import { errorText } from "@docs/lib/errors.js";
 import { formatBytes } from "@docs/lib/format.js";
 import { For, onCleanup, onMount, Show } from "solid-js";
 
@@ -40,12 +41,22 @@ function reload_test_passed(report: CrashReport): boolean {
   return report.restored === report.expected && report.totalAfter === report.totalBefore;
 }
 
-/** Runs one engine action under the page's single action guard. */
+/**
+ * Runs one engine action under the page's single action guard. The guard
+ * takes the action at the click, before engine.js's failure message has
+ * loaded: a second click in that gap would pass the guard's check, then be
+ * dropped behind the first.
+ */
 export function runAction(command: (current: DatabaseEngine) => Promise<void> | void): void {
   const current = engine();
   if (!current) return;
-  void import("./engine.js").then(({ failureMessage: failure_message }) =>
-    runGuarded(() => command(current), failure_message),
+  let failure_message: (cause: unknown) => string = errorText;
+  void runGuarded(
+    async () => {
+      ({ failureMessage: failure_message } = await import("./engine.js"));
+      await command(current);
+    },
+    (cause) => failure_message(cause),
   );
 }
 
