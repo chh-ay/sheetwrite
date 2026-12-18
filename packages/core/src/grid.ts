@@ -498,15 +498,20 @@ function scale_font_px(font: string, zoom: number): string {
   );
 }
 
-/** `theme` with its row, header and font sizes scaled by `zoom`. */
+/**
+ * `theme` with its row, header and font sizes scaled by `zoom`. The column
+ * header and the row gutter stay whole pixels: they stay put while the cells
+ * scroll past their edge, and a scroll shifts the cells' pixels, so an edge
+ * inside a pixel would leave that pixel half header, half shifted cell.
+ */
 function zoomed_theme(theme: Theme, zoom: number): Theme {
   return zoom === 1
     ? theme
     : {
         ...theme,
         rowHeight: theme.rowHeight * zoom,
-        headerHeight: theme.headerHeight * zoom,
-        rowHeaderWidth: theme.rowHeaderWidth * zoom,
+        headerHeight: Math.round(theme.headerHeight * zoom),
+        rowHeaderWidth: Math.round(theme.rowHeaderWidth * zoom),
         font: scale_font_px(theme.font, zoom),
       };
 }
@@ -2900,9 +2905,11 @@ export class GridImpl implements Grid {
   /** The zoomed theme, its gutter fitting the digit count and the row selection column. */
   private with_adaptive_gutter(row_count: number): Theme {
     const theme = zoomed_theme(this.content_theme, this.zoom);
-    const row_header_width =
+    // Whole pixels, as `zoomed_theme` keeps the gutter.
+    const row_header_width = Math.round(
       adaptiveRowHeaderWidth(theme, row_count) +
-      rowCheckWidth(this.row_selection_option, this.zoom);
+        rowCheckWidth(this.row_selection_option, this.zoom),
+    );
     return row_header_width === theme.rowHeaderWidth
       ? theme
       : { ...theme, rowHeaderWidth: row_header_width };

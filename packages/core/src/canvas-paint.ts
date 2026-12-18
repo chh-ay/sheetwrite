@@ -14,6 +14,7 @@ import type { ExcelTextLayout, TextFrame, TextPaintKit } from "./excel-text-layo
 import { formatGeneral, GENERAL_WIDTH, isGeneralCode } from "./general-format.js";
 import { formatNumber, isDateOutOfRange, numberFormatColor } from "./number-format.js";
 import { paintCornerCheck, paintRowCheckAt } from "./row-check-paint.js";
+import { type PaintDamage, scrollStrip } from "./scroll-strip.js";
 import { KIND_ERROR } from "./store/wire-tags.js";
 import type {
   CellAlign,
@@ -87,10 +88,10 @@ const LOADING_BAR_ALPHA = 0.12;
 
 /**
  * Space between a cell's text and its gridlines at `zoom`. Like the text, it
- * scales with the sheet's zoom, as in Excel.
+ * scales with the sheet's zoom, as in Excel, in the `EDGE_STEPS` column edges keep.
  */
 export function cellPadding(zoom: number): number {
-  return CELL_PAD * zoom;
+  return Math.round(CELL_PAD * zoom * EDGE_STEPS) / EDGE_STEPS;
 }
 
 /** Edge of an AutoFilter header cell's filter button, in CSS pixels at zoom 1. */
@@ -376,6 +377,14 @@ function merge_row_span_height(
 /** Cached cumulative edges keyed by columns-array identity (see `column_edges`). */
 const column_edges_cache = new WeakMap<RenderLayout["columns"], number[]>();
 
+/**
+ * Steps per CSS pixel of column edges: canvases rasterize in float32, whose
+ * fractions coarsen past each power of two, so a scroll shifting a zoomed
+ * edge (141.3 px) from x = 46.3 to 184.3 would shade its pixel unlike a full
+ * repaint. Edges on this grid are exact in float32 up to 2^15 px.
+ */
+const EDGE_STEPS = 256;
+
 /** Cumulative left edges per visible column; `colX[c+1] - colX[c]` is its width. */
 function column_edges(layout: RenderLayout): number[] {
   const columns = layout.columns;
@@ -384,8 +393,9 @@ function column_edges(layout: RenderLayout): number[] {
 
   const col_x: number[] = new Array(columns.length + 1);
   col_x[0] = 0;
-  for (let c = 0; c < columns.length; c++) {
-    col_x[c + 1] = col_x[c]! + columns[c]!.width;
+  for (let c = 0, sum = 0; c < columns.length; c++) {
+    sum += columns[c]!.width;
+    col_x[c + 1] = Math.round(sum * EDGE_STEPS) / EDGE_STEPS;
   }
   column_edges_cache.set(columns, col_x);
   return col_x;
@@ -872,19 +882,6 @@ function text_on_fill(
   return color;
 }
 
-export interface PaintDamage {
-  x: number;
-  y: number;
-  w: number;
-  h: number;
-  /**
-   * The side of a scroll blit's exposed strip that meets the shifted pixels.
-   * A border on a cell edge at that seam is a stroke the shift cut in half,
-   * so a frame with borders grows the strip past it (`grown_strip`).
-   */
-  seam?: "left" | "right" | "top" | "bottom";
-}
-
 /** Whether `value` is an empty cell, through which text spills. */
 function empty_value(value: CellScalar | undefined): boolean {
   return value === null || value === "" || value === undefined;
@@ -1183,99 +1180,6 @@ export function paintFreezeDivider(
 }
 
 /**
- * How far a border stroke reaches past the cell edge it is drawn on: half of
- * the widest border (3 px) and a pixel of anti-aliasing, rounded up.
- */
-const BORDER_REACH = 2;
-
-/** Whether any cell of `view` draws a border. */
-function frame_has_borders(view: VisibleWindowView, layout: RenderLayout): boolean {
-  for (const style of view.styles) if (style.border) return true;
-  for (const col of view.cols) if (layout.columns[col]?.cellStyle?.border) return true;
-  return false;
-}
-
-/** The frame geometry `grown_strip` places cell edges with. */
-interface StripGeometry {
-  view: VisibleWindowView;
-  col_x: readonly number[];
-  scroll_left: number;
-  scroll_top: number;
-  g: number;
-  header_height: number;
-  row_height: number;
-  row_tops: ArrayLike<number> | undefined;
-  row_heights: ArrayLike<number> | undefined;
-  width: number;
-  height: number;
-}
-
-/**
- * A scroll blit's strip grown past its seam to a cell edge that no stroke on
- * the seam reaches, with `BORDER_REACH` to spare on both sides. The shift
- * copied pixels that the last frame painted with the seam at the canvas or
- * gutter edge, where a border on it was half clipped; the grown strip
- * repaints those strokes whole, and every cell it crosses, so it matches a
- * full repaint. Without such an edge the strip grows to the whole body.
- */
-function grown_strip(
-  strip: PaintDamage,
-  seam: NonNullable<PaintDamage["seam"]>,
-  geometry: StripGeometry,
-): PaintDamage {
-  const { view, col_x, scroll_left, scroll_top, g, header_height, row_height } = geometry;
-  const edges: number[] = [];
-  if (seam === "left" || seam === "right") {
-    for (const col of view.cols) {
-      edges.push(col_x[col]! - scroll_left + g, col_x[col + 1]! - scroll_left + g);
-    }
-  } else {
-    for (let ri = 0; ri < view.rows.end - view.rows.start; ri++) {
-      const row = view.rows.start + ri;
-      const top =
-        header_height +
-        (geometry.row_tops !== undefined ? geometry.row_tops[ri]! : row * row_height) -
-        scroll_top;
-      edges.push(top, top + (geometry.row_heights?.[ri] ?? row_height));
-    }
-  }
-  switch (seam) {
-    case "left": {
-      let x = g;
-      for (const edge of edges) {
-        if (edge + BORDER_REACH <= strip.x - BORDER_REACH) x = Math.max(x, edge + BORDER_REACH);
-      }
-      return { ...strip, x, w: strip.x + strip.w - x };
-    }
-    case "right": {
-      let right = geometry.width;
-      for (const edge of edges) {
-        if (edge - BORDER_REACH >= strip.x + strip.w + BORDER_REACH) {
-          right = Math.min(right, edge - BORDER_REACH);
-        }
-      }
-      return { ...strip, w: right - strip.x };
-    }
-    case "top": {
-      let y = header_height;
-      for (const edge of edges) {
-        if (edge + BORDER_REACH <= strip.y - BORDER_REACH) y = Math.max(y, edge + BORDER_REACH);
-      }
-      return { ...strip, y, h: strip.y + strip.h - y };
-    }
-    case "bottom": {
-      let bottom = geometry.height;
-      for (const edge of edges) {
-        if (edge - BORDER_REACH >= strip.y + strip.h + BORDER_REACH) {
-          bottom = Math.min(bottom, edge - BORDER_REACH);
-        }
-      }
-      return { ...strip, h: bottom - strip.y };
-    }
-  }
-}
-
-/**
  * Paint one visible window. Shared by the main-thread `CanvasRenderer` and the
  * worker backend. `renderers` is empty in the worker (custom cell renderers are
  * functions and cannot cross the worker boundary).
@@ -1311,21 +1215,25 @@ export function paintFrame(
   const col_x = column_edges(layout);
   const g = theme.rowHeaderWidth;
   const damage =
-    blit_damage?.seam !== undefined && frame_has_borders(view, layout)
-      ? grown_strip(blit_damage, blit_damage.seam, {
-          view,
-          col_x,
-          scroll_left,
-          scroll_top,
-          g,
-          header_height,
-          row_height,
-          row_tops,
-          row_heights,
-          width,
-          height,
-        })
-      : blit_damage;
+    blit_damage &&
+    scrollStrip(
+      blit_damage,
+      view,
+      layout,
+      {
+        col_x,
+        scroll_left,
+        scroll_top,
+        g,
+        header_height,
+        row_height,
+        row_tops,
+        row_heights,
+        width,
+        height,
+      },
+      dpr,
+    );
 
   const state: PaintState = {
     lastFont: "",
