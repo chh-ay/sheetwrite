@@ -134,8 +134,12 @@
   --sheetwrite-space-group: var(--sheetwrite-space-xl);
   --sheetwrite-space-inset: var(--sheetwrite-space-lg);
   /* A control's and a row's side padding: 12 at a 13 px body, or the tier's
-     own (8 in the ribbon). */
-  --sheetwrite-pad-inline: var(--sheetwrite-tier-pad, var(--sheetwrite-space-md));
+     own. A dense area takes 4, two stops down, so the ribbon keeps Excel's
+     large buttons at the width it did with the halved scale. */
+  --sheetwrite-pad-inline: var(
+    --sheetwrite-tier-pad,
+    calc(var(--sheetwrite-unit-length) * (3 - 2 * var(--sheetwrite-tier-step, 0)))
+  );
   /* A list or table cell's padding (a dialog's rule list, sort levels, the
      shortcuts table): the same for the header and every row, so text edges
      line up down the list and the header sits as far from the first row as
