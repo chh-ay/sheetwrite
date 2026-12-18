@@ -67,6 +67,8 @@ export async function open_context(browser, width, theme) {
   const context = await browser.newContext({
     ...options,
     colorScheme: theme,
+    // Captures and checks see surfaces where they rest, never mid-motion.
+    reducedMotion: "reduce",
     baseURL: SITE,
     deviceScaleFactor: Number(process.env.SWEEP_DPR ?? 1),
   });
@@ -399,6 +401,11 @@ function layout_checks({ touch, theme, scope, min_contrast, body_contrast, touch
   const SLIVER_SHARE = 0.25;
   /** How far, in ems, a font's content area may run past the glyphs it holds. */
   const CONTENT_OVERHANG = 0.2;
+  /**
+   * A selected tab (the active sheet's) shows at least this many characters
+   * of its name, or all of it when shorter.
+   */
+  const TAB_NAME_MIN_CHARS = 8;
   /** Headings, labels, buttons and menu items: text a reader needs whole. */
   const LABELS = `${CONTROLS}, th, label, legend, summary, [role=columnheader], [role=heading], h1, h2, h3, h4, h5, h6`;
   /** Rows of user data, which may be longer than any row can show. */
@@ -861,6 +868,41 @@ function layout_checks({ touch, theme, scope, min_contrast, body_contrast, touch
         seen_controls.push({ element, parts, sticky: sticky_of(element) });
       }
     }
+  }
+
+  // A selected tab's name is user text, so the truncation checks above pass
+  // over it, yet the reader needs it to know where they are: a row may cut it
+  // only when it is truly out of room, never to make space for status text
+  // or progress beside it, so it never shows less than its first characters.
+  for (const tab of root.querySelectorAll("[role=tab][aria-selected=true]")) {
+    const tab_box = tab.getBoundingClientRect();
+    if (!is_shown(tab, tab_box) || ancestry(tab, tab_box).clipped) continue;
+    const holder = [tab, ...tab.querySelectorAll("*")].find(
+      (node) =>
+        /hidden|clip/.test(getComputedStyle(node).overflowX) &&
+        node.scrollWidth > node.clientWidth + 1,
+    );
+    if (!holder) continue;
+    const walker = document.createTreeWalker(holder, NodeFilter.SHOW_TEXT);
+    let name = walker.nextNode();
+    while (name && !name.textContent?.trim()) name = walker.nextNode();
+    if (!name) continue;
+    const start = name.textContent.length - name.textContent.trimStart().length;
+    const range = document.createRange();
+    range.setStart(name, start);
+    range.setEnd(name, Math.min(name.textContent.length, start + TAB_NAME_MIN_CHARS));
+    const needed = range.getBoundingClientRect().width;
+    const holder_style = getComputedStyle(holder);
+    const room =
+      holder.clientWidth -
+      parseFloat(holder_style.paddingLeft) -
+      parseFloat(holder_style.paddingRight);
+    if (room + OVERFLOW_SLACK_PX < needed)
+      findings.push({
+        check: "active-tab-cut",
+        element: describe(tab),
+        detail: `${Math.round(room)} of ${Math.round(needed)} px for "${range.toString()}"`,
+      });
   }
 
   // An open overlay as tall as the window (a drawer, a side panel) covers

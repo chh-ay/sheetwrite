@@ -84,9 +84,11 @@
   }
 }
 
-/* Notices (`grid.notify`): outcome cards stacked at the bottom end of the
+/* Notices (`grid.notify`): outcome rows in one card at the bottom end of the
    cells, newest nearest the edge; at the top, under the headers, while the
-   active cell is behind them; across the grid when it is narrow. */
+   active cell is behind them; across the grid's whole width when it is
+   narrow. One card, its rows split by dividers, leaves no gap for the cells'
+   text to show through between them. */
 .sheetwrite-notices {
   position: absolute;
   inset-inline-end: var(--sheetwrite-space-md);
@@ -94,8 +96,13 @@
   z-index: var(--sheetwrite-z-status);
   display: flex;
   flex-direction: column;
-  gap: var(--sheetwrite-space-sm);
+  box-sizing: border-box;
   width: min(var(--sheetwrite-width-md), calc(100% - 2 * var(--sheetwrite-space-md)));
+  overflow: hidden;
+  border: var(--sheetwrite-hairline) solid var(--sheetwrite-color-border-subtle);
+  border-radius: var(--sheetwrite-radius-overlay, var(--sheetwrite-radius-lg));
+  background: var(--sheetwrite-color-surface);
+  box-shadow: var(--sheetwrite-elevation-2);
   pointer-events: none;
   font: var(--sheetwrite-font);
 }
@@ -110,9 +117,19 @@
   flex-direction: column-reverse;
 }
 
+/* A narrow grid's notices are a sheet across its width on the sheet tabs (or
+   under the headers), so the message gets every pixel the grid has. */
 .sheetwrite-notices[data-narrow] {
-  inset-inline-end: var(--sheetwrite-space-sm);
-  width: calc(100% - 2 * var(--sheetwrite-space-sm));
+  inset-inline-end: 0;
+  bottom: var(--sheetwrite-notices-bottom, 0px);
+  width: 100%;
+  border-inline: 0;
+  border-radius: 0;
+}
+
+.sheetwrite-notices[data-narrow][data-placement="top"] {
+  top: var(--sheetwrite-notices-top);
+  bottom: auto;
 }
 
 .sheetwrite-notice {
@@ -121,12 +138,54 @@
   display: grid;
   grid-template-columns: auto minmax(0, 1fr) auto auto;
   align-items: center;
-  column-gap: var(--sheetwrite-space-xs);
+  /* The icon sits an icon's gap from its message; the close button keeps the
+     small inset from the end, as a dialog's does. */
+  column-gap: var(--sheetwrite-gap);
   min-height: var(--sheetwrite-size-control);
   padding-block: 0;
-  padding-inline: var(--sheetwrite-space-sm) 0;
+  padding-inline: var(--sheetwrite-space-md) var(--sheetwrite-space-xs);
+  border: 0;
+  border-radius: 0;
+  box-shadow: none;
   overflow: hidden;
   pointer-events: auto;
+}
+
+.sheetwrite-notice + .sheetwrite-notice {
+  border-top: var(--sheetwrite-hairline) solid var(--sheetwrite-color-border-subtle);
+}
+
+/* Narrow: the action moves under the message, which keeps the row's width
+   but for the icon and the close button, and the icon's gap is the small
+   step. The action's text lines up with the message; its padding hangs into
+   the gap. */
+.sheetwrite-notices[data-narrow] .sheetwrite-notice {
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  column-gap: var(--sheetwrite-space-xs);
+}
+
+.sheetwrite-notices[data-narrow] .sheetwrite-notice-icon {
+  grid-row: 1;
+  grid-column: 1;
+}
+
+.sheetwrite-notices[data-narrow] .sheetwrite-notice-message {
+  grid-row: 1;
+  grid-column: 2;
+}
+
+.sheetwrite-notices[data-narrow] .sheetwrite-notice-action {
+  grid-row: 2;
+  grid-column: 2;
+  justify-self: start;
+  margin-inline-start: calc(-1 * var(--sheetwrite-space-sm));
+  margin-block-start: calc(-1 * var(--sheetwrite-space-sm));
+}
+
+.sheetwrite-notices[data-narrow] .sheetwrite-notice-close {
+  grid-row: 1 / span 2;
+  grid-column: 3;
+  align-self: start;
 }
 
 /* Each tone reaches 3:1 for its icon in both themes: the amber alone is 2:1 on white. */
@@ -670,7 +729,6 @@
 
 .sheetwrite-date-picker .sheetwrite-segment {
   min-width: var(--sheetwrite-date-cell);
-  min-height: var(--sheetwrite-date-cell);
 }
 
 .sheetwrite-date-picker-action {

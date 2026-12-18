@@ -1092,10 +1092,9 @@
   align-items: center;
   gap: var(--sw-space-2);
   max-width: 24rem;
-  /* As tall as the segmented control beside it: core's control height at
-     the segments' tight leading, from the field's scope, plus the control's
-     two hairlines. */
-  min-height: calc(var(--sheetwrite-size-control) + 2 * var(--sheetwrite-hairline));
+  /* As tall as the segmented control beside it: core's control height, from
+     the field's scope, at the segments' tight leading. */
+  min-height: var(--sheetwrite-size-control);
   line-height: var(--sheetwrite-leading-tight);
   padding: 0 var(--sw-space-3);
   border: var(--sw-hairline) solid var(--sw-field-edge);
@@ -1948,12 +1947,11 @@
     gap: var(--sw-space-2);
   }
 
-  /* The segments leave on a phone: as tall as the select beside it. */
+  /* The segments leave on a phone; the search shares the row with the select. */
   .sw-vault-search {
     flex: 1 1 0;
     min-width: 0;
     max-width: none;
-    min-height: var(--sheetwrite-size-control);
   }
 
   /* The kind tiles above filter the table on a phone (a pressed tile again

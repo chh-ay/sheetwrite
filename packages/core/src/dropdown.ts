@@ -7,6 +7,7 @@
 import { h } from "./dom.js";
 import { listStep } from "./list-step.js";
 import { fitPopup, type PopupPlacement, popupPosition, showInSurface } from "./menu-surface.js";
+import { leave, setMotionOrigin, stay } from "./motion.js";
 
 /** The list opens under its field, as a native select's does. */
 const PLACEMENT: PopupPlacement = { side: "below", gap: 2 };
@@ -53,6 +54,7 @@ export function dropdown(entries: readonly DropdownEntry[], value: string): Drop
     id: list_id,
     class: "sheetwrite-dropdown sheetwrite-menu sheetwrite-scope",
     role: "listbox",
+    "data-motion": "grow",
   });
 
   let rows: HTMLElement[] = [];
@@ -139,7 +141,7 @@ export function dropdown(entries: readonly DropdownEntry[], value: string): Drop
     listening = null;
     set_active(-1);
     typed_at = Number.NEGATIVE_INFINITY;
-    list.remove();
+    leave(list, () => list.remove());
     trigger.setAttribute("aria-expanded", "false");
   };
 
@@ -167,6 +169,7 @@ export function dropdown(entries: readonly DropdownEntry[], value: string): Drop
     const { left, top } = popupPosition(rect, origin, PLACEMENT);
     list.style.left = `${left - origin.left}px`;
     list.style.top = `${top - origin.top}px`;
+    setMotionOrigin(list, rect, list.getBoundingClientRect());
   };
 
   const trigger_moved = (): boolean => {
@@ -177,6 +180,7 @@ export function dropdown(entries: readonly DropdownEntry[], value: string): Drop
   const open = (start: number): void => {
     if (is_open() || trigger.disabled) return;
     const host = trigger.closest(LIST_HOST) ?? document.body;
+    stay(list);
     list.dataset.density = trigger.dataset.density ?? "";
     host.appendChild(list);
     trigger.setAttribute("aria-expanded", "true");
