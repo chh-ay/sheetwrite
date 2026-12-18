@@ -312,10 +312,10 @@
   }
 }
 
-/* The prominent form: an inverse pill centred under the column headers, or
-   at the bottom while the active cell is behind it. Its bar runs along the
-   whole bottom edge, so the pill's own rounding clips both ends of the track
-   and of the fill. */
+/* The prominent form: an inverse bar centred under the column headers, or
+   at the bottom while the active cell is behind it, with an overlay's
+   corners. Its progress line runs along the whole bottom edge, so the
+   rounding clips both ends of the track and of the fill. */
 .sheetwrite-progress-pill {
   position: absolute;
   top: calc(var(--sheetwrite-notices-top, 0px) + var(--sheetwrite-space-sm));
@@ -330,7 +330,7 @@
   padding-block: var(--sheetwrite-space-xs);
   padding-inline: var(--sheetwrite-space-md) var(--sheetwrite-space-xs);
   overflow: hidden;
-  border-radius: calc(var(--sheetwrite-pill) + var(--sheetwrite-space-xs));
+  border-radius: var(--sheetwrite-radius-overlay, var(--sheetwrite-radius-lg));
   background: var(--sheetwrite-color-text);
   color: var(--sheetwrite-color-surface);
   box-shadow: var(--sheetwrite-elevation-3);
@@ -394,7 +394,11 @@
   min-height: var(--sheetwrite-size-control);
   padding-inline: var(--sheetwrite-space-sm);
   border: 0;
-  border-radius: var(--sheetwrite-pill);
+  /* Concentric with the bar's corner, the small space inside it. */
+  border-radius: max(
+    0px,
+    var(--sheetwrite-radius-overlay, var(--sheetwrite-radius-lg)) - var(--sheetwrite-space-xs)
+  );
   background: color-mix(in srgb, var(--sheetwrite-color-surface) 16%, transparent);
   color: inherit;
   font: inherit;
@@ -1021,10 +1025,16 @@
   box-shadow: var(--sheetwrite-menu-shadow, var(--sheetwrite-elevation-2));
 }
 
-/* A host may give notes their own edge colour. */
-.sheetwrite-note[data-tone],
-.sheetwrite-note-editor[data-tone] {
+/* A note keeps the amber edge on its plain surface, unlike other toned
+   cards; a host may give notes their own edge colour. Qualified by the
+   card class, so it wins over the card's tone wherever a bundler puts the
+   two sheets. */
+.sheetwrite-card.sheetwrite-note[data-tone],
+.sheetwrite-card.sheetwrite-note-editor[data-tone] {
+  border-color: var(--sheetwrite-color-border-subtle);
+  border-inline-start-width: var(--sheetwrite-tone-width);
   border-inline-start-color: var(--sheetwrite-note-accent, var(--sheetwrite-color-warning));
+  background-color: var(--sheetwrite-color-surface);
 }
 
 .sheetwrite-note {

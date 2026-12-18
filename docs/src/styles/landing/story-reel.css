@@ -37,7 +37,7 @@
 .sw-reel__tabs button {
   position: relative;
   min-height: 3.25rem;
-  padding: var(--sw-space-4) var(--sw-space-5);
+  padding: var(--sw-space-4) var(--sw-space-card);
   border: 0;
   background: transparent;
   color: var(--sw-fg-muted);
@@ -118,7 +118,7 @@
 }
 
 .sw-reel__copy {
-  padding: clamp(var(--sw-space-6), 3vw, var(--sw-space-10));
+  padding: clamp(var(--sw-space-6), 3vw, var(--sw-space-8));
   animation: sr-panel-in 0.45s var(--sr-ease) both;
 }
 
@@ -130,7 +130,7 @@
 }
 
 .sw-reel__copy p {
-  margin: var(--sw-space-4) 0 var(--sw-space-5);
+  margin: var(--sw-space-4) 0 var(--sw-space-6);
   color: var(--sw-fg-muted);
   line-height: 1.6;
 }
@@ -160,7 +160,7 @@
 
 .sw-reel__stage {
   min-width: 0;
-  padding: var(--sw-space-4) var(--sw-space-5);
+  padding: var(--sw-space-4) var(--sw-space-card);
   border-left: 1px solid var(--sw-border);
   background: color-mix(in srgb, var(--sw-surface-0) 55%, transparent);
   /* The stage follows the copy, so the eye reads the claim, then the proof. */

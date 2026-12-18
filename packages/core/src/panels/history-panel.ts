@@ -297,8 +297,17 @@ class HistoryPanel {
       () => void this.run(() => this.show_diff(version, target.value, changes)),
       { signal: this.lifetime.signal },
     );
-    const compare = panelSection("Changes");
-    compare.append(field.element, changes);
+    const compare = h(
+      "section",
+      "sheetwrite-panel-section",
+      h(
+        "div",
+        "sheetwrite-history-compare",
+        h("h3", "sheetwrite-panel-heading sheetwrite-heading", "Changes"),
+        field.element,
+      ),
+      changes,
+    );
     this.detail.append(overview, restore, compare);
     await this.show_diff(version, target.value, changes);
   }

@@ -18,37 +18,30 @@
 
 .api-status,
 .api-count {
-  display: inline-flex;
-  align-items: center;
-  border: 1px solid var(--sw-border);
-  border-radius: var(--sw-radius-round);
-  padding: var(--sw-space-0-5) var(--sw-space-2);
   color: var(--sw-fg-muted);
-  background: var(--sw-surface-2);
   font: var(--sw-weight-semibold) var(--sw-text-eyebrow) / 1.3 var(--sw-font-mono);
   letter-spacing: 0.02em;
 }
 
-/* Count chips ride mid-cap beside display headings instead of dangling off
-   the baseline. */
+/* A count beside a heading is quiet text, not a chip. */
 .sw-prose h2 .api-count,
 .sw-prose h3 .api-count {
   margin-left: var(--sw-space-2);
+  font-family: var(--sw-font-body);
+  font-weight: var(--sw-weight-regular);
   vertical-align: middle;
 }
 
-/* One hue system ties kind badges and classification chips together. */
+/* One hue per kind, for the kind letters and the kind beside a symbol's title. */
 .api-symbol-badge[data-kind="class"],
 .api-symbol-badge[data-kind="enum"],
 .api-status[data-kind="class"],
-.api-status[data-kind="enum"],
-.api-status[data-status="test-only"] {
+.api-status[data-kind="enum"] {
   --api-kind-color: var(--sw-code-number);
 }
 
 .api-symbol-badge[data-kind="function"],
-.api-status[data-kind="function"],
-.api-status[data-status="supported"] {
+.api-status[data-kind="function"] {
   --api-kind-color: var(--sw-accent);
 }
 
@@ -64,12 +57,8 @@
   --api-kind-color: var(--sw-code-keyword);
 }
 
-.api-status[data-kind],
-.api-status[data-status="supported"],
-.api-status[data-status="test-only"] {
-  border-color: color-mix(in srgb, var(--api-kind-color) 32%, var(--sw-border));
+.api-status[data-kind] {
   color: color-mix(in srgb, var(--api-kind-color) 72%, var(--sw-fg));
-  background: color-mix(in srgb, var(--api-kind-color) 8%, var(--sw-surface-2));
 }
 
 .api-metadata {
@@ -108,22 +97,18 @@
   overflow-wrap: anywhere;
 }
 
-/* Long member lists open with an index: a wrapping row of pill links, one
-   per member name. */
+/* Long member lists open with an index: a wrapping row of links, one per
+   member name, in the link colour. */
 .sw-prose .api-member-index {
   display: flex;
   flex-wrap: wrap;
-  gap: var(--sw-space-1-5);
+  gap: var(--sw-space-inside) var(--sw-space-related);
   margin: 0 0 var(--sw-space-6);
 }
 
 .sw-prose .api-member-index a {
-  padding: var(--sw-space-0-5) var(--sw-space-2);
-  border: var(--sw-hairline) solid var(--sw-border);
-  border-radius: var(--sw-radius-round);
-  color: var(--sw-fg);
+  color: var(--sw-accent-strong);
   text-decoration: none;
-  transition: border-color var(--sw-motion-fast) var(--sw-motion-standard);
 }
 
 .sw-prose .api-member-index a code {
@@ -136,38 +121,28 @@
 
 @media (hover: hover) {
   .sw-prose .api-member-index a:hover {
-    border-color: var(--sw-border-strong);
-    color: var(--sw-accent-strong);
+    text-decoration: underline;
+    text-decoration-thickness: var(--sw-hairline);
+    text-underline-offset: var(--sw-underline-offset);
   }
 }
 
-/* Exported-symbol cards: kind badge + strong name over a clamped summary. */
+/* Exported symbols: one entry each, the kind's letter and the name as a
+   link over its summary. Space alone sets the entries apart, so the gap
+   between them is wider than the gap inside one. */
 .api-symbol-grid {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(17rem, 1fr));
-  gap: var(--sw-space-3);
+  gap: var(--sw-space-card) var(--sw-space-8);
   margin: var(--sw-space-4) 0 var(--sw-space-12);
 }
 
-.api-symbol-card {
+.sw-prose .api-symbol-card {
   display: flex;
   flex-direction: column;
-  gap: var(--sw-space-2);
-  border: 1px solid var(--sw-border);
-  border-radius: var(--sw-radius);
-  padding: var(--sw-space-3) var(--sw-space-4);
-  background: var(--sw-surface-1);
+  gap: var(--sw-space-1);
+  color: var(--sw-fg);
   text-decoration: none;
-  transition:
-    border-color 120ms ease,
-    background-color 120ms ease;
-}
-
-@media (hover: hover) {
-  .api-symbol-card:hover {
-    border-color: color-mix(in srgb, var(--sw-accent) 45%, var(--sw-border));
-    background: var(--sw-surface-2);
-  }
 }
 
 .api-symbol-card__head {
@@ -177,16 +152,10 @@
   min-width: 0;
 }
 
+/* The kind's letter in the kind's colour, as text: no square behind it. */
 .api-symbol-badge {
-  display: inline-flex;
   flex: none;
-  align-items: center;
-  justify-content: center;
-  width: 1.3rem;
-  height: 1.3rem;
-  border-radius: var(--sw-radius-inner);
   color: var(--api-kind-color, var(--sw-fg-muted));
-  background: color-mix(in srgb, var(--api-kind-color, var(--sw-fg-muted)) 13%, transparent);
   font: var(--sw-weight-semibold) var(--sw-text-eyebrow) / 1 var(--sw-font-mono);
 }
 
@@ -195,15 +164,16 @@
   border: 0;
   padding: 0;
   background: transparent;
-  color: var(--sw-fg-strong);
+  color: var(--sw-accent-strong);
   font: var(--sw-weight-semibold) var(--sw-text-small) / 1.45 var(--sw-font-mono);
   overflow-wrap: anywhere;
-  transition: color 120ms ease;
 }
 
 @media (hover: hover) {
   .api-symbol-card:hover code {
-    color: var(--sw-accent-strong);
+    text-decoration: underline;
+    text-decoration-thickness: var(--sw-hairline);
+    text-underline-offset: var(--sw-underline-offset);
   }
 }
 
@@ -227,17 +197,13 @@
   font: var(--sw-weight-semibold) var(--sw-text-body) / var(--sw-leading-ui) var(--sw-font-body);
 }
 
+/* A member: its declaration on the code ground, its documentation as plain
+   text under it. The ground alone sets the declaration off, and the space
+   between members is wider than the space inside one. */
 .sw-prose .api-cards {
   display: grid;
-  gap: var(--sw-space-3);
+  gap: var(--sw-space-card);
   margin: var(--sw-space-3) 0 var(--sw-space-8);
-}
-
-.sw-prose .api-card {
-  overflow: hidden;
-  border: var(--sw-hairline) solid var(--sw-border);
-  border-radius: var(--sw-radius);
-  background: var(--sw-surface-1);
 }
 
 .sw-prose .api-card__head {
@@ -246,26 +212,19 @@
   gap: var(--sw-space-1) var(--sw-space-3);
   align-items: start;
   padding: var(--sw-space-2) var(--sw-space-4);
-  border-bottom: var(--sw-hairline) solid var(--sw-border);
+  border-radius: var(--sw-radius);
   background: var(--sw-code-bg);
-}
-
-.sw-prose .api-card:not(:has(> :not(.api-card__head))) > .api-card__head {
-  border-bottom: 0;
 }
 
 .sw-prose .api-card__flags {
   display: flex;
   flex-wrap: wrap;
   justify-content: end;
-  gap: var(--sw-space-1-5);
-  padding-top: var(--sw-space-0-5);
+  gap: var(--sw-space-inside);
+  padding-top: var(--sw-space-1);
 }
 
 .sw-prose .api-card__flags > span {
-  border-radius: var(--sw-radius-round);
-  padding: 0 var(--sw-space-2);
-  background: var(--sw-surface-2);
   color: var(--sw-fg-muted);
   font: var(--sw-weight-medium) var(--sw-text-caption) / 1.6 var(--sw-font-body);
   white-space: nowrap;
@@ -368,36 +327,31 @@
 }
 
 .sw-prose .api-card > :not(.api-card__head):first-of-type {
-  margin-top: var(--sw-space-3);
+  margin-top: var(--sw-space-inside);
 }
 
 .sw-prose .api-card > :last-child:not(.api-card__head) {
-  margin-bottom: var(--sw-space-3);
+  margin-bottom: 0;
 }
 
-/* An aliased union keeps a quiet link to its alias among the flags. */
-.sw-prose .api-card__flags > .api-member-alias {
-  padding: 0;
-  background: transparent;
-}
-
+/* An aliased union links to its alias among the flags. */
 .sw-prose .api-member-alias a {
   text-decoration: none;
 }
 
 .sw-prose .api-member-alias code {
-  border: var(--sw-hairline) solid color-mix(in srgb, var(--sw-code-function) 30%, var(--sw-border));
-  padding: var(--sw-space-0-5) var(--sw-space-1);
-  border-radius: var(--sw-radius-round);
-  background: color-mix(in srgb, var(--sw-code-function) 8%, var(--sw-surface-2));
-  color: color-mix(in srgb, var(--sw-code-function) 74%, var(--sw-fg));
+  border: 0;
+  padding: 0;
+  background: transparent;
+  color: var(--sw-accent-strong);
   font: var(--sw-weight-medium) var(--sw-text-caption) / 1.5 var(--sw-font-mono);
 }
 
 @media (hover: hover) {
   .sw-prose .api-member-alias a:hover code {
-    border-color: color-mix(in srgb, var(--sw-accent) 45%, var(--sw-border));
-    color: var(--sw-accent-strong);
+    text-decoration: underline;
+    text-decoration-thickness: var(--sw-hairline);
+    text-underline-offset: var(--sw-underline-offset);
   }
 }
 
@@ -493,7 +447,7 @@
 .sw-prose .api-consumer-list {
   display: flex;
   flex-wrap: wrap;
-  gap: var(--sw-space-1-5) var(--sw-space-2);
+  gap: var(--sw-space-inside) var(--sw-space-2);
   margin: 0;
   padding: 0;
   list-style: none;
@@ -501,7 +455,7 @@
 
 .sw-prose .api-consumer-list li {
   display: inline-flex;
-  gap: var(--sw-space-1-5);
+  gap: var(--sw-space-inside);
   align-items: baseline;
   margin: 0;
   padding: var(--sw-space-1) var(--sw-space-2);
@@ -621,7 +575,7 @@
 
   .sw-prose .api-card__head {
     grid-template-columns: minmax(0, 1fr);
-    padding: var(--sw-space-1-5) var(--sw-space-3);
+    padding: var(--sw-space-2) var(--sw-space-3);
   }
 
   .sw-prose .api-card__flags {
@@ -671,18 +625,16 @@
   scroll-margin-top: calc(var(--sw-header-height) + var(--sw-space-6));
 }
 
-/* A deep-linked card: the accent tint and a 2px accent edge at its start. */
-.sw-prose .api-card:target,
-.sw-prose .api-card[data-revealed] {
-  border-color: color-mix(in srgb, var(--sw-accent) 40%, var(--sw-border));
+/* A deep-linked member: its declaration takes the accent tint. */
+.sw-prose .api-card:target > .api-card__head,
+.sw-prose .api-card[data-revealed] > .api-card__head {
   background: var(--sw-accent-soft);
-  box-shadow: inset 2px 0 0 var(--sw-accent);
 }
 
 /* The example aside: right after the summary on narrow screens; on wide ones
    a sticky column beside the summary and the rest of the reference. */
 .sw-docs .sw-prose .api-layout__aside > h2 {
-  margin-top: var(--sw-space-10);
+  margin-top: var(--sw-space-group);
 }
 @media (min-width: 88rem) {
   .sw-prose .api-layout {

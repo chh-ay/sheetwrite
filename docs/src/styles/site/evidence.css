@@ -1,7 +1,7 @@
 /* Evidence page callouts. */
 .evidence-available,
 .evidence-mixed {
-  margin: 0 0 var(--sw-space-5);
+  margin: 0 0 var(--sw-space-6);
   border: 1px solid color-mix(in srgb, var(--sw-accent) 30%, var(--sw-border));
   border-radius: var(--sw-radius);
   padding: var(--sw-space-3) var(--sw-space-4);
@@ -19,7 +19,7 @@
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: var(--sw-space-3);
-  margin: var(--sw-space-5) 0 var(--sw-space-8);
+  margin: var(--sw-space-6) 0 var(--sw-space-8);
 }
 
 .sw-prose .error-catalog > a {
@@ -70,7 +70,7 @@
 .compat-results {
   display: grid;
   gap: var(--sw-space-3);
-  margin: var(--sw-space-6) 0 var(--sw-space-10);
+  margin: var(--sw-space-6) 0 var(--sw-space-group);
 }
 
 .compat-result {
@@ -116,7 +116,7 @@
 .compat-result__meta {
   display: flex;
   flex: 0 0 auto;
-  gap: var(--sw-space-1-5);
+  gap: var(--sw-space-inside);
   align-items: center;
 }
 
@@ -435,7 +435,7 @@
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: var(--sw-space-3);
-  margin: var(--sw-space-4) 0 var(--sw-space-1-5);
+  margin: var(--sw-space-4) 0 var(--sw-space-inside);
 }
 
 .compat-evidence-file {
@@ -466,7 +466,7 @@
 .compat-evidence-file > header > span {
   border: 1px solid var(--sw-border-strong);
   border-radius: var(--sw-radius-round);
-  padding: var(--sw-space-0-5) var(--sw-space-2);
+  padding: var(--sw-space-1) var(--sw-space-2);
   color: var(--sw-fg-muted);
   font: var(--sw-weight-semibold) var(--sw-text-eyebrow) / 1.4 var(--sw-font-mono);
   text-transform: uppercase;
@@ -515,7 +515,7 @@
 
 /* Published npm footprint, grouped chronologically by immutable release. */
 .size-history {
-  margin: var(--sw-space-5) 0 var(--sw-space-10);
+  margin: var(--sw-space-6) 0 var(--sw-space-group);
   overflow: hidden;
   border: 1px solid var(--sw-border);
   border-radius: var(--sw-radius-surface);
@@ -526,14 +526,14 @@
   max-width: none;
   margin: 0;
   border-bottom: 1px solid var(--sw-border);
-  padding: var(--sw-space-4) var(--sw-space-5);
+  padding: var(--sw-space-4) var(--sw-space-card);
   color: var(--sw-fg-muted);
   font-size: var(--sw-text-caption);
 }
 
 .size-history__release {
   margin: 0;
-  padding: var(--sw-space-4) var(--sw-space-5) var(--sw-space-5);
+  padding: var(--sw-space-4) var(--sw-space-card) var(--sw-space-card);
 }
 
 .size-history__release + .size-history__release {
@@ -643,7 +643,7 @@
 .sw-prose .size-history__table td {
   border: 0;
   border-top: 1px solid var(--sw-border);
-  padding: var(--sw-space-2) var(--sw-space-1-5);
+  padding: var(--sw-space-2) var(--sw-space-2);
   background: transparent;
   text-align: left;
   vertical-align: middle;
@@ -711,7 +711,7 @@
   gap: var(--sw-space-4);
   align-items: center;
   border-top: 1px solid var(--sw-border);
-  padding: var(--sw-space-3) var(--sw-space-5);
+  padding: var(--sw-space-3) var(--sw-space-card);
   color: var(--sw-fg-muted);
   font: var(--sw-weight-semibold) var(--sw-text-eyebrow) / 1.4 var(--sw-font-mono);
 }
@@ -720,7 +720,7 @@
   display: inline-block;
   width: 0.38rem;
   height: 0.38rem;
-  margin-right: var(--sw-space-1-5);
+  margin-right: var(--sw-space-inside);
   border-radius: 50%;
   background: var(--sw-state-pending);
   content: "";
@@ -771,7 +771,7 @@
 /* Capture provenance: labeled grid instead of a run-on sentence. */
 .bench-meta {
   display: grid;
-  gap: var(--sw-space-1-5);
+  gap: var(--sw-space-inside);
   margin: 0 0 var(--sw-space-6);
 }
 
@@ -814,7 +814,7 @@
   display: flex;
   flex-direction: column-reverse;
   justify-content: flex-end;
-  gap: var(--sw-space-1-5);
+  gap: var(--sw-space-inside);
   border: 1px solid var(--sw-border);
   border-radius: var(--sw-radius-surface);
   padding: var(--sw-space-4) var(--sw-space-4);
@@ -862,7 +862,7 @@
 }
 
 .bench-all > :last-child {
-  margin-bottom: var(--sw-space-5);
+  margin-bottom: var(--sw-space-6);
 }
 
 /* ---- Collapsible methodology blocks ---- */
@@ -895,7 +895,7 @@
 }
 
 .bench-method__body p {
-  margin: var(--sw-space-1-5) 0;
+  margin: var(--sw-space-inside) 0;
   color: var(--sw-fg-muted);
   font-size: var(--sw-text-small);
 }
@@ -903,7 +903,7 @@
 .bench-method__body dl {
   display: grid;
   grid-template-columns: max-content minmax(0, 1fr);
-  gap: var(--sw-space-1-5) var(--sw-space-4);
+  gap: var(--sw-space-inside) var(--sw-space-4);
   margin: var(--sw-space-3) 0 0;
 }
 
