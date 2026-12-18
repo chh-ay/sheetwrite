@@ -72,8 +72,7 @@ can take seconds. Call `renderGridSkeleton` before `initSheetwrite`, with the
 options you will give the grid. It draws a placeholder of the grid in plain
 HTML and CSS, at the grid's own sizes: headers, row numbers, grid lines,
 toolbar and sheet tabs. `createGrid` keeps it in place until the grid has drawn
-itself, then fades it out and removes it. With reduced motion, it is removed at
-once.
+itself, then removes it in that same frame.
 
 ```ts prelude="framework" partial="requires host-owned workbook data" title="Skeleton first"
 import { createGrid, initSheetwrite, renderGridSkeleton, type Workbook } from "@sheetwrite/core";

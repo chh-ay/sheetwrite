@@ -234,6 +234,16 @@
       "file": "packages/core/src/interaction-sessions.ts",
       "lines": 2928,
       "reason": "an object's menu opens as the touch action bar, and a pointer's menu opens with no row focused"
+    },
+    {
+      "file": "packages/core/src/store/data-engine.ts",
+      "lines": 6624,
+      "reason": "consecutive cell writes as one engine write; spill blockers and rule lists packed once per change"
+    },
+    {
+      "file": "packages/core/src/grid.ts",
+      "lines": 7327,
+      "reason": "the sheet tabs fill their bar right after the first frame"
     }
   ]
 }

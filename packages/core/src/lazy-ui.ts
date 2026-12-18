@@ -61,11 +61,17 @@ export async function preloadSheetTabs(): Promise<void> {
 const IDLE_PRELOAD_TIMEOUT_MS = 2000;
 
 /**
- * Run `preload` once: in idle time after the next frame has painted, or at
- * once on the first pointer or focus that reaches `host`, whichever comes
- * first. Nothing runs once `signal` aborts.
+ * Run `preload` once: in idle time after the next frame has painted (with
+ * `idle: false`, in the first task after it), or at once on the first
+ * pointer or focus that reaches `host`, whichever comes first. Nothing runs
+ * once `signal` aborts.
  */
-export function schedulePreload(host: HTMLElement, signal: AbortSignal, preload: () => void): void {
+export function schedulePreload(
+  host: HTMLElement,
+  signal: AbortSignal,
+  preload: () => void,
+  { idle = true }: { idle?: boolean } = {},
+): void {
   if (signal.aborted) return;
   let is_done = false;
   let cancel_frame: (() => void) | null = null;
@@ -85,9 +91,9 @@ export function schedulePreload(host: HTMLElement, signal: AbortSignal, preload:
   };
   const after_paint = (): void => {
     if (is_done) return;
-    if (typeof requestIdleCallback === "function") {
-      const idle = requestIdleCallback(run, { timeout: IDLE_PRELOAD_TIMEOUT_MS });
-      cancel_idle = () => cancelIdleCallback(idle);
+    if (idle && typeof requestIdleCallback === "function") {
+      const request = requestIdleCallback(run, { timeout: IDLE_PRELOAD_TIMEOUT_MS });
+      cancel_idle = () => cancelIdleCallback(request);
     } else {
       const timer = setTimeout(run, 0);
       cancel_idle = () => clearTimeout(timer);
