@@ -6,6 +6,7 @@
 
 import { h } from "./dom.js";
 import { iconNode } from "./icons/resolve.js";
+import { leave } from "./motion.js";
 import { checkIconStyles, checkStylePart } from "./style-parts.js";
 import type { GridPanel, IconOverrides } from "./types/grid.js";
 
@@ -194,6 +195,7 @@ export function mountSidePanel(
     id: panel_id,
     role: "complementary",
     "aria-labelledby": title_id,
+    "data-motion": "pane",
   });
 
   const close_button = h(
@@ -243,6 +245,27 @@ export function mountSidePanel(
     cleanup();
     stop_handle();
     panel.removeEventListener("keydown", on_keydown);
-    panel.remove();
+    slide_out(panel, host);
   };
+}
+
+/**
+ * The cells take a closing pane's room at once; the pane slides out over
+ * them from where it was, out of the host the grid hides, and then goes.
+ */
+function slide_out(panel: HTMLElement, host: HTMLElement): void {
+  const parent = host.parentElement;
+  if (parent === null) {
+    panel.remove();
+    return;
+  }
+  const box = panel.getBoundingClientRect();
+  const frame = parent.getBoundingClientRect();
+  panel.style.position = "absolute";
+  panel.style.left = `${box.left - frame.left - parent.clientLeft}px`;
+  panel.style.top = `${box.top - frame.top - parent.clientTop}px`;
+  panel.style.width = `${box.width}px`;
+  panel.style.height = `${box.height}px`;
+  parent.append(panel);
+  leave(panel, () => panel.remove());
 }

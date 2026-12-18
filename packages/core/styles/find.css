@@ -36,6 +36,15 @@
   display: none;
 }
 
+/* It grows out of the corner it sits in. */
+.sheetwrite-find[data-motion] {
+  transform-origin: top right;
+}
+
+.sheetwrite-find[data-motion]:dir(rtl) {
+  transform-origin: top left;
+}
+
 .sheetwrite-find-row,
 .sheetwrite-find-replace-row {
   display: contents;

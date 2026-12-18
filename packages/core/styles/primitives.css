@@ -626,13 +626,6 @@
   position: fixed;
   z-index: var(--sheetwrite-z-float);
   max-height: calc(10 * var(--sheetwrite-size-row) + 2 * var(--sheetwrite-space-xs));
-  transition: opacity var(--sheetwrite-duration-fast) var(--sheetwrite-ease-standard);
-}
-
-@starting-style {
-  .sheetwrite-dropdown {
-    opacity: 0;
-  }
 }
 
 .sheetwrite-dropdown .sheetwrite-row {
@@ -1534,6 +1527,103 @@ tr.sheetwrite-row > th {
 .sheetwrite-row[hidden],
 .sheetwrite-split[hidden] {
   display: none;
+}
+
+/* Motion (src/motion.ts). A surface that opens from something comes out of
+   it and goes back into it: data-motion="grow" scales a popup, a menu or a
+   dialog from --sheetwrite-motion-origin (its button, its row, the pointer);
+   "pane" slides a docked pane in from its edge; "rise" brings a notice in
+   from the edge it stacks on. Only opacity and transform move, for the fast
+   duration, which reduced motion sets to 0 so everything appears in place.
+   A surface is whole and takes input from its first frame; data-leaving
+   (and inert) marks one on its way out. */
+[data-motion] {
+  transition:
+    opacity var(--sheetwrite-duration-fast) var(--sheetwrite-ease-enter),
+    transform var(--sheetwrite-duration-fast) var(--sheetwrite-ease-enter);
+}
+
+[data-motion="grow"] {
+  transform-origin: var(--sheetwrite-motion-origin, top left);
+}
+
+[data-motion][data-leaving] {
+  transition-timing-function: var(--sheetwrite-ease-exit);
+  pointer-events: none;
+}
+
+@starting-style {
+  [data-motion] {
+    opacity: 0;
+  }
+
+  [data-motion="grow"] {
+    transform: scale(0.96);
+  }
+
+  [data-motion="pane"] {
+    transform: translateX(var(--sheetwrite-space-lg));
+  }
+
+  [data-motion="pane"]:dir(rtl) {
+    transform: translateX(calc(-1 * var(--sheetwrite-space-lg)));
+  }
+
+  [data-motion="rise"] {
+    transform: translateY(var(--sheetwrite-space-sm));
+  }
+
+  [data-placement="top"] > [data-motion="rise"] {
+    transform: translateY(calc(-1 * var(--sheetwrite-space-sm)));
+  }
+}
+
+[data-motion][data-leaving] {
+  opacity: 0;
+}
+
+[data-motion="grow"][data-leaving] {
+  transform: scale(0.96);
+}
+
+[data-motion="pane"][data-leaving] {
+  transform: translateX(var(--sheetwrite-space-lg));
+}
+
+[data-motion="pane"][data-leaving]:dir(rtl) {
+  transform: translateX(calc(-1 * var(--sheetwrite-space-lg)));
+}
+
+[data-motion="rise"][data-leaving] {
+  transform: translateY(var(--sheetwrite-space-sm));
+}
+
+/* A dialog leaves the top layer as it closes, so the page under it takes
+   input at once; the closed dialog stays drawn there for its exit. Browsers
+   without these transitions close it in place. */
+.sheetwrite-modal[data-motion] {
+  transition:
+    opacity var(--sheetwrite-duration-fast) var(--sheetwrite-ease-enter),
+    transform var(--sheetwrite-duration-fast) var(--sheetwrite-ease-enter),
+    overlay var(--sheetwrite-duration-fast) allow-discrete,
+    display var(--sheetwrite-duration-fast) allow-discrete;
+}
+
+.sheetwrite-modal[data-motion]::backdrop {
+  transition:
+    opacity var(--sheetwrite-duration-fast) var(--sheetwrite-ease-standard),
+    overlay var(--sheetwrite-duration-fast) allow-discrete,
+    display var(--sheetwrite-duration-fast) allow-discrete;
+}
+
+.sheetwrite-modal[data-motion]:not([open])::backdrop {
+  opacity: 0;
+}
+
+@starting-style {
+  .sheetwrite-modal[data-motion][open]::backdrop {
+    opacity: 0;
+  }
 }
 
 @media (forced-colors: active) {

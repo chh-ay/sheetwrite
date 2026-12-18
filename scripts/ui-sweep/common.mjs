@@ -67,6 +67,8 @@ export async function open_context(browser, width, theme) {
   const context = await browser.newContext({
     ...options,
     colorScheme: theme,
+    // Captures and checks see surfaces where they rest, never mid-motion.
+    reducedMotion: "reduce",
     baseURL: SITE,
     deviceScaleFactor: Number(process.env.SWEEP_DPR ?? 1),
   });
