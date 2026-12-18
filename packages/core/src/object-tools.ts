@@ -62,11 +62,29 @@ function tools_side(
   return size.row.width + size.legend <= shown ? "inside" : "inside-under";
 }
 
+/** The shift last written to each field-button zone: the browser rewrites `translate` as it parses it. */
+const zone_shifts = new WeakMap<HTMLElement, string>();
+
+/**
+ * One axis of a field-button zone's shift: `cut` pixels toward the shown
+ * part, but no further than the zone's far side of a chart `extent` long,
+ * where the zone stops at the same inset as its own side. `100%` in
+ * `translate` is the zone's own size, so this needs no layout read.
+ */
+function zone_shift(cut: number, extent: number): string {
+  if (cut === 0) return "0px";
+  const travel = "2 * var(--sheetwrite-space-xs)";
+  return cut < 0
+    ? `min(0px, max(${cut}px, calc(100% + ${travel} - ${extent}px)))`
+    : `max(0px, min(${cut}px, calc(${extent}px - 100% - ${travel})))`;
+}
+
 /**
  * Keep a PivotChart's field buttons on the part of the chart its pane shows,
  * as Excel keeps them on the chart: the legend's at the visible top right,
  * the axis's at the visible bottom left. A chart wider or taller than the
- * pane would otherwise leave them cut by the pane's edge.
+ * pane would otherwise leave them cut by the pane's edge. They never leave
+ * the chart, so a chart out of view takes them with it.
  */
 export function keepFieldButtonsShown(
   fields: HTMLElement,
@@ -83,8 +101,11 @@ export function keepFieldButtonsShown(
     const is_legend = zone.dataset.zone === "legend";
     const x = is_legend ? cut_right : cut_left;
     const y = is_legend ? cut_top : cut_bottom;
-    const shift = x === 0 && y === 0 ? "" : `${x}px ${y}px`;
-    if (zone.style.translate !== shift) zone.style.translate = shift;
+    const shift =
+      x === 0 && y === 0 ? "" : `${zone_shift(x, box.width)} ${zone_shift(y, box.height)}`;
+    if ((zone_shifts.get(zone) ?? "") === shift) continue;
+    zone_shifts.set(zone, shift);
+    zone.style.translate = shift;
   }
 }
 

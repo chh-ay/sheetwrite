@@ -327,6 +327,47 @@ test("a selected PivotChart's buttons sit outside it, clear of its field buttons
   }
 });
 
+test("a PivotChart past the edge of the cells shown keeps its field buttons on it", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1_440, height: 900 });
+  await open(page);
+  const frame = page.locator(`[data-chart-id="${CHART}"]`);
+  // Just past the cells' right edge, then just past their bottom edge.
+  for (const past of ["right", "bottom"] as const) {
+    await page.evaluate(
+      ([sheet, id, side]) => {
+        const grid = window.__sheetwriteAnalysisGrid;
+        const current = grid?.getCharts(sheet).find((entry) => entry.id === id);
+        const pane = document.querySelector(".sheetwrite-viewport")?.getBoundingClientRect();
+        if (!grid || !current || !pane) throw new Error(`Chart ${id} is missing`);
+        grid.scrollToCell({ sheet, row: 0, col: 0 });
+        const anchor =
+          side === "right"
+            ? { row: 0, col: 0, offsetX: pane.width + 2 }
+            : { row: 0, col: 0, offsetY: pane.height + 2 };
+        grid.setChart({ ...current, anchor: { ...current.anchor, offsetX: 0, ...anchor } }, sheet);
+      },
+      [SUMMARY, CHART, past] as const,
+    );
+    await nextFrames(page);
+    const outside = await frame.evaluate((element) => {
+      const chart = element.getBoundingClientRect();
+      return [...element.querySelectorAll(".sheetwrite-chart-field")]
+        .map((button) => button.getBoundingClientRect())
+        .filter(
+          (box) =>
+            box.left < chart.left - 1 ||
+            box.right > chart.right + 1 ||
+            box.top < chart.top - 1 ||
+            box.bottom > chart.bottom + 1,
+        )
+        .map((box) => JSON.stringify(box));
+    });
+    expect(outside, past).toEqual([]);
+  }
+});
+
 test.describe("on a phone", () => {
   test.use({ hasTouch: true, isMobile: true, viewport: { width: 390, height: 844 } });
 
