@@ -97,6 +97,8 @@ mod sort_text;
 mod sorting;
 #[cfg(feature = "formula-engine")]
 mod spill;
+#[cfg(feature = "analysis")]
+mod stack;
 #[cfg(feature = "formula-engine")]
 mod store;
 #[cfg(feature = "formula-engine")]
@@ -127,6 +129,8 @@ pub use formula_tokens::{check_formula_syntax, formula_tokens, FormulaSyntaxErro
 pub use formula_xlsx::{convert_xlsx_formulas, export_xlsx_formulas, xlsx_array_formulas};
 #[cfg(feature = "formula-engine")]
 pub use query::distinct::DistinctColumn;
+#[cfg(feature = "analysis")]
+pub use stack::set_family_stack;
 #[cfg(feature = "analysis")]
 pub use store::pivots::{PivotFields, PivotOutput};
 #[cfg(feature = "formula-engine")]

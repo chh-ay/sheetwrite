@@ -55,9 +55,11 @@ pub(super) fn reduce(
         context.enter_call(&callee, &mut slots)?;
         let body = &callee.definition.body;
         let result = if ast_produces_array(body, context.shapes()) {
-            context.matrix(body).map(|matrix| Slot::array(matrix, None))
+            context
+                .body_matrix(body)
+                .map(|matrix| Slot::array(matrix, None))
         } else {
-            Ok(Slot::element(context.scalar(body)))
+            Ok(Slot::element(context.body_scalar(body)))
         };
         context.leave_call();
         accumulator = result?;

@@ -91,6 +91,9 @@ macro_rules! ast_hook {
                 at: EvalAt,
                 pass: &mut EvalPass<'_>,
             ) -> EvalResult {
+                if stack_low(pass) {
+                    return EvalResult::Error(FormulaError::Num);
+                }
                 $family::$evaluate(store, <$input>::of(id), arguments, at, pass)
             }
         }
@@ -116,6 +119,9 @@ macro_rules! array_hooks {
                 sheet: SheetHandle,
                 pass: &mut EvalPass<'_>,
             ) -> FormulaResult<ArrayShape> {
+                if stack_low(pass) {
+                    return Err(FormulaError::Num);
+                }
                 $family::shape(store, <$input>::of(id), arguments, sheet, pass)
             }
 
@@ -126,6 +132,9 @@ macro_rules! array_hooks {
                 sheet: SheetHandle,
                 pass: &mut EvalPass<'_>,
             ) -> Result<usize, FormulaError> {
+                if stack_low(pass) {
+                    return Err(FormulaError::Num);
+                }
                 $family::bound(store, <$input>::of(id), arguments, sheet, pass)
             }
 
@@ -136,6 +145,9 @@ macro_rules! array_hooks {
                 at: EvalAt,
                 pass: &mut EvalPass<'_>,
             ) -> Result<EvalMatrix, FormulaError> {
+                if stack_low(pass) {
+                    return Err(FormulaError::Num);
+                }
                 $family::$evaluate(store, <$input>::of(id), arguments, at, pass)
             }
         }
@@ -148,6 +160,16 @@ macro_rules! array_hooks {
             evaluate: $hooks::evaluate,
         }
     }};
+}
+
+/// Whether a LAMBDA call is in progress and the stack of the code that
+/// asks has too little left to go deeper. Inlined, so a family's hook asks
+/// about the family's own stack.
+#[inline(always)]
+pub(in crate::eval) fn stack_low(pass: &EvalPass<'_>) -> bool {
+    pass.results
+        .call_frame()
+        .is_some_and(lambda::CallFrame::stack_low)
 }
 
 mod aggregate;

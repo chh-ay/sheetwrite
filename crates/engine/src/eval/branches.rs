@@ -254,6 +254,7 @@ impl CellStore {
         pass: &mut EvalPass<'_>,
         depth: usize,
     ) -> Result<EvalMatrix, FormulaError> {
+        check_stack(pass)?;
         let Ast::Func(func, arguments, _) = call else {
             return Err(FormulaError::Value);
         };
@@ -429,4 +430,36 @@ impl CellStore {
         }
         Ok(EvalMatrix::new(rows, columns, values))
     }
+}
+
+/// `#NUM!` when a LAMBDA call is in progress with too little stack left to
+/// go deeper. Inlined, so a family's code asks about its own stack.
+#[inline(always)]
+#[cfg_attr(
+    not(feature = "analysis"),
+    expect(
+        clippy::missing_const_for_fn,
+        reason = "with LAMBDA, the check reads the stack, which a const fn cannot"
+    )
+)]
+pub(super) fn check_stack(pass: &EvalPass<'_>) -> Result<(), FormulaError> {
+    if stack_low(pass) {
+        Err(FormulaError::Num)
+    } else {
+        Ok(())
+    }
+}
+
+/// Whether a LAMBDA call is in progress with too little stack left to go
+/// deeper.
+#[cfg(feature = "analysis")]
+#[inline(always)]
+pub(super) fn stack_low(pass: &EvalPass<'_>) -> bool {
+    super::analysis::stack_low(pass)
+}
+
+/// Never: an engine without LAMBDA has no deep recursion.
+#[cfg(not(feature = "analysis"))]
+pub(super) const fn stack_low(_: &EvalPass<'_>) -> bool {
+    false
 }

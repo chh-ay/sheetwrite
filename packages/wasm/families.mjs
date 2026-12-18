@@ -58,7 +58,8 @@ export function createFamilyLoader(source) {
 
   /**
    * Instantiates a family into one engine instance, with its own shadow stack in that
-   * instance's memory. The stack check the family module carries traps on overflow.
+   * instance's memory. The stack check the family module carries traps on overflow, so the
+   * engine is told where the stack is and stops a deep evaluation before it gets there.
    * @param {WebAssembly.Instance} instance @param {string} name @param {WebAssembly.Module} module
    */
   function install(instance, name, module) {
@@ -70,6 +71,7 @@ export function createFamilyLoader(source) {
       env: { stack_top: top },
     });
     family.exports.__set_stack_limits(top, bottom);
+    instance.exports.setFamilyStack(FAMILY_BITS[name], bottom, top);
   }
 
   /** @param {Iterable<string>} names */
@@ -82,7 +84,7 @@ export function createFamilyLoader(source) {
         continue;
       }
       for (const name of names)
-        install(instance, name, /** @type {WebAssembly.Module} */ (compiled.get(name)));
+        install(instance, name, /** @type {WebAssembly.Module} */(compiled.get(name)));
       instance.exports.setResidentFamilies(mask);
     }
   }
@@ -126,7 +128,7 @@ export function createFamilyLoader(source) {
     for (const [index, name] of wanted.entries()) {
       in_flight.delete(name);
       if (compiled.has(name)) continue;
-      compiled.set(name, /** @type {WebAssembly.Module} */ (modules[index]));
+      compiled.set(name, /** @type {WebAssembly.Module} */(modules[index]));
       arrived.push(name);
     }
     if (arrived.length === 0) return 0;
