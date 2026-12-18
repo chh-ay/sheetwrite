@@ -474,6 +474,22 @@ fn lookup_and_array_functions_follow_the_microsoft_rules() {
         ("=MATCH(\"b\",{1,\"a\",2,\"c\"},1)", "2"),
         ("=VLOOKUP(\"z\",{1,\"one\";2,\"two\"},2)", "#N/A"),
         ("=MATCH(1,{1,1,1},1)", "3"),
+        // Exact MATCH, VLOOKUP and HLOOKUP read text with `*`, `?` or `~` as
+        // a pattern against text only, without case; `~` makes any character
+        // literal and a final `~` is dropped.
+        ("=MATCH(\"c*\",{\"ab\",\"cd\"},0)", "2"),
+        ("=MATCH(\"1*\",{12,\"12\"},0)", "2"),
+        ("=MATCH(\"*\",{\"\",1},0)", "1"),
+        ("=MATCH(\"ab*\",{\"AB\",\"ab\"},0)", "1"),
+        ("=MATCH(\"??\",{\"😀\"},0)", "1"),
+        ("=MATCH(\"~a\",{\"~a\",\"a\"},0)", "2"),
+        ("=MATCH(\"*~\",{\"x~\"},0)", "1"),
+        ("=MATCH(\"x~\",{\"x\"},0)", "1"),
+        ("=MATCH(\"~\",{\"~\"},0)", "#N/A"),
+        ("=MATCH(\"~*\",{\"*\",\"a\"},0)", "1"),
+        ("=MATCH(\"~?\",{\"a\",\"?\"},0)", "2"),
+        ("=VLOOKUP(\"*\",{\"x\";\"ab\"},1,FALSE)", "x"),
+        ("=HLOOKUP(\"c*\",{\"ab\",\"cd\";1,2},2,FALSE)", "2"),
     ]);
 }
 

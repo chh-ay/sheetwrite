@@ -219,9 +219,10 @@ pub(crate) fn sum_range_extent(sum: CellRange, rows: u32, columns: u32) -> CellR
     CellRange::new(sum.sheet, sum.row_start, sum.col_start, row_end, col_end)
 }
 
-/// A wildcard lookup key (`XLOOKUP`/`XMATCH` match mode 2), parsed once and
-/// matched against many candidates. A key without wildcards matches its
-/// literal text, with the same case rule.
+/// A wildcard lookup key (`XLOOKUP`/`XMATCH` match mode 2, and `MATCH`,
+/// `VLOOKUP` and `HLOOKUP` exact match of text with `*`, `?` or `~`), parsed
+/// once and matched against many candidates. A key without wildcards matches
+/// its literal text, with the same case rule.
 pub(super) struct WildcardPattern {
     wildcard: Wildcard,
 }

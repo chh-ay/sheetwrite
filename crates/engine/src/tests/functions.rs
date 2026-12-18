@@ -186,6 +186,7 @@ fn number_text_and_wildcards_read_the_same_in_every_function() {
             ("=COUNTIF(A1:A4,\"a~*\")", "1"),
             ("=COUNTIF(A1:A4,\"a~b\")", "1"),
             ("=XMATCH(\"a~~b\",A1:A4,2)", "4"),
+            ("=MATCH(\"a~~b\",A1:A4,0)", "4"),
             // An empty cell matches no pattern, not even `*`.
             ("=COUNTIF(F2:F4,\"*\")", "0"),
             ("=COUNTIF(F2:F4,\"<>*\")", "3"),
@@ -196,6 +197,7 @@ fn number_text_and_wildcards_read_the_same_in_every_function() {
             ("=XMATCH(\"**\",{\"\"},2)", "1"),
             ("=XMATCH(\"a?\",{\"a\"},2)", "#N/A"),
             ("=XMATCH(\"a~b\",A1:A4,2)", "#N/A"),
+            ("=MATCH(\"a~b\",A1:A4,0)", "#N/A"),
             ("=SUMIF(B1:B4,\">2\")", "7"),
             ("=XLOOKUP(\"a*\",A1:A4,B1:B4,,2)", "1"),
             ("=XLOOKUP(2.5,B1:B4,B1:B4,,-1,2)", "2"),
