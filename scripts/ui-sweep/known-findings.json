@@ -18,78 +18,6 @@
     "why": "Custom Lists cuts a long list with an ellipsis in its one-line row, as Excel's box does; the whole list shows only once picked, in List entries."
   },
   {
-    "where": "/showcases/analysis/",
-    "check": "label-clipped",
-    "element": "button.sheetwrite-chart-field \"Region, field button\"",
-    "why": "The PivotChart's field buttons reach past the chart's edge, which cuts their labels."
-  },
-  {
-    "where": "pivots/calculated-field",
-    "check": "label-clipped",
-    "element": "button.sheetwrite-chart-field \"Region, field button\"",
-    "why": "The PivotChart's field buttons reach past the chart's edge, which cuts their labels."
-  },
-  {
-    "where": "pivots/collapsed-item",
-    "check": "label-clipped",
-    "element": "button.sheetwrite-chart-field \"Month, field button\"",
-    "why": "The PivotChart's field buttons reach past the chart's edge, which cuts their labels."
-  },
-  {
-    "where": "pivots/design-tab",
-    "check": "label-clipped",
-    "element": "button.sheetwrite-chart-field \"Region, field button\"",
-    "why": "The PivotChart's field buttons reach past the chart's edge, which cuts their labels."
-  },
-  {
-    "where": "pivots/expand-buttons",
-    "check": "label-clipped",
-    "element": "button.sheetwrite-chart-field \"Month, field button\"",
-    "why": "The PivotChart's field buttons reach past the chart's edge, which cuts their labels."
-  },
-  {
-    "where": "pivots/field-list-toggled-off",
-    "check": "label-clipped",
-    "element": "button.sheetwrite-chart-field \"Region, field button\"",
-    "why": "The PivotChart's field buttons reach past the chart's edge, which cuts their labels."
-  },
-  {
-    "where": "pivots/field-settings",
-    "check": "label-clipped",
-    "element": "button.sheetwrite-chart-field \"Region, field button\"",
-    "why": "The PivotChart's field buttons reach past the chart's edge, which cuts their labels."
-  },
-  {
-    "where": "pivots/fields-items-sets",
-    "check": "label-clipped",
-    "element": "button.sheetwrite-chart-field \"Region, field button\"",
-    "why": "The PivotChart's field buttons reach past the chart's edge, which cuts their labels."
-  },
-  {
-    "where": "pivots/options-dialog",
-    "check": "label-clipped",
-    "element": "button.sheetwrite-chart-field \"Region, field button\"",
-    "why": "The PivotChart's field buttons reach past the chart's edge, which cuts their labels."
-  },
-  {
-    "where": "pivots/pivot-styles",
-    "check": "label-clipped",
-    "element": "button.sheetwrite-chart-field \"Region, field button\"",
-    "why": "The PivotChart's field buttons reach past the chart's edge, which cuts their labels."
-  },
-  {
-    "where": "pivots/report-layout",
-    "check": "label-clipped",
-    "element": "button.sheetwrite-chart-field \"Region, field button\"",
-    "why": "The PivotChart's field buttons reach past the chart's edge, which cuts their labels."
-  },
-  {
-    "where": "pivots/row-label-filter",
-    "check": "label-clipped",
-    "element": "button.sheetwrite-chart-field \"Month, field button\"",
-    "why": "The PivotChart's field buttons reach past the chart's edge, which cuts their labels."
-  },
-  {
     "where": "site/menu",
     "check": "overlay-sliver",
     "element": "dialog.sw-nav-dialog \"Menu\"",
@@ -106,18 +34,6 @@
     "check": "touch-target<44",
     "element": "input[role=combobox] \"\"",
     "why": "On touch the search field is 26 px tall and its close button 42 px wide."
-  },
-  {
-    "where": "slicers/slicer-and-timeline",
-    "check": "label-clipped",
-    "element": "button.sheetwrite-chart-field \"Region, field button\"",
-    "why": "The PivotChart's field buttons reach past the chart's edge, which cuts their labels."
-  },
-  {
-    "where": "lists/pivot-fields",
-    "check": "label-clipped",
-    "element": "button.sheetwrite-chart-field \"Month, field button\"",
-    "why": "The PivotChart's field buttons reach past the chart's edge, which cuts their labels."
   },
   {
     "where": "charts/change-colors",
