@@ -29,6 +29,10 @@ thread_local! {
     /// engine that was not split.
     static FAMILY_STACKS: [Bounds; FAMILY_SLOTS] =
         const { [const { Cell::new((0, 0)) }; FAMILY_SLOTS] };
+    /// The lowest bottom and highest top of the family stacks, so an address
+    /// on the primary module's stack skips the scan of every family. The
+    /// scan on every evaluator check cost the LAMBDA gate rows 15–20%.
+    static FAMILY_SPAN: Bounds = const { Cell::new((usize::MAX, 0)) };
 }
 
 /// Records the stack the loader gave the family of bit `bit`: `bottom`
@@ -39,6 +43,13 @@ pub fn set_family_stack(bit: u32, bottom: u32, top: u32) {
         if let Some(slot) = stacks.get(usize_from_u32(bit)) {
             slot.set((usize_from_u32(bottom), usize_from_u32(top)));
         }
+    });
+    FAMILY_SPAN.with(|span| {
+        let (lowest, highest) = span.get();
+        span.set((
+            lowest.min(usize_from_u32(bottom)),
+            highest.max(usize_from_u32(top)),
+        ));
     });
 }
 
@@ -56,16 +67,27 @@ pub(crate) fn address() -> usize {
 #[inline(always)]
 pub(crate) fn low(base: usize) -> bool {
     let here = address();
-    let family = FAMILY_STACKS.with(|stacks| {
-        stacks.iter().find_map(|slot| {
-            let (bottom, top) = slot.get();
-            (bottom..top).contains(&here).then(|| here - bottom)
-        })
-    });
+    let (lowest, highest) = FAMILY_SPAN.with(Cell::get);
+    let family = if (lowest..highest).contains(&here) {
+        family_left(here)
+    } else {
+        None
+    };
     match family {
         Some(left) => left < FAMILY_RESERVE,
         None => primary_left(here, base) < PRIMARY_RESERVE,
     }
+}
+
+/// The bytes left below `here` on the family stack that holds it.
+#[inline(always)]
+fn family_left(here: usize) -> Option<usize> {
+    FAMILY_STACKS.with(|stacks| {
+        stacks.iter().find_map(|slot| {
+            let (bottom, top) = slot.get();
+            (bottom..top).contains(&here).then(|| here - bottom)
+        })
+    })
 }
 
 #[cfg(target_arch = "wasm32")]

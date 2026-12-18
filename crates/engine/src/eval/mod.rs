@@ -785,7 +785,7 @@ impl CellStore {
         pass: &mut EvalPass<'_>,
         depth: usize,
     ) -> EvalResult {
-        if depth > FORMULA_RECURSION_LIMIT || branches::stack_low(pass) {
+        if depth > FORMULA_RECURSION_LIMIT || branches::stack_low_at(pass, depth) {
             return Value::Error(FormulaError::Num);
         }
 

@@ -450,6 +450,25 @@ pub(super) fn check_stack(pass: &EvalPass<'_>) -> Result<(), FormulaError> {
     }
 }
 
+/// The evaluator asks how much stack is left at every fourth level: the
+/// primary module keeps 128 KiB in reserve, far more than four frames, and
+/// asking at every level cost the lambda-call and named-lambda rows 3%.
+const STACK_CHECK_MASK: usize = 0b11;
+
+/// [`stack_low`] for the evaluator at level `depth`, which asks only at
+/// every fourth level.
+#[cfg_attr(
+    not(feature = "analysis"),
+    expect(
+        clippy::missing_const_for_fn,
+        reason = "with LAMBDA, the check reads the stack, which a const fn cannot"
+    )
+)]
+#[inline(always)]
+pub(super) fn stack_low_at(pass: &EvalPass<'_>, depth: usize) -> bool {
+    depth & STACK_CHECK_MASK == 0 && stack_low(pass)
+}
+
 /// Whether a LAMBDA call is in progress with too little stack left to go
 /// deeper.
 #[cfg(feature = "analysis")]
