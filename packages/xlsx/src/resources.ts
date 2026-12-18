@@ -23,7 +23,7 @@ import type { SharedStringTable } from "./writer-strings.js";
 
 export interface XlsxCodecContext {
   readonly operation: "import" | "export";
-  /** Whether sheet data goes through the experimental Rust module; see `useModuleReaderByDefault`. */
+  /** Whether sheet data goes through the experimental reader module; see `useModuleReaderByDefault`. */
   readonly moduleReader: boolean;
   readonly limits: Readonly<XlsxResourceLimits>;
   readonly options: XlsxWorkbookOptions | undefined;
@@ -100,7 +100,7 @@ function positive_limit(
 let module_reader_default = false;
 
 /**
- * Switches the experimental Rust module reader on or off for every codec
+ * Switches the experimental module reader on or off for every codec
  * context made after the call. Only test runs call it; the package does not
  * export it, so no host can turn the module on.
  */

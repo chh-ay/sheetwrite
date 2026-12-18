@@ -5,7 +5,7 @@ import {
   WASM_FUNCTION_BUDGET_BYTES,
 } from "../../scripts/wasm-function-sizes.js";
 
-// The experimental Rust reader's module; only an internal switch loads it.
+// The experimental reader module (crates/xlsx-wasm); only an internal switch loads it.
 const wasm_path = new URL("./pkg/sheetwrite_xlsx_wasm_bg.wasm", import.meta.url);
 const { wasm, largestFunctions: largest_functions } = checkWasmFunctionSizes(
   await readFile(wasm_path),

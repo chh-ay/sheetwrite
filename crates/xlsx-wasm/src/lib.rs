@@ -1,5 +1,5 @@
 //! The XLSX reader as a WebAssembly module of its own, which `@sheetwrite/xlsx`
-//! loads only on its Rust read path. Experimental: nothing calls it unless
+//! loads only on its module read path. Experimental: nothing calls it unless
 //! that path is switched on.
 //!
 //! The host reads the ZIP directory and hands over one part's compressed

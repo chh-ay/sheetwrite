@@ -541,7 +541,7 @@ function sized_package(size: number, body = SMALL_SHEET_DATA): Uint8Array {
 describe.each([ONE_STEP_PARSE_BYTES, ONE_STEP_PARSE_BYTES + 1])(
   "at a declared worksheet size of %d bytes",
   (size) => {
-    // The Rust module reads every worksheet through one path; this checks the TypeScript reader's choice.
+    // The reader module reads every worksheet through one path; this checks the TypeScript reader's choice.
     it.skipIf(createCodecContext("import").moduleReader)(
       "reads the cells on the path that the size selects",
       async () => {
