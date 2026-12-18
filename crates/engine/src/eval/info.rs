@@ -6,7 +6,7 @@
 
 use super::matrix::{optional_ast, range_from_ast};
 use super::place::current_formula_origin;
-use super::{address_text, expand_let_ast, EvalAt, EvalPass, ExpandedLet};
+use super::{address_text, EvalAt, EvalPass};
 use crate::calc::{sheet_name_key, Ast, Func};
 use crate::convert::{f64_from_usize, usize_from_u32};
 use crate::sheet_handle::SheetHandle;
@@ -63,13 +63,10 @@ impl CellStore {
         result.unwrap_or_else(Value::Error)
     }
 
-    /// The top-left cell of a reference argument. A deleted reference is
-    /// `#REF!`; any other value is `#VALUE!`, after its own error, as Excel
-    /// reports a non-reference argument.
-    #[expect(
-        clippy::wildcard_enum_match_arm,
-        reason = "three Ast variants exist only with the analysis feature, so a full list differs by build; the last arm hands every other expression to range_from_ast, which finds no range in a non-reference"
-    )]
+    /// The top-left cell of a reference argument, or of the reference a call
+    /// such as INDEX returns. A deleted reference is `#REF!`; any other value
+    /// is `#VALUE!`, after its own error, as Excel reports a non-reference
+    /// argument.
     fn reference_cell(
         &self,
         reference: &Ast,
@@ -77,27 +74,12 @@ impl CellStore {
         pass: &mut EvalPass<'_>,
         depth: usize,
     ) -> Result<AbsCellKey, FormulaError> {
-        let range = match reference {
-            Ast::InvalidRef | Ast::SheetCell(..) | Ast::SheetRange(..) => {
-                return Err(FormulaError::Ref)
-            }
-            // A union's first area, as Excel reads `FORMULATEXT((A1,B1))`.
-            Ast::Func(Func::Union, areas, _) => {
-                let first = areas.first().ok_or(FormulaError::Value)?;
-                return self.reference_cell(first, sheet, pass, depth + 1);
-            }
-            expression => match range_from_ast(expression, self.name_scope(sheet)) {
-                Some(range) => range,
-                None => {
-                    return match self.eval_ast(reference, sheet, pass, depth + 1) {
-                        Value::Error(error) => Err(error),
-                        Value::Number(_) | Value::Text(_) | Value::Bool(_) | Value::Blank => {
-                            Err(FormulaError::Value)
-                        }
-                    }
-                }
-            },
-        };
+        // A union's first area, as Excel reads `FORMULATEXT((A1,B1))`.
+        if let Ast::Func(Func::Union, areas, _) = reference {
+            let first = areas.first().ok_or(FormulaError::Value)?;
+            return self.reference_cell(first, sheet, pass, depth + 1);
+        }
+        let range = self.operand_reference(reference, EvalAt::new(sheet, depth + 1), pass)?;
 
         let target = range.sheet;
         let in_bounds = self.is_live(target)
@@ -262,15 +244,6 @@ impl CellStore {
             Ast::Func(Func::Take | Func::Drop, arguments, _) => arguments
                 .first()
                 .is_some_and(|array| self.is_reference(array, sheet, pass, depth + 1)),
-            Ast::Func(Func::Let, arguments, _) => {
-                let Ok(ExpandedLet { ast, slots }) = expand_let_ast(arguments) else {
-                    return false;
-                };
-                let enclosing = pass.results.let_frame_mut().open_expanded(slots);
-                let reference = self.is_reference(&ast, sheet, pass, depth + 1);
-                pass.results.let_frame_mut().close_expanded(enclosing);
-                reference
-            }
             _ => {
                 self.area_count(value, sheet, pass, depth + 1).is_ok()
                     || self
