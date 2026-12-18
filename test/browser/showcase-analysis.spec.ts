@@ -332,8 +332,8 @@ test("a PivotChart at the edge of the cells shown keeps its field buttons whole 
   await page.setViewportSize({ width: 1_440, height: 900 });
   await open(page);
   const frame = page.locator(`[data-chart-id="${CHART}"]`);
-  // The chart is drawn a frame or two after the sheet is ready.
-  await expect(frame).toBeVisible();
+  // `open` waits for the story's controls, which can come before the grid draws its PivotChart.
+  await expect(frame.locator(".sheetwrite-chart-field").first()).toBeAttached();
   // The page fits the sheet to its window until the reader first works in
   // it, and would fit it again around the chart moved below: a scroll over
   // the cells ends that.
@@ -342,6 +342,9 @@ test("a PivotChart at the edge of the cells shown keeps its field buttons whole 
   await page.mouse.move(cells.x + 60, cells.y + 60);
   await page.mouse.wheel(0, 1);
   await nextFrames(page);
+  // The pane the chart is in at row 0, column 0; each step measures it, not the chart's element.
+  const pane_name = await frame.evaluate((element) => element.parentElement?.dataset.pane);
+  const pane = page.locator(`.sheetwrite-object-pane[data-pane="${pane_name}"]`);
   // How far of the chart the pane shows past its left or top: a strip
   // narrower than its field buttons, as a docked PivotTable Fields pane
   // leaves it at 1440 px, or none.
@@ -351,31 +354,30 @@ test("a PivotChart at the edge of the cells shown keeps its field buttons whole 
     ["right", -2],
     ["bottom", -2],
   ] as const) {
+    const size = await pane.evaluate((element) => element.getBoundingClientRect().toJSON());
     await page.evaluate(
-      ([sheet, id, edge, strip]) => {
+      ([sheet, id, edge, strip, { width, height }]) => {
         const grid = window.__sheetwriteAnalysisGrid;
         const current = grid?.getCharts(sheet).find((entry) => entry.id === id);
-        const pane = document
-          .querySelector(`[data-chart-id="${id}"]`)
-          ?.parentElement?.getBoundingClientRect();
-        if (!grid || !current || !pane) throw new Error(`Chart ${id} is missing`);
+        if (!grid || !current) throw new Error(`Chart ${id} is missing`);
         grid.scrollToCell({ sheet, row: 0, col: 0 });
         // An anchor is in the sheet's pixels and the pane in the screen's:
         // the showcase opens zoomed out to fit its sheet.
         const zoom = grid.getZoom();
         const anchor =
           edge === "right"
-            ? { row: 0, col: 0, offsetX: (pane.width - strip) / zoom, offsetY: 0 }
-            : { row: 0, col: 0, offsetX: 0, offsetY: (pane.height - strip) / zoom };
+            ? { row: 0, col: 0, offsetX: (width - strip) / zoom, offsetY: 0 }
+            : { row: 0, col: 0, offsetX: 0, offsetY: (height - strip) / zoom };
         grid.setChart({ ...current, anchor: { ...current.anchor, ...anchor } }, sheet);
       },
-      [SUMMARY, CHART, side, shown] as const,
+      [SUMMARY, CHART, side, shown, size] as const,
     );
     await nextFrames(page);
-    const buttons = await frame.evaluate((element) => {
-      const pane = element.parentElement?.getBoundingClientRect();
-      if (!pane) throw new Error("The chart has no pane");
-      return [...element.querySelectorAll(".sheetwrite-chart-field")].map((button) => {
+    const buttons = await pane.evaluate((element, id) => {
+      const pane = element.getBoundingClientRect();
+      const chart = element.querySelector(`[data-chart-id="${id}"]`);
+      if (!chart) throw new Error(`Chart ${id} left its pane`);
+      return [...chart.querySelectorAll(".sheetwrite-chart-field")].map((button) => {
         const box = button.getBoundingClientRect();
         return {
           whole:
@@ -390,7 +392,7 @@ test("a PivotChart at the edge of the cells shown keeps its field buttons whole 
             box.bottom <= pane.top + 1,
         };
       });
-    });
+    }, CHART);
     const where = `${side} ${shown}: ${JSON.stringify(buttons)}`;
     expect(buttons.length, where).toBeGreaterThan(0);
     for (const button of buttons) {
